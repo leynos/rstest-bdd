@@ -1975,6 +1975,7 @@ dependencies = [
  "rstest-bdd-harness",
  "rstest-bdd-harness-tokio",
  "rstest-bdd-macros",
+ "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
  "rustversion",
  "serial_test",

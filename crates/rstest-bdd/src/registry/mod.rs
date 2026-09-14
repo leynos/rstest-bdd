@@ -8,6 +8,7 @@ use std::{
 
 use hashbrown::{HashMap, HashSet};
 use inventory::iter;
+use rstest_bdd_patterns::MutexExt;
 
 use crate::{
     pattern::StepPattern,
@@ -171,12 +172,7 @@ static STEPS_BY_LIBRARY: LazyLock<HashMap<StepLibraryId, Vec<&'static Step>>> =
 static USED_STEPS: LazyLock<Mutex<HashSet<StepKey>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Mark a registered step as used.
-fn mark_used(key: StepKey) {
-    USED_STEPS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key);
-}
+fn mark_used(key: StepKey) { USED_STEPS.lock_ignoring_poison().insert(key); }
 
 /// Record a resolved step as used.
 ///
