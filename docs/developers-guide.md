@@ -1423,6 +1423,14 @@ module reads nothing from the repository; it imports only the
 a step the caller has already parsed, so the cache contracts share one reading
 of what a step owns rather than three independent ones.
 
+`lockfile_refresh_support.example_working_dir(tmp_path_factory)` gives each
+generated example of the push-ref property a fresh, empty directory under
+pytest's base directory, named with `EXAMPLE_DIR_PREFIX`. It takes the
+session-scoped `tmp_path_factory` so the property needs no
+`function_scoped_fixture` suppression, and `lockfile_refresh_support_test.py`
+holds its guarantees, and the property's `deadline=None` with no suppressed
+health check, as contracts.
+
 ## Mutation-testing workflow contract tests
 
 This repository runs scheduled, informational mutation testing through a thin
