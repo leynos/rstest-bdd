@@ -9,6 +9,8 @@ use std::{
 use gherkin::{Feature, GherkinEnv, Step};
 use rstest_bdd_patterns::RwLockExt;
 
+mod docstring;
+
 pub(crate) mod scenario_view;
 
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
@@ -22,6 +24,7 @@ cfg_if::cfg_if! {
         use crate::validation::examples::{validate_examples_in_feature_text, FeatureText};
     }
 }
+
 
 /// Step extracted from a scenario with optional arguments (data table and doc string).
 #[derive(Debug, Clone)]
@@ -97,7 +100,7 @@ impl TryFrom<&Step> for ParsedStep {
             )
         })?;
         let table = step.table.as_ref().map(|t| t.rows.clone());
-        let docstring = step.docstring.clone();
+        let docstring = step.docstring.as_deref().map(docstring::strip_media_type);
         Ok(Self {
             keyword,
             text: step.value.clone(),
