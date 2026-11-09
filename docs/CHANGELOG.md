@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed Scenario Outlines whose steps (or whose feature's Background steps)
+  carry a data table failing to compile on stable Rust. The generated table
+  literals now use unsizing coercions instead of range indexing, which is not
+  allowed in the constant that holds every Examples row's steps.
+
 - `rstest-bdd-harness::macrotest_support::snapshot_refresh_is_enabled`, a
   `#[doc(hidden)]` test-support function, now returns `io::Result<bool>`. A
   failure to spawn `cargo expand --version` is returned as an error instead of
