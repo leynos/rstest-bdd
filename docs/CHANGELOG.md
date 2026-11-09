@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed Scenario Outline substitution replacing placeholders inside values it
+  had already substituted. With Examples values `first = "<second>"` and
+  `second = "x"`, the step text `<first> <second>` now becomes `<second> x`
+  instead of `x x`. Substitution scans the step text, docstring and table cells
+  once. An unknown placeholder is still a compile error.
+
 - Fixed Scenario Outlines whose steps (or whose feature's Background steps)
   carry a data table failing to compile on stable Rust. The generated table
   literals now use unsizing coercions instead of range indexing, which is not
