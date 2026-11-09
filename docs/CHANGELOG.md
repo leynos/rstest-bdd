@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed Scenario Outline substitution replacing placeholders inside values it
+  had already substituted. With Examples values `first = "<second>"` and
+  `second = "x"`, the step text `<first> <second>` now becomes `<second> x`
+  instead of `x x`. Substitution scans the step text, docstring and table cells
+  once. An unknown placeholder is still a compile error.
+
 - Doc strings annotated with a media type after the opening delimiter
   (`"""json`, ```` ```application/json ````) now reach steps without the
   annotation, byte-identical to the same doc string with a bare delimiter.
