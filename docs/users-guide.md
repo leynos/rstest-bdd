@@ -159,6 +159,12 @@ panic append `at <feature path>:<line>` naming the failing or skipping step's
 own source line, including when that step belongs to a background. A permitted
 skip records the skipping step's line in the scenario record and JSON report.
 
+In a Scenario Outline, each `<placeholder>` in step text, doc strings, and
+data-table cells is replaced by the value in the matching `Examples` column.
+Values are inserted once and never rescanned, so a value that itself looks like
+a placeholder, such as `<none>`, reaches the step verbatim. A placeholder that
+names no `Examples` column is a compile error.
+
 ### Example feature file
 
 ```gherkin
