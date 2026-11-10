@@ -138,6 +138,12 @@ feature-level scenario with no steps as part of that scenario's description.
 The rule's scenarios are then parsed as feature-level cases. Give such a
 scenario at least one step, or keep the rule in its own feature file.
 
+In a Scenario Outline, each `<placeholder>` in step text, doc strings, and
+data-table cells is replaced by the value in the matching `Examples` column.
+Values are inserted once and never rescanned, so a value that itself looks like
+a placeholder, such as `<none>`, reaches the step verbatim. A placeholder that
+names no `Examples` column is a compile error.
+
 ### Example feature file
 
 ```gherkin
