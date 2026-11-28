@@ -1,0 +1,74 @@
+[[builder]]
+path = "crates/rstest-bdd/tests/trybuild_macros.rs"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/trybuild_macros/runner.rs"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/trybuild_macros/preparation.rs"
+subject = "macro-expansion"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/trybuild_macros/preparation/ui_clippy.rs"
+function = "ui_clippy_command"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/trybuild_macros/staging/target_root.rs"
+function = "metadata_target_directory"
+subject = "dependency-graph"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/process.rs"
+function = "cargo_command"
+subject = "cargo-behaviour"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/preparation/tests/ownership.rs"
+function = "local_dependency_closure"
+subject = "dependency-graph"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/cargo-bdd/tests/cli/preparation/tests/ownership.rs"
+function = "fixture_metadata"
+subject = "dependency-graph"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-harness-gpui/tests/macro_compile.rs"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-harness-gpui/tests/macro_compile/preparation.rs"
+subject = "macro-expansion"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-harness-tokio/tests/macro_compile.rs"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-harness-tokio/tests/macro_compile/preparation.rs"
+subject = "macro-expansion"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-server/tests/workspace_discovery_compile.rs"
+subject = "compiler-diagnostics"
+covered_by = "test:nested_fixture_preparation"
+
+[[builder]]
+path = "crates/rstest-bdd-server/tests/workspace_discovery_compile/preparation.rs"
+subject = "macro-expansion"
+covered_by = "test:nested_fixture_preparation"
