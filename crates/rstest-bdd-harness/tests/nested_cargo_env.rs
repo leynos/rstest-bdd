@@ -26,6 +26,10 @@ use rstest_bdd_harness::nested_cargo::{
 #[path = "nested_cargo_env/fixtures.rs"]
 mod fixtures;
 
+// Split out to keep this file inside the repository's per-file line budget.
+#[path = "nested_cargo_env/tree_kill.rs"]
+mod tree_kill;
+
 use fixtures::{caller_env, cmd_env, scratch_env, vars};
 
 #[test]
