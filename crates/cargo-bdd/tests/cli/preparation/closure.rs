@@ -54,7 +54,9 @@ pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 /// remedy, which fetches the locked dependencies of every fixture.
 const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
      dependencies, the offline query cannot resolve them: run `make prefetch-fixture-deps`, \
-     then `make prepare-nested-fixtures`.";
+     then `make prepare-nested-fixtures`. A relative `CARGO_HOME` names a different directory \
+     from each working directory, so the fetch would warm a cache this query never reads: \
+     use an absolute one.";
 
 /// The workspace crates preparing this fixture compiles.
 ///
