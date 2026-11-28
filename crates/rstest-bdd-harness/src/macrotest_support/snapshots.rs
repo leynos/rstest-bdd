@@ -32,7 +32,7 @@ pub fn snapshot_refresh_is_enabled() -> bool {
         return false;
     }
     assert!(
-        offline_mode_holds(),
+        opt_in_is_usable(true, std::env::var("CARGO_NET_OFFLINE").ok().as_deref()),
         concat!(
             "RSTEST_BDD_RUN_MACROTEST is set, so this run asked for the macrotest ",
             "refresh route, but `CARGO_NET_OFFLINE` is not `true`: `macrotest` starts ",
@@ -43,15 +43,18 @@ pub fn snapshot_refresh_is_enabled() -> bool {
     cargo_expand_is_available()
 }
 
-/// Whether the process is already in offline mode.
+/// Whether *value* names offline mode, for any configuration value.
 ///
-/// Accepts both spellings Cargo documents, so a caller using `1` is not
-/// silently treated as online.
-fn offline_mode_holds() -> bool {
-    matches!(
-        std::env::var("CARGO_NET_OFFLINE").as_deref(),
-        Ok("true" | "1")
-    )
+/// Split from the environment read so both directions are testable without
+/// mutating the process environment, which the workspace forbids.
+fn offline_mode_holds_for(value: Option<&str>) -> bool { matches!(value, Some("true" | "1")) }
+
+/// Enforce the opt-in's offline precondition for any (opt-in, value) pair.
+///
+/// The decision is a pure function for the same reason: the rejection is the
+/// half that matters and it can only be exercised by supplying the values.
+fn opt_in_is_usable(opted_in: bool, value: Option<&str>) -> bool {
+    !opted_in || offline_mode_holds_for(value)
 }
 
 fn cargo_expand_is_available() -> bool {
@@ -157,16 +160,26 @@ mod offline_gate {
 
     #[test]
     fn offline_mode_accepts_both_documented_spellings() {
-        // The predicate reads the process environment, whose value in a test
-        // run is the suite's own: `.cargo/config.toml` sets `true`. Asserting
-        // the accepting direction here is honest; the rejecting direction
-        // cannot be exercised without mutating the environment, which the
-        // workspace forbids, and is covered by the contract test instead.
-        let value = std::env::var("CARGO_NET_OFFLINE").unwrap_or_default();
-        assert!(
-            value == "true" || value == "1",
-            "the test process must already be offline, or the refresh route is \
-             disabled and this suite would silently skip its expansion checks"
-        );
+        assert!(super::offline_mode_holds_for(Some("true")));
+        assert!(super::offline_mode_holds_for(Some("1")));
+    }
+
+    #[test]
+    fn offline_mode_rejects_everything_else() {
+        for value in [None, Some(""), Some("false"), Some("0"), Some("TRUE")] {
+            assert!(
+                !super::offline_mode_holds_for(value),
+                "{value:?} must not count as offline"
+            );
+        }
+    }
+
+    #[test]
+    fn an_opted_in_run_without_offline_mode_is_unusable() {
+        // The rejection that turns a silent skip into a visible failure.
+        assert!(!super::opt_in_is_usable(true, None));
+        assert!(!super::opt_in_is_usable(true, Some("false")));
+        assert!(super::opt_in_is_usable(true, Some("true")));
+        assert!(super::opt_in_is_usable(false, None));
     }
 }
