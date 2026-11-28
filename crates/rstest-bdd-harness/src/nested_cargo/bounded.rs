@@ -85,7 +85,7 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
             stderr: stderr.collect_until(Instant::now() + DRAIN_GRACE),
         }),
         Outcome::TimedOut => {
-            terminate_tree(&mut child);
+            terminate_tree(child.as_mut());
             Err(timeout_error(
                 timeout,
                 &stdout.collect_until(Instant::now() + DRAIN_GRACE),
@@ -93,7 +93,7 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
             ))
         }
         Outcome::Failed(err) => {
-            terminate_tree(&mut child);
+            terminate_tree(child.as_mut());
             let _ = stdout.collect_until(Instant::now() + DRAIN_GRACE);
             let _ = stderr.collect_until(Instant::now() + DRAIN_GRACE);
             Err(err)
@@ -127,17 +127,33 @@ fn spawn_in_its_own_tree(cmd: &mut Command) -> io::Result<Box<dyn ChildWrapper>>
     wrapped.spawn()
 }
 
-/// End the child and its descendants, then reap the direct child.
+/// How long to wait for the direct child to be reaped after it is killed.
+const REAP_BOUND: Duration = Duration::from_secs(5);
+
+/// End the child and its descendants, then reap the direct child within
+/// [`REAP_BOUND`].
 ///
 /// A descendant that survives its parent keeps the build-directory lock and the
-/// pipe write ends. Killing the wrapped child signals the whole process group
-/// (Unix) or terminates the job object (Windows) before the direct child is
-/// reaped.
+/// pipe write ends. Starting the kill on the wrapped child signals the whole
+/// process group (Unix) or terminates the job object (Windows). If that fails,
+/// the direct child alone is killed, which is what this did before the tree was
+/// wrapped. The reap is polled rather than waited for, because
+/// `ChildWrapper::kill` waits without a deadline and a stalled wait would
+/// defeat the bound this module exists to provide.
 ///
 /// Limits: a descendant that left the group or the job (a daemon that made its
-/// own session, say) is not reached. Neither that nor a failed kill stops output
-/// collection staying bounded by [`DRAIN_GRACE`].
-fn terminate_tree(child: &mut Box<dyn ChildWrapper>) { let _ = child.kill(); }
+/// own session, say) is not reached. Neither that, nor a failed kill, nor a
+/// child that outlives [`REAP_BOUND`], stops output collection staying bounded
+/// by [`DRAIN_GRACE`].
+fn terminate_tree(child: &mut dyn ChildWrapper) {
+    if child.start_kill().is_err() {
+        let _ = child.inner_mut().start_kill();
+    }
+    let deadline = Instant::now() + REAP_BOUND;
+    while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
 
 /// Result of the bounded wait.
 enum Outcome {

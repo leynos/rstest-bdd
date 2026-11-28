@@ -17,7 +17,7 @@ fn process_has_stopped(pid: &str) -> std::io::Result<bool> {
         Some(0) => Ok(state.trim_start().starts_with('Z')),
         // `ps -p` exits 1 with no output when no such process exists; any
         // other failure is the probe's, not evidence of anything.
-        Some(1) if state.trim().is_empty() => Ok(true),
+        Some(1) if state.trim().is_empty() && listing.stderr.is_empty() => Ok(true),
         _ => Err(std::io::Error::other(format!(
             "ps failed ({:?}): {}",
             listing.status,
@@ -30,6 +30,12 @@ fn process_has_stopped(pid: &str) -> std::io::Result<bool> {
 fn run_bounded_kills_the_descendants_of_a_timed_out_child() {
     // The shell prints its grandchild's pid, then waits on it. Killing only the
     // shell would leave the `sleep` running, holding whatever it inherited.
+    // The probe is validated against a process known to be alive (this one)
+    // before its "gone" answer is believed.
+    assert!(
+        !process_has_stopped(&std::process::id().to_string()).expect("ps can probe a live process"),
+        "the probe must report this running test process as alive"
+    );
     let mut cmd = Command::new("sh");
     cmd.args(["-c", "sleep 60 & echo grandchild=$!; wait"]);
     let error = run_bounded_with_timeout(&mut cmd, Duration::from_millis(500))
