@@ -794,9 +794,13 @@ Verification-plan evidence on the candidate tree (2026-11-28):
   50m45s on two recent pre-change PR runs — an increase of 4m30s to 4m45s,
   inside the five-minute tolerance. Those baselines are different branches, so
   this is a comparison of like lanes rather than a controlled experiment.
-- `cargo nextest show-config test-groups` under `NEXTEST_PROFILE=offline-proof`
-  reports `group: cargo-spawning (max threads = 1)`, so the custom profile
-  inherits the default profile's group limits.
+- `cargo nextest show-config` exposes only `version` and `test-groups` in the
+  installed release; there is no subcommand that prints overrides, timeouts or
+  setup scripts. Under `NEXTEST_PROFILE=offline-proof` it reports
+  `group: cargo-spawning (max threads = 1)` and the version floor evaluates
+  `ok`. The rest of the inheritance is evidenced behaviourally rather than by
+  transcript: proof-profile runs print `SETUP PASS` lines for the setup
+  scripts, and the seeded offender passes only when the wrapper applies.
 
 The published-GPUI E2E lockfile gate was given `CARGO_NET_OFFLINE=true` as this
 milestone asks, passed locally, and failed on all three CI lanes of run
@@ -1089,14 +1093,25 @@ variable, 21 `dylint` with the variable, 16 `tree` with a flag, 14 `fetch`, 12
 `clippy`, 8 `check`, 10 `--color`, 4 `test` with a flag, 3 `--color` with the
 variable and 2 `build`.
 
-The Layer-2 exclusion run removed the `[env]` entry, re-prepared the fixture
-trees (the preparation fingerprint covers the Cargo configuration, so the stamp
-had to be re-earned), and re-traced `step_macros_compile`: 237 cargo children,
-five without their own evidence — two `cargo -vV` version probes and three
-`cargo metadata --no-deps`, all trybuild's. Those are the audit table's Layer-2
-rows exactly. Everything else still carried a flag: 201 `--offline`, 14
-`fetch`, 10 `clippy`, 5 `check`, and 2 metadata queries from this repository's
-own builders.
+The Layer-2 exclusion run was repeated over the **whole workspace**, which the
+completeness assessment asked for. With the `[env]` entry removed and the
+fixture trees re-prepared under that configuration (the preparation fingerprint
+covers the Cargo configuration), the run was traced with `--no-fail-fast` so a
+failing assertion could not truncate the sample: 3949 `execve` rows, 3652
+children carrying `NEXTEST_RUN_ID`, 605 Cargo children, and **170 with neither
+a flag nor the variable**. Every offender is a non-network operation: 115
+`cargo -vV` version queries, 28 `cargo metadata --no-deps` (which does not
+fetch dependencies), 23 `cargo locate-project` (resolves a manifest path) and 4
+`cargo dylint --version` probes. They are the audit table's Layer-2 rows, plus
+`locate-project` and the dylint probe, which the table did not list because it
+audits spawns rather than version queries. Everything else still carried its
+own evidence: 283 `--offline`, 40 `metadata` with the variable, 26 `test` with
+the variable, 15 `tree`, 14 `fetch`, 12 `clippy`, 10 `dylint` with the
+variable, 8 `-vV` with the variable, 7 `--color`, 6 `check`, 3 `metadata` with
+a flag, 3 `--color` with the variable, 2 `test` with a flag and 2 `build`.
+
+The earlier, narrower exclusion run over `step_macros_compile` is superseded by
+this one and kept only as history.
 
 The `RSTEST_BDD_RUN_MACROTEST=1` route was not traced: `cargo expand` is not
 installed on this host, so that route cannot run here. This is a gap in the
