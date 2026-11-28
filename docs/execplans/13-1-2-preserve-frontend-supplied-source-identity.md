@@ -7,7 +7,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 proceeds.
 
 Status: DRAFT — revised after the expert-panel review (D12) and rebased onto
-`origin/main` at `0df7fbec` (D14-D18), awaiting approval. No implementation may
+`origin/main` at `ceeb4639` (D14-D19), awaiting approval. No implementation may
 begin until the plan is explicitly approved.
 
 ## Purpose / big picture
@@ -88,8 +88,9 @@ Read these before starting:
 - `docs/users-guide.md` section "Running a plan without the Gherkin frontend".
 - `docs/rust-testing-with-rstest-fixtures.md` for fixture and `#[case]` shape.
 - `docs/rust-doctest-dry-guide.md` for doctest style on new accessors.
-- `docs/complexity-antipatterns-and-refactoring-strategies.md`; the
-  cognitive-complexity threshold is 12 and the drivers must stay decision-free.
+- `docs/complexity-antipatterns-and-refactoring-strategies.md`; Whitaker's
+  experimental `macro_aware_cognitive_complexity` lint gates cognitive
+  complexity at 9 (`dylint.toml`, #980) and the drivers must stay decision-free.
 - `docs/gherkin-syntax.md` for the behavioural feature file added here.
 - `docs/rstest-bdd-language-server-design.md` lines 929-945, only to note that
   the language server uses zero-based positions; this plan does not touch it.
@@ -286,6 +287,12 @@ conflict in `Decision log`, and escalate.
   `bbc53615..0df7fbec`, ending with the merge of #979); seven plan commits
   replayed without conflict. The convention files were audited; two line
   citations moved and D16's open question closed (D18).
+- [x] (2026-11-28) Rebased onto `origin/main` at `ceeb4639` (13 commits,
+  `0df7fbec..ceeb4639`); eight plan commits replayed without conflict. #989
+  removed the real-cargo-build test this plan never changed, so nothing was
+  dropped; #986 had already moved the preparation lane onto `profile.local`.
+  One signpost claim was superseded by #980 and every citation was re-verified
+  (D19).
 - [ ] Approval of the plan by the user.
 - [ ] EP-M1: characterization tests and the error-shape tripwire (green).
 - [ ] EP-M2: opaque failure, step and scenario identity (red recorded, then
@@ -617,6 +624,35 @@ conflict in `Decision log`, and escalate.
   `0df7fbec`; the other citations and file sizes are unchanged. Rationale: no
   runner, execution, registry, or reporting source changed in the range, and
   neither ADR-0018 nor roadmap phase 13 did.
+
+- D19. Rebase onto `ceeb4639` (2026-11-28). Decision: (a) #989 deleted
+  `a_real_cargo_build_is_counted_and_filed_as_a_rebuild` from
+  `crates/cargo-bdd/tests/cli/preparation/tests/report.rs`, together with its
+  120 s bound. This plan never named that test or changed code for it, so the
+  rebase drops nothing. The queue-time problem behind it is already addressed
+  on main: #986 makes every Makefile nextest call select `profile.local` (360 m
+  global, 240 m preparation, 120 m for the four compile-test binaries) and
+  raises `PREPARATION_COMMAND_TIMEOUT` to 25 m, so waiting for a compile slot
+  no longer spends a timed assertion's budget. (b) #980 retired Clippy's
+  `cognitive-complexity-threshold = 12`, which no lint enforced, in favour of
+  Whitaker's experimental `macro_aware_cognitive_complexity` at 9
+  (`dylint.toml`); the complexity signpost names the new gate, and Constraint
+  9's driver rule is unchanged. (c) #990 removed `encode_skip_message`,
+  `decode_skip_message`, their prefix constants, and their test module; the
+  structured `ExecutionError::Skip` path is untouched and neither function is
+  cited here, so Constraint 1's released type list stands. (d) #982 refreshed
+  the style guide and added the hidden-import rule for doctest examples; the
+  new accessors' examples follow it, and D17(d)'s 10.3.3/10.3.4 reasoning still
+  holds because those roadmap items are unchanged. (e) #991, #992, #993, #994,
+  and #995 touch macro codegen, nested-Cargo preparation error text,
+  nested-build declarations, fixture staging, and CLI test diagnostics; #981,
+  #984, and #988 change the lading pin and CI workflow files. None touches a
+  runner, execution, registry, or reporting source this plan cites. Every
+  citation, including `Makefile` lines 134-158, `users-guide.md` lines
+  2337-2342, and the `rendering.rs` and `conversion.rs` ranges, was re-verified
+  at `ceeb4639`. Rationale: the range changes no contract this plan builds on,
+  and the one stale claim (the complexity threshold) is corrected rather than
+  carried.
 
 ## Outcomes & retrospective
 
@@ -1394,3 +1430,9 @@ Constraint 6, the developers' guide signpost, and two line citations follow
 main; D16's open question is closed and D18 records the audit. Effect on
 remaining work: EP-M4 no longer proposes the subsection rewrite; no milestone
 has started.
+
+2026-11-28, revision 8: rebased onto `origin/main` at `ceeb4639`. Changed: the
+complexity signpost follows #980's Whitaker gate at 9, and D19 records the
+range audit. #989 removed the real-cargo-build test the plan never changed, so
+nothing was dropped; #986 already moved the preparation lane to
+`profile.local`. Effect on remaining work: none; no milestone has started.
