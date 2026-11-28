@@ -170,7 +170,7 @@ Hard invariants. Violating one requires escalation, not a workaround.
   compile with an `on_unimplemented` message naming the `#[from(..)]` opt-out;
   aliases and renamed imports are documented as unsupported (D4, D12).
 - R3. Roadmap 11.2.2 landed on the target branch in PR #773 and remains
-  unchanged at target `01ad8521`. The prelude exports eleven names (thirteen
+  unchanged at target `ceeb4639`. The prelude exports eleven names (thirteen
   items counting the `ScenarioState` and `StepArgs` traits and derive macros),
   is a strict subset of the crate root, and has a drift gate in
   `scripts/check_prelude_exports.py` under `make lint`. It does not yet export
@@ -295,6 +295,18 @@ Hard invariants. Violating one requires escalation, not a workaround.
   #992 uses `concat!` for a preparation failure message. The deleted test's
   timeout exemption is dropped, and none of the intervening commits changes the
   plan's design facts. Gate results are recorded below.
+- [x] (2026-11-28) Rebased the six branch commits from `e9ff8a27` onto target
+  `ceeb4639`; the exclusive boundary was `01ad8521`. All six range-diff entries
+  match. Reviewed the three intervening commits: PR #993 declares the test-time
+  nested compiles in `.concordat-nested-builds.toml`, PR #994 stages the
+  published GPUI fixture independently of the Cargo target directory, and PR
+  #995 names the cold-cache remedy for the CLI fixture's offline graph query.
+  None changes the plan's design facts. Gate results are recorded below.
+- [x] (2026-11-28) On candidate `23423a42`, `make check-fmt`, `make test`,
+  `make typecheck`, and `make lint` passed; the plan file's SHA-256 was
+  identical before and after the runs. The suite contains no occurrence of the
+  PR #989-deleted test. The final Markdown pass is recorded in the commit
+  message.
 - [ ] Plan approved by the user.
 - [ ] EP-M0 orientation and green baseline.
 - [ ] EP-M1 permanent lint-posture gate.
@@ -569,7 +581,7 @@ they apply to the generated wrapper only, never to the user's function.
 
 ### File-length pressure
 
-Line counts re-measured against target `origin/main` `01ad8521` (unchanged since
+Line counts re-measured against target `origin/main` `ceeb4639` (unchanged since
 `6308b9af`): `context/mod.rs` 396, `arguments/mod.rs` 395,
 `args/classify/mod.rs` 381, `args/classify/tests.rs` 385,
 `args/classify/fixture_or_step.rs` 351, `args/extract.rs` 331, `args/mod.rs`
@@ -605,7 +617,7 @@ EP-M0 with `python3 scripts/check_rs_file_lengths.py`.
 ## Conformance basis
 
 Upstream artefacts, rechecked at target `origin/main` commit
-`01ad8521c91917774f1604928c22f609b712d2cc`:
+`ceeb4639fee36365983c85aaa71d6a507107f566`:
 
 - RM-12.2.1: `docs/roadmap.md` entry 12.2.1, with finish-line clauses FL-1
   (`Harness<T>` covered by macro tests), FL-2 (`HarnessMut<T>` covered), FL-3
@@ -868,7 +880,7 @@ after another, never in parallel, with output teed to `/tmp`.
 
 At implementation start, rebase onto the current target branch and re-read the
 roadmap and design documents. Confirm 11.2.2 remains complete and inspect the
-11.2.3 roadmap entry; as of target `01ad8521`, no 11.2.3 ExecPlan exists (R3).
+11.2.3 roadmap entry; as of target `ceeb4639`, no 11.2.3 ExecPlan exists (R3).
 Run the commit gates and record the baseline. Re-measure file lengths. Read
 `StepContext::insert_value`, `try_borrow`, and `try_borrow_mut` and confirm A2
 as restated. Search for steps with more than one harness-context parameter in
@@ -1197,14 +1209,18 @@ COMPLETE, then push and open the implementation PR.
 
 All commands run from the repository root. Long outputs are teed to `/tmp`:
 
-On target `01ad8521`, `make test` prepares nested fixtures before each nextest
+On target `ceeb4639`, `make test` prepares nested fixtures before each nextest
 pass, using `PREPARE_FLAGS` for the selected package and feature set. The
 `rstest-bdd` no-default-features pass gets its own preparation run. Every
 nextest recipe selects `profile.local`, which allows a 360-minute run, a
 240-minute preparation period, and 120 minutes for each compile-test binary;
 the nested-Cargo preparation command bound is 25 minutes under an 80-minute
 default preparation period. Those are hang detectors sized for a loaded
-development host, not targets.
+development host, not targets. The target also declares its test-time nested
+compiles in `.concordat-nested-builds.toml` (PR #993), stages the published
+GPUI fixture into a package directory of its own (PR #994), and names
+`make prefetch-fixture-deps` as the cold-cache remedy when the CLI fixture's
+offline graph query fails (PR #995).
 
 ```bash
 BRANCH=$(git branch --show-current)
@@ -1663,6 +1679,35 @@ remains this ExecPlan only, so the Markdown gates are its commit gateways; the
 full code gates were last run on the `470c20ae` candidate and are recorded
 above, and CI verifies the rebased tree on the pushed head.
 
+### Rebase validation on 2026-11-28 (cold-compile and offline-graph refresh)
+
+The target advanced from `01ad8521c91917774f1604928c22f609b712d2cc` to
+`ceeb4639fee36365983c85aaa71d6a507107f566` through PR #993 (declare the
+test-time compiles in `.concordat-nested-builds.toml`), PR #994 (stage the
+published GPUI fixture whatever the Cargo target directory), and PR #995 (name
+the remedy when the CLI fixture's offline graph query fails). PR #993 records
+the test-time nested builds in a declarative manifest rather than hiding them
+behind a longer timeout; PR #994 passes an explicit `--target-dir` to
+`cargo package` so staging does not depend on `CARGO_TARGET_DIR`; and PR #995
+adds the `make prefetch-fixture-deps` remedy to the offline graph-query
+failure. None of the three touches this plan's cited source files, and the
+near-cap line counts were re-measured at the new target and are unchanged.
+
+The six branch commits were replayed from `e9ff8a27` onto the new target, with
+exclusive replay boundary `01ad8521`. All six range-diff entries match, without
+conflicts. Recovery refs are retained under
+`refs/recovery/rebase-886-20261128c/`. The branch delta against the new target
+remains this ExecPlan only. The four requested gates passed at `23423a42`, with
+the plan file at SHA-256
+`7f800cb44ee938a65ced76d963c4b5fa54c5e62ea26b6aab97a0e3de35772664` before and
+after the runs: `make check-fmt` in 1 second, `make test` in 646 seconds (7/7
+preparation tests, 2,588/2,588 workspace tests, 3/3 and 830/830
+no-default-features tests, all doctests, and 398 Python tests),
+`make typecheck` in 42 seconds, and `make lint` in 144 seconds with all recipe
+steps. The PR #989-deleted test does not appear in the suite. The final
+Markdown pass (`make check-fmt`, `make markdownlint`, and `make nixie`) is
+recorded in the commit message.
+
 ### Implementation evidence
 
 To be filled during implementation: EP-M1 Clippy transcripts and negative
@@ -1823,3 +1868,12 @@ pub(crate) fn check_harness_borrows(args: &[Arg]) -> syn::Result<()>;
   preparation failure message. The five branch commits replayed unchanged
   across boundary `470c20ae`, and the plan's target references are refreshed.
   The plan remains DRAFT and implementation approval is still pending.
+- 2026-11-28: refreshed the current target to
+  `ceeb4639fee36365983c85aaa71d6a507107f566`. PR #993 declares the test-time
+  nested compiles in `.concordat-nested-builds.toml`, PR #994 stages the
+  published GPUI fixture independently of the Cargo target directory, and PR
+  #995 names the cold-cache remedy for the CLI fixture's offline graph query.
+  The six branch commits replayed unchanged across boundary `01ad8521`, and the
+  plan's target references are refreshed. All four requested gates passed at
+  `23423a42`, and the PR #989-deleted test is absent from the suite. The plan
+  remains DRAFT and implementation approval is still pending.
