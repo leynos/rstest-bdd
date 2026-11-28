@@ -367,10 +367,20 @@ fn expand_scenarios_tokens(args: ScenariosArgs) -> TokenStream2 {
         Ok(generated) => generated,
         Err(error_tokens) => return error_tokens,
     };
-    let fallback_diagnostics = emit_scenario_warnings(&resolutions);
-    // Emitted after the error decision so E002 replaces this warning for the
-    // configuration it reports, on both channels.
-    emit_runtime_deprecation_warning(runtime);
+    // A generated error rejects the module, so it suppresses this boundary's
+    // warnings on both channels, including the alias notice: ADR-0029 forbids
+    // a warning beside an error, whatever produced the error.
+    let is_rejected = !errors.is_empty();
+    let fallback_diagnostics = if is_rejected {
+        TokenStream2::new()
+    } else {
+        emit_scenario_warnings(&resolutions)
+    };
+    if !is_rejected {
+        // Emitted after the error decision so E002 replaces this warning for
+        // the configuration it reports, on both channels.
+        emit_runtime_deprecation_warning(runtime);
+    }
 
     generate_scenarios_module(GeneratedScenariosModule {
         dir,

@@ -74,6 +74,7 @@ fn nightly_gpui_fallback_emits_one_proc_macro_warning() -> Result<(), Box<dyn st
     let tests = trybuild::TestCases::new();
     tests.compile_fail("tests/fixtures_macros/nightly_gpui_adapter_fallback_warning.rs");
     tests.compile_fail("tests/fixtures_macros/nightly_policy_w003_warning.rs");
+    tests.compile_fail("tests/fixtures_macros/nightly_scenarios_error_suppresses_warning.rs");
     Ok(())
 }
 
