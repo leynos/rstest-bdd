@@ -710,11 +710,13 @@ the script's working directory and names both the report and the reader
 absolutely, so a step that resolved either relative to its working directory
 fails the contract here rather than on the runner.
 
-`make publish-check` depends on `stage-published-gpui-e2e`, which extracts
-packaged crates from `target/package/`. That path, and five others in the
-Makefile including the `target/%/$(APP)` build rules, name the target directory
-literally, so none of them work under a `CARGO_TARGET_DIR` that points outside
-the tree. Run these targets without such an override. Making them read the
+`make publish-check` depends on `stage-published-gpui-e2e`, which packages into
+a directory of its own (`target/published-gpui-e2e-package`, passed as
+`--target-dir`) and so works under any `CARGO_TARGET_DIR` or `build.target-dir`.
+Five other paths in the Makefile, including the `target/%/$(APP)` build rules,
+still name the target directory literally, so none of them work under a
+`CARGO_TARGET_DIR` that points outside the tree. Run those targets without such
+an override. Making them read the
 directory from `cargo metadata` would be a Makefile-wide change rather than a
 fix to one recipe, and is worth doing only if the shared-cache layout is wanted
 here.
