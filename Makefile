@@ -219,6 +219,10 @@ typecheck: build-python ## Run cargo and Python type checks with warnings denied
 PUBLISHED_GPUI_MANIFEST := tests/fixtures/published-gpui-0-2-2/Cargo.toml
 PUBLISHED_GPUI_E2E_DIR := tests/fixtures/published-gpui-e2e
 PUBLISHED_GPUI_E2E_STAGE_DIR := target/published-gpui-e2e
+# `cargo package` writes `<target dir>/package`, and the target directory
+# follows `CARGO_TARGET_DIR` and `build.target-dir`. Naming one here keeps the
+# `.crate` files where the extraction below looks, whatever the caller set.
+PUBLISHED_GPUI_E2E_PACKAGE_TARGET := target/published-gpui-e2e-package
 PUBLISHED_GPUI_E2E_VERSION := 0.7.0
 PUBLISHED_GPUI_E2E_PACKAGES := \
 	rstest-bdd-patterns \
@@ -250,8 +254,9 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 	set -e; \
 	for package in $(PUBLISHED_GPUI_E2E_PACKAGES); do \
 		$(CARGO) package --allow-dirty --no-verify --package "$$package" \
+			--target-dir $(PUBLISHED_GPUI_E2E_PACKAGE_TARGET) \
 			$(PUBLISHED_GPUI_E2E_PACKAGE_PATCHES); \
-		tar -xzf "target/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
+		tar -xzf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
 	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
