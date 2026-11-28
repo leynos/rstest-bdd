@@ -779,6 +779,25 @@ so the entry does not invalidate compiled units; `.cargo/config.toml` is
 tracked and not gitignored, which is what cargo-mutants copies, so a mutation
 build keeps it. Concordat `rust-build-defaults` reports `verdict: compliant`.
 
+Verification-plan evidence on the candidate tree (2026-11-28):
+
+- `INV-3`: reordering the `Prefetch fixture dependencies` step after the Linux
+  coverage step makes `test_prefetch_precedes_coverage[ci.yml-build-test]`
+  fail; the file was restored afterwards.
+- `INV-4`: a scratch Nextest configuration whose only setup script fetches a
+  manifest naming an uncachable package stops the run with
+  `error: no matching package named ...`, `0/3 tests run`, and
+  `error: setup script failed` (exit 105). No test started.
+- `INV-2` mutation: adding an offline default to `from_vars` fails
+  `keeps_the_callers_offline_setting_exactly_as_given` on the absent case.
+- EP-M4 timing: the Linux lane took 55m15s at `1243098f`, against 50m30s and
+  50m45s on two recent pre-change PR runs — an increase of 4m30s to 4m45s,
+  inside the five-minute tolerance. Those baselines are different branches, so
+  this is a comparison of like lanes rather than a controlled experiment.
+- `cargo nextest show-config test-groups` under `NEXTEST_PROFILE=offline-proof`
+  reports `group: cargo-spawning (max threads = 1)`, so the custom profile
+  inherits the default profile's group limits.
+
 The published-GPUI E2E lockfile gate was given `CARGO_NET_OFFLINE=true` as this
 milestone asks, passed locally, and failed on all three CI lanes of run
 46148306676. The gate depends on `stage-published-gpui-e2e`, which runs
