@@ -45,6 +45,17 @@ use super::fixture_dir;
 /// nothing else charged against it.
 pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// What to do when the offline graph query fails.
+///
+/// The query runs before any preparation, so it cannot fetch (a timed
+/// assertion must do no network I/O) and nothing it could run first would have
+/// warmed the cache. On a host whose package cache lacks the fixture's
+/// dependencies it fails with a bare resolution error; this names the
+/// remedy, which fetches the locked dependencies of every fixture.
+const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
+     dependencies, the offline query cannot resolve them: run `make prefetch-fixture-deps`, \
+     then `make prepare-nested-fixtures`.";
+
 /// The workspace crates preparing this fixture compiles.
 ///
 /// Preparing this family builds them, so its stamp has to vouch for their
@@ -123,7 +134,7 @@ pub(super) fn fixture_dependency_closure(
     };
     if !output.status.success() {
         return Err(eyre::eyre!(
-            "`cargo tree` failed for the CLI fixture:\n{}",
+            "`cargo tree` failed for the CLI fixture:\n{}\n{COLD_CACHE_REMEDY}",
             combined()
         ));
     }

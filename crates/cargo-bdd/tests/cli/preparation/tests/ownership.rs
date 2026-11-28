@@ -370,6 +370,10 @@ fn the_closure_query_runs_in_the_environment_it_is_given() -> std::io::Result<()
         text.contains("`cargo tree` failed"),
         "the failure must be the query's own, got: {text}"
     );
+    assert!(
+        text.contains("make prefetch-fixture-deps"),
+        "a cold cache must be told its remedy, got: {text}"
+    );
 
     // The control: the same query in the family's environment resolves.
     fixture_dependency_closure(&environment, TIMED_GRAPH_QUERY_TIMEOUT)
