@@ -3452,8 +3452,15 @@ warnings; and the emitters carry them.
 
 ##### Permitted call sites
 
-`emit_diagnostics` may be called from exactly two places, the two expansion
-boundaries:
+Diagnostics leave a boundary through two queries and one command, and no
+generated scenario calls any of them: `errors()` returns the errors without
+emitting anything, so the caller decides whether they apply, `warning_tokens()`
+returns the stable marker tokens, and `emit_native_warnings()` is the
+side-effecting nightly command. A boundary calls the command once, and only
+after its own last fallible step has succeeded, so a rejection is never
+accompanied by a warning.
+
+The pair may be reached from exactly two places, the two expansion boundaries:
 
 - `try_scenario` in `crates/rstest-bdd-macros/src/macros/scenario/mod.rs`, and
 - `expand_scenarios_tokens` in
@@ -3495,11 +3502,15 @@ generated test.
 
 ##### Errors and warnings
 
-`emit_diagnostics` returns `BoundaryDiagnostics`, which is either `Errors` or
-`Warnings`. The split implements the rule that errors suppress warnings at a
-boundary. When any error fires, only errors are returned: rustc's handling of
-lints beside a `compile_error!` varies, and both error messages already carry
-the fix where one applies.
+`errors()` and `warning_tokens()` implement the rule that errors suppress
+warnings at a boundary, and the caller enforces it by ordering. When any error
+fires, the boundary returns the errors and emits nothing: rustc's handling of
+lints beside a `compile_error!` varies, both error messages already carry the
+fix where one applies, and a nightly warning that has already been printed
+cannot be withdrawn. This applies to an error produced by the diagnostics
+themselves and to one produced anywhere else at the same boundary, such as a
+generated feature error, so `scenarios!` checks its generated errors before it
+emits.
 
 ##### Packaged-fixture staging
 

@@ -15,9 +15,11 @@
   whose canonical spelling would emit an attribute the expansion omits now
   reports the attribute that was not applied. In practice this is the GPUI
   harness's `#[gpui::test]`. The fixes are the canonical harness path or the
-  matching attribute policy. The same `-D warnings` consequence and module-level
-  `#[allow(deprecated)]` opt-out apply, and the same caveat holds: only a
-  build that denies warnings can fail.
+  matching attribute policy; the policy alone removes W002 but leaves W001 for
+  the non-canonical harness path, so a build that denies warnings needs the
+  canonical path as well. The same `-D warnings` consequence and module-level
+  `#[allow(deprecated)]` opt-out apply, and the same caveat holds: only a build
+  that denies warnings can fail.
 
 - Added `rstest-bdd[W003]`: a harness selection and an explicit `attributes`
   policy that name different frameworks now report the conflict and that the

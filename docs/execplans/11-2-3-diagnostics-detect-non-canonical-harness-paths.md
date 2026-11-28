@@ -590,8 +590,8 @@ earlier one, the earlier entry says so.
   remains a finding underneath (see the abstract model), which keeps
   `LEM-FIX-CONVERGES` true for W002's second fix. Its fixes are the canonical
   harness path (which removes everything), or `attributes = <canonical policy>`
-  (which restores the attribute). The message states that the second fix leaves
-  W001 in place. Rationale: the roadmap's example fix, "adding
+  (which restores the attribute but leaves the harness slot's W001 in place, so
+  the message says so). Rationale: the roadmap's example fix, "adding
   `attributes = ...` explicitly", describes exactly this configuration. The
   first draft's "missing" class was the opposite shape. Date/Author: 2026-10-15
   / Claude (panel: Wafflecat).
@@ -831,6 +831,19 @@ earlier one, the earlier entry says so.
   lesson: a review round is not dispositioned until every thread carries a
   reply; the review decision alone hid three open findings. Fixed in `65e5e2cf`
   and `c46d0d17`. Date/Author: 2026-11-28 / Claude.
+- Decision D51 (post-completion review, second CodeRabbit round): eight
+  findings, all actioned. Two were behavioural. `scenarios!` emitted its policy
+  warning while a generated feature error already rejected the module; the
+  warning is now suppressed by the same boundary rule, pinned by
+  `nightly_scenarios_error_suppresses_warning`. And every unreadable-manifest
+  error printed its introduction twice, because `first_manifest_error` already
+  stores the full message and `errors()` wrapped it again. The rest were
+  documentation naming an interface that no longer exists (`emit_diagnostics`,
+  `BoundaryDiagnostics`), a W002 remedy that did not say the policy alone
+  leaves W001, a model listing single-step fixes where D30 and D41 made them
+  composite, an evidence list that both claimed and denied the same
+  transcripts, and a test helper using `.expect()`. Date/Author: 2026-11-28 /
+  Claude.
 - Decision D46 (assessment finding, E002 versus C2): `E002` is decided after
   generation and fires only when the invocation produced at least one test.
   Rationale: the taxonomy says the alias plus a harness is always `E002`, but
@@ -1346,11 +1359,13 @@ states:
 - W001: `s := canon(s)`.
 - W002: `harness := canon(harness)`; or
   `attributes := Recognized(family(harness))`.
-- W003: `attributes := Absent`; or
+- W003: `attributes := Absent` together with `harness := canon(harness)` when
+  the harness has evidence (D30); or
   `attributes := Recognized(implied_harness_family(c))`.
 - E001: `attributes := Absent`; or `attributes := Recognized(Tokio)`; or
   `has_user_test_attr := true`.
-- E002: `runtime_alias := false`.
+- E002: `runtime_alias := false` together with `harness := canon(harness)` when
+  the harness has evidence (D41).
 
 ### Axioms
 
@@ -2161,12 +2176,13 @@ Not recorded, and stated here rather than left as an open item:
   states are recorded in `Progress` and in the commit sequence, but the raw
   transcripts were not archived;
 - hand-seeded fault diffs: the seeded faults named in `Verification plan` were
-  reasoned through while the lemmas were written and are not preserved as diffs;
+  reasoned through while the lemmas were written and are not preserved as
+  diffs. The seeded faults themselves are reproducible from
+  `Verification plan`, which names each one and the test expected to fail;
 - `proptest` generator seeds: no failing seed arose, so none is recorded.
 
 Recorded during implementation:
 
-- red and green transcripts per milestone;
 - nightly transcripts with the toolchain version;
 - Final test-cost measurements at the implementation head: Tokio
   `macro_compile` 545.6 s wall (542.1 s nextest) and GPUI 105.5 s wall on a
@@ -2176,9 +2192,7 @@ Recorded during implementation:
   created `policy_w001_noncanonical.stderr` and
   `policy_w002_missing_policy.stderr`; `nightly-2026-08-16` runs repaired the
   three nightly `.stderr` files, and the native warnings carry the same codes
-  and text as the stable markers;
-- seeded-fault diffs and the tests that reject them;
-- generator seeds.
+  and text as the stable markers.
 
 ## Interfaces and dependencies
 
@@ -2240,7 +2254,8 @@ pub(crate) fn classify_policy_path(path: &syn::Path, resolver: &dyn CrateResolve
 
 In `mod.rs`, `SharedPolicyDiagnostics` replaces `SharedAdapterResolutions` and
 has a constructor. It keeps the split between `resolve`, which is pure, and
-`emit_diagnostics`, which only the boundary calls. It also gains:
+`emit_native_warnings`, which only the boundary calls, beside `warning_tokens`
+for the stable channel. It also gains:
 
 - the classified *explicit* slots (D21);
 - the spans of both paths;

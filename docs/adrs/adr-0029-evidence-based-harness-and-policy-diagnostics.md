@@ -148,8 +148,9 @@ rather than the cause.
 - `codegen::policy_diagnostics` is the only emitter of harness and
   attribute-policy diagnostics, and its `selected_hint` is the only
   implementation of the precedence.
-- Only the two expansion boundaries call `emit_diagnostics`; a generated
-  scenario must never re-emit, because nightly emission is a side effect.
+- Only the two expansion boundaries emit, through `emit_native_warnings` and
+  `warning_tokens`; a generated scenario must never re-emit, because nightly
+  emission is a side effect.
 - Users who build with `-D warnings` or `#![deny(deprecated)]` see a build
   failure for the newly warned configurations; the users' guide documents the
   opt-out and the codes.
