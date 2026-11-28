@@ -292,7 +292,11 @@ conflict in `Decision log`, and escalate.
   removed the real-cargo-build test this plan never changed, so nothing was
   dropped; #986 had already moved the preparation lane onto `profile.local`.
   One signpost claim was superseded by #980 and every citation was re-verified
-  (D19).
+  (D19). A full gate run at `0d0c0f02` passed `make check-fmt`, `make lint`,
+  `make test` (48m33s: both nested-Cargo preparation passes completed, and all
+  2,588 workspace and 830 no-default-features tests passed), `make typecheck`,
+  `make markdownlint`, and `make nixie`; the preparation lane no longer times
+  out on a loaded host.
 - [ ] Approval of the plan by the user.
 - [ ] EP-M1: characterization tests and the error-shape tripwire (green).
 - [ ] EP-M2: opaque failure, step and scenario identity (red recorded, then
