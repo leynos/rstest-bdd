@@ -752,14 +752,26 @@ call, rather than dropping the variable.
 End state: a test run started through Cargo has offline mode by default.
 Recovery: revert. Remaining gap: nothing yet proves the network is unneeded.
 
-Outcome (2026-11-28): done. `offline_contract` was Red before the entry and is
-green after it; `cargo build -v` reports `Fresh rstest-bdd-harness` on a second
-build with no `Compiling rstest` line, so the entry does not invalidate
-compiled units; `.cargo/config.toml` is tracked and not gitignored, which is
-what cargo-mutants copies, so a mutation build keeps it. The published-GPUI E2E
-lockfile contract passes all eight cases with `CARGO_NET_OFFLINE=true` on the
-gate subprocess, including its `--locked was passed` assertion. Concordat
-`rust-build-defaults` reports `verdict: compliant`.
+Outcome (2026-11-28): done, with one reverted sub-step. `offline_contract` was
+Red before the entry and is green after it; `cargo build -v` reports
+`Fresh rstest-bdd-harness` on a second build with no `Compiling rstest` line,
+so the entry does not invalidate compiled units; `.cargo/config.toml` is
+tracked and not gitignored, which is what cargo-mutants copies, so a mutation
+build keeps it. Concordat `rust-build-defaults` reports `verdict: compliant`.
+
+The published-GPUI E2E lockfile gate was given `CARGO_NET_OFFLINE=true` as this
+milestone asks, passed locally, and failed on all three CI lanes of run
+46148306676. The gate depends on `stage-published-gpui-e2e`, which runs
+`cargo package`; that must resolve the published graph against the registry,
+and the workspace locks `async-executor 1.14.0`, which has since been yanked.
+Offline, Cargo cannot choose a replacement, so staging failed before the gate
+reached the `--locked` metadata check the test observes. The fallback this
+milestone prescribes — run the online stage target first — does not help,
+because the gate re-runs staging inside the same offline environment. The
+override is therefore reverted, with the reason recorded in the helper's
+docstring: this is a lockfile gate that validates against a full registry view,
+the same reason `make check-fixture-lockfiles` never passes `--offline`, not a
+test-run Cargo child.
 
 ### `EP-M4`: CI network denial
 
