@@ -54,7 +54,7 @@ serde_json.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
 rstest-bdd-macros = { workspace = true, features = ["compile-time-validation"] }
-rstest-bdd-harness = { workspace = true, features = ["testing"] }
+rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree"] }
 rustversion.workspace = true
 trybuild.workspace = true
 proptest.workspace = true
