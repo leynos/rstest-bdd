@@ -7,6 +7,7 @@
 //! This file stitches those pieces together, applying any compile-time tag
 //! filters and generating the rstest-backed test functions.
 
+mod diagnostics;
 mod feature_discovery;
 mod macro_args;
 mod module_emission;
@@ -27,6 +28,7 @@ pub(crate) use self::macro_args::{
     TestAttributeHint as ScenariosTestAttributeHint,
 };
 use self::{
+    diagnostics::{check_empty_results, generated_module_diagnostics},
     feature_discovery::collect_feature_files,
     macro_args::{
         FixtureSpec,
@@ -48,7 +50,6 @@ use crate::{
     utils::{
         errors::{error_to_tokens, normalized_dir_read_error},
         ident::sanitize_ident,
-        warnings::emit_warning,
     },
 };
 
@@ -215,22 +216,6 @@ fn parse_tag_filter(tag_lit: Option<syn::LitStr>) -> Result<Option<TagFilter>, T
     )
 }
 
-/// Provides the internal `check_empty_results` operation.
-fn check_empty_results(
-    tests: &[TokenStream2],
-    errors: &mut Vec<TokenStream2>,
-    tag_filter: Option<&TagFilter>,
-) {
-    let is_nothing_emitted = tests.is_empty() && errors.is_empty();
-    if is_nothing_emitted && let Some(filter) = tag_filter {
-        let err = syn::Error::new(
-            filter.span,
-            format!("no scenarios matched tag expression `{}`", filter.raw),
-        );
-        errors.push(error_to_tokens(&err));
-    }
-}
-
 /// Generate every scenario, then decide whether an error replaces the module.
 ///
 /// `E002` is decided after generation: an invocation that produces no test
@@ -252,31 +237,6 @@ fn generate_and_diagnose(
     Ok((tests, errors))
 }
 
-/// Run both halves of the warning channel, in order.
-fn emit_scenario_warnings(resolutions: &crate::codegen::SharedPolicyDiagnostics) -> TokenStream2 {
-    resolutions.emit_native_warnings();
-    resolutions.warning_tokens()
-}
-
-/// Warn about the deprecated `runtime` compatibility alias.
-///
-/// The alias combined with an explicit harness is an error decided before this
-/// runs, so this only ever describes the alias on its own.
-fn emit_runtime_deprecation_warning(runtime: RuntimeMode) {
-    if runtime != RuntimeMode::TokioCurrentThread {
-        return;
-    }
-    emit_warning(
-        Span::call_site(),
-        concat!(
-            "the `runtime = \"tokio-current-thread\"` syntax is ",
-            "deprecated; use ",
-            "`harness = rstest_bdd_harness_tokio::TokioHarness` instead"
-        )
-        .to_owned(),
-        None,
-    );
-}
 /// Provides the internal `scenarios` operation.
 pub(crate) fn scenarios(input: TokenStream) -> TokenStream {
     let args = syn::parse_macro_input!(input as ScenariosArgs);
@@ -367,20 +327,7 @@ fn expand_scenarios_tokens(args: ScenariosArgs) -> TokenStream2 {
         Ok(generated) => generated,
         Err(error_tokens) => return error_tokens,
     };
-    // A generated error rejects the module, so it suppresses this boundary's
-    // warnings on both channels, including the alias notice: ADR-0029 forbids
-    // a warning beside an error, whatever produced the error.
-    let is_rejected = !errors.is_empty();
-    let fallback_diagnostics = if is_rejected {
-        TokenStream2::new()
-    } else {
-        emit_scenario_warnings(&resolutions)
-    };
-    if !is_rejected {
-        // Emitted after the error decision so E002 replaces this warning for
-        // the configuration it reports, on both channels.
-        emit_runtime_deprecation_warning(runtime);
-    }
+    let fallback_diagnostics = generated_module_diagnostics(&resolutions, &errors, runtime);
 
     generate_scenarios_module(GeneratedScenariosModule {
         dir,
