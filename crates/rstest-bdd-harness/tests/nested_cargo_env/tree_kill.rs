@@ -13,7 +13,17 @@ fn process_has_stopped(pid: &str) -> std::io::Result<bool> {
         .args(["-o", "stat=", "-p", pid])
         .output()?;
     let state = String::from_utf8_lossy(&listing.stdout);
-    Ok(state.trim().is_empty() || state.trim_start().starts_with('Z'))
+    match listing.status.code() {
+        Some(0) => Ok(state.trim_start().starts_with('Z')),
+        // `ps -p` exits 1 with no output when no such process exists; any
+        // other failure is the probe's, not evidence of anything.
+        Some(1) if state.trim().is_empty() => Ok(true),
+        _ => Err(std::io::Error::other(format!(
+            "ps failed ({:?}): {}",
+            listing.status,
+            String::from_utf8_lossy(&listing.stderr)
+        ))),
+    }
 }
 
 #[test]
@@ -32,7 +42,7 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() {
         .and_then(|rest| rest.split_whitespace().next())
         .unwrap_or_else(|| panic!("the grandchild's pid must be captured: {message}"));
     let deadline = Instant::now() + Duration::from_secs(10);
-    let stopped = || process_has_stopped(pid).expect("ps is available on this platform");
+    let stopped = || process_has_stopped(pid).expect("ps can probe the process");
     while !stopped() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
     }

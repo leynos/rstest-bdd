@@ -105,13 +105,36 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
 /// pipe write ends. The tree is ended through the platform's own tool, so the
 /// crate needs no `unsafe` and no new dependency: `kill` on the child's process
 /// group (the child leads one, see [`run_bounded_with_timeout`]) on Unix, and
-/// `taskkill /T` on Windows. If the tool cannot be run, the direct child is
-/// still killed, which is what this did before.
+/// `taskkill /T` on Windows. If the tool cannot be run, or does not finish
+/// within [`KILLER_TIMEOUT`], the direct child is still killed, which is what
+/// this did before.
+///
+/// Limits: a descendant that left the child's process group (or, on Windows,
+/// was reparented away from the tree) is not reached, and the tool itself can
+/// fail. Neither stops the direct child being killed and reaped, or output
+/// collection staying bounded by [`DRAIN_GRACE`].
 fn terminate_tree(child: &mut Child) {
-    let _ = tree_killer(child.id()).status();
+    end_tree_with(child, tree_killer(child.id()), KILLER_TIMEOUT);
+}
+
+/// How long the tree-ending tool may take before it is itself killed.
+const KILLER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Run `killer` for at most `bound`, then kill and reap the direct `child`.
+fn end_tree_with(child: &mut Child, mut killer: Command, bound: Duration) {
+    if let Ok(mut running) = killer.spawn() {
+        if matches!(wait_bounded(&mut running, bound), Outcome::TimedOut) {
+            let _ = running.kill();
+        }
+        let _ = running.wait();
+    }
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[cfg(all(test, unix))]
+#[path = "bounded/tests.rs"]
+mod tests;
 
 /// The command that ends the tree rooted at `pid`.
 #[cfg(unix)]
