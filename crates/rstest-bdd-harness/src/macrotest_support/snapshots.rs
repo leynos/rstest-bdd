@@ -21,11 +21,26 @@ use std::{fs, path::Path, process::Command};
 /// in `.cargo/config.toml` supplies `true`; an explicit override therefore
 /// skips this opt-in route rather than defeating the contract, and no test
 /// needs to mutate the process environment to enforce it.
+/// # Panics
+///
+/// Panics when `RSTEST_BDD_RUN_MACROTEST` is set but offline mode does not
+/// hold. Silently returning `false` would turn an opted-in run into a skipped
+/// one, and a skipped snapshot comparison looks exactly like a passing one.
 #[must_use]
 pub fn snapshot_refresh_is_enabled() -> bool {
-    std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_some()
-        && offline_mode_holds()
-        && cargo_expand_is_available()
+    if std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_none() {
+        return false;
+    }
+    assert!(
+        offline_mode_holds(),
+        concat!(
+            "RSTEST_BDD_RUN_MACROTEST is set, so this run asked for the macrotest ",
+            "refresh route, but `CARGO_NET_OFFLINE` is not `true`: `macrotest` starts ",
+            "its own Cargo, which would resolve against the network from a test body. ",
+            "Run the route with offline mode in force, or unset the opt-in variable.",
+        )
+    );
+    cargo_expand_is_available()
 }
 
 /// Whether the process is already in offline mode.
@@ -128,6 +143,17 @@ mod tests {
 #[cfg(test)]
 mod offline_gate {
     //! The refresh route's offline precondition.
+
+    #[test]
+    fn an_unopted_run_reports_disabled() {
+        // `RSTEST_BDD_RUN_MACROTEST` is not set for the ordinary suite, so the
+        // predicate returns before it inspects the offline setting. Both this
+        // case and the contract test's "process is offline" case cover the
+        // predicate without mutating the environment.
+        if std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_none() {
+            assert!(!super::snapshot_refresh_is_enabled());
+        }
+    }
 
     #[test]
     fn offline_mode_accepts_both_documented_spellings() {

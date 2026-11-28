@@ -18,6 +18,8 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - the test invok
 import tomllib
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPO_ROOT / "Makefile"
 E2E_FIXTURE_DIR = "tests/fixtures/published-gpui-e2e"
@@ -93,46 +95,48 @@ def _run(
     )
 
 
-def run_staged_fixture_gate() -> subprocess.CompletedProcess[str]:
-    """Run the staged fixture gate with its online preparation separated out.
+@pytest.fixture(scope="module")
+def staged_fixture() -> None:
+    """Stage the fixture and fetch its committed lockfile, once, online.
 
-    Three calls on purpose, and the first two are the only online work in this
-    module. ``make stage-published-gpui-e2e`` runs ``cargo package`` for each
-    workspace crate, which must resolve the published graph against the
-    registry; the workspace locks a dependency version that has since been
-    yanked, so Cargo cannot choose a replacement offline and staging fails
-    before the gate reaches the check this test observes. The fixture's own
-    registry packages are not in the shared prefetch either, because its
-    manifest patches crate.io names onto the staged artefacts.
+    Both commands are descendants of the test session, so they are the only
+    online work here and they run *before* any lockfile is mutated: the fetch
+    therefore reads the committed lockfile, which is what AC-2 requires. The
+    staging step is unavoidable online because `cargo package` resolves the
+    published graph against the registry, and the workspace locks a dependency
+    version that has since been yanked.
 
-    Staging and fetching therefore run first, as the distinct online setup the
-    ExecPlan prescribes, and the assertion itself — Cargo's refusal to update a
-    locked file — runs with ``CARGO_NET_OFFLINE=true`` as a test-run Cargo
-    child. That keeps the guarantee that matters: no test body resolves
-    against the network.
-
-    Returns
-    -------
-    subprocess.CompletedProcess[str]
-        The gate's result once the preparation has succeeded, otherwise the
-        failing preparation's result, so the caller's message names the real
-        cause.
+    An assertion failure here reports the preparation's own cause once, rather
+    than letting a later missing `--locked` refusal be blamed for it.
     """
     then = shutil.which("make") or "make"
     cargo = shutil.which("cargo") or "cargo"
 
-    staged = _run([then, "stage-published-gpui-e2e"], cwd=REPO_ROOT, offline=False)
-    if staged.returncode != 0:
-        return staged
+    for argv, cwd in (
+        ([then, "stage-published-gpui-e2e"], REPO_ROOT),
+        ([cargo, "fetch", "--locked", "--manifest-path", str(E2E_MANIFEST)], REPO_ROOT),
+    ):
+        prepared = _run(argv, cwd=cwd, offline=False)
+        assert prepared.returncode == 0, (
+            f"the fixture preparation {argv[0]} {argv[1]} failed; an online "
+            f"setup failure is not a lockfile verdict: {prepared.stderr}"
+        )
 
-    fetched = _run(
-        [cargo, "fetch", "--locked", "--manifest-path", str(E2E_MANIFEST)],
-        cwd=REPO_ROOT,
-        offline=False,
-    )
-    if fetched.returncode != 0:
-        return fetched
 
+def run_staged_fixture_gate() -> subprocess.CompletedProcess[str]:
+    """Run only the gate's offline metadata check.
+
+    The preparation is a separate preflight (see [`staged_fixture`]), so the
+    result returned here is unambiguously Cargo's answer to the locked metadata
+    query: a failed fetch can no longer be mistaken for the refusal this test
+    asserts on.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The metadata command's result, run with offline mode enforced.
+    """
+    cargo = shutil.which("cargo") or "cargo"
     return _run(
         [cargo, "metadata", "--locked", "--format-version", "1"],
         cwd=REPO_ROOT / E2E_FIXTURE_DIR,
@@ -256,7 +260,9 @@ def test_e2e_target_keeps_its_locked_test_command() -> None:
     )
 
 
-def test_staged_fixture_gate_fails_when_the_lockfile_is_stale() -> None:
+def test_staged_fixture_gate_fails_when_the_lockfile_is_stale(
+    staged_fixture: None,
+) -> None:
     """A stale staged lockfile fails the dedicated gate, so the check fails."""
     # Simulate the drift this fix exists to catch: demote the recorded `ctor`
     # version below the staged crate's requirement, which is exactly the state
