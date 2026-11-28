@@ -12,10 +12,16 @@
 
 use std::{
     io,
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(windows)]
+use process_wrap::std::JobObject;
+#[cfg(unix)]
+use process_wrap::std::ProcessGroup;
+use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use super::drain::Drain;
 
@@ -59,21 +65,17 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 ///
 /// As [`run_bounded`].
 pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
-    // On Unix the child leads its own process group, so a timeout can end the
-    // whole tree rather than only the direct child.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(cmd, 0);
-    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let Some(stdout_pipe) = child.stdout.take() else {
+    let mut child = spawn_in_its_own_tree(cmd)?;
+    let Some(stdout_pipe) = child.stdout().take() else {
         return Err(broken_pipe("stdout"));
     };
-    let Some(stderr_pipe) = child.stderr.take() else {
+    let Some(stderr_pipe) = child.stderr().take() else {
         return Err(broken_pipe("stderr"));
     };
     let mut stdout = Drain::spawn(stdout_pipe);
     let mut stderr = Drain::spawn(stderr_pipe);
 
-    match wait_bounded(&mut child, timeout) {
+    match wait_bounded(child.as_mut(), timeout) {
         Outcome::Exited(status) => Ok(Output {
             status,
             // Measured from the exit, not from the spawn: the child may have
@@ -99,67 +101,43 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
     }
 }
 
+/// Spawn `cmd` with both output pipes, as the leader of a tree it can be killed
+/// through.
+///
+/// `process-wrap` gives a Unix process group and a Windows job object behind a
+/// safe API, so ending the tree needs no `unsafe` and no helper process. The
+/// wrapper takes the [`Command`] by value, so `cmd` is left holding only its
+/// program, arguments and working directory: callers run a command once, and
+/// the environment it was given travels with the spawned copy.
+fn spawn_in_its_own_tree(cmd: &mut Command) -> io::Result<Box<dyn ChildWrapper>> {
+    let mut placeholder = Command::new(cmd.get_program());
+    placeholder.args(cmd.get_args());
+    if let Some(directory) = cmd.get_current_dir() {
+        placeholder.current_dir(directory);
+    }
+    let mut wrapped = CommandWrap::from(std::mem::replace(cmd, placeholder));
+    wrapped
+        .command_mut()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    wrapped.wrap(ProcessGroup::leader());
+    #[cfg(windows)]
+    wrapped.wrap(JobObject);
+    wrapped.spawn()
+}
+
 /// End the child and its descendants, then reap the direct child.
 ///
 /// A descendant that survives its parent keeps the build-directory lock and the
-/// pipe write ends. The tree is ended through the platform's own tool, so the
-/// crate needs no `unsafe` and no new dependency: `kill` on the child's process
-/// group (the child leads one, see [`run_bounded_with_timeout`]) on Unix, and
-/// `taskkill /T` on Windows. If the tool cannot be run, or does not finish
-/// within [`KILLER_TIMEOUT`], the direct child is still killed, which is what
-/// this did before.
+/// pipe write ends. Killing the wrapped child signals the whole process group
+/// (Unix) or terminates the job object (Windows) before the direct child is
+/// reaped.
 ///
-/// Limits: a descendant that left the child's process group (or, on Windows,
-/// was reparented away from the tree) is not reached, and the tool itself can
-/// fail. Neither stops the direct child being killed and reaped, or output
+/// Limits: a descendant that left the group or the job (a daemon that made its
+/// own session, say) is not reached. Neither that nor a failed kill stops output
 /// collection staying bounded by [`DRAIN_GRACE`].
-fn terminate_tree(child: &mut Child) {
-    end_tree_with(child, tree_killer(child.id()), KILLER_TIMEOUT);
-}
-
-/// How long the tree-ending tool may take before it is itself killed.
-const KILLER_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Run `killer` for at most `bound`, then kill and reap the direct `child`.
-fn end_tree_with(child: &mut Child, mut killer: Command, bound: Duration) {
-    if let Ok(mut running) = killer.spawn() {
-        if matches!(wait_bounded(&mut running, bound), Outcome::TimedOut) {
-            let _ = running.kill();
-        }
-        let _ = running.wait();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(all(test, unix))]
-#[path = "bounded/tests.rs"]
-mod tests;
-
-/// The command that ends the tree rooted at `pid`.
-#[cfg(unix)]
-fn tree_killer(pid: u32) -> Command {
-    let mut killer = Command::new("kill");
-    killer.args(["-s", "KILL", "--"]).arg(format!("-{pid}"));
-    silenced(killer)
-}
-
-/// The command that ends the tree rooted at `pid`.
-#[cfg(not(unix))]
-fn tree_killer(pid: u32) -> Command {
-    let mut killer = Command::new("taskkill");
-    killer.args(["/PID", &pid.to_string(), "/T", "/F"]);
-    silenced(killer)
-}
-
-/// Discard the killer's own streams: only its effect matters.
-fn silenced(mut command: Command) -> Command {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    command
-}
+fn terminate_tree(child: &mut Box<dyn ChildWrapper>) { let _ = child.kill(); }
 
 /// Result of the bounded wait.
 enum Outcome {
@@ -172,7 +150,7 @@ enum Outcome {
 }
 
 /// Poll the child until it exits, the deadline passes, or waiting fails.
-fn wait_bounded(child: &mut Child, timeout: Duration) -> Outcome {
+fn wait_bounded(child: &mut dyn ChildWrapper, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {

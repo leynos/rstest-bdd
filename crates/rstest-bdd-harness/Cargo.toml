@@ -21,6 +21,7 @@ test-support = []
 
 [dependencies]
 cargo_metadata.workspace = true
+process-wrap.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

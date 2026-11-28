@@ -36,6 +36,9 @@ gherkin = { version = "0.16", default-features = false, features = ["parser"] }
 inventory = "0.3"
 regex = "1.12.2"
 thiserror = "2.0"
+# A Unix process group and a Windows job object behind a safe API, so a timed-out
+# nested command takes its descendants with it without `unsafe` in this tree.
+process-wrap = { version = "9.0.1", default-features = false, features = ["std", "process-group", "job-object"] }
 derive_more = { version = "2.1", features = ["deref", "from", "into_iterator"] }
 quote = "1"
 syn = { version = "3", features = ["full", "extra-traits", "visit"] }
