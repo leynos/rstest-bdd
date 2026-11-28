@@ -133,15 +133,17 @@ off keeps a one-command escape for a developer who needs to fetch something new.
 
 ### The proof profile
 
-`profile.offline-proof` declares one wrapper rule that runs every test on Linux
-through `unshare --net --map-current-user`. The Linux coverage lanes select it
-with `NEXTEST_PROFILE`, so a green run means the suite completed with no
-network to reach. The runner configuration relaxes Ubuntu's AppArmor
-restriction on unprivileged user namespaces and then proves the wrapper starts,
-so a lane that cannot relax it fails instead of passing tests the wrapper never
-wrapped. The compiler cache moves to `SCCACHE_SERVER_UDS` because a private
-namespace has its own loopback and sccache's default TCP port does not exist
-inside it.
+`profile.offline-proof` declares one wrapper rule that runs every Nextest test
+on Linux through `unshare --net --map-current-user`. The Linux coverage lanes
+select it with `NEXTEST_PROFILE`, so a green run means the suite completed with
+no network to reach. The action's separate doc-test route runs outside that
+wrapper: it inherits the prefetch and the `[env]` default, and this ADR records
+the boundary rather than claiming more. The runner configuration relaxes
+Ubuntu's AppArmor restriction on unprivileged user namespaces and then proves
+the wrapper starts, so a lane that cannot relax it fails instead of passing
+tests the wrapper never wrapped. The compiler cache moves to
+`SCCACHE_SERVER_UDS` because a private namespace has its own loopback and
+sccache's default TCP port does not exist inside it.
 
 ### The negative control
 

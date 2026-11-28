@@ -55,12 +55,19 @@ fn fetch_without_offline_mode(dir: &std::path::Path) -> std::io::Result<std::pro
 
 /// Whether this run is the one that executes inside the wrapper.
 ///
-/// Only the `offline-proof` profile runs the network namespace. Outside it the
-/// child would really reach the network, find the package missing, and report
-/// the *other* message, so the test would accuse the code of a defect that is
-/// the lane's own. Gating on the variable rather than on the platform keeps the
-/// cost where the proof is.
-fn is_proof_run() -> bool { env::var("NEXTEST_PROFILE").as_deref() == Ok("offline-proof") }
+/// Three conditions, and all three matter. The profile must be the proof
+/// profile, because that is what declares the wrapper; the wrapper rule is
+/// Linux-only, so another platform setting the same variable would run this
+/// unproven; and the run must be Nextest's, because only Nextest applies
+/// wrapper scripts at all — a plain `cargo test` inherits the variable and
+/// nothing else. Without the last two, this test would remove the offline
+/// setting and make a real registry request on a lane with no denial, which is
+/// the opposite of what it exists to prove.
+fn is_proof_run() -> bool {
+    cfg!(target_os = "linux")
+        && env::var("NEXTEST_PROFILE").as_deref() == Ok("offline-proof")
+        && env::var_os("NEXTEST_RUN_ID").is_some()
+}
 
 /// A child that is free to use the network, and has none, must fail on that.
 ///

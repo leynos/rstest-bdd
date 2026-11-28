@@ -26,8 +26,12 @@ After this change, three things are true and observable:
    downloads what the tests need, and it reads only committed lockfiles.
 2. If a locked package is missing from the cache, a Nextest run stops before any
    test starts, with a message naming the package. No test deadline is consumed.
-3. A CI run proves the contract by running every Linux test process in a network
-   namespace that has no route out. The suite still passes.
+3. A CI run proves the contract by running every Nextest-executed Linux test in
+   a network namespace that has no route out. The suite still passes. Doc tests
+   are a separate route the coverage action runs with plain `cargo test --doc`
+   after the wrapped run, so they are covered by the prefetch and the `[env]`
+   default but not by the namespace; that boundary is recorded rather than
+   claimed away.
 
 `cargo bdd` keeps its behaviour for its real users. It may still fetch
 dependencies when somebody runs it in their own project.
@@ -124,8 +128,9 @@ All counts exclude this ExecPlan file, per the ExecPlan convention.
   namespace.
 - Risk: experimental Nextest features change. Severity: medium. Likelihood: low.
   Mitigation: declare `nextest-version`, and pin behaviour with contract tests.
-  CI installs Nextest 0.9.120 through the coverage action; wrapper `env` needs
-  0.9.131, so this plan does not use it.
+  CI installs Nextest through the coverage action (0.9.145 at the pin this
+  change was validated against); wrapper `env` needs 0.9.131, so this plan does
+  not use it.
 - Risk: PR 916 (issue 910) and PR 782 (issue 751) change the same files.
   Severity: medium. Likelihood: high. Mitigation: see
   `Sequencing with related work` below, and repeat the audit after any rebase.
@@ -243,7 +248,7 @@ All counts exclude this ExecPlan file, per the ExecPlan convention.
   `0.9.98` that introduced setup scripts. Evidence: a custom profile inherits
   `profile.default.scripts` only from 0.9.115, and `EP-M4`'s `offline-proof`
   profile depends on that inheritance. Impact: the shared coverage action's
-  installer pins cargo-nextest 0.9.120, so CI satisfies the floor; a developer
+  installer pins cargo-nextest 0.9.145, so CI satisfies the floor; a developer
   with an older local Nextest gets a refusal rather than a silently inert
   configuration.
 - Observation: the Concordat reader never inspects a workflow file's `run:`
@@ -559,26 +564,27 @@ calls that target, from `.github/workflows/mutation-testing.yml`.
 Layer 1 means an explicit change at the spawn. Layer 2 means the `[env]`
 default. Line numbers are for the base revision.
 
-| Area          | Spawn site                                                                   | Command                              | Today                | Plan                                      |
-| ------------- | ---------------------------------------------------------------------------- | ------------------------------------ | -------------------- | ----------------------------------------- |
-| Clippy UI     | `crates/rstest-bdd/tests/trybuild_macros.rs:185`                             | `cargo clippy --locked`              | Online               | Layer 1: add `--offline`                  |
-| trybuild      | `trybuild-1.0.122/src/cargo.rs:49`, all four compile suites                  | build, check, run, clean             | Offline, not locked  | No change; Layer 2 as a backstop          |
-| trybuild      | `trybuild-1.0.122/src/cargo.rs:100`                                          | `metadata --no-deps`                 | Needs no packages    | Layer 2                                   |
-| trybuild      | `crates/rstest-bdd/tests/trybuild_macros/staging.rs:216`                     | full `cargo metadata`                | Online               | Layer 1: `no_deps` and the variable       |
-| Whitaker      | `crates/rstest-bdd/tests/trybuild_macros/whitaker.rs:67`                     | `cargo dylint --version`             | Probe                | Layer 1: the variable                     |
-| Whitaker      | `crates/rstest-bdd/tests/trybuild_macros/whitaker.rs:112`                    | `make lint-whitaker`                 | Online               | Layer 1: the variable                     |
-| macrotest     | `crates/rstest-bdd-harness/src/macrotest_support.rs:34`                      | `cargo expand --version`             | Probe                | Layer 1: the variable                     |
-| macrotest     | `crates/rstest-bdd-harness/src/macrotest_support.rs:90`                      | `metadata --no-deps`                 | Needs no packages    | Layer 1: the variable                     |
-| macrotest     | `macrotest-1.2.1/src/cargo.rs`, opt-in                                       | full metadata, `cargo expand`        | Online               | Layer 2                                   |
-| Binary helper | `crates/rstest-bdd-harness/src/binary_test_support.rs:158`                   | `metadata --no-deps`                 | Needs no packages    | Layer 1: the variable                     |
-| Binary helper | `crates/rstest-bdd-harness/src/binary_test_support.rs:235`                   | `cargo build --bin`                  | Online               | Layer 1: `--locked --offline`             |
-| cargo-bdd     | `crates/cargo-bdd/src/registry/mod.rs:115` and `:242`, via tests             | full metadata, `test --no-run`       | Online               | `cli_child_environment` adds the variable |
-| cargo-bdd     | `crates/cargo-bdd/tests/nested_target/mod.rs:75`                             | `metadata --no-deps`                 | Needs no packages    | Same environment                          |
-| Rebuild tests | `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/process.rs:98` | `test`, `metadata`                   | `--locked --offline` | Layer 1: the variable, last               |
-| Rebuild tests | `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness.rs:259`        | `clean -p`                           | Online               | Fixed by the row above                    |
-| Server        | `crates/rstest-bdd-server/src/discovery/workspace.rs:55`, via tests          | `metadata --no-deps`                 | Needs no packages    | Production unchanged; Layer 2             |
-| Example       | `examples/todo-cli/tests/cli.rs:7`                                           | helper above                         | Online               | Fixed by the helper                       |
-| Python        | `scripts/tests/test_published_gpui_e2e_lockfile_contract.py:73`              | `cargo package`, `metadata --locked` | Online               | Set the variable on the subprocess        |
+| Area            | Spawn site                                                                   | Command                              | Today                | Plan                                      |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------ | -------------------- | ----------------------------------------- |
+| Clippy UI       | `crates/rstest-bdd/tests/trybuild_macros.rs:185`                             | `cargo clippy --locked`              | Online               | Layer 1: add `--offline`                  |
+| trybuild        | `trybuild-1.0.122/src/cargo.rs:49`, all four compile suites                  | build, check, run, clean             | Offline, not locked  | No change; Layer 2 as a backstop          |
+| trybuild        | `trybuild-1.0.122/src/cargo.rs:100`                                          | `metadata --no-deps`                 | Needs no packages    | Layer 2                                   |
+| trybuild        | `crates/rstest-bdd/tests/trybuild_macros/staging.rs:216`                     | full `cargo metadata`                | Online               | Layer 1: `no_deps` and the variable       |
+| Whitaker        | `crates/rstest-bdd/tests/trybuild_macros/whitaker.rs:67`                     | `cargo dylint --version`             | Probe                | Layer 1: the variable                     |
+| Whitaker        | `crates/rstest-bdd/tests/trybuild_macros/whitaker.rs:112`                    | `make lint-whitaker`                 | Online               | Layer 1: the variable                     |
+| macrotest       | `crates/rstest-bdd-harness/src/macrotest_support.rs:34`                      | `cargo expand --version`             | Probe                | Layer 1: the variable                     |
+| macrotest       | `crates/rstest-bdd-harness/src/macrotest_support.rs:90`                      | `metadata --no-deps`                 | Needs no packages    | Layer 1: the variable                     |
+| macrotest       | `macrotest-1.2.1/src/cargo.rs`, opt-in                                       | full metadata, `cargo expand`        | Online               | Layer 2                                   |
+| Binary helper   | `crates/rstest-bdd-harness/src/binary_test_support.rs:158`                   | `metadata --no-deps`                 | Needs no packages    | Layer 1: the variable                     |
+| Binary helper   | `crates/rstest-bdd-harness/src/binary_test_support.rs:235`                   | `cargo build --bin`                  | Online               | Layer 1: `--locked --offline`             |
+| cargo-bdd       | `crates/cargo-bdd/src/registry/mod.rs:115` and `:242`, via tests             | full metadata, `test --no-run`       | Online               | `cli_child_environment` adds the variable |
+| cargo-bdd       | `crates/cargo-bdd/tests/nested_target/mod.rs:75`                             | `metadata --no-deps`                 | Needs no packages    | Same environment                          |
+| Rebuild tests   | `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness/process.rs:98` | `test`, `metadata`                   | `--locked --offline` | Layer 1: the variable, last               |
+| Rebuild tests   | `crates/rstest-bdd/tests/feature_rebuild_invalidation/harness.rs:259`        | `clean -p`                           | Online               | Fixed by the row above                    |
+| Server          | `crates/rstest-bdd-server/src/discovery/workspace.rs:55`, via tests          | `metadata --no-deps`                 | Needs no packages    | Production unchanged; Layer 2             |
+| Example         | `examples/todo-cli/tests/cli.rs:7`                                           | helper above                         | Online               | Fixed by the helper                       |
+| Prelude fixture | `crates/rstest-bdd/tests/prelude_fixture/support.rs:181`                     | `test --locked --offline`            | Already offline      | No change; asserted by inspection         |
+| Python          | `scripts/tests/test_published_gpui_e2e_lockfile_contract.py:73`              | `cargo package`, `metadata --locked` | Online               | Set the variable on the subprocess        |
 
 Reviewed and out of scope, because no test spawns them:
 `make check-published-gpui`, `make e2e-published-gpui`,
@@ -1202,10 +1208,10 @@ the contract goes in `docs/developers-guide.md` under `EP-M5`, per the
 abstraction policy in `AGENTS.md`.
 
 Tool versions: Nextest at least 0.9.98 for experimental setup and wrapper
-scripts, which the action's 0.9.120 satisfies on paper, though the prototypes
-ran only on 0.9.133, so `EP-M0` must confirm it on CI; `unshare` from
-util-linux 2.37 or later for `--map-current-user`; `sccache` with
-`SCCACHE_SERVER_UDS`, against CI's 0.12.0.
+scripts, which the action's 0.9.145 satisfies, though the prototypes ran only
+on 0.9.133, so `EP-M0` must confirm it on CI; `unshare` from util-linux 2.37 or
+later for `--map-current-user`; `sccache` with `SCCACHE_SERVER_UDS`, against
+CI's 0.12.0.
 
 External documentation consulted:
 

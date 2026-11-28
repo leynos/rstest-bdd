@@ -19,10 +19,22 @@ pub fn snapshot_refresh_is_enabled() -> bool {
 }
 
 fn cargo_expand_is_available() -> bool {
-    Command::new("cargo")
-        .args(["expand", "--version"])
+    expand_probe_command()
         .output()
         .is_ok_and(|output| output.status.success())
+}
+
+/// Build the `cargo expand --version` availability probe.
+///
+/// Offline, because the probe reads only its own version and a test run must
+/// not resolve anything: the macrotest route is opt-in, but a developer who
+/// enables it should still not turn a version check into a registry request.
+fn expand_probe_command() -> Command {
+    let mut command = Command::new("cargo");
+    command
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(["expand", "--version"]);
+    command
 }
 
 /// Reads a snapshot file at `path`, panicking with file context on failure.
@@ -66,4 +78,28 @@ pub fn assert_snapshot_omits(path: &Path, needle: &str) {
         "expected {} to omit {needle:?}",
         path.display(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    //! Argument and environment assertions for the expand probe.
+
+    use std::{ffi::OsStr, process::Command};
+
+    use super::expand_probe_command;
+
+    #[test]
+    fn the_expand_probe_runs_offline() {
+        let command: Command = expand_probe_command();
+        let offline = command
+            .get_envs()
+            .find(|(key, _)| *key == OsStr::new("CARGO_NET_OFFLINE"))
+            .and_then(|(_, value)| value);
+
+        assert_eq!(
+            offline,
+            Some(OsStr::new("true")),
+            "the `cargo expand --version` probe must run offline"
+        );
+    }
 }
