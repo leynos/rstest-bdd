@@ -10,10 +10,11 @@
 //! it was given, [`classify`](classify) turns each into a [`SlotClass`],
 //! [`diagnose`](model::diagnose) decides the findings, and the renderer turns
 //! them into warnings carrying a stable code and a fix. Resolution is pure and
-//! side-effect free: only the owning boundary calls
-//! [`SharedPolicyDiagnostics::emit_diagnostics`], and `scenarios!` calls it
-//! once however many tests it generates, so the cardinality contract is
-//! structural rather than counted.
+//! side-effect free: only the owning boundary emits through
+//! [`SharedPolicyDiagnostics::emit_native_warnings`] and collects
+//! [`SharedPolicyDiagnostics::warning_tokens`], and it does so once however
+//! many tests it generates, so the cardinality contract is structural rather
+//! than counted.
 //!
 //! The module is deliberately separate from `codegen::scenario::emit`, which
 //! assembles the generated test item; this one owns only diagnostics.
@@ -278,11 +279,7 @@ impl SharedPolicyDiagnostics {
     /// so the boundary decides whether the error applies after generation.
     pub(crate) fn errors(&self) -> Option<TokenStream2> {
         let state = self.state.as_ref()?;
-        if let Some(error) = &state.manifest_error {
-            let message = format!(
-                "rstest-bdd cannot read the Cargo manifest, so harness and \
-                 attribute-policy paths cannot be resolved: {error}"
-            );
+        if let Some(message) = &state.manifest_error {
             return Some(
                 syn::Error::new(proc_macro2::Span::call_site(), message).into_compile_error(),
             );

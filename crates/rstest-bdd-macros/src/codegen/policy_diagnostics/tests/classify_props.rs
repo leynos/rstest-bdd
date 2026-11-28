@@ -212,7 +212,9 @@ fn decorate(path: &syn::Path, prefixes: &[String]) -> syn::Path {
     let mut segments: Vec<syn::PathSegment> = path.segments.iter().cloned().collect();
     for prefix in prefixes {
         let ident = syn::Ident::new(prefix, Span::call_site());
-        let tail = segments.pop().expect("a witness has at least one segment");
+        let Some(tail) = segments.pop() else {
+            panic!("a witness has at least one segment");
+        };
         segments.push(syn::parse_quote!(#ident));
         segments.push(tail);
     }
