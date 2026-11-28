@@ -90,7 +90,22 @@ fn dylint_probe_command() -> Command {
     command
 }
 
-fn whitaker_available() -> bool { command_succeeds(Command::new("whitaker").arg("--version")) }
+/// Build the `whitaker --version` availability probe.
+///
+/// The launcher starts its own `cargo dylint --version` child, which the
+/// whole-workspace trace caught as the one probe reaching Cargo without the
+/// variable: setting it here covers the child too, and keeps the exclusion
+/// audit's offender list to operations that never touch a manifest.
+fn whitaker_probe_command() -> Command {
+    let mut command = Command::new("whitaker");
+    command.env("CARGO_NET_OFFLINE", "true").arg("--version");
+    command
+}
+
+fn whitaker_available() -> bool {
+    let mut command = whitaker_probe_command();
+    command_succeeds(&mut command)
+}
 
 fn command_succeeds(command: &mut Command) -> bool {
     match command.output() {
@@ -173,9 +188,14 @@ fn the_whitaker_fixture_command_inherits_no_coverage_instrumentation() {
 #[test]
 fn both_whitaker_commands_run_offline() {
     let probe = dylint_probe_command();
+    let launcher = whitaker_probe_command();
     let gate = whitaker_lint_command(Utf8Path::new("."));
 
-    for (label, command) in [("dylint probe", &probe), ("lint gate", &gate)] {
+    for (label, command) in [
+        ("dylint probe", &probe),
+        ("launcher probe", &launcher),
+        ("lint gate", &gate),
+    ] {
         let offline = command
             .get_envs()
             .find(|(key, _)| *key == std::ffi::OsStr::new("CARGO_NET_OFFLINE"))

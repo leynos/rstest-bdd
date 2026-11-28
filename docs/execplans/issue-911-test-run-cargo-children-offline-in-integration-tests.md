@@ -1102,13 +1102,19 @@ children carrying `NEXTEST_RUN_ID`, 605 Cargo children, and **170 with neither
 a flag nor the variable**. Every offender is a non-network operation: 115
 `cargo -vV` version queries, 28 `cargo metadata --no-deps` (which does not
 fetch dependencies), 23 `cargo locate-project` (resolves a manifest path) and 4
-`cargo dylint --version` probes. They are the audit table's Layer-2 rows, plus
-`locate-project` and the dylint probe, which the table did not list because it
-audits spawns rather than version queries. Everything else still carried its
-own evidence: 283 `--offline`, 40 `metadata` with the variable, 26 `test` with
-the variable, 15 `tree`, 14 `fetch`, 12 `clippy`, 10 `dylint` with the
-variable, 8 `-vV` with the variable, 7 `--color`, 6 `check`, 3 `metadata` with
-a flag, 3 `--color` with the variable, 2 `test` with a flag and 2 `build`.
+`cargo dylint --version` probes. The last four are the interesting ones: they
+are children of `whitaker --version`, a third-party launcher that runs its own
+`cargo dylint --version`, so they were spawned by a tool this repository does
+not construct. The audit table does list this repository's *own* dylint probe
+(which does set the variable); it does not list the launcher's child, because
+the table audits spawns written here. Covering it meant setting the variable on
+the `whitaker --version` probe as well, which the same commit does, so the
+remaining offenders are the Layer-2 rows and `locate-project` only. Everything
+else still carried its own evidence: 283 `--offline`, 40 `metadata` with the
+variable, 26 `test` with the variable, 15 `tree`, 14 `fetch`, 12 `clippy`, 10
+`dylint` with the variable, 8 `-vV` with the variable, 7 `--color`, 6 `check`, 3
+`metadata` with a flag, 3 `--color` with the variable, 2 `test` with a flag
+and 2 `build`.
 
 The earlier, narrower exclusion run over `step_macros_compile` is superseded by
 this one and kept only as history.

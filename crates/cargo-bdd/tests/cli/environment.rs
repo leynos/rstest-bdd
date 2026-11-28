@@ -310,3 +310,31 @@ fn cli_child_environment_forces_offline_mode(#[case] inherited: Option<&str>) ->
     );
     Ok(())
 }
+
+/// A mixed-case inherited name cannot override the enforced offline setting.
+///
+/// Windows environment names are case-insensitive, so `cargo_net_offline` and
+/// `CARGO_NET_OFFLINE` name one variable there. The environment map is keyed by
+/// the exact `OsString`, so without the case-insensitive removal the lower-case
+/// entry would survive as a second key and be applied after the enforced one.
+#[test]
+fn a_mixed_case_offline_name_cannot_override_the_default() -> io::Result<()> {
+    let vars = vec![(OsString::from("cargo_net_offline"), OsString::from("false"))];
+
+    let child = cli_child_environment(vars)?;
+
+    assert_eq!(
+        child.get("CARGO_NET_OFFLINE"),
+        Some(OsStr::new("true")),
+        "the enforced offline value must be the one the child reads"
+    );
+    if cfg!(windows) {
+        assert_eq!(
+            child.get("cargo_net_offline"),
+            None,
+            "Windows treats the names as one variable, so the inherited entry \
+             must be removed rather than left to win on application order"
+        );
+    }
+    Ok(())
+}

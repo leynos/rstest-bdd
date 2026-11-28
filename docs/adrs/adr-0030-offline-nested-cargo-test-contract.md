@@ -50,9 +50,12 @@ builds unusable and without depending on a single tool's behaviour.
 
 ### Functional requirements
 
-- Before any test binary starts, every manifest a test spawns Cargo against is
-  fetched with `--locked --offline`, so a cold cache is a hard failure at the
-  start of the run rather than a network request during it.
+- Every manifest a test spawns Cargo against is fetched with `--locked` by the
+  prefetch, and validated with `--locked --offline` by the Nextest setup
+  scripts before any test binary starts. Prefetching and validation are
+  separate steps: the prefetch may reach the network once, deliberately; the
+  validation may not, so a cold cache is a hard failure at the start of the run
+  rather than a network request during it.
 - Every Cargo spawn this repository constructs passes `--offline` (with
   `--locked` where it compiles) and sets `CARGO_NET_OFFLINE` on the child.
 - A Cargo process started by a test but not constructed by this repository
@@ -108,11 +111,20 @@ closed on its own, and the negative control shows the last one is real.
 ### The prefetch
 
 `make prefetch-fixture-deps` fetches the root workspace and every discovered
-fixture manifest with `--locked`. Nextest runs one setup script per manifest
-before any test binary starts, so a cold cache is a startup failure with a
-named command. `offline_test_contract_test.py` keeps the literal setup-script
-list equal to the manifests tests spawn, so a new fixture cannot be added
-without its prefetch.
+fixture manifest with `--locked`. Nextest then runs one setup script per
+manifest with `--locked --offline` before any test binary starts, so the same
+set is validated against the cache the prefetch filled, and a cold cache is a
+startup failure with a named command.
+
+The parity gate covers **discovered standalone fixtures**: manifests found by
+`fixture_lockfile_discovery.py`, which is the same discovery the lockfile gate
+uses. Spawn sites outside that discovery are not gated by it — the UI-lint
+crate, the rebuild-invalidation and feature-addition fixtures are listed
+literally, and a spawn this repository constructs but discovery does not see
+would need its own setup entry and its own assertion. The guarantee is
+therefore "every manifest the discovery finds, plus the ones named in the
+list", not "every manifest any code might spawn"; the EP-M2 builder tests and
+the execution trace cover the remainder.
 
 ### Offline evidence at every repository-owned spawn
 

@@ -253,7 +253,14 @@ def test_the_compiler_cache_is_reachable_from_the_namespace(
     """
     if (step.get("env", {}) or {}).get("NEXTEST_PROFILE") != PROOF_PROFILE:
         return
-    runs = "\n".join(str(candidate.get("run", "")) for candidate in steps(job))
+    job_steps = steps(job)
+    coverage_index = job_steps.index(step)
+    # Only the steps that run before the suite. An assignment after it would
+    # satisfy a whole-job search while leaving the wrapped run with the TCP
+    # port it cannot reach.
+    runs = "\n".join(
+        str(candidate.get("run", "")) for candidate in job_steps[:coverage_index]
+    )
     if "RUSTC_WRAPPER=" not in runs:
         return
     assert "SCCACHE_SERVER_UDS=" in runs, (
