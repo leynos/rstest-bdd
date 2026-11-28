@@ -1061,12 +1061,14 @@ The whole-workspace run the plan requires was added after the completeness
 assessment named its absence: `strace -f -e trace=execve` over
 `cargo nextest run --workspace --all-targets --all-features` recorded 6226
 `execve` calls, 5477 of them children carrying `NEXTEST_RUN_ID`, and **665
-Cargo children with zero violations**. The shapes, by subcommand and the
-evidence each carried: 319 `--offline`, 123 `-vV`, 87 `metadata` with the
-variable, 54 `metadata`/`tree`/ `locate-project` with the variable, 27 `test`
-with the variable, 21 `dylint` with the variable, 16 `tree` with a flag, 14
-`fetch`, 12 `clippy`, 8 `check`, 10 `--color`, 4 `test` with a flag, 3
-`--color` with the variable, 2 `build`.
+Cargo children with zero violations**. The shapes below are counted per
+`(subcommand, evidence)` pair and therefore **overlap**: a child carrying both
+a flag and the variable appears in two rows, which is why the row counts exceed
+665. The rows are 319 `--offline`, 123 `-vV`, 87 `metadata` with the variable,
+54 `metadata`/`tree`/`locate-project` with the variable, 27 `test` with the
+variable, 21 `dylint` with the variable, 16 `tree` with a flag, 14 `fetch`, 12
+`clippy`, 8 `check`, 10 `--color`, 4 `test` with a flag, 3 `--color` with the
+variable and 2 `build`.
 
 The Layer-2 exclusion run removed the `[env]` entry, re-prepared the fixture
 trees (the preparation fingerprint covers the Cargo configuration, so the stamp

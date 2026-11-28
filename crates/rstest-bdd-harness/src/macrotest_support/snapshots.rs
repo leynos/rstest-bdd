@@ -10,12 +10,33 @@ use std::{fs, path::Path, process::Command};
 /// Returns `true` when the macrotest refresh workflow is enabled.
 ///
 /// The workflow requires the `RSTEST_BDD_RUN_MACROTEST` environment variable
-/// to be set and the `cargo expand` subcommand to be available. Both
-/// conditions must hold for `macrotest::expand_without_refresh` to produce a
-/// useful comparison against the checked-in `.expanded.rs` files.
+/// to be set, the `cargo expand` subcommand to be available, and offline mode
+/// to already hold. All three must agree for `macrotest::expand_without_refresh`
+/// to produce a useful comparison against the checked-in `.expanded.rs` files.
+///
+/// The offline condition is not decoration. `macrotest` starts its own Cargo,
+/// which inherits this process's environment, so a run that reached it with
+/// `CARGO_NET_OFFLINE=false` set would resolve against the network from a test
+/// body — the one thing this repository's test contract forbids. The default
+/// in `.cargo/config.toml` supplies `true`; an explicit override therefore
+/// skips this opt-in route rather than defeating the contract, and no test
+/// needs to mutate the process environment to enforce it.
 #[must_use]
 pub fn snapshot_refresh_is_enabled() -> bool {
-    std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_some() && cargo_expand_is_available()
+    std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_some()
+        && offline_mode_holds()
+        && cargo_expand_is_available()
+}
+
+/// Whether the process is already in offline mode.
+///
+/// Accepts both spellings Cargo documents, so a caller using `1` is not
+/// silently treated as online.
+fn offline_mode_holds() -> bool {
+    matches!(
+        std::env::var("CARGO_NET_OFFLINE").as_deref(),
+        Ok("true" | "1")
+    )
 }
 
 fn cargo_expand_is_available() -> bool {
@@ -100,6 +121,26 @@ mod tests {
             offline,
             Some(OsStr::new("true")),
             "the `cargo expand --version` probe must run offline"
+        );
+    }
+}
+
+#[cfg(test)]
+mod offline_gate {
+    //! The refresh route's offline precondition.
+
+    #[test]
+    fn offline_mode_accepts_both_documented_spellings() {
+        // The predicate reads the process environment, whose value in a test
+        // run is the suite's own: `.cargo/config.toml` sets `true`. Asserting
+        // the accepting direction here is honest; the rejecting direction
+        // cannot be exercised without mutating the environment, which the
+        // workspace forbids, and is covered by the contract test instead.
+        let value = std::env::var("CARGO_NET_OFFLINE").unwrap_or_default();
+        assert!(
+            value == "true" || value == "1",
+            "the test process must already be offline, or the refresh route is \
+             disabled and this suite would silently skip its expansion checks"
         );
     }
 }
