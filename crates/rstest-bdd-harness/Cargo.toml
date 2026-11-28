@@ -36,6 +36,7 @@ tracing.workspace = true
 # caller passing `--all-features`.
 rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree"] }
 camino.workspace = true
+cap-std.workspace = true
 insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true
