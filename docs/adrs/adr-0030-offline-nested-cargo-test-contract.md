@@ -165,6 +165,31 @@ naming a package that cannot exist, so the child must consult the index.
 Denied, it reports `unable to update registry`; with the wrapper removed it
 reports `no matching package` and the test fails.
 
+### Refusing rather than skipping
+
+Two opt-in test routes can start Cargo of their own, outside the builders that
+construct a command explicitly, so the contract reaches them through their
+preconditions rather than through an argument list.
+
+The **macrotest refresh route** is opt-in through `RSTEST_BDD_RUN_MACROTEST`.
+`macrotest::expand_without_refresh` starts its own Cargo, so a run that opted
+in while `CARGO_NET_OFFLINE` was `false` would resolve against the network from
+a test body. `snapshot_refresh_is_enabled` therefore refuses — it panics with
+both remedies — rather than returning `false`, because a silently skipped
+snapshot comparison is indistinguishable from a passing one. The decision
+itself is the pure `refresh_decision(opted_in, offline)`, which keeps the query
+testable in both directions without mutating the process environment; the
+public function is the command that reads the environment and probes
+`cargo expand`.
+
+The **staged published-GPUI fixture** is validated by a Python gate that must
+package workspace crates, and `cargo package` resolves the published graph
+against the registry. Its preparation therefore runs as a distinct online
+preflight, before any lockfile the gate mutates, and the assertion itself —
+Cargo's refusal to update a locked file — runs offline. When the preparation
+fails, the test fails with that cause rather than reporting a missing refusal,
+so a broken setup cannot masquerade as a lockfile verdict.
+
 ## Known risks and limitations
 
 - Windows has the prefetch and both environment layers, but no kernel denial

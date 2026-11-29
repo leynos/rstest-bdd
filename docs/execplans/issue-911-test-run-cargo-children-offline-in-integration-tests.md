@@ -1333,3 +1333,26 @@ green at that exact revision — `check-fmt`, `lint` (all eleven steps), `test`
 `test-workflow-contracts` (371), `markdownlint` (147 files) and `nixie`. The
 milestone CodeRabbit CLI review raised five findings, all fixed in `cfeb9c61`;
 the confirmation pass reported none.
+
+2026-11-29: the hosted reviews that followed readiness changed three things the
+plan did not record, so it is recorded here rather than left to the commits.
+
+The **macrotest refresh route now refuses** rather than skipping: an opted-in
+run with `CARGO_NET_OFFLINE` unset or `false` panics with both remedies, because
+`macrotest` starts its own Cargo and a silently skipped snapshot comparison is
+indistinguishable from a passing one. The decision is the pure
+`refresh_decision(opted_in, offline)`; `snapshot_refresh_is_enabled` is the
+command that acts on it. `macrotest_guard` exercises the refusal through the
+public function in a child process. ADR-0029 records the decision.
+
+The **staged published-GPUI fixture** now prepares online as a distinct
+preflight — staging and `cargo fetch --locked` against the committed lockfile —
+before any test mutates it, and runs only the `--locked` metadata assertion
+offline. A preparation failure is returned as the failure, so a broken setup
+cannot supply the refusal text the test asserts on.
+
+The **whole-workspace Layer-2 exclusion trace** replaced the narrower run, the
+`whitaker --version` launcher probe was covered (it spawns its own
+`cargo dylint --version`), and the Windows environment is handled
+case-insensitively in the cargo-bdd child environment. Gate verdicts, the
+CodeRabbit pre-merge rounds and the tolerance breach are recorded above.
