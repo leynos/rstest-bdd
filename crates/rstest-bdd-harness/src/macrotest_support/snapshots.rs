@@ -9,30 +9,40 @@ use std::{fs, path::Path, process::Command};
 
 /// Returns `true` when the macrotest refresh workflow is enabled.
 ///
-/// The workflow requires the `RSTEST_BDD_RUN_MACROTEST` environment variable
-/// to be set, the `cargo expand` subcommand to be available, and offline mode
-/// to already hold. All three must agree for `macrotest::expand_without_refresh`
-/// to produce a useful comparison against the checked-in `.expanded.rs` files.
+/// The workflow requires three things to agree: the opt-in variable to be set,
+/// offline mode to hold, and `cargo expand` to be available. Only the last is a
+/// capability test; the second is a precondition that must not be skipped
+/// silently, and the first is the caller's request.
 ///
-/// The offline condition is not decoration. `macrotest` starts its own Cargo,
-/// which inherits this process's environment, so a run that reached it with
-/// `CARGO_NET_OFFLINE=false` set would resolve against the network from a test
-/// body — the one thing this repository's test contract forbids. The default
-/// in `.cargo/config.toml` supplies `true`; an explicit override therefore
-/// skips this opt-in route rather than defeating the contract, and no test
-/// needs to mutate the process environment to enforce it.
 /// # Panics
 ///
 /// Panics when `RSTEST_BDD_RUN_MACROTEST` is set but offline mode does not
-/// hold. Silently returning `false` would turn an opted-in run into a skipped
-/// one, and a skipped snapshot comparison looks exactly like a passing one.
+/// hold. `macrotest` starts its own Cargo, which would resolve against the
+/// network from a test body; returning `false` instead would turn an opted-in
+/// run into a skipped one, and a skipped snapshot comparison looks exactly
+/// like a passing one.
 #[must_use]
 pub fn snapshot_refresh_is_enabled() -> bool {
-    if std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_none() {
+    if !opt_in_requested() {
         return false;
     }
+    assert_offline_for_opt_in(std::env::var(OFFLINE_KEY).ok().as_deref());
+    cargo_expand_is_available()
+}
+
+/// The variable that puts a Cargo child in offline mode.
+const OFFLINE_KEY: &str = "CARGO_NET_OFFLINE";
+
+/// The variable that opts a run into the macrotest refresh workflow.
+const OPT_IN_KEY: &str = "RSTEST_BDD_RUN_MACROTEST";
+
+/// Whether the caller asked for the refresh workflow.
+fn opt_in_requested() -> bool { std::env::var_os(OPT_IN_KEY).is_some() }
+
+/// Enforce the opt-in's offline precondition for a given configuration value.
+fn assert_offline_for_opt_in(value: Option<&str>) {
     assert!(
-        opt_in_is_usable(true, std::env::var("CARGO_NET_OFFLINE").ok().as_deref()),
+        opt_in_is_usable(true, value),
         concat!(
             "RSTEST_BDD_RUN_MACROTEST is set, so this run asked for the macrotest ",
             "refresh route, but `CARGO_NET_OFFLINE` is not `true`: `macrotest` starts ",
@@ -40,7 +50,6 @@ pub fn snapshot_refresh_is_enabled() -> bool {
             "Run the route with offline mode in force, or unset the opt-in variable.",
         )
     );
-    cargo_expand_is_available()
 }
 
 /// Whether *value* names offline mode, for any configuration value.
@@ -51,12 +60,13 @@ fn offline_mode_holds_for(value: Option<&str>) -> bool { matches!(value, Some("t
 
 /// Enforce the opt-in's offline precondition for any (opt-in, value) pair.
 ///
-/// The decision is a pure function for the same reason: the rejection is the
-/// half that matters and it can only be exercised by supplying the values.
+/// A pure function for the same reason: the rejection is the half that matters
+/// and it can only be exercised by supplying the values.
 fn opt_in_is_usable(opted_in: bool, value: Option<&str>) -> bool {
     !opted_in || offline_mode_holds_for(value)
 }
 
+/// Whether the `cargo expand` subcommand is available.
 fn cargo_expand_is_available() -> bool {
     expand_probe_command()
         .output()

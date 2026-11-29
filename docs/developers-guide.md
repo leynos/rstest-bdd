@@ -1569,8 +1569,9 @@ The file sets the timeout policy for the test suite:
   binary as the assertions it prepares, and would otherwise inherit their 180
   s, 20 m or 600 s budget and fail while doing exactly the work that rescues
   them. `priority` is scheduling instead: it gets the preparations started
-  early. The top-level `nextest-version = "0.9.91"` is what makes nextest read
-  `priority` at all, and
+  early. The top-level `nextest-version = "0.9.115"` is what makes nextest read
+  `priority` at all — 0.9.91 introduced it, and the pin is now higher for the
+  setup-script and profile-inheritance floors described above — and
   `preparation_nextest_override_preserves_timeout_contract` pins the position,
   the period, the group, the priority and the version.
 
