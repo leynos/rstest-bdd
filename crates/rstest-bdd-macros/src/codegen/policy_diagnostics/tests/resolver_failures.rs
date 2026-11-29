@@ -85,38 +85,43 @@ fn facts() -> ScenarioFacts {
 /// Render tokens as text for content assertions.
 fn text(tokens: &proc_macro2::TokenStream) -> String { tokens.to_string() }
 
-/// Build a `#[scenario]` boundary against `resolver`.
-fn scenario_boundary(resolver: &'static dyn CrateResolver) -> SharedPolicyDiagnostics {
-    SharedPolicyDiagnostics::for_scenario_with(
-        ScenarioRequest {
-            harness: None,
-            attributes: None,
-            facts: facts(),
-        },
-        resolver,
-    )
+/// Which expansion boundary a case exercises.
+#[derive(Clone, Copy)]
+enum Boundary {
+    /// A `#[scenario]` expansion.
+    Scenario,
+    /// A `scenarios!` expansion.
+    Scenarios,
 }
 
-/// Build a `scenarios!` boundary against `resolver`.
-fn scenarios_boundary(resolver: &'static dyn CrateResolver) -> SharedPolicyDiagnostics {
-    SharedPolicyDiagnostics::for_scenarios_with(
-        ScenariosRequest {
-            harness: None,
-            effective_harness: None,
-            attributes: None,
-            runtime_alias: false,
-        },
-        resolver,
-    )
+/// Build the chosen boundary against `resolver`.
+fn boundary(kind: Boundary, resolver: &'static dyn CrateResolver) -> SharedPolicyDiagnostics {
+    match kind {
+        Boundary::Scenario => SharedPolicyDiagnostics::for_scenario_with(
+            ScenarioRequest {
+                harness: None,
+                attributes: None,
+                facts: facts(),
+            },
+            resolver,
+        ),
+        Boundary::Scenarios => SharedPolicyDiagnostics::for_scenarios_with(
+            ScenariosRequest {
+                harness: None,
+                effective_harness: None,
+                attributes: None,
+                runtime_alias: false,
+            },
+            resolver,
+        ),
+    }
 }
 
 #[rstest]
-#[case::scenario(scenario_boundary as fn(&'static dyn CrateResolver) -> SharedPolicyDiagnostics)]
-#[case::scenarios(scenarios_boundary)]
-fn an_unreadable_manifest_is_reported_at_every_boundary(
-    #[case] build: fn(&'static dyn CrateResolver) -> SharedPolicyDiagnostics,
-) {
-    let diagnostics = build(&UNREADABLE);
+#[case::scenario(Boundary::Scenario)]
+#[case::scenarios(Boundary::Scenarios)]
+fn an_unreadable_manifest_is_reported_at_every_boundary(#[case] kind: Boundary) {
+    let diagnostics = boundary(kind, &UNREADABLE);
     let error = diagnostics.errors().map_or_else(
         || panic!("an unreadable manifest must be reported"),
         |tokens| text(&tokens),

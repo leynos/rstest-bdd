@@ -31,98 +31,97 @@ const CLASSES: [SlotClass; 7] = [
     SlotClass::Foreign,
 ];
 
-/// A witness path that classifies to `class` in the harness slot.
-fn harness_witness(class: SlotClass) -> Option<syn::Path> {
+/// Which slot a witness belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    /// The harness slot.
+    Harness,
+    /// The attributes slot.
+    Attributes,
+}
+
+/// The harness and attributes type names for one class.
+///
+/// One table serves both slots, so a new class adds one row rather than two
+/// structurally identical functions.
+fn witness_names(class: SlotClass) -> Option<(&'static str, &'static str)> {
     match class {
         SlotClass::Absent => None,
-        SlotClass::Recognized(TestAttributeHint::RstestOnly) => {
-            Some(syn::parse_quote!(rstest_bdd_harness::StdHarness))
-        }
-        SlotClass::Recognized(TestAttributeHint::RstestWithTokioCurrentThread) => {
-            Some(syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness))
-        }
-        SlotClass::Recognized(TestAttributeHint::RstestWithGpuiTest) => {
-            Some(syn::parse_quote!(rstest_bdd_harness_gpui::GpuiHarness))
-        }
-        SlotClass::Evidenced(Framework::Tokio) => Some(syn::parse_quote!(
-            alias::rstest_bdd_harness_tokio::TokioHarness
+        SlotClass::Recognized(TestAttributeHint::RstestOnly) => Some((
+            "rstest_bdd_harness::StdHarness",
+            "rstest_bdd_harness::DefaultAttributePolicy",
         )),
-        SlotClass::Evidenced(Framework::Gpui) => Some(syn::parse_quote!(
-            alias::rstest_bdd_harness_gpui::GpuiHarness
+        SlotClass::Recognized(TestAttributeHint::RstestWithTokioCurrentThread) => Some((
+            "rstest_bdd_harness_tokio::TokioHarness",
+            "rstest_bdd_harness_tokio::TokioAttributePolicy",
         )),
-        SlotClass::Foreign => Some(syn::parse_quote!(custom::TokioHarness)),
+        SlotClass::Recognized(TestAttributeHint::RstestWithGpuiTest) => Some((
+            "rstest_bdd_harness_gpui::GpuiHarness",
+            "rstest_bdd_harness_gpui::GpuiAttributePolicy",
+        )),
+        SlotClass::Evidenced(Framework::Tokio) => Some((
+            "alias::rstest_bdd_harness_tokio::TokioHarness",
+            "alias::rstest_bdd_harness_tokio::TokioAttributePolicy",
+        )),
+        SlotClass::Evidenced(Framework::Gpui) => Some((
+            "alias::rstest_bdd_harness_gpui::GpuiHarness",
+            "alias::rstest_bdd_harness_gpui::GpuiAttributePolicy",
+        )),
+        SlotClass::Foreign => Some(("custom::TokioHarness", "custom::Policy")),
     }
 }
 
-/// A witness path that classifies to `class` in the attributes slot.
-fn attributes_witness(class: SlotClass) -> Option<syn::Path> {
-    match class {
-        SlotClass::Absent => None,
-        SlotClass::Recognized(TestAttributeHint::RstestOnly) => Some(syn::parse_quote!(
-            rstest_bdd_harness::DefaultAttributePolicy
-        )),
-        SlotClass::Recognized(TestAttributeHint::RstestWithTokioCurrentThread) => Some(
-            syn::parse_quote!(rstest_bdd_harness_tokio::TokioAttributePolicy),
-        ),
-        SlotClass::Recognized(TestAttributeHint::RstestWithGpuiTest) => Some(syn::parse_quote!(
-            rstest_bdd_harness_gpui::GpuiAttributePolicy
-        )),
-        SlotClass::Evidenced(Framework::Tokio) => Some(syn::parse_quote!(
-            alias::rstest_bdd_harness_tokio::TokioAttributePolicy
-        )),
-        SlotClass::Evidenced(Framework::Gpui) => Some(syn::parse_quote!(
-            alias::rstest_bdd_harness_gpui::GpuiAttributePolicy
-        )),
-        SlotClass::Foreign => Some(syn::parse_quote!(custom::Policy)),
+/// A witness path that classifies to `class` in `slot`.
+fn witness(slot: Slot, class: SlotClass) -> Option<syn::Path> {
+    let (harness, attributes) = witness_names(class)?;
+    let text = match slot {
+        Slot::Harness => harness,
+        Slot::Attributes => attributes,
+    };
+    match syn::parse_str(text) {
+        Ok(path) => Some(path),
+        Err(error) => panic!("witness {text} must parse: {error}"),
     }
 }
 
-/// Assert that a harness witness classifies as the class it represents.
-fn assert_harness_witness(class: SlotClass) {
-    let Some(path) = harness_witness(class) else {
+/// Assert that the witness for `class` in `slot` classifies as that class.
+///
+/// `classify` is the slot's own classifier, so the two slots share one
+/// assertion rule while keeping their own recognition path.
+fn assert_witness(
+    class: SlotClass,
+    slot: Slot,
+    classify: fn(
+        &syn::Path,
+        &dyn crate::codegen::CrateResolver,
+    ) -> Result<SlotClass, crate::codegen::ResolveError>,
+) {
+    let Some(path) = witness(slot, class) else {
         return;
     };
-    let observed = match classify_harness_path(&path, default_resolver()) {
+    let observed = match classify(&path, default_resolver()) {
         Ok(observed) => observed,
         Err(error) => panic!("the stub resolver cannot fail: {error}"),
     };
-    assert_eq!(
-        observed, class,
-        "the harness witness must classify as intended"
-    );
-}
-
-/// Assert that an attributes witness classifies as the class it represents.
-fn assert_attributes_witness(class: SlotClass) {
-    let Some(path) = attributes_witness(class) else {
-        return;
-    };
-    let observed = match classify_policy_path(&path, default_resolver()) {
-        Ok(observed) => observed,
-        Err(error) => panic!("the stub resolver cannot fail: {error}"),
-    };
-    assert_eq!(
-        observed, class,
-        "the attributes witness must classify as intended"
-    );
+    assert_eq!(observed, class, "each witness must classify as its class");
 }
 
 #[test]
 fn every_witness_classifies_as_intended() {
     for class in CLASSES {
-        assert_harness_witness(class);
-        assert_attributes_witness(class);
+        assert_witness(class, Slot::Harness, classify_harness_path);
+        assert_witness(class, Slot::Attributes, classify_policy_path);
     }
 
     for class in CLASSES {
         let is_absent = class == SlotClass::Absent;
         assert_eq!(
-            harness_witness(class).is_some(),
+            witness(Slot::Harness, class).is_some(),
             !is_absent,
             "every present harness class needs a witness"
         );
         assert_eq!(
-            attributes_witness(class).is_some(),
+            witness(Slot::Attributes, class).is_some(),
             !is_absent,
             "every present attributes class needs a witness"
         );
@@ -140,8 +139,8 @@ fn generated_attributes_match_the_selected_hint() {
 
 /// Compare one input pair's generated attributes with the model.
 fn assert_generated_attributes(harness_class: SlotClass, attributes_class: SlotClass) {
-    let harness = harness_witness(harness_class);
-    let attributes = attributes_witness(attributes_class);
+    let harness = witness(Slot::Harness, harness_class);
+    let attributes = witness(Slot::Attributes, attributes_class);
     for runtime in [RuntimeMode::Sync, RuntimeMode::TokioCurrentThread] {
         for is_async in [false, true] {
             let hint = selected_hint(harness_class, attributes_class, runtime);
