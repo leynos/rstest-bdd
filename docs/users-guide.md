@@ -3220,10 +3220,14 @@ is not a file:
    The candidate is used if it is a file.
 2. **Metadata and build.** Otherwise `cargo metadata --no-deps` for the manifest
    gives the target directory, and `<target>/debug/<name>` is used if it is a
-   file. If it is not, `cargo build --bin <name>` runs in the workspace root. A
-   failed build returns `BinaryLocateError::BuildFailed` with the captured
-   output. If the binary is still absent, the result is
+   file. If it is not, `cargo build --locked --offline --bin <name>` runs in
+   the workspace root. A failed build returns `BinaryLocateError::BuildFailed`
+   with the captured output. If the binary is still absent, the result is
    `BinaryLocateError::MissingBinary`.
+
+   The build is locked and offline on purpose: it resolves nothing, so a test
+   run cannot reach the registry through it. A package the prefetch has not
+   fetched fails the build rather than being downloaded.
 
 The profile probe is a single check: it does not consult the target root and
 does not search other directories.

@@ -943,11 +943,23 @@ supported public surface of `rstest-bdd-harness`.
 
 ### Snapshot refresh gating
 
-`snapshot_refresh_is_enabled()` returns `true` only when the
-`RSTEST_BDD_RUN_MACROTEST` environment variable is set and the `cargo expand`
-subcommand is available on `PATH`. It gates `macrotest::expand_without_refresh`
-calls so snapshot comparisons are skipped in ordinary CI and local development,
-and only exercised during deliberate snapshot-refresh workflows.
+`snapshot_refresh_is_enabled()` gates `macrotest::expand_without_refresh`, so
+snapshot comparisons are skipped in ordinary CI and local development and only
+exercised during deliberate snapshot-refresh workflows. It returns `true` only
+when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode already
+holds (`CARGO_NET_OFFLINE` is `true` or `1`), and `cargo expand` is available.
+
+The offline condition is a refusal, not a skip. `macrotest` starts its own
+Cargo, which inherits this process's environment, so an opted-in run with
+`CARGO_NET_OFFLINE=false` would resolve against the network from a test body.
+That case panics with both remedies rather than returning `false`, because a
+silently skipped comparison looks exactly like a passing one.
+
+The decision itself is the pure `refresh_decision(opted_in, offline)`, which
+returns `NotRequested`, `Allowed` or `Refused`. The public function is the
+command half: it reads the environment, acts on the decision, and probes the
+tool. `macrotest_guard` exercises the refusal through the public function in a
+child process, and the pure decision's three outcomes are unit-tested.
 
 ### Snapshot substring assertions
 

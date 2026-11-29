@@ -7,27 +7,59 @@
 
 use std::{fs, path::Path, process::Command};
 
-/// Returns `true` when the macrotest refresh workflow is enabled.
+/// What the refresh route's two settings say, as a pure decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshDecision {
+    /// The route was not asked for.
+    NotRequested,
+    /// The route was asked for and offline mode holds.
+    Allowed,
+    /// The route was asked for and offline mode does not hold.
+    Refused,
+}
+
+/// Decide whether the refresh route may run, from the two settings.
 ///
-/// The workflow requires three things to agree: the opt-in variable to be set,
-/// offline mode to hold, and `cargo expand` to be available. Only the last is a
-/// capability test; the second is a precondition that must not be skipped
-/// silently, and the first is the caller's request.
+/// Pure: the caller supplies the values, so the decision can be tested in both
+/// directions without reading or mutating the process environment, and the
+/// naming separates the query (what do the settings say) from the command
+/// (panic, or start Cargo) that acts on it.
+#[must_use]
+pub fn refresh_decision(opted_in: bool, offline: Option<&str>) -> RefreshDecision {
+    match (opted_in, offline_mode_holds_for(offline)) {
+        (false, _) => RefreshDecision::NotRequested,
+        (true, true) => RefreshDecision::Allowed,
+        (true, false) => RefreshDecision::Refused,
+    }
+}
+
+/// Whether the macrotest refresh workflow is enabled for this process.
+///
+/// The command half of the boundary: it reads the environment, refuses an
+/// opted-in run that is not offline, and then asks whether `cargo expand` is
+/// available. `macrotest` starts its own Cargo, so the refusal must be visible:
+/// returning `false` would turn an opted-in run into a silent skip.
 ///
 /// # Panics
 ///
 /// Panics when `RSTEST_BDD_RUN_MACROTEST` is set but offline mode does not
-/// hold. `macrotest` starts its own Cargo, which would resolve against the
-/// network from a test body; returning `false` instead would turn an opted-in
-/// run into a skipped one, and a skipped snapshot comparison looks exactly
-/// like a passing one.
+/// hold.
 #[must_use]
 pub fn snapshot_refresh_is_enabled() -> bool {
-    if !opt_in_requested() {
-        return false;
+    let decision = refresh_decision(
+        opt_in_requested(),
+        std::env::var(OFFLINE_KEY).ok().as_deref(),
+    );
+    match decision {
+        RefreshDecision::NotRequested => false,
+        RefreshDecision::Allowed => cargo_expand_is_available(),
+        RefreshDecision::Refused => panic!(concat!(
+            "RSTEST_BDD_RUN_MACROTEST is set, so this run asked for the macrotest ",
+            "refresh route, but `CARGO_NET_OFFLINE` is not `true`: `macrotest` starts ",
+            "its own Cargo, which would resolve against the network from a test body. ",
+            "Run the route with offline mode in force, or unset the opt-in variable.",
+        )),
     }
-    assert_offline_for_opt_in(std::env::var(OFFLINE_KEY).ok().as_deref());
-    cargo_expand_is_available()
 }
 
 /// The variable that puts a Cargo child in offline mode.
@@ -39,32 +71,8 @@ const OPT_IN_KEY: &str = "RSTEST_BDD_RUN_MACROTEST";
 /// Whether the caller asked for the refresh workflow.
 fn opt_in_requested() -> bool { std::env::var_os(OPT_IN_KEY).is_some() }
 
-/// Enforce the opt-in's offline precondition for a given configuration value.
-fn assert_offline_for_opt_in(value: Option<&str>) {
-    assert!(
-        opt_in_is_usable(true, value),
-        concat!(
-            "RSTEST_BDD_RUN_MACROTEST is set, so this run asked for the macrotest ",
-            "refresh route, but `CARGO_NET_OFFLINE` is not `true`: `macrotest` starts ",
-            "its own Cargo, which would resolve against the network from a test body. ",
-            "Run the route with offline mode in force, or unset the opt-in variable.",
-        )
-    );
-}
-
 /// Whether *value* names offline mode, for any configuration value.
-///
-/// Split from the environment read so both directions are testable without
-/// mutating the process environment, which the workspace forbids.
 fn offline_mode_holds_for(value: Option<&str>) -> bool { matches!(value, Some("true" | "1")) }
-
-/// Enforce the opt-in's offline precondition for any (opt-in, value) pair.
-///
-/// A pure function for the same reason: the rejection is the half that matters
-/// and it can only be exercised by supplying the values.
-fn opt_in_is_usable(opted_in: bool, value: Option<&str>) -> bool {
-    !opted_in || offline_mode_holds_for(value)
-}
 
 /// Whether the `cargo expand` subcommand is available.
 fn cargo_expand_is_available() -> bool {
@@ -155,41 +163,38 @@ mod tests {
 
 #[cfg(test)]
 mod offline_gate {
-    //! The refresh route's offline precondition.
+    //! The refresh route's pure decision, in every direction.
 
-    #[test]
-    fn an_unopted_run_reports_disabled() {
-        // `RSTEST_BDD_RUN_MACROTEST` is not set for the ordinary suite, so the
-        // predicate returns before it inspects the offline setting. Both this
-        // case and the contract test's "process is offline" case cover the
-        // predicate without mutating the environment.
-        if std::env::var_os("RSTEST_BDD_RUN_MACROTEST").is_none() {
-            assert!(!super::snapshot_refresh_is_enabled());
-        }
-    }
+    use super::{RefreshDecision, refresh_decision};
 
     #[test]
     fn offline_mode_accepts_both_documented_spellings() {
-        assert!(super::offline_mode_holds_for(Some("true")));
-        assert!(super::offline_mode_holds_for(Some("1")));
+        assert_eq!(
+            refresh_decision(true, Some("true")),
+            RefreshDecision::Allowed
+        );
+        assert_eq!(refresh_decision(true, Some("1")), RefreshDecision::Allowed);
     }
 
     #[test]
     fn offline_mode_rejects_everything_else() {
         for value in [None, Some(""), Some("false"), Some("0"), Some("TRUE")] {
-            assert!(
-                !super::offline_mode_holds_for(value),
+            assert_eq!(
+                refresh_decision(true, value),
+                RefreshDecision::Refused,
                 "{value:?} must not count as offline"
             );
         }
     }
 
     #[test]
-    fn an_opted_in_run_without_offline_mode_is_unusable() {
-        // The rejection that turns a silent skip into a visible failure.
-        assert!(!super::opt_in_is_usable(true, None));
-        assert!(!super::opt_in_is_usable(true, Some("false")));
-        assert!(super::opt_in_is_usable(true, Some("true")));
-        assert!(super::opt_in_is_usable(false, None));
+    fn an_unrequested_route_is_neither_allowed_nor_refused() {
+        for value in [None, Some("true"), Some("false")] {
+            assert_eq!(
+                refresh_decision(false, value),
+                RefreshDecision::NotRequested,
+                "an unopted run must not depend on the offline setting"
+            );
+        }
     }
 }
