@@ -77,23 +77,41 @@ fn attributes_witness(class: SlotClass) -> Option<syn::Path> {
     }
 }
 
+/// Assert that a harness witness classifies as the class it represents.
+fn assert_harness_witness(class: SlotClass) {
+    let Some(path) = harness_witness(class) else {
+        return;
+    };
+    let observed = match classify_harness_path(&path, default_resolver()) {
+        Ok(observed) => observed,
+        Err(error) => panic!("the stub resolver cannot fail: {error}"),
+    };
+    assert_eq!(
+        observed, class,
+        "the harness witness must classify as intended"
+    );
+}
+
+/// Assert that an attributes witness classifies as the class it represents.
+fn assert_attributes_witness(class: SlotClass) {
+    let Some(path) = attributes_witness(class) else {
+        return;
+    };
+    let observed = match classify_policy_path(&path, default_resolver()) {
+        Ok(observed) => observed,
+        Err(error) => panic!("the stub resolver cannot fail: {error}"),
+    };
+    assert_eq!(
+        observed, class,
+        "the attributes witness must classify as intended"
+    );
+}
+
 #[test]
 fn every_witness_classifies_as_intended() {
     for class in CLASSES {
-        if let Some(path) = harness_witness(class) {
-            assert_eq!(
-                classify_harness_path(&path, default_resolver()),
-                class,
-                "the harness witness must classify as intended"
-            );
-        }
-        if let Some(path) = attributes_witness(class) {
-            assert_eq!(
-                classify_policy_path(&path, default_resolver()),
-                class,
-                "the attributes witness must classify as intended"
-            );
-        }
+        assert_harness_witness(class);
+        assert_attributes_witness(class);
     }
 
     for class in CLASSES {

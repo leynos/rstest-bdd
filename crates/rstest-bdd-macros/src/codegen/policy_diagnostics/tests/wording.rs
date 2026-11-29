@@ -9,6 +9,8 @@ use proc_macro2::{Ident, Span};
 use rstest::rstest;
 
 use super::super::{
+    AdapterRoots,
+    CanonicalRoots,
     CrateResolver,
     DiagnosticState,
     PolicyInputs,
@@ -48,7 +50,7 @@ fn render_with(
             attributes: Some(ident),
         },
         findings: diagnose(inputs),
-        resolver,
+        roots: CanonicalRoots::from_answers(&AdapterRoots::read_or_absent(resolver)),
     })
 }
 
@@ -308,10 +310,14 @@ fn assert_recognized(path: &str, resolver: &'static dyn CrateResolver) {
         Ok(parsed) => parsed,
         Err(error) => panic!("suggested path {path} must parse: {error}"),
     };
-    let class = if path.ends_with("Policy") {
+    let answer = if path.ends_with("Policy") {
         classify_policy_path(&parsed, resolver)
     } else {
         classify_harness_path(&parsed, resolver)
+    };
+    let class = match answer {
+        Ok(class) => class,
+        Err(error) => panic!("suggested path {path} must classify: {error}"),
     };
     assert!(
         matches!(class, SlotClass::Recognized(_)),

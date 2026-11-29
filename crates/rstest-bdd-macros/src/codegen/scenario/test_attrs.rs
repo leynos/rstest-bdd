@@ -106,11 +106,13 @@ pub(super) struct TestAttrPolicy<'a> {
 /// construction the hint the generated test is built with.
 fn resolve_attribute_policy(policy: &TestAttrPolicy<'_>) -> ResolvedAttributePolicy {
     let resolver = default_resolver();
+    // Generation stays total: a failed Cargo read leaves the slot unrecognized
+    // and the boundary reports the manifest error instead of generating.
     let harness = policy.harness.map_or(SlotClass::Absent, |path| {
-        classify_harness_path(path, resolver)
+        classify_harness_path(path, resolver).unwrap_or(SlotClass::Foreign)
     });
     let attributes = policy.attributes.map_or(SlotClass::Absent, |path| {
-        classify_policy_path(path, resolver)
+        classify_policy_path(path, resolver).unwrap_or(SlotClass::Foreign)
     });
     let hint = selected_hint(harness, attributes, policy.runtime);
     match hint {

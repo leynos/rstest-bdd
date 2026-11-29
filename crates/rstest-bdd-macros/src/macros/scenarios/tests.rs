@@ -15,9 +15,11 @@ use syn::LitStr;
 use tempfile::TempDir;
 
 use super::{
+    FeatureProcessingContext,
     GeneratedScenariosModule,
     ScenarioTestContext,
     expand_scenarios_tokens,
+    generate_and_diagnose,
     generate_scenarios_module,
     macro_args::ScenariosArgs,
     process_scenario,
@@ -316,4 +318,58 @@ fn scenario_facts() -> crate::codegen::ScenarioFacts {
         has_executor_attr: false,
         has_gpui_test_attr: false,
     }
+}
+
+/// A resolver whose Cargo reads cannot be answered.
+struct UnreadableManifest;
+
+impl crate::codegen::CrateResolver for UnreadableManifest {
+    fn resolved_root(
+        &self,
+        package: &str,
+    ) -> Result<Option<proc_macro2::Ident>, crate::codegen::ResolveError> {
+        Err(crate::codegen::ResolveError::new(package, "unreadable"))
+    }
+
+    fn is_direct_dependency(&self, package: &str) -> Result<bool, crate::codegen::ResolveError> {
+        Err(crate::codegen::ResolveError::new(package, "unreadable"))
+    }
+}
+
+#[test]
+fn an_empty_expansion_still_reports_an_unreadable_manifest() {
+    static RESOLVER: UnreadableManifest = UnreadableManifest;
+    let resolutions = SharedPolicyDiagnostics::for_scenarios_with(
+        crate::codegen::ScenariosRequest {
+            harness: None,
+            effective_harness: None,
+            attributes: None,
+            runtime_alias: false,
+        },
+        &RESOLVER,
+    );
+    let manifest_dir = PathBuf::from("/nonexistent");
+    let scope = quote!();
+    let ctx = FeatureProcessingContext {
+        manifest_dir: &manifest_dir,
+        tag_filter: None,
+        fixtures: &[],
+        runtime: RuntimeMode::Sync,
+        harness: None,
+        attributes: None,
+        effective_harness: None,
+        scope: &scope,
+        library_validation_names: None,
+        resolutions: &resolutions,
+    };
+
+    let error = generate_and_diagnose(&[], &ctx, None)
+        .err()
+        .map(|tokens| tokens.to_string())
+        .unwrap_or_default();
+
+    assert!(
+        error.contains("cannot read the Cargo manifest"),
+        "an empty expansion must not hide an unreadable manifest: {error}"
+    );
 }

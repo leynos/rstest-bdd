@@ -35,11 +35,22 @@ use proc_macro2::{Ident, TokenStream as TokenStream2};
 
 #[cfg(test)]
 pub(crate) use self::classify::ResolveError;
+#[cfg(not(test))]
+use self::classify::ResolveError;
 #[cfg(test)]
 pub(crate) use self::model::Framework;
-use self::model::{Framework as ProbeFramework, PolicyInputs, diagnose};
+use self::{
+    classify::CanonicalRoots,
+    model::{PolicyInputs, diagnose},
+};
 pub(crate) use self::{
-    classify::{CrateResolver, classify_harness_path, classify_policy_path, default_resolver},
+    classify::{
+        AdapterRoots,
+        CrateResolver,
+        classify_harness_path,
+        classify_policy_path,
+        default_resolver,
+    },
     model::{PolicyFindings, SlotClass},
     resolution::selected_hint,
 };
@@ -67,13 +78,13 @@ struct DiagnosticState {
     /// The explicit user arguments, already classified.
     inputs: PolicyInputs,
     /// A Cargo state that could not be read, when one was encountered.
-    manifest_error: Option<String>,
+    manifest_error: Option<ResolveError>,
     /// The terminal identifier of each explicit path.
     slots: SlotIdents,
     /// What the classifier found.
     findings: PolicyFindings,
-    /// The resolver suggested paths are rendered against.
-    resolver: &'static dyn CrateResolver,
+    /// The roots suggested paths are rendered against.
+    roots: CanonicalRoots,
 }
 
 /// The terminal identifiers a rendered diagnostic can point at.
@@ -231,16 +242,30 @@ impl SharedPolicyDiagnostics {
     }
 
     /// Classify the explicit paths and decide the findings.
+    ///
+    /// The Cargo answers are read once here. A read failure is stored, not
+    /// folded into absence, and `errors()` reports it on every boundary path.
     fn resolve(request: BoundaryRequest<'_>, resolver: &'static dyn CrateResolver) -> Self {
-        let manifest_error = first_manifest_error(resolver);
+        let mut manifest_error = None;
+        let roots = AdapterRoots::read(resolver).unwrap_or_else(|error| {
+            manifest_error = Some(error);
+            AdapterRoots::read_or_absent(resolver)
+        });
         let explicit_harness = request.explicit_harness();
         let attributes = request.attributes();
-        let harness = explicit_harness.map_or(SlotClass::Absent, |path| {
-            classify_harness_path(path, resolver)
-        });
-        let attribute_slot = attributes.map_or(SlotClass::Absent, |path| {
-            classify_policy_path(path, resolver)
-        });
+        let mut classify = |path: &syn::Path, is_harness: bool| {
+            let answer = if is_harness {
+                classify_harness_path(path, resolver)
+            } else {
+                classify_policy_path(path, resolver)
+            };
+            answer.unwrap_or_else(|error| {
+                manifest_error.get_or_insert(error);
+                SlotClass::Foreign
+            })
+        };
+        let harness = explicit_harness.map_or(SlotClass::Absent, |path| classify(path, true));
+        let attribute_slot = attributes.map_or(SlotClass::Absent, |path| classify(path, false));
         let inputs = request.inputs(harness, attribute_slot);
         Self {
             harness: request
@@ -255,7 +280,7 @@ impl SharedPolicyDiagnostics {
                     attributes: attributes.and_then(terminal_ident),
                 },
                 findings: diagnose(inputs),
-                resolver,
+                roots: CanonicalRoots::from_answers(&roots),
             }),
         }
     }
@@ -274,21 +299,39 @@ impl SharedPolicyDiagnostics {
 
     /// The errors this boundary would report, without emitting anything.
     ///
-    /// `scenarios!` needs this separately: an invocation that generates no test
-    /// cannot fail per scenario, and compiled before this diagnostic existed,
-    /// so the boundary decides whether the error applies after generation.
+    /// A manifest failure comes first: it explains why no path could be
+    /// classified, so it replaces policy errors rather than accompanying them.
     pub(crate) fn errors(&self) -> Option<TokenStream2> {
+        self.manifest_error().or_else(|| self.policy_errors())
+    }
+
+    /// The unreadable-manifest error alone, if Cargo state could not be read.
+    ///
+    /// `scenarios!` checks this before deciding whether an empty expansion may
+    /// keep compiling; a manifest failure is never excused by an empty result.
+    pub(crate) fn manifest_error(&self) -> Option<TokenStream2> {
         let state = self.state.as_ref()?;
-        if let Some(message) = &state.manifest_error {
-            return Some(
-                syn::Error::new(proc_macro2::Span::call_site(), message).into_compile_error(),
-            );
-        }
-        render::errors(state)
+        let error = state.manifest_error.as_ref()?;
+        let message = format!(
+            "rstest-bdd cannot read the Cargo manifest, so harness and \
+             attribute-policy paths cannot be resolved: {error}"
+        );
+        Some(syn::Error::new(proc_macro2::Span::call_site(), message).into_compile_error())
+    }
+
+    /// The policy errors alone, without the manifest failure.
+    pub(crate) fn policy_errors(&self) -> Option<TokenStream2> {
+        self.state.as_ref().and_then(render::errors)
     }
 
     /// The warning tokens this boundary owns. Pure.
+    ///
+    /// A boundary that reports an error emits no warnings, so a manifest
+    /// failure suppresses both channels here rather than relying on call order.
     pub(crate) fn warning_tokens(&self) -> TokenStream2 {
+        if self.manifest_error().is_some() {
+            return TokenStream2::new();
+        }
         self.state.as_ref().map_or_else(TokenStream2::new, |state| {
             emit::warning_tokens(&render::warnings(state))
         })
@@ -300,31 +343,13 @@ impl SharedPolicyDiagnostics {
     /// when [`Self::errors`] is `None`, because nightly emission is a side
     /// effect.
     pub(crate) fn emit_native_warnings(&self) {
+        if self.manifest_error().is_some() {
+            return;
+        }
         if let Some(state) = self.state.as_ref() {
             emit::emit_native(&render::warnings(state));
         }
     }
-}
-
-/// The first Cargo state that could not be read, if any.
-///
-/// The adapter crates are probed once per boundary so an unreadable manifest is
-/// reported as a hard error rather than silently disabling recognition.
-fn first_manifest_error(resolver: &dyn CrateResolver) -> Option<String> {
-    [ProbeFramework::Tokio, ProbeFramework::Gpui]
-        .into_iter()
-        .find_map(|framework| {
-            let spec = classify::adapter_spec(framework);
-            resolver
-                .resolved_root(spec.package_name)
-                .err()
-                .map(|error| {
-                    format!(
-                        "rstest-bdd cannot read the Cargo manifest, so harness and \
-                     attribute-policy paths cannot be resolved: {error}"
-                    )
-                })
-        })
 }
 
 /// The terminal identifier of a supplied path.

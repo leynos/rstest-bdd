@@ -5,7 +5,10 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
 use rstest_bdd_policy::TestAttributeHint;
 /// Package and crate-name metadata used while resolving generated paths.
-struct CrateSpec {
+///
+/// Crate-visible because the diagnostics' root lookup takes one; it is not
+/// part of the macro's generated surface.
+pub(crate) struct CrateSpec {
     /// Cargo package name supplied to `proc_macro_crate`.
     package_name: &'static str,
     /// Default Rust crate identifier when the package is not renamed.
@@ -19,9 +22,10 @@ pub(crate) mod tracking;
 pub(crate) mod wrapper;
 #[cfg(test)]
 pub(crate) use policy_diagnostics::Framework;
-#[cfg(all(test, not(rstest_bdd_nightly)))]
+#[cfg(test)]
 pub(crate) use policy_diagnostics::ResolveError;
 pub(crate) use policy_diagnostics::{
+    AdapterRoots,
     CrateResolver,
     ScenarioFacts,
     ScenarioRequest,
@@ -91,8 +95,11 @@ pub(crate) fn resolve_harness_api_with(
     adapter_path: &syn::Path,
     resolver: &dyn CrateResolver,
 ) -> HarnessApiResolution {
+    // Recognition only needs a usable answer here: the boundary reports an
+    // unreadable manifest and produces no code, so generation stays total.
+    let roots = AdapterRoots::read_or_absent(resolver);
     HarnessApiResolution {
-        api_path: first_party_adapter_api_path(adapter_path, resolver)
+        api_path: first_party_adapter_api_path(adapter_path, &roots)
             .unwrap_or_else(rstest_bdd_harness_path),
     }
 }
@@ -100,11 +107,11 @@ pub(crate) fn resolve_harness_api_with(
 /// Return the generated-test attribute hint for a recognized first-party adapter.
 pub(crate) fn first_party_adapter_attribute_hint(
     adapter_path: &syn::Path,
-    resolver: &dyn CrateResolver,
+    roots: &AdapterRoots,
 ) -> Option<TestAttributeHint> {
-    if first_party_adapter_path_matches(adapter_path, &TOKIO_HARNESS, resolver) {
+    if first_party_adapter_path_matches(adapter_path, &TOKIO_HARNESS, roots) {
         Some(TestAttributeHint::RstestWithTokioCurrentThread)
-    } else if first_party_adapter_path_matches(adapter_path, &GPUI_HARNESS, resolver) {
+    } else if first_party_adapter_path_matches(adapter_path, &GPUI_HARNESS, roots) {
         Some(TestAttributeHint::RstestWithGpuiTest)
     } else {
         None
@@ -114,28 +121,28 @@ pub(crate) fn first_party_adapter_attribute_hint(
 /// Resolve a recognized first-party adapter path to its API crate root.
 fn first_party_adapter_api_path(
     adapter_path: &syn::Path,
-    resolver: &dyn CrateResolver,
+    roots: &AdapterRoots,
 ) -> Option<TokenStream2> {
-    first_party_adapter_spec(adapter_path, resolver)
-        .map(|spec| first_party_adapter_api_root(adapter_path, spec, resolver))
+    first_party_adapter_spec(adapter_path, roots)
+        .map(|spec| first_party_adapter_api_root(adapter_path, spec, roots))
 }
 
 /// Return the first-party adapter specification matching a supplied path.
 fn first_party_adapter_spec(
     adapter_path: &syn::Path,
-    resolver: &dyn CrateResolver,
+    roots: &AdapterRoots,
 ) -> Option<&'static CrateSpec> {
     [&TOKIO_HARNESS, &GPUI_HARNESS]
         .into_iter()
-        .find(|spec| first_party_adapter_path_matches(adapter_path, spec, resolver))
+        .find(|spec| first_party_adapter_path_matches(adapter_path, spec, roots))
 }
 /// Select the API root for a recognized adapter path.
 fn first_party_adapter_api_root(
     adapter_path: &syn::Path,
     spec: &CrateSpec,
-    resolver: &dyn CrateResolver,
+    roots: &AdapterRoots,
 ) -> TokenStream2 {
-    if path_root_matches_crate(adapter_path, spec, resolver) {
+    if path_root_matches_crate(adapter_path, spec, roots) {
         let Some(root) = adapter_path.segments.first().map(|segment| &segment.ident) else {
             return resolve_crate_path(spec);
         };
@@ -149,11 +156,11 @@ fn first_party_adapter_api_root(
 fn first_party_adapter_path_matches(
     adapter_path: &syn::Path,
     spec: &CrateSpec,
-    resolver: &dyn CrateResolver,
+    roots: &AdapterRoots,
 ) -> bool {
     path_last_ident_matches(adapter_path, spec.adapter_type_names)
-        && (path_root_matches_crate(adapter_path, spec, resolver)
-            || is_imported_adapter_type_path(adapter_path, spec, resolver))
+        && (path_root_matches_crate(adapter_path, spec, roots)
+            || is_imported_adapter_type_path(adapter_path, spec, roots))
 }
 
 /// Determine whether an unqualified imported adapter type can be resolved.
@@ -162,15 +169,8 @@ fn first_party_adapter_path_matches(
 /// `TokioHarness` is only first-party when the adapter crate is visible to the
 /// generated code. Evidence asks the weaker question separately, which is why
 /// the two resolver methods exist.
-fn is_imported_adapter_type_path(
-    path: &syn::Path,
-    spec: &CrateSpec,
-    resolver: &dyn CrateResolver,
-) -> bool {
-    path.segments.len() == 1
-        && resolver
-            .resolved_root(spec.package_name)
-            .is_ok_and(|root| root.is_some())
+fn is_imported_adapter_type_path(path: &syn::Path, spec: &CrateSpec, roots: &AdapterRoots) -> bool {
+    path.segments.len() == 1 && roots.root(spec).is_some()
 }
 
 /// Determine whether the final path segment is one of the expected identifiers.
@@ -181,18 +181,12 @@ fn path_last_ident_matches(path: &syn::Path, expected: &[&str]) -> bool {
 }
 
 /// Determine whether the root segment names a first-party adapter crate.
-fn path_root_matches_crate(
-    path: &syn::Path,
-    spec: &CrateSpec,
-    resolver: &dyn CrateResolver,
-) -> bool {
+fn path_root_matches_crate(path: &syn::Path, spec: &CrateSpec, roots: &AdapterRoots) -> bool {
     let Some(root) = path.segments.first() else {
         return false;
     };
     root.ident == spec.default_crate_name
-        || resolver
-            .resolved_root(spec.package_name)
-            .is_ok_and(|resolved| resolved.is_some_and(|ident| ident == root.ident))
+        || roots.root(spec).is_some_and(|ident| ident == &root.ident)
 }
 
 /// Resolve a dependency specification to a generated crate path.

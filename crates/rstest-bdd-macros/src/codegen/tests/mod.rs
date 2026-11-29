@@ -211,8 +211,9 @@ proptest! {
                     TestPath::new(&format!("{}::{known_type}", spec.default_crate_name));
                 let renamed = TestPath::new(&format!("renamed_{suffix}::{known_type}"));
 
-                prop_assert!(super::path_root_matches_crate(matching.parsed(), spec, resolver));
-                prop_assert!(!super::path_root_matches_crate(renamed.parsed(), spec, resolver));
+                let roots = super::AdapterRoots::read_or_absent(resolver);
+                prop_assert!(super::path_root_matches_crate(matching.parsed(), spec, &roots));
+                prop_assert!(!super::path_root_matches_crate(renamed.parsed(), spec, &roots));
             }
         }
     }
@@ -232,10 +233,11 @@ proptest! {
                 let aliased =
                     TestPath::new(&format!("{}::{unknown_type}", spec.default_crate_name));
 
-                prop_assert!(!super::first_party_adapter_path_matches(imported.parsed(), spec, resolver));
-                prop_assert!(super::first_party_adapter_path_matches(canonical.parsed(), spec, resolver));
-                prop_assert!(!super::first_party_adapter_path_matches(renamed.parsed(), spec, resolver));
-                prop_assert!(!super::first_party_adapter_path_matches(aliased.parsed(), spec, resolver));
+                let roots = super::AdapterRoots::read_or_absent(resolver);
+                prop_assert!(!super::first_party_adapter_path_matches(imported.parsed(), spec, &roots));
+                prop_assert!(super::first_party_adapter_path_matches(canonical.parsed(), spec, &roots));
+                prop_assert!(!super::first_party_adapter_path_matches(renamed.parsed(), spec, &roots));
+                prop_assert!(!super::first_party_adapter_path_matches(aliased.parsed(), spec, &roots));
             }
         }
     }

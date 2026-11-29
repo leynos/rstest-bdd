@@ -228,10 +228,15 @@ fn generate_and_diagnose(
 ) -> Result<(Vec<TokenStream2>, Vec<TokenStream2>), TokenStream2> {
     let (tests, mut errors) = generate_tests_from_features(feature_paths, ctx);
     check_empty_results(&tests, &mut errors, tag_filter);
+    // An unreadable manifest is never excused by an empty result: no path
+    // could be classified, so the invocation cannot be trusted to compile.
+    if let Some(manifest) = ctx.resolutions.manifest_error() {
+        return Err(manifest);
+    }
     if tests.is_empty() {
         return Ok((tests, errors));
     }
-    if let Some(error_tokens) = ctx.resolutions.errors() {
+    if let Some(error_tokens) = ctx.resolutions.policy_errors() {
         return Err(error_tokens);
     }
     Ok((tests, errors))

@@ -13,13 +13,12 @@ use super::{
     DiagnosticState,
     PolicyInputs,
     SlotClass,
-    classify,
+    classify::CanonicalRoots,
     emit::RenderedWarning,
     message,
     model::Framework,
     resolution::emitted_attributes,
 };
-use crate::codegen::CrateResolver;
 
 /// Turn the findings into channel-neutral warnings.
 ///
@@ -42,7 +41,7 @@ pub(super) fn warnings(state: &DiagnosticState) -> Vec<RenderedWarning> {
 fn conflict_warning(state: &DiagnosticState) -> Option<RenderedWarning> {
     let conflict = state.findings.conflicting_frameworks?;
     let ident = state.slots.attributes.as_ref()?;
-    let matching_policy = canonical_policy_path(state.resolver, conflict.harness);
+    let matching_policy = canonical_policy_path(&state.roots, conflict.harness);
     let harness_needs_fixing = matches!(state.inputs.harness(), SlotClass::Evidenced(_));
     let attributes_recognized = matches!(state.inputs.attributes(), SlotClass::Recognized(_));
     Some(RenderedWarning {
@@ -70,7 +69,7 @@ pub(super) fn errors(state: &DiagnosticState) -> Option<TokenStream2> {
     let ident = state.slots.harness.as_ref()?;
     let canonical = match state.inputs.harness() {
         SlotClass::Evidenced(framework) => Some(canonical_adapter_path(
-            state.resolver,
+            &state.roots,
             framework,
             &ident.to_string(),
         )),
@@ -90,13 +89,13 @@ fn harness_warning(state: &DiagnosticState) -> Option<RenderedWarning> {
         return None;
     };
     let written = ident.to_string();
-    let canonical_harness = canonical_adapter_path(state.resolver, framework, &written);
+    let canonical_harness = canonical_adapter_path(&state.roots, framework, &written);
     let canonicalized = state
         .inputs
         .with_harness(SlotClass::Recognized(framework.into()));
     let dropped = lost_attributes(state.inputs, canonicalized);
     let message = if state.findings.missing_attribute_policy {
-        let canonical_policy = canonical_policy_path(state.resolver, framework);
+        let canonical_policy = canonical_policy_path(&state.roots, framework);
         message::missing_attribute_policy(&canonical_harness, &canonical_policy, &dropped)
     } else {
         message::unrecognized_adapter_path(&written, &canonical_harness, &dropped)
@@ -122,7 +121,7 @@ fn attributes_warning(state: &DiagnosticState) -> Option<RenderedWarning> {
         return None;
     };
     let written = ident.to_string();
-    let canonical = canonical_adapter_path(state.resolver, framework, &written);
+    let canonical = canonical_adapter_path(&state.roots, framework, &written);
     let canonicalized = state
         .inputs
         .with_attributes(SlotClass::Recognized(framework.into()));
@@ -148,45 +147,24 @@ fn lost_attributes(actual: PolicyInputs, canonical: PolicyInputs) -> Vec<&'stati
     emitted_attributes(canonical).difference(emitted_attributes(actual))
 }
 
-/// A resolver-rooted canonical adapter path for the type the user wrote.
-fn canonical_adapter_path(
-    resolver: &dyn CrateResolver,
-    framework: Framework,
-    written: &str,
-) -> String {
-    format!("{}::{written}", canonical_root(resolver, framework))
+/// A canonical adapter path rooted at the crate name the dependency has.
+fn canonical_adapter_path(roots: &CanonicalRoots, framework: Framework, written: &str) -> String {
+    format!("{}::{written}", roots.for_framework(framework))
 }
 
-/// A resolver-rooted canonical attribute-policy path for one framework.
-fn canonical_policy_path(resolver: &dyn CrateResolver, framework: Framework) -> String {
+/// A canonical attribute-policy path for one framework.
+fn canonical_policy_path(roots: &CanonicalRoots, framework: Framework) -> String {
     format!(
         "{}::{}",
-        canonical_root(resolver, framework),
+        roots.for_framework(framework),
         framework.attribute_policy_type()
     )
-}
-
-/// The crate root a suggested path must use.
-///
-/// The resolver's answer keeps a renamed dependency compilable: a crate that
-/// depends on `tok = { package = "rstest-bdd-harness-tokio" }` must be told to
-/// write `tok::TokioHarness`, not the name it does not have.
-fn canonical_root(resolver: &dyn CrateResolver, framework: Framework) -> String {
-    let spec = classify::adapter_spec(framework);
-    resolver
-        .resolved_root(spec.package_name)
-        .ok()
-        .flatten()
-        .map_or_else(
-            || spec.default_crate_name.to_owned(),
-            |ident| ident.to_string(),
-        )
 }
 
 /// E001, spanned at the `attributes` path that adds no executor.
 fn executor_error(state: &DiagnosticState) -> Option<TokenStream2> {
     let ident = state.slots.attributes.as_ref()?;
-    let tokio_policy = canonical_policy_path(state.resolver, Framework::Tokio);
+    let tokio_policy = canonical_policy_path(&state.roots, Framework::Tokio);
     let third_party = matches!(state.inputs.attributes(), SlotClass::Foreign);
     let error = syn::Error::new(
         ident.span(),

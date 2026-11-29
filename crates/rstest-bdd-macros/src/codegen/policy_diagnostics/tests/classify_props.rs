@@ -148,7 +148,9 @@ proptest! {
             root: renamed.then(|| Ident::new("tok", Span::call_site())),
             dependency,
         };
-        let class = classify_harness_path(&path, &resolver);
+        let Ok(class) = classify_harness_path(&path, &resolver) else {
+            return Err(TestCaseError::fail("the test resolver cannot fail"));
+        };
         let Some(last) = segments.last() else {
             return Err(TestCaseError::fail(
                 "the strategy must yield at least one segment",
@@ -196,7 +198,7 @@ proptest! {
 
         let qualified = parse(&format!("::{text}"))?;
         prop_assert_eq!(
-            classify_harness_path(&qualified, &resolver),
+            classify_harness_path(&qualified, &resolver)?,
             class,
             "a leading `::` must not change the classification"
         );
@@ -259,7 +261,7 @@ proptest! {
         let decorated = decorate(&witness, &prefixes);
 
         prop_assert_eq!(
-            classify_harness_path(&decorated, &resolver),
+            classify_harness_path(&decorated, &resolver)?,
             expected_after_decoration(class, prefixes.len(), &resolver),
             "class {} with {} prefixes",
             class_name(class),
@@ -289,11 +291,11 @@ fn named_classifications(#[case] text: &str, #[case] expected: SlotClass) {
         Err(error) => panic!("{text} should parse: {error}"),
     };
 
-    assert_eq!(
-        classify_harness_path(&path, &TestResolver::resolvable()),
-        expected,
-        "{text} must classify as expected"
-    );
+    let class = match classify_harness_path(&path, &TestResolver::resolvable()) {
+        Ok(class) => class,
+        Err(error) => panic!("{text} must classify: {error}"),
+    };
+    assert_eq!(class, expected, "{text} must classify as expected");
 }
 
 #[test]
@@ -310,7 +312,7 @@ fn an_unresolvable_adapter_never_evidences() {
         assert!(
             !matches!(
                 classify_harness_path(&path, &TestResolver::unresolvable()),
-                SlotClass::Evidenced(_)
+                Ok(SlotClass::Evidenced(_))
             ),
             "{text} must not evidence an unresolvable crate"
         );
@@ -324,8 +326,12 @@ fn a_renamed_dependency_is_recognized_through_its_root() {
         Err(error) => panic!("the path should parse: {error}"),
     };
 
+    let class = match classify_harness_path(&path, &TestResolver::renamed("tok")) {
+        Ok(class) => class,
+        Err(error) => panic!("the test resolver cannot fail: {error}"),
+    };
     assert_eq!(
-        classify_harness_path(&path, &TestResolver::renamed("tok")),
+        class,
         SlotClass::Recognized(TestAttributeHint::RstestWithTokioCurrentThread),
         "a renamed dependency's own root must be recognized"
     );
@@ -338,8 +344,12 @@ fn the_policy_slot_uses_the_policy_table() {
         Err(error) => panic!("the path should parse: {error}"),
     };
 
+    let class = match classify_policy_path(&path, &TestResolver::resolvable()) {
+        Ok(class) => class,
+        Err(error) => panic!("the test resolver cannot fail: {error}"),
+    };
     assert_eq!(
-        classify_policy_path(&path, &TestResolver::resolvable()),
+        class,
         SlotClass::Recognized(TestAttributeHint::RstestOnly),
         "the policy table recognizes the default policy"
     );

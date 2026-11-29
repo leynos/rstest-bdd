@@ -9,4 +9,5 @@ mod classify_props;
 mod convergence;
 mod enumerator;
 mod messages;
+mod resolver_failures;
 mod wording;

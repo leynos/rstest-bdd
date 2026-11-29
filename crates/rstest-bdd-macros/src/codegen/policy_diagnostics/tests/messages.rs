@@ -11,6 +11,8 @@ use proc_macro2::{Ident, Span};
 #[cfg(not(rstest_bdd_nightly))]
 use super::super::emit::Marker;
 use super::super::{
+    AdapterRoots,
+    CanonicalRoots,
     DiagnosticState,
     PolicyInputs,
     SlotIdents,
@@ -31,7 +33,7 @@ fn state(inputs: PolicyInputs, written: &str) -> DiagnosticState {
             attributes: Some(ident),
         },
         findings: diagnose(inputs),
-        resolver: default_resolver(),
+        roots: CanonicalRoots::from_answers(&AdapterRoots::read_or_absent(default_resolver())),
     }
 }
 
