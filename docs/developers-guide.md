@@ -3443,12 +3443,16 @@ describe a precedence different from the one the generated test used. The
 `classify` submodule is the only path classifier. Its entry points,
 `classify_harness_path` and `classify_policy_path`, take an injected
 `CrateResolver` rather than reading Cargo state directly, so tests reach the
-renamed-dependency and unresolvable branches without a real manifest.
+renamed-dependency and unresolvable branches without a real manifest. Both
+return `Result<SlotClass, ResolveError>`: the Cargo answers are read once into
+`AdapterRoots`, the predicates are pure over those answers, and an unreadable
+manifest is reported rather than folded into "not recognized".
 
 Keep each helper single-purpose by preserving that split. Classification turns
-one supplied `syn::Path` into a `SlotClass`; the model decides findings from
-the classified inputs; the renderer turns findings into channel-neutral
-warnings; and the emitters carry them.
+one supplied `syn::Path` into a `SlotClass` or a `ResolveError`; the model
+decides findings from the classified inputs; the renderer turns findings into
+channel-neutral warnings using the `CanonicalRoots` the boundary already
+computed, so it performs no Cargo I/O; and the emitters carry them.
 
 ##### Permitted call sites
 
@@ -3484,16 +3488,19 @@ generates against the path the runtime alias supplies.
 
 Three constructors cover the permitted uses:
 
-- `for_scenario(harness, attributes, is_async, has_user_test_attr)` resolves a
-  `#[scenario]` expansion.
-- `for_scenarios(harness, effective_harness, attributes, runtime_alias)`
-  resolves a `scenarios!` expansion. `effective_harness` is the path the
-  generated tests run against, which the deprecated `runtime` alias supplies
-  when the user wrote no harness; classification deliberately uses the explicit
-  `harness` instead, because an alias is not a supplied harness.
+- `for_scenario(ScenarioRequest)` resolves a `#[scenario]` expansion.
+- `for_scenarios(ScenariosRequest)` resolves a `scenarios!` expansion.
+  `effective_harness` is the path the generated tests run against, which the
+  deprecated `runtime` alias supplies when the user wrote no harness;
+  classification deliberately uses the explicit `harness` instead, because an
+  alias is not a supplied harness.
 - `resolve_api(harness, attributes)` resolves API paths only, for direct code
   generation. Such a value carries no findings, which is truthful: no boundary
-  diagnosed it.
+  diagnosed it. It stays total on an unreadable manifest, because the boundary
+  reports that failure and produces no code.
+
+Each constructor has a `_with` form that takes an injected resolver, which is
+how the failure-path tests reach `ResolveError` without a broken manifest.
 
 `scenarios!` builds the value once before iterating the discovered scenarios
 and threads it through `ScenarioConfig`, so a feature directory holding many
@@ -3502,15 +3509,20 @@ generated test.
 
 ##### Errors and warnings
 
-`errors()` and `warning_tokens()` implement the rule that errors suppress
-warnings at a boundary, and the caller enforces it by ordering. When any error
-fires, the boundary returns the errors and emits nothing: rustc's handling of
-lints beside a `compile_error!` varies, both error messages already carry the
-fix where one applies, and a nightly warning that has already been printed
-cannot be withdrawn. This applies to an error produced by the diagnostics
-themselves and to one produced anywhere else at the same boundary, such as a
-generated feature error, so `scenarios!` checks its generated errors before it
-emits.
+`errors()` is `manifest_error()` followed by `policy_errors()`, and together
+with `warning_tokens()` they implement the rule that errors suppress warnings
+at a boundary. When any error fires, the boundary returns the errors and emits
+nothing: rustc's handling of lints beside a `compile_error!` varies, both error
+messages already carry the fix where one applies, and a nightly warning that
+has already been printed cannot be withdrawn.
+
+The two classes of error are decided separately. A manifest failure is never
+excused by an empty result, so `scenarios!` checks `manifest_error()` before
+its empty-expansion return, while `E001` and `E002` remain decided per
+generated test (decision D46). Warning emission also suppresses itself when the
+boundary carries a manifest failure, so the invariant does not rest on call
+order alone. A generated feature error is handled by the expansion, which
+checks it before emitting.
 
 ##### Packaged-fixture staging
 

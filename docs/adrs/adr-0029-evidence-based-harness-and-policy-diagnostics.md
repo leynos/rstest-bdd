@@ -41,9 +41,10 @@ back to base harness API types. Three gaps remained:
   the finding; a workaround belongs in the guide, not in the message.
 - Keep the change additive: a program that compiles today must still compile,
   and every configuration that is valid stays silent.
-- Keep ADR-0017's channel and ownership contract: pure resolution, one emission
-  per expansion boundary, stable markers on stable, native diagnostics on
-  nightly.
+- Keep ADR-0017's channel and ownership contract: resolution whose only
+  effects are its injected Cargo reads, whose failures are reported rather than
+  read as absence; one emission per expansion boundary; stable markers on
+  stable, native diagnostics on nightly.
 - Give each diagnostic a stable, searchable code.
 
 ## Decision outcome

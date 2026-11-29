@@ -831,6 +831,24 @@ earlier one, the earlier entry says so.
   lesson: a review round is not dispositioned until every thread carries a
   reply; the review decision alone hid three open findings. Fixed in `65e5e2cf`
   and `c46d0d17`. Date/Author: 2026-11-28 / Claude.
+- Decision D52 (pre-merge check, Unit Architecture and Testing): the Cargo
+  reads are fallible end to end. `AdapterRoots` reads both adapter roots once,
+  the recognition predicates are pure over those answers, and
+  `classify_harness_path`/`classify_policy_path` return
+  `Result<SlotClass, ResolveError>`; `ResolveError` is a cloneable typed error,
+  not a `String`. The renderer receives `CanonicalRoots` computed at
+  construction and performs no Cargo I/O. A manifest failure is stored on the
+  boundary and reported by `errors()`, `manifest_error()` and
+  `policy_errors()`; warnings suppress themselves when the manifest failed; and
+  `scenarios!` checks the manifest before its empty-expansion return, so an
+  unreadable manifest now fails even an invocation that generated no test. The
+  requested split of `SharedPolicyDiagnostics` into two public types was not
+  taken: its internal `DiagnosticState` already owns diagnostics separately
+  from the two API resolutions, and that composition is the documented contract
+  in the developers' guide. Tests: `resolver_failures` covers both boundaries,
+  the dependency-read failure, the warning suppression, the total API
+  resolution and the `proc_macro_crate` mapping; `macros/scenarios/tests.rs`
+  covers the empty expansion. Date/Author: 2026-11-29 / Claude.
 - Decision D51 (post-completion review, second CodeRabbit round): eight
   findings, all actioned. Two were behavioural. `scenarios!` emitted its policy
   warning while a generated feature error already rejected the module; the
@@ -2246,10 +2264,14 @@ In `classify.rs`, with an injected resolver (D16):
 ```rust
 pub(crate) trait CrateResolver {
     /// The root identifier under which the package is a direct dependency, if it is one.
-    fn resolved_root(&self, package_name: &str) -> Option<proc_macro2::Ident>;
+    fn resolved_root(&self, package_name: &str) -> Result<Option<Ident>, ResolveError>;
+    /// Whether syntactic evidence alone may treat the package as present.
+    fn is_direct_dependency(&self, package_name: &str) -> Result<bool, ResolveError>;
 }
-pub(crate) fn classify_harness_path(path: &syn::Path, resolver: &dyn CrateResolver) -> SlotClass;
-pub(crate) fn classify_policy_path(path: &syn::Path, resolver: &dyn CrateResolver) -> SlotClass;
+pub(crate) fn classify_harness_path(path: &syn::Path, resolver: &dyn CrateResolver)
+    -> Result<SlotClass, ResolveError>;
+pub(crate) fn classify_policy_path(path: &syn::Path, resolver: &dyn CrateResolver)
+    -> Result<SlotClass, ResolveError>;
 ```
 
 In `mod.rs`, `SharedPolicyDiagnostics` replaces `SharedAdapterResolutions` and

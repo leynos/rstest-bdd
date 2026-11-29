@@ -1846,10 +1846,13 @@ Workarounds belong in the user-facing guide, not in the message: adding a direct
 `rstest-bdd-harness` dependency makes a re-exported path compile, but it does
 not remove `W001`. The channel and ownership contract remains that of
 [ADR-0017](adrs/adr-0017-toolchain-aware-adapter-fallback-diagnostics.md):
-`codegen::policy_diagnostics` is the only emitter, resolution is pure, and only
-the two expansion boundaries emit. `scenarios!` resolves once before iterating
-the discovered scenarios, so a feature directory holding many scenarios still
-reports one diagnostic per supplied path rather than one per generated test.
+`codegen::policy_diagnostics` is the only emitter. Resolution is pure apart
+from its injected Cargo reads: a read failure becomes a `ResolveError` and is
+reported, never treated as absence, and an unreadable manifest fails the
+invocation even when it generated no test. Only the two expansion boundaries
+emit. `scenarios!` resolves once before iterating the discovered scenarios, so
+a feature directory holding many scenarios still reports one diagnostic per
+supplied path rather than one per generated test.
 [ADR-0029](adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md)
 records the evidence rule, the code set, and the fix-convergence lemma.
 
