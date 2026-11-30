@@ -756,7 +756,12 @@ earlier one, the earlier entry says so.
   `LEM-CONSEQUENCE-TRUE`. One flag is deliberately conservative: it silences
   the claim whenever *any* executor attribute is user-written, rather than
   growing a per-framework pair the plan does not need. Date/Author: 2026-11-27
-  / Claude.
+  / Claude. Amended during EP-M2 and again in D53: the per-framework pair was
+  needed after all. `has_executor_attr` keeps E001's `rstest` rule, while
+  `has_gpui_test_attr` and `has_tokio_test_attr` gate the claim per attribute,
+  because `#[test]` satisfies `rstest` but deduplicates neither framework
+  attribute. The model enumerates the GPUI flag; the Tokio flag affects
+  rendering only.
 - Decision D32 (EP-M0, corrects `LEM-CARDINALITY`'s non-vacuity witness): the
   three-warning witness is `W001(harness) + W001(attributes) + W003`, not the
   plan's `W001(attributes) + W002 + W003`. Rationale: W002 requires
@@ -849,6 +854,15 @@ earlier one, the earlier entry says so.
   the dependency-read failure, the warning suppression, the total API
   resolution and the `proc_macro_crate` mapping; `macros/scenarios/tests.rs`
   covers the empty expansion. Date/Author: 2026-11-29 / Claude.
+- Decision D53 (review round, functional correctness): W001's "was not
+  applied" claim now counts a user-written `#[tokio::test]` as present, as it
+  already did for `#[gpui::test]`. The claim's effective set is the generated
+  attributes plus the two exact spellings the generator deduplicates against, so
+  `#[test]` still leaves the framework attribute genuinely missing. The
+  fallback assertion in `resolver_failures` now compares the complete API path
+  rather than a substring that the Tokio adapter path also matches, and the
+  developers' guide distinguishes the root reads from the further fallible
+  `is_direct_dependency` read. Date/Author: 2026-11-29 / Claude.
 - Decision D51 (post-completion review, second CodeRabbit round): eight
   findings, all actioned. Two were behavioural. `scenarios!` emitted its policy
   warning while a generated feature error already rejected the module; the
@@ -1315,12 +1329,15 @@ A configuration is one of two shapes, because the two macros expose different
 inputs:
 
 ```plaintext
-Scenario  { harness, attributes, is_async: bool, has_user_test_attr: bool }   7 × 7 × 2 × 2 = 196 states
-Scenarios { harness, attributes, runtime_alias: bool }                        7 × 7 × 2     =  98 states
+Scenario  { harness, attributes, is_async, has_executor_attr,
+            has_gpui_test_attr }                7 × 7 × 2 × 2 × 2 = 392 states
+Scenarios { harness, attributes, runtime_alias }   7 × 7 × 2        =  98 states
 ```
 
-The domain therefore has 294 states. `harness` here is always the *explicit*
-user argument (decision D21).
+The domain therefore has 490 states. `harness` here is always the *explicit*
+user argument (decision D21). A third scenario flag, `has_tokio_test_attr`, is
+not a finding input: it only decides whether the rendered claim may say
+`#[tokio::test]` "was not applied", and the wording tests cover it directly.
 
 The precedence ladder, implemented once as `selected_hint` (D15) and used by
 both code generation and diagnostics, is:
@@ -1350,7 +1367,7 @@ W001(s)  iff  slot s = Evidenced(_)
 W002     iff  harness = Evidenced(_) and attributes = Absent and emitted(c[harness := canon]) ⊋ emitted(c)
 W003     iff  implied_harness_family(c) and family(attributes) are both defined, both in {Tokio, Gpui}, and differ
 E001     iff  Scenario and is_async and harness = Absent and attributes != Absent
-              and emitted(c) contains no executor attribute and not has_user_test_attr
+              and emitted(c) contains no executor attribute and not has_executor_attr
 E002     iff  Scenarios and runtime_alias and harness != Absent
 EXISTING iff  Scenario and is_async and harness != Absent        (today's reject_async_harness, unchanged)
 ```
@@ -1381,7 +1398,7 @@ states:
   the harness has evidence (D30); or
   `attributes := Recognized(implied_harness_family(c))`.
 - E001: `attributes := Absent`; or `attributes := Recognized(Tokio)`; or
-  `has_user_test_attr := true`.
+  `has_executor_attr := true`.
 - E002: `runtime_alias := false` together with `harness := canon(harness)` when
   the harness has evidence (D41).
 
@@ -1426,7 +1443,7 @@ independently falsifiable.
   - downgrades of the form `(Recognized(Tokio or Gpui), Recognized(Base))`;
   - the alias alone.
 
-  Method: exhaustive enumeration of the 294 states in a `#[test]`. Rationale:
+  Method: exhaustive enumeration of the 490 states in a `#[test]`. Rationale:
   the domain is finite, so enumeration decides the property. The property is
   phrased as a characterization of silence, written independently of the
   clauses of `diagnose`, and the named witness table (below) supplies expected
@@ -1557,7 +1574,7 @@ independently falsifiable.
 
 ### Methods deliberately not used
 
-Verus is not warranted. The kernel's domain is finite (294 states), so
+Verus is not warranted. The kernel's domain is finite (490 states), so
 exhaustive enumeration decides every model lemma in the ordinary test suite. A
 Verus proof of the same statements would add assurance only about the model,
 which is not where the residual risk lies. The residual risk lies in the
@@ -2234,7 +2251,14 @@ pub(crate) enum SlotClass { Absent, Recognized(TestAttributeHint), Evidenced(Fra
 /// Abstract inputs for one expansion boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PolicyInputs {
-    Scenario { harness: SlotClass, attributes: SlotClass, is_async: bool, has_user_test_attr: bool },
+    Scenario {
+        harness: SlotClass,
+        attributes: SlotClass,
+        is_async: bool,
+        has_executor_attr: bool,
+        has_tokio_test_attr: bool,
+        has_gpui_test_attr: bool,
+    },
     Scenarios { harness: SlotClass, attributes: SlotClass, runtime_alias: bool },
 }
 

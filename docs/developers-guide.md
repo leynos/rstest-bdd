@@ -3444,9 +3444,10 @@ describe a precedence different from the one the generated test used. The
 `classify_harness_path` and `classify_policy_path`, take an injected
 `CrateResolver` rather than reading Cargo state directly, so tests reach the
 renamed-dependency and unresolvable branches without a real manifest. Both
-return `Result<SlotClass, ResolveError>`: the Cargo answers are read once into
-`AdapterRoots`, the predicates are pure over those answers, and an unreadable
-manifest is reported rather than folded into "not recognized".
+return `Result<SlotClass, ResolveError>`. `AdapterRoots` collects both root
+answers once, the recognition predicates are pure over them, and evidence
+classification performs one further fallible read (`is_direct_dependency`). An
+unreadable manifest is reported rather than folded into "not recognized".
 
 Keep each helper single-purpose by preserving that split. Classification turns
 one supplied `syn::Path` into a `SlotClass` or a `ResolveError`; the model
