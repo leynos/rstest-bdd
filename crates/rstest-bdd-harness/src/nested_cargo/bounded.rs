@@ -12,18 +12,27 @@
 
 use std::{
     io,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
     thread,
     time::{Duration, Instant},
 };
 
-#[cfg(windows)]
-use process_wrap::std::JobObject;
-#[cfg(unix)]
-use process_wrap::std::ProcessGroup;
-use process_wrap::std::{ChildWrapper, CommandWrap};
-
 use super::drain::Drain;
+
+// The spawned child, and how a timeout ends it. With the
+// `nested-cargo-process-tree` feature (which the test crates enable) the whole
+// tree is ended through `process-wrap`; without it only the direct child is
+// killed. The feature is off for everything a nested fixture builds, so the
+// fixtures' dependency graphs do not carry `process-wrap` and its platform
+// crates into their cold, timed builds.
+#[cfg(feature = "nested-cargo-process-tree")]
+#[path = "bounded/tree.rs"]
+mod spawned;
+#[cfg(not(feature = "nested-cargo-process-tree"))]
+#[path = "bounded/plain.rs"]
+mod spawned;
+
+use spawned::Spawned;
 
 /// Per-invocation wall-clock bound for each nested `cargo` call.
 ///
@@ -46,8 +55,10 @@ pub(super) const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// Run a child process to completion under the wall-clock bound, draining
 /// both output pipes concurrently.
 ///
-/// On timeout the child and its descendants are killed and the error carries
-/// the output captured so far.
+/// On timeout the child is killed and the error carries the output captured so
+/// far. With the `nested-cargo-process-tree` feature its descendants are killed
+/// too (a process group on Unix, a job object on Windows); without it only the
+/// direct child is.
 ///
 /// # Errors
 ///
@@ -65,17 +76,17 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 ///
 /// As [`run_bounded`].
 pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
-    let mut child = spawn_in_its_own_tree(cmd)?;
-    let Some(stdout_pipe) = child.stdout().take() else {
+    let mut child = Spawned::spawn(cmd)?;
+    let Some(stdout_pipe) = child.take_stdout() else {
         return Err(broken_pipe("stdout"));
     };
-    let Some(stderr_pipe) = child.stderr().take() else {
+    let Some(stderr_pipe) = child.take_stderr() else {
         return Err(broken_pipe("stderr"));
     };
     let mut stdout = Drain::spawn(stdout_pipe);
     let mut stderr = Drain::spawn(stderr_pipe);
 
-    match wait_bounded(child.as_mut(), timeout) {
+    match wait_bounded(&mut child, timeout) {
         Outcome::Exited(status) => Ok(Output {
             status,
             // Measured from the exit, not from the spawn: the child may have
@@ -85,7 +96,7 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
             stderr: stderr.collect_until(Instant::now() + DRAIN_GRACE),
         }),
         Outcome::TimedOut => {
-            terminate_tree(child.as_mut());
+            child.terminate();
             Err(timeout_error(
                 timeout,
                 &stdout.collect_until(Instant::now() + DRAIN_GRACE),
@@ -93,65 +104,11 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
             ))
         }
         Outcome::Failed(err) => {
-            terminate_tree(child.as_mut());
+            child.terminate();
             let _ = stdout.collect_until(Instant::now() + DRAIN_GRACE);
             let _ = stderr.collect_until(Instant::now() + DRAIN_GRACE);
             Err(err)
         }
-    }
-}
-
-/// Spawn `cmd` with both output pipes, as the leader of a tree it can be killed
-/// through.
-///
-/// `process-wrap` gives a Unix process group and a Windows job object behind a
-/// safe API, so ending the tree needs no `unsafe` and no helper process. The
-/// wrapper takes the [`Command`] by value, so `cmd` is left holding only its
-/// program, arguments and working directory: callers run a command once, and
-/// the environment it was given travels with the spawned copy.
-fn spawn_in_its_own_tree(cmd: &mut Command) -> io::Result<Box<dyn ChildWrapper>> {
-    let mut placeholder = Command::new(cmd.get_program());
-    placeholder.args(cmd.get_args());
-    if let Some(directory) = cmd.get_current_dir() {
-        placeholder.current_dir(directory);
-    }
-    let mut wrapped = CommandWrap::from(std::mem::replace(cmd, placeholder));
-    wrapped
-        .command_mut()
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(unix)]
-    wrapped.wrap(ProcessGroup::leader());
-    #[cfg(windows)]
-    wrapped.wrap(JobObject);
-    wrapped.spawn()
-}
-
-/// How long to wait for the direct child to be reaped after it is killed.
-const REAP_BOUND: Duration = Duration::from_secs(5);
-
-/// End the child and its descendants, then reap the direct child within
-/// [`REAP_BOUND`].
-///
-/// A descendant that survives its parent keeps the build-directory lock and the
-/// pipe write ends. Starting the kill on the wrapped child signals the whole
-/// process group (Unix) or terminates the job object (Windows). If that fails,
-/// the direct child alone is killed, which is what this did before the tree was
-/// wrapped. The reap is polled rather than waited for, because
-/// `ChildWrapper::kill` waits without a deadline and a stalled wait would
-/// defeat the bound this module exists to provide.
-///
-/// Limits: a descendant that left the group or the job (a daemon that made its
-/// own session, say) is not reached. Neither that, nor a failed kill, nor a
-/// child that outlives [`REAP_BOUND`], stops output collection staying bounded
-/// by [`DRAIN_GRACE`].
-fn terminate_tree(child: &mut dyn ChildWrapper) {
-    if child.start_kill().is_err() {
-        let _ = child.inner_mut().start_kill();
-    }
-    let deadline = Instant::now() + REAP_BOUND;
-    while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -166,7 +123,7 @@ enum Outcome {
 }
 
 /// Poll the child until it exits, the deadline passes, or waiting fails.
-fn wait_bounded(child: &mut dyn ChildWrapper, timeout: Duration) -> Outcome {
+fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {

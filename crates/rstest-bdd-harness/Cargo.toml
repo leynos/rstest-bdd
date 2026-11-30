@@ -18,10 +18,15 @@ workspace = true
 [features]
 testing = []
 test-support = []
+# Ends a timed-out nested command's whole process tree. Off by default and
+# enabled only by the crates whose tests spawn nested builds, so the fixtures
+# those tests build (which depend on this crate) do not compile `process-wrap`
+# and its platform crates inside a timed test.
+nested-cargo-process-tree = ["dep:process-wrap"]
 
 [dependencies]
 cargo_metadata.workspace = true
-process-wrap.workspace = true
+process-wrap = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
 
@@ -29,7 +34,7 @@ tracing.workspace = true
 # Self dev-dependency so this crate's own test targets always see the
 # `testing`-gated helpers (notably `FailingHarness`) without relying on the
 # caller passing `--all-features`.
-rstest-bdd-harness = { path = ".", features = ["testing"] }
+rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree"] }
 insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true

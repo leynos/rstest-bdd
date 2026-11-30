@@ -36,6 +36,6 @@ insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
-rstest-bdd-harness.workspace = true
+rstest-bdd-harness = { workspace = true, features = ["nested-cargo-process-tree"] }
 serial_test = "4"
 tempfile.workspace = true
