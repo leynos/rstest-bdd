@@ -5,10 +5,10 @@
 //! author wrote, while `scenarios!` knows only whether the deprecated runtime
 //! alias was supplied.
 //!
-//! The two user-attribute facts are separate on purpose. `rstest` accepts an
+//! The user-attribute facts are separate on purpose. `rstest` accepts an
 //! `async` test when any attribute's last segment is `test`, but the generator
-//! deduplicates only against the *same* framework's attribute, so `#[test]`
-//! satisfies the first and not the second.
+//! deduplicates only against the exact `#[tokio::test]` and `#[gpui::test]`
+//! spellings, so `#[test]` satisfies the first and not the second.
 
 use rstest_bdd_policy::RuntimeMode;
 
@@ -31,6 +31,8 @@ pub(crate) enum PolicyInputs {
         is_async: bool,
         /// Whether the function already carries an executor attribute.
         has_executor_attr: bool,
+        /// Whether the function already carries `#[tokio::test]`.
+        has_tokio_test_attr: bool,
         /// Whether the function already carries `#[gpui::test]`.
         has_gpui_test_attr: bool,
     },
@@ -107,6 +109,21 @@ impl PolicyInputs {
         }
     }
 
+    /// Whether the user already wrote `#[tokio::test]`.
+    ///
+    /// Distinct from [`Self::has_executor_attr`]: `#[test]` satisfies `rstest`
+    /// but is not a Tokio runtime, so it must not suppress a claim about the
+    /// Tokio attribute.
+    pub(crate) fn has_tokio_test_attr(self) -> bool {
+        match self {
+            Self::Scenario {
+                has_tokio_test_attr,
+                ..
+            } => has_tokio_test_attr,
+            Self::Scenarios { .. } => false,
+        }
+    }
+
     /// Whether the user already wrote `#[gpui::test]`.
     ///
     /// Distinct from [`Self::has_executor_attr`]: `#[test]` satisfies `rstest`
@@ -164,12 +181,14 @@ impl PolicyInputs {
                 attributes,
                 is_async,
                 has_executor_attr,
+                has_tokio_test_attr,
                 has_gpui_test_attr,
             } => Parts {
                 harness,
                 attributes,
                 shape: Shape::Scenario { is_async },
                 has_executor_attr,
+                has_tokio_test_attr,
                 has_gpui_test_attr,
             },
             Self::Scenarios {
@@ -181,6 +200,7 @@ impl PolicyInputs {
                 attributes,
                 shape: Shape::Scenarios { runtime_alias },
                 has_executor_attr: false,
+                has_tokio_test_attr: false,
                 has_gpui_test_attr: false,
             },
         }
@@ -194,6 +214,7 @@ impl PolicyInputs {
                 attributes: parts.attributes,
                 is_async,
                 has_executor_attr: parts.has_executor_attr,
+                has_tokio_test_attr: parts.has_tokio_test_attr,
                 has_gpui_test_attr: parts.has_gpui_test_attr,
             },
             Shape::Scenarios { runtime_alias } => Self::Scenarios {
@@ -231,6 +252,8 @@ struct Parts {
     shape: Shape,
     /// Whether the function already carries an executor attribute.
     has_executor_attr: bool,
+    /// Whether the function already carries `#[tokio::test]`.
+    has_tokio_test_attr: bool,
     /// Whether the function already carries `#[gpui::test]`.
     has_gpui_test_attr: bool,
 }

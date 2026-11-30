@@ -315,8 +315,7 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
 fn scenario_facts() -> crate::codegen::ScenarioFacts {
     crate::codegen::ScenarioFacts {
         is_async: false,
-        has_executor_attr: false,
-        has_gpui_test_attr: false,
+        attributes: crate::codegen::UserAttributes::default(),
     }
 }
 

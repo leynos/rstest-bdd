@@ -64,6 +64,7 @@ fn scenario(harness: SlotClass, attributes: SlotClass, is_async: bool) -> Policy
         attributes,
         is_async,
         has_executor_attr: false,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     }
 }
@@ -191,6 +192,7 @@ fn the_user_attribute_case(has_gpui_test_attr: bool) -> Case {
                 attributes: SlotClass::Absent,
                 is_async: false,
                 has_executor_attr: true,
+                has_tokio_test_attr: false,
                 has_gpui_test_attr,
             },
             "GpuiHarness",

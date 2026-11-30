@@ -78,6 +78,7 @@ fn scenario_inputs() -> Vec<PolicyInputs> {
                                     attributes,
                                     is_async,
                                     has_executor_attr,
+                                    has_tokio_test_attr: false,
                                     has_gpui_test_attr,
                                 }
                             })
@@ -259,6 +260,7 @@ fn a_replaced_framework_attribute_is_not_a_missing_policy() {
         attributes: SlotClass::Absent,
         is_async: true,
         has_executor_attr: false,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     };
 
@@ -279,6 +281,7 @@ fn a_user_gpui_attribute_suppresses_the_missing_policy_claim() {
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: false,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     };
     let with_gpui_attr = PolicyInputs::Scenario {
@@ -286,6 +289,7 @@ fn a_user_gpui_attribute_suppresses_the_missing_policy_claim() {
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: true,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: true,
     };
     let executor_only = PolicyInputs::Scenario {
@@ -293,6 +297,7 @@ fn a_user_gpui_attribute_suppresses_the_missing_policy_claim() {
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: true,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     };
 

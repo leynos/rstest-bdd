@@ -160,8 +160,7 @@ fn boundary_emits_three_diagnostics_for_evidence_and_conflict() {
 fn scenario_facts() -> crate::codegen::ScenarioFacts {
     crate::codegen::ScenarioFacts {
         is_async: false,
-        has_executor_attr: false,
-        has_gpui_test_attr: false,
+        attributes: crate::codegen::UserAttributes::default(),
     }
 }
 

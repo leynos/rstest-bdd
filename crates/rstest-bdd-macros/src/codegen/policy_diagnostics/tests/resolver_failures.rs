@@ -77,8 +77,7 @@ static UNREADABLE_DEPENDENCY: FailingResolver = FailingResolver::new(false, true
 fn facts() -> ScenarioFacts {
     ScenarioFacts {
         is_async: false,
-        has_executor_attr: false,
-        has_gpui_test_attr: false,
+        attributes: crate::codegen::UserAttributes::default(),
     }
 }
 
@@ -195,10 +194,11 @@ fn api_resolution_stays_total_when_the_manifest_fails() {
         .as_ref()
         .map(|resolution| resolution.api_path.to_string())
         .unwrap_or_default();
+    let expected = crate::codegen::rstest_bdd_harness_path().to_string();
 
-    assert!(
-        resolved.contains("rstest_bdd_harness"),
-        "a failed read must fall back to the base harness path: {resolved}"
+    assert_eq!(
+        resolved, expected,
+        "a failed read must fall back to the base harness API path"
     );
     assert!(
         api.errors().is_none(),

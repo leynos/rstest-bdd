@@ -136,15 +136,16 @@ fn attributes_warning(state: &DiagnosticState) -> Option<RenderedWarning> {
 
 /// The attributes the canonical spelling adds and the actual expansion omits.
 ///
-/// Only a user-written `#[gpui::test]` suppresses the claim: the generator
-/// deduplicates against that same attribute, and against nothing else. A
-/// `#[test]` satisfies `rstest` but leaves the GPUI attribute genuinely absent,
-/// so it must not silence the warning (decision D31).
+/// What the function carries is the generated set plus any framework attribute
+/// the user wrote: the generator deduplicates against exactly `#[tokio::test]`
+/// and `#[gpui::test]`, so those two can make the claim false. A `#[test]`
+/// satisfies `rstest` but leaves the framework attribute genuinely absent, so
+/// it must not silence the warning (decision D31).
 fn lost_attributes(actual: PolicyInputs, canonical: PolicyInputs) -> Vec<&'static str> {
-    if actual.has_gpui_test_attr() {
-        return Vec::new();
-    }
-    emitted_attributes(canonical).difference(emitted_attributes(actual))
+    let mut present = emitted_attributes(actual);
+    present.tokio |= actual.has_tokio_test_attr();
+    present.gpui |= actual.has_gpui_test_attr();
+    emitted_attributes(canonical).difference(present)
 }
 
 /// A canonical adapter path rooted at the crate name the dependency has.

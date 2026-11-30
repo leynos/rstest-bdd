@@ -32,6 +32,7 @@ pub(crate) use policy_diagnostics::{
     ScenariosRequest,
     SharedPolicyDiagnostics,
     SlotClass,
+    UserAttributes,
     classify_harness_path,
     classify_policy_path,
     default_resolver,

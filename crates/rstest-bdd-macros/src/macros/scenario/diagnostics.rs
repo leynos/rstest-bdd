@@ -23,8 +23,11 @@ pub(super) fn build_scenario_diagnostics(
 ) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream> {
     let facts = crate::codegen::ScenarioFacts {
         is_async: item_fn.sig.asyncness.is_some(),
-        has_executor_attr: has_executor_attr(&item_fn.attrs),
-        has_gpui_test_attr: has_gpui_test_attr(&item_fn.attrs),
+        attributes: crate::codegen::UserAttributes {
+            has_executor: has_executor_attr(&item_fn.attrs),
+            has_tokio_test: has_tokio_test_attr(&item_fn.attrs),
+            has_gpui_test: has_gpui_test_attr(&item_fn.attrs),
+        },
     };
     // This rejection predates the diagnostics and is an error, so it must be
     // decided before either channel speaks (decision D9).
@@ -68,6 +71,24 @@ pub(super) fn has_executor_attr(attrs: &[syn::Attribute]) -> bool {
                 .last()
                 .is_some_and(|segment| segment.ident == "test")
     })
+}
+
+/// Whether the user already wrote `#[tokio::test]`.
+///
+/// The generator deduplicates against this exact spelling, so it is the only
+/// user attribute that can make a "`#[tokio::test]` was not applied" claim
+/// false. `#[test]` satisfies `rstest` but is not a Tokio runtime.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// let attrs: Vec<syn::Attribute> = vec![syn::parse_quote!(#[tokio::test])];
+/// assert!(has_tokio_test_attr(&attrs));
+/// ```
+pub(super) fn has_tokio_test_attr(attrs: &[syn::Attribute]) -> bool {
+    attrs
+        .iter()
+        .any(crate::codegen::scenario::test_attrs::is_tokio_test_attr)
 }
 
 /// Whether the user already wrote `#[gpui::test]`.

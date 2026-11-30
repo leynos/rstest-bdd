@@ -161,8 +161,9 @@ impl<'a> BoundaryRequest<'a> {
                 harness,
                 attributes,
                 is_async: request.facts.is_async,
-                has_executor_attr: request.facts.has_executor_attr,
-                has_gpui_test_attr: request.facts.has_gpui_test_attr,
+                has_executor_attr: request.facts.attributes.has_executor,
+                has_tokio_test_attr: request.facts.attributes.has_tokio_test,
+                has_gpui_test_attr: request.facts.attributes.has_gpui_test,
             },
             Self::Scenarios(request) => PolicyInputs::Scenarios {
                 harness,
@@ -178,10 +179,23 @@ impl<'a> BoundaryRequest<'a> {
 pub(crate) struct ScenarioFacts {
     /// Whether the annotated function is `async`.
     pub(crate) is_async: bool,
-    /// Whether the function already carries an executor attribute.
-    pub(crate) has_executor_attr: bool,
+    /// The attributes the author already wrote.
+    pub(crate) attributes: UserAttributes,
+}
+
+/// The user-written attributes one expansion can see.
+///
+/// Three separate facts: `rstest` accepts an `async` test when any attribute's
+/// last segment is `test`, while the generator deduplicates only against the
+/// exact `#[tokio::test]` and `#[gpui::test]` spellings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UserAttributes {
+    /// Whether any attribute satisfies `rstest`'s asynchronous-test rule.
+    pub(crate) has_executor: bool,
+    /// Whether the function already carries `#[tokio::test]`.
+    pub(crate) has_tokio_test: bool,
     /// Whether the function already carries `#[gpui::test]`.
-    pub(crate) has_gpui_test_attr: bool,
+    pub(crate) has_gpui_test: bool,
 }
 
 impl SharedPolicyDiagnostics {

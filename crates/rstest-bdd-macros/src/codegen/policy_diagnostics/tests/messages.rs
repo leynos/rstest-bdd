@@ -44,6 +44,7 @@ fn scenario(harness: SlotClass, attributes: SlotClass) -> PolicyInputs {
         attributes,
         is_async: false,
         has_executor_attr: false,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     }
 }
@@ -172,6 +173,7 @@ fn a_user_gpui_attribute_removes_the_attribute_claim() {
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: true,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: true,
     };
     let warning = only_warning(&state(inputs, "GpuiHarness"));
@@ -197,6 +199,7 @@ fn an_executor_attribute_alone_keeps_the_gpui_claim() {
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: true,
+        has_tokio_test_attr: false,
         has_gpui_test_attr: false,
     };
     let warning = only_warning(&state(inputs, "GpuiHarness"));
@@ -209,6 +212,51 @@ fn an_executor_attribute_alone_keeps_the_gpui_claim() {
     assert!(
         warning.message.contains("`#[gpui::test]` was not applied"),
         "the GPUI attribute is genuinely absent: {}",
+        warning.message
+    );
+}
+
+#[test]
+fn a_user_tokio_attribute_removes_the_attributes_claim() {
+    let inputs = PolicyInputs::Scenario {
+        harness: SlotClass::Absent,
+        attributes: SlotClass::Evidenced(Framework::Tokio),
+        is_async: true,
+        has_executor_attr: true,
+        has_tokio_test_attr: true,
+        has_gpui_test_attr: false,
+    };
+    let warning = only_warning(&state(inputs, "TokioAttributePolicy"));
+
+    assert!(
+        warning.message.starts_with("rstest-bdd[W001]"),
+        "the path claim still holds: {}",
+        warning.message
+    );
+    assert!(
+        !warning.message.contains("`#[tokio::test]` was not applied"),
+        "a user-written Tokio attribute makes the claim false: {}",
+        warning.message
+    );
+}
+
+#[test]
+fn an_executor_attribute_alone_keeps_the_tokio_claim() {
+    // `#[test]` satisfies `rstest` but is not a Tokio runtime, so the Tokio
+    // attribute really is missing and must still be reported.
+    let inputs = PolicyInputs::Scenario {
+        harness: SlotClass::Absent,
+        attributes: SlotClass::Evidenced(Framework::Tokio),
+        is_async: true,
+        has_executor_attr: true,
+        has_tokio_test_attr: false,
+        has_gpui_test_attr: false,
+    };
+    let warning = only_warning(&state(inputs, "TokioAttributePolicy"));
+
+    assert!(
+        warning.message.contains("`#[tokio::test]` was not applied"),
+        "the Tokio attribute is genuinely absent: {}",
         warning.message
     );
 }

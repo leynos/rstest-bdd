@@ -41,7 +41,9 @@ fn is_two_segment_attr(attr: &syn::Attribute, crate_name: &str, fn_name: &str) -
 }
 
 /// Provides the internal `is_tokio_test_attr` operation.
-fn is_tokio_test_attr(attr: &syn::Attribute) -> bool { is_two_segment_attr(attr, "tokio", "test") }
+pub(crate) fn is_tokio_test_attr(attr: &syn::Attribute) -> bool {
+    is_two_segment_attr(attr, "tokio", "test")
+}
 
 /// Provides the internal `is_gpui_test_attr` operation.
 pub(crate) fn is_gpui_test_attr(attr: &syn::Attribute) -> bool {

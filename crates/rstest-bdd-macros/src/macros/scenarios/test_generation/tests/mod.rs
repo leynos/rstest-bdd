@@ -349,7 +349,6 @@ mod fixture_error_type;
 fn scenario_facts() -> crate::codegen::ScenarioFacts {
     crate::codegen::ScenarioFacts {
         is_async: false,
-        has_executor_attr: false,
-        has_gpui_test_attr: false,
+        attributes: crate::codegen::UserAttributes::default(),
     }
 }
