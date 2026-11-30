@@ -8,7 +8,12 @@
 use std::{
     io,
     process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
+
+/// How long to wait for the direct child to be reaped after it is killed.
+const REAP_BOUND: Duration = Duration::from_secs(5);
 
 /// A directly spawned child.
 pub(super) struct Spawned(Child);
@@ -31,9 +36,15 @@ impl Spawned {
     /// Poll the child without blocking.
     pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.0.try_wait() }
 
-    /// Kill and reap the direct child.
+    /// Kill the direct child and reap it within a bound.
+    ///
+    /// The reap is polled, not waited for, so a child that does not exit cannot
+    /// stall the caller before output collection starts.
     pub(super) fn terminate(&mut self) {
         let _ = self.0.kill();
-        let _ = self.0.wait();
+        let deadline = Instant::now() + REAP_BOUND;
+        while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }

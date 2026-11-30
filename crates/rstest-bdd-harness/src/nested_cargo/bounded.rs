@@ -55,8 +55,10 @@ pub(super) const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// Run a child process to completion under the wall-clock bound, draining
 /// both output pipes concurrently.
 ///
-/// On timeout the child and its descendants are killed and the error carries
-/// the output captured so far.
+/// On timeout the child is killed and the error carries the output captured so
+/// far. With the `nested-cargo-process-tree` feature its descendants are killed
+/// too (a process group on Unix, a job object on Windows); without it only the
+/// direct child is.
 ///
 /// # Errors
 ///
