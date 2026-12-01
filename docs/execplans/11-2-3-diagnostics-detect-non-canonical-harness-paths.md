@@ -760,8 +760,9 @@ earlier one, the earlier entry says so.
   needed after all. `has_executor_attr` keeps E001's `rstest` rule, while
   `has_gpui_test_attr` and `has_tokio_test_attr` gate the claim per attribute,
   because `#[test]` satisfies `rstest` but deduplicates neither framework
-  attribute. The model enumerates the GPUI flag; the Tokio flag affects
-  rendering only.
+  attribute. The model enumerates all three flags; the Tokio flag affects
+  rendering only, so its axis duplicates each finding verdict by design and
+  guards against `diagnose` starting to read it.
 - Decision D32 (EP-M0, corrects `LEM-CARDINALITY`'s non-vacuity witness): the
   three-warning witness is `W001(harness) + W001(attributes) + W003`, not the
   plan's `W001(attributes) + W002 + W003`. Rationale: W002 requires
@@ -1330,14 +1331,16 @@ inputs:
 
 ```plaintext
 Scenario  { harness, attributes, is_async, has_executor_attr,
-            has_gpui_test_attr }                7 × 7 × 2 × 2 × 2 = 392 states
+            has_tokio_test_attr, has_gpui_test_attr }
+                                              7 × 7 × 2 × 2 × 2 × 2 = 784 states
 Scenarios { harness, attributes, runtime_alias }   7 × 7 × 2        =  98 states
 ```
 
-The domain therefore has 490 states. `harness` here is always the *explicit*
-user argument (decision D21). A third scenario flag, `has_tokio_test_attr`, is
-not a finding input: it only decides whether the rendered claim may say
-`#[tokio::test]` "was not applied", and the wording tests cover it directly.
+The domain therefore has 882 states. `harness` here is always the *explicit*
+user argument (decision D21). `has_tokio_test_attr` is not a finding input: it
+only decides whether the rendered claim may say `#[tokio::test]` "was not
+applied". It is nonetheless enumerated, so a change that made `diagnose` read
+it would be exercised; the wording tests pin the claim directly.
 
 The precedence ladder, implemented once as `selected_hint` (D15) and used by
 both code generation and diagnostics, is:
@@ -1364,7 +1367,8 @@ The findings are a fixed-shape record, so a duplicate is unrepresentable:
 
 ```plaintext
 W001(s)  iff  slot s = Evidenced(_)
-W002     iff  harness = Evidenced(_) and attributes = Absent and emitted(c[harness := canon]) ⊋ emitted(c)
+W002     iff  harness = Evidenced(_) and attributes = Absent and not has_gpui_test_attr
+              and emitted(c[harness := canon]) ⊋ emitted(c)
 W003     iff  implied_harness_family(c) and family(attributes) are both defined, both in {Tokio, Gpui}, and differ
 E001     iff  Scenario and is_async and harness = Absent and attributes != Absent
               and emitted(c) contains no executor attribute and not has_executor_attr
@@ -1443,7 +1447,7 @@ independently falsifiable.
   - downgrades of the form `(Recognized(Tokio or Gpui), Recognized(Base))`;
   - the alias alone.
 
-  Method: exhaustive enumeration of the 490 states in a `#[test]`. Rationale:
+  Method: exhaustive enumeration of the 882 states in a `#[test]`. Rationale:
   the domain is finite, so enumeration decides the property. The property is
   phrased as a characterization of silence, written independently of the
   clauses of `diagnose`, and the named witness table (below) supplies expected
@@ -1452,7 +1456,7 @@ independently falsifiable.
   focused loop in `Concrete steps`.
 
   Non-vacuity checks:
-  - the enumerator yields exactly 294 distinct states (asserted, and grown
+  - the enumerator yields exactly 882 distinct states (asserted, and grown
     per milestone under D19);
   - the number of states satisfying the antecedent is recorded and asserted
     to be non-zero;
@@ -1574,7 +1578,7 @@ independently falsifiable.
 
 ### Methods deliberately not used
 
-Verus is not warranted. The kernel's domain is finite (490 states), so
+Verus is not warranted. The kernel's domain is finite (882 states), so
 exhaustive enumeration decides every model lemma in the ordinary test suite. A
 Verus proof of the same statements would add assurance only about the model,
 which is not where the residual risk lies. The residual risk lies in the

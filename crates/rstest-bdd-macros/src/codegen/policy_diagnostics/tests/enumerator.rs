@@ -72,16 +72,20 @@ fn scenario_inputs() -> Vec<PolicyInputs> {
                     [false, true]
                         .into_iter()
                         .flat_map(move |has_executor_attr| {
-                            [false, true].into_iter().map(move |has_gpui_test_attr| {
-                                PolicyInputs::Scenario {
-                                    harness,
-                                    attributes,
-                                    is_async,
-                                    has_executor_attr,
-                                    has_tokio_test_attr: false,
-                                    has_gpui_test_attr,
-                                }
-                            })
+                            [false, true]
+                                .into_iter()
+                                .flat_map(move |has_tokio_test_attr| {
+                                    [false, true].into_iter().map(move |has_gpui_test_attr| {
+                                        PolicyInputs::Scenario {
+                                            harness,
+                                            attributes,
+                                            is_async,
+                                            has_executor_attr,
+                                            has_tokio_test_attr,
+                                            has_gpui_test_attr,
+                                        }
+                                    })
+                                })
                         })
                 })
             })
@@ -136,7 +140,7 @@ fn the_model_covers_every_variant_at_least_once() {
 }
 
 #[test]
-fn the_state_space_holds_four_hundred_and_ninety_distinct_states() {
+fn the_state_space_holds_eight_hundred_and_eighty_two_distinct_states() {
     let inputs = all_inputs();
     let mut distinct: Vec<PolicyInputs> = Vec::new();
     for input in &inputs {
@@ -147,19 +151,19 @@ fn the_state_space_holds_four_hundred_and_ninety_distinct_states() {
 
     assert_eq!(
         scenario_inputs().len(),
-        392,
-        "seven classes by seven classes by two signature shapes by two attribute axes"
+        784,
+        "seven classes by seven classes by four scenario flags"
     );
     assert_eq!(
         scenarios_inputs().len(),
         98,
         "seven classes by seven classes by two alias states"
     );
-    assert_eq!(inputs.len(), 490, "the domain is the sum of both shapes");
+    assert_eq!(inputs.len(), 882, "the domain is the sum of both shapes");
     assert_eq!(
         distinct.len(),
-        490,
-        "the enumerator must yield 490 distinct states, not 490 yielded values"
+        882,
+        "the enumerator must yield 882 distinct states, not 882 yielded values"
     );
 }
 
