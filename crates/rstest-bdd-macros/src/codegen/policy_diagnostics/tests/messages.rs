@@ -7,6 +7,7 @@
 //! so a rendered warning would otherwise exist with nothing reading it.
 
 use proc_macro2::{Ident, Span};
+use rstest::rstest;
 
 #[cfg(not(rstest_bdd_nightly))]
 use super::super::emit::Marker;
@@ -166,97 +167,101 @@ fn the_missing_policy_warning_offers_both_fixes() {
     );
 }
 
-#[test]
-fn a_user_gpui_attribute_removes_the_attribute_claim() {
-    let inputs = PolicyInputs::Scenario {
+/// One claim case: the configuration, its spelling, and the expected wording.
+#[derive(Clone, Copy)]
+struct ClaimCase {
+    /// The configuration under test.
+    inputs: PolicyInputs,
+    /// The identifier the diagnostic points at.
+    written: &'static str,
+    /// The code the message must carry.
+    code: &'static str,
+    /// The clause the message must contain or omit.
+    claim: &'static str,
+}
+
+#[rstest]
+#[case::gpui(ClaimCase {
+    inputs: PolicyInputs::Scenario {
         harness: SlotClass::Evidenced(Framework::Gpui),
         attributes: SlotClass::Absent,
         is_async: false,
         has_executor_attr: true,
         has_tokio_test_attr: false,
         has_gpui_test_attr: true,
-    };
-    let warning = only_warning(&state(inputs, "GpuiHarness"));
-
-    assert!(
-        warning.message.starts_with("rstest-bdd[W001]"),
-        "the claim is downgraded to W001: {}",
-        warning.message
-    );
-    assert!(
-        !warning.message.contains("was not applied"),
-        "a user-written GPUI attribute makes the claim false: {}",
-        warning.message
-    );
-}
-
-#[test]
-fn an_executor_attribute_alone_keeps_the_gpui_claim() {
-    // `#[test]` satisfies `rstest` but does not deduplicate `#[gpui::test]`,
-    // so the GPUI attribute really is missing and must still be reported.
-    let inputs = PolicyInputs::Scenario {
-        harness: SlotClass::Evidenced(Framework::Gpui),
-        attributes: SlotClass::Absent,
-        is_async: false,
-        has_executor_attr: true,
-        has_tokio_test_attr: false,
-        has_gpui_test_attr: false,
-    };
-    let warning = only_warning(&state(inputs, "GpuiHarness"));
-
-    assert!(
-        warning.message.starts_with("rstest-bdd[W002]"),
-        "the missing policy still holds: {}",
-        warning.message
-    );
-    assert!(
-        warning.message.contains("`#[gpui::test]` was not applied"),
-        "the GPUI attribute is genuinely absent: {}",
-        warning.message
-    );
-}
-
-#[test]
-fn a_user_tokio_attribute_removes_the_attributes_claim() {
-    let inputs = PolicyInputs::Scenario {
+    },
+    written: "GpuiHarness",
+    code: "rstest-bdd[W001]",
+    claim: "`#[gpui::test]` was not applied",
+})]
+#[case::tokio(ClaimCase {
+    inputs: PolicyInputs::Scenario {
         harness: SlotClass::Absent,
         attributes: SlotClass::Evidenced(Framework::Tokio),
         is_async: true,
         has_executor_attr: true,
         has_tokio_test_attr: true,
         has_gpui_test_attr: false,
-    };
-    let warning = only_warning(&state(inputs, "TokioAttributePolicy"));
+    },
+    written: "TokioAttributePolicy",
+    code: "rstest-bdd[W001]",
+    claim: "`#[tokio::test]` was not applied",
+})]
+fn a_user_framework_attribute_removes_the_claim(#[case] case: ClaimCase) {
+    let warning = only_warning(&state(case.inputs, case.written));
 
     assert!(
-        warning.message.starts_with("rstest-bdd[W001]"),
+        warning.message.starts_with(case.code),
         "the path claim still holds: {}",
         warning.message
     );
     assert!(
-        !warning.message.contains("`#[tokio::test]` was not applied"),
-        "a user-written Tokio attribute makes the claim false: {}",
+        !warning.message.contains(case.claim),
+        "a user-written framework attribute makes the claim false: {}",
         warning.message
     );
 }
 
-#[test]
-fn an_executor_attribute_alone_keeps_the_tokio_claim() {
-    // `#[test]` satisfies `rstest` but is not a Tokio runtime, so the Tokio
-    // attribute really is missing and must still be reported.
-    let inputs = PolicyInputs::Scenario {
+#[rstest]
+#[case::gpui(ClaimCase {
+    inputs: PolicyInputs::Scenario {
+        harness: SlotClass::Evidenced(Framework::Gpui),
+        attributes: SlotClass::Absent,
+        is_async: false,
+        has_executor_attr: true,
+        has_tokio_test_attr: false,
+        has_gpui_test_attr: false,
+    },
+    written: "GpuiHarness",
+    code: "rstest-bdd[W002]",
+    claim: "`#[gpui::test]` was not applied",
+})]
+#[case::tokio(ClaimCase {
+    inputs: PolicyInputs::Scenario {
         harness: SlotClass::Absent,
         attributes: SlotClass::Evidenced(Framework::Tokio),
         is_async: true,
         has_executor_attr: true,
         has_tokio_test_attr: false,
         has_gpui_test_attr: false,
-    };
-    let warning = only_warning(&state(inputs, "TokioAttributePolicy"));
+    },
+    written: "TokioAttributePolicy",
+    code: "rstest-bdd[W001]",
+    claim: "`#[tokio::test]` was not applied",
+})]
+fn an_executor_attribute_alone_keeps_the_claim(#[case] case: ClaimCase) {
+    // `#[test]` satisfies rstest but is not a framework runtime, so the
+    // framework attribute really is missing and must still be reported.
+    let warning = only_warning(&state(case.inputs, case.written));
 
     assert!(
-        warning.message.contains("`#[tokio::test]` was not applied"),
-        "the Tokio attribute is genuinely absent: {}",
+        warning.message.starts_with(case.code),
+        "the expected code must still hold: {}",
+        warning.message
+    );
+    assert!(
+        warning.message.contains(case.claim),
+        "the framework attribute is genuinely absent: {}",
         warning.message
     );
 }
