@@ -1,0 +1,11 @@
+error: no scenarios matched tag expression `@no-such-tag`
+  --> tests/fixtures_macros/nightly_scenarios_error_suppresses_warning.rs:20:12
+   |
+20 |     tags = "@no-such-tag",
+   |            ^^^^^^^^^^^^^^
+
+error: nightly suppressed warning snapshot sentinel
+  --> tests/fixtures_macros/nightly_scenarios_error_suppresses_warning.rs:25:1
+   |
+25 | compile_error!("nightly suppressed warning snapshot sentinel");
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

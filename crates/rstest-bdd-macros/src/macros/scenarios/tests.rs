@@ -15,9 +15,11 @@ use syn::LitStr;
 use tempfile::TempDir;
 
 use super::{
+    FeatureProcessingContext,
     GeneratedScenariosModule,
     ScenarioTestContext,
     expand_scenarios_tokens,
+    generate_and_diagnose,
     generate_scenarios_module,
     macro_args::ScenariosArgs,
     process_scenario,
@@ -33,7 +35,7 @@ use crate::{
     },
 };
 use crate::{
-    codegen::SharedAdapterResolutions,
+    codegen::SharedPolicyDiagnostics,
     parsing::{feature::parse_and_load_feature, tags::TagExpression},
 };
 
@@ -67,7 +69,7 @@ struct TestContextArgs<'a> {
     /// Optional closed scope for compile-time validation.
     library_validation_names: Option<&'a [Box<str>]>,
     /// Resolved runtime adapter information.
-    resolutions: &'a SharedAdapterResolutions,
+    resolutions: &'a SharedPolicyDiagnostics,
 }
 
 fn test_context(args: TestContextArgs<'_>) -> ScenarioTestContext<'_> {
@@ -213,7 +215,11 @@ fn process_scenario_skips_filtered_out_scenarios() -> Result<(), String> {
     let feature =
         parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
     let filter = TagExpression::parse("@selected").map_err(|error| error.to_string())?;
-    let resolutions = SharedAdapterResolutions::resolve(None, None);
+    let resolutions = SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
+        harness: None,
+        attributes: None,
+        facts: scenario_facts(),
+    });
     let context = test_context(TestContextArgs {
         feature_path: feature_path.as_path(),
         tag_filter: Some(&filter),
@@ -242,7 +248,11 @@ fn process_scenario_returns_validation_errors_without_generating_a_test() -> Res
     register_step_in_library(StepKeyword::Given, &pattern, "accounts");
     register_step_in_library(StepKeyword::Given, &pattern, "accounts");
     let libraries = vec![Box::<str>::from("accounts")];
-    let resolutions = SharedAdapterResolutions::resolve(None, None);
+    let resolutions = SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
+        harness: None,
+        attributes: None,
+        facts: scenario_facts(),
+    });
     let context = test_context(TestContextArgs {
         feature_path: feature_path.as_path(),
         tag_filter: None,
@@ -278,7 +288,11 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
         StepKeyword::Given,
         &LitStr::new("the system works", Span::call_site()),
     );
-    let resolutions = SharedAdapterResolutions::resolve(None, None);
+    let resolutions = SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
+        harness: None,
+        attributes: None,
+        facts: scenario_facts(),
+    });
     let context = test_context(TestContextArgs {
         feature_path: feature_path.as_path(),
         tag_filter: None,
@@ -295,4 +309,66 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
     #[cfg(feature = "compile-time-validation")]
     clear_registered_steps_for_tests();
     Ok(())
+}
+
+/// Diagnostic facts for a test scenario with no user attributes.
+fn scenario_facts() -> crate::codegen::ScenarioFacts {
+    crate::codegen::ScenarioFacts {
+        is_async: false,
+        attributes: crate::codegen::UserAttributes::default(),
+    }
+}
+
+/// A resolver whose Cargo reads cannot be answered.
+struct UnreadableManifest;
+
+impl crate::codegen::CrateResolver for UnreadableManifest {
+    fn resolved_root(
+        &self,
+        package: &str,
+    ) -> Result<Option<proc_macro2::Ident>, crate::codegen::ResolveError> {
+        Err(crate::codegen::ResolveError::new(package, "unreadable"))
+    }
+
+    fn is_direct_dependency(&self, package: &str) -> Result<bool, crate::codegen::ResolveError> {
+        Err(crate::codegen::ResolveError::new(package, "unreadable"))
+    }
+}
+
+#[test]
+fn an_empty_expansion_still_reports_an_unreadable_manifest() {
+    static RESOLVER: UnreadableManifest = UnreadableManifest;
+    let resolutions = SharedPolicyDiagnostics::for_scenarios_with(
+        crate::codegen::ScenariosRequest {
+            harness: None,
+            effective_harness: None,
+            attributes: None,
+            runtime_alias: false,
+        },
+        &RESOLVER,
+    );
+    let manifest_dir = PathBuf::from("/nonexistent");
+    let scope = quote!();
+    let ctx = FeatureProcessingContext {
+        manifest_dir: &manifest_dir,
+        tag_filter: None,
+        fixtures: &[],
+        runtime: RuntimeMode::Sync,
+        harness: None,
+        attributes: None,
+        effective_harness: None,
+        scope: &scope,
+        library_validation_names: None,
+        resolutions: &resolutions,
+    };
+
+    let error = generate_and_diagnose(&[], &ctx, None)
+        .err()
+        .map(|tokens| tokens.to_string())
+        .unwrap_or_default();
+
+    assert!(
+        error.contains("cannot read the Cargo manifest"),
+        "an empty expansion must not hide an unreadable manifest: {error}"
+    );
 }
