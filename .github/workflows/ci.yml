@@ -1046,8 +1046,7 @@ jobs:
       CARGO_TERM_COLOR: always
       # The `-D warnings` RUSTFLAGS the setup action exports displaces any
       # nightly-only flag in .cargo/config.toml; a stable compiler rejects
-      # those. `Makefile` selects mold for Linux builds, which a check does
-      # not need.
+      # those. The Makefile's Linux linker choice is not needed for a check.
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
     strategy:
       fail-fast: false
