@@ -1044,10 +1044,6 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      # The `-D warnings` RUSTFLAGS the setup action exports displaces any
-      # nightly-only flag in .cargo/config.toml; a stable compiler rejects
-      # those. The Makefile's Linux linker choice is not needed for a check.
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
     strategy:
       fail-fast: false
       matrix:
@@ -1064,6 +1060,11 @@ jobs:
         with:
           toolchain: ${{ matrix.version }}
           cache-provider: external
+          # The build standard's flags minus `-Zthreads`, which a stable
+          # compiler rejects: the default `-D warnings` alone would replace
+          # the Cargo configuration and drop the linker flag (BD-009).
+          install-mold: 'true'
+          rustflags: -D warnings -Clink-arg=-fuse-ld=mold
           install-binstall: false
           use-sccache: false
       - name: Check at the MSRV
