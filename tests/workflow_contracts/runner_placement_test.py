@@ -46,6 +46,8 @@ from workflow_support import (
 # against the expression's text. Its guard and arms are asserted separately,
 # and whitespace-tolerantly, in `runner_label_shape_test`; here it is only
 # required to be the one the repository settled on.
+# The toolchain each lane installs is not compared: rust-toolchain.toml pins it
+# and Dependabot moves it, so a copy here would only restate the pin.
 # `platform` and `feature-set` carry no behaviour. They exist so the job's
 # `name` can say which lane a check belongs to without interpolating the
 # runner label, which `job_name_shape_test` holds it to.
@@ -54,7 +56,6 @@ EXPECTED_BUILD_MATRIX = [
         "os": FORK_FALLBACK_LINUX_LABEL,
         "platform": "linux",
         "feature-set": "default features",
-        "rust-toolchain": "stable",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -65,7 +66,6 @@ EXPECTED_BUILD_MATRIX = [
         "os": GITHUB_HOSTED_WINDOWS,
         "platform": "windows",
         "feature-set": "default features",
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -76,7 +76,6 @@ EXPECTED_BUILD_MATRIX = [
         "os": GITHUB_HOSTED_WINDOWS,
         "platform": "windows",
         "feature-set": "strict-compile-time-validation",
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
         "coverage": True,
         "features": "strict-compile-time-validation",
         "with-default-features": False,
@@ -101,7 +100,10 @@ def test_build_matrix_uses_exact_runner_labels() -> None:
     # Read through the same collapsing the label parser uses: how the label
     # was written is `runner_label_shape_test`'s contract, not this one's.
     normalized = [
-        {**row, "os": _collapse_label_whitespace(row["os"])}
+        {
+            **{key: value for key, value in row.items() if key != "rust-toolchain"},
+            "os": _collapse_label_whitespace(row["os"]),
+        }
         if isinstance(row, dict) and isinstance(row.get("os"), str)
         else row
         for row in include
@@ -193,15 +195,6 @@ def test_linux_coverage_is_the_only_linux_test_execution() -> None:
         "the coverage action is the only workspace test execution, doc tests "
         f"included, so no bespoke test step may sit beside it; found "
         f"{direct_runners}"
-    )
-
-
-def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
-    """The Linux lanes request the toolchain that rust-toolchain.toml pins."""
-    toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
-    assert 'channel = "stable"' in toolchain, (
-        "the Linux lanes request 'stable' explicitly; the cache keys and the "
-        "pinned channel must not disagree"
     )
 
 

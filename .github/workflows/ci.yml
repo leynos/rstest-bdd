@@ -81,7 +81,7 @@ jobs:
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             platform: linux
             feature-set: 'default features'
-            rust-toolchain: stable
+            rust-toolchain: 1.100.1
             coverage: true
             features: ''
             with-default-features: true
@@ -90,7 +90,7 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: 'default features'
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: 1.100.1-x86_64-pc-windows-msvc
             coverage: true
             features: ''
             with-default-features: true
@@ -101,7 +101,7 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: strict-compile-time-validation
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: 1.100.1-x86_64-pc-windows-msvc
             coverage: true
             features: strict-compile-time-validation
             with-default-features: false
