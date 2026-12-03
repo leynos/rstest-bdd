@@ -1028,3 +1028,46 @@ jobs:
             cat sccache-stats.txt
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  msrv:
+    # Each declared `rust-version`, exercised by a check and nothing more
+    # (concordat RT-026): no tests, no lints, no formatter. The workspace
+    # declares 1.88 and `cargo-bdd` 1.89, so there are two legs. Libraries
+    # and binaries only: the dev-dependencies (`serial_test`) need a newer
+    # compiler than the published crates do. GitHub-hosted: a check takes a
+    # few minutes and these jobs need no Ubicloud cache.
+    name: MSRV (Rust ${{ matrix.version }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # The `-D warnings` RUSTFLAGS the setup action exports displaces any
+      # nightly-only flag in .cargo/config.toml; a stable compiler rejects
+      # those. `Makefile` selects mold for Linux builds, which a check does
+      # not need.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '1.88.0'
+            command: cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --lib --bins
+          - version: '1.89.0'
+            command: cargo +1.89.0 check --locked -p cargo-bdd --bins
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+      - name: Setup Rust at the declared MSRV
+        uses: leynos/shared-actions/.github/actions/setup-rust@0606ca899ce2995a0c4bc78e660e80832e6e8855
+        with:
+          toolchain: ${{ matrix.version }}
+          cache-provider: external
+          install-binstall: false
+          use-sccache: false
+      - name: Check at the MSRV
+        # The matrix holds the whole command: its values are literals in this
+        # file, never user input.
+        run: ${{ matrix.command }}
