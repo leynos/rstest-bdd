@@ -762,9 +762,9 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
 but not GNU Make, which `make publish-check` needs on every lane, so the
 Windows lane installs it before anything else. The matrix pins
-`stable-x86_64-pc-windows-msvc`; relying on the runner's default Rust host can
-select the GNU toolchain, whose distribution lacks the profiler runtime
-required by coverage.
+`1.100.1-x86_64-pc-windows-msvc`, the same release as `rust-toolchain.toml`;
+relying on the runner's default Rust host can select the GNU toolchain, whose
+distribution lacks the profiler runtime required by coverage.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in
@@ -1495,11 +1495,12 @@ automatically to every build.
 ### Cranelift in default builds
 
 Exception: Cranelift is not the development-profile backend, because Cranelift
-requires a nightly toolchain and this repository pins the floating `stable`
-channel (recorded 2026-10-31; no measurement was taken, because a stable
-toolchain cannot select the backend). The opt-in `make dev-build` and
-`make dev-test` targets above are the supported route to Cranelift, on their
-own pinned nightly.
+requires a nightly toolchain and this repository pins the stable release in
+`rust-toolchain.toml` (a floating `stable` channel until 2026-12-03, now the
+exact release `1.100.1`, which Dependabot's `rust-toolchain` entry moves;
+recorded 2026-10-31; no measurement was taken, because a stable toolchain
+cannot select the backend). The opt-in `make dev-build` and `make dev-test`
+targets above are the supported route to Cranelift, on their own pinned nightly.
 
 The default build standard is the `mold` linker on Linux, in a Linux-only table
 in `.cargo/config.toml`. Install `mold` before a default Linux build (for
@@ -1523,9 +1524,9 @@ incremental compilation state and no debug information. The trade-off is that a
 debugger sees no symbols or line tables in a default development build and
 every rebuild recompiles whole crates. To debug, run with
 `CARGO_PROFILE_DEV_DEBUG=true`; to rebuild incrementally, set
-`CARGO_INCREMENTAL=1`. The pin is the floating `stable` channel, so the rule's
-unstable metadata key does not apply.
-`tests/workflow_contracts/build_footprint_test.py` holds both settings.
+`CARGO_INCREMENTAL=1`. The pin is a stable release, so the rule's unstable
+metadata key does not apply. `tests/workflow_contracts/build_footprint_test.py`
+holds both settings.
 
 ## nextest configuration (`.config/nextest.toml`)
 
