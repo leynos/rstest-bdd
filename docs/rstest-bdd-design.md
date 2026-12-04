@@ -3702,10 +3702,13 @@ minutes. ADR-0030 records the three-layer contract:
 
 The Linux coverage lanes add a fourth element: they select
 `profile.offline-proof` in `.config/nextest.toml`, whose one wrapper rule runs
-every test through `unshare --net --map-current-user`. Offline mode makes Cargo
-refuse the network; the namespace makes it absent. A green run under that
-profile therefore demonstrates the suite needs no network, which no amount of
-offline flags alone can show.
+every Nextest-executed test through `unshare --net --map-current-user`. Offline
+mode makes Cargo refuse the network; the namespace makes it absent. A green run
+under that profile therefore demonstrates the suite needs no network, which no
+amount of offline flags alone can show. The coverage action runs doc tests
+separately, with plain `cargo test --doc` after the wrapped run, so they are
+covered by the prefetch and the `[env]` default but not by the namespace; the
+claim is bounded accordingly rather than overstated.
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.

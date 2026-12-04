@@ -4488,12 +4488,18 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   (`crates/rstest-bdd/tests/feature_rebuild_invalidation.rs` and its
   `harness/addition.rs` module) build their fixtures with `--locked --offline`,
   and no route runs an outer online workspace build that would warm that cache.
-  `make test` depends on the target; Nextest runs the same fetches as setup
-  scripts before any test binary starts; and the mutation lane passes the
-  target as the reusable workflow's `setup-commands`, which runs in each
-  mutants job before cargo-mutants starts. Without it the baseline fails,
-  because nothing has downloaded the crates the fixture lockfiles pin
-  (`proc-macro-error-attr3` was the crate that surfaced it).
+  `make test` depends on the target; the mutation lane passes it as the
+  reusable workflow's `setup-commands`, which runs in each mutants job before
+  cargo-mutants starts; and Nextest runs the *same* fetches as setup scripts
+  before any test binary starts. The two roles are different and both are
+  needed: the prefetch is the only step that may reach the network, and the
+  setup scripts only validate what it left, because they run with
+  `--locked --offline` and cannot fetch a missing package themselves. A direct
+  `cargo nextest run` against a cold cache therefore fails in its setup
+  scripts; run `make prefetch-fixture-deps` first, or go through `make test`,
+  which does. Without it the baseline fails, because nothing has downloaded the
+  crates the fixture lockfiles pin (`proc-macro-error-attr3` was the crate that
+  surfaced it).
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a
   lockfile still resolves against a full, online registry view and never passes
   `--offline` (a lockfile that only resolves from a partial cache would hide
