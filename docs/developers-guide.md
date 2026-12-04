@@ -2708,6 +2708,16 @@ test never changes its own process environment: direct mutation is unsafe under
 Rust 2024, violates the workspace's unsafe-code policy, and forces tests to run
 serially.
 
+### Shared nested-Cargo process support
+
+`rstest_bdd_harness::nested_cargo` owns nested-Cargo environment filtering,
+command construction, bounded execution and coverage-profile isolation. Any
+workspace crate needing nested-Cargo isolation may call it. Fixture-specific
+harnesses wrap their copy, stamp, manifest and assertion logic around this
+helper; they must not reimplement environment, timeout or pipe-draining logic.
+Use `ProfileDestination::ChildScratch` for incidental nested-build coverage so
+it cannot write to the parent driver's `LLVM_PROFILE_FILE` destination.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a

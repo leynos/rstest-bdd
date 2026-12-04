@@ -42,6 +42,10 @@ The [crates](../crates/) directory contains all workspace crates.
   types shared across macro and harness crates.
 - [crates/rstest-bdd-harness](../crates/rstest-bdd-harness/) defines the base
   harness adapter API, scenario execution contracts, and shared test support.
+  Its `nested_cargo` helper owns nested-Cargo environment filtering, command
+  construction, bounded execution and coverage-profile isolation, and serves
+  both the `nested_cargo_env` contract test and the
+  feature-rebuild-invalidation fixture harness.
 - [crates/rstest-bdd-harness-tokio](../crates/rstest-bdd-harness-tokio/)
   provides the first-party Tokio harness adapter.
 - [crates/rstest-bdd-harness-gpui](../crates/rstest-bdd-harness-gpui/)
