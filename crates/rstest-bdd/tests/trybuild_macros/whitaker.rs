@@ -251,8 +251,24 @@ fn driver_unavailable(output: &Output) -> bool { driver_unavailable_in(&command_
 ///
 /// Split out so it can be checked against the exact text Cargo printed on the
 /// trunk coverage lane, which is the only place the precondition has fired.
+///
+/// Two refusals mean the driver cannot be obtained offline: the index has no
+/// entry for it, or the entry exists but the archive is not cached. Both name
+/// the crate, so a real lint failure cannot match either.
+///
+/// # Examples
+///
+/// ```text
+/// "error: no matching package named `dylint_driver` found"  -> true
+/// "error: failed to download `dylint_driver v6.3.0`"        -> true
+/// "error: use of deprecated function"                       -> false
+/// ```
 fn driver_unavailable_in(log: &str) -> bool {
-    log.contains("no matching package named `dylint_driver`")
+    const MARKERS: [&str; 2] = [
+        "no matching package named `dylint_driver`",
+        "failed to download `dylint_driver",
+    ];
+    MARKERS.iter().any(|marker| log.contains(marker))
 }
 
 fn repo_root() -> Utf8PathBuf {
@@ -291,6 +307,17 @@ location searched: crates.io index\n";
             driver_unavailable_in(log),
             "the offline driver failure must be recognized, or the trunk lane \
              reports it as a lint failure"
+        );
+    }
+
+    #[test]
+    fn a_missing_driver_archive_is_recognized() {
+        let log = "error: failed to download `dylint_driver v6.3.0`\n\
+note: offline mode (via `--offline`)\n";
+        assert!(
+            driver_unavailable_in(log),
+            "an uncached driver archive is the same precondition as a missing \
+             index entry"
         );
     }
 
