@@ -17,8 +17,8 @@ use rstest_bdd_macros::{given, scenario, then, when};
 
 /// The feature every scenario in this suite is bound from.
 const FEATURE: &str = "tests/features/async_parity.feature";
-/// The skip scenario's name, used to find its reporting records.
-const SKIP_SCENARIO: &str = "An async step skips after suspending";
+/// The scenario bound only for the reporting test, used to find its records.
+const REPORTED_SKIP_SCENARIO: &str = "A skip after suspending is reported";
 /// The message the skipping step supplies.
 const SKIP_MESSAGE: &str = "parity skip";
 
@@ -113,6 +113,24 @@ fn harness_skip() { record("body"); }
 #[ignore = "driven by the parity comparison tests"]
 #[tokio::test(flavor = "current_thread")]
 async fn native_skip() { record("body"); }
+
+// Bound separately from the skip scenario above so that only the reporting
+// test produces records under this scenario's name.
+#[scenario(
+    path = "tests/features/async_parity.feature",
+    name = "A skip after suspending is reported",
+    harness = rstest_bdd_harness_tokio::TokioHarness,
+)]
+#[ignore = "driven by skip_is_reported_the_same_way_on_both_paths"]
+fn harness_reported_skip() { record("body"); }
+
+#[scenario(
+    path = "tests/features/async_parity.feature",
+    name = "A skip after suspending is reported"
+)]
+#[ignore = "driven by skip_is_reported_the_same_way_on_both_paths"]
+#[tokio::test(flavor = "current_thread")]
+async fn native_reported_skip() { record("body"); }
 
 #[scenario(
     path = "tests/features/async_parity.feature",
@@ -225,26 +243,42 @@ fn outcome_matches_the_native_async_path(
     }
 }
 
+/// Returns the reporting records for the scenario bound for the reporting test.
+///
+/// Other tests in this process record their own scenarios concurrently, so
+/// the records are read without draining and selected by scenario name.
+fn reported_skip_records() -> Vec<reporting::ScenarioRecord> {
+    reporting::snapshot()
+        .into_iter()
+        .filter(|record| {
+            record.feature_path().ends_with(FEATURE)
+                && record.scenario_name() == REPORTED_SKIP_SCENARIO
+        })
+        .collect()
+}
+
+/// Runs one binding and returns the records it added.
+///
+/// # Panics
+///
+/// Panics when the binding adds no record of its own.
+fn records_added_by(binding: fn(), path: &str) -> Vec<reporting::ScenarioRecord> {
+    let before = reported_skip_records().len();
+    binding();
+    let added: Vec<_> = reported_skip_records().into_iter().skip(before).collect();
+    assert!(
+        !added.is_empty(),
+        "the {path} binding should record the skipped scenario itself"
+    );
+    added
+}
+
 #[test]
 fn skip_is_reported_the_same_way_on_both_paths() {
-    harness_skip();
-    native_skip();
+    let harness_records = records_added_by(harness_reported_skip, "harness");
+    let native_records = records_added_by(native_reported_skip, "native");
 
-    // Other tests in this process record their own scenarios concurrently, so
-    // the records are read without draining and selected by scenario name.
-    let records = reporting::snapshot();
-    let skips: Vec<_> = records
-        .iter()
-        .filter(|record| {
-            record.feature_path().ends_with(FEATURE) && record.scenario_name() == SKIP_SCENARIO
-        })
-        .collect();
-    assert!(
-        skips.len() >= 2,
-        "both bindings should record the skipped scenario, found {} record(s)",
-        skips.len()
-    );
-    for record in skips {
+    for record in harness_records.iter().chain(&native_records) {
         let details = assert_scenario_skipped!(
             record.status(),
             message = SKIP_MESSAGE,

@@ -6,6 +6,12 @@ Feature: Harness-driven async steps match the native async path
     When an async step skips after suspending
     Then a later step records that it ran
 
+  @allow_skipped
+  Scenario: A skip after suspending is reported
+    Given the parity log is empty
+    When an async step skips after suspending
+    Then a later step records that it ran
+
   Scenario: An async step panics after suspending
     Given the parity log is empty
     When an async step panics after suspending
