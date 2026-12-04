@@ -4,8 +4,8 @@
 //! one layer down, in the macro-generated wrapper: it first asks
 //! `tokio::runtime::Handle::try_current()`, and if a runtime is already current
 //! it polls the step's future exactly once with a no-op waker, mapping
-//! `Poll::Pending` to an `ExecutionError` whose message ends "multi-poll async
-//! steps are not supported under a harness". Otherwise it builds a fresh
+//! `Poll::Pending` to an `ExecutionError` whose message says the step "was run
+//! synchronously, so nothing can resume it". Otherwise it builds a fresh
 //! current-thread runtime and drives the step under a `LocalSet` to completion.
 //!
 //! The consequence a frontend needs to know is that the *same* step succeeds
@@ -153,7 +153,7 @@ fn a_suspending_async_step_diverges_on_runtime_position(#[case] inside_a_runtime
             panic!("the failure must be a handler error: {outcome:?}");
         };
         assert!(
-            message.contains("multi-poll async steps are not supported under a harness"),
+            message.contains("was run synchronously, so nothing can resume it"),
             "the diagnostic is the whole value of this case: a frontend seeing `Failed` must be able to learn *why* from the message. Got: {message}",
         );
     } else {

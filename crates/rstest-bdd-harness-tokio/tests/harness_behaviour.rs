@@ -1,12 +1,18 @@
 //! Behavioural tests for Tokio harness adapter execution semantics.
 
-use std::{cell::Cell, io, rc::Rc};
+use std::{
+    cell::Cell,
+    io,
+    panic::{AssertUnwindSafe, catch_unwind},
+    rc::Rc,
+};
 
 use rstest::{fixture, rstest};
 use rstest_bdd_harness::{
     HarnessAdapter,
     HarnessError,
     HarnessResult,
+    RunMode,
     ScenarioMetadata,
     ScenarioRunRequest,
     ScenarioRunner,
@@ -161,6 +167,100 @@ fn tokio_harness_single_tick_does_not_fully_drain_localset(default_metadata: Sce
     assert!(
         !completed.get(),
         "single post-run tick should not guarantee completion of multi-yield local tasks"
+    );
+}
+
+/// Verify that the harness awaits an async scenario body, resuming it each
+/// time it suspends, and reports that it does so through the run mode.
+#[rstest]
+fn tokio_harness_awaits_an_async_body_until_it_completes(default_metadata: ScenarioMetadata) {
+    let request = ScenarioRunRequest::new(
+        default_metadata,
+        ScenarioRunner::new_async(|_context: TokioTestContext, mode: RunMode| async move {
+            let mut resumptions = 0u8;
+            for _ in 0..3 {
+                tokio::task::yield_now().await;
+                resumptions += 1;
+            }
+            (mode, resumptions)
+        }),
+    );
+
+    let (mode, resumptions) = run_expecting_ok(request);
+    assert_eq!(
+        mode,
+        RunMode::Async,
+        "the harness should tell the body that it is being awaited"
+    );
+    assert_eq!(
+        resumptions, 3,
+        "the harness should resume the body after every suspension"
+    );
+}
+
+/// Verify that the harness completes work the body awaits, and still leaves a
+/// detached task that needs further wake-ups unfinished.
+#[rstest]
+fn tokio_harness_does_not_drain_detached_tasks_after_an_async_body(
+    default_metadata: ScenarioMetadata,
+) {
+    let awaited = Rc::new(Cell::new(false));
+    let detached = Rc::new(Cell::new(false));
+    let awaited_clone = Rc::clone(&awaited);
+    let detached_clone = Rc::clone(&detached);
+    let request = ScenarioRunRequest::new(
+        default_metadata,
+        ScenarioRunner::new_async(
+            move |_context: TokioTestContext, _mode: RunMode| async move {
+                let awaited_task = tokio::task::spawn_local(async move {
+                    tokio::task::yield_now().await;
+                    awaited_clone.set(true);
+                });
+                let join_outcome = awaited_task.await;
+                // Detached, and spawned after the body's own awaits are complete,
+                // so only the harness's post-run handling could drive it further.
+                drop(tokio::task::spawn_local(async move {
+                    tokio::task::yield_now().await;
+                    tokio::task::yield_now().await;
+                    detached_clone.set(true);
+                }));
+                join_outcome.is_ok()
+            },
+        ),
+    );
+
+    let joined = run_expecting_ok(request);
+    assert!(joined, "the awaited task should join without error");
+    assert!(
+        awaited.get(),
+        "a task the body awaits should run to completion"
+    );
+    assert!(
+        !detached.get(),
+        "a detached task that needs several wake-ups should not be drained by the harness"
+    );
+}
+
+/// Verify that a panic raised after a suspension unwinds out of the harness.
+#[rstest]
+fn tokio_harness_propagates_a_panic_raised_after_a_suspension(default_metadata: ScenarioMetadata) {
+    let request = ScenarioRunRequest::new(
+        default_metadata,
+        ScenarioRunner::new_async(|_context: TokioTestContext, _mode: RunMode| async {
+            tokio::task::yield_now().await;
+            panic!("async body panic");
+        }),
+    );
+
+    let outcome: Result<HarnessResult<()>, _> =
+        catch_unwind(AssertUnwindSafe(|| TokioHarness::new().run(request)));
+    let Err(payload) = outcome else {
+        panic!("a panic in the awaited body should unwind out of the harness");
+    };
+    assert_eq!(
+        payload.downcast_ref::<&str>().copied(),
+        Some("async body panic"),
+        "the harness should propagate the body's own panic payload"
     );
 }
 
