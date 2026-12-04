@@ -405,9 +405,10 @@ worked around the limitation can be simplified:
 - A synchronous step that spawned a task and left a later assertion to observe
   it can become an `async fn` step that awaits the task.
 
-The harness completes the work a step awaits and nothing else. It does not wait
-for a task that was spawned and never awaited; await the task's `JoinHandle` in
-a step when its completion is part of the scenario.
+The harness guarantees completion only of the work a step awaits. A task that
+was spawned and never awaited may finish, because the harness runs one
+scheduler tick after the scenario, but nothing waits for it; await the task's
+`JoinHandle` in a step when its completion is part of the scenario.
 
 A custom harness adapter keeps compiling. `ScenarioRunner::new`,
 `ScenarioRunRequest::run`, and `HarnessAdapter::run` are unchanged. An adapter

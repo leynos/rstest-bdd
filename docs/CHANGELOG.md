@@ -7,8 +7,9 @@
   `JoinHandle`, is resumed by the harness runtime instead of failing with
   `async step yielded Pending inside a harness-provided runtime`. The same
   applies to `scenarios!` with `runtime = "tokio-current-thread"`, which
-  resolves to `TokioHarness`. The harness completes only the work a step
-  awaits; it does not wait for detached tasks. See ADR-0031 and issue 820.
+  resolves to `TokioHarness`. The harness guarantees completion only of the
+  work a step awaits; it does not wait for detached tasks. See ADR-0031 and
+  issue 820.
 
 - `rstest-bdd-harness` gained `ScenarioRunner::new_async`,
   `ScenarioRunner::run_async`, `ScenarioRunRequest::run_async`, and `RunMode`,

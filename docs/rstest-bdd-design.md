@@ -2015,9 +2015,9 @@ The first official adapters and policies are:
   *definitions* (`async fn` steps) run natively inside `TokioHarness`: the
   harness awaits `request.run_async(context)`, so a step that yields `Pending`
   is resumed by the harness runtime until it completes (ADR-0031). The harness
-  completes only the work a step awaits. `TokioHarness::run` performs one
-  `tokio::task::yield_now()` tick after the scenario body returns; this
-  advances simple queued local tasks but is deliberately not a `LocalSet`
+  guarantees completion only of the work a step awaits. `TokioHarness::run`
+  performs one `tokio::task::yield_now()` tick after the scenario body returns;
+  this advances simple queued local tasks but is deliberately not a `LocalSet`
   drain, so a detached task that needs further wake-ups is dropped with the
   runtime. The user-facing demonstration crate under `examples/tokio-reminders`
   models a local reminder queue whose BDD suite exercises `TokioHarness` with
