@@ -262,7 +262,7 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 	mkdir -p $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	set -e; \
 	for package in $(PUBLISHED_GPUI_E2E_PACKAGES); do \
-		$(CARGO) package --allow-dirty --package "$$package" \
+		$(CARGO) package --allow-dirty --no-verify --package "$$package" \
 			--target-dir $(PUBLISHED_GPUI_E2E_PACKAGE_TARGET) \
 			$(PUBLISHED_GPUI_E2E_PACKAGE_PATCHES); \
 		tar -xzf "$(PUBLISHED_GPUI_E2E_PACKAGE_TARGET)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
