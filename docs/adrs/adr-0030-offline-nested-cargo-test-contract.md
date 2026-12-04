@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0029: Run nested Cargo offline in tests
+# Architectural decision record (ADR) 0030: Run nested Cargo offline in tests
 
 ## Status
 
