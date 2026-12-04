@@ -140,6 +140,21 @@ const FIRST_PARTY_ADAPTER_HINTS: [FirstPartyAdapterHint; 3] = [
 ];
 
 /// Resolves a path using one column from the first-party adapter hint table.
+///
+/// # Examples
+///
+/// The selector chooses the column to match. Selecting the harness column
+/// resolves a harness path and returns its hint:
+///
+/// ```ignore
+/// use rstest_bdd_policy::TestAttributeHint;
+///
+/// let hint = resolve_test_attribute_hint(
+///     &["rstest_bdd_harness_tokio", "TokioHarness"],
+///     |(harness_path, _, _)| harness_path,
+/// );
+/// assert_eq!(hint, Some(TestAttributeHint::RstestWithTokioCurrentThread));
+/// ```
 fn resolve_test_attribute_hint(
     path_segments: &[&str],
     select_path: impl Fn(&FirstPartyAdapterHint) -> &[&str],
