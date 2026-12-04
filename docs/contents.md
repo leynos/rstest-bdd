@@ -155,6 +155,10 @@
   policies, conflicting selectors, a missing executor, and the runtime alias
   combined with a harness.
 
+- [ADR 0030: run nested Cargo offline in tests][adr-0030] records the
+  three-layer offline contract: a prefetch, evidence at every spawn, Cargo's
+  `[env]` default, and the Linux network-namespace proof profile.
+
 ## Execution plans
 
 - [Execution plans](execplans/) contains implementation plans for roadmap
@@ -183,6 +187,7 @@
 [adr-0027-harness]: adrs/adr-0027-harness-adapter-crates-for-framework-specific-test-integration.md
 [adr-0028]: adrs/adr-0028-publish-a-facade-prelude.md
 [adr-0029]: adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md
+[adr-0030]: adrs/adr-0030-offline-nested-cargo-test-contract.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

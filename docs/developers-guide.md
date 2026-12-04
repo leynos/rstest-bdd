@@ -943,11 +943,23 @@ supported public surface of `rstest-bdd-harness`.
 
 ### Snapshot refresh gating
 
-`snapshot_refresh_is_enabled()` returns `true` only when the
-`RSTEST_BDD_RUN_MACROTEST` environment variable is set and the `cargo expand`
-subcommand is available on `PATH`. It gates `macrotest::expand_without_refresh`
-calls so snapshot comparisons are skipped in ordinary CI and local development,
-and only exercised during deliberate snapshot-refresh workflows.
+`snapshot_refresh_is_enabled()` gates `macrotest::expand_without_refresh`, so
+snapshot comparisons are skipped in ordinary CI and local development and only
+exercised during deliberate snapshot-refresh workflows. It returns `true` only
+when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode already
+holds (`CARGO_NET_OFFLINE` is `true` or `1`), and `cargo expand` is available.
+
+The offline condition is a refusal, not a skip. `macrotest` starts its own
+Cargo, which inherits this process's environment, so an opted-in run with
+`CARGO_NET_OFFLINE=false` would resolve against the network from a test body.
+That case panics with both remedies rather than returning `false`, because a
+silently skipped comparison looks exactly like a passing one.
+
+The decision itself is the pure `refresh_decision(opted_in, offline)`, which
+returns `NotRequested`, `Allowed` or `Refused`. The public function is the
+command half: it reads the environment, acts on the decision, and probes the
+tool. `macrotest_guard` exercises the refusal through the public function in a
+child process, and the pure decision's three outcomes are unit-tested.
 
 ### Snapshot substring assertions
 
@@ -1569,8 +1581,9 @@ The file sets the timeout policy for the test suite:
   binary as the assertions it prepares, and would otherwise inherit their 180
   s, 20 m or 600 s budget and fail while doing exactly the work that rescues
   them. `priority` is scheduling instead: it gets the preparations started
-  early. The top-level `nextest-version = "0.9.91"` is what makes nextest read
-  `priority` at all, and
+  early. The top-level `nextest-version = "0.9.115"` is what makes nextest read
+  `priority` at all — 0.9.91 introduced it, and the pin is now higher for the
+  setup-script and profile-inheritance floors described above — and
   `preparation_nextest_override_preserves_timeout_contract` pins the position,
   the period, the group, the priority and the version.
 
@@ -4445,7 +4458,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   `make test-workflow-contracts` — enforce this contract, including a
   Hypothesis test that executes the push step against generated hostile ref
   names.
-- The mutation lane pre-fetches standalone fixture dependencies with
+- Every test route pre-fetches standalone fixture dependencies with
   `make prefetch-fixture-deps`, which runs
   `scripts/check_fixture_lockfiles.py --fetch`: that mode runs
   `cargo fetch --locked --manifest-path <fixture>/Cargo.toml` for every
@@ -4474,12 +4487,19 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
 - It is needed because the nested-cargo harnesses
   (`crates/rstest-bdd/tests/feature_rebuild_invalidation.rs` and its
   `harness/addition.rs` module) build their fixtures with `--locked --offline`,
-  and the mutation lane runs no outer online workspace build to warm that cache:
-  `.github/workflows/mutation-testing.yml` passes the target as the reusable
-  workflow's `setup-commands`, which runs in each mutants job before
-  cargo-mutants starts. Without it the baseline fails, because nothing has
-  downloaded the crates the fixture lockfiles pin (`proc-macro-error-attr3` was
-  the crate that surfaced it).
+  and no route runs an outer online workspace build that would warm that cache.
+  `make test` depends on the target; the mutation lane passes it as the
+  reusable workflow's `setup-commands`, which runs in each mutants job before
+  cargo-mutants starts; and Nextest runs the *same* fetches as setup scripts
+  before any test binary starts. The two roles are different and both are
+  needed: the prefetch is the only step that may reach the network, and the
+  setup scripts only validate what it left, because they run with
+  `--locked --offline` and cannot fetch a missing package themselves. A direct
+  `cargo nextest run` against a cold cache therefore fails in its setup
+  scripts; run `make prefetch-fixture-deps` first, or go through `make test`,
+  which does. Without it the baseline fails, because nothing has downloaded the
+  crates the fixture lockfiles pin (`proc-macro-error-attr3` was the crate that
+  surfaced it).
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a
   lockfile still resolves against a full, online registry view and never passes
   `--offline` (a lockfile that only resolves from a partial cache would hide
@@ -4505,6 +4525,51 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
 - The binary is registered in the `cargo-spawning` nextest group
   (`max-threads = 1`); when adding another such test, update the worst-case
   arithmetic comment in `.config/nextest.toml`.
+
+### Test-spawned Cargo must run offline (ADR-0030)
+
+Every Cargo process a test starts is a potential registry client, and it holds
+the host's package-cache lock while it resolves. The contract has three layers
+and a proof; [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md)
+carries the rationale, and this section is the working checklist.
+
+**Adding a Cargo spawn.** Build the command in a pure function that returns it
+without running it, next to the code that calls it. Give it `--offline` and
+`--locked` when it compiles anything, and set
+`.env("CARGO_NET_OFFLINE", "true")` on the child. Add a unit test that reads
+`get_args()` and `get_envs()` and asserts both, so the intent is reviewable
+without a Cargo run. If the command is handed to another function that may
+append arguments, run it inline instead: a handoff makes the spawn
+unreviewable, and Concordat's `nested-cargo-offline-tests` rule reports it as
+`indeterminate` rather than offline.
+
+**Adding a fixture manifest.** A test that builds a fixture must have its
+packages present before the run starts. Add the manifest to the project's
+prefetch route and, in this repository, to the `[[profile.default.scripts]]`
+setup list in `.config/nextest.toml`;
+`tests/workflow_contracts/offline_test_contract_test.py` fails until the
+literal list matches the manifests the tests actually spawn.
+
+**On a setup-script failure.** Nextest reports `error: setup script failed`
+before any test runs. That is the intended signal for a cold cache: run
+`make prefetch-fixture-deps` online once, then re-run the suite. Do not drop
+`--offline` from the setup script to make it pass, and do not treat the failure
+as a flaky test.
+
+**Fetching something new.** `.cargo/config.toml` sets
+`CARGO_NET_OFFLINE = "true"` under `[env]` *without* `force`, so one command
+can opt out: `CARGO_NET_OFFLINE=false cargo add <crate>`. Keep `force` off.
+Ordinary `cargo build` is unaffected either way, because Cargo ignores `[env]`
+when resolving its own build.
+
+**What the proof profile is for.** `cargo nextest run --profile offline-proof`
+runs every test on Linux inside `unshare --net`, so a green run demonstrates
+the suite needs no network at all. It inherits the default profile's setup
+scripts, timeouts and test groups; `cargo nextest show-config test-groups`
+confirms the group limits survive. Locally it needs unprivileged user
+namespaces: if `unshare --net --map-current-user true` fails, the host's
+AppArmor policy is restricting them, and the CI lanes relax
+`kernel.apparmor_restrict_unprivileged_userns` before the suite starts.
 
 ### Macro-emitted token streams carry no absolute path literal
 

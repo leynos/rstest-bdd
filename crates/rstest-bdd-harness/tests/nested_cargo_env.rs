@@ -387,3 +387,6 @@ fn run_bounded_surfaces_spawn_failures() {
         .expect_err("the child cannot spawn");
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
 }
+
+#[path = "nested_cargo_env/offline_setting.rs"]
+mod offline_setting;

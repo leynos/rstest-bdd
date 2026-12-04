@@ -20,6 +20,9 @@ use rstest_bdd_harness::nested_cargo;
 
 use super::{discovery::empty_configuration_home_variables, isolation, workspace_root};
 
+/// The variable that puts a Cargo child in offline mode.
+const OFFLINE_KEY: &str = "CARGO_NET_OFFLINE";
+
 /// Apply the shared isolation policy with this CLI fixture's workspace target.
 ///
 /// Only CLI smoke-test setup owns this fallback; explicit coverage and caller
@@ -67,6 +70,22 @@ pub(crate) fn cli_child_environment(
     // than replacing it.
     let redirects = empty_configuration_home_variables(&vars)?;
     vars.extend(redirects);
+    // Pushed last so it wins: `env_from_vars` collects the pairs into a map,
+    // where a later duplicate key replaces an earlier one. The CLI's nested
+    // `cargo` therefore runs offline whatever the caller inherited, which is
+    // what makes a test run independent of the network.
+    //
+    // The map is keyed by the exact `OsString`, but Windows environment names
+    // are case-insensitive: `cargo_net_offline=false` names the same variable,
+    // would sit in the map as a distinct key, and would be applied after the
+    // enforced one in `BTreeMap` order. Removing any case variant first makes
+    // the enforced value the one the child actually reads. Other platforms
+    // treat the names as distinct variables, so the removal is skipped there
+    // and the caller's environment is left alone.
+    if cfg!(windows) {
+        vars.retain(|(key, _)| !key.to_string_lossy().eq_ignore_ascii_case(OFFLINE_KEY));
+    }
+    vars.push((OsString::from(OFFLINE_KEY), OsString::from("true")));
     nested_cargo::env_from_vars(
         vars,
         Some(&workspace_root().join("target")),

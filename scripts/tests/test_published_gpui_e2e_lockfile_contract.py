@@ -11,11 +11,14 @@ keeps that fixture inside the aggregate lockfile gates instead: a dedicated
 bump can never stale the fixture's `cargo test --locked` run.
 """
 
+import os
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the test invokes the trusted local Makefile.
 import tomllib
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPO_ROOT / "Makefile"
@@ -70,15 +73,74 @@ def _version_key(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("."))
 
 
-def run_staged_fixture_gate() -> subprocess.CompletedProcess[str]:
-    """Run the staged fixture gate through the local Make executable."""
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Make executable is trusted.
-        [shutil.which("make") or "make", "check-published-gpui-e2e-lock"],
-        cwd=REPO_ROOT,
+def _run(
+    argv: list[str], *, cwd: Path, offline: bool
+) -> subprocess.CompletedProcess[str]:
+    """Run one trusted local command, offline when asked.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The completed command, whose streams the caller asserts on.
+    """
+    environment = {**os.environ, "CARGO_NET_OFFLINE": "true"} if offline else None
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Make and Cargo executables are trusted.
+        argv,
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
         timeout=900,
+        env=environment,
+    )
+
+
+@pytest.fixture(scope="module")
+def staged_fixture() -> None:
+    """Stage the fixture and fetch its committed lockfile, once, online.
+
+    Both commands are descendants of the test session, so they are the only
+    online work here and they run *before* any lockfile is mutated: the fetch
+    therefore reads the committed lockfile, which is what AC-2 requires. The
+    staging step is unavoidable online because `cargo package` resolves the
+    published graph against the registry, and the workspace locks a dependency
+    version that has since been yanked.
+
+    An assertion failure here reports the preparation's own cause once, rather
+    than letting a later missing `--locked` refusal be blamed for it.
+    """
+    then = shutil.which("make") or "make"
+    cargo = shutil.which("cargo") or "cargo"
+
+    for argv, cwd in (
+        ([then, "stage-published-gpui-e2e"], REPO_ROOT),
+        ([cargo, "fetch", "--locked", "--manifest-path", str(E2E_MANIFEST)], REPO_ROOT),
+    ):
+        prepared = _run(argv, cwd=cwd, offline=False)
+        assert prepared.returncode == 0, (
+            f"the fixture preparation {argv[0]} {argv[1]} failed; an online "
+            f"setup failure is not a lockfile verdict: {prepared.stderr}"
+        )
+
+
+def run_staged_fixture_gate() -> subprocess.CompletedProcess[str]:
+    """Run only the gate's offline metadata check.
+
+    The preparation is a separate preflight (see [`staged_fixture`]), so the
+    result returned here is unambiguously Cargo's answer to the locked metadata
+    query: a failed fetch can no longer be mistaken for the refusal this test
+    asserts on.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The metadata command's result, run with offline mode enforced.
+    """
+    cargo = shutil.which("cargo") or "cargo"
+    return _run(
+        [cargo, "metadata", "--locked", "--format-version", "1"],
+        cwd=REPO_ROOT / E2E_FIXTURE_DIR,
+        offline=True,
     )
 
 
@@ -198,7 +260,9 @@ def test_e2e_target_keeps_its_locked_test_command() -> None:
     )
 
 
-def test_staged_fixture_gate_fails_when_the_lockfile_is_stale() -> None:
+def test_staged_fixture_gate_fails_when_the_lockfile_is_stale(
+    staged_fixture: None,
+) -> None:
     """A stale staged lockfile fails the dedicated gate, so the check fails."""
     # Simulate the drift this fix exists to catch: demote the recorded `ctor`
     # version below the staged crate's requirement, which is exactly the state
