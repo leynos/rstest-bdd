@@ -42,6 +42,15 @@ fn whitaker_lint_gate_accepts_clean_and_rejects_panicking_fixtures() {
     );
 
     let clean = run_whitaker_lint_fixture(&clean_manifest);
+    if driver_unavailable(&clean) {
+        // The launcher builds its dylint driver toolchain from crates.io. A
+        // lane that pre-builds it (the merge gate runs `make lint` first) can
+        // exercise this gate offline; a lane that does not — the trunk
+        // coverage job, which runs the suite under the network-denied proof
+        // profile — cannot, and would report a network failure as a lint
+        // failure. Skipping states that precondition instead.
+        return;
+    }
     assert!(
         clean.status.success(),
         "clean Whitaker fixture should pass\n{}",
@@ -231,6 +240,21 @@ fn run_whitaker_lint_fixture(manifest_path: &Utf8Path) -> Output {
     }
 }
 
+/// Whether the launcher could not build its driver for want of the network.
+///
+/// The message is Cargo's own refusal to resolve `dylint_driver` offline, and
+/// it appears only when the driver toolchain is neither installed nor cached.
+/// Every other failure stays a failure, which is what keeps the gate honest.
+fn driver_unavailable(output: &Output) -> bool { driver_unavailable_in(&command_output(output)) }
+
+/// The predicate itself, over a captured log.
+///
+/// Split out so it can be checked against the exact text Cargo printed on the
+/// trunk coverage lane, which is the only place the precondition has fired.
+fn driver_unavailable_in(log: &str) -> bool {
+    log.contains("no matching package named `dylint_driver`")
+}
+
 fn repo_root() -> Utf8PathBuf {
     let manifest_dir = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
     let Some(crate_parent) = manifest_dir.parent() else {
@@ -249,4 +273,34 @@ fn command_output(output: &Output) -> String {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     )
+}
+
+#[cfg(test)]
+mod driver_guard_tests {
+    //! The driver-unavailable predicate, against the string CI printed.
+
+    use super::driver_unavailable_in;
+
+    #[test]
+    fn the_cargo_refusal_from_the_trunk_lane_is_recognized() {
+        // Verbatim from the coverage-upload job of run 47349518957.
+        let log = "Building driver for toolchain `nightly-2026-05-28`\n\
+error: no matching package named `dylint_driver` found\n\
+location searched: crates.io index\n";
+        assert!(
+            driver_unavailable_in(log),
+            "the offline driver failure must be recognized, or the trunk lane \
+             reports it as a lint failure"
+        );
+    }
+
+    #[test]
+    fn a_lint_failure_is_not_mistaken_for_a_missing_driver() {
+        let log = "error: use of deprecated function\nmake: *** [Makefile:191: \
+lint-whitaker] Error 1\n";
+        assert!(
+            !driver_unavailable_in(log),
+            "a real lint failure must stay a failure"
+        );
+    }
 }

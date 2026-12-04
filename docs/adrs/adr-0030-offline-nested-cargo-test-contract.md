@@ -165,6 +165,18 @@ naming a package that cannot exist, so the child must consult the index.
 Denied, it reports `unable to update registry`; with the wrapper removed it
 reports `no matching package` and the test fails.
 
+### One third-party gate builds a toolchain
+
+The Whitaker lint gate is the exception that proves the boundary. Its launcher
+builds a dylint driver toolchain from crates.io the first time it runs on a
+machine, which is a network operation the test cannot perform under the
+network-denied profile. The merge gate pre-builds that driver by running
+`make lint` before the suite; the trunk coverage job does not, and there the
+gate cannot run at all. The test therefore skips when Cargo reports that it
+cannot resolve `dylint_driver` offline, and fails on every other outcome, so a
+missing driver is never reported as a lint verdict and a real lint failure is
+never skipped.
+
 ### Refusing rather than skipping
 
 Two opt-in test routes can start Cargo of their own, outside the builders that
