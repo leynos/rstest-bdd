@@ -355,3 +355,14 @@ recognized. Every configuration in which the difference is observable is now the
 Recorded by
 [ADR-0029](adr-0029-evidence-based-harness-and-policy-diagnostics.md); the
 accepted text above is unchanged.
+
+### 2026-12-04: the hint tables are unified behind one adapter table
+
+The "Outstanding decisions" bullet that names `KNOWN_HARNESS_HINTS` records the
+implementation at acceptance. The hint mapping now lives in the
+`FIRST_PARTY_ADAPTER_HINTS` triple table in
+`crates/rstest-bdd-policy/src/lib.rs`; one private resolver selects the harness
+or policy column, and both public resolvers keep their signatures. The macros
+crate's imported and renamed adapter-path fallback reads its hint through the
+harness-path resolver, so no consuming crate carries a second hint mapping. The
+accepted text above is unchanged.
