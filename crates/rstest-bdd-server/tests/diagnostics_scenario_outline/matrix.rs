@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Expected diagnostic outcome for one scenario-outline column case.
+struct ExpectedDiagnostics<'a> {
+    count: usize,
+    fragment: Option<&'a str>,
+    secondary_fragment: Option<&'a str>,
+}
+
 #[rstest]
 #[case::missing_column(
     // Step uses <count> but Examples only has | name |
@@ -13,9 +20,11 @@ use super::*;
         "      | name |\n",
         "      | foo  |\n",
     ),
-    1,
-    Some("count"),
-    Some("no matching column"),
+    ExpectedDiagnostics {
+        count: 1,
+        fragment: Some("count"),
+        secondary_fragment: Some("no matching column"),
+    },
 )]
 #[case::surplus_column(
     // Examples has | unused | but steps don't reference it
@@ -27,9 +36,11 @@ use super::*;
         "      | count | unused |\n",
         "      | 5     | x      |\n",
     ),
-    1,
-    Some("unused"),
-    Some("not referenced"),
+    ExpectedDiagnostics {
+        count: 1,
+        fragment: Some("unused"),
+        secondary_fragment: Some("not referenced"),
+    },
 )]
 #[case::matched_columns(
     // All placeholders match Examples columns - no diagnostic
@@ -41,9 +52,11 @@ use super::*;
         "      | count |\n",
         "      | 5     |\n",
     ),
-    0,
-    None,
-    None,
+    ExpectedDiagnostics {
+        count: 0,
+        fragment: None,
+        secondary_fragment: None,
+    },
 )]
 #[case::multiple_matched_columns(
     // Multiple placeholders all match - no diagnostic
@@ -56,9 +69,11 @@ use super::*;
         "      | count | type | more |\n",
         "      | 5     | red  | 3    |\n",
     ),
-    0,
-    None,
-    None,
+    ExpectedDiagnostics {
+        count: 0,
+        fragment: None,
+        secondary_fragment: None,
+    },
 )]
 #[case::missing_and_surplus(
     // Step uses <count>, Examples has | other | - both issues
@@ -71,18 +86,19 @@ use super::*;
         "      | value |\n",
     ),
     // Both missing (count) and surplus (other)
-    2,
-    None,
-    None,
+    ExpectedDiagnostics {
+        count: 2,
+        fragment: None,
+        secondary_fragment: None,
+    },
 )]
 fn scenario_outline_column_validation(
     scenario_builder: ScenarioBuilder,
     #[case] feature_content: &str,
-    #[case] expected_count: usize,
-    #[case] expected_message_fragment: Option<&str>,
-    #[case] secondary_fragment: Option<&str>,
+    #[case] expected: ExpectedDiagnostics<'_>,
 ) {
     let diagnostics = setup_and_compute_diagnostics(scenario_builder, feature_content);
+    let expected_count = expected.count;
 
     assert_eq!(
         diagnostics.len(),
@@ -92,7 +108,7 @@ fn scenario_outline_column_validation(
         diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
 
-    if let Some(fragment) = expected_message_fragment {
+    if let Some(fragment) = expected.fragment {
         let has_match = diagnostics.iter().any(|d| d.message.contains(fragment));
         assert!(
             has_match,
@@ -100,7 +116,7 @@ fn scenario_outline_column_validation(
         );
     }
 
-    if let Some(secondary) = secondary_fragment {
+    if let Some(secondary) = expected.secondary_fragment {
         let has_match = diagnostics.iter().any(|d| d.message.contains(secondary));
         assert!(
             has_match,

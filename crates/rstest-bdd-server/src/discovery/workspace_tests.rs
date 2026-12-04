@@ -65,43 +65,43 @@ fn fails_when_no_manifest_found() {
     assert!(err.to_string().contains("no Cargo.toml found"));
 }
 
-/// Creates a test workspace with a feature file in a specified directory.
-///
-/// # Arguments
-///
-/// * `relative_dir` - Path segments relative to the workspace root (e.g., `&["tests", "features"]`)
-/// * `filename` - Name of the feature file to create
-/// * `content` - Content to write to the feature file
-///
-/// # Returns
-///
-/// The result of calling `find_feature_files` on the workspace.
-fn create_workspace_with_feature(
-    relative_dir: &[&str],
-    filename: &str,
-    content: &str,
-) -> Result<Vec<PathBuf>, ServerError> {
+/// A feature file to create within a test workspace.
+struct FeatureFixture {
+    /// Path segments relative to the workspace root.
+    relative_dir: &'static [&'static str],
+    /// Name of the feature file to create.
+    filename: &'static str,
+    /// Content to write to the feature file.
+    content: &'static str,
+}
+
+/// Creates a test workspace containing the fixture's feature file.
+fn create_workspace_with_feature(fixture: &FeatureFixture) -> Result<Vec<PathBuf>, ServerError> {
     let workspace = create_test_workspace()?;
     let mut dir = workspace.path().to_path_buf();
-    for segment in relative_dir {
+    for segment in fixture.relative_dir {
         dir = dir.join(segment);
     }
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join(filename), content)?;
+    fs::write(dir.join(fixture.filename), fixture.content)?;
 
     find_feature_files(workspace.path())
 }
 
 /// Discovers feature files in supported directories, including nested paths.
 #[rstest]
-#[case(&["tests", "features"], "example.feature", "Feature: Test")]
-#[case(&["tests", "features", "nested"], "nested.feature", "Feature: Nested")]
-fn finds_feature_files_in_various_locations(
-    #[case] relative_dir: &[&str],
-    #[case] filename: &str,
-    #[case] content: &str,
-) {
-    let features = create_workspace_with_feature(relative_dir, filename, content)
+#[case(FeatureFixture {
+    relative_dir: &["tests", "features"],
+    filename: "example.feature",
+    content: "Feature: Test",
+})]
+#[case(FeatureFixture {
+    relative_dir: &["tests", "features", "nested"],
+    filename: "nested.feature",
+    content: "Feature: Nested",
+})]
+fn finds_feature_files_in_various_locations(#[case] fixture: FeatureFixture) {
+    let features = create_workspace_with_feature(&fixture)
         .expect("test setup and feature discovery should succeed");
 
     assert_eq!(features.len(), 1);
@@ -109,7 +109,7 @@ fn finds_feature_files_in_various_locations(
         features
             .first()
             .expect("should have one feature")
-            .ends_with(filename)
+            .ends_with(fixture.filename)
     );
 }
 

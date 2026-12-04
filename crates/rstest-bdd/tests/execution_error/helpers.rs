@@ -76,8 +76,8 @@ fn make_missing_fixtures(spec: &MissingFixturesSpec) -> ExecutionError {
     ExecutionError::MissingFixtures(Arc::new(MissingFixturesDetails {
         step_pattern: spec.step_pattern.into(),
         step_location: spec.step_location.into(),
-        required: spec.required.iter().copied().collect(),
-        missing: spec.missing.iter().copied().collect(),
+        required: spec.required.to_vec(),
+        missing: spec.missing.to_vec(),
         missing_requirements: spec.missing_requirements.to_vec(),
         available: spec
             .available

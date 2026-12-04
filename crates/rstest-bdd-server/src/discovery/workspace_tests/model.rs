@@ -37,7 +37,11 @@ impl DirectoryReader for InMemoryDirectoryReader {
     type Entries = std::vec::IntoIter<io::Result<PathBuf>>;
     /// Reads modelled entries or returns the configured directory-read failure.
     fn read_dir(&self, path: &Path) -> io::Result<Self::Entries> {
-        if let Some(kind) = self.directory_read_failure(path) {
+        if let Some(kind) = self.directory_failure(
+            path,
+            FailureSite::WorkspaceReadDirectory,
+            FailureSite::RecursiveDirectoryRead,
+        ) {
             return Err(io::Error::from(kind));
         }
 
@@ -70,36 +74,36 @@ impl DirectoryReader for InMemoryDirectoryReader {
 }
 
 impl InMemoryDirectoryReader {
-    /// Selects a configured directory-read failure for the requested path.
-    fn directory_read_failure(&self, path: &Path) -> Option<io::ErrorKind> {
-        self.failure.and_then(|(site, kind)| match site {
-            FailureSite::WorkspaceReadDirectory if path == Path::new("workspace") => Some(kind),
-            FailureSite::RecursiveDirectoryRead
-                if path == Path::new(RECURSIVE_FAILURE_DIRECTORY) =>
-            {
-                Some(kind)
-            }
-            _ => None,
-        })
-    }
-    /// Selects a configured directory-entry iterator failure for the requested path.
-    fn directory_entry_failure(&self, path: &Path) -> Option<io::ErrorKind> {
-        self.failure.and_then(|(site, kind)| match site {
-            FailureSite::WorkspaceDirectoryEntry if path == Path::new("workspace") => Some(kind),
-            FailureSite::RecursiveDirectoryEntry
-                if path == Path::new(RECURSIVE_FAILURE_DIRECTORY) =>
-            {
-                Some(kind)
-            }
-            _ => None,
-        })
+    /// Selects a configured directory failure for the requested path.
+    ///
+    /// `direct_site` fails the workspace-root probe and `recursive_site`
+    /// fails the generated nested feature directory. Both read, and both
+    /// iterate, describe the same failure shape for their two paths.
+    fn directory_failure(
+        &self,
+        path: &Path,
+        direct_site: FailureSite,
+        recursive_site: FailureSite,
+    ) -> Option<io::ErrorKind> {
+        let (site, kind) = self.failure?;
+        if site == direct_site && path == Path::new("workspace") {
+            return Some(kind);
+        }
+        if site == recursive_site && path == Path::new(RECURSIVE_FAILURE_DIRECTORY) {
+            return Some(kind);
+        }
+        None
     }
     /// Creates the modelled entry iterator, prefixing any configured entry failure.
     fn directory_entries(&self, path: &Path) -> <Self as DirectoryReader>::Entries {
         let mut entries = self.entries.get(path).map_or_else(Vec::new, |entries| {
             entries.iter().cloned().map(Ok).collect()
         });
-        if let Some(kind) = self.directory_entry_failure(path) {
+        if let Some(kind) = self.directory_failure(
+            path,
+            FailureSite::WorkspaceDirectoryEntry,
+            FailureSite::RecursiveDirectoryEntry,
+        ) {
             entries.insert(0, Err(io::Error::from(kind)));
         }
 
