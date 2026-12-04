@@ -16,11 +16,10 @@ use std::{
 
 use crate_id::{current_crate_id, normalize_crate_id};
 use messages::{format_ambiguous_step_error, format_missing_step_error};
+use rstest_bdd_patterns::MutexExt;
 pub(crate) use scoped::validate_steps_exist_in_scope;
 #[cfg(test)]
 pub(crate) use test_support::clear_registered_steps_for_tests;
-
-use rstest_bdd_patterns::MutexExt;
 
 use crate::{
     StepKeyword,

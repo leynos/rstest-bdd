@@ -1953,6 +1953,7 @@ dependencies = [
  "proptest",
  "rstest",
  "rstest-bdd-harness",
+ "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
  "tempfile",
  "thiserror 2.0.21",

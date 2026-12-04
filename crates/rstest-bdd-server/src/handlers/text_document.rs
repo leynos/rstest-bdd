@@ -1,6 +1,4 @@
 //! Text document notification handlers update shared state before publishing diagnostics via LSP.
-
-use metrics::{counter, describe_counter};
 #[cfg(test)]
 use rstest_bdd_patterns::MutexExt;
 use tracing::{debug, warn};

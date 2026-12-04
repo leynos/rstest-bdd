@@ -27,6 +27,7 @@ nested-cargo-process-tree = ["dep:process-wrap"]
 [dependencies]
 cargo_metadata.workspace = true
 process-wrap = { workspace = true, optional = true }
+rstest-bdd-patterns.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
