@@ -146,9 +146,13 @@ runtime that the same thread is supposed to be driving.
   The scenario body is asynchronous now, so lifting that rule is possible, but
   it changes which test attributes the macro emits and is left to roadmap item
   12.2.6.
-- Cancellation is not addressed. A harness that drops the future returned by
-  `run_async` before it completes abandons the scenario at a suspension point;
-  fixtures are dropped, but no later step runs.
+- Cancellation is handled only as far as reporting. A harness that drops the
+  future returned by `run_async` before it completes abandons the scenario at a
+  suspension point: fixtures are dropped and no later step runs. The generated
+  body reports completion as its last act, and the scenario's report guard
+  records a pass only after that, so an abandoned scenario is not recorded as
+  passed. It is not recorded as failed either, and `HarnessError` has no
+  variant for cancellation; both are left to roadmap item 12.2.6.
 
 ## Architectural rationale
 

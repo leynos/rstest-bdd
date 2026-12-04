@@ -118,6 +118,25 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
 #[rstest]
 #[case::regular(Shape::Regular)]
 #[case::outline(Shape::Outline)]
+fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: Shape) {
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness::StdHarness);
+    let output = render(shape, Some(&harness));
+
+    assert!(
+        output.contains(
+            "if self . completed && ! self . recorded && ! std :: thread :: panicking ()"
+        ),
+        "{shape:?}: dropping the guard at a suspension point must not record a pass: {output}"
+    );
+    assert!(
+        output.contains("__rstest_bdd_scenario_guard . complete (__rstest_bdd_scenario_outcome) }"),
+        "{shape:?}: completion must be the last thing the body reports: {output}"
+    );
+}
+
+#[rstest]
+#[case::regular(Shape::Regular)]
+#[case::outline(Shape::Outline)]
 fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     let output = render(shape, None);
 
@@ -132,5 +151,9 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     assert!(
         !output.contains("ScenarioRunner"),
         "{shape:?}: no runner should be built without a harness: {output}"
+    );
+    assert!(
+        output.contains("if ! self . recorded && ! std :: thread :: panicking ()"),
+        "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
     );
 }

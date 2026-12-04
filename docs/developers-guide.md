@@ -3388,6 +3388,10 @@ generated body uses it to select each step's synchronous or native async handler
   on the thread that received the request.
 - A harness must not wait for tasks the scenario detached. `TokioHarness` runs
   one `yield_now` tick after the body returns and stops there.
+- A harness that drops the future from `run_async` before it completes
+  abandons the scenario. The scenario is then not recorded as passed, because a
+  harness-driven body reports completion as its last act. The harness has no
+  scenario value to return, so it must report the failure itself.
 - `run` panics if an async body suspends, because nothing would resume it. A
   handwritten body built with `ScenarioRunner::new_async` must therefore
   complete without suspending when it receives `RunMode::Blocking`. Query the
@@ -3399,7 +3403,9 @@ selection, and new scenario shapes must reuse them rather than branch on
 
 - `StepDriver` (`driver.rs`) selects the step executor for a scenario and is
   the only place that decides between the blocking, awaited, and
-  harness-selected executors.
+  harness-selected executors. It also decides, through `PassRecording`, whether
+  the report guard records a pass when it is dropped or only once the body has
+  completed.
 - `StepCall` (`generators/step_loop.rs`) describes the call a step loop makes.
   The regular and outline loop generators both take one, so neither can call a
   different executor from the other.

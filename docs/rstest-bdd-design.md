@@ -1704,11 +1704,14 @@ path an `async fn` scenario uses, and under `Blocking` it calls
 driven by `run` therefore completes on its first poll, and `run` panics rather
 than hangs if a handwritten body suspends. The user's block is placed in a
 synchronous closure inside the body, so a scenario function declared without
-`async` cannot use `.await`. Three internal types keep this selection in one
-place: `StepDriver` chooses the executor for a scenario, `StepCall` describes
-the call the step loop makes to it, and `BlockPlacement` describes where the
-user's block sits. Regular and outline scenarios share them, so the two shapes
-cannot select different executors.
+`async` cannot use `.await`. Because a harness may drop the body's future at a
+suspension point, a harness-driven scenario's report guard records a pass only
+after the body has called `complete` on it, which is the body's last act; a
+scenario abandoned part-way records nothing. Three internal types keep this
+selection in one place: `StepDriver` chooses the executor for a scenario,
+`StepCall` describes the call the step loop makes to it, and `BlockPlacement`
+describes where the user's block sits. Regular and outline scenarios share
+them, so the two shapes cannot select different executors.
 
 A gauss migration on v0.6.0-beta3 showed that the outer generated GPUI test
 body did not consume a fallible scenario's `Result`, producing

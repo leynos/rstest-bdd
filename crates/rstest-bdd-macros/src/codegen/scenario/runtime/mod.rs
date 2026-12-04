@@ -155,7 +155,7 @@ fn generate_common_components(
     (
         driver.step_executor(scope),
         generate_skip_extractor(),
-        generate_scenario_guard(),
+        generate_scenario_guard(driver.pass_recording()),
         generate_skip_handler(return_kind),
     )
 }

@@ -17,7 +17,8 @@
   runtime awaits `run_async` to run the scenario body, and with it each async
   step, on that runtime. The addition is backwards compatible:
   `ScenarioRunner::new`, `ScenarioRunRequest::run`, and `HarnessAdapter::run`
-  are unchanged, and a harness that calls `run` behaves as before.
+  are unchanged, and a harness that calls `run` behaves as before. A scenario
+  whose future a harness drops before it completes is not recorded as passed.
 
 - The error an `async fn` step reports when it suspends while being run
   synchronously inside an active Tokio runtime now says so, and names the

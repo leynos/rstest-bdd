@@ -121,7 +121,11 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*
-        #block
+        // A harness may drop this body at a suspension point. Reporting
+        // completion here, after the last thing that can suspend or fail,
+        // is what stops an abandoned scenario from being recorded as passed.
+        let __rstest_bdd_scenario_outcome = #block;
+        __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
     }
 }
 

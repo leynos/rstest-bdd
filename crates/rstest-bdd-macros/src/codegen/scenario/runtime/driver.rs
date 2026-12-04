@@ -9,6 +9,7 @@ use proc_macro2::TokenStream as TokenStream2;
 
 use super::{
     generators::{
+        PassRecording,
         StepCall,
         generate_async_step_executor,
         generate_harness_step_executor,
@@ -64,6 +65,17 @@ impl<'a> StepDriver<'a> {
             Self::Blocking => StepCall::blocking(),
             Self::Awaited => StepCall::awaited(),
             Self::HarnessSelected { .. } => StepCall::harness_selected(),
+        }
+    }
+
+    /// States when this driver's scenario may be recorded as passed.
+    ///
+    /// Only a harness can abandon a scenario part-way: it holds the body as a
+    /// future and may drop it at a suspension point.
+    pub(super) fn pass_recording(self) -> PassRecording {
+        match self {
+            Self::Blocking | Self::Awaited => PassRecording::OnDrop,
+            Self::HarnessSelected { .. } => PassRecording::OnCompletion,
         }
     }
 }

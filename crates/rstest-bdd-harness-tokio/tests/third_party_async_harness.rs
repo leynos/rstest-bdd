@@ -6,12 +6,22 @@
 //! an async runtime needs. The users' guide shows the same adapter; this test
 //! keeps that guidance true by running a suspending step through it, and
 //! shows the contrast with an adapter that starts a runtime and still calls
-//! the blocking `run`.
+//! the blocking `run`. A third adapter drops the body while a step is
+//! suspended, to pin what an abandoned scenario reports.
 
-use std::panic::catch_unwind;
+use std::{
+    future::Future,
+    io,
+    panic::catch_unwind,
+    pin::pin,
+    task::{Context, Poll, Waker},
+};
 
 use rstest::fixture;
-use rstest_bdd::panic_message;
+use rstest_bdd::{
+    panic_message,
+    reporting::{self, ScenarioStatus},
+};
 use rstest_bdd_harness::{HarnessAdapter, HarnessError, HarnessResult, ScenarioRunRequest};
 use rstest_bdd_macros::{given, scenario, then, when};
 
@@ -46,6 +56,31 @@ impl HarnessAdapter for BlockingInsideRuntimeHarness {
         Ok(runtime.block_on(async { request.run(()) }))
     }
 }
+
+/// A harness that polls the scenario body once and then abandons it.
+#[derive(Default)]
+struct AbandoningHarness;
+
+impl HarnessAdapter for AbandoningHarness {
+    type Context = ();
+
+    fn run<T>(&self, request: ScenarioRunRequest<'_, Self::Context, T>) -> HarnessResult<T> {
+        let mut body = pin!(request.run_async(()));
+        let mut task_context = Context::from_waker(Waker::noop());
+        match body.as_mut().poll(&mut task_context) {
+            Poll::Ready(outcome) => Ok(outcome),
+            // The body is dropped at the end of this function, while its
+            // first step is still suspended. `HarnessError` has no variant
+            // for cancellation, so the only one it has stands in for it.
+            Poll::Pending => Err(HarnessError::RuntimeBuildFailed(io::Error::other(
+                "scenario abandoned",
+            ))),
+        }
+    }
+}
+
+/// The scenario bound only for the abandonment test, used to find its records.
+const ABANDONED_SCENARIO: &str = "A harness abandons a suspended scenario";
 
 /// How many times the suspending step has been resumed.
 #[derive(Default)]
@@ -110,5 +145,60 @@ fn blocking_harness_inside_a_runtime_reports_the_remedy() {
     assert!(
         message.contains("a harness that awaits the scenario body"),
         "the failure should name the remedy, got: {message}"
+    );
+}
+
+#[scenario(
+    path = "tests/features/third_party_async_harness.feature",
+    name = "A harness abandons a suspended scenario",
+    harness = AwaitingHarness,
+)]
+#[ignore = "driven by abandoned_scenario_is_not_recorded_as_passed"]
+fn awaiting_harness_completes_the_scenario(#[from(resumptions)] _: Resumptions) {}
+
+#[scenario(
+    path = "tests/features/third_party_async_harness.feature",
+    name = "A harness abandons a suspended scenario",
+    harness = AbandoningHarness,
+)]
+#[ignore = "driven by abandoned_scenario_is_not_recorded_as_passed"]
+fn abandoning_harness_drops_the_scenario(#[from(resumptions)] _: Resumptions) {}
+
+/// Counts the passes recorded for the scenario bound for the abandonment test.
+///
+/// Other tests in this process record their own scenarios concurrently, so
+/// the records are read without draining and selected by scenario name.
+fn recorded_passes() -> usize {
+    reporting::snapshot()
+        .iter()
+        .filter(|record| {
+            record.scenario_name() == ABANDONED_SCENARIO
+                && matches!(record.status(), ScenarioStatus::Passed)
+        })
+        .count()
+}
+
+#[test]
+fn abandoned_scenario_is_not_recorded_as_passed() {
+    let before = recorded_passes();
+    awaiting_harness_completes_the_scenario();
+    let after_completion = recorded_passes();
+    assert_eq!(
+        after_completion,
+        before + 1,
+        "a scenario that runs to completion should be recorded as passed, which shows the \
+         abandonment check below can observe a record"
+    );
+
+    let outcome = catch_unwind(abandoning_harness_drops_the_scenario);
+    assert!(
+        outcome.is_err(),
+        "a harness that abandons the scenario cannot return its value, so the test must fail"
+    );
+    assert_eq!(
+        recorded_passes(),
+        after_completion,
+        "a scenario dropped while a step was suspended never finished and must not be recorded \
+         as passed"
     );
 }
