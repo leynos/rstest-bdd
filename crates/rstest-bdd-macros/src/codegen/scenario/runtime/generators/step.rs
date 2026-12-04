@@ -165,10 +165,10 @@ pub(in crate::codegen::scenario::runtime) fn generate_async_step_executor(
 ///
 /// A harness decides how the scenario body is driven, and reports that choice
 /// as a run mode. The generated function follows it: when the harness awaits
-/// the body, the step runs through [`rstest_bdd::execution::execute_step_async`]
+/// the body, the step runs through `rstest_bdd::execution::execute_step_async`
 /// and so through its native async handler, which the harness's runtime polls
 /// until it completes. Otherwise the step runs through
-/// [`rstest_bdd::execution::execute_step`], whose synchronous handler never
+/// `rstest_bdd::execution::execute_step`, whose synchronous handler never
 /// suspends, so a harness without an executor can still finish the body.
 ///
 /// # Generated code

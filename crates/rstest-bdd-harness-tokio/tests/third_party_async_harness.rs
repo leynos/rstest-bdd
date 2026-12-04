@@ -10,6 +10,7 @@
 //! suspended, to pin what an abandoned scenario reports.
 
 use std::{
+    cell::RefCell,
     future::Future,
     io,
     panic::catch_unwind,
@@ -148,13 +149,42 @@ fn blocking_harness_inside_a_runtime_reports_the_remedy() {
     );
 }
 
+thread_local! {
+    /// What the progress-logging step did on this thread, in order.
+    ///
+    /// Thread-local because libtest runs each test on its own thread, and
+    /// every harness here keeps a scenario on the thread that started it.
+    static PROGRESS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Appends an entry to this thread's progress log.
+fn log_progress(entry: &'static str) { PROGRESS.with_borrow_mut(|log| log.push(entry)); }
+
+/// Removes and returns this thread's progress log.
+fn take_progress() -> Vec<&'static str> { PROGRESS.with_borrow_mut(std::mem::take) }
+
+/// Logs when the step future that owns it is dropped.
+struct DropProbe;
+
+impl Drop for DropProbe {
+    fn drop(&mut self) { log_progress("dropped"); }
+}
+
+#[when("an async step logs its progress around one suspension")]
+async fn an_async_step_logs_its_progress() {
+    log_progress("entered");
+    let _probe = DropProbe;
+    tokio::task::yield_now().await;
+    log_progress("resumed");
+}
+
 #[scenario(
     path = "tests/features/third_party_async_harness.feature",
     name = "A harness abandons a suspended scenario",
     harness = AwaitingHarness,
 )]
 #[ignore = "driven by abandoned_scenario_is_not_recorded_as_passed"]
-fn awaiting_harness_completes_the_scenario(#[from(resumptions)] _: Resumptions) {}
+fn awaiting_harness_completes_the_scenario() {}
 
 #[scenario(
     path = "tests/features/third_party_async_harness.feature",
@@ -162,7 +192,7 @@ fn awaiting_harness_completes_the_scenario(#[from(resumptions)] _: Resumptions) 
     harness = AbandoningHarness,
 )]
 #[ignore = "driven by abandoned_scenario_is_not_recorded_as_passed"]
-fn abandoning_harness_drops_the_scenario(#[from(resumptions)] _: Resumptions) {}
+fn abandoning_harness_drops_the_scenario() {}
 
 /// Counts the passes recorded for the scenario bound for the abandonment test.
 ///
@@ -180,9 +210,15 @@ fn recorded_passes() -> usize {
 
 #[test]
 fn abandoned_scenario_is_not_recorded_as_passed() {
+    take_progress();
     let before = recorded_passes();
     awaiting_harness_completes_the_scenario();
     let after_completion = recorded_passes();
+    assert_eq!(
+        take_progress(),
+        ["entered", "resumed", "dropped"],
+        "a harness that awaits the body should resume the step before its future is dropped"
+    );
     assert_eq!(
         after_completion,
         before + 1,
@@ -194,6 +230,12 @@ fn abandoned_scenario_is_not_recorded_as_passed() {
     assert!(
         outcome.is_err(),
         "a harness that abandons the scenario cannot return its value, so the test must fail"
+    );
+    assert_eq!(
+        take_progress(),
+        ["entered", "dropped"],
+        "the step should have been suspended, not unreached, when the harness dropped the body, \
+         and its future should have been dropped without being resumed"
     );
     assert_eq!(
         recorded_passes(),
