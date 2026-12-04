@@ -31,7 +31,8 @@ The [crates](../crates/) directory contains all workspace crates.
   It depends on `rstest-bdd-macros`, re-exports the step attributes and
   scenario macros at its crate root, and publishes `rstest_bdd::prelude` for
   integration imports. It also exposes the runtime diagnostics and localization
-  assets.
+  assets, plus the in-crate `test_support` module its integration tests
+  re-export from `tests/support/mod.rs`.
 - [crates/rstest-bdd-macros](../crates/rstest-bdd-macros/) owns procedural
   macro parsing and expansion. It must never depend on `rstest-bdd`, in any
   dependency table, so the facade edge is one-way.
