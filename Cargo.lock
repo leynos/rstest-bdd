@@ -1921,6 +1921,7 @@ dependencies = [
  "proptest",
  "regex",
  "rstest",
+ "rstest-bdd",
  "rstest-bdd-harness",
  "rstest-bdd-macros",
  "rstest-bdd-patterns",
