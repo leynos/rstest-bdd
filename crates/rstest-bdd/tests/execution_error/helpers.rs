@@ -27,32 +27,63 @@ pub(super) fn step_not_found() -> ExecutionError {
     }
 }
 
-/// Parameter object for [`make_missing_fixtures`]; collects all
-/// `MissingFixturesDetails` fields in one place so the builder function
-/// stays under the argument-count threshold.
+/// Borrowed form of a `MissingFixtures` fixture, so each scenario is one
+/// `const` value rather than a repeated builder call.
 struct MissingFixturesSpec {
-    pub step_pattern: &'static str,
-    pub step_location: &'static str,
-    pub required: Vec<&'static str>,
-    pub missing: Vec<&'static str>,
-    pub missing_requirements: Vec<MissingFixtureDiagnostic>,
-    pub available: Vec<String>,
-    pub has_suggestion: bool,
-    pub feature_path: &'static str,
-    pub scenario_name: &'static str,
+    step_pattern: &'static str,
+    step_location: &'static str,
+    required: &'static [&'static str],
+    missing: &'static [&'static str],
+    missing_requirements: &'static [MissingFixtureDiagnostic],
+    available: &'static [&'static str],
+    has_suggestion: bool,
+    feature_path: &'static str,
+    scenario_name: &'static str,
 }
 
-/// Private builder: constructs a `MissingFixtures` `ExecutionError` from
-/// the provided [`MissingFixturesSpec`], eliminating the repeated
-/// `Arc::new(...)` scaffold shared by the two fixture-error factory helpers.
-fn make_missing_fixtures(spec: MissingFixturesSpec) -> ExecutionError {
+const MISSING_FIXTURES: MissingFixturesSpec = MissingFixturesSpec {
+    step_pattern: "a database connection",
+    step_location: "tests/steps.rs:42",
+    required: &["db", "cache"],
+    missing: &["db"],
+    missing_requirements: &[MissingFixtureDiagnostic {
+        name: "db",
+        ty: "DbPool",
+    }],
+    available: &["cache", "config"],
+    has_suggestion: false,
+    feature_path: "features/db.feature",
+    scenario_name: "Database query",
+};
+
+const MISSING_HARNESS_FIXTURE: MissingFixturesSpec = MissingFixturesSpec {
+    step_pattern: "uses harness context",
+    step_location: "tests/steps.rs:9",
+    required: &["rstest_bdd_harness_context"],
+    missing: &["rstest_bdd_harness_context"],
+    missing_requirements: &[MissingFixtureDiagnostic {
+        name: "rstest_bdd_harness_context",
+        ty: "AppContext",
+    }],
+    available: &["world"],
+    has_suggestion: true,
+    feature_path: "features/harness.feature",
+    scenario_name: "Harness context",
+};
+
+/// Construct a `MissingFixtures` error from a borrowed fixture.
+fn make_missing_fixtures(spec: &MissingFixturesSpec) -> ExecutionError {
     ExecutionError::MissingFixtures(Arc::new(MissingFixturesDetails {
         step_pattern: spec.step_pattern.into(),
         step_location: spec.step_location.into(),
-        required: spec.required,
-        missing: spec.missing,
-        missing_requirements: spec.missing_requirements,
-        available: spec.available,
+        required: spec.required.iter().copied().collect(),
+        missing: spec.missing.iter().copied().collect(),
+        missing_requirements: spec.missing_requirements.to_vec(),
+        available: spec
+            .available
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect(),
         has_suggestion: spec.has_suggestion,
         feature_path: spec.feature_path.into(),
         scenario_name: spec.scenario_name.into(),
@@ -60,39 +91,11 @@ fn make_missing_fixtures(spec: MissingFixturesSpec) -> ExecutionError {
 }
 
 /// Helper to create a `MissingFixtures` error.
-pub(super) fn missing_fixtures() -> ExecutionError {
-    make_missing_fixtures(MissingFixturesSpec {
-        step_pattern: "a database connection",
-        step_location: "tests/steps.rs:42",
-        required: vec!["db", "cache"],
-        missing: vec!["db"],
-        missing_requirements: vec![MissingFixtureDiagnostic {
-            name: "db",
-            ty: "DbPool",
-        }],
-        available: vec!["cache".into(), "config".into()],
-        has_suggestion: false,
-        feature_path: "features/db.feature",
-        scenario_name: "Database query",
-    })
-}
+pub(super) fn missing_fixtures() -> ExecutionError { make_missing_fixtures(&MISSING_FIXTURES) }
 
 /// Helper to create a `MissingFixtures` error with harness guidance.
 pub(super) fn missing_harness_fixture() -> ExecutionError {
-    make_missing_fixtures(MissingFixturesSpec {
-        step_pattern: "uses harness context",
-        step_location: "tests/steps.rs:9",
-        required: vec!["rstest_bdd_harness_context"],
-        missing: vec!["rstest_bdd_harness_context"],
-        missing_requirements: vec![MissingFixtureDiagnostic {
-            name: "rstest_bdd_harness_context",
-            ty: "AppContext",
-        }],
-        available: vec!["world".into()],
-        has_suggestion: true,
-        feature_path: "features/harness.feature",
-        scenario_name: "Harness context",
-    })
+    make_missing_fixtures(&MISSING_HARNESS_FIXTURE)
 }
 
 /// Helper to create a `HandlerFailed` error.
