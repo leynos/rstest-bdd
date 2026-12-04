@@ -11,6 +11,7 @@
 //! only mean two chances to disagree about whether the tree is current.
 
 use std::{
+    collections::BTreeSet,
     env,
     io,
     path::{Path, PathBuf},
@@ -29,6 +30,21 @@ use super::support;
 
 /// Preparation family covering both fixtures.
 const FAMILY: &str = "prelude-fixture";
+
+/// The two fixture packages the preparation compiles.
+const FIXTURE_PACKAGES: [&str; 2] = [
+    "rstest-bdd-prelude-only-fixture",
+    "rstest-bdd-macros-direct-fixture",
+];
+
+/// Path-dependency crates both fixtures build.
+const WORKSPACE_PACKAGES: [&str; 5] = [
+    "rstest-bdd",
+    "rstest-bdd-harness",
+    "rstest-bdd-macros",
+    "rstest-bdd-patterns",
+    "rstest-bdd-policy",
+];
 
 /// The build this family prepares.
 ///
@@ -93,11 +109,45 @@ pub(crate) fn describe() -> io::Result<Preparation> {
             io::Error::other("the nested Cargo environment resolves no target directory")
         })?
         .join("tests/prelude-fixture");
-    Preparation::new(
+    let mut preparation = Preparation::new(
         Sources::new(FAMILY, VARIANT, nested_cargo::input_hash(&input_roots()?)?),
         Directories::new(&root, support::fixtures_root()),
         environment,
-    )
+    )?;
+    // Both fixtures build into the workspace profile, which other families
+    // also stamp. Claiming the whole profile would vouch for their units too:
+    // the rebuild experiment runs `cargo clean -p
+    // rstest-bdd-rebuild-invalidation-fixture` before every baseline by
+    // design, and a stamp that claimed those units would refuse for ever.
+    preparation.owned_packages = owned_packages();
+    preparation.owned_if_built = registry_packages()?;
+    Ok(preparation)
+}
+
+/// Packages the preparation always builds: both fixtures and their path deps.
+fn owned_packages() -> Vec<String> {
+    FIXTURE_PACKAGES
+        .iter()
+        .chain(WORKSPACE_PACKAGES.iter())
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
+/// Registry packages the fixtures may build, read from their lockfiles.
+///
+/// A lockfile names every package for every platform, so these are owned only
+/// if the build produced them. Workspace crates and the fixtures themselves
+/// are excluded: the former are already named unconditionally, and the latter
+/// are this family's own units.
+fn registry_packages() -> io::Result<Vec<String>> {
+    let mut names = BTreeSet::new();
+    for fixture in support::FIXTURES {
+        names.extend(support::lockfile_package_names(fixture)?);
+    }
+    for name in WORKSPACE_PACKAGES.iter().chain(FIXTURE_PACKAGES.iter()) {
+        names.remove(*name);
+    }
+    Ok(names.into_iter().collect())
 }
 
 /// Compile both fixtures without running their tests.

@@ -6,6 +6,7 @@
 //! the two cannot warm different graphs.
 
 use std::{
+    collections::BTreeSet,
     env,
     fmt,
     io,
@@ -78,6 +79,21 @@ pub(crate) fn fixtures_root() -> PathBuf {
 /// directory warm.
 pub(crate) fn shared_target_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
+}
+
+/// The package names in one fixture's lockfile.
+///
+/// Cargo writes each package as a `[[package]]` table whose `name` key starts
+/// its own line; a dependency reference is an indented array entry and has no
+/// key, so a line that begins `name = "` is always a package's own name.
+pub(crate) fn lockfile_package_names(fixture: Fixture) -> io::Result<BTreeSet<String>> {
+    let text = open_fixture(fixture)?.read_to_string("Cargo.lock")?;
+    Ok(text
+        .lines()
+        .filter_map(|line| line.strip_prefix("name = \""))
+        .filter_map(|rest| rest.strip_suffix('"'))
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Read a fixture's manifest as parsed TOML.

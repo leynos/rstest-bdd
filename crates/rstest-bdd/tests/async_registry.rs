@@ -24,12 +24,11 @@ use rstest_bdd::{
 
 #[path = "common/noop_steps.rs"]
 mod noop_steps;
-#[path = "common/poll_step_future.rs"]
-mod poll_step_future_support;
 #[path = "async_registry/projection_lookup.rs"]
 mod projection_lookup;
+mod support;
 use noop_steps::{noop_async_wrapper, noop_wrapper};
-use poll_step_future_support::poll_step_future;
+use support::poll_step_future;
 
 // ----------------------------------------------------------------------------
 // Test helper functions
