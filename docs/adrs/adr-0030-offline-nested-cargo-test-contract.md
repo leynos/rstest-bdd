@@ -185,10 +185,18 @@ public function is the command that reads the environment and probes
 The **staged published-GPUI fixture** is validated by a Python gate that must
 package workspace crates, and `cargo package` resolves the published graph
 against the registry. Its preparation therefore runs as a distinct online
-preflight, before any lockfile the gate mutates, and the assertion itself —
-Cargo's refusal to update a locked file — runs offline. When the preparation
-fails, the test fails with that cause rather than reporting a missing refusal,
-so a broken setup cannot masquerade as a lockfile verdict.
+preflight inside the test module, before any lockfile the gate mutates, and the
+assertion itself — Cargo's refusal to update a locked file — runs offline.
+
+This is a deliberate, documented exception rather than an oversight. The
+alternative considered was to move staging into a CI preflight and have the
+test fail when the prepared tree is absent. It was rejected because it would
+make the test unrunnable locally without first invoking a `make` target, or
+skip it silently when the tree was missing, and a skipped lockfile check is the
+failure mode this contract exists to prevent. The guarantee that matters — that
+no assertion runs against the network — is kept: the online work is confined to
+preparation, it reads the committed lockfile, and a preparation failure is
+reported as itself rather than as a lockfile verdict.
 
 ## Known risks and limitations
 

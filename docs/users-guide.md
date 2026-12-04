@@ -3225,8 +3225,9 @@ is not a file:
    with the captured output. If the binary is still absent, the result is
    `BinaryLocateError::MissingBinary`.
 
-   The build is locked and offline on purpose: it resolves nothing, so a test
-   run cannot reach the registry through it. A package the prefetch has not
+   The build is locked and offline on purpose. `--offline` stops it reaching
+   the network, and `--locked` stops it rewriting the lockfile; dependencies
+   already in the local cache still resolve. A package the prefetch has not
    fetched fails the build rather than being downloaded.
 
 The profile probe is a single check: it does not consult the target root and
