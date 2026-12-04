@@ -12,7 +12,9 @@ slow-timeout = { period = "60s", terminate-after = 1, grace-period = "5s" }
 # preparation 4800 + CLI 180 + binary_test_support example build 180 + rebuild
 # 3 x 600 + prelude 600 = 7560 s. Adding 19 s across ten cold invocations gives
 # 7750 s. A 140 m (8400 s) ceiling leaves 650 s for that scenario, exceeding
-# the required ten-minute reserve.
+# the required ten-minute reserve. The `nested_cargo_env` lane is serialized
+# with its siblings but spawns shell stubs rather than a fixture build, so it
+# adds no cold-build cost and is not part of the projection.
 # This is an operational ceiling, NOT a sum of every per-test maximum: nextest
 # applies overrides per test, not per binary. Tests still terminate at their
 # own limits; increasing this ceiling adds no passing-run latency. The 165 m CI
@@ -107,6 +109,21 @@ test-group = "cargo-spawning"
 # makes the wait queueing that does not count against the budget, instead of
 # lock contention that does.
 filter = "binary_id(rstest-bdd-harness::binary_test_support_cargo)"
+slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
+[[profile.default.overrides]]
+# The shared nested-Cargo helper's contract test spawns bounded child
+# commands. It builds no fixture, so its period is a hang detector rather
+# than a cold-build budget, but it joins the serialized lane so a wedged
+# child cannot overlap another nested-Cargo test.
+#
+# The issue that asked for this registration described a second
+# fixture-copying harness. The helper's tests now exercise synthetic
+# environments and shell stubs against the shared implementation, so the
+# registration is a policy requirement rather than evidence of Cargo
+# contention.
+filter = "binary_id(rstest-bdd-harness::nested_cargo_env)"
 slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 

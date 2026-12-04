@@ -1628,7 +1628,7 @@ The file sets the timeout policy for the test suite:
 - A fourth override raises the `slow-timeout` to 600 s for
   `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
   `cargo` commands for dependency tracking, rebuilding, and file addition.
-- All six overrides also place matching tests in a `cargo-spawning` test
+- All seven overrides also place matching tests in a `cargo-spawning` test
   group (`max-threads = 1`), so nested Cargo builds do not contend with each
   other. The 140 m `global-timeout` is an operational ceiling sized for the
   nested-fixture lane. R-6 takes the one cold compile from the preparation
@@ -1642,6 +1642,13 @@ The file sets the timeout policy for the test suite:
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes this requirement
   instead of leaving the paragraph stale.
+
+  The `nested_cargo_env` contract joins the same serialized group, but it
+  spawns shell stubs rather than a fixture build, so its period is a hang
+  detector and the projection above does not include it. The issue that asked
+  for the registration described a second fixture-copying harness; the helper
+  now has one implementation, and its own tests exercise that implementation
+  with synthetic environments.
 
   Milestone 1 of that risk measured a cold nested-fixture build before and
   after the alignment work. The "before" figure is a fixture resolving 30

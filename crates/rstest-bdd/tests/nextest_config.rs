@@ -12,9 +12,9 @@
 //!   the default 0). It also requires the top-level `nextest-version` that `priority` needs, and
 //!   that the preparation override is the first one in the file, so the first-match precedence rule
 //!   keeps it authoritative if a future override ever matched the same tests.
-//! * `nextest_override_preserves_timeout_contract` covers the `cargo-bdd` test binaries at 180 s
-//!   and the feature-rebuild and prelude-fixture binaries at 600 s. Every override retains its
-//!   termination settings and `cargo-spawning` membership.
+//! * `nextest_override_preserves_timeout_contract` covers the `cargo-bdd` test binaries and the
+//!   `nested_cargo_env` contract at 180 s, and the feature-rebuild and prelude-fixture binaries at
+//!   600 s. Every override retains its termination settings and `cargo-spawning` membership.
 //! * `trybuild_nextest_override_preserves_timeout_contract` requires exactly one override to name
 //!   any of the four compile-test binaries, and that override's filter to name all four and no
 //!   others. It then requires the override to keep a 20 m `slow-timeout` period, `terminate-after =
@@ -100,6 +100,7 @@ mod local_profile;
 const FEATURE_REBUILD_FILTER: &str = "binary_id(rstest-bdd::feature_rebuild_invalidation)";
 const PRELUDE_FIXTURE_FILTER: &str = "binary_id(rstest-bdd::prelude_fixture)";
 const CARGO_BDD_FILTER: &str = "binary_id(cargo-bdd::cli) | binary_id(cargo-bdd::invocation)";
+const NESTED_CARGO_ENV_FILTER: &str = "binary_id(rstest-bdd-harness::nested_cargo_env)";
 const PREPARATION_FILTER: &str = "test(/nested_fixture_preparation$/)";
 const BINARY_TEST_SUPPORT_FILTER: &str = "binary_id(rstest-bdd-harness::binary_test_support_cargo)";
 /// The rebuild lane's three scenario tests.
@@ -150,6 +151,14 @@ const PRELUDE_FIXTURE_TIMEOUT_EXPECTATION: FilteredTimeoutExpectation =
             period: "600s",
         },
     };
+const NESTED_CARGO_ENV_TIMEOUT_EXPECTATION: FilteredTimeoutExpectation =
+    FilteredTimeoutExpectation {
+        filter: NESTED_CARGO_ENV_FILTER,
+        timeout: TimeoutExpectation {
+            test_name: "nested-cargo-env",
+            period: "180s",
+        },
+    };
 const TRYBUILD_TIMEOUT_EXPECTATION: TimeoutExpectation = TimeoutExpectation {
     test_name: "trybuild",
     period: "20m",
@@ -158,6 +167,7 @@ const TRYBUILD_TIMEOUT_EXPECTATION: TimeoutExpectation = TimeoutExpectation {
 /// Each filtered override keeps its termination policy and group.
 #[rstest]
 #[case::cargo_bdd(CARGO_BDD_TIMEOUT_EXPECTATION)]
+#[case::nested_cargo_env(NESTED_CARGO_ENV_TIMEOUT_EXPECTATION)]
 #[case::feature_rebuild(FEATURE_REBUILD_TIMEOUT_EXPECTATION)]
 #[case::prelude_fixture(PRELUDE_FIXTURE_TIMEOUT_EXPECTATION)]
 fn nextest_override_preserves_timeout_contract(
