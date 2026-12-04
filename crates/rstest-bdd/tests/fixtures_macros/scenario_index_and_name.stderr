@@ -1,0 +1,11 @@
+error: `name` cannot be combined with `index`; choose one selector
+ --> tests/fixtures_macros/scenario_index_and_name.rs:4:54
+  |
+4 | #[scenario(path = "basic.feature", index = 0, name = "Example scenario")]
+  |                                                      ^^^^^^^^^^^^^^^^^^
+
+error: `index` cannot be combined with `name`
+ --> tests/fixtures_macros/scenario_index_and_name.rs:4:44
+  |
+4 | #[scenario(path = "basic.feature", index = 0, name = "Example scenario")]
+  |                                            ^

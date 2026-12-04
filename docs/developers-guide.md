@@ -3101,11 +3101,17 @@ new selector before the existing selector.
   and must not add wrapper aliases that reintroduce duplication.
 - **Composition rules:** `set_once_arg` derives its span from the `ParseStream`
   cursor and emits ``"duplicate `{label}` argument"``. Call
-  `combined_conflict_error` once per direction with the new and existing
-  arguments swapped; it must always combine two spans.
+  `combined_conflict_error` once per branch with the selector kinds swapped:
+  the newly parsed selector supplies the primary diagnostic and span, and the
+  previously recorded selector is combined second. It must always combine two
+  spans.
 
-Behaviour is pinned by the `scenarios_args_rejects_duplicate_*` unit tests in
-`crates/rstest-bdd-macros/src/macros/scenarios/macro_args/tests/mod.rs`.
+Behaviour is pinned by the exact-message unit tests in
+`crates/rstest-bdd-macros/src/macros/scenario/args/tests.rs` and
+`crates/rstest-bdd-macros/src/macros/scenarios/macro_args/tests/mod.rs`, and by
+the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
+under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
+conflict messages and spans in both argument orders.
 
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
