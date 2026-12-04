@@ -31,7 +31,7 @@ macrotest.workspace = true
 prettyplease.workspace = true
 serial_test = "4"
 trybuild.workspace = true
-tokio = { version = "1", features = ["macros", "rt", "time", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "time", "sync", "net", "io-util"] }
 
 [[test]]
 name = "macro_compile"
