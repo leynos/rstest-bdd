@@ -1,0 +1,708 @@
+# Migrate from OrthoConfig v0.10.0 to v0.12.0 (#1003)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch: `issue-1003-migrate-from-ortho-config-v0-10-0-to-v0-12-0`
+
+Roadmap item: none. This is maintenance of the completed roadmap item 6.1.6
+(`docs/roadmap.md`), which adopted OrthoConfig v0.10.0.
+
+## Purpose / big picture
+
+`crates/cargo-bdd` is the workspace's diagnostic command. It lets a repository
+pin four boolean settings — `steps --skipped`, `steps --json`,
+`skipped --reasons` and `skipped --json` — in a TOML file, in
+`CARGO_BDD_CMDS_*` environment variables, or on the command line, in that
+precedence order. The layering is provided by the `ortho_config` crate at
+v0.10.0.
+
+OrthoConfig v0.12.0 is the published successor. Upgrading buys three
+correctness fixes that matter to this application: an explicit command-line
+value now wins even when it equals the configured default, nested environment
+variables merge as siblings instead of replacing one another, and explicit
+configuration selectors fail closed. It also adds defences this application
+does not currently use, such as metadata and localization declarations.
+
+After the change, an operator sees the same flags, file names, environment
+variable names, precedence order, output, streams and exit statuses as before.
+Two observable behaviours become stricter, both intentionally:
+
+1. `cargo-bdd steps --skipped=false` with
+   `CARGO_BDD_CMDS_STEPS_SKIPPED=true` in the environment now honours the
+   explicit `false`. Previously the environment value could win because the
+   explicit value equalled the flag's default.
+2. Setting a parent environment key and one of its children at once, such as
+   `CARGO_BDD_CMDS_STEPS=true` beside `CARGO_BDD_CMDS_STEPS_SKIPPED=true`, is
+   reported as a configuration error rather than resolved by enumeration order.
+
+The upstream release documentation is imported verbatim so the repository
+records the contract it now depends on. The pull request delivers the
+dependency bump, the one source change the new API requires, regression tests
+for the behaviours above, and gate evidence. Merge and release remain with the
+maintainer.
+
+## Constraints
+
+- **Only `crates/cargo-bdd` may depend on OrthoConfig.** `rstest-bdd`,
+  `rstest-bdd-macros`, `rstest-bdd-patterns`, `rstest-bdd-policy`,
+  `rstest-bdd-harness`, `rstest-bdd-harness-tokio`, `rstest-bdd-harness-gpui`,
+  `rstest-bdd-test-macros` and `rstest-bdd-server` must not gain an
+  `ortho_config` dependency, direct or feature-gated.
+- **Preserve the configuration contract.** The four settings above keep their
+  spellings, file locations (`$HOME/.cargo_bdd.toml`, XDG/native
+  `cargo_bdd/config.toml`, `./.cargo_bdd.toml`), `[cmds.<subcommand>]` tables,
+  `CARGO_BDD_CMDS_<SUBCOMMAND>_<FIELD>` variables, and defaults.
+- **Preserve the CLI contract.** Flag spellings, help text, parser failures,
+  exit statuses, stdout and stderr stay byte-for-byte stable when nothing is
+  configured. Existing tests in `crates/cargo-bdd/tests/` must pass unmodified
+  except for additions that pin the new behaviour.
+- **Preserve the localization contract.** The workspace's 35 Fluent catalogues
+  and its own diagnostics are unaffected. `cargo-bdd` still installs no
+  localizer, so OrthoConfig's `NoOpLocalizer` remains in force.
+- **Preserve generated-output contracts.** `cargo-bdd` ships no man pages,
+  agent context, documentation IR, profile metadata or roff output, and no
+  `package.metadata.ortho_config`. Nothing in this migration may introduce them.
+- **MSRV floors stay put.** The workspace stays at `rust-version = "1.88"` and
+  `crates/cargo-bdd` at `"1.89"`. OrthoConfig v0.12.0 declares Rust 1.89.0,
+  which the binary crate already satisfies.
+- **Default features stay on.** Upstream's default features are `serde_json`
+  and `toml`; the repository uses TOML discovery only. Do not add or remove
+  features.
+- **Caret requirement.** The workspace entry is `ortho_config = "0.12.0"`,
+  referenced from the crate as `ortho_config.workspace = true`.
+- **Imported guides are immutable.** Every imported file is a byte-for-byte
+  upstream copy with its SHA-256 recorded. Do not edit, reformat or correct
+  imported text.
+- **File length.** No code file may exceed 400 lines. Check with
+  `python3 scripts/check_rs_file_lengths.py`.
+- **No gate suppression.** Do not add `#[allow]`, `#[expect]`, nextest
+  overrides or ignore entries to make a gate pass.
+- **Authorized dependency change.** The only dependency change is
+  `ortho_config` 0.10.0 → 0.12.0, with its matching `ortho_config_macros` and
+  `ortho_l10n` transitive packages. No new crate requirement is authorized.
+
+## Tolerances (exception triggers)
+
+The comparison base is `237f2493b4926844beec06e0e6b2169b4f234038`, the default
+branch tip this branch starts from. Line counts exclude the ExecPlan file
+itself and exclude the byte-for-byte imported upstream guides, which are
+vendor-style reference material, not authored prose. Counts are net lines
+(additions minus deletions).
+
+- Files: more than 25 non-ExecPlan files changed, stop and escalate.
+- Code: more than 250 net lines across `crates/cargo-bdd/**` Rust files, stop
+  and escalate.
+- Configuration: more than 40 net lines across `Cargo.toml`, `Cargo.lock` and
+  fixture lockfiles, stop and escalate.
+- Documentation: more than 400 net authored lines outside `docs/execplans/**`
+  and outside the verbatim imported files, stop and escalate.
+- Interface: any change to a library crate's public API, stop and escalate.
+- Dependencies: any production dependency other than OrthoConfig, stop and
+  escalate.
+- Architecture: any need to move configuration out of `crates/cargo-bdd` or to
+  put OrthoConfig into a library crate, stop and escalate.
+- Iterations: the same gate fails three times after distinct fixes, stop and
+  escalate with the captured logs.
+- Time: a single gate run exceeds two hours on this contended host, stop and
+  report `build-limits-status` rather than treating it as a product failure.
+
+These budgets are sized from the issue-901 plan's history
+(`docs/execplans/ issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md`):
+the adoption changed roughly two dozen files and about 500 lines of code plus
+1,300 lines of documentation and fixtures. This migration is smaller because
+the integration already exists; the expected code change is one generic bound
+plus tests.
+
+## Risks
+
+- Risk: the dependency bump changes Clap-generated help or error text.
+  Severity: high. Likelihood: low. Mitigation: `make test` includes
+  `tests/baseline_output.rs` and the invocation snapshots; run them before any
+  source edit to separate pre-existing text from migration drift.
+- Risk: the new `RequiredConfigSchema` bound is not satisfied by the derived
+  type, requiring a manual implementation. Severity: medium. Likelihood: low.
+  Mitigation: add the bound first and let the compiler confirm the derive
+  supplies it; if it does not, implement the trait on the two config structs
+  and record the deviation.
+- Risk: deep-merging nested environment variables changes which source wins in
+  an existing test. Severity: medium. Likelihood: medium. Mitigation: run the
+  source-injected configuration tests before and after the bump and attribute
+  every difference.
+- Risk: imported v0.12 documentation fails the spelling or Markdown gates,
+  conflicting with the byte-for-byte requirement. Severity: medium. Likelihood:
+  low. Mitigation: `mdtablefix --check` and `markdownlint-cli2` already pass on
+  the downloaded files; run `make check-fmt`, `make markdownlint` and
+  `make spelling` in milestone EP-M1 and escalate rather than editing imported
+  text.
+- Risk: the host is saturated by other agents' builds and nested-Cargo tests
+  time out. Severity: medium. Likelihood: high. Mitigation: check
+  `build-limits-status`; keep the Makefile's `local` nextest profile; cite the
+  revision each verdict belongs to.
+- Risk: Windows-only discovery changes cannot be exercised locally.
+  Severity: low. Likelihood: high. Mitigation: record them as covered by the
+  hosted Windows lanes and by source inspection, with the exact upstream
+  reference, rather than claiming a local verdict.
+- Risk: the v0.12 users' guide is much longer than v0.10's and may duplicate
+  the historical flat copy. Severity: low. Likelihood: low. Mitigation: keep
+  the historical v0.10 flat guide and provenance untouched; overwrite only the
+  current users-guide flat copy and add a new provenance record.
+
+## Progress
+
+- [x] (2026-12-05 20:25Z) Renamed the session branch, set the Lody session
+  title, and linked the session from issue #1003.
+- [x] (2026-12-05 20:31Z) Downloaded the three release documents at commit
+  `00d273c3bf3fa0b8009195c67be354df907c4a41`; all three SHA-256 values match
+  the issue. Independently resolved the annotated tag object to the commit via
+  the GitHub API.
+- [x] (2026-12-05 20:40Z) Recorded baseline toolchain, MSRV metadata and
+  dependency graph; captured the baseline test inventory (see
+  `Artefacts and notes`).
+- [x] (2026-12-05 21:05Z) `EP-M1`: imported the three documents into `docs/`
+  and the link-preserving mirror into `vendor/ortho-config-v0-12-0/`, wrote the
+  provenance record, and updated the index and design reference.
+  `mdtablefix --check` (170 files), `make spelling` and `make markdownlint`
+  (169 files, 0 errors) and `make check-fmt` all exited zero; the imported
+  files were not reformatted.
+- [ ] `EP-M2` Bump the requirement and lockfile; add the
+  `RequiredConfigSchema` bound; run focused configuration tests.
+- [ ] `EP-M3` Add regression tests for explicit-CLI-wins, nested environment
+  siblings, and scalar/object conflicts; update design and developer guidance.
+- [ ] `EP-M4` Run the full gate sequence on the final tree, run
+  `coderabbit review --agent`, push, open the draft PR, and babysit it to
+  equilibrium and merge.
+
+## Surprises & discoveries
+
+- Observation: the v0.12.0 sources were already extracted in the shared Cargo
+  registry, so generated-macro behaviour could be read directly rather than
+  inferred from the migration guide. Evidence:
+  `~/.cargo/registry/src/index.crates.io-*/ortho_config-0.12.0/`. Impact: the
+  plan can name the exact generated shape instead of treating the upgrade as a
+  black box.
+- Observation: the two configuration structs derive Clap's `Parser`
+  themselves, and the matcher-aware loader uses the caller's `ArgMatches`
+  through `CliValueExtractor`; the derive's synthetic `=BOOL` parser is not
+  what this application parses with. Evidence: `crates/cargo-bdd/src/config.rs`
+  derives `Parser` and passes `ArgMatches` to
+  `load_and_merge_subcommand_for_with_matches_with_sources_at`. Impact: the
+  explicit-value behaviour must be probed against the real binary rather than
+  assumed from the macro source.
+
+## Decision log
+
+- D1. Decision: treat the issue text as the approved plan and proceed without a
+  separate approval pause. Rationale: the user asked in the same request for
+  the ExecPlan process and for implementation, pushing and a draft pull
+  request, with no time limit and an explicit instruction not to end the turn
+  before the PR is merged. A second approval gate would contradict that
+  instruction. Date/Author: 2026-12-05, agent.
+- D2. Decision: import the v0.12.0 users' guide over the existing flat
+  `docs/ortho-config-users-guide.md`, add flat copies of both migration guides,
+  and keep the v0.10.0 flat guide and provenance as historical records.
+  Rationale: this follows the established v0.10.0 layout: a current flat copy
+  for readers, link-preserving vendor mirrors, and immutable historical
+  provenance. Date/Author: 2026-12-05, agent.
+- D3. Decision: keep the `ConfigSources` two-source shape (`EnvSource` for
+  discovery and `SharedScanEnvSource` for merging) instead of adopting the new
+  single-environment `_with_env` entry points. Rationale: the migration guide
+  marks the new entry points optional, the existing shape is tested and
+  documented, and the process edge genuinely uses different providers for
+  discovery and merging. Adopting them would be an unrelated refactor.
+  Date/Author: 2026-12-05, agent.
+- D4. Decision: no model checking or formal proof is used.
+  Rationale: the change introduces no unsafe code, no arithmetic bounds, no
+  protocol and no shared mutable state; the finite precedence model is covered
+  exhaustively by the existing property test and the boundary behaviour by
+  child-process tests. Kani, Verus or Miri would add no coverage. Date/Author:
+  2026-12-05, agent.
+
+## Outcomes & retrospective
+
+To be completed when EP-M4 closes.
+
+## Context and orientation
+
+`crates/cargo-bdd` is a binary-only crate. Its configuration boundary is
+`crates/cargo-bdd/src/config.rs`:
+
+- `StepsConfig` and `SkippedConfig` derive `clap::Parser`, `Deserialize`,
+  `Serialize` and `ortho_config::OrthoConfig`. Every field is a `bool` marked
+  `#[ortho_config(cli_default_as_absent)]`.
+- `ConfigSources::process()` supplies `ProcessEnv` for file discovery and
+  `process_scan_env_source()` for the merge layer. Tests use
+  `ConfigSources::isolated`.
+- `merge_from_sources<T>` calls
+  `load_and_merge_subcommand_for_with_matches_with_sources_at`, bounded on
+  `OrthoConfig + Serialize + DeserializeOwned + Default + CommandFactory +
+  CliValueExtractor`.
+- `merge_steps` and `resolve_skipped` are the two instrumented entry points;
+  `validate_steps` enforces the JSON-requires-skipped rule after merging.
+- `crates/cargo-bdd/src/config/tests.rs`, `tests/fixture.rs`,
+  `tests/property.rs` and `tests/observability.rs` are source-injected unit
+  tests. `crates/cargo-bdd/tests/cli/configuration.rs` and
+  `tests/invocation/configuration.rs` drive the real binary in isolated child
+  processes.
+
+The dependency is declared once in the workspace manifest (`Cargo.toml`,
+`[workspace.dependencies]`) and inherited by `crates/cargo-bdd/Cargo.toml` with
+`ortho_config.workspace = true`. The only lockfile that resolves it is the root
+`Cargo.lock`; the nested fixture lockfiles do not depend on `cargo-bdd`.
+
+Living guidance that names the current version and shape:
+`docs/rstest-bdd-design.md` §3.6a, `docs/developers-guide.md` "cargo-bdd
+configuration boundary", and
+`docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md`. Historical
+documents that must not be rewritten:
+`docs/execplans/ issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md`,
+`docs/ortho-config-v0-10-0-provenance.md`, and the v0.10.0 flat migration
+guide.
+
+### Baseline inventory (measured at `237f2493`)
+
+- Compiler: `rustc 1.100.1 (20ddd0171 2026-11-25)`,
+  `cargo 1.100.1 (3acc79c0c 2026-11-05)`, stable toolchain pinned by
+  `rust-toolchain.toml`.
+- Declared Rust versions from `cargo metadata`: `["1.88", "1.89"]` across 16
+  workspace packages.
+- Resolved OrthoConfig packages: `ortho_config 0.10.0`,
+  `ortho_config_macros 0.10.0`, `ortho_l10n 0.10.0`.
+- Direct dependants: `cargo-bdd` only. No other workspace package reaches
+  OrthoConfig directly or through a feature.
+- Features: defaults (`serde_json`, `toml`); no `json5`, `yaml` or `metrics`.
+- Fluent catalogues in the workspace: 35, all owned by `rstest-bdd`; the
+  application installs no localizer.
+- No `ortho_config_test_helpers`, `figment`, `cargo-orthohelp`, documentation
+  IR literals, `AgentCommand` literals, roff helpers or
+  `package.metadata.ortho_config` anywhere in the tree.
+- Baseline nextest inventory: recorded in `Artefacts and notes` once the
+  listing run completes; expected skips are the seven recorded by earlier plans
+  on this host.
+
+### Migration-guide applicability
+
+Every section of both upstream migration guides is assessed. "N/A" means the
+repository has no such surface; the reviewer can confirm with the listed search.
+
+| Guide section                                                                     | Applicability                                              | Evidence or action                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| v0.11 §1 dependency versions                                                      | Applies                                                    | Bump workspace requirement and lockfile.                                                   |
+| v0.11 §2 `renderer` in documentation IR literals                                  | N/A                                                        | No `DocMetadata` literals; `rg 'DocMetadata'` is empty.                                    |
+| v0.11 §3 `AgentCommand` renderer                                                  | N/A                                                        | No `AgentCommand` literals.                                                                |
+| v0.11 §4 generated renderer metadata                                              | N/A                                                        | No generated agent context or documentation IR.                                            |
+| v0.11 §5 declare renderer                                                         | Not adopted                                                | No renderer declaration is needed by this CLI.                                             |
+| v0.11 §6 bridge-cache metrics                                                     | N/A                                                        | `cargo-orthohelp` is not used.                                                             |
+| v0.11 §7 test subprocess helpers                                                  | N/A                                                        | No `ortho_config_test_helpers` dependency.                                                 |
+| v0.11 §8 Figment Jail helpers                                                     | N/A                                                        | No `figment` usage.                                                                        |
+| v0.11 §9 stop changing the process in tests                                       | Already satisfied                                          | Tests inject `MapEnv` and child processes; no process mutation.                            |
+| v0.11 §10 one injected environment                                                | Not adopted                                                | D3; the two-source shape is retained.                                                      |
+| v0.12 dependencies                                                                | Applies                                                    | Bump to 0.12.0.                                                                            |
+| v0.12 nested environment keys                                                     | Applies                                                    | Add sibling-merge and scalar/object conflict tests.                                        |
+| v0.12 CLI and key precedence                                                      | Applies                                                    | Add explicit `--flag=false` over environment test.                                         |
+| v0.12 missing required values                                                     | N/A                                                        | No required fields; every field is a defaulted `bool`.                                     |
+| v0.12 subcommand bounds                                                           | Applies                                                    | Add `RequiredConfigSchema` to `merge_from_sources`.                                        |
+| v0.12 explicit configuration selectors                                            | N/A                                                        | The subcommand loader exposes no `--config-path` or `CARGO_BDD_CONFIG_PATH`.               |
+| v0.12 §4 Windows path shapes                                                      | Applies to subcommand path discovery; not locally runnable | Hosted Windows lanes cover it; no repository test asserts the old shapes.                  |
+| v0.12 §5 `extends` depth                                                          | N/A                                                        | The subcommand file context does not resolve `extends`; no `extends` spelling in the tree. |
+| v0.12 §6 nested `cli(...)` keys and spellings                                     | N/A                                                        | No `cli(...)` groups or `cli_long`/`cli_short` keys.                                       |
+| v0.12 metadata construction                                                       | N/A                                                        | No metadata literals.                                                                      |
+| v0.12 roff helpers                                                                | N/A                                                        | No roff call sites.                                                                        |
+| v0.12 generated documentation                                                     | N/A                                                        | No man pages, schemas or agent context.                                                    |
+| v0.12 new capabilities (env parser, structured output, profiles, skill manifests) | Not adopted                                                | None is needed to preserve the four booleans.                                              |
+| v0.12 Fluent isolation marks                                                      | N/A                                                        | No `FluentLocalizerBuilder` or `ortho_l10n` use.                                           |
+
+## Conformance basis
+
+Upstream artefacts inspected:
+
+- OrthoConfig annotated tag `v0.12.0`, object
+  `33317381aeab22b4639aa1733658b1c23e2baa2a`, peeled commit
+  `00d273c3bf3fa0b8009195c67be354df907c4a41` ("Prepare OrthoConfig v0.12.0
+  (#778)"). Resolved independently through the GitHub API.
+- `docs/users-guide.md` (SHA-256
+  `cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf`).
+- `docs/v0-11-0-migration-guide.md` (SHA-256
+  `b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da`).
+- `docs/v0-12-0-migration-guide.md` (SHA-256
+  `1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1`).
+- Upstream `CHANGELOG.md` at the same commit, sections 0.11.0 and 0.12.0.
+
+Repository artefacts:
+
+- Issue #1003 (the authoritative request).
+- `docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md`.
+- `docs/rstest-bdd-design.md` §3.6a.
+- `docs/developers-guide.md` "cargo-bdd configuration boundary".
+
+Named requirements and gaps:
+
+- `REQ-DEP-012`: every direct, inherited and locked OrthoConfig package
+  resolves to 0.12.0; only `cargo-bdd` depends on it.
+- `REQ-API-012`: the source compiles against 0.12.0's typed subcommand bounds.
+- `REQ-CONTRACT-012`: the configuration, CLI, localization and generated-output
+  contracts are unchanged except for the two documented behavioural fixes.
+- `REQ-DOC-012`: the three release documents are imported byte-for-byte with
+  recorded provenance and link-safe mirrors; historical guides are retained.
+- `REQ-EVIDENCE-012`: before/after dependency graphs, compiler identity,
+  feature combinations, test inventories, skips and gate verdicts are recorded.
+- `GAP-CLI-EXPLICIT`: no test yet proves that an explicit `--flag=false`
+  overrides a `true` environment value (fixed upstream by #723).
+- `GAP-ENV-CONFLICT`: no test yet proves sibling nested variables merge and
+  scalar/object overlap fails (upstream #780).
+- `GAP-DOCS`: the repository has no v0.11/v0.12 migration guide and its users'
+  guide copy is v0.10.0.
+- `GAP-API`: `merge_from_sources` lacks the `RequiredConfigSchema` bound.
+
+Trace chain:
+
+```plaintext
+REQ-DEP-012 -> EP-M2 -> cargo metadata + cargo tree evidence
+REQ-API-012 -> EP-M2 -> cargo check -p cargo-bdd
+REQ-CONTRACT-012 -> EP-M3 -> config unit/property tests + CLI child tests
+REQ-DOC-012 -> EP-M1 -> sha256sum + provenance + markdown gates
+REQ-EVIDENCE-012 -> EP-M4 -> PR body + gate logs
+```
+
+## Verification plan
+
+### Abstract model
+
+A settings value for one subcommand is a pair of booleans (for `steps`,
+`skipped` and `json`; for `skipped`, `reasons` and `json`) drawn from four
+ordered layers: struct default, discovered TOML files, the injected
+environment, and explicitly typed command-line values. A layer contributes a
+field only when it supplies that field; a command-line value contributes only
+when Clap reports `ValueSource::CommandLine`. The merge applies the highest
+contributing layer per field. Validation then rejects `json = true` without
+`skipped = true` for `steps`.
+
+Environment keys use `CARGO_BDD_` as the prefix and a single underscore as the
+nested separator, so `CARGO_BDD_CMDS_STEPS_JSON` addresses `cmds.steps.json`.
+Two sibling leaves under the same object must coexist; a key that is
+simultaneously an object and a scalar is an error.
+
+### Invariants and lemmas
+
+- `INV-PRECEDENCE`: the merged value of each field equals the value supplied by
+  the highest layer that supplies it, with command-line presence decided by
+  `ValueSource::CommandLine`.
+- `INV-EXPLICIT-FALSE`: an explicit `--flag=false` contributes `false` even
+  though `false` is the default, so it defeats a lower-layer `true`.
+- `INV-NAMESPACE`: settings addressed to an unselected subcommand never enter
+  the selected subcommand's merge.
+- `INV-ENV-SIBLINGS`: two sibling nested environment variables both take
+  effect.
+- `INV-ENV-CONFLICT`: a parent key and a child key set together produce a
+  configuration error rather than an enumeration-order-dependent result.
+- `INV-VALIDATION`: `steps` accepts resolved `json` only when resolved
+  `skipped` is true.
+- `INV-ISOLATION`: library crates have no OrthoConfig dependency and no change
+  to their declared MSRV.
+- `L-DERIVE-SCHEMA`: deriving `OrthoConfig` supplies `RequiredConfigSchema`, so
+  the generic loader bound is satisfiable without a manual implementation.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-CLAP`: Clap 4.6's `SetTrue` action accepts an optional `=<BOOL>` value
+  and records `ValueSource::CommandLine` for an explicitly typed value.
+- `AXIOM-ORTHO-MERGE`: OrthoConfig's documented per-field precedence and
+  environment key mapping behave as the imported users' guide states.
+- `AXIOM-WINDOWS`: Windows path discovery behaviour is exercised only by the
+  hosted Windows lanes; no local test can reach it.
+- `AXIOM-GATES`: the Makefile targets run the tools their documentation names;
+  gate logs are the evidence, not the target names.
+
+### Methods per obligation
+
+- Obligation `INV-PRECEDENCE`.
+  Method: existing `rstest` table plus `proptest` property over all
+  absent/false/true combinations. Rationale: a finite 3×3×2 model is
+  exhaustively covered by the property. Artefact:
+  `crates/cargo-bdd/src/config/tests/property.rs`. Evidence:
+  `cargo test -p cargo-bdd --lib config::tests::property`. Non-vacuity: the
+  generator reaches all three tiers; at least one case per field has a lower
+  tier overridden.
+- Obligation `INV-EXPLICIT-FALSE`.
+  Method: named unit test through the production resolver and a child-process
+  CLI test through the real binary. Rationale: the behaviour spans Clap
+  presence detection and the merge, so it must be observed at the application
+  boundary. Artefact: new cases in `config/tests.rs` and
+  `tests/cli/configuration.rs`. Evidence: the focused tests fail on 0.10.0 if
+  the old behaviour is reproducible, and pass on 0.12.0; if 0.10.0 already
+  passes, record that and keep the test as a guard. Non-vacuity: the
+  environment supplies `true` while the CLI supplies the default `false`; a
+  test that omitted the flag would observe `true` and fail the assertion.
+- Obligation `INV-NAMESPACE`.
+  Method: existing named and property tests; no change expected. Rationale: the
+  namespace rule is upstream behaviour and already pinned. Artefact:
+  `config/tests.rs`, `property.rs`. Evidence: the existing cases pass before
+  and after. Non-vacuity: the other subcommand's file and environment values
+  are set to the opposite of the expected result.
+- Obligation `INV-ENV-SIBLINGS` and `INV-ENV-CONFLICT`.
+  Method: named unit tests with two injected variables and with a parent plus
+  child variable. Rationale: the failure modes are specific and finite.
+  Artefact: new cases in `config/tests.rs`. Evidence: sibling case yields both
+  true; conflict case returns an error. Non-vacuity: the sibling case would
+  fail if one leaf replaced the other; the conflict case would fail if the
+  loader silently chose one side.
+- Obligation `INV-VALIDATION`.
+  Method: existing `rstest`, property test and CLI cases. Rationale: already
+  exhaustively modelled over two booleans. Artefact: `config/tests.rs`,
+  `property.rs`, `tests/cli/configuration.rs`. Evidence: focused and
+  integration tests pass. Non-vacuity: `json=true, skipped=false` is generated
+  and rejected.
+- Obligation `INV-ISOLATION`.
+  Method: explicit `cargo tree` assertion and `cargo metadata` MSRV check.
+  Rationale: a dependency or MSRV leak is a property of the graph, not a
+  behavioural test. Artefact: commands recorded in `Concrete steps`. Evidence:
+  each library package's tree contains no `ortho_config`; metadata still
+  reports 1.88/1.89. Non-vacuity: the same command run against `cargo-bdd` must
+  find `ortho_config`, proving the search works.
+- Obligation `L-DERIVE-SCHEMA`.
+  Method: compiler check of the bounded generic. Rationale: trait satisfaction
+  is a compile-time property. Artefact: `cargo check -p cargo-bdd`. Evidence:
+  the bound compiles only when the derive supplies the trait. Non-vacuity:
+  removing the bound's bound (or the derive) makes the check fail.
+
+### Formal verification decision
+
+No new algebraic invariant, protocol or unsafe code is introduced.
+Parameterized and property tests plus graph checks are proportionate. Kani,
+Verus, Miri and concurrency model checking would add no coverage: the code has
+no unsafe blocks, no arithmetic bounds and no shared mutable state. This
+decision is recorded in D4.
+
+### Suggested BDD features
+
+The repository has behavioural tests but the configuration surface is a library
+boundary; no new `.feature` file is proposed. The child-process CLI tests are
+the behavioural layer: they run the real binary with an isolated environment
+and assert stdout, stderr and exit status.
+
+## Plan of work
+
+### `EP-M1` Documentation import and index
+
+Copy the three downloaded files to their flat destinations, create the
+link-preserving vendor mirror at `vendor/ortho-config-v0-12-0/`, write
+`docs/ortho-config-v0-12-0-provenance.md` with source paths, destination paths
+and SHA-256 values, and update `docs/contents.md`. Update the design guide's
+provenance reference and the current-guide wording. Do not touch the v0.10.0
+flat guide or its provenance. Validate with `sha256sum`, `mdtablefix --check`,
+`markdownlint-cli2`, `make markdownlint` and `make spelling`.
+
+### `EP-M2` Dependency and API migration
+
+Change the workspace requirement to `ortho_config = "0.12.0"` and update only
+the OrthoConfig packages in the root lockfile with targeted `cargo update`
+commands. Add `RequiredConfigSchema` to the `merge_from_sources` bound and
+import it from `ortho_config`. Run `cargo check -p cargo-bdd`, the focused
+configuration unit tests, and `cargo tree -i ortho_config` to prove ownership.
+Confirm no fixture lockfile references OrthoConfig.
+
+### `EP-M3` Behavioural regression tests and guidance
+
+Add the explicit-false, sibling-merge and scalar/object-conflict tests. Update
+`docs/rstest-bdd-design.md` §3.6a and `docs/developers-guide.md` for v0.12.0,
+recording the two behavioural fixes, the retained two-source shape, the
+retained no-selector and no-profile decisions, and the Windows/extends
+applicability. Amend ADR 0026 through the documented amendment process (or add
+a short dated amendment section) so the accepted decision names the current
+version without rewriting its history.
+
+### `EP-M4` Gates, review and delivery
+
+Run the repository gates sequentially on the final tree, capturing each log
+under `/tmp` with branch-scoped names. Run `coderabbit review --agent` and
+clear findings before pushing. Commit atomically, push over SSH, open the draft
+PR with the required title and `Closes #1003`, then babysit it through CI,
+CodeRabbit and merge.
+
+## Milestones and plateaus
+
+- `EP-M1` outcome: the release documentation is imported, indexed and
+  gate-clean; the repository can be left in this state. Requirements:
+  `REQ-DOC-012`. Acceptance: SHA-256 matches; Markdown and spelling gates pass.
+  Conformance check: no runtime change; no dependency change; historical
+  documents untouched; trace links current. Recovery: delete the added files
+  and revert the index edits. Remaining gaps: dependency and code migration.
+  Compatibility: none.
+- `EP-M2` outcome: the workspace builds against 0.12.0 with the new bound.
+  Requirements: `REQ-DEP-012`, `REQ-API-012`. Acceptance:
+  `cargo check -p cargo-bdd` and focused config tests pass. Conformance check:
+  only `cargo-bdd` depends on OrthoConfig; MSRV unchanged; no feature change;
+  no new dependency. Recovery: `cargo update` back to 0.10.0 and revert the
+  bound. Remaining gaps: new regression coverage and guidance. Compatibility:
+  none; pre-1.0 dependency and a binary-only crate.
+- `EP-M3` outcome: the two behavioural fixes are pinned and the guidance names
+  v0.12.0. Requirements: `REQ-CONTRACT-012`. Acceptance: new tests pass; full
+  focused suites pass. Conformance check: contract preserved apart from
+  documented fixes; no public API change; trace links current. Recovery: revert
+  the test and guidance commit. Remaining gaps: full gates and review.
+  Compatibility: none.
+- `EP-M4` outcome: the PR is merged.
+  Requirements: `REQ-EVIDENCE-012`, all. Acceptance: all required checks green;
+  CodeRabbit concerns cleared; merge complete. Conformance check: all prior
+  checks plus CI evidence. Recovery: revert individual commits, never
+  force-push over review history. Remaining gaps: none.
+
+## Concrete steps
+
+Working directory: repository root
+`/home/leynos/.lody/repos/github---leynos---rstest-bdd/worktrees/062e5734-b7fa-4c9e-a8a2-a9a5f04c217e`.
+
+EP-M1:
+
+```plaintext
+sha256sum docs/ortho-config-users-guide.md docs/ortho-config-v0-11-0-migration-guide.md docs/ortho-config-v0-12-0-migration-guide.md
+mdtablefix --check --git --include-untracked --wrap --renumber --breaks --ellipsis --fences
+markdownlint-cli2 "docs/ortho-config-*.md" "vendor/ortho-config-v0-12-0/**/*.md"
+make markdownlint
+make spelling
+```
+
+EP-M2:
+
+```plaintext
+cargo update -p ortho_config --precise 0.12.0
+cargo update -p ortho_config_macros --precise 0.12.0
+cargo update -p ortho_l10n --precise 0.12.0
+cargo metadata --format-version 1 --locked | jq ...
+cargo tree -i ortho_config
+cargo check -p cargo-bdd --all-targets --all-features
+cargo test -p cargo-bdd --lib config::
+```
+
+EP-M3:
+
+```plaintext
+cargo test -p cargo-bdd --lib config:: -- --nocapture
+cargo test -p cargo-bdd --test cli -- configuration
+cargo test -p cargo-bdd --test invocation -- configuration
+```
+
+EP-M4:
+
+```plaintext
+make check-fmt
+make lint
+make typecheck
+make test
+make markdownlint
+make nixie
+make check-fixture-lockfiles
+make test-workflow-contracts
+make check-published-gpui
+```
+
+Each gate is run once and logged with `tee`; the executing shell sets
+`pipefail`. Log names use
+`/tmp/<action>-rstest-bdd-issue-1003-migrate-from-ortho-config-v0-10-0-to-v0-12-0.out`.
+The log's first and last lines record `REV_START` and `REV_END`.
+
+## Validation and acceptance
+
+The migration is accepted when all of the following are observed on the final
+tree:
+
+- `cargo metadata --locked` reports `ortho_config 0.12.0`,
+  `ortho_config_macros 0.12.0` and `ortho_l10n 0.12.0`, and only `cargo-bdd`
+  depends on them.
+- `cargo check -p cargo-bdd --all-targets --all-features` passes with
+  `-D warnings`.
+- The new explicit-false test passes and would fail if the environment value
+  won.
+- The sibling-merge test passes and the scalar/object test fails with a
+  configuration error.
+- The existing precedence, namespace, validation, observability and CLI
+  baseline tests pass unmodified.
+- `make check-fmt`, `make lint`, `make typecheck`, `make test`,
+  `make markdownlint`, `make spelling`, `make nixie`,
+  `make check-fixture-lockfiles`, `make test-workflow-contracts` and
+  `make check-published-gpui` exit zero, or any host-bound exception is
+  recorded with its log and attributed to the host rather than the change.
+- Every imported file's SHA-256 matches the upstream value recorded in the
+  issue and in the provenance document.
+- The draft PR states the dependency change, compiler and feature evidence,
+  behavioural decisions, regression tests, exact validation commands and
+  results, `Closes #1003`, and the Lody session link.
+
+## Idempotence and recovery
+
+The import is idempotent: re-copying the three files reproduces the same
+checksums. The lockfile update is idempotent; re-running the targeted
+`cargo update` commands leaves the resolved graph unchanged. Gate runs are
+read-only. If a gate fails, fix the cause and re-run that gate; do not re-run a
+green gate after touching a file it reads. Reverting the dependency commit and
+the test commit restores the pre-migration tree without touching the imported
+documentation.
+
+## Artefacts and notes
+
+Baseline (revision `237f2493b4926844beec06e0e6b2169b4f234038`):
+
+```plaintext
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rust_version set: ["1.88", "1.89"]
+ortho_config 0.10.0
+ortho_config_macros 0.10.0
+ortho_l10n 0.10.0
+Fluent catalogues: 35
+```
+
+Import verification (performed before the plan was written):
+
+```plaintext
+cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf  users-guide.md
+b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da  v0-11-0-migration-guide.md
+1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1  v0-12-0-migration-guide.md
+```
+
+Tag resolution:
+
+```plaintext
+refs/tags/v0.12.0 -> tag object 33317381aeab22b4639aa1733658b1c23e2baa2a
+                  -> commit     00d273c3bf3fa0b8009195c67be354df907c4a41
+```
+
+The baseline nextest inventory and every gate verdict are appended here as they
+are taken.
+
+## Interfaces and dependencies
+
+No new interface is introduced. The only source-level interface change is the
+bound on the private helper:
+
+```rust
+fn merge_from_sources<T>(
+    config: &T,
+    matches: &ArgMatches,
+    sources: &ConfigSources,
+) -> OrthoResult<T>
+where
+    T: OrthoConfig
+        + RequiredConfigSchema
+        + Serialize
+        + serde::de::DeserializeOwned
+        + Default
+        + CommandFactory
+        + CliValueExtractor,
+```
+
+`RequiredConfigSchema` is re-exported by `ortho_config` and supplied by the
+`OrthoConfig` derive. The dependency remains `ortho_config = "0.12.0"` with
+default features, inherited by `cargo-bdd` from the workspace table. No other
+dependency is added, removed or re-scoped.
+
+## Revision note
+
+- 2026-12-05: Initial draft, written after the baseline survey, the import
+  download and checksum verification, and the upstream tag resolution. No
+  implementation had begun; status set to `IN PROGRESS` because the user's
+  request authorizes execution in the same turn.

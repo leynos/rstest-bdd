@@ -3010,7 +3010,7 @@ the same example still consults `HOME`/`USERPROFILE` or the platform home
 fallback, and `EnvSource::config_dir_fallback` when available, so a reader who
 copies it on Windows does not get the isolation the comment promises. The
 repository imports the guide verbatim and does not correct it in place; see
-[the provenance record](ortho-config-v0-10-0-provenance.md). Supplying a home
+[the provenance record](ortho-config-v0-12-0-provenance.md). Supplying a home
 alongside the XDG variables is what closes that part of the gap, and
 `empty_configuration_home_variables` does it for the CLI tests described below.
 
