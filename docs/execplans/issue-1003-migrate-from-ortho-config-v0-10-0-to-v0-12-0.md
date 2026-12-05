@@ -229,6 +229,9 @@ plus tests.
   states the narrow applicability, EP-M1 amends and restores the provenance
   record correctly, and EP-M2 restores the manifest before downgrading the
   lockfile.
+- [x] (2026-12-06 00:40 CET) Ninth CodeRabbit review (scoped to this plan)
+  found one consistency gap: the conformance basis said there were two
+  behavioural fixes. It now names the single observable change.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -464,7 +467,8 @@ Named requirements and gaps:
   resolves to 0.12.0; only `cargo-bdd` depends on it.
 - `REQ-API-012`: the source compiles against 0.12.0's typed subcommand bounds.
 - `REQ-CONTRACT-012`: the configuration, CLI, localization and generated-output
-  contracts are unchanged except for the two documented behavioural fixes.
+  contracts are unchanged except for the single documented behavioural change:
+  the nested-key conflict diagnostic.
 - `REQ-DOC-012`: the three release documents are imported byte-for-byte with
   recorded provenance and link-safe mirrors; historical guides are retained.
 - `REQ-EVIDENCE-012`: before/after dependency graphs, compiler identity,
@@ -997,3 +1001,5 @@ dependency is added, removed or re-scoped.
   the fixes that are actually observable here, aligned EP-M1's provenance
   instruction and recovery with D2, and made EP-M2 restore the manifest before
   downgrading the lockfile.
+- 2026-12-06: The ninth, plan-scoped review corrected the conformance basis to
+  name the single observable behavioural change.
