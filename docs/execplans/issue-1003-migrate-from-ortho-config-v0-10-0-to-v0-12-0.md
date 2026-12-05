@@ -215,6 +215,10 @@ plus tests.
   found two minor issues: EP-M3 now runs `make fmt` and re-verifies imported
   checksums, and the property test is described as random sampling rather than
   exhaustive coverage. Both are fixed.
+- [x] (2026-12-05 23:00 CET) Sixth CodeRabbit review (scoped to this plan)
+  found three minor consistency gaps: D4 still said "exhaustively", the
+  checksum command covered only the flat copies, and EP-M2 recovery did not
+  mention reverting the new conflict test. All three are fixed.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -286,10 +290,11 @@ plus tests.
   Date/Author: 2026-12-05, agent.
 - D4. Decision: no model checking or formal proof is used.
   Rationale: the change introduces no unsafe code, no arithmetic bounds, no
-  protocol and no shared mutable state; the finite precedence model is covered
-  exhaustively by the existing property test and the boundary behaviour by
-  child-process tests. Kani, Verus or Miri would add no coverage. Date/Author:
-  2026-12-05, agent.
+  protocol and no shared mutable state. The 3×3×2 precedence model is sampled
+  by the existing property test under proptest's default 256 cases without a
+  guarantee of exhaustive coverage, and named cases plus child-process tests
+  pin the boundary behaviour. Kani, Verus or Miri would add no coverage.
+  Date/Author: 2026-12-05, agent.
 - D5. Decision: preserve the production CLI exactly and do not add the
   optional `=<BOOL>` value form to the four boolean flags. Rationale: the EP-M0
   probe showed the parser rejects `--skipped=false`, and adding
@@ -710,9 +715,10 @@ CodeRabbit and merge.
   `REQ-CONTRACT-012`. Acceptance: baseline red/guard evidence is recorded;
   `cargo check -p cargo-bdd` and the focused config tests pass after the bump.
   Conformance check: only `cargo-bdd` depends on OrthoConfig; MSRV unchanged;
-  no feature change; no new dependency. Recovery: `cargo update` back to 0.10.0
-  and revert the bound. Remaining gaps: guidance and changelog. Compatibility:
-  none; pre-1.0 dependency and a binary-only crate.
+  no feature change; no new dependency. Recovery: `cargo update` back to
+  0.10.0, revert the bound, and revert the new conflict test that is expected
+  to fail against 0.10.0. Remaining gaps: guidance and changelog.
+  Compatibility: none; pre-1.0 dependency and a binary-only crate.
 - `EP-M3` outcome: the guidance and changelog name v0.12.0 and the new
   diagnostic. Requirements: `REQ-CONTRACT-012`, `REQ-DOC-012`. Acceptance:
   design, developer guide, ADR amendment and changelog are accurate and
@@ -733,7 +739,13 @@ Working directory: repository root
 EP-M1:
 
 ```plaintext
-sha256sum docs/ortho-config-users-guide.md docs/ortho-config-v0-11-0-migration-guide.md docs/ortho-config-v0-12-0-migration-guide.md
+sha256sum \
+  docs/ortho-config-users-guide.md \
+  docs/ortho-config-v0-11-0-migration-guide.md \
+  docs/ortho-config-v0-12-0-migration-guide.md \
+  vendor/ortho-config-v0-12-0/docs/users-guide.md \
+  vendor/ortho-config-v0-12-0/docs/v0-11-0-migration-guide.md \
+  vendor/ortho-config-v0-12-0/docs/v0-12-0-migration-guide.md
 mdtablefix --check --git --include-untracked --wrap --renumber --breaks --ellipsis --fences
 markdownlint-cli2 "docs/ortho-config-*.md" "vendor/ortho-config-v0-12-0/**/*.md"
 make markdownlint
@@ -766,7 +778,13 @@ EP-M3:
 ```plaintext
 make fmt
 git diff --stat
-sha256sum docs/ortho-config-users-guide.md docs/ortho-config-v0-11-0-migration-guide.md docs/ortho-config-v0-12-0-migration-guide.md
+sha256sum \
+  docs/ortho-config-users-guide.md \
+  docs/ortho-config-v0-11-0-migration-guide.md \
+  docs/ortho-config-v0-12-0-migration-guide.md \
+  vendor/ortho-config-v0-12-0/docs/users-guide.md \
+  vendor/ortho-config-v0-12-0/docs/v0-11-0-migration-guide.md \
+  vendor/ortho-config-v0-12-0/docs/v0-12-0-migration-guide.md
 make check-fmt
 make markdownlint
 make spelling
@@ -951,3 +969,6 @@ dependency is added, removed or re-scoped.
 - 2026-12-05: The fifth, plan-scoped review added `make fmt` and checksum
   re-verification to EP-M3 and replaced the property test's "exhaustive
   coverage" claim with the actual random-sampling semantics.
+- 2026-12-05: The sixth, plan-scoped review aligned D4 with the sampling
+  semantics, extended the checksum command to all six imported copies, and
+  added the new conflict test to EP-M2 recovery.
