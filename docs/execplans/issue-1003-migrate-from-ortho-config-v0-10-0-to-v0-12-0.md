@@ -22,13 +22,14 @@ precedence order. The layering is provided by the `ortho_config` crate at
 v0.10.0.
 
 OrthoConfig v0.12.0 is the published successor and brings three upstream
-correctness fixes. Two reach this application: an explicit command-line value
-wins even when it equals the configured default, and nested environment
-variables merge as siblings instead of replacing one another. The third,
-fail-closed explicit selectors, does not apply because the subcommand loader
-exposes neither `--config-path` nor `CARGO_BDD_CONFIG_PATH`. The release also
-adds defences this application does not use, such as metadata and localization
-declarations.
+correctness fixes. Their applicability here is narrow. The explicit-value rule
+cannot occur through the shipped CLI, which rejects `--flag=false` and whose
+four defaults are already `false`. The application has no nested configuration
+fields, so the sibling-merge change is reachable only as the new conflict
+diagnostic for a malformed nested key beneath a boolean. Fail-closed explicit
+selectors do not apply because the subcommand loader exposes neither
+`--config-path` nor `CARGO_BDD_CONFIG_PATH`. The release also adds defences
+this application does not use, such as metadata and localization declarations.
 
 After the change, an operator sees the same flags, file names, environment
 variable names, precedence order, output, streams and exit statuses as before.
@@ -223,6 +224,11 @@ plus tests.
   found that overwriting the flat users' guide left the v0.10.0 provenance
   record stale. The record now carries a dated note, D2 states the arrangement,
   and the v0.12.0 provenance cross-references it.
+- [x] (2026-12-06 00:25 CET) Eighth CodeRabbit review (scoped to this plan)
+  found four recovery/applicability consistency gaps. The purpose paragraph now
+  states the narrow applicability, EP-M1 amends and restores the provenance
+  record correctly, and EP-M2 restores the manifest before downgrading the
+  lockfile.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -664,8 +670,9 @@ link-preserving vendor mirror at `vendor/ortho-config-v0-12-0/`, write
 `docs/ortho-config-v0-12-0-provenance.md` with source paths, destination paths
 and SHA-256 values, and update `docs/contents.md`. Update the design guide's
 provenance reference and the current-guide wording. Do not touch the v0.10.0
-flat guide or its provenance. Validate with `sha256sum`, `mdtablefix --check`,
-`markdownlint-cli2`, `make markdownlint` and `make spelling`.
+flat guide; add the dated amendment note to its provenance record as D2
+requires. Validate with `sha256sum`, `mdtablefix --check`, `markdownlint-cli2`,
+`make markdownlint` and `make spelling`.
 
 ### `EP-M2` Regression tests first, then the dependency and API migration
 
@@ -711,19 +718,23 @@ CodeRabbit and merge.
 - `EP-M1` outcome: the release documentation is imported, indexed and
   gate-clean; the repository can be left in this state. Requirements:
   `REQ-DOC-012`. Acceptance: SHA-256 matches; Markdown and spelling gates pass.
-  Conformance check: no runtime change; no dependency change; historical
-  documents untouched; trace links current. Recovery: delete the added files
-  and revert the index edits. Remaining gaps: dependency and code migration.
-  Compatibility: none.
+  Conformance check: no runtime change; no dependency change; the v0.10.0 flat
+  guide is untouched and its provenance carries only the dated amendment note;
+  trace links current. Recovery: delete the added files and revert every
+  tracked file the import changed: the overwritten flat users' guide, the two
+  provenance records, the index and the design reference. Remaining gaps:
+  dependency and code migration. Compatibility: none.
 - `EP-M2` outcome: the new regression tests are written and recorded against
   the baseline, then the workspace builds against 0.12.0 with the new bound and
   the same tests pass. Requirements: `REQ-DEP-012`, `REQ-API-012`,
   `REQ-CONTRACT-012`. Acceptance: baseline red/guard evidence is recorded;
   `cargo check -p cargo-bdd` and the focused config tests pass after the bump.
   Conformance check: only `cargo-bdd` depends on OrthoConfig; MSRV unchanged;
-  no feature change; no new dependency. Recovery: `cargo update` back to
-  0.10.0, revert the bound, and revert the new conflict test that is expected
-  to fail against 0.10.0. Remaining gaps: guidance and changelog.
+  no feature change; no new dependency. Recovery: restore the workspace
+  requirement to `ortho_config = "0.10.0"` before running
+  `cargo update -p ortho_config --precise 0.10.0` (a 0.12.0 requirement cannot
+  resolve 0.10.0), revert the bound, and revert the new conflict test that is
+  expected to fail against 0.10.0. Remaining gaps: guidance and changelog.
   Compatibility: none; pre-1.0 dependency and a binary-only crate.
 - `EP-M3` outcome: the guidance and changelog name v0.12.0 and the new
   diagnostic. Requirements: `REQ-CONTRACT-012`, `REQ-DOC-012`. Acceptance:
@@ -982,3 +993,7 @@ dependency is added, removed or re-scoped.
   users' guide made the v0.10.0 provenance stale. That record now carries a
   dated amendment note pointing to the vendor mirror and the new provenance,
   and D2 describes the arrangement.
+- 2026-12-06: The eighth, plan-scoped review narrowed the purpose paragraph to
+  the fixes that are actually observable here, aligned EP-M1's provenance
+  instruction and recovery with D2, and made EP-M2 restore the manifest before
+  downgrading the lockfile.
