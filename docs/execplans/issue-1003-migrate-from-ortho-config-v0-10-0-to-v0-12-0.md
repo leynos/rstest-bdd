@@ -154,37 +154,42 @@ plus tests.
 
 ## Progress
 
-- [x] (2026-12-05 20:25Z) Renamed the session branch, set the Lody session
+- [x] (2026-12-05 20:25 CET) Renamed the session branch, set the Lody session
   title, and linked the session from issue #1003.
-- [x] (2026-12-05 20:31Z) Downloaded the three release documents at commit
+- [x] (2026-12-05 20:31 CET) Downloaded the three release documents at commit
   `00d273c3bf3fa0b8009195c67be354df907c4a41`; all three SHA-256 values match
   the issue. Independently resolved the annotated tag object to the commit via
   the GitHub API.
-- [x] (2026-12-05 20:40Z) Recorded baseline toolchain, MSRV metadata and
+- [x] (2026-12-05 20:40 CET) Recorded baseline toolchain, MSRV metadata and
   dependency graph; captured the baseline test inventory (see
   `Artefacts and notes`).
-- [x] (2026-12-05 21:05Z) `EP-M1`: imported the three documents into `docs/`
+- [x] (2026-12-05 21:05 CET) `EP-M1`: imported the three documents into `docs/`
   and the link-preserving mirror into `vendor/ortho-config-v0-12-0/`, wrote the
   provenance record, and updated the index and design reference.
   `mdtablefix --check` (170 files), `make spelling` and `make markdownlint`
   (169 files, 0 errors) and `make check-fmt` all exited zero; the imported
   files were not reformatted.
-- [x] (2026-12-05 21:15Z) First CodeRabbit milestone review completed with
+- [x] (2026-12-05 21:15 CET) First CodeRabbit milestone review completed with
   three minor findings, all in this plan. All three are fixed: the metadata
   command is runnable, `AXIOM-CLAP` names the optional-value configuration and
   the EP-M0 probe, and recovery now requires the full acceptance list on the
   final tree.
-- [x] (2026-12-05 21:25Z) Second CodeRabbit milestone review found one minor
+- [x] (2026-12-05 21:25 CET) Second CodeRabbit milestone review found one minor
   issue: the baseline probe could be blocked by an unrelated discovered file.
   The probe now runs from an empty directory with a cleared environment and
   pinned empty configuration roots.
-- [x] (2026-12-05 21:20Z) The baseline inventory build was stopped by its
+- [x] (2026-12-05 21:20 CET) The baseline inventory build was stopped by its
   30-minute background limit while compiling dependencies. It was restarted
   with the maximum window; the first attempt produced no test list.
-- [ ] `EP-M2` Bump the requirement and lockfile; add the
-  `RequiredConfigSchema` bound; run focused configuration tests.
-- [ ] `EP-M3` Add regression tests for explicit-CLI-wins, nested environment
-  siblings, and scalar/object conflicts; update design and developer guidance.
+- [x] (2026-12-05 21:40 CET) Reordered EP-M2 to write the regression tests
+  before the dependency bump and to record their baseline verdicts. EP-M3 now
+  owns the guidance and changelog. Corrected the progress timestamps to local
+  time after resolving the host's CET clock.
+- [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
+  the requirement and lockfile; add the `RequiredConfigSchema` bound; run
+  focused configuration tests.
+- [ ] `EP-M3` Update the design guide, developer guide, ADR amendment and
+  changelog.
 - [ ] `EP-M4` Run the full gate sequence on the final tree, run
   `coderabbit review --agent`, push, open the draft PR, and babysit it to
   equilibrium and merge.
@@ -391,7 +396,7 @@ Trace chain:
 ```plaintext
 REQ-DEP-012 -> EP-M2 -> cargo metadata + cargo tree evidence
 REQ-API-012 -> EP-M2 -> cargo check -p cargo-bdd
-REQ-CONTRACT-012 -> EP-M3 -> config unit/property tests + CLI child tests
+REQ-CONTRACT-012 -> EP-M2 -> config unit/property tests + CLI child tests
 REQ-DOC-012 -> EP-M1 -> sha256sum + provenance + markdown gates
 REQ-EVIDENCE-012 -> EP-M4 -> PR body + gate logs
 ```
@@ -550,7 +555,7 @@ the parser rejects the value, the plan adds the optional-value attributes to
 the two `#[arg(long)]` boolean fields and records the parser change as an
 authorized CLI-surface change (the bare flag and existing spellings stay
 unchanged). The probe is not a test; the permanent regression test lands in
-EP-M3. Its transcript goes in `Artefacts and notes`, and the scratch directory
+EP-M2. Its transcript goes in `Artefacts and notes`, and the scratch directory
 is removed afterwards.
 
 ### `EP-M1` Documentation import and index
@@ -563,24 +568,31 @@ provenance reference and the current-guide wording. Do not touch the v0.10.0
 flat guide or its provenance. Validate with `sha256sum`, `mdtablefix --check`,
 `markdownlint-cli2`, `make markdownlint` and `make spelling`.
 
-### `EP-M2` Dependency and API migration
+### `EP-M2` Regression tests first, then the dependency and API migration
 
-Change the workspace requirement to `ortho_config = "0.12.0"` and update only
-the OrthoConfig packages in the root lockfile with targeted `cargo update`
-commands. Add `RequiredConfigSchema` to the `merge_from_sources` bound and
-import it from `ortho_config`. Run `cargo check -p cargo-bdd`, the focused
-configuration unit tests, and `cargo tree -i ortho_config` to prove ownership.
-Confirm no fixture lockfile references OrthoConfig.
+Write the three new tests before changing the dependency: an explicit
+`--flag=false` overrides a `true` environment value, the two flat subcommand
+variables coexist, and a field key overlapped by a `__`-nested key fails. Run
+them against 0.10.0 and record which fail for the intended reason. The explicit
+value case may already pass because 0.10.0 used `ArgMatches::value_source` (see
+`Surprises & discoveries`); if so, record it as a guard and do not claim a
+behavioural change for this application. The conflict case is the expected red
+test. Then change the workspace requirement to `ortho_config = "0.12.0"`,
+update only the OrthoConfig packages in the root lockfile with targeted
+`cargo update` commands, add `RequiredConfigSchema` to the `merge_from_sources`
+bound, and import it from `ortho_config`. Re-run the same tests to green. Run
+`cargo check -p cargo-bdd`, and `cargo tree -i ortho_config` to prove
+ownership. Confirm no fixture lockfile references OrthoConfig.
 
-### `EP-M3` Behavioural regression tests and guidance
+### `EP-M3` Guidance and changelog
 
-Add the explicit-false, sibling-merge and scalar/object-conflict tests. Update
-`docs/rstest-bdd-design.md` §3.6a and `docs/developers-guide.md` for v0.12.0,
-recording the two behavioural fixes, the retained two-source shape, the
-retained no-selector and no-profile decisions, and the Windows/extends
-applicability. Amend ADR 0026 through the documented amendment process (or add
-a short dated amendment section) so the accepted decision names the current
-version without rewriting its history.
+Update `docs/rstest-bdd-design.md` §3.6a and `docs/developers-guide.md` for
+v0.12.0, recording the verified precedence guarantee, the new conflict
+diagnostic, the retained two-source shape, the retained no-selector and
+no-profile decisions, and the Windows/extends applicability. Add a dated
+`## Amendments` section to ADR 0026, following the ADR-0028 precedent, so the
+accepted decision names the current version without rewriting its history. Add
+the Unreleased changelog entry.
 
 ### `EP-M4` Gates, review and delivery
 
@@ -599,19 +611,21 @@ CodeRabbit and merge.
   documents untouched; trace links current. Recovery: delete the added files
   and revert the index edits. Remaining gaps: dependency and code migration.
   Compatibility: none.
-- `EP-M2` outcome: the workspace builds against 0.12.0 with the new bound.
-  Requirements: `REQ-DEP-012`, `REQ-API-012`. Acceptance:
-  `cargo check -p cargo-bdd` and focused config tests pass. Conformance check:
-  only `cargo-bdd` depends on OrthoConfig; MSRV unchanged; no feature change;
-  no new dependency. Recovery: `cargo update` back to 0.10.0 and revert the
-  bound. Remaining gaps: new regression coverage and guidance. Compatibility:
+- `EP-M2` outcome: the new regression tests are written and recorded against
+  the baseline, then the workspace builds against 0.12.0 with the new bound and
+  the same tests pass. Requirements: `REQ-DEP-012`, `REQ-API-012`,
+  `REQ-CONTRACT-012`. Acceptance: baseline red/guard evidence is recorded;
+  `cargo check -p cargo-bdd` and the focused config tests pass after the bump.
+  Conformance check: only `cargo-bdd` depends on OrthoConfig; MSRV unchanged;
+  no feature change; no new dependency. Recovery: `cargo update` back to 0.10.0
+  and revert the bound. Remaining gaps: guidance and changelog. Compatibility:
   none; pre-1.0 dependency and a binary-only crate.
-- `EP-M3` outcome: the two behavioural fixes are pinned and the guidance names
-  v0.12.0. Requirements: `REQ-CONTRACT-012`. Acceptance: new tests pass; full
-  focused suites pass. Conformance check: contract preserved apart from
-  documented fixes; no public API change; trace links current. Recovery: revert
-  the test and guidance commit. Remaining gaps: full gates and review.
-  Compatibility: none.
+- `EP-M3` outcome: the guidance and changelog name v0.12.0 and the new
+  diagnostic. Requirements: `REQ-CONTRACT-012`, `REQ-DOC-012`. Acceptance:
+  design, developer guide, ADR amendment and changelog are accurate and
+  gate-clean. Conformance check: contract documented; no public API change;
+  trace links current. Recovery: revert the guidance commit. Remaining gaps:
+  full gates and review. Compatibility: none.
 - `EP-M4` outcome: the PR is merged.
   Requirements: `REQ-EVIDENCE-012`, all. Acceptance: all required checks green;
   CodeRabbit concerns cleared; merge complete. Conformance check: all prior
@@ -633,7 +647,14 @@ make markdownlint
 make spelling
 ```
 
-EP-M2:
+EP-M2, red and guard stage against the unchanged 0.10.0 dependency:
+
+```plaintext
+cargo test -p cargo-bdd --lib config::
+cargo test -p cargo-bdd --test invocation -- configuration
+```
+
+EP-M2, green stage after the bump:
 
 ```plaintext
 cargo update -p ortho_config --precise 0.12.0
@@ -644,14 +665,15 @@ cargo metadata --format-version 1 --locked \
 cargo tree -i ortho_config
 cargo check -p cargo-bdd --all-targets --all-features
 cargo test -p cargo-bdd --lib config::
+cargo test -p cargo-bdd --test invocation -- configuration
 ```
 
 EP-M3:
 
 ```plaintext
-cargo test -p cargo-bdd --lib config:: -- --nocapture
-cargo test -p cargo-bdd --test cli -- configuration
-cargo test -p cargo-bdd --test invocation -- configuration
+make check-fmt
+make markdownlint
+make spelling
 ```
 
 EP-M4:
@@ -784,3 +806,6 @@ dependency is added, removed or re-scoped.
 - 2026-12-05: Second CodeRabbit review found that the EP-M0 probe could be
   blocked by a discovered configuration file. The probe now runs from an empty
   directory with a cleared environment and pinned empty configuration roots.
+- 2026-12-05: Reordered EP-M2 so the regression tests are written and run
+  against the baseline before the dependency changes, as the repository's
+  test-first rule requires. EP-M3 now covers guidance and the changelog.
