@@ -69,12 +69,13 @@ source copies and are not linked from `docs/contents.md`; follow links from the
 vendor copies, which are the indexed, link-safe versions.
 
 The historical v0.10.0 flat guide
-(`docs/ortho-config-v0-10-0-migration-guide.md`) and its provenance record
-(`docs/ortho-config-v0-10-0-provenance.md`) are retained unchanged. The v0.10.0
-users' guide remains available in its link-preserving mirror at
-`vendor/ortho-config-v0-10-0/docs/users-guide.md`. Replacing the flat
-`docs/ortho-config-users-guide.md` changes the current guide only; it does not
-rewrite history.
+(`docs/ortho-config-v0-10-0-migration-guide.md`) is retained unchanged. Its
+provenance record (`docs/ortho-config-v0-10-0-provenance.md`) gains a dated
+note recording that the flat `docs/ortho-config-users-guide.md` path now
+carries v0.12.0, while the v0.10.0 users' guide remains available byte-for-byte
+in its link-preserving mirror at
+`vendor/ortho-config-v0-10-0/docs/users-guide.md`. Replacing the flat users'
+guide changes the current guide only; it does not rewrite the historical text.
 
 ## Link-preserving mirror
 

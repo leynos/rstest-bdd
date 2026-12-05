@@ -219,6 +219,10 @@ plus tests.
   found three minor consistency gaps: D4 still said "exhaustively", the
   checksum command covered only the flat copies, and EP-M2 recovery did not
   mention reverting the new conflict test. All three are fixed.
+- [x] (2026-12-05 23:10 CET) Seventh CodeRabbit review (scoped to this plan)
+  found that overwriting the flat users' guide left the v0.10.0 provenance
+  record stale. The record now carries a dated note, D2 states the arrangement,
+  and the v0.12.0 provenance cross-references it.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -277,10 +281,12 @@ plus tests.
   instruction. Date/Author: 2026-12-05, agent.
 - D2. Decision: import the v0.12.0 users' guide over the existing flat
   `docs/ortho-config-users-guide.md`, add flat copies of both migration guides,
-  and keep the v0.10.0 flat guide and provenance as historical records.
-  Rationale: this follows the established v0.10.0 layout: a current flat copy
-  for readers, link-preserving vendor mirrors, and immutable historical
-  provenance. Date/Author: 2026-12-05, agent.
+  and keep the v0.10.0 flat migration guide as a historical record. The v0.10.0
+  provenance record gains a dated note: the flat users-guide path now carries
+  v0.12.0, and the v0.10.0 text remains byte-for-byte in its vendor mirror.
+  Rationale: this follows the established v0.10.0 layout of a current flat copy
+  for readers plus link-preserving vendor mirrors, while keeping the historical
+  record accurate rather than silently stale. Date/Author: 2026-12-05, agent.
 - D3. Decision: keep the `ConfigSources` two-source shape (`EnvSource` for
   discovery and `SharedScanEnvSource` for merging) instead of adopting the new
   single-environment `_with_env` entry points. Rationale: the migration guide
@@ -972,3 +978,7 @@ dependency is added, removed or re-scoped.
 - 2026-12-05: The sixth, plan-scoped review aligned D4 with the sampling
   semantics, extended the checksum command to all six imported copies, and
   added the new conflict test to EP-M2 recovery.
+- 2026-12-05: The seventh, plan-scoped review found that replacing the flat
+  users' guide made the v0.10.0 provenance stale. That record now carries a
+  dated amendment note pointing to the vendor mirror and the new provenance,
+  and D2 describes the arrangement.
