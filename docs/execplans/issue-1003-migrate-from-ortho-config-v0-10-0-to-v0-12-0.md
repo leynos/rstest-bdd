@@ -21,12 +21,14 @@ pin four boolean settings — `steps --skipped`, `steps --json`,
 precedence order. The layering is provided by the `ortho_config` crate at
 v0.10.0.
 
-OrthoConfig v0.12.0 is the published successor. Upgrading buys three
-correctness fixes that matter to this application: an explicit command-line
-value now wins even when it equals the configured default, nested environment
-variables merge as siblings instead of replacing one another, and explicit
-configuration selectors fail closed. It also adds defences this application
-does not currently use, such as metadata and localization declarations.
+OrthoConfig v0.12.0 is the published successor and brings three upstream
+correctness fixes. Two reach this application: an explicit command-line value
+wins even when it equals the configured default, and nested environment
+variables merge as siblings instead of replacing one another. The third,
+fail-closed explicit selectors, does not apply because the subcommand loader
+exposes neither `--config-path` nor `CARGO_BDD_CONFIG_PATH`. The release also
+adds defences this application does not use, such as metadata and localization
+declarations.
 
 After the change, an operator sees the same flags, file names, environment
 variable names, precedence order, output, streams and exit statuses as before.
@@ -114,8 +116,8 @@ vendor-style reference material, not authored prose. Counts are net lines
 - Time: a single gate run exceeds two hours on this contended host, stop and
   report `build-limits-status` rather than treating it as a product failure.
 
-These budgets are sized from the issue-901 plan's history
-(`docs/execplans/ issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md`):
+These budgets are sized from the history of
+[the issue-901 adoption plan](issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md):
 the adoption changed roughly two dozen files and about 500 lines of code plus
 1,300 lines of documentation and fixtures. This migration is smaller because
 the integration already exists; the expected code change is one generic bound
@@ -204,6 +206,11 @@ plus tests.
   are fixed (the environment-key model and the binary-only test target); five
   findings in verbatim imported files are dispositioned under D6. Authored
   paths are re-reviewed after this commit.
+- [x] (2026-12-05 22:40 CET) Fourth CodeRabbit review (scoped to this plan)
+  found three minor wording/path defects: the selector fix was listed as
+  applicable when it is not, two inline paths contained a space after
+  `docs/execplans/`, and the acceptance criterion said the conflict test
+  "fails" rather than passes by asserting an error. All three are fixed.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -348,9 +355,8 @@ Living guidance that names the current version and shape:
 configuration boundary", and
 `docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md`. Historical
 documents that must not be rewritten:
-`docs/execplans/ issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md`,
-`docs/ortho-config-v0-10-0-provenance.md`, and the v0.10.0 flat migration
-guide.
+[the issue-901 adoption plan](issue-901-adopt-ortho-config-v0-10-0-for-the-cargo-bdd-cli.md),
+`docs/ortho-config-v0-10-0-provenance.md`, and the v0.10.0 flat migration guide.
 
 ### Baseline inventory (measured at `237f2493`)
 
@@ -785,8 +791,8 @@ tree:
   `-D warnings`.
 - The new explicit-value resolver test passes and would fail if the
   environment value won.
-- The sibling-merge test passes and the scalar/object test fails with a
-  configuration error.
+- The sibling-merge test passes, and the scalar/object test passes by
+  asserting a configuration error.
 - The existing precedence, namespace, validation, observability and CLI
   baseline tests pass unmodified.
 - `make check-fmt`, `make lint`, `make typecheck`, `make test`,
@@ -926,3 +932,7 @@ dependency is added, removed or re-scoped.
   on `__`) and the test commands (`cargo-bdd` is binary-only, so they target
   `--bin cargo-bdd`). Five findings in verbatim imported files are recorded as
   upstream documentation defects and are not edited locally (D6).
+- 2026-12-05: The fourth, plan-scoped review corrected the selector
+  applicability claim, repaired two inline paths that mdtablefix had split after
+  `docs/execplans/`, and rephrased the conflict-test acceptance to say it
+  passes by asserting an error.
