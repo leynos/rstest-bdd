@@ -30,15 +30,18 @@ does not currently use, such as metadata and localization declarations.
 
 After the change, an operator sees the same flags, file names, environment
 variable names, precedence order, output, streams and exit statuses as before.
-Two observable behaviours become stricter, both intentionally:
+One observable behaviour becomes stricter, intentionally: a field key
+overlapped by a nested key beneath it, such as
+`CARGO_BDD_CMDS_STEPS_SKIPPED=true` beside
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED=true`, is reported as a configuration
+error rather than resolved by enumeration order or silently ignored.
 
-1. `cargo-bdd steps --skipped=false` with
-   `CARGO_BDD_CMDS_STEPS_SKIPPED=true` in the environment now honours the
-   explicit `false`. Previously the environment value could win because the
-   explicit value equalled the flag's default.
-2. Setting a parent environment key and one of its children at once, such as
-   `CARGO_BDD_CMDS_STEPS=true` beside `CARGO_BDD_CMDS_STEPS_SKIPPED=true`, is
-   reported as a configuration error rather than resolved by enumeration order.
+The v0.12 explicit-value rule — an explicit command-line value wins even when
+it equals the configured default — cannot be expressed through this
+application's frozen CLI, because a plain `#[arg(long)] bool` rejects
+`--flag=false` and every configurable default is `false`. It is therefore
+verified at the resolver boundary with a test-only command, and the shipped
+help text and parser stay byte-for-byte unchanged.
 
 The upstream release documentation is imported verbatim so the repository
 records the contract it now depends on. The pull request delivers the
@@ -192,6 +195,11 @@ plus tests.
   before the dependency bump and to record their baseline verdicts. EP-M3 now
   owns the guidance and changelog. Corrected the progress timestamps to local
   time after resolving the host's CET clock.
+- [x] (2026-12-05 21:50 CET) `EP-M0` probe complete: the baseline parser
+  rejects `--skipped=false` with exit 2 and
+  `error: unexpected value 'false' for '--skipped' found; no more were expected`.
+  The plan preserves the frozen CLI (D5) and exercises the resolver rule with
+  a test-only command.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -232,6 +240,13 @@ plus tests.
   explicit-false regression test may pass at baseline; if it does, the PR
   reports a verified guarantee rather than a behavioural change for this
   application.
+- Observation: the EP-M0 probe showed that the production parser rejects the
+  value form of a boolean flag: `steps --skipped=false` exits 2 with
+  `error: unexpected value 'false' for '--skipped' found; no more were expected`.
+  Evidence: the probe transcript in `Artefacts and notes`. Impact: the v0.12
+  explicit-equals-default rule cannot be expressed through the shipped CLI
+  without changing its help text, so the plan preserves the CLI and exercises
+  the resolver rule with a test-only command (D5).
 
 ## Decision log
 
@@ -260,6 +275,16 @@ plus tests.
   exhaustively by the existing property test and the boundary behaviour by
   child-process tests. Kani, Verus or Miri would add no coverage. Date/Author:
   2026-12-05, agent.
+- D5. Decision: preserve the production CLI exactly and do not add the
+  optional `=<BOOL>` value form to the four boolean flags. Rationale: the EP-M0
+  probe showed the parser rejects `--skipped=false`, and adding
+  `num_args(0..=1)`/`default_missing_value` changes the help text from
+  `--skipped` to `--skipped[=<BOOL>]`, breaking the frozen baseline-output
+  contract. The issue's higher-priority requirement is to preserve the CLI
+  contract. The upstream precedence guarantee is exercised at the resolver
+  boundary with a test-only command instead, and the applicability table
+  records the limitation rather than silently claiming a CLI change.
+  Date/Author: 2026-12-05, agent.
 
 ## Outcomes & retrospective
 
@@ -331,32 +356,32 @@ guide.
 Every section of both upstream migration guides is assessed. "N/A" means the
 repository has no such surface; the reviewer can confirm with the listed search.
 
-| Guide section                                                                     | Applicability                                              | Evidence or action                                                                                                                                            |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.11 §1 dependency versions                                                      | Applies                                                    | Bump workspace requirement and lockfile.                                                                                                                      |
-| v0.11 §2 `renderer` in documentation IR literals                                  | N/A                                                        | No `DocMetadata` literals; `rg 'DocMetadata'` is empty.                                                                                                       |
-| v0.11 §3 `AgentCommand` renderer                                                  | N/A                                                        | No `AgentCommand` literals.                                                                                                                                   |
-| v0.11 §4 generated renderer metadata                                              | N/A                                                        | No generated agent context or documentation IR.                                                                                                               |
-| v0.11 §5 declare renderer                                                         | Not adopted                                                | No renderer declaration is needed by this CLI.                                                                                                                |
-| v0.11 §6 bridge-cache metrics                                                     | N/A                                                        | `cargo-orthohelp` is not used.                                                                                                                                |
-| v0.11 §7 test subprocess helpers                                                  | N/A                                                        | No `ortho_config_test_helpers` dependency.                                                                                                                    |
-| v0.11 §8 Figment Jail helpers                                                     | N/A                                                        | No `figment` usage.                                                                                                                                           |
-| v0.11 §9 stop changing the process in tests                                       | Already satisfied                                          | Tests inject `MapEnv` and child processes; no process mutation.                                                                                               |
-| v0.11 §10 one injected environment                                                | Not adopted                                                | D3; the two-source shape is retained.                                                                                                                         |
-| v0.12 dependencies                                                                | Applies                                                    | Bump to 0.12.0.                                                                                                                                               |
-| v0.12 nested environment keys                                                     | Partly applies                                             | The app has four flat boolean fields, so the provider's `__` nesting is exercised only by a malformed-key conflict test; flat siblings are pinned as a guard. |
-| v0.12 CLI and key precedence                                                      | Applies                                                    | Add explicit `--flag=false` over environment test; there are no Serde aliases, vectors or null resets to review.                                              |
-| v0.12 missing required values                                                     | N/A                                                        | No required fields; every field is a defaulted `bool`.                                                                                                        |
-| v0.12 subcommand bounds                                                           | Applies                                                    | Add `RequiredConfigSchema` to `merge_from_sources`.                                                                                                           |
-| v0.12 explicit configuration selectors                                            | N/A                                                        | The subcommand loader exposes no `--config-path` or `CARGO_BDD_CONFIG_PATH`.                                                                                  |
-| v0.12 §4 Windows path shapes                                                      | Applies to subcommand path discovery; not locally runnable | Hosted Windows lanes cover it; no repository test asserts the old shapes.                                                                                     |
-| v0.12 §5 `extends` depth                                                          | N/A                                                        | The subcommand file context does not resolve `extends`; no `extends` spelling in the tree.                                                                    |
-| v0.12 §6 nested `cli(...)` keys and spellings                                     | N/A                                                        | No `cli(...)` groups or `cli_long`/`cli_short` keys.                                                                                                          |
-| v0.12 metadata construction                                                       | N/A                                                        | No metadata literals.                                                                                                                                         |
-| v0.12 roff helpers                                                                | N/A                                                        | No roff call sites.                                                                                                                                           |
-| v0.12 generated documentation                                                     | N/A                                                        | No man pages, schemas or agent context.                                                                                                                       |
-| v0.12 new capabilities (env parser, structured output, profiles, skill manifests) | Not adopted                                                | None is needed to preserve the four booleans.                                                                                                                 |
-| v0.12 Fluent isolation marks                                                      | N/A                                                        | No `FluentLocalizerBuilder` or `ortho_l10n` use.                                                                                                              |
+| Guide section                                                                     | Applicability                                              | Evidence or action                                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.11 §1 dependency versions                                                      | Applies                                                    | Bump workspace requirement and lockfile.                                                                                                                                   |
+| v0.11 §2 `renderer` in documentation IR literals                                  | N/A                                                        | No `DocMetadata` literals; `rg 'DocMetadata'` is empty.                                                                                                                    |
+| v0.11 §3 `AgentCommand` renderer                                                  | N/A                                                        | No `AgentCommand` literals.                                                                                                                                                |
+| v0.11 §4 generated renderer metadata                                              | N/A                                                        | No generated agent context or documentation IR.                                                                                                                            |
+| v0.11 §5 declare renderer                                                         | Not adopted                                                | No renderer declaration is needed by this CLI.                                                                                                                             |
+| v0.11 §6 bridge-cache metrics                                                     | N/A                                                        | `cargo-orthohelp` is not used.                                                                                                                                             |
+| v0.11 §7 test subprocess helpers                                                  | N/A                                                        | No `ortho_config_test_helpers` dependency.                                                                                                                                 |
+| v0.11 §8 Figment Jail helpers                                                     | N/A                                                        | No `figment` usage.                                                                                                                                                        |
+| v0.11 §9 stop changing the process in tests                                       | Already satisfied                                          | Tests inject `MapEnv` and child processes; no process mutation.                                                                                                            |
+| v0.11 §10 one injected environment                                                | Not adopted                                                | D3; the two-source shape is retained.                                                                                                                                      |
+| v0.12 dependencies                                                                | Applies                                                    | Bump to 0.12.0.                                                                                                                                                            |
+| v0.12 nested environment keys                                                     | Partly applies                                             | The app has four flat boolean fields, so the provider's `__` nesting is exercised only by a malformed-key conflict test; flat siblings are pinned as a guard.              |
+| v0.12 CLI and key precedence                                                      | Partly applies                                             | The production flag rejects `--flag=false` (EP-M0), so the resolver rule is pinned with a test-only command; there are no Serde aliases, vectors or null resets to review. |
+| v0.12 missing required values                                                     | N/A                                                        | No required fields; every field is a defaulted `bool`.                                                                                                                     |
+| v0.12 subcommand bounds                                                           | Applies                                                    | Add `RequiredConfigSchema` to `merge_from_sources`.                                                                                                                        |
+| v0.12 explicit configuration selectors                                            | N/A                                                        | The subcommand loader exposes no `--config-path` or `CARGO_BDD_CONFIG_PATH`.                                                                                               |
+| v0.12 §4 Windows path shapes                                                      | Applies to subcommand path discovery; not locally runnable | Hosted Windows lanes cover it; no repository test asserts the old shapes.                                                                                                  |
+| v0.12 §5 `extends` depth                                                          | N/A                                                        | The subcommand file context does not resolve `extends`; no `extends` spelling in the tree.                                                                                 |
+| v0.12 §6 nested `cli(...)` keys and spellings                                     | N/A                                                        | No `cli(...)` groups or `cli_long`/`cli_short` keys.                                                                                                                       |
+| v0.12 metadata construction                                                       | N/A                                                        | No metadata literals.                                                                                                                                                      |
+| v0.12 roff helpers                                                                | N/A                                                        | No roff call sites.                                                                                                                                                        |
+| v0.12 generated documentation                                                     | N/A                                                        | No man pages, schemas or agent context.                                                                                                                                    |
+| v0.12 new capabilities (env parser, structured output, profiles, skill manifests) | Not adopted                                                | None is needed to preserve the four booleans.                                                                                                                              |
+| v0.12 Fluent isolation marks                                                      | N/A                                                        | No `FluentLocalizerBuilder` or `ortho_l10n` use.                                                                                                                           |
 
 ## Conformance basis
 
@@ -392,8 +417,10 @@ Named requirements and gaps:
   recorded provenance and link-safe mirrors; historical guides are retained.
 - `REQ-EVIDENCE-012`: before/after dependency graphs, compiler identity,
   feature combinations, test inventories, skips and gate verdicts are recorded.
-- `GAP-CLI-EXPLICIT`: no test yet proves that an explicit `--flag=false`
-  overrides a `true` environment value (fixed upstream by #723).
+- `GAP-CLI-EXPLICIT`: no test yet proves that a resolver seeing
+  `ValueSource::CommandLine` with a default-valued `false` defeats a `true`
+  environment value (upstream #723). The shipped parser cannot express the
+  value form, so the test uses a test-only command (D5).
 - `GAP-ENV-CONFLICT`: no test yet proves the two flat subcommand variables
   coexist and that a field key overlapped by a `__`-nested key fails (upstream
   #780).
@@ -434,8 +461,11 @@ simultaneously an object and a scalar is an error.
 - `INV-PRECEDENCE`: the merged value of each field equals the value supplied by
   the highest layer that supplies it, with command-line presence decided by
   `ValueSource::CommandLine`.
-- `INV-EXPLICIT-FALSE`: an explicit `--flag=false` contributes `false` even
-  though `false` is the default, so it defeats a lower-layer `true`.
+- `INV-EXPLICIT-FALSE`: when the parser reports
+  `ValueSource::CommandLine` for a default-valued `false`, that `false` defeats
+  a lower-layer `true`. The production flag cannot express the value form, so
+  the obligation is exercised through a test-only command with the same
+  argument ids.
 - `INV-NAMESPACE`: settings addressed to an unselected subcommand never enter
   the selected subcommand's merge.
 - `INV-ENV-SIBLINGS`: the two sibling environment variables that address one
@@ -452,14 +482,13 @@ simultaneously an object and a scalar is an error.
 
 ### Axioms (trusted, not verified here)
 
-- `AXIOM-CLAP`: a derived `#[arg(long)] bool` uses Clap's `SetTrue` action.
-  Clap 4.6's `SetTrue` implementation declares an optional value range and a
-  `default_missing_value` of `true`, so `--flag=false` is expected to parse and
-  record `ValueSource::CommandLine`. The plan does not rely on the prose
-  documentation either way: EP-M0 probes the built binary, and if the value is
-  rejected the parser gains `num_args(0..=1)`, `require_equals = true` and
-  `default_missing_value = "true"` so that the bare flag still means `true` and
-  `--flag=false` is accepted.
+- `AXIOM-CLAP`: a derived `#[arg(long)] bool` in this application uses Clap's
+  presence-only `SetTrue` action and rejects `--flag=false`; this was confirmed
+  by the EP-M0 probe. OrthoConfig's synthetic CLI parser is a separate type and
+  does not change the user parser. A test-only command may add
+  `num_args(0..=1)`, `require_equals = true` and
+  `default_missing_value = "true"` to exercise the resolver, because doing so
+  in production would change the frozen help text.
 - `AXIOM-ORTHO-MERGE`: OrthoConfig's documented per-field precedence and
   environment key mapping behave as the imported users' guide states.
 - `AXIOM-WINDOWS`: Windows path discovery behaviour is exercised only by the
@@ -478,15 +507,16 @@ simultaneously an object and a scalar is an error.
   generator reaches all three tiers; at least one case per field has a lower
   tier overridden.
 - Obligation `INV-EXPLICIT-FALSE`.
-  Method: named unit test through the production resolver and a child-process
-  CLI test through the real binary. Rationale: the behaviour spans Clap
-  presence detection and the merge, so it must be observed at the application
-  boundary. Artefact: new cases in `config/tests.rs` and
-  `tests/cli/configuration.rs`. Evidence: the focused tests fail on 0.10.0 if
-  the old behaviour is reproducible, and pass on 0.12.0; if 0.10.0 already
-  passes, record that and keep the test as a guard. Non-vacuity: the
-  environment supplies `true` while the CLI supplies the default `false`; a
-  test that omitted the flag would observe `true` and fail the assertion.
+  Method: named unit test through the production resolver, using a test-only
+  Clap command that adds the optional-value form to the production argument
+  ids. Rationale: the shipped parser deliberately rejects the value form to
+  preserve the help contract, so the resolver rule is the nearest boundary that
+  can express the case. Artefact: a new case in `config/tests.rs`. Evidence:
+  the test records `ValueSource::CommandLine` and yields `false` while the
+  environment supplies `true`; at 0.10.0 it may already pass, in which case it
+  is recorded as a verified guarantee and guard. Non-vacuity: omitting the flag
+  leaves the environment `true` in force, so a resolver that ignored the
+  explicit source would fail the assertion.
 - Obligation `INV-NAMESPACE`.
   Method: existing named and property tests; no change expected. Rationale: the
   namespace rule is upstream behaviour and already pinned. Artefact:
@@ -559,14 +589,22 @@ mkdir -p "$scratch/home" "$scratch/xdg" "$scratch/base"
 )
 ```
 
-The probe answers two questions for the record: whether the baseline parser
-accepts `--skipped=false` at all, and which layer wins before the migration. If
-the parser rejects the value, the plan adds the optional-value attributes to
-the two `#[arg(long)]` boolean fields and records the parser change as an
-authorized CLI-surface change (the bare flag and existing spellings stay
-unchanged). The probe is not a test; the permanent regression test lands in
-EP-M2. Its transcript goes in `Artefacts and notes`, and the scratch directory
-is removed afterwards.
+The probe answered the first question decisively: the baseline parser rejects
+the value form. The observed result is exit status 2, empty stdout, and
+`error: unexpected value 'false' for '--skipped' found; no more were expected`
+on stderr. The production `#[arg(long)] bool` uses Clap's presence-only
+`SetTrue` action; the optional-value attributes in OrthoConfig's macro source
+belong to its own synthetic parser, not to this application's Clap derive.
+
+The plan therefore does **not** add `num_args(0..=1)`, `require_equals = true`
+or `default_missing_value` to the production fields. Doing so would change the
+help text from `--skipped` to `--skipped[=<BOOL>]` and break the byte-for-byte
+baseline-output contract, which outranks the optional value form. The v0.12
+explicit-equals-default rule is instead exercised at the resolver boundary with
+a test-only Clap command that adds the value form to the same `StepsConfig`
+argument ids; the production parser and its help stay unchanged. The permanent
+tests land in EP-M2. The probe transcript is in `Artefacts and notes`, and the
+scratch directory is removed afterwards.
 
 ### `EP-M1` Documentation import and index
 
@@ -580,19 +618,21 @@ flat guide or its provenance. Validate with `sha256sum`, `mdtablefix --check`,
 
 ### `EP-M2` Regression tests first, then the dependency and API migration
 
-Write the three new tests before changing the dependency: an explicit
-`--flag=false` overrides a `true` environment value, the two flat subcommand
-variables coexist, and a field key overlapped by a `__`-nested key fails. Run
-them against 0.10.0 and record which fail for the intended reason. The explicit
-value case may already pass because 0.10.0 used `ArgMatches::value_source` (see
-`Surprises & discoveries`); if so, record it as a guard and do not claim a
-behavioural change for this application. The conflict case is the expected red
-test. Then change the workspace requirement to `ortho_config = "0.12.0"`,
-update only the OrthoConfig packages in the root lockfile with targeted
-`cargo update` commands, add `RequiredConfigSchema` to the `merge_from_sources`
-bound, and import it from `ortho_config`. Re-run the same tests to green. Run
-`cargo check -p cargo-bdd`, and `cargo tree -i ortho_config` to prove
-ownership. Confirm no fixture lockfile references OrthoConfig.
+Write the three new tests before changing the dependency: a resolver seeing
+`ValueSource::CommandLine` for a default-valued `false` defeats a `true`
+environment value (using a test-only command because the shipped parser rejects
+the value form), the two flat subcommand variables coexist, and a field key
+overlapped by a `__`-nested key fails. Run them against 0.10.0 and record which
+fail for the intended reason. The command-line case may already pass because
+0.10.0 used `ArgMatches::value_source` (see `Surprises & discoveries`); if so,
+record it as a guard and do not claim a behavioural change for this
+application. The conflict case is the expected red test. Then change the
+workspace requirement to `ortho_config = "0.12.0"`, update only the OrthoConfig
+packages in the root lockfile with targeted `cargo update` commands, add
+`RequiredConfigSchema` to the `merge_from_sources` bound, and import it from
+`ortho_config`. Re-run the same tests to green. Run `cargo check -p cargo-bdd`,
+and `cargo tree -i ortho_config` to prove ownership. Confirm no fixture
+lockfile references OrthoConfig.
 
 ### `EP-M3` Guidance and changelog
 
@@ -715,8 +755,8 @@ tree:
   depends on them.
 - `cargo check -p cargo-bdd --all-targets --all-features` passes with
   `-D warnings`.
-- The new explicit-false test passes and would fail if the environment value
-  won.
+- The new explicit-value resolver test passes and would fail if the
+  environment value won.
 - The sibling-merge test passes and the scalar/object test fails with a
   configuration error.
 - The existing precedence, namespace, validation, observability and CLI
@@ -767,6 +807,24 @@ Finished `test` profile [optimized] target(s) in 27m 00s
 2,664 test cases across 137 test binaries
 Expected skips: 7 (from earlier local runs; verified by the final `make test`)
 ```
+
+EP-M0 baseline probe (empty working directory, cleared environment, empty
+`HOME` and XDG roots, `CARGO_BDD_CMDS_STEPS_SKIPPED=true`,
+`target/debug/cargo-bdd steps --skipped=false`):
+
+```plaintext
+EXIT=2
+---STDOUT---
+---STDERR---
+error: unexpected value 'false' for '--skipped' found; no more were expected
+
+Usage: cargo-bdd steps --skipped
+
+For more information, try '--help'.
+```
+
+The value form is rejected by the production parser; the plan preserves that
+contract and tests the resolver rule with a test-only command (D5).
 
 Import verification (performed before the plan was written):
 
@@ -830,3 +888,8 @@ dependency is added, removed or re-scoped.
 - 2026-12-05: Reordered EP-M2 so the regression tests are written and run
   against the baseline before the dependency changes, as the repository's
   test-first rule requires. EP-M3 now covers guidance and the changelog.
+- 2026-12-05: The EP-M0 probe showed that the production parser rejects the
+  `--flag=false` value form. The plan now preserves the frozen CLI and help
+  text (D5), downgrades the explicit-equals-default section to a resolver-level
+  test with a test-only command, and corrects `AXIOM-CLAP`, the applicability
+  table and the acceptance criteria accordingly.
