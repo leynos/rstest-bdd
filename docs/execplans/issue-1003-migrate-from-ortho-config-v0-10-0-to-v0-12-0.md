@@ -205,6 +205,21 @@ plus tests.
   `load_and_merge_subcommand_for_with_matches_with_sources_at`. Impact: the
   explicit-value behaviour must be probed against the real binary rather than
   assumed from the macro source.
+- Observation: the subcommand environment provider is prefixed with the full
+  `CARGO_BDD_CMDS_<SUBCOMMAND>_` string and splits only the remaining field key
+  on `__`; the `cmds.steps` nesting in the file layer is not built by splitting
+  the whole variable name. Evidence: `ortho_config-0.12.0/src/subcommand/mod.rs`
+  `subcommand_env_prefix` and `sources.rs::env_provider`. Impact: the four
+  existing single-underscore variables keep their spelling, and a scalar/object
+  conflict can only be exercised with a synthetic `..._SKIPPED__NESTED` key
+  under a boolean field.
+- Observation: OrthoConfig 0.10.0 already assembled the CLI layer from
+  `ArgMatches::value_source`, including for `cli_default_as_absent` fields.
+  Evidence: `ortho_config_macros-0.10.0/src/derive/load_impl/cli.rs` and
+  `ortho-config-macros-0.10.0/src/derive/generate/ortho_impl.rs`. Impact: the
+  explicit-false regression test may pass at baseline; if it does, the PR
+  reports a verified guarantee rather than a behavioural change for this
+  application.
 
 ## Decision log
 
@@ -301,32 +316,32 @@ guide.
 Every section of both upstream migration guides is assessed. "N/A" means the
 repository has no such surface; the reviewer can confirm with the listed search.
 
-| Guide section                                                                     | Applicability                                              | Evidence or action                                                                         |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| v0.11 §1 dependency versions                                                      | Applies                                                    | Bump workspace requirement and lockfile.                                                   |
-| v0.11 §2 `renderer` in documentation IR literals                                  | N/A                                                        | No `DocMetadata` literals; `rg 'DocMetadata'` is empty.                                    |
-| v0.11 §3 `AgentCommand` renderer                                                  | N/A                                                        | No `AgentCommand` literals.                                                                |
-| v0.11 §4 generated renderer metadata                                              | N/A                                                        | No generated agent context or documentation IR.                                            |
-| v0.11 §5 declare renderer                                                         | Not adopted                                                | No renderer declaration is needed by this CLI.                                             |
-| v0.11 §6 bridge-cache metrics                                                     | N/A                                                        | `cargo-orthohelp` is not used.                                                             |
-| v0.11 §7 test subprocess helpers                                                  | N/A                                                        | No `ortho_config_test_helpers` dependency.                                                 |
-| v0.11 §8 Figment Jail helpers                                                     | N/A                                                        | No `figment` usage.                                                                        |
-| v0.11 §9 stop changing the process in tests                                       | Already satisfied                                          | Tests inject `MapEnv` and child processes; no process mutation.                            |
-| v0.11 §10 one injected environment                                                | Not adopted                                                | D3; the two-source shape is retained.                                                      |
-| v0.12 dependencies                                                                | Applies                                                    | Bump to 0.12.0.                                                                            |
-| v0.12 nested environment keys                                                     | Applies                                                    | Add sibling-merge and scalar/object conflict tests.                                        |
-| v0.12 CLI and key precedence                                                      | Applies                                                    | Add explicit `--flag=false` over environment test.                                         |
-| v0.12 missing required values                                                     | N/A                                                        | No required fields; every field is a defaulted `bool`.                                     |
-| v0.12 subcommand bounds                                                           | Applies                                                    | Add `RequiredConfigSchema` to `merge_from_sources`.                                        |
-| v0.12 explicit configuration selectors                                            | N/A                                                        | The subcommand loader exposes no `--config-path` or `CARGO_BDD_CONFIG_PATH`.               |
-| v0.12 §4 Windows path shapes                                                      | Applies to subcommand path discovery; not locally runnable | Hosted Windows lanes cover it; no repository test asserts the old shapes.                  |
-| v0.12 §5 `extends` depth                                                          | N/A                                                        | The subcommand file context does not resolve `extends`; no `extends` spelling in the tree. |
-| v0.12 §6 nested `cli(...)` keys and spellings                                     | N/A                                                        | No `cli(...)` groups or `cli_long`/`cli_short` keys.                                       |
-| v0.12 metadata construction                                                       | N/A                                                        | No metadata literals.                                                                      |
-| v0.12 roff helpers                                                                | N/A                                                        | No roff call sites.                                                                        |
-| v0.12 generated documentation                                                     | N/A                                                        | No man pages, schemas or agent context.                                                    |
-| v0.12 new capabilities (env parser, structured output, profiles, skill manifests) | Not adopted                                                | None is needed to preserve the four booleans.                                              |
-| v0.12 Fluent isolation marks                                                      | N/A                                                        | No `FluentLocalizerBuilder` or `ortho_l10n` use.                                           |
+| Guide section                                                                     | Applicability                                              | Evidence or action                                                                                                                                            |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.11 §1 dependency versions                                                      | Applies                                                    | Bump workspace requirement and lockfile.                                                                                                                      |
+| v0.11 §2 `renderer` in documentation IR literals                                  | N/A                                                        | No `DocMetadata` literals; `rg 'DocMetadata'` is empty.                                                                                                       |
+| v0.11 §3 `AgentCommand` renderer                                                  | N/A                                                        | No `AgentCommand` literals.                                                                                                                                   |
+| v0.11 §4 generated renderer metadata                                              | N/A                                                        | No generated agent context or documentation IR.                                                                                                               |
+| v0.11 §5 declare renderer                                                         | Not adopted                                                | No renderer declaration is needed by this CLI.                                                                                                                |
+| v0.11 §6 bridge-cache metrics                                                     | N/A                                                        | `cargo-orthohelp` is not used.                                                                                                                                |
+| v0.11 §7 test subprocess helpers                                                  | N/A                                                        | No `ortho_config_test_helpers` dependency.                                                                                                                    |
+| v0.11 §8 Figment Jail helpers                                                     | N/A                                                        | No `figment` usage.                                                                                                                                           |
+| v0.11 §9 stop changing the process in tests                                       | Already satisfied                                          | Tests inject `MapEnv` and child processes; no process mutation.                                                                                               |
+| v0.11 §10 one injected environment                                                | Not adopted                                                | D3; the two-source shape is retained.                                                                                                                         |
+| v0.12 dependencies                                                                | Applies                                                    | Bump to 0.12.0.                                                                                                                                               |
+| v0.12 nested environment keys                                                     | Partly applies                                             | The app has four flat boolean fields, so the provider's `__` nesting is exercised only by a malformed-key conflict test; flat siblings are pinned as a guard. |
+| v0.12 CLI and key precedence                                                      | Applies                                                    | Add explicit `--flag=false` over environment test; there are no Serde aliases, vectors or null resets to review.                                              |
+| v0.12 missing required values                                                     | N/A                                                        | No required fields; every field is a defaulted `bool`.                                                                                                        |
+| v0.12 subcommand bounds                                                           | Applies                                                    | Add `RequiredConfigSchema` to `merge_from_sources`.                                                                                                           |
+| v0.12 explicit configuration selectors                                            | N/A                                                        | The subcommand loader exposes no `--config-path` or `CARGO_BDD_CONFIG_PATH`.                                                                                  |
+| v0.12 §4 Windows path shapes                                                      | Applies to subcommand path discovery; not locally runnable | Hosted Windows lanes cover it; no repository test asserts the old shapes.                                                                                     |
+| v0.12 §5 `extends` depth                                                          | N/A                                                        | The subcommand file context does not resolve `extends`; no `extends` spelling in the tree.                                                                    |
+| v0.12 §6 nested `cli(...)` keys and spellings                                     | N/A                                                        | No `cli(...)` groups or `cli_long`/`cli_short` keys.                                                                                                          |
+| v0.12 metadata construction                                                       | N/A                                                        | No metadata literals.                                                                                                                                         |
+| v0.12 roff helpers                                                                | N/A                                                        | No roff call sites.                                                                                                                                           |
+| v0.12 generated documentation                                                     | N/A                                                        | No man pages, schemas or agent context.                                                                                                                       |
+| v0.12 new capabilities (env parser, structured output, profiles, skill manifests) | Not adopted                                                | None is needed to preserve the four booleans.                                                                                                                 |
+| v0.12 Fluent isolation marks                                                      | N/A                                                        | No `FluentLocalizerBuilder` or `ortho_l10n` use.                                                                                                              |
 
 ## Conformance basis
 
@@ -364,8 +379,9 @@ Named requirements and gaps:
   feature combinations, test inventories, skips and gate verdicts are recorded.
 - `GAP-CLI-EXPLICIT`: no test yet proves that an explicit `--flag=false`
   overrides a `true` environment value (fixed upstream by #723).
-- `GAP-ENV-CONFLICT`: no test yet proves sibling nested variables merge and
-  scalar/object overlap fails (upstream #780).
+- `GAP-ENV-CONFLICT`: no test yet proves the two flat subcommand variables
+  coexist and that a field key overlapped by a `__`-nested key fails (upstream
+  #780).
 - `GAP-DOCS`: the repository has no v0.11/v0.12 migration guide and its users'
   guide copy is v0.10.0.
 - `GAP-API`: `merge_from_sources` lacks the `RequiredConfigSchema` bound.
@@ -407,10 +423,11 @@ simultaneously an object and a scalar is an error.
   though `false` is the default, so it defeats a lower-layer `true`.
 - `INV-NAMESPACE`: settings addressed to an unselected subcommand never enter
   the selected subcommand's merge.
-- `INV-ENV-SIBLINGS`: two sibling nested environment variables both take
-  effect.
-- `INV-ENV-CONFLICT`: a parent key and a child key set together produce a
-  configuration error rather than an enumeration-order-dependent result.
+- `INV-ENV-SIBLINGS`: the two sibling environment variables that address one
+  subcommand's fields both take effect.
+- `INV-ENV-CONFLICT`: a field key and a nested key beneath it, expressed with
+  the provider's `__` separator, produce a configuration error rather than an
+  enumeration-order-dependent result or a silently ignored key.
 - `INV-VALIDATION`: `steps` accepts resolved `json` only when resolved
   `skipped` is true.
 - `INV-ISOLATION`: library crates have no OrthoConfig dependency and no change
@@ -462,12 +479,13 @@ simultaneously an object and a scalar is an error.
   and after. Non-vacuity: the other subcommand's file and environment values
   are set to the opposite of the expected result.
 - Obligation `INV-ENV-SIBLINGS` and `INV-ENV-CONFLICT`.
-  Method: named unit tests with two injected variables and with a parent plus
-  child variable. Rationale: the failure modes are specific and finite.
-  Artefact: new cases in `config/tests.rs`. Evidence: sibling case yields both
-  true; conflict case returns an error. Non-vacuity: the sibling case would
-  fail if one leaf replaced the other; the conflict case would fail if the
-  loader silently chose one side.
+  Method: named unit tests with the two flat subcommand variables and with a
+  field key plus a `__`-nested key beneath it. Rationale: the failure modes are
+  specific and finite. Artefact: new cases in `config/tests.rs`. Evidence: the
+  sibling case yields both true; the conflict case returns an error whose text
+  names the `cmds.steps` path. Non-vacuity: the sibling case would fail if one
+  field replaced the other; the conflict case would fail if the loader silently
+  chose one side or ignored the nested key.
 - Obligation `INV-VALIDATION`.
   Method: existing `rstest`, property test and CLI cases. Rationale: already
   exhaustively modelled over two booleans. Artefact: `config/tests.rs`,
