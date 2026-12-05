@@ -174,6 +174,13 @@ plus tests.
   command is runnable, `AXIOM-CLAP` names the optional-value configuration and
   the EP-M0 probe, and recovery now requires the full acceptance list on the
   final tree.
+- [x] (2026-12-05 21:25Z) Second CodeRabbit milestone review found one minor
+  issue: the baseline probe could be blocked by an unrelated discovered file.
+  The probe now runs from an empty directory with a cleared environment and
+  pinned empty configuration roots.
+- [x] (2026-12-05 21:20Z) The baseline inventory build was stopped by its
+  30-minute background limit while compiling dependencies. It was restarted
+  with the maximum window; the first attempt produced no test list.
 - [ ] `EP-M2` Bump the requirement and lockfile; add the
   `RequiredConfigSchema` bound; run focused configuration tests.
 - [ ] `EP-M3` Add regression tests for explicit-CLI-wins, nested environment
@@ -500,10 +507,23 @@ and assert stdout, stderr and exit status.
 ### `EP-M0` feasibility probe (baseline CLI value acceptance)
 
 Before changing any dependency, run the already-built baseline binary with an
-explicit default-valued flag and a contradicting environment value:
+explicit default-valued flag and a contradicting environment value. The probe
+must not read a developer's own configuration, and it must not read a malformed
+file that would fail before the precedence question is reached. It therefore
+runs from an empty working directory with `HOME`, `XDG_CONFIG_HOME` and
+`XDG_CONFIG_DIRS` pinned to empty temporary directories, and with the inherited
+environment cleared except for `PATH`:
 
 ```plaintext
-CARGO_BDD_CMDS_STEPS_SKIPPED=true target/debug/cargo-bdd steps --skipped=false
+scratch=$(mktemp -d)
+mkdir -p "$scratch/home" "$scratch/xdg" "$scratch/base"
+(
+  cd "$scratch/base" &&
+  env -i PATH="$PATH" HOME="$scratch/home" \
+    XDG_CONFIG_HOME="$scratch/xdg" XDG_CONFIG_DIRS="$scratch/xdg" \
+    CARGO_BDD_CMDS_STEPS_SKIPPED=true \
+    /absolute/path/to/target/debug/cargo-bdd steps --skipped=false
+)
 ```
 
 The probe answers two questions for the record: whether the baseline parser
@@ -512,7 +532,8 @@ the parser rejects the value, the plan adds the optional-value attributes to
 the two `#[arg(long)]` boolean fields and records the parser change as an
 authorized CLI-surface change (the bare flag and existing spellings stay
 unchanged). The probe is not a test; the permanent regression test lands in
-EP-M3. Its transcript goes in `Artefacts and notes`.
+EP-M3. Its transcript goes in `Artefacts and notes`, and the scratch directory
+is removed afterwards.
 
 ### `EP-M1` Documentation import and index
 
@@ -742,3 +763,6 @@ dependency is added, removed or re-scoped.
   is now runnable, `AXIOM-CLAP` names the value-accepting configuration and the
   EP-M0 probe, and the recovery rule now requires the full acceptance list on
   the final tree. No code or dependency change resulted.
+- 2026-12-05: Second CodeRabbit review found that the EP-M0 probe could be
+  blocked by a discovered configuration file. The probe now runs from an empty
+  directory with a cleared environment and pinned empty configuration roots.
