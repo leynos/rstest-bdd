@@ -211,6 +211,10 @@ plus tests.
   applicable when it is not, two inline paths contained a space after
   `docs/execplans/`, and the acceptance criterion said the conflict test
   "fails" rather than passes by asserting an error. All three are fixed.
+- [x] (2026-12-05 22:50 CET) Fifth CodeRabbit review (scoped to this plan)
+  found two minor issues: EP-M3 now runs `make fmt` and re-verifies imported
+  checksums, and the property test is described as random sampling rather than
+  exhaustive coverage. Both are fixed.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -533,10 +537,12 @@ a scalar is an error.
 ### Methods per obligation
 
 - Obligation `INV-PRECEDENCE`.
-  Method: existing `rstest` table plus `proptest` property over all
-  absent/false/true combinations. Rationale: a finite 3×3×2 model is
-  exhaustively covered by the property. Artefact:
-  `crates/cargo-bdd/src/config/tests/property.rs`. Evidence:
+  Method: existing `rstest` table plus a `proptest` property that randomly
+  samples the 3×3×2 per-field model. Rationale: the property draws 256 cases by
+  default under proptest's standard configuration, which makes each of the 18
+  combinations overwhelmingly likely but does not guarantee exhaustive
+  coverage; the named `rstest` cases pin one explicit sequence per field.
+  Artefact: `crates/cargo-bdd/src/config/tests/property.rs`. Evidence:
   `cargo test -p cargo-bdd --bin cargo-bdd config::tests::property`.
   Non-vacuity: the generator reaches all three tiers; at least one case per
   field has a lower tier overridden.
@@ -676,7 +682,10 @@ diagnostic, the retained two-source shape, the retained no-selector and
 no-profile decisions, and the Windows/extends applicability. Add a dated
 `## Amendments` section to ADR 0026, following the ADR-0028 precedent, so the
 accepted decision names the current version without rewriting its history. Add
-the Unreleased changelog entry.
+the Unreleased changelog entry. Run `make fmt` after the documentation edits,
+then re-check the six imported-file checksums and inspect `git diff` so the
+formatter has not touched the verbatim copies or unrelated documents. Finish
+with `make check-fmt`, `make markdownlint` and `make spelling`.
 
 ### `EP-M4` Gates, review and delivery
 
@@ -755,6 +764,9 @@ cargo test -p cargo-bdd --test invocation -- configuration
 EP-M3:
 
 ```plaintext
+make fmt
+git diff --stat
+sha256sum docs/ortho-config-users-guide.md docs/ortho-config-v0-11-0-migration-guide.md docs/ortho-config-v0-12-0-migration-guide.md
 make check-fmt
 make markdownlint
 make spelling
@@ -936,3 +948,6 @@ dependency is added, removed or re-scoped.
   applicability claim, repaired two inline paths that mdtablefix had split after
   `docs/execplans/`, and rephrased the conflict-test acceptance to say it
   passes by asserting an error.
+- 2026-12-05: The fifth, plan-scoped review added `make fmt` and checksum
+  re-verification to EP-M3 and replaced the property test's "exhaustive
+  coverage" claim with the actual random-sampling semantics.
