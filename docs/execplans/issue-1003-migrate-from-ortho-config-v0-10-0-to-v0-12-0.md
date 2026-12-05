@@ -161,8 +161,15 @@ plus tests.
   the issue. Independently resolved the annotated tag object to the commit via
   the GitHub API.
 - [x] (2026-12-05 20:40 CET) Recorded baseline toolchain, MSRV metadata and
-  dependency graph; captured the baseline test inventory (see
-  `Artefacts and notes`).
+  dependency graph.
+- [x] (2026-12-05 21:45 CET) Captured the baseline nextest inventory: 2,664
+  test cases across 137 binaries with
+  `--workspace --all-targets --all-features` at the unchanged 0.10.0
+  dependency. The listing build ran across revisions `77fc8caa..37bf7403`,
+  between which only this ExecPlan changed, so the inventory describes the same
+  Rust and manifest inputs. Expected skips remain the seven recorded by earlier
+  local runs; nextest's list output does not mark them, and the final
+  `make test` verifies them.
 - [x] (2026-12-05 21:05 CET) `EP-M1`: imported the three documents into `docs/`
   and the link-preserving mirror into `vendor/ortho-config-v0-12-0/`, wrote the
   provenance record, and updated the index and design reference.
@@ -312,9 +319,12 @@ guide.
 - No `ortho_config_test_helpers`, `figment`, `cargo-orthohelp`, documentation
   IR literals, `AgentCommand` literals, roff helpers or
   `package.metadata.ortho_config` anywhere in the tree.
-- Baseline nextest inventory: recorded in `Artefacts and notes` once the
-  listing run completes; expected skips are the seven recorded by earlier plans
-  on this host.
+- Baseline nextest inventory: 2,664 test cases across 137 binaries with
+  `--workspace --all-targets --all-features`; expected skips are the seven
+  recorded by earlier runs on this host. The listing did not finish inside a
+  30-minute background window while the host's compile pool was saturated; a
+  second attempt with a two-hour window completed in 27 minutes of compile
+  time. Full evidence is in `Artefacts and notes`.
 
 ### Migration-guide applicability
 
@@ -745,6 +755,17 @@ ortho_config 0.10.0
 ortho_config_macros 0.10.0
 ortho_l10n 0.10.0
 Fluent catalogues: 35
+```
+
+Baseline test inventory
+(`cargo nextest list --workspace --all-targets --all-features`; the listing
+build's `REV_START` was `77fc8caa` and `REV_END` `37bf7403`, between which only
+this ExecPlan changed):
+
+```plaintext
+Finished `test` profile [optimized] target(s) in 27m 00s
+2,664 test cases across 137 test binaries
+Expected skips: 7 (from earlier local runs; verified by the final `make test`)
 ```
 
 Import verification (performed before the plan was written):
