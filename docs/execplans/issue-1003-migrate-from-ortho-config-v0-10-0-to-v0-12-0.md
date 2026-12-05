@@ -200,6 +200,10 @@ plus tests.
   `error: unexpected value 'false' for '--skipped' found; no more were expected`.
   The plan preserves the frozen CLI (D5) and exercises the resolver rule with
   a test-only command.
+- [x] (2026-12-05 22:30 CET) Third CodeRabbit review: two valid plan findings
+  are fixed (the environment-key model and the binary-only test target); five
+  findings in verbatim imported files are dispositioned under D6. Authored
+  paths are re-reviewed after this commit.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -285,6 +289,27 @@ plus tests.
   boundary with a test-only command instead, and the applicability table
   records the limitation rather than silently claiming a CLI change.
   Date/Author: 2026-12-05, agent.
+- D6. Decision: CodeRabbit findings inside the byte-for-byte imported upstream
+  documentation are recorded and dispositioned, not fixed locally. Rationale:
+  the issue requires verbatim imports; a correction must be made upstream and
+  re-imported, which is outside this repository's authority. The findings do
+  not affect this application's configuration, CLI, localization or
+  generated-output contracts. Later local reviews are scoped to authored paths
+  so the immutable copies do not drown the review of our own changes.
+  Date/Author: 2026-12-05, agent.
+
+### Imported-text review disposition
+
+The third milestone review raised five findings in imported files. Each is
+recorded here with its disposition; none is edited locally.
+
+| File                                                         | Finding                                                                                                     | Disposition                                            |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `vendor/ortho-config-v0-12-0/docs/users-guide.md`            | The agent-context example reads `./agent-context.json` while the command writes under the target directory. | Upstream documentation defect; imported verbatim (D6). |
+| `vendor/ortho-config-v0-12-0/docs/users-guide.md`            | The injected `MapEnv` example does not pin the working directory or discovery bases.                        | Upstream documentation defect; imported verbatim (D6). |
+| `vendor/ortho-config-v0-12-0/docs/cargo-orthohelp-design.md` | The claim that agent-context types have constructors conflicts with the API guide's struct literals.        | Upstream documentation defect; imported verbatim (D6). |
+| `vendor/ortho-config-v0-12-0/docs/developers-guide.md`       | The positional-input heuristic differs from the design contract.                                            | Upstream documentation defect; imported verbatim (D6). |
+| `vendor/ortho-config-v0-12-0/examples/hello_world/README.md` | Locale examples set `LANG` but not `LC_ALL`.                                                                | Upstream documentation defect; imported verbatim (D6). |
 
 ## Outcomes & retrospective
 
@@ -451,10 +476,13 @@ when Clap reports `ValueSource::CommandLine`. The merge applies the highest
 contributing layer per field. Validation then rejects `json = true` without
 `skipped = true` for `steps`.
 
-Environment keys use `CARGO_BDD_` as the prefix and a single underscore as the
-nested separator, so `CARGO_BDD_CMDS_STEPS_JSON` addresses `cmds.steps.json`.
-Two sibling leaves under the same object must coexist; a key that is
-simultaneously an object and a scalar is an error.
+The subcommand environment provider strips the full
+`CARGO_BDD_CMDS_<SUBCOMMAND>_` prefix from the variable name and then splits
+the remaining field key on `__`. `CARGO_BDD_CMDS_STEPS_JSON` therefore
+addresses the field `json` under the `cmds.steps` table, and only a key such as
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` introduces nesting. Two sibling leaves
+under the same object must coexist; a key that is simultaneously an object and
+a scalar is an error.
 
 ### Invariants and lemmas
 
@@ -503,9 +531,9 @@ simultaneously an object and a scalar is an error.
   absent/false/true combinations. Rationale: a finite 3×3×2 model is
   exhaustively covered by the property. Artefact:
   `crates/cargo-bdd/src/config/tests/property.rs`. Evidence:
-  `cargo test -p cargo-bdd --lib config::tests::property`. Non-vacuity: the
-  generator reaches all three tiers; at least one case per field has a lower
-  tier overridden.
+  `cargo test -p cargo-bdd --bin cargo-bdd config::tests::property`.
+  Non-vacuity: the generator reaches all three tiers; at least one case per
+  field has a lower tier overridden.
 - Obligation `INV-EXPLICIT-FALSE`.
   Method: named unit test through the production resolver, using a test-only
   Clap command that adds the optional-value form to the production argument
@@ -700,7 +728,7 @@ make spelling
 EP-M2, red and guard stage against the unchanged 0.10.0 dependency:
 
 ```plaintext
-cargo test -p cargo-bdd --lib config::
+cargo test -p cargo-bdd --bin cargo-bdd config::
 cargo test -p cargo-bdd --test invocation -- configuration
 ```
 
@@ -714,7 +742,7 @@ cargo metadata --format-version 1 --locked \
   | jq -r '.packages[] | [.name, (.rust_version // "none")] | @tsv'
 cargo tree -i ortho_config
 cargo check -p cargo-bdd --all-targets --all-features
-cargo test -p cargo-bdd --lib config::
+cargo test -p cargo-bdd --bin cargo-bdd config::
 cargo test -p cargo-bdd --test invocation -- configuration
 ```
 
@@ -893,3 +921,8 @@ dependency is added, removed or re-scoped.
   text (D5), downgrades the explicit-equals-default section to a resolver-level
   test with a test-only command, and corrects `AXIOM-CLAP`, the applicability
   table and the acceptance criteria accordingly.
+- 2026-12-05: The third CodeRabbit review corrected the environment-key model
+  (the provider strips the full subcommand prefix and splits only the field key
+  on `__`) and the test commands (`cargo-bdd` is binary-only, so they target
+  `--bin cargo-bdd`). Five findings in verbatim imported files are recorded as
+  upstream documentation defects and are not edited locally (D6).
