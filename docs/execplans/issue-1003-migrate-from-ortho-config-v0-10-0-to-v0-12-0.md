@@ -169,6 +169,11 @@ plus tests.
   `mdtablefix --check` (170 files), `make spelling` and `make markdownlint`
   (169 files, 0 errors) and `make check-fmt` all exited zero; the imported
   files were not reformatted.
+- [x] (2026-12-05 21:15Z) First CodeRabbit milestone review completed with
+  three minor findings, all in this plan. All three are fixed: the metadata
+  command is runnable, `AXIOM-CLAP` names the optional-value configuration and
+  the EP-M0 probe, and recovery now requires the full acceptance list on the
+  final tree.
 - [ ] `EP-M2` Bump the requirement and lockfile; add the
   `RequiredConfigSchema` bound; run focused configuration tests.
 - [ ] `EP-M3` Add regression tests for explicit-CLI-wins, nested environment
@@ -408,8 +413,14 @@ simultaneously an object and a scalar is an error.
 
 ### Axioms (trusted, not verified here)
 
-- `AXIOM-CLAP`: Clap 4.6's `SetTrue` action accepts an optional `=<BOOL>` value
-  and records `ValueSource::CommandLine` for an explicitly typed value.
+- `AXIOM-CLAP`: a derived `#[arg(long)] bool` uses Clap's `SetTrue` action.
+  Clap 4.6's `SetTrue` implementation declares an optional value range and a
+  `default_missing_value` of `true`, so `--flag=false` is expected to parse and
+  record `ValueSource::CommandLine`. The plan does not rely on the prose
+  documentation either way: EP-M0 probes the built binary, and if the value is
+  rejected the parser gains `num_args(0..=1)`, `require_equals = true` and
+  `default_missing_value = "true"` so that the bare flag still means `true` and
+  `--flag=false` is accepted.
 - `AXIOM-ORTHO-MERGE`: OrthoConfig's documented per-field precedence and
   environment key mapping behave as the imported users' guide states.
 - `AXIOM-WINDOWS`: Windows path discovery behaviour is exercised only by the
@@ -485,6 +496,23 @@ the behavioural layer: they run the real binary with an isolated environment
 and assert stdout, stderr and exit status.
 
 ## Plan of work
+
+### `EP-M0` feasibility probe (baseline CLI value acceptance)
+
+Before changing any dependency, run the already-built baseline binary with an
+explicit default-valued flag and a contradicting environment value:
+
+```plaintext
+CARGO_BDD_CMDS_STEPS_SKIPPED=true target/debug/cargo-bdd steps --skipped=false
+```
+
+The probe answers two questions for the record: whether the baseline parser
+accepts `--skipped=false` at all, and which layer wins before the migration. If
+the parser rejects the value, the plan adds the optional-value attributes to
+the two `#[arg(long)]` boolean fields and records the parser change as an
+authorized CLI-surface change (the bare flag and existing spellings stay
+unchanged). The probe is not a test; the permanent regression test lands in
+EP-M3. Its transcript goes in `Artefacts and notes`.
 
 ### `EP-M1` Documentation import and index
 
@@ -572,7 +600,8 @@ EP-M2:
 cargo update -p ortho_config --precise 0.12.0
 cargo update -p ortho_config_macros --precise 0.12.0
 cargo update -p ortho_l10n --precise 0.12.0
-cargo metadata --format-version 1 --locked | jq ...
+cargo metadata --format-version 1 --locked \
+  | jq -r '.packages[] | [.name, (.rust_version // "none")] | @tsv'
 cargo tree -i ortho_config
 cargo check -p cargo-bdd --all-targets --all-features
 cargo test -p cargo-bdd --lib config::
@@ -637,10 +666,11 @@ tree:
 The import is idempotent: re-copying the three files reproduces the same
 checksums. The lockfile update is idempotent; re-running the targeted
 `cargo update` commands leaves the resolved graph unchanged. Gate runs are
-read-only. If a gate fails, fix the cause and re-run that gate; do not re-run a
-green gate after touching a file it reads. Reverting the dependency commit and
-the test commit restores the pre-migration tree without touching the imported
-documentation.
+read-only. If a gate fails, fix the cause and re-run that gate. Before
+reporting acceptance, re-run the full acceptance list on the final tree,
+including every gate whose inputs changed since its last verdict. Reverting the
+dependency commit and the test commit restores the pre-migration tree without
+touching the imported documentation.
 
 ## Artefacts and notes
 
@@ -706,3 +736,9 @@ dependency is added, removed or re-scoped.
   download and checksum verification, and the upstream tag resolution. No
   implementation had begun; status set to `IN PROGRESS` because the user's
   request authorizes execution in the same turn.
+- 2026-12-05: First CodeRabbit milestone review raised three minor findings in
+  this plan: an unrunnable `jq` placeholder, an over-broad Clap axiom, and a
+  recovery sentence that could excuse stale gate verdicts. The metadata filter
+  is now runnable, `AXIOM-CLAP` names the value-accepting configuration and the
+  EP-M0 probe, and the recovery rule now requires the full acceptance list on
+  the final tree. No code or dependency change resulted.
