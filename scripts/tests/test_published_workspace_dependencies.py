@@ -1,5 +1,6 @@
 """Tests for the generated package manifest release-contract gate."""
 
+import re
 import typing as typ
 from pathlib import Path
 
@@ -66,14 +67,21 @@ def test_accepts_current_internal_dependency_lower_bound(
     validate_staged_package_manifests(repository, staged_dir)
 
 
+@pytest.mark.parametrize(
+    "requirement",
+    ["0.6.0", f"{WORKSPACE_VERSION}-rc.1"],
+    ids=("older-release", "prerelease-of-current"),
+)
 def test_rejects_stale_internal_dependency_lower_bound(
     release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+    requirement: str,
 ) -> None:
-    """A generated manifest cannot resolve an older internal public API."""
-    repository, staged_dir = release_fixture("0.6.0")
+    """A generated manifest cannot resolve an older or prerelease API."""
+    repository, staged_dir = release_fixture(requirement)
 
     with pytest.raises(
-        ReleaseContractError, match=r"rstest-bdd-patterns lower bound 0\.6\.0"
+        ReleaseContractError,
+        match=rf"rstest-bdd-patterns lower bound {re.escape(requirement)}",
     ):
         validate_staged_package_manifests(repository, staged_dir)
 
@@ -197,18 +205,5 @@ def test_checks_a_renamed_internal_dependency(
 
     with pytest.raises(
         ReleaseContractError, match=r"rstest-bdd-patterns lower bound 0\.6\.0"
-    ):
-        validate_staged_package_manifests(repository, staged_dir)
-
-
-def test_rejects_a_prerelease_internal_dependency(
-    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
-) -> None:
-    """A prerelease bound cannot resolve the stable workspace release."""
-    repository, staged_dir = release_fixture(f"{WORKSPACE_VERSION}-rc.1")
-
-    with pytest.raises(
-        ReleaseContractError,
-        match=r"rstest-bdd-patterns lower bound 0\.6\.1-rc\.1",
     ):
         validate_staged_package_manifests(repository, staged_dir)
