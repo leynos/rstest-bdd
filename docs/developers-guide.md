@@ -3100,6 +3100,37 @@ value, docstring, and table token shapes shared by both processors) and
 `crates/rstest-bdd-macros/src/codegen/scenario/tests/assembly_snapshot.rs` (an
 `insta` snapshot of the fully assembled regular and outline items).
 
+## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
+
+Macro argument parsers share `set_once_arg` so duplicate arguments produce one
+consistent diagnostic. Scenario selector conflicts use
+`combined_conflict_error` to preserve both argument spans while presenting the
+new selector before the existing selector.
+
+- **Ownership:** `set_once_arg` lives in
+  `crates/rstest-bdd-macros/src/macros/args.rs` and is the single source of
+  truth for set-once argument parsing. `combined_conflict_error` is private to
+  `crates/rstest-bdd-macros/src/macros/scenario/args.rs`.
+- **Permitted call-sites:**
+  `crates/rstest-bdd-macros/src/macros/scenario/args.rs` and
+  `crates/rstest-bdd-macros/src/macros/scenarios/macro_args/mod.rs` call
+  `set_once_arg`; only `selector_conflict_error` calls
+  `combined_conflict_error`. New callers must delegate rather than reimplement,
+  and must not add wrapper aliases that reintroduce duplication.
+- **Composition rules:** `set_once_arg` derives its span from the `ParseStream`
+  cursor and emits ``"duplicate `{label}` argument"``. Call
+  `combined_conflict_error` once per branch with the selector kinds swapped:
+  the newly parsed selector supplies the primary diagnostic and span, and the
+  previously recorded selector is combined second. It must always combine two
+  spans.
+
+Behaviour is pinned by the exact-message unit tests in
+`crates/rstest-bdd-macros/src/macros/scenario/args/tests.rs` and
+`crates/rstest-bdd-macros/src/macros/scenarios/macro_args/tests/mod.rs`, and by
+the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
+under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
+conflict messages and spans in both argument orders.
+
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
 This workspace's test suites use three assertion tools, each for a distinct

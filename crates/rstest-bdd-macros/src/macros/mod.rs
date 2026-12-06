@@ -27,6 +27,7 @@
 use proc_macro::TokenStream;
 use quote::quote;
 
+mod args;
 mod given;
 mod scenario;
 pub(crate) mod scenarios;
@@ -286,5 +287,6 @@ fn take_step_library_attribute(attributes: &mut Vec<syn::Attribute>) -> Option<S
     };
     Some(library.value())
 }
+
 #[cfg(test)]
 mod tests;
