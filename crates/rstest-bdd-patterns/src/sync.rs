@@ -136,7 +136,7 @@ mod tests {
         thread,
     };
 
-    use super::{MutexExt, RwLockExt};
+    use super::{MutexExt, RwLockExt, recover_poison};
 
     #[test]
     fn recovers_poisoned_mutex_value() {
@@ -152,6 +152,23 @@ mod tests {
 
         assert!(value.is_poisoned());
         assert_eq!(*value.lock_ignoring_poison(), 42);
+    }
+
+    #[test]
+    fn recovers_poisoned_owned_mutex_value() {
+        let value = Arc::new(Mutex::new(42));
+        let poisoned = Arc::clone(&value);
+        let _ = thread::spawn(move || {
+            let _guard = poisoned
+                .lock()
+                .expect("test mutex should lock before poisoning");
+            panic!("poison test owned mutex");
+        })
+        .join();
+
+        assert!(value.is_poisoned());
+        let value = Arc::try_unwrap(value).expect("the test holds the only reference");
+        assert_eq!(recover_poison(value.into_inner()), 42);
     }
 
     #[test]

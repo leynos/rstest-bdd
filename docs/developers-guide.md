@@ -4263,6 +4263,9 @@ fixture needs no coverage, so it inherits none.
 one responsibility: recover synchronization values after poisoning for call
 sites whose work can safely continue after the panic boundary.
 
+The helper was added after a repository-wide sweep found no existing
+equivalent, so `rstest-bdd-patterns` remains its only owner.
+
 - **Ownership:** `rstest-bdd-patterns` is the only permitted location for
   `PoisonError::into_inner`.
 - **Permitted call-sites:** all workspace mutex and rwlock poison recovery must
