@@ -3455,8 +3455,9 @@ Do not add a parallel hint table in a consuming crate, because that would
 reintroduce the drift risk addressed by ADR-004. The removed drift-guard test
 is unnecessary because both lookups agree by construction;
 `resolves_attribute_policy_paths` and `resolves_harness_paths` pin the public
-resolver behaviour, and `a_renamed_gpui_dependency_resolves_the_gpui_hint`
-covers the renamed-root fallback.
+resolver behaviour, and the Tokio and GPUI cases of
+`a_renamed_dependency_is_recognized_through_its_root` cover the renamed-root
+fallback for each adapter.
 
 #### Path constants
 
