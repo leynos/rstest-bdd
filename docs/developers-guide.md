@@ -3438,13 +3438,19 @@ External call-sites may use only `resolve_test_attribute_hint_for_policy_path`
 and `resolve_test_attribute_hint_for_harness_path`. The triple table and
 generic resolver remain private to `rstest-bdd-policy`.
 
-Add a first-party adapter in two places:
+Add a first-party adapter in three places:
 
 1. Add one `(harness path, policy path, hint)` row to
    `FIRST_PARTY_ADAPTER_HINTS` in `crates/rstest-bdd-policy/src/lib.rs`.
 2. Add a `CrateSpec` in `crates/rstest-bdd-macros/src/codegen/mod.rs` whose
    `hint_path` is `Some(<HARNESS_PATH>)`, and include that specification in the
    list searched by `first_party_adapter_spec`.
+3. Extend `AdapterRoots` in
+   `crates/rstest-bdd-macros/src/codegen/policy_diagnostics/classify.rs` to
+   read the new package's resolved root: widen its `answers` array and read the
+   new answer in both `read` and `read_or_absent`. Without that wiring, a
+   renamed or bare-imported adapter path cannot resolve a root, so the
+   classifier reports it as evidence instead of recognizing it.
 
 `CrateSpec.hint_path` records the canonical harness path rather than the hint
 itself. `first_party_adapter_attribute_hint` passes that path to

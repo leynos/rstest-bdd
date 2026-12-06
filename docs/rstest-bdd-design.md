@@ -1973,10 +1973,10 @@ result would silently bypass the harness default. Keeping this mapping in
 layer independent of `syn` and `proc-macro2` and leaves the same
 `TestAttributeHint` lookup reusable for future non-macro consumers.
 
-Renamed and imported adapter roots reach the same table through the macros
-crate's `CrateSpec.hint_path`. `first_party_adapter_attribute_hint` resolves
-the stored canonical harness path with
-`resolve_test_attribute_hint_for_harness_path`, so the fallback carries no
+Renamed and imported adapter roots are resolved by `AdapterRoots` and reach the
+same table through the macros crate's `CrateSpec.hint_path`.
+`first_party_adapter_attribute_hint` resolves the stored canonical harness path
+with `resolve_test_attribute_hint_for_harness_path`, so the fallback carries no
 second hint mapping.
 
 #### 2.7.5 First-party plugin targets
