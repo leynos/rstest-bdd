@@ -1137,11 +1137,11 @@ remove the existing `StepContext`, harness, or macro surfaces.
   yields `Pending` to completion, through the native async step path, under both
   `harness = TokioHarness` and `runtime = "tokio-current-thread"`. Finish
   line: behavioural tests cover a timer, a channel receive, an awaited spawned
-  task, and loopback socket I/O; a parity suite compares skip, panic,
-  step-error, and fixture behaviour with a native `async fn` scenario; the
-  harness does not drain detached tasks; and the guides no longer describe a
-  one-poll limitation. Design Doc: `docs/rstest-bdd-design.md` §§2.7.3, 2.7.5.
-  Completed 2026-12-04 for leynos/rstest-bdd#820: the decision is recorded in
+  task, and local socket I/O; a parity suite compares skip, panic, step-error,
+  and fixture behaviour with a native `async fn` scenario; the harness does not
+  drain detached tasks; and the guides no longer describe a one-poll
+  limitation. Design Doc: `docs/rstest-bdd-design.md` §§2.7.3, 2.7.5. Completed
+  2026-12-04 for leynos/rstest-bdd#820: the decision is recorded in
   `docs/adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md`.
   The v1 shape of the harness trait, including cancellation and `async fn`
   scenario functions under a harness, remains with 12.2.6.

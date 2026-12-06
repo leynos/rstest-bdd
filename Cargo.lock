@@ -1998,6 +1998,7 @@ dependencies = [
  "rstest-bdd-test-macros",
  "rustversion",
  "serial_test",
+ "tempfile",
  "tokio",
  "trybuild",
 ]

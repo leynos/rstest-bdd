@@ -30,6 +30,7 @@ cargo_metadata.workspace = true
 macrotest.workspace = true
 prettyplease.workspace = true
 serial_test = "4"
+tempfile.workspace = true
 trybuild.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "time", "sync", "net", "io-util"] }
 

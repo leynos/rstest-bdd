@@ -1776,8 +1776,10 @@ warning recommending migration to the explicit form
 behave under the activated alias exactly as under explicit `TokioHarness`
 usage: the harness awaits them, so a step that yields `Pending` is resumed
 until it completes. A migration canary binds one feature whose steps perform
-loopback socket I/O through both spellings
-(`crates/rstest-bdd-harness-tokio/tests/runtime_alias_multi_poll.rs`).
+local socket I/O through both spellings
+(`crates/rstest-bdd-harness-tokio/tests/runtime_alias_multi_poll.rs`); its Unix
+lanes use a filesystem-domain socket so the canary also runs under the
+network-denied coverage profile.
 
 **Attribute policy trust model (updated in 9.3.4).** The macro resolves an
 attribute policy and emits its test attributes during code generation. Because
