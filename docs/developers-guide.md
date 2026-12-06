@@ -4074,6 +4074,17 @@ and [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 Keep configuration types in the application crate and pass validated values
 into existing handlers.
 
+The dependency is OrthoConfig v0.12.0. Its typed subcommand loaders require
+`RequiredConfigSchema`; the `OrthoConfig` derive supplies it, and the private
+`merge_from_sources` bound names it. Do not add Clap's optional `=<BOOL>` value
+form to the four boolean flags: the shipped flags use the presence-only
+`SetTrue` action, the baseline-output fixture freezes their help text, and the
+v0.12.0 explicit-value rule is already pinned through a test-only command with
+the same argument ids. A field key overlapped by a nested environment key is a
+configuration error in v0.12.0; the test
+`config::tests::a_nested_environment_key_beneath_a_boolean_field_is_rejected`
+pins the diagnostic.
+
 The workspace lockfile keeps `cargo-platform` at v0.3.2 because v0.3.3 raises
 the MSRV of library crates that reach it through `cargo_metadata`. This holds
 only for builds that resolve through this repository's lockfile: a downstream
@@ -4081,10 +4092,12 @@ consumer has its own, in which the caret requirement still admits v0.3.3.
 Re-run the Rust 1.88 library check before updating this transitive dependency.
 
 Configuration unit tests use OrthoConfig's `_with_sources` entry points,
-`MapEnv`, and an explicit file-discovery context. Binary-level checks launch
-isolated child processes, so tests never mutate the test runner's environment.
-The `ConfigFixture` in `crates/cargo-bdd/src/config/tests.rs` and the
-`IsolatedWorkspace` fixture in `crates/cargo-bdd/tests/invocation.rs` are
+`MapEnv`, and an explicit file-discovery context. The explicit-value case
+supplies a test-only Clap command with the production argument ids, because the
+shipped presence-only flags cannot express the value form. Binary-level checks
+launch isolated child processes, so tests never mutate the test runner's
+environment. The `ConfigFixture` in `crates/cargo-bdd/src/config/tests.rs` and
+the `IsolatedWorkspace` fixture in `crates/cargo-bdd/tests/invocation.rs` are
 private to their respective test modules; keep them local rather than promoting
 them to shared test support. The baseline fixture pins the existing flat CLI's
 exact output, status and streams when no configuration is present.

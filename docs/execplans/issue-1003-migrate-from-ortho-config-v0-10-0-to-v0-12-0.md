@@ -259,9 +259,9 @@ plus tests.
   file-length check pass. The package-scoped Clippy command failed in an
   untouched crate (`rstest-bdd-macros`, `unnecessary_wraps`) under a feature
   unification specific to `-p cargo-bdd`. The authoritative
-  `cargo clippy --workspace --all-targets --all-features -- -D warnings`
-  passed (`CLIPPY_EXIT=0`), so the package-scoped failure is an artefact of
-  that narrower feature selection, not a change in this branch.
+  `cargo clippy --workspace --all-targets --all-features -- -D warnings` passed
+  (`CLIPPY_EXIT=0`), so the package-scoped failure is an artefact of that
+  narrower feature selection, not a change in this branch.
 - [ ] `EP-M3` Update the design guide, developer guide, ADR amendment and
   changelog.
 - [ ] `EP-M4` Run the full gate sequence on the final tree, run
@@ -370,6 +370,13 @@ plus tests.
   minute backoff after a rate limit, so waiting before implementing would idle
   the worktree without resolving anything. The combined EP-M2 review runs after
   the backoff elapses. Date/Author: 2026-12-06, agent.
+- D8. Decision: treat EP-M2 as validated by the clean code review and proceed
+  with EP-M3 while another mandated CodeRabbit backoff runs. Rationale: the
+  code-scoped review reported zero findings across `config.rs` and
+  `config/tests.rs`. The plan-scoped confirmation hit the review quota, and the
+  task requires a 45–90 minute backoff after a rate limit. The documentation
+  review runs at the next boundary, after the backoff, and covers the EP-M3
+  edits together with the plan. Date/Author: 2026-12-06, agent.
 
 ### Imported-text review disposition
 
