@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from check_published_workspace_dependencies import (
     ReleaseContractError,
+    VersionKey,
     parse_version,
     validate_staged_package_manifests,
 )
@@ -110,18 +111,31 @@ def test_checks_target_qualified_dependency_lower_bound(
 @pytest.mark.parametrize(
     ("requirement", "expected"),
     [
-        ("0.6", (0, 6, 0)),
-        ("^0", (0, 0, 0)),
-        (">=0.6.1, <0.7", (0, 6, 1)),
+        ("0.6", (0, 6, 0, 1, ())),
+        ("^0", (0, 0, 0, 1, ())),
+        (">=0.6.1, <0.7", (0, 6, 1, 1, ())),
+        ("0.7.0+build.5", (0, 7, 0, 1, ())),
+        ("0.7.0-rc.1", (0, 7, 0, 0, ((1, 0, "rc"), (0, 1, "")))),
     ],
 )
 def test_parses_cargo_version_lower_bounds(
-    requirement: str, expected: tuple[int, int, int]
+    requirement: str, expected: VersionKey
 ) -> None:
     """Cargo requirements retain explicit lower bounds with omitted components."""
     assert parse_version(requirement, "dependency") == expected, (
         "the release contract must retain the requirement's lower bound"
     )
+
+
+def test_prerelease_bound_sorts_below_its_release() -> None:
+    """A prerelease bound is older than the release with the same core."""
+    assert parse_version("0.7.0-rc.1", "dependency") < parse_version(
+        "0.7.0", "dependency"
+    ), "a prerelease must not satisfy a stable workspace release"
+
+    assert parse_version("0.7.0-rc.2", "dependency") < parse_version(
+        "0.7.0-rc.10", "dependency"
+    ), "numeric prerelease identifiers must compare numerically"
 
 
 @pytest.mark.parametrize("requirement", ["<0.6.1", "<=0.6.1", ">0.6.1"])
@@ -144,8 +158,9 @@ def test_property_lower_bound_is_the_highest_clause(
 ) -> None:
     """A multi-clause requirement's bound is its highest explicit lower bound."""
     requirement = ", ".join(".".join(map(str, bound)) for bound in bounds)
+    expected = max((*bound, 1, ()) for bound in bounds)
 
-    assert parse_version(requirement, "dependency") == max(bounds), (
+    assert parse_version(requirement, "dependency") == expected, (
         "the lower bound must be the maximum of the requirement's clauses"
     )
 
@@ -159,3 +174,41 @@ def test_property_rejects_upper_only_requirements(
 
     with pytest.raises(ReleaseContractError, match="cannot determine"):
         parse_version(requirement, "dependency")
+
+
+@pytest.mark.parametrize("requirement", [WORKSPACE_VERSION, "0.6.0"])
+def test_checks_a_renamed_internal_dependency(
+    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+    requirement: str,
+) -> None:
+    """A `package` rename still matches the dependency to the release train."""
+    repository, staged_dir = release_fixture(WORKSPACE_VERSION)
+    write_manifest(
+        staged_dir / f"rstest-bdd-macros-{WORKSPACE_VERSION}" / "Cargo.toml",
+        '[package]\nname = "rstest-bdd-macros"\nversion = "0.6.1"\n'
+        "\n[dependencies]\n"
+        f'patterns = {{ package = "rstest-bdd-patterns", '
+        f'version = "{requirement}" }}\n',
+    )
+
+    if requirement == WORKSPACE_VERSION:
+        validate_staged_package_manifests(repository, staged_dir)
+        return
+
+    with pytest.raises(
+        ReleaseContractError, match=r"rstest-bdd-patterns lower bound 0\.6\.0"
+    ):
+        validate_staged_package_manifests(repository, staged_dir)
+
+
+def test_rejects_a_prerelease_internal_dependency(
+    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+) -> None:
+    """A prerelease bound cannot resolve the stable workspace release."""
+    repository, staged_dir = release_fixture(f"{WORKSPACE_VERSION}-rc.1")
+
+    with pytest.raises(
+        ReleaseContractError,
+        match=r"rstest-bdd-patterns lower bound 0\.6\.1-rc\.1",
+    ):
+        validate_staged_package_manifests(repository, staged_dir)

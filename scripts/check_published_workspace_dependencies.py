@@ -22,9 +22,17 @@ if typ.TYPE_CHECKING:
 VERSION_PATTERN = re.compile(
     r"^\s*(?P<operator>\^|~|=|>=|<=|<|>)?\s*"
     r"(?P<major>\d+)(?:\.(?P<minor>\d+))?(?:\.(?P<patch>\d+))?"
-    r"(?:[-+][0-9A-Za-z.-]+)?\s*$"
+    r"(?:-(?P<prerelease>[0-9A-Za-z.-]+))?"
+    r"(?:\+[0-9A-Za-z.-]+)?\s*$"
 )
 UPPER_BOUND_OPERATORS = frozenset({"<", "<=", ">"})
+
+#: One SemVer prerelease identifier: `(rank, number, text)`. A numeric
+#: identifier ranks below an alphanumeric one, matching SemVer precedence.
+type PrereleaseIdentifier = tuple[int, int, str]
+#: A version's sortable key: numeric core, a stability rank, and the
+#: prerelease identifiers. Build metadata is ignored, as SemVer requires.
+type VersionKey = tuple[int, int, int, int, tuple[PrereleaseIdentifier, ...]]
 
 
 class ReleaseContractError(ValueError):
@@ -79,13 +87,13 @@ def _load_toml(path: Path) -> dict[str, object]:
         ) from error
 
 
-def workspace_release_version(repository: Path) -> tuple[int, int, int]:
+def workspace_release_version(repository: Path) -> VersionKey:
     """Return the root workspace's numeric release version.
 
     Returns
     -------
-    tuple[int, int, int]
-        The major, minor, and patch components of the workspace release.
+    VersionKey
+        The workspace release's sortable version key.
 
     Raises
     ------
@@ -134,9 +142,24 @@ def publish_order(repository: Path) -> tuple[str, ...]:
     return tuple(order)
 
 
+def _prerelease_identifiers(
+    prerelease: str | None,
+) -> tuple[PrereleaseIdentifier, ...]:
+    """Return SemVer-sortable identifiers for a prerelease suffix."""
+    if not prerelease:
+        return ()
+    identifiers: list[PrereleaseIdentifier] = []
+    for part in prerelease.split("."):
+        if part.isdigit():
+            identifiers.append((0, int(part), ""))
+        else:
+            identifiers.append((1, 0, part))
+    return tuple(identifiers)
+
+
 def _version_clause_lower_bound(
     clause: str, subject: str, value: str
-) -> tuple[int, int, int] | None:
+) -> VersionKey | None:
     """Return one clause's lower bound, or ``None`` for an upper bound."""
     match = VERSION_PATTERN.fullmatch(clause)
     if match is None:
@@ -145,20 +168,24 @@ def _version_clause_lower_bound(
         )
     if match.group("operator") in UPPER_BOUND_OPERATORS:
         return None
+    identifiers = _prerelease_identifiers(match.group("prerelease"))
     return (
         int(match.group("major")),
         int(match.group("minor") or "0"),
         int(match.group("patch") or "0"),
+        # A prerelease sorts below the release with the same numeric core.
+        0 if identifiers else 1,
+        identifiers,
     )
 
 
-def parse_version(value: object, subject: str) -> tuple[int, int, int]:
-    """Return the numeric lower bound from Cargo version *value* for *subject*.
+def parse_version(value: object, subject: str) -> VersionKey:
+    """Return the sortable lower bound from Cargo version *value* for *subject*.
 
     Returns
     -------
-    tuple[int, int, int]
-        The major, minor, and patch components of the requirement's lower bound.
+    VersionKey
+        The requirement's lower bound, including its prerelease precedence.
 
     Raises
     ------
@@ -179,6 +206,37 @@ def parse_version(value: object, subject: str) -> tuple[int, int, int]:
             ReleaseContractError._unknown_lower_bound_message(subject, value)
         )
     return max(bounds)
+
+
+def format_version(version: VersionKey) -> str:
+    """Render one version key back to dotted, optionally prerelease, text."""
+    major, minor, patch, _, identifiers = version
+    rendered = f"{major}.{minor}.{patch}"
+    if identifiers:
+        rendered += "-" + ".".join(
+            str(number) if rank == 0 else text for rank, number, text in identifiers
+        )
+    return rendered
+
+
+def declared_name(dependency: str, specification: object) -> str:
+    """Return the package *dependency* refers to, honouring a `package` rename.
+
+    Cargo lets a manifest rename a dependency's table key while naming the real
+    package in the `package` field, so the key alone does not identify the
+    internal crate a requirement applies to.
+
+    Returns
+    -------
+    str
+        The `package` field when the specification is a renamed table, and the
+        dependency's table key otherwise.
+    """
+    if isinstance(specification, dict):
+        package = specification.get("package")
+        if isinstance(package, str):
+            return package
+    return dependency
 
 
 def _dependency_tables(
@@ -203,13 +261,13 @@ def _target_dependency_tables(
             yield from _dependency_tables(target)
 
 
-def dependency_version(specification: object, dependency: str) -> tuple[int, int, int]:
+def dependency_version(specification: object, dependency: str) -> VersionKey:
     """Return the declared version lower bound for internal *dependency*.
 
     Returns
     -------
-    tuple[int, int, int]
-        The major, minor, and patch components of the dependency lower bound.
+    VersionKey
+        The dependency's sortable lower-bound key.
 
     Raises
     ------
@@ -231,24 +289,25 @@ def _manifest_dependency_errors(
     manifest_path: Path,
     manifest: cabc.Mapping[str, object],
     packages: tuple[str, ...],
-    release_version: tuple[int, int, int],
+    release_version: VersionKey,
 ) -> list[str]:
     """Return internal dependency lower-bound violations in one manifest."""
     errors: list[str] = []
     for table in _dependency_tables(manifest):
         for dependency, specification in table.items():
-            if dependency not in packages:
+            name = declared_name(dependency, specification)
+            if name not in packages:
                 continue
             try:
-                lower_bound = dependency_version(specification, dependency)
+                lower_bound = dependency_version(specification, name)
             except ReleaseContractError as error:
                 errors.append(f"{manifest_path}: {error}")
                 continue
             if lower_bound < release_version:
                 errors.append(
-                    f"{manifest_path}: {dependency} lower bound "
-                    f"{'.'.join(map(str, lower_bound))} is older than "
-                    f"workspace release {'.'.join(map(str, release_version))}"
+                    f"{manifest_path}: {name} lower bound "
+                    f"{format_version(lower_bound)} is older than "
+                    f"workspace release {format_version(release_version)}"
                 )
     return errors
 
@@ -271,9 +330,7 @@ def validate_staged_package_manifests(repository: Path, staged_dir: Path) -> Non
     errors: list[str] = []
     for package in packages:
         manifest_path = (
-            staged_dir
-            / f"{package}-{'.'.join(map(str, release_version))}"
-            / "Cargo.toml"
+            staged_dir / f"{package}-{format_version(release_version)}" / "Cargo.toml"
         )
         try:
             manifest = _load_toml(manifest_path)
