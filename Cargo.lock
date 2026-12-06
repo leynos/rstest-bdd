@@ -1991,6 +1991,7 @@ dependencies = [
  "cargo_metadata",
  "macrotest",
  "prettyplease 0.3.0",
+ "proptest",
  "rstest",
  "rstest-bdd",
  "rstest-bdd-harness",

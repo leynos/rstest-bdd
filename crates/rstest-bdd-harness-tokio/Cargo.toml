@@ -29,6 +29,7 @@ rustversion.workspace = true
 cargo_metadata.workspace = true
 macrotest.workspace = true
 prettyplease.workspace = true
+proptest.workspace = true
 serial_test = "4"
 tempfile.workspace = true
 trybuild.workspace = true
