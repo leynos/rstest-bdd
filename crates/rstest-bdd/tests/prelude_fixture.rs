@@ -32,6 +32,65 @@ mod support;
 
 use support::{Fixture, MACROS_CRATE, MACROS_DIRECT, PRELUDE_ONLY};
 
+/// The family claims its own units and no sibling family's.
+///
+/// Both fixtures build into the workspace profile that the rebuild experiment
+/// also stamps and evicts by design. An empty declaration would claim the
+/// whole profile, so this pins the two halves that keep the claim honest: the
+/// fixture and path packages are owned unconditionally, and the lockfile's
+/// registry packages are owned only when the build produced them.
+#[test]
+fn prelude_family_declares_its_owned_packages() -> io::Result<()> {
+    use std::collections::BTreeSet;
+
+    let preparation = preparation::describe()?;
+    let owned: BTreeSet<&str> = preparation
+        .owned_packages
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let owned_if_built: BTreeSet<&str> = preparation
+        .owned_if_built
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    for package in [
+        "rstest-bdd-prelude-only-fixture",
+        "rstest-bdd-macros-direct-fixture",
+        "rstest-bdd",
+        "rstest-bdd-harness",
+        "rstest-bdd-macros",
+        "rstest-bdd-patterns",
+        "rstest-bdd-policy",
+    ] {
+        assert!(
+            owned.contains(package),
+            "the prelude family must own `{package}` unconditionally; owned: {owned:?}"
+        );
+    }
+    assert!(
+        owned_if_built.contains("inventory"),
+        "the prelude family must claim its registry dependency `inventory` if built"
+    );
+    for package in [
+        "rstest-bdd-prelude-only-fixture",
+        "rstest-bdd-macros-direct-fixture",
+        "rstest-bdd",
+        "rstest-bdd-harness",
+        "rstest-bdd-macros",
+        "rstest-bdd-patterns",
+        "rstest-bdd-policy",
+    ] {
+        assert!(
+            !owned_if_built.contains(package),
+            "`{package}` is claimed unconditionally and must not repeat in owned_if_built"
+        );
+    }
+
+    Ok(())
+}
+
 /// Compile both fixture graphs before the timed assertions run.
 ///
 /// The name is the one `.config/nextest.toml` schedules with a preparation
