@@ -205,3 +205,7 @@ pub(crate) fn ensure() -> io::Result<()> {
     )
     .map(|_outcome| ())
 }
+
+#[cfg(test)]
+#[path = "preparation/ownership_tests.rs"]
+mod ownership_tests;
