@@ -15,6 +15,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use rstest_bdd_patterns::MutexExt;
 use tracing_subscriber::fmt::writer::MakeWriter;
 
 use super::*;
@@ -72,10 +73,7 @@ struct WarningSink {
 impl WarningSink {
     /// Return everything captured so far as lossy UTF-8.
     fn captured(&self) -> String {
-        let bytes = self
-            .buffer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = self.buffer.lock_ignoring_poison();
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
@@ -94,10 +92,7 @@ impl io::Write for SinkWriter {
         // A poisoned lock still holds every byte written before the panic, and
         // this is the test's own observation channel, so recover it rather than
         // fail the assertion for an unrelated reason.
-        self.buffer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend_from_slice(buf);
+        self.buffer.lock_ignoring_poison().extend_from_slice(buf);
         Ok(buf.len())
     }
 

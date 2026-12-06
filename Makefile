@@ -2,7 +2,7 @@ VALE ?= vale
 
 .PHONY: help all clean test build build-python release lint lint-python update-users-guide-links
 .PHONY: lint-whitaker typecheck fmt check-fmt markdownlint spellcheck spelling interrogate
-.PHONY: nixie publish-check
+.PHONY: nixie publish-check check-published-workspace-dependencies
 .PHONY: check-published-gpui stage-published-gpui-e2e e2e-published-gpui
 .PHONY: check-published-gpui-e2e-lock
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
@@ -233,13 +233,14 @@ PUBLISHED_GPUI_E2E_PACKAGES := \
 	rstest-bdd-harness \
 	rstest-bdd-macros \
 	rstest-bdd \
-	rstest-bdd-harness-gpui
+	rstest-bdd-harness-gpui \
+	rstest-bdd-harness-tokio \
+	cargo-bdd
 # Cargo resolves a package's dev-dependencies while it prepares the package,
 # even though they are stripped from the published manifest. The GPUI adapter's
-# test suite depends on the Tokio adapter, so that path patch is needed here as
-# well; it is not part of the fixture's own dependency set, so it is patched but
-# not packaged.
-PUBLISHED_GPUI_E2E_PACKAGE_PATCHES := $(foreach package,$(PUBLISHED_GPUI_E2E_PACKAGES) rstest-bdd-harness-tokio,\
+# test suite depends on the Tokio adapter, which is packaged above, so the same
+# path patch covers that resolution.
+PUBLISHED_GPUI_E2E_PACKAGE_PATCHES := $(foreach package,$(PUBLISHED_GPUI_E2E_PACKAGES),\
 	--config 'patch.crates-io.$(package).path="$(CURDIR)/crates/$(package)"')
 
 check-published-gpui: ## Compile the published gpui 0.2.2 documentation fixture
@@ -311,9 +312,16 @@ nixie:
 	# environment variable control for this option
 	nixie --no-sandbox
 
+# The staged manifests are Cargo's package projection, so inspect them before
+# Lading's dry run verifies compilation. This catches stale internal lower
+# bounds while their release-compatible package artefacts are available.
+check-published-workspace-dependencies: stage-published-gpui-e2e ## Check internal package dependencies target this release
+	$(PROJECT_PYTHON) scripts/check_published_workspace_dependencies.py \
+		--repository . --staged-dir $(PUBLISHED_GPUI_E2E_STAGE_DIR)
+
 # Lading validates the standalone fixture manifest, whose patch paths require
 # the staged package artefacts during the publish dry run.
-publish-check: build-python stage-published-gpui-e2e ## Package crates in release order to validate publish readiness
+publish-check: build-python check-published-workspace-dependencies ## Package crates in release order to validate publish readiness
 	$(UV_ENV) $(UV) run --with "$(LADING_SPEC)" lading publish --workspace-root . --allow-unpublished-workspace-deps
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
