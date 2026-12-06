@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT — awaiting approval. Implementation must not begin until the plan
-is explicitly approved. Decisions marked "Requires approval" in the Decision
-log (D1, D6, D7, D11, D20, D23, and D25) are part of that approval.
+Status: DRAFT — awaiting approval to begin implementation. Implementation must
+not begin until the plan is explicitly approved. The decisions that required
+approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as recommended on
+2026-12-06; each carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006. The estate prover infrastructure was surveyed at
@@ -231,8 +232,9 @@ Budgets, with the survey that justifies them in `Context and orientation`
   attempts, stop and escalate with the failing output.
 - Time: if EP-M3 takes more than two working days, or any other milestone more
   than one working day, stop and record why before continuing.
-- Ambiguity: if the approver rejects any decision marked "Requires approval",
-  revise the plan before implementation.
+- Ambiguity: if implementation evidence or a later review reopens any decision
+  accepted on 2026-12-06 (D1, D6, D7, D11, D20, D23, or D25), stop and revise
+  the plan before continuing.
 
 ## Risks
 
@@ -448,7 +450,9 @@ Budgets, with the survey that justifies them in `Context and orientation`
   allocates ADR-0032 (D16).
 - [x] (2026-12-06) Re-measured the affected source files and re-calibrated the
   size budgets against the 11.2.1 and 11.2.3 deliveries.
-- [ ] Plan approved by the user.
+- [x] (2026-12-06) The user accepted the recommended choice for every
+  decision that required approval: D1, D6, D7, D11, D20, D23, and D25.
+- [ ] Plan approved by the user for implementation.
 - [ ] EP-M0 orientation and green baseline.
 - [ ] EP-M1 permanent strict-lint feasibility lane.
 - [ ] EP-M2 proof infrastructure and verification feasibility spike.
@@ -576,7 +580,9 @@ supersedes one, a dated annotation follows it.
   their deprecation before 1.0. Rationale: 11.2.1 shipped exactly that marker;
   a second marker would enlarge a surface phase 12 is meant to shrink, and five
   undifferentiated spellings would contradict that goal. Date/Author:
-  2026-10-15, planner. Requires approval.
+  2026-10-15, planner. Requires approval. Accepted (2026-12-06): the user
+  accepted the recommended choice: the v1 spelling set is `Harness<T>`,
+  `HarnessMut<T>`, and `#[harness_context]`.
 - D2. Decision: reject "automatic" injection by type alone (treating an
   unannotated `cx: &mut TestAppContext` as the harness context when no fixture
   named `cx` exists). Rationale: the step macro cannot know which harness a
@@ -646,7 +652,9 @@ supersedes one, a dated annotation follows it.
   is a cheap, in-scope improvement that points users back to their code.
   Date/Author: 2026-10-15, planner. Requires approval. Annotation (2026-12-06):
   D19 makes the written type reach both the pre-validation metadata and the
-  wrapper's error.
+  wrapper's error. Accepted (2026-12-06): the user accepted the recommended
+  choice: run-time `.ftl` wording is unchanged, and errors report the written
+  extractor type.
 - D7. Decision: add a compile-time harness-borrow conflict check that covers
   every harness-context spelling but only the reserved key. Its rule: a step
   may hold at most one exclusive harness borrow, or any number of shared ones.
@@ -659,7 +667,9 @@ supersedes one, a dated annotation follows it.
   every key would change behaviour for steps outside this item's scope.
   Date/Author: 2026-10-15, planner. Requires approval. Annotation (2026-12-06):
   the rule is now decided by the verified kernel (D21, D29; T4–T6), and the
-  generalized check is proposed as a roadmap item in EP-M8.
+  generalized check is proposed as a roadmap item in EP-M8. Accepted
+  (2026-12-06): the user accepted the recommended choice: the check covers
+  every harness-context spelling and only the reserved key.
 - D8. Decision: no language-server change.
   Rationale: the server treats every non-placeholder parameter as a fixture,
   which is correct for extractors; the macro already rejects extractors bound
@@ -704,7 +714,9 @@ supersedes one, a dated annotation follows it.
   the roadmap names and mitigates with rustdoc, the users' guide
   troubleshooting entry, and the written-type diagnostic (D6). Date/Author:
   2026-10-15, planner. Requires approval; choosing the alternative changes only
-  names, the finish-line wording, and the policy constants.
+  names, the finish-line wording, and the policy constants. Accepted
+  (2026-12-06): the user accepted the recommended choice: the names stay
+  `Harness<T>` and `HarnessMut<T>`.
 - D12. Decision: do not add an autoref probe to the ordinary owned-fixture
   path to diagnose aliased extractors. Rationale: it would change the generated
   code, and the snapshots, of every wrapper with an owned fixture, to improve
@@ -730,7 +742,8 @@ supersedes one, a dated annotation follows it.
   Date/Author: 2026-10-15, planner. Requires approval, because the macro edits
   the user's written signature. Annotation (2026-12-06): amended by D20, which
   rewrites only the outer lifetime, leaves a named lifetime as written in the
-  user's signature, rejects `'static`, and never rewrites the inner type.
+  user's signature, rejects `'static`, and never rewrites the inner type. The
+  approval this entry required is now recorded on D20.
 - D15. Decision: an explicit classifier precedence contract, replacing the
   previous revision's "the extractor classifier slots in right after
   `classify_harness_context`". For each parameter, `classify_argument` applies
@@ -852,7 +865,9 @@ supersedes one, a dated annotation follows it.
   must still make the documented elided spelling lint-clean without
   suppressions (C9), but it must not alter the meaning of anything the author
   wrote. Date/Author: 2026-12-06, planner. Requires approval, because the macro
-  inserts `'_` into the user's written signature.
+  inserts `'_` into the user's written signature. Accepted (2026-12-06): the
+  user accepted the recommended choice: the macro inserts `'_` for an elided
+  outer lifetime and rewrites nothing else.
 - D21. Decision (supersedes D9): prove the borrow-compatibility kernel in
   Verus, for arbitrary finite parameter sequences, and keep every test the
   previous revision planned. The proof establishes, without trusted
@@ -916,7 +931,10 @@ supersedes one, a dated annotation follows it.
   acceptance nevertheless requires the job green on its head (EP-M9).
   Date/Author: 2026-12-06, planner. Requires approval, because a maintainer may
   prefer an always-run required job (about one Verus run per pull request) to
-  the path-filtered optional one.
+  the path-filtered optional one. Accepted (2026-12-06): the user accepted the
+  recommended choice: the `proofs` workflow is path-filtered, scheduled, and
+  not a required check, and EP-M9 still requires it green on the implementation
+  PR's head.
 - D24. Decision: verify the production kernel directly if the pinned Verus
   release allows it, otherwise verify a mirror with a mechanically checked
   correspondence. Option A (preferred): the production file
@@ -947,7 +965,8 @@ supersedes one, a dated annotation follows it.
   that asks for ordinary fixture resolution, and rejecting it would make the
   only spelling of "fixture named after me" an error for this one type.
   Date/Author: 2026-12-06, planner. Requires approval; the alternative is a
-  targeted error that asks for `#[from(name)]`.
+  targeted error that asks for `#[from(name)]`. Accepted (2026-12-06): the user
+  accepted the recommended choice: a bare `#[from]` opts out.
 - D26. Decision: the new compile errors are plain messages held in
   `pub(super) const` strings beside their classifier, as the 11.2.1 marker
   diagnostics are, and carry no stable codes. 11.2.3's W001–W003, E001, and
@@ -3012,3 +3031,9 @@ Scripts: `scripts/check_verus_kernel_bridge.py` (under `make lint`),
   approval now also covers D20, D23, and D25; implementation starts with EP-M0
   and the two feasibility milestones (lint posture, then proof tooling) before
   any public type is added.
+- 2026-12-06: recorded the user's acceptance of the recommended choice for
+  D1, D6, D7, D11, D20, D23, and D25. What changed: the header status, the
+  Ambiguity tolerance, a `Progress` entry, and an "Accepted" note on each of
+  those decisions (and a pointer from D14 to D20). Why: the user accepted the
+  recommendations. Effect on remaining work: no design change; the plan still
+  awaits explicit approval to begin implementation at EP-M0.
