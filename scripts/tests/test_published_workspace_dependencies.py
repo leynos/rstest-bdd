@@ -251,31 +251,41 @@ def test_rejects_malformed_staged_releases(
         validate_staged_package_manifests(repository, staged_dir)
 
 
-def test_cli_reports_a_satisfied_release(
+class CliCase(typ.NamedTuple):
+    """One command-line outcome the release-contract gate must produce."""
+
+    requirement: str
+    status: int
+    stream: str
+    message: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        CliCase(
+            WORKSPACE_VERSION,
+            0,
+            "out",
+            "require the current workspace release version",
+        ),
+        CliCase("0.6.0", 1, "err", "is older than workspace release"),
+    ],
+    ids=("satisfied", "stale"),
+)
+def test_cli_reports_the_release_contract(
     release_fixture: cabc.Callable[[str], tuple[Path, Path]],
     capsys: pytest.CaptureFixture[str],
+    case: CliCase,
 ) -> None:
-    """The CLI exits zero and states the contract holds for a valid release."""
-    repository, staged_dir = release_fixture(WORKSPACE_VERSION)
+    """The CLI exits with the contract's status and reports on its stream."""
+    repository, staged_dir = release_fixture(case.requirement)
 
-    status = _main(["--repository", str(repository), "--staged-dir", str(staged_dir)])
+    actual = _main(["--repository", str(repository), "--staged-dir", str(staged_dir)])
 
-    assert status == 0, "a satisfied release contract must exit successfully"
-    assert "require the current workspace release version" in capsys.readouterr().out, (
-        "a satisfied release must report the contract holds"
+    assert actual == case.status, (
+        f"a {case.requirement} bound must exit with {case.status}"
     )
-
-
-def test_cli_reports_a_stale_bound(
-    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The CLI exits one and reports the stale bound on standard error."""
-    repository, staged_dir = release_fixture("0.6.0")
-
-    status = _main(["--repository", str(repository), "--staged-dir", str(staged_dir)])
-
-    assert status == 1, "a violated release contract must exit with status one"
-    assert "is older than workspace release" in capsys.readouterr().err, (
-        "a stale bound must be reported on standard error"
+    assert case.message in getattr(capsys.readouterr(), case.stream), (
+        f"the contract outcome must be reported on standard {case.stream}"
     )
