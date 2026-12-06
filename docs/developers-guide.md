@@ -710,15 +710,19 @@ the script's working directory and names both the report and the reader
 absolutely, so a step that resolved either relative to its working directory
 fails the contract here rather than on the runner.
 
-`make publish-check` depends on `stage-published-gpui-e2e`, which packages into
-a directory of its own (`target/published-gpui-e2e-package`, passed as
-`--target-dir`) and so works under any `CARGO_TARGET_DIR` or
-`build.target-dir`. Five other paths in the Makefile, including the
-`target/%/$(APP)` build rules, still name the target directory literally, so
-none of them work under a `CARGO_TARGET_DIR` that points outside the tree. Run
-those targets without such an override. Making them read the directory from
-`cargo metadata` would be a Makefile-wide change rather than a fix to one
-recipe, and is worth doing only if the shared-cache layout is wanted here.
+`make publish-check` depends on `check-published-workspace-dependencies`, which
+depends on `stage-published-gpui-e2e`. Staging packages into a directory of its
+own (`target/published-gpui-e2e-package`, passed as `--target-dir`) and so
+works under any `CARGO_TARGET_DIR` or `build.target-dir`. The intermediate
+target then runs `scripts/check_published_workspace_dependencies.py`, which
+reads the generated manifest of every package in the `lading.toml` release
+train and rejects an internal dependency lower bound older than the workspace
+release. Five other paths in the Makefile, including the `target/%/$(APP)`
+build rules, still name the target directory literally, so none of them work
+under a `CARGO_TARGET_DIR` that points outside the tree. Run those targets
+without such an override. Making them read the directory from `cargo metadata`
+would be a Makefile-wide change rather than a fix to one recipe, and is worth
+doing only if the shared-cache layout is wanted here.
 
 lading is pinned four times: in `ci.yml`, in the Makefile's `LADING_REF`, in
 `pyproject.toml`'s `python-tools` dependency group for a bare `uv run lading`,
@@ -2238,13 +2242,14 @@ e2e-published-gpui: stage-published-gpui-e2e
 ```
 
 The target packages `rstest-bdd-patterns`, `rstest-bdd-policy`,
-`rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`, and
-`rstest-bdd-harness-gpui` in dependency order, then extracts their normalized
-artefacts below `target/published-gpui-e2e/`. Cargo removes workspace path
-dependencies when packaging, so the staged GPUI harness manifest keeps
-`gpui = "0.2.2"` without the `vendor/gpui` path. The fixture's
-`[patch.crates-io]` table points only the rstest-bdd crates at those extracted
-artefacts; its own `gpui` dependency remains the crates.io package.
+`rstest-bdd-harness`, `rstest-bdd-macros`, `rstest-bdd`,
+`rstest-bdd-harness-gpui`, `rstest-bdd-harness-tokio`, and `cargo-bdd` in
+dependency order, then extracts their normalized artefacts below
+`target/published-gpui-e2e/`. Cargo removes workspace path dependencies when
+packaging, so the staged GPUI harness manifest keeps `gpui = "0.2.2"` without
+the `vendor/gpui` path. The fixture's `[patch.crates-io]` table points only the
+rstest-bdd crates at those extracted artefacts; its own `gpui` dependency
+remains the crates.io package.
 
 The fixture has an empty `[workspace]` table and a local `rust-toolchain.toml`
 pinned to `nightly-2026-08-07`. The target changes into the fixture before
@@ -3581,7 +3586,9 @@ The published-GPUI staging step packages each crate in
 crates through `PUBLISHED_GPUI_E2E_PACKAGE_PATCHES`. Cargo resolves a package's
 dev-dependencies while it prepares the package, even though they are stripped
 from the published manifest, so `rstest-bdd-harness-tokio` is patched there for
-resolution but stays out of the packaged set: the fixture does not depend on it.
+resolution. It is also packaged, because the release-contract gate examines the
+generated manifest of every package in the `lading.toml` release train even
+though the fixture does not depend on it.
 
 ##### Channels
 

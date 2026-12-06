@@ -30,7 +30,9 @@ code uses a new `rstest-bdd-patterns` API.
 package `Cargo.toml` in the configured release order and fails when a published
 workspace dependency has a lower bound older than the workspace release. This
 protects package verification, where Cargo removes local `path` dependencies
-and resolves the declared crates.io versions.
+and resolves the declared crates.io versions. The design rationale is recorded
+in
+[section 3.15 of the design document](rstest-bdd-design.md#315-unified-workspace-release-invariant).
 
 `rstest-bdd-macros` generated wrappers reference the hidden
 `rstest_bdd::step_return` bridge. Release compatible macro and runtime versions

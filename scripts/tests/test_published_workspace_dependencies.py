@@ -9,6 +9,8 @@ from check_published_workspace_dependencies import (
     parse_version,
     validate_staged_package_manifests,
 )
+from hypothesis import given
+from hypothesis import strategies as st
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -125,5 +127,35 @@ def test_parses_cargo_version_lower_bounds(
 @pytest.mark.parametrize("requirement", ["<0.6.1", "<=0.6.1", ">0.6.1"])
 def test_rejects_requirements_without_a_lower_bound(requirement: str) -> None:
     """Upper-only requirements cannot guarantee the current release API."""
+    with pytest.raises(ReleaseContractError, match="cannot determine"):
+        parse_version(requirement, "dependency")
+
+
+NUMERIC_BOUND = st.tuples(
+    st.integers(min_value=0, max_value=9),
+    st.integers(min_value=0, max_value=20),
+    st.integers(min_value=0, max_value=50),
+)
+
+
+@given(bounds=st.lists(NUMERIC_BOUND, min_size=1, max_size=4))
+def test_property_lower_bound_is_the_highest_clause(
+    bounds: list[tuple[int, int, int]],
+) -> None:
+    """A multi-clause requirement's bound is its highest explicit lower bound."""
+    requirement = ", ".join(".".join(map(str, bound)) for bound in bounds)
+
+    assert parse_version(requirement, "dependency") == max(bounds), (
+        "the lower bound must be the maximum of the requirement's clauses"
+    )
+
+
+@given(operator=st.sampled_from(["<", "<=", ">"]), bound=NUMERIC_BOUND)
+def test_property_rejects_upper_only_requirements(
+    operator: str, bound: tuple[int, int, int]
+) -> None:
+    """A requirement with only upper bounds has no lower bound to check."""
+    requirement = operator + ".".join(map(str, bound))
+
     with pytest.raises(ReleaseContractError, match="cannot determine"):
         parse_version(requirement, "dependency")

@@ -3752,6 +3752,19 @@ Figure: A lock result is routed either to the standard-library API when
 poisoning must propagate, or to the helper matching its lock kind, and every
 recovery branch continues with the recovered state.
 
+### 3.15 Unified workspace release invariant
+
+The publishable crates release as one version. When a crate adds, removes, or
+changes a public API that another publishable crate consumes, the unified
+workspace version moves and the dependents declare a lower bound at least that
+new version; dependencies publish before their dependents. `make publish-check`
+enforces the bound: `check-published-workspace-dependencies` reads Cargo's
+generated package manifest for every package in the `lading.toml` release train
+and rejects an internal dependency lower bound older than the workspace
+release, before Lading's dry run compiles the packaged crates. The procedure is
+documented in the
+[release guide](releasing-crates.md#unified-release-invariant).
+
 ### Scenario state management design (2025-03-16)
 
 - Added a dedicated `state` module exposing `Slot<T>` to encapsulate shared
