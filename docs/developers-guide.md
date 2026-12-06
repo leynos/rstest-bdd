@@ -3438,12 +3438,25 @@ External call-sites may use only `resolve_test_attribute_hint_for_policy_path`
 and `resolve_test_attribute_hint_for_harness_path`. The triple table and
 generic resolver remain private to `rstest-bdd-policy`.
 
-Add a first-party adapter by adding exactly one
-`(harness path, policy path, hint)` triple row. Do not add a parallel table in
-a consuming crate, because that would reintroduce the drift risk addressed by
-ADR-004. The removed drift-guard test is unnecessary because both lookups agree
-by construction; `resolves_attribute_policy_paths` and `resolves_harness_paths`
-pin the public resolver behaviour.
+Add a first-party adapter in two places:
+
+1. Add one `(harness path, policy path, hint)` row to
+   `FIRST_PARTY_ADAPTER_HINTS` in `crates/rstest-bdd-policy/src/lib.rs`.
+2. Add a `CrateSpec` in `crates/rstest-bdd-macros/src/codegen/mod.rs` whose
+   `hint_path` is `Some(<HARNESS_PATH>)`, and include that specification in the
+   list searched by `first_party_adapter_spec`.
+
+`CrateSpec.hint_path` records the canonical harness path rather than the hint
+itself. `first_party_adapter_attribute_hint` passes that path to
+`resolve_test_attribute_hint_for_harness_path`, so canonical, imported, and
+renamed adapter roots all read the same table.
+
+Do not add a parallel hint table in a consuming crate, because that would
+reintroduce the drift risk addressed by ADR-004. The removed drift-guard test
+is unnecessary because both lookups agree by construction;
+`resolves_attribute_policy_paths` and `resolves_harness_paths` pin the public
+resolver behaviour, and `a_renamed_gpui_dependency_resolves_the_gpui_hint`
+covers the renamed-root fallback.
 
 #### Path constants
 

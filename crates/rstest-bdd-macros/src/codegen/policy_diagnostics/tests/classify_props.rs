@@ -338,6 +338,24 @@ fn a_renamed_dependency_is_recognized_through_its_root() {
 }
 
 #[test]
+fn a_renamed_gpui_dependency_resolves_the_gpui_hint() {
+    let path = match syn::parse_str::<syn::Path>("tok::GpuiHarness") {
+        Ok(path) => path,
+        Err(error) => panic!("the path should parse: {error}"),
+    };
+
+    let class = match classify_harness_path(&path, &TestResolver::renamed("tok")) {
+        Ok(class) => class,
+        Err(error) => panic!("the test resolver cannot fail: {error}"),
+    };
+    assert_eq!(
+        class,
+        SlotClass::Recognized(TestAttributeHint::RstestWithGpuiTest),
+        "a renamed GPUI root must resolve the GPUI hint from the shared table"
+    );
+}
+
+#[test]
 fn the_policy_slot_uses_the_policy_table() {
     let path = match syn::parse_str::<syn::Path>("rstest_bdd_harness::DefaultAttributePolicy") {
         Ok(path) => path,
