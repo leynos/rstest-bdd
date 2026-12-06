@@ -8,6 +8,7 @@ import pytest
 from check_published_workspace_dependencies import (
     ReleaseContractError,
     VersionKey,
+    _main,
     parse_version,
     validate_staged_package_manifests,
 )
@@ -207,3 +208,74 @@ def test_checks_a_renamed_internal_dependency(
         ReleaseContractError, match=r"rstest-bdd-patterns lower bound 0\.6\.0"
     ):
         validate_staged_package_manifests(repository, staged_dir)
+
+
+STAGED_MACROS_MANIFEST = (
+    '[package]\nname = "rstest-bdd-macros"\nversion = "0.6.1"\n'
+    "\n[dependencies]\nrstest-bdd-patterns = {version}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("corruption", "message"),
+    [
+        ("remove-manifest", "cannot read"),
+        ("invalid-toml", "cannot read"),
+        ("non-string-version", "must be a string version requirement"),
+        ("invalid-order", "must be a list of package names"),
+    ],
+)
+def test_rejects_malformed_staged_releases(
+    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+    corruption: str,
+    message: str,
+) -> None:
+    """A malformed staged manifest or release train fails closed."""
+    repository, staged_dir = release_fixture(WORKSPACE_VERSION)
+    macros = staged_dir / f"rstest-bdd-macros-{WORKSPACE_VERSION}" / "Cargo.toml"
+
+    match corruption:
+        case "remove-manifest":
+            macros.unlink()
+        case "invalid-toml":
+            macros.write_text("this is not toml [", encoding="utf-8")
+        case "non-string-version":
+            macros.write_text(
+                STAGED_MACROS_MANIFEST.format(version="{ version = 1 }"),
+                encoding="utf-8",
+            )
+        case "invalid-order":
+            write_manifest(repository / "lading.toml", "[publish]\norder = 3\n")
+
+    with pytest.raises(ReleaseContractError, match=message):
+        validate_staged_package_manifests(repository, staged_dir)
+
+
+def test_cli_reports_a_satisfied_release(
+    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI exits zero and states the contract holds for a valid release."""
+    repository, staged_dir = release_fixture(WORKSPACE_VERSION)
+
+    status = _main(["--repository", str(repository), "--staged-dir", str(staged_dir)])
+
+    assert status == 0, "a satisfied release contract must exit successfully"
+    assert "require the current workspace release version" in capsys.readouterr().out, (
+        "a satisfied release must report the contract holds"
+    )
+
+
+def test_cli_reports_a_stale_bound(
+    release_fixture: cabc.Callable[[str], tuple[Path, Path]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI exits one and reports the stale bound on standard error."""
+    repository, staged_dir = release_fixture("0.6.0")
+
+    status = _main(["--repository", str(repository), "--staged-dir", str(staged_dir)])
+
+    assert status == 1, "a violated release contract must exit with status one"
+    assert "is older than workspace release" in capsys.readouterr().err, (
+        "a stale bound must be reported on standard error"
+    )
