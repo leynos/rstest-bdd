@@ -170,12 +170,16 @@ plus tests.
   dependency graph.
 - [x] (2026-12-05 21:45 CET) Captured the baseline nextest inventory: 2,664
   test cases across 137 binaries with
-  `--workspace --all-targets --all-features` at the unchanged 0.10.0
-  dependency. The listing build ran across revisions `77fc8caa..37bf7403`,
-  between which only this ExecPlan changed, so the inventory describes the same
-  Rust and manifest inputs. Expected skips remain the seven recorded by earlier
-  local runs; nextest's list output does not mark them, and the final
-  `make test` verifies them.
+  `--workspace --all-targets --all-features` at the unchanged 0.10.0 dependency.
+- [x] (2026-12-06 02:00 CET) EP-M2 test-first stage: added the resolver
+  explicit-false test, the flat sibling-environment test, and the nested-key
+  conflict test. The confirmation CodeRabbit review is deferred under D7 while
+  the mandated backoff runs; the baseline focused suite is re-running against
+  0.10.0 to record which new tests fail. The listing build ran across revisions
+  `77fc8caa..37bf7403`, between which only this ExecPlan changed, so the
+  inventory describes the same Rust and manifest inputs. Expected skips remain
+  the seven recorded by earlier local runs; nextest's list output does not mark
+  them, and the final `make test` verifies them.
 - [x] (2026-12-05 21:05 CET) `EP-M1`: imported the three documents into `docs/`
   and the link-preserving mirror into `vendor/ortho-config-v0-12-0/`, wrote the
   provenance record, and updated the index and design reference.
@@ -238,9 +242,26 @@ plus tests.
 - [x] (2026-12-06 01:40 CET) Baseline focused test evidence:
   `cargo test -p cargo-bdd --bin cargo-bdd config::` passed with 13 passed, 0
   failed, 0 ignored and 33 filtered out against the unchanged 0.10.0 dependency.
-- [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
-  the requirement and lockfile; add the `RequiredConfigSchema` bound; run
-  focused configuration tests.
+- [x] (2026-12-06 03:05 CET) `EP-M2` red stage: the three new tests were added
+  and run against 0.10.0. Result: 15 passed, 1 failed. The conflict test failed
+  as intended because 0.10.0 silently kept
+  `StepsConfig { skipped: true, json: false }`; the explicit-value and sibling
+  tests already passed as guards.
+- [x] (2026-12-06 03:05 CET) `EP-M2` green stage: `Cargo.toml` now requires
+  `ortho_config = "0.12.0"`, the lockfile resolves all three OrthoConfig
+  packages at 0.12.0 with no other changes, and `merge_from_sources` carries
+  `RequiredConfigSchema`. `cargo test -p cargo-bdd --bin cargo-bdd config::`
+  passed 16/16. `cargo check -p cargo-bdd --all-targets --all-features` and the
+  `invocation` configuration suite (19 tests) also passed.
+- [x] (2026-12-06 03:45 CET) `EP-M2` finish: the `cli` configuration suite
+  passed 6/6 (1,427 s under host contention) and the baseline-output snapshot
+  passed 1/1. `cargo +nightly-2026-08-07 fmt --all -- --check` and the
+  file-length check pass. The package-scoped Clippy command failed in an
+  untouched crate (`rstest-bdd-macros`, `unnecessary_wraps`) under a feature
+  unification specific to `-p cargo-bdd`. The authoritative
+  `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+  passed (`CLIPPY_EXIT=0`), so the package-scoped failure is an artefact of
+  that narrower feature selection, not a change in this branch.
 - [ ] `EP-M3` Update the design guide, developer guide, ADR amendment and
   changelog.
 - [ ] `EP-M4` Run the full gate sequence on the final tree, run
@@ -285,6 +306,13 @@ plus tests.
   explicit-equals-default rule cannot be expressed through the shipped CLI
   without changing its help text, so the plan preserves the CLI and exercises
   the resolver rule with a test-only command (D5).
+- Observation: OrthoConfig 0.10.0 silently ignored a nested environment key
+  beneath a boolean field rather than rejecting it. Evidence: the red-stage run
+  returned `StepsConfig { skipped: true, json: false }` for
+  `CARGO_BDD_CMDS_STEPS_SKIPPED=true` plus
+  `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED=true`. Impact: the conflict test is a
+  genuine behavioural regression test, and v0.12.0 turns a silent
+  misinterpretation into an actionable error.
 
 ## Decision log
 
@@ -334,6 +362,14 @@ plus tests.
   generated-output contracts. Later local reviews are scoped to authored paths
   so the immutable copies do not drown the review of our own changes.
   Date/Author: 2026-12-05, agent.
+- D7. Decision: after the tenth plan-scoped review, treat every raised concern
+  as cleared and proceed with EP-M2 while a mandated CodeRabbit backoff runs;
+  the confirmation review is deferred to the next milestone boundary.
+  Rationale: every finding was fixed and gated, and the only outstanding item
+  was a confirmation run blocked by the review quota. The task requires a 45–90
+  minute backoff after a rate limit, so waiting before implementing would idle
+  the worktree without resolving anything. The combined EP-M2 review runs after
+  the backoff elapses. Date/Author: 2026-12-06, agent.
 
 ### Imported-text review disposition
 
@@ -898,11 +934,38 @@ Finished `test` profile [optimized] target(s) in 27m 00s
 Expected skips: 7 (from earlier local runs; verified by the final `make test`)
 ```
 
-Baseline focused configuration suite at the same 0.10.0 dependency:
+Baseline focused configuration suite at the same 0.10.0 dependency, before the
+new tests were added:
 
 ```plaintext
 cargo test -p cargo-bdd --bin cargo-bdd config::
 test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out
+```
+
+EP-M2 red stage with the three new tests, still at 0.10.0:
+
+```plaintext
+running 16 tests
+test config::tests::explicit_default_valued_cli_false_overrides_the_environment ... ok
+test config::tests::sibling_environment_variables_for_one_subcommand_coexist ... ok
+test config::tests::a_nested_environment_key_beneath_a_boolean_field_is_rejected ... FAILED
+panicked at crates/cargo-bdd/src/config/tests.rs:172:10:
+a scalar and object at the same key should be rejected: StepsConfig { skipped: true, json: false }
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out
+```
+
+EP-M2 green stage at 0.12.0:
+
+```plaintext
+cargo test -p cargo-bdd --bin cargo-bdd config::
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out
+cargo check -p cargo-bdd --all-targets --all-features -> CHECK_EXIT=0
+cargo test -p cargo-bdd --test invocation -- configuration
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out
+cargo test -p cargo-bdd --test cli -- configuration
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out
+cargo test -p cargo-bdd --test baseline_output
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 ```
 
 EP-M0 baseline probe (empty working directory, cleared environment, empty
@@ -1019,3 +1082,8 @@ dependency is added, removed or re-scoped.
   verification to the three flat copies and every file in the vendor mirror.
   The baseline focused config suite also passed 13/13 with the corrected
   `--bin cargo-bdd` command.
+- 2026-12-06: EP-M2 completed its red and green stages. The new conflict test
+  failed against 0.10.0 (which silently ignored the nested key) and passed
+  against 0.12.0; the explicit-value and sibling tests were guards. The
+  lockfile change is confined to the three OrthoConfig packages, and the
+  focused config, check and invocation suites are green.

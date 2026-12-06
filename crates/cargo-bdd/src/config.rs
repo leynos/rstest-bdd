@@ -23,6 +23,7 @@ use ortho_config::{
     OrthoConfig,
     OrthoResult,
     ProcessEnv,
+    RequiredConfigSchema,
     SharedScanEnvSource,
     SubcommandCliMatches,
     SubcommandFileContext,
@@ -170,6 +171,7 @@ fn merge_from_sources<T>(
 ) -> OrthoResult<T>
 where
     T: OrthoConfig
+        + RequiredConfigSchema
         + Serialize
         + serde::de::DeserializeOwned
         + Default
