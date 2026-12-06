@@ -232,6 +232,12 @@ plus tests.
 - [x] (2026-12-06 00:40 CET) Ninth CodeRabbit review (scoped to this plan)
   found one consistency gap: the conformance basis said there were two
   behavioural fixes. It now names the single observable change.
+- [x] (2026-12-06 01:40 CET) Tenth CodeRabbit review (scoped to this plan)
+  found that the checksum command covered only the six guide copies. It now
+  hashes the three flat copies and every file in the vendor mirror.
+- [x] (2026-12-06 01:40 CET) Baseline focused test evidence:
+  `cargo test -p cargo-bdd --bin cargo-bdd config::` passed with 13 passed, 0
+  failed, 0 ignored and 33 filtered out against the unchanged 0.10.0 dependency.
 - [ ] `EP-M2` Add the regression tests and record their baseline verdicts; bump
   the requirement and lockfile; add the `RequiredConfigSchema` bound; run
   focused configuration tests.
@@ -705,7 +711,8 @@ no-profile decisions, and the Windows/extends applicability. Add a dated
 `## Amendments` section to ADR 0026, following the ADR-0028 precedent, so the
 accepted decision names the current version without rewriting its history. Add
 the Unreleased changelog entry. Run `make fmt` after the documentation edits,
-then re-check the six imported-file checksums and inspect `git diff` so the
+then re-check every checksum recorded in the v0.12.0 provenance tables, for
+both the flat copies and the whole vendor mirror, and inspect `git diff` so the
 formatter has not touched the verbatim copies or unrelated documents. Finish
 with `make check-fmt`, `make markdownlint` and `make spelling`.
 
@@ -763,10 +770,9 @@ EP-M1:
 sha256sum \
   docs/ortho-config-users-guide.md \
   docs/ortho-config-v0-11-0-migration-guide.md \
-  docs/ortho-config-v0-12-0-migration-guide.md \
-  vendor/ortho-config-v0-12-0/docs/users-guide.md \
-  vendor/ortho-config-v0-12-0/docs/v0-11-0-migration-guide.md \
-  vendor/ortho-config-v0-12-0/docs/v0-12-0-migration-guide.md
+  docs/ortho-config-v0-12-0-migration-guide.md
+find vendor/ortho-config-v0-12-0 -type f -print0 \
+  | sort -z | xargs -0 sha256sum
 mdtablefix --check --git --include-untracked --wrap --renumber --breaks --ellipsis --fences
 markdownlint-cli2 "docs/ortho-config-*.md" "vendor/ortho-config-v0-12-0/**/*.md"
 make markdownlint
@@ -802,10 +808,9 @@ git diff --stat
 sha256sum \
   docs/ortho-config-users-guide.md \
   docs/ortho-config-v0-11-0-migration-guide.md \
-  docs/ortho-config-v0-12-0-migration-guide.md \
-  vendor/ortho-config-v0-12-0/docs/users-guide.md \
-  vendor/ortho-config-v0-12-0/docs/v0-11-0-migration-guide.md \
-  vendor/ortho-config-v0-12-0/docs/v0-12-0-migration-guide.md
+  docs/ortho-config-v0-12-0-migration-guide.md
+find vendor/ortho-config-v0-12-0 -type f -print0 \
+  | sort -z | xargs -0 sha256sum
 make check-fmt
 make markdownlint
 make spelling
@@ -891,6 +896,13 @@ this ExecPlan changed):
 Finished `test` profile [optimized] target(s) in 27m 00s
 2,664 test cases across 137 test binaries
 Expected skips: 7 (from earlier local runs; verified by the final `make test`)
+```
+
+Baseline focused configuration suite at the same 0.10.0 dependency:
+
+```plaintext
+cargo test -p cargo-bdd --bin cargo-bdd config::
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out
 ```
 
 EP-M0 baseline probe (empty working directory, cleared environment, empty
@@ -1003,3 +1015,7 @@ dependency is added, removed or re-scoped.
   downgrading the lockfile.
 - 2026-12-06: The ninth, plan-scoped review corrected the conformance basis to
   name the single observable behavioural change.
+- 2026-12-06: The tenth, plan-scoped review widened the post-format checksum
+  verification to the three flat copies and every file in the vendor mirror.
+  The baseline focused config suite also passed 13/13 with the corrected
+  `--bin cargo-bdd` command.
