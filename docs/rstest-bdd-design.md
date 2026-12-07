@@ -1359,11 +1359,13 @@ migration to the explicit form
 
 When the runtime compatibility alias is activated, the generated scenario test
 function is synchronous (not `async fn`), and the `TokioHarness` provides the
-Tokio current-thread runtime for step execution. Async step definitions are not
-supported under this mode; they will be rejected at runtime by the synchronous
-step wrapper's runtime detection check. Users requiring async step functions
-should use explicit `async fn` scenario tests with manual `#[tokio::test]`
-annotation instead.
+Tokio current-thread runtime for step execution. Async step definitions are
+awaited to completion under this mode, exactly as under the explicit harness
+form: the harness awaits the scenario body, and each async step runs through
+its native async handler
+([ADR-0031](adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md)).
+Users no longer need to move such scenarios to manual `#[tokio::test]`
+bindings.
 
 #### 2.5.6 Unwind and skip handling
 
