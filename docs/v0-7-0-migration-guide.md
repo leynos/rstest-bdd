@@ -105,6 +105,20 @@ encoded `String`, while `skip_message()` reads an `ExecutionError` and returns
 to tell a skip apart from a non-skip error; `skip_message()` returns `None` for
 a skip that carries no message.
 
+### Scenarios under `Rule:` now run
+
+`#[scenario]` and `scenarios!` previously read only `Feature::scenarios`, so
+scenarios declared under a Gherkin `Rule:` generated no test and produced no
+diagnostic. They now generate tests. A rule-owned case runs the feature
+background, then its rule background, then its own steps, and inherits feature,
+rule, and scenario tags in that order. `scenarios!` names rule-owned tests
+`{feature_stem}_{rule}_{scenario}`; names of feature-level cases are unchanged,
+and rule-owned cases follow feature-level cases in `index =` order.
+
+A suite whose rules contain failing or undefined scenarios that never ran
+before will now report them. Fix those scenarios, or filter them out with
+`tags =` until they are ready.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in
@@ -431,6 +445,9 @@ cannot be suppressed.
   `StepExecution::Skipped` in the producer and `ExecutionError::skip_message()`
   in the consumer.
   [Details](#replace-encode_skip_message-and-decode_skip_message).
+- [ ] Run suites that use `Rule:` blocks once. Scenarios that previously never
+  ran now generate tests; feature-level names and indices are unchanged.
+  [Details](#scenarios-under-rule-now-run).
 
 ## Common errors
 
