@@ -222,8 +222,10 @@ fn abandoned_scenario_is_not_recorded_as_passed() {
     assert_eq!(
         after_completion,
         before + 1,
-        "a scenario that runs to completion should be recorded as passed, which shows the \
-         abandonment check below can observe a record"
+        concat!(
+            "a scenario that runs to completion should be recorded as passed, which shows the ",
+            "abandonment check below can observe a record",
+        )
     );
 
     let outcome = catch_unwind(abandoning_harness_drops_the_scenario);
@@ -234,13 +236,17 @@ fn abandoned_scenario_is_not_recorded_as_passed() {
     assert_eq!(
         take_progress(),
         ["entered", "dropped"],
-        "the step should have been suspended, not unreached, when the harness dropped the body, \
-         and its future should have been dropped without being resumed"
+        concat!(
+            "the step should have been suspended, not unreached, when the harness dropped the ",
+            "body, and its future should have been dropped without being resumed",
+        )
     );
     assert_eq!(
         recorded_passes(),
         after_completion,
-        "a scenario dropped while a step was suspended never finished and must not be recorded \
-         as passed"
+        concat!(
+            "a scenario dropped while a step was suspended never finished and must not be ",
+            "recorded as passed",
+        )
     );
 }

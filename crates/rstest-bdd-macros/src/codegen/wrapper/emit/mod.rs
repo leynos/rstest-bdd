@@ -127,8 +127,9 @@ fn generate_sync_wrapper_from_async(
                                 "already active and the step was run synchronously, ",
                                 "so nothing can resume it \u{2014} run the scenario ",
                                 "through a harness that awaits the scenario body, such ",
-                                "as `rstest_bdd_harness_tokio::TokioHarness`, or use an ",
-                                "`async fn` scenario signature instead",
+                                "as `rstest_bdd_harness_tokio::TokioHarness`, await ",
+                                "`ScenarioRunRequest::run_async` in a custom harness, or ",
+                                "use an `async fn` scenario signature instead",
                             ).to_string(),
                         })
                     }

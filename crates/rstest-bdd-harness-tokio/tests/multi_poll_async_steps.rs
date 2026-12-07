@@ -187,8 +187,10 @@ fn both_observations_name_the_harness_runtime(world: &World) {
     assert_eq!(
         world.observed_runtimes,
         [harness_runtime, harness_runtime],
-        "a step must run on the harness runtime before and after it suspends; a second runtime \
-         would mean one was nested inside the harness"
+        concat!(
+            "a step must run on the harness runtime before and after it suspends; a second ",
+            "runtime would mean one was nested inside the harness",
+        )
     );
 }
 

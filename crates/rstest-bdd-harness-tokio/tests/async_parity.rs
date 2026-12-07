@@ -223,8 +223,10 @@ fn outcome_matches_the_native_async_path(
 
     assert_eq!(
         harness_outcome, native_outcome,
-        "the harness-driven scenario should run the same steps and fail the same way as the \
-         native async scenario"
+        concat!(
+            "the harness-driven scenario should run the same steps and fail the same way as ",
+            "the native async scenario",
+        )
     );
     assert_eq!(
         harness_outcome.events,
