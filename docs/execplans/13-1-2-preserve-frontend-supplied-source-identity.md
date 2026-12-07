@@ -7,7 +7,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 proceeds.
 
 Status: DRAFT — revised after the expert-panel review (D12) and rebased onto
-`origin/main` at `ceeb4639` (D14-D19), awaiting approval. No implementation may
+`origin/main` at `d170154d` (D14-D20), awaiting approval. No implementation may
 begin until the plan is explicitly approved.
 
 ## Purpose / big picture
@@ -220,7 +220,7 @@ conflict in `Decision log`, and escalate.
   with several sequential `let … else` or `?` blocks is split into named
   helpers rather than suppressed. A fallible `rstest` fixture is consumed by a
   test that returns `Result` and applies `?` to it (`AGENTS.md`, #943; D16).
-- Risk: `make test`'s `--no-default-features` leg (`Makefile` lines 134-158)
+- Risk: `make test`'s `--no-default-features` leg (`Makefile` lines 137-161)
   runs every new binary again with diagnostics off. Severity: low. Likelihood:
   medium. Mitigation: run the focused `--no-default-features` loop in
   `Concrete steps` before each gate.
@@ -297,6 +297,9 @@ conflict in `Decision log`, and escalate.
   2,588 workspace and 830 no-default-features tests passed), `make typecheck`,
   `make markdownlint`, and `make nixie`; the preparation lane no longer times
   out on a loaded host.
+- [x] (2026-12-07) Rebased onto `origin/main` at `d170154d` (ten commits,
+  `ceeb4639..d170154d`); ten plan commits replayed without conflict. Two line
+  citations moved; the test-support and lock conventions are recorded in D20.
 - [ ] Approval of the plan by the user.
 - [ ] EP-M1: characterization tests and the error-shape tripwire (green).
 - [ ] EP-M2: opaque failure, step and scenario identity (red recorded, then
@@ -657,6 +660,29 @@ conflict in `Decision log`, and escalate.
   at `ceeb4639`. Rationale: the range changes no contract this plan builds on,
   and the one stale claim (the complexity threshold) is corrected rather than
   carried.
+
+- D20. Rebase onto `d170154d` (2026-12-07). Decision: (a) #751 moved shared
+  library test helpers into `rstest_bdd::test_support`, behind the
+  `test-support` feature and reached through a self dev-dependency, with
+  `tests/support/mod.rs` as the re-export shim. Scenario glue stays under
+  `tests/`. D8's reuse of `tests/parser_neutral_runner/support.rs` is glue (the
+  `Bench` fixture, its registered steps, and the accessors its `Then` steps
+  read), so it stays a `#[path]` include, as `tests/step_registry/main.rs`
+  already includes `../common/async_wrapper.rs`. A helper that both binaries
+  need and that is not glue goes into `src/test_support.rs` instead, and counts
+  against the scope tolerance. (b) #752 made
+  `rstest_bdd_patterns::MutexExt::lock_ignoring_poison` the one way to recover
+  a poisoned lock; the plan's tests hold no `Mutex`, and any that gains one
+  uses it. (c) #996, #998, #917, and #1006 change nested-Cargo process
+  handling, offline Cargo children, nextest setup scripts, and the Whitaker
+  gate's offline fallback. `runner_sources` spawns no Cargo, so none applies.
+  (d) #887 (roadmap 11.2.3) and #754 change registry diagnostics and
+  policy-hint lookups; neither touches the runner, execution, or reporting
+  sources this plan cites, nor `ExecutionError`. (e) The `Makefile` and
+  `users-guide.md` citations were re-measured at `d170154d`; every other
+  citation, the file sizes, the locked `proptest` 1.12.0, roadmap phase 13, and
+  ADR-0018 are unchanged. Rationale: the range adds test conventions the plan's
+  tests must follow, and no contract this plan builds on.
 
 ## Outcomes & retrospective
 
@@ -1171,7 +1197,7 @@ pass after EP-M2 under
     (`line_text[..byte].chars().count() + 1`); using the step index to reach
     a frontend's own richer source map; and the fact that rendered messages
     carry only a path until 13.3.1. Rewrite the existing paragraph at
-    `users-guide.md` lines 2337-2342 that describes the old fallback.
+    `users-guide.md` lines 2437-2442 that describes the old fallback.
   - `docs/rstest-bdd-design.md` §2.6.4: a "Source-neutral diagnostics"
     paragraph recording D2-D5 and D11 and citing ADR-0018; §2.6's Stage 1
     paragraph (near line 1403) gains 13.1.2.
@@ -1440,3 +1466,7 @@ complexity signpost follows #980's Whitaker gate at 9, and D19 records the
 range audit. #989 removed the real-cargo-build test the plan never changed, so
 nothing was dropped; #986 already moved the preparation lane to
 `profile.local`. Effect on remaining work: none; no milestone has started.
+
+2026-12-07, revision 9: rebased onto `origin/main` at `d170154d`. Changed: two
+line citations, and D20 records #751's test-support layout and #752's lock
+helper. Effect on remaining work: none; no milestone has started.
