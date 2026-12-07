@@ -1,8 +1,8 @@
-//! Property tests for tolerant Rust step-definition indexing.
+//! Property tests for Rust step-index traversal.
 
 use proptest::prelude::*;
 
-use super::super::*;
+use super::*;
 
 #[derive(Clone, Debug)]
 enum GeneratedStepItem {
@@ -47,10 +47,12 @@ impl GeneratedRustSource {
             GeneratedStepKind::Invalid => format!("invalid_step_{}", self.next_function),
         };
         self.next_function += 1;
+
         match kind {
             GeneratedStepKind::Valid => self.expected_step_names.push(name.clone()),
             GeneratedStepKind::Invalid => self.expected_diagnostic_names.push(name.clone()),
         }
+
         self.append_indentation(indentation);
         match kind {
             GeneratedStepKind::Valid => self.source.push_str("#[given(\"valid\")]\n"),
@@ -86,7 +88,7 @@ impl GeneratedRustSource {
 fn generated_step_items() -> impl Strategy<Value = Vec<GeneratedStepItem>> {
     let leaf = prop_oneof![
         Just(GeneratedStepItem::Valid),
-        Just(GeneratedStepItem::Invalid)
+        Just(GeneratedStepItem::Invalid),
     ];
     prop::collection::vec(
         leaf.prop_recursive(2, 16, 3, |inner| {
@@ -98,18 +100,37 @@ fn generated_step_items() -> impl Strategy<Value = Vec<GeneratedStepItem>> {
 
 proptest! {
     #[test]
-    fn preserves_valid_steps_and_diagnostics_in_traversal_order(items in generated_step_items()) {
+    fn preserves_valid_steps_and_diagnostics_in_traversal_order(
+        items in generated_step_items(),
+    ) {
         let mut generated = GeneratedRustSource::default();
         generated.append_items(&items, 0);
-        let GeneratedRustSource { source, expected_step_names, expected_diagnostic_names, .. } = generated;
+        let GeneratedRustSource {
+            source,
+            expected_step_names,
+            expected_diagnostic_names,
+            ..
+        } = generated;
+
         let result = index_rust_source(PathBuf::from("generated.rs"), &source)
             .expect("generated source is valid Rust");
-        let indexed_step_names: Vec<_> = result.index.step_definitions.iter()
-            .map(|step| step.function.name.clone()).collect();
-        let diagnostic_names: Vec<_> = result.diagnostics.iter().filter_map(|diagnostic| match diagnostic {
-            RustStepIndexDiagnostic::MultipleStepAttributes { function } => Some(function.clone()),
-            RustStepIndexDiagnostic::InvalidStepAttributeArguments { .. } => None,
-        }).collect();
+        let indexed_step_names: Vec<_> = result
+            .index
+            .step_definitions
+            .iter()
+            .map(|step| step.function.name.clone())
+            .collect();
+        let diagnostic_names: Vec<_> = result
+            .diagnostics
+            .iter()
+            .filter_map(|diagnostic| match diagnostic {
+                RustStepIndexDiagnostic::MultipleStepAttributes { function } => {
+                    Some(function.clone())
+                }
+                RustStepIndexDiagnostic::InvalidStepAttributeArguments { .. } => None,
+            })
+            .collect();
+
         prop_assert_eq!(indexed_step_names, expected_step_names);
         prop_assert_eq!(diagnostic_names, expected_diagnostic_names);
     }

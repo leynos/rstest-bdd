@@ -1550,15 +1550,16 @@ workspace root; this is the only nextest configuration file the runner loads.
 The file sets the timeout policy for the test suite:
 
 - The default profile kills any test that runs past a 60 s `slow-timeout`
-  (`terminate-after = 1`, 5 s grace period) and applies a 90 m `global-timeout`
-  to the whole run. This gives the cargo-spawning group room for nested builds
-  without relaxing any per-test limit. The global timeout must stay above the
-  largest per-test budget below, or the run is killed before a test with that
-  budget can finish; `trybuild_nextest_override_preserves_timeout_contract`
-  enforces the ordering. The workflow contract that compares it with the
-  largest per-test budget reads only the default profile and its overrides,
-  because a profile's overrides apply only to runs under that profile, and
-  those runs carry the profile's own `global-timeout`.
+  (`terminate-after = 1`, 5 s grace period) and applies a 140 m
+  `global-timeout` to the whole run. This gives the cargo-spawning group room
+  for nested builds without relaxing any per-test limit. The global timeout
+  must stay above the largest per-test budget below, or the run is killed
+  before a test with that budget can finish;
+  `trybuild_nextest_override_preserves_timeout_contract` enforces the ordering.
+  The workflow contract that compares it with the largest per-test budget reads
+  only the default profile and its overrides, because a profile's overrides
+  apply only to runs under that profile, and those runs carry the profile's own
+  `global-timeout`.
 - The first `[[profile.default.overrides]]` entry gives the named
   `nested_fixture_preparation` tests an 80 m `slow-timeout` and the highest
   scheduling `priority`, `100`. Those tests compile the dependency graphs the
@@ -1575,9 +1576,10 @@ The file sets the timeout policy for the test suite:
   `make test` failed five times running in the `rstest-bdd::trybuild_macros`
   preparation, twice at the former 30-minute period and three times at the
   former nine-minute command bound, with up to 464 compile requests queued
-  ahead of it. The period is therefore 80 m, the most the 90 m `global-timeout`
-  leaves room for, and every nextest pass the Makefile runs uses the longer
-  `local` profile described below.
+  ahead of it. The period is therefore 80 m, comfortably inside the 140 m
+  `global-timeout` that must also cover the assertions which follow, and every
+  nextest pass the Makefile runs uses the longer `local` profile described
+  below.
 
   Two properties of nextest make its position load-bearing. Override precedence
   is first match in file order, not `priority`, so the entry must come before
@@ -1643,14 +1645,29 @@ The file sets the timeout policy for the test suite:
 - A fourth override raises the `slow-timeout` to 600 s for
   `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
   `cargo` commands for dependency tracking, rebuilding, and file addition.
-- All four overrides also place matching tests in a `cargo-spawning` test
+- All seven overrides also place matching tests in a `cargo-spawning` test
   group (`max-threads = 1`), so nested Cargo builds do not contend with each
-  other. The 90 m `global-timeout` is an operational ceiling sized for the
-  nested-fixture lane. R-6 uses `180 + 600 × 4 + 600 × 3 = 4,380 s` as its
-  reference scenario; the projected cold-cache increase is about 19 s for each
-  of roughly ten nested invocations, or 4,570 s total. The configured 90 m
-  ceiling is 5,400 s, which leaves 830 s above that projection, exceeding the
-  required 600 s reserve.
+  other. The 140 m `global-timeout` is an operational ceiling sized for the
+  nested-fixture lane. R-6 takes the one cold compile from the preparation
+  override, where it is now paid, rather than from the compile tests' 20 m
+  hang-detector periods: `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for
+  preparation, one cold CLI invocation, the `binary_test_support_cargo` example
+  build, the rebuild lane's three scenarios and the prelude fixtures. The
+  projected cold-cache increase is about 19 s for each of roughly ten nested
+  invocations, or 7,750 s total. The configured 140 m ceiling is 8,400 s, which
+  leaves 650 s above that projection, exceeding the required 600 s reserve.
+  `nested_cargo_run_retains_cold_build_reserve` reads every period from the
+  parsed configuration, so raising an override re-sizes the requirement it
+  enforces. It does not rewrite this paragraph: the figures above are a
+  snapshot that must be recalculated by hand when a period changes. A smaller
+  raise can therefore pass the test while leaving the prose stale.
+
+  The `nested_cargo_env` contract joins the same serialized group, but it
+  spawns shell stubs rather than a fixture build, so its period is a hang
+  detector and the projection above does not include it. The issue that asked
+  for the registration described a second fixture-copying harness; the helper
+  now has one implementation, and its own tests exercise that implementation
+  with synthetic environments.
 
   Milestone 1 of that risk measured a cold nested-fixture build before and
   after the alignment work. The "before" figure is a fixture resolving 30
@@ -1733,7 +1750,7 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
 | Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under the `local` profile                                        |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 90 m; 360 m under the `local` profile                                        |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under the `local` profile                                       |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the coverage jobs in `ci.yml` and `coverage-main.yml`                                   | 240 m                                                                        |
 
@@ -1766,7 +1783,7 @@ reads it from the configuration so a profile that raises it raises the
 requirement too.
 
 The watchdog is therefore sized as the global timeout, plus a termination
-allowance, plus a cold-build allowance: 90 m + 65 s + 15 m = 6,365 s. Both
+allowance, plus a cold-build allowance: 140 m + 65 s + 15 m = 9,365 s. Both
 coverage workflows declare 9,900 s (165 m) instead, because the shared
 compile-admission pool can stretch a cold instrumented build far beyond the
 measured 15 minutes and the watchdog is the tier that must never fire first.
@@ -2717,6 +2734,45 @@ CI's inherited backtrace setting otherwise adds platform-specific output. A
 test never changes its own process environment: direct mutation is unsafe under
 Rust 2024, violates the workspace's unsafe-code policy, and forces tests to run
 serially.
+
+### Shared nested-Cargo process support
+
+`rstest_bdd_harness::nested_cargo` owns nested-Cargo environment filtering,
+command construction, bounded execution and coverage-profile isolation. Any
+workspace crate needing nested-Cargo isolation may call it. Fixture-specific
+harnesses wrap their copy, stamp, manifest and assertion logic around this
+helper; they must not reimplement environment, timeout or pipe-draining logic.
+Use `ProfileDestination::ChildScratch` for incidental nested-build coverage so
+it cannot write to the parent driver's `LLVM_PROFILE_FILE` destination.
+
+The `nested-cargo-process-tree` feature is off by default. With it disabled, a
+timed-out nested `cargo` is killed but its `rustc` descendants may keep
+running, so test callers that spawn real builds should enable the feature —
+`rstest-bdd`'s own dev-dependencies do — to have the whole tree terminated. It
+stays opt-in so fixture crates that depend on this crate do not compile
+`process-wrap` inside the timed tests it protects.
+
+### In-crate test-support re-exports
+
+Shared library test support belongs in `src/test_support.rs`, behind a
+`test-support` feature and `#[cfg(any(test, feature = "test-support"))]`. The
+crate owns it; in-crate unit tests and same-crate integration tests may use it.
+Integration tests re-export it from `tests/support/mod.rs`; scenario glue stays
+under `tests/` and composes the support rather than extending it.
+
+`rstest-bdd` reaches its own support through a self dev-dependency so the
+feature is enabled for its integration test binaries, following the
+`rstest-bdd-harness` pattern above:
+
+```toml
+[dev-dependencies]
+rstest-bdd = { path = ".", features = ["test-support"] }
+```
+
+`rstest-bdd-macros` is an exception because `proc-macro = true` crates cannot
+export plain items, so their tests retain `#[path]` source inclusion. Keep the
+GPUI `RecordingLayer` local until a second consumer needs it, then promote it
+through this pattern.
 
 ### Fallible GPUI test boundaries
 

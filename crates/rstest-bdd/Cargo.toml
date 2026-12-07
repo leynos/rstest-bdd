@@ -52,6 +52,12 @@ insta.workspace = true
 # `--no-default-features`, which the D4 gate leg requires.
 serde_json.workspace = true
 rstest.workspace = true
+# Integration tests reach the in-crate test support through a self dev-dependency
+# so the `test-support` feature is enabled for this crate's own tests.
+# `default-features = false` keeps the `--no-default-features` leg genuinely
+# feature-free: without it the self edge re-enables `diagnostics` and that leg
+# would stop covering the configuration it exists to test.
+rstest-bdd = { path = ".", default-features = false, features = ["test-support"] }
 rstest-bdd-test-macros.workspace = true
 rstest-bdd-macros = { workspace = true, features = ["compile-time-validation"] }
 rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree"] }

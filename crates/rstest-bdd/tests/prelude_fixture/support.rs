@@ -6,6 +6,7 @@
 //! the two cannot warm different graphs.
 
 use std::{
+    collections::BTreeSet,
     env,
     fmt,
     io,
@@ -78,6 +79,25 @@ pub(crate) fn fixtures_root() -> PathBuf {
 /// directory warm.
 pub(crate) fn shared_target_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
+}
+
+/// The package names in one fixture's lockfile.
+pub(crate) fn lockfile_package_names(fixture: Fixture) -> io::Result<BTreeSet<String>> {
+    let text = open_fixture(fixture)?.read_to_string("Cargo.lock")?;
+    Ok(parse_lockfile_package_names(&text))
+}
+
+/// The package names in a Cargo lockfile's text.
+///
+/// Cargo writes each package as a `[[package]]` table whose `name` key starts
+/// its own line; a dependency reference is an indented array entry and has no
+/// key, so a line that begins `name = "` is always a package's own name.
+fn parse_lockfile_package_names(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("name = \""))
+        .filter_map(|rest| rest.strip_suffix('"'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Read a fixture's manifest as parsed TOML.
@@ -181,4 +201,32 @@ pub(crate) fn fixture_command(
     let mut command = nested_cargo::cargo_command(environment, &fixture_directory(fixture));
     command.args(["test", "--locked", "--offline"]).args(extra);
     command
+}
+
+#[cfg(test)]
+mod tests {
+    //! The lockfile reader, against the shapes a lockfile holds.
+
+    use super::parse_lockfile_package_names;
+
+    #[test]
+    fn only_a_packages_own_name_is_read() {
+        let text = concat!(
+            "version = 4\n\n",
+            "[[package]]\n",
+            "name = \"inventory\"\n",
+            "version = \"0.3.25\"\n",
+            "dependencies = [\n",
+            " \"rustversion\",\n",
+            "]\n\n",
+            "[[package]]\n",
+            "name = \"rustversion\"\n",
+        );
+        let names: Vec<String> = parse_lockfile_package_names(text).into_iter().collect();
+        assert_eq!(
+            names,
+            ["inventory", "rustversion"],
+            "a dependency reference is not a package name"
+        );
+    }
 }
