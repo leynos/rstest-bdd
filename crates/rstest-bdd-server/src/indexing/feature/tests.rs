@@ -1,5 +1,6 @@
 //! Tests for feature file indexing.
 
+use gherkin::StepType;
 use tempfile::TempDir;
 
 use super::*;
@@ -133,6 +134,232 @@ fn regular_scenario_not_indexed_as_outline() {
     assert!(
         index.scenario_outlines.is_empty(),
         "regular scenarios should not be indexed as outlines"
+    );
+}
+
+/// Slice the indexed normalized source at a span for span assertions.
+fn source_at(index: &FeatureFileIndex, span: gherkin::Span) -> &str {
+    index
+        .source
+        .get(span.start..span.end)
+        .expect("span should be valid for the indexed source")
+}
+
+#[test]
+fn indexes_rule_scenarios_and_outlines_exactly_once() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("mixed_rule.feature");
+    let feature = concat!(
+        "Feature: mixed rule\n",
+        "  Background:\n",
+        "    Given a feature setup\n",
+        "  Scenario: feature case\n",
+        "    When a feature action\n",
+        "  Rule: late fees\n",
+        "    Background:\n",
+        "      Given a rule setup\n",
+        "    Scenario: rule case\n",
+        "      Then a rule outcome\n",
+        "    Scenario Outline: rule outline\n",
+        "      Then a rule outcome with <value>\n",
+        "      Examples:\n",
+        "        | value |\n",
+        "        | one   |\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let texts: Vec<&str> = index.steps.iter().map(|step| step.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        vec![
+            "a feature setup",
+            "a feature action",
+            "a rule setup",
+            "a rule outcome",
+            "a rule outcome with <value>",
+        ],
+        "every rule step must be indexed exactly once, in source order",
+    );
+
+    assert_eq!(
+        index.scenario_outlines.len(),
+        1,
+        "only the rule's outline should be indexed as an outline",
+    );
+    let outline = index
+        .scenario_outlines
+        .first()
+        .expect("rule outline should be indexed");
+    assert_eq!(
+        outline.name, "rule outline",
+        "the indexed outline must be the rule-owned one",
+    );
+    assert!(
+        source_at(&index, outline.span).contains("Scenario Outline: rule outline"),
+        "the outline span must start at its own declaration",
+    );
+    assert_eq!(
+        outline.step_indices,
+        vec![4],
+        "outline step indices must point at the outline's own steps",
+    );
+    assert_eq!(
+        outline.background_step_indices,
+        vec![0, 2],
+        "outline backgrounds must include feature and rule background steps",
+    );
+
+    assert_eq!(
+        index.example_columns.len(),
+        1,
+        "the rule outline's Examples column must be indexed exactly once",
+    );
+    let column = index
+        .example_columns
+        .first()
+        .expect("rule outline example column should be indexed");
+    assert_eq!(
+        column.name, "value",
+        "the indexed Examples column must be the rule outline's header",
+    );
+    assert_eq!(
+        source_at(&index, column.span),
+        "value",
+        "column span must cover the header cell in the rule outline",
+    );
+
+    let examples = outline
+        .examples
+        .first()
+        .expect("rule outline Examples table should be indexed");
+    let example_column = examples
+        .columns
+        .first()
+        .expect("rule outline Examples header should be indexed");
+    assert_eq!(
+        example_column.name, "value",
+        "the outline's Examples header must name the placeholder column",
+    );
+    assert_eq!(
+        source_at(&index, example_column.span),
+        "value",
+        "Examples table span must cover its own header cell",
+    );
+}
+
+#[test]
+fn indexes_rule_only_outline_once() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("rule_only.feature");
+    let feature = concat!(
+        "Feature: rule only\n",
+        "  Rule: only rule\n",
+        "    Scenario Outline: only outline\n",
+        "      Given a value <value>\n",
+        "      Examples:\n",
+        "        | value |\n",
+        "        | one   |\n",
+    );
+
+    let index = index_feature(&path, feature);
+    assert_eq!(
+        index.steps.len(),
+        1,
+        "a rule-only feature must index its scenario steps exactly once",
+    );
+    assert_eq!(
+        index.scenario_outlines.len(),
+        1,
+        "a rule-only feature must index its outline exactly once",
+    );
+    let outline = index
+        .scenario_outlines
+        .first()
+        .expect("rule-only outline should be indexed");
+    assert!(
+        source_at(&index, outline.span).contains("Scenario Outline: only outline"),
+        "the rule-only outline span must start at its own declaration",
+    );
+    assert_eq!(
+        index.example_columns.len(),
+        1,
+        "a rule-only feature must index its Examples column exactly once",
+    );
+}
+
+#[test]
+fn wildcard_step_continues_previous_primary_keyword() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star.feature");
+    let feature = concat!(
+        "Feature: star\n",
+        "  Scenario: bullet after then\n",
+        "    Given a ledger\n",
+        "    When a payment\n",
+        "    Then a fee\n",
+        "    * the ledger balances\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let step_types: Vec<StepType> = index.steps.iter().map(|step| step.step_type).collect();
+    assert_eq!(
+        step_types,
+        vec![
+            StepType::Given,
+            StepType::When,
+            StepType::Then,
+            StepType::Then,
+        ],
+        "a `*` step must continue the previous primary keyword",
+    );
+    let wildcard = index.steps.last().expect("wildcard step should be indexed");
+    assert_eq!(
+        wildcard.keyword.trim(),
+        "*",
+        "the raw keyword stays visible for diagnostics",
+    );
+}
+
+#[test]
+fn wildcard_after_background_continues_the_background_keyword() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star_background.feature");
+    let feature = concat!(
+        "Feature: star background\n",
+        "  Background:\n",
+        "    Then a shared precondition\n",
+        "  Scenario: reported\n",
+        "    * the outcome\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let wildcard = index.steps.last().expect("scenario step should be indexed");
+    assert_eq!(
+        wildcard.step_type,
+        StepType::Then,
+        "a leading `*` must continue the background's last primary keyword",
+    );
+}
+
+#[test]
+fn leading_wildcard_without_context_defaults_to_given() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star_leading.feature");
+    let feature = concat!(
+        "Feature: star leading\n",
+        "  Scenario: bullet first\n",
+        "    * a precondition\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let wildcard = index
+        .steps
+        .first()
+        .expect("wildcard step should be indexed");
+    assert_eq!(
+        wildcard.step_type,
+        StepType::Given,
+        "a `*` before any primary keyword must default to Given",
     );
 }
 

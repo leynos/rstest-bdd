@@ -68,7 +68,11 @@ pub struct FeatureFileIndex {
 pub struct IndexedStep {
     /// The raw step keyword used in the source (includes `And` and `But`).
     pub keyword: String,
-    /// The contextual step type resolved by the parser (Given/When/Then).
+    /// The effective step type (Given/When/Then).
+    ///
+    /// `And`, `But`, and `*` inherit the preceding primary keyword; the indexer
+    /// resolves `*` because the `gherkin` parser types every wildcard as
+    /// `Given`.
     pub step_type: StepType,
     /// The step text following the keyword.
     pub text: String,

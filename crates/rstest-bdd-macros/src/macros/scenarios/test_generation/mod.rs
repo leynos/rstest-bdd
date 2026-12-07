@@ -128,6 +128,30 @@ fn resolve_effective_runtime(
     }
 }
 
+/// Derive the undeduplicated test function name for a scenario.
+///
+/// A rule-owned case is qualified by its rule so two cases that share a title
+/// (one feature-level, one rule-owned) keep distinct generated names. Names of
+/// cases outside any rule are unchanged.
+/// ```rust,ignore
+/// assert_eq!(scenario_test_base_name("billing", None, "Pay"), "billing_pay");
+/// assert_eq!(
+///     scenario_test_base_name("billing", Some("Late fees"), "Pay"),
+///     "billing_late_fees_pay",
+/// );
+/// ```
+pub(super) fn scenario_test_base_name(
+    feature_stem: &str,
+    rule_name: Option<&str>,
+    scenario_name: &str,
+) -> String {
+    let scenario = sanitize_ident(scenario_name);
+    rule_name.map_or_else(
+        || format!("{feature_stem}_{scenario}"),
+        |rule| format!("{feature_stem}_{}_{scenario}", sanitize_ident(rule)),
+    )
+}
+
 /// Provides the internal `dedupe_name` operation.
 pub(super) fn dedupe_name(base: &str, used: &mut HashSet<String>) -> String {
     let mut name = base.to_owned();
@@ -293,13 +317,14 @@ pub(super) fn generate_scenario_test(
 ) -> TokenStream2 {
     let ScenarioData {
         name,
+        rule_name,
         steps,
         examples,
         tags,
         line,
     } = data;
     let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&tags);
-    let base_name = format!("{}_{}", ctx.feature_stem, sanitize_ident(&name));
+    let base_name = scenario_test_base_name(ctx.feature_stem, rule_name.as_deref(), &name);
     let fn_name = dedupe_name(&base_name, used_names);
     let fn_ident = format_ident!("{}", fn_name);
 

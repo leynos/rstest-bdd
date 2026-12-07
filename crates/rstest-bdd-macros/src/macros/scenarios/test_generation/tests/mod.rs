@@ -22,8 +22,36 @@ use super::{
     resolve_effective_runtime,
     resolve_fixture_error_type,
     resolve_harness_path,
+    scenario_test_base_name,
 };
 use crate::{codegen::SharedPolicyDiagnostics, parsing::feature::ScenarioData};
+
+#[rstest]
+#[case::outside_rule("billing", None, "Pay invoice", "billing_pay_invoice")]
+#[case::inside_rule(
+    "billing",
+    Some("Late fees"),
+    "Pay invoice",
+    "billing_late_fees_pay_invoice"
+)]
+#[case::shared_title_stays_distinct(
+    "billing",
+    Some("Late fees"),
+    "Shared case",
+    "billing_late_fees_shared_case"
+)]
+fn scenario_names_include_rule_when_present(
+    #[case] stem: &str,
+    #[case] rule: Option<&str>,
+    #[case] scenario: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(
+        scenario_test_base_name(stem, rule, scenario),
+        expected,
+        "rule ownership must shape the generated name exactly once",
+    );
+}
 
 #[test]
 fn deduplicates_duplicate_titles() {
@@ -58,6 +86,7 @@ fn generated_scenario_metadata_uses_portable_feature_separators() {
     };
     let data = ScenarioData {
         name: "scenario".to_owned(),
+        rule_name: None,
         steps: vec![],
         examples: None,
         tags: vec![],

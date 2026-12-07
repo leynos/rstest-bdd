@@ -39,7 +39,7 @@ use crate::{
     parsing::{feature::parse_and_load_feature, tags::TagExpression},
 };
 
-fn write_feature(contents: &str) -> std::io::Result<(TempDir, std::path::PathBuf)> {
+pub(super) fn write_feature(contents: &str) -> std::io::Result<(TempDir, std::path::PathBuf)> {
     // Rebuild tracking requires the feature and manifest to share a drive.
     let temp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
     let path = temp.path().join("example.feature");
@@ -47,7 +47,7 @@ fn write_feature(contents: &str) -> std::io::Result<(TempDir, std::path::PathBuf
     Ok((temp, path))
 }
 
-fn scenarios_args(dir: &Path) -> ScenariosArgs {
+pub(super) fn scenarios_args(dir: &Path) -> ScenariosArgs {
     ScenariosArgs {
         dir: LitStr::new(&dir.display().to_string(), Span::call_site()),
         tag_filter: None,

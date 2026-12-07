@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, ops::Range, path::PathBuf};
 
-use gherkin::GherkinEnv;
+use gherkin::{GherkinEnv, StepType};
 
 use super::{
     FeatureFileIndex,
@@ -114,10 +114,17 @@ fn index_feature_text(
     let mut steps = Vec::new();
     let mut scenario_outlines = Vec::new();
 
-    // Index feature-level background steps and track their indices
+    // Index feature-level background steps and track their indices. The last
+    // primary keyword is carried into every following step sequence so a `*`
+    // bullet continues the keyword that actually preceded it.
+    let mut feature_last_primary = None;
     let feature_background_start = steps.len();
     if let Some(background) = feature.background.as_ref() {
-        steps.extend(index_steps_for_container(source, &background.steps)?);
+        steps.extend(index_steps_for_container(
+            source,
+            &background.steps,
+            &mut feature_last_primary,
+        )?);
     }
     let feature_background_end = steps.len();
     let feature_background_indices: Vec<usize> =
@@ -133,10 +140,17 @@ fn index_feature_text(
         &feature.scenarios,
         &mut accumulators,
         &feature_background_indices,
+        feature_last_primary,
     )?;
 
     for rule in &feature.rules {
-        process_rule(source, rule, &mut accumulators, &feature_background_indices)?;
+        process_rule(
+            source,
+            rule,
+            &mut accumulators,
+            &feature_background_indices,
+            feature_last_primary,
+        )?;
     }
 
     let example_columns = extract_example_columns(source, &feature);
@@ -151,17 +165,25 @@ fn index_feature_text(
 }
 
 /// Process a list of scenarios, indexing their steps and building scenario outlines.
+///
+/// `background_last_primary` is the primary keyword a scenario inherits from
+/// the backgrounds that execute before it, so a leading `*` bullet continues
+/// the right keyword. Each scenario resolves independently from that seed.
 fn process_scenarios(
     source: FeatureSource<'_>,
     scenarios: &[gherkin::Scenario],
     accumulators: &mut IndexingAccumulators<'_>,
     background_step_indices: &[usize],
+    background_last_primary: Option<StepType>,
 ) -> Result<(), FeatureIndexError> {
     for scenario in scenarios {
+        let mut last_primary = background_last_primary;
         let step_start_index = accumulators.steps.len();
-        accumulators
-            .steps
-            .extend(index_steps_for_container(source, &scenario.steps)?);
+        accumulators.steps.extend(index_steps_for_container(
+            source,
+            &scenario.steps,
+            &mut last_primary,
+        )?);
         let step_end_index = accumulators.steps.len();
 
         if is_scenario_outline(scenario) {
@@ -183,13 +205,18 @@ fn process_rule(
     rule: &gherkin::Rule,
     accumulators: &mut IndexingAccumulators<'_>,
     feature_background_indices: &[usize],
+    feature_last_primary: Option<StepType>,
 ) -> Result<(), FeatureIndexError> {
-    // Index rule-level background steps and track their indices
+    // A rule background runs after the feature background, so it inherits the
+    // feature background's last primary keyword.
+    let mut last_primary = feature_last_primary;
     let rule_background_start = accumulators.steps.len();
     if let Some(background) = rule.background.as_ref() {
-        accumulators
-            .steps
-            .extend(index_steps_for_container(source, &background.steps)?);
+        accumulators.steps.extend(index_steps_for_container(
+            source,
+            &background.steps,
+            &mut last_primary,
+        )?);
     }
     let rule_background_end = accumulators.steps.len();
 
@@ -202,6 +229,7 @@ fn process_rule(
         &rule.scenarios,
         accumulators,
         &combined_background_indices,
+        last_primary,
     )
 }
 
@@ -214,9 +242,15 @@ fn normalize_source_text(source: &str) -> Cow<'_, str> {
 }
 
 /// Index the steps belonging to one feature or rule container.
+///
+/// `last_primary` carries the primary keyword from preceding containers and
+/// receives the last primary keyword indexed here. Indexed steps keep the raw
+/// textual keyword for display, while `step_type` is the resolved keyword
+/// used for matching.
 fn index_steps_for_container(
     source: FeatureSource<'_>,
     steps: &[gherkin::Step],
+    last_primary: &mut Option<StepType>,
 ) -> Result<Vec<IndexedStep>, FeatureIndexError> {
     let mut indexed = Vec::with_capacity(steps.len());
     for step in steps {
@@ -240,7 +274,7 @@ fn index_steps_for_container(
 
         indexed.push(IndexedStep {
             keyword: step.keyword.clone(),
-            step_type: step.ty,
+            step_type: resolve_indexed_step_type(step, last_primary),
             text: step.value.clone(),
             span: step.span,
             docstring,
@@ -248,6 +282,29 @@ fn index_steps_for_container(
         });
     }
     Ok(indexed)
+}
+
+/// Resolve the keyword a step contributes, continuing `*` from context.
+///
+/// The `gherkin` parser types every `*` as `Given`, so the raw keyword is the
+/// only reliable signal. A `*` continues the last primary keyword and defaults
+/// to `Given` before any primary keyword, matching the macro resolver.
+fn resolve_indexed_step_type(
+    step: &gherkin::Step,
+    last_primary: &mut Option<StepType>,
+) -> StepType {
+    let keyword = step.keyword.trim();
+    if keyword == "*" {
+        return last_primary.unwrap_or(StepType::Given);
+    }
+    // English conjunctions inherit the preceding primary keyword, which is
+    // already recorded; leaving `last_primary` untouched matches the macro's
+    // fold, including after a leading conjunction.
+    let is_conjunction = keyword.eq_ignore_ascii_case("and") || keyword.eq_ignore_ascii_case("but");
+    if !is_conjunction {
+        *last_primary = Some(step.ty);
+    }
+    step.ty
 }
 
 #[cfg(test)]

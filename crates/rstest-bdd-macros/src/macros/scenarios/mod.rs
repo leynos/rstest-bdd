@@ -44,7 +44,7 @@ use self::{
 };
 use crate::{
     parsing::{
-        feature::{extract_scenario_steps, parse_and_load_feature},
+        feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::scenario_count},
         tags::TagExpression,
     },
     utils::{
@@ -112,7 +112,7 @@ fn process_scenarios(
     let mut tests = Vec::new();
     let mut errors = Vec::new();
 
-    for index in 0..feature.scenarios.len() {
+    for index in 0..scenario_count(feature) {
         match process_scenario(feature, index, ctx, used_names) {
             Ok(Some(test)) => tests.push(test),
             Ok(None) => {}
@@ -350,3 +350,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod expansion_tests;
+
+#[cfg(test)]
+#[path = "rule_tests.rs"]
+mod rule_expansion_tests;

@@ -1,0 +1,175 @@
+//! Behavioural coverage for scenarios declared under Gherkin `Rule:` blocks.
+//!
+//! The mixed fixture gives a feature-level case and a rule-owned case the same
+//! display title. That makes generated identifiers, tag inheritance,
+//! background ordering, and selection observable independently, so a dropped
+//! or conflated rule case cannot pass.
+
+use std::{cell::RefCell, rc::Rc};
+
+use rstest::fixture;
+use rstest_bdd_macros::{given, scenario, scenarios, then, when};
+use serial_test::serial;
+
+/// Ordered record of the steps that actually ran.
+#[derive(Clone, Default)]
+struct ExecutionLog(Rc<RefCell<Vec<String>>>);
+
+impl ExecutionLog {
+    /// Append one observable step marker.
+    fn record(&self, entry: &str) { self.0.borrow_mut().push(entry.to_owned()); }
+
+    /// Render the recorded markers as a comma-separated sequence.
+    fn joined(&self) -> String { self.0.borrow().join(",") }
+}
+
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn execution_log() -> ExecutionLog { ExecutionLog::default() }
+
+#[given("the feature background ran")]
+fn feature_background_ran(execution_log: &ExecutionLog) { execution_log.record("feature"); }
+
+#[given("the rule background ran")]
+fn rule_background_ran(execution_log: &ExecutionLog) { execution_log.record("rule"); }
+
+#[given("a skipped rule step")]
+fn skipped_rule_step() {
+    rstest_bdd::skip!("rule-owned scenario permits skipping");
+}
+
+#[when("the scenario step ran")]
+fn scenario_step_ran(execution_log: &ExecutionLog) { execution_log.record("scenario"); }
+
+#[when("the scenario step ran with {value}")]
+fn scenario_step_ran_with_value(execution_log: &ExecutionLog, value: String) {
+    // The Examples row value only selects the case; the log records the
+    // outline's own marker.
+    let _ = value;
+    execution_log.record("outline");
+}
+
+#[when("the feature selection case ran")]
+fn feature_selection_case_ran(execution_log: &ExecutionLog) {
+    execution_log.record("feature-selection");
+}
+
+#[when("the rule selection case ran")]
+fn rule_selection_case_ran(execution_log: &ExecutionLog) { execution_log.record("rule-selection"); }
+
+#[when("the rule-only selection case ran")]
+fn rule_only_selection_case_ran(execution_log: &ExecutionLog) { execution_log.record("rule-only"); }
+
+#[when("the untagged feature case runs")]
+fn untagged_feature_case_runs() {
+    panic!("the untagged feature case must be excluded by the rule-tag filter");
+}
+
+#[then("the execution log is {expected:string}")]
+fn execution_log_is(execution_log: &ExecutionLog, expected: &str) {
+    assert_eq!(
+        execution_log.joined(),
+        expected,
+        "executed step order should match the scenario declaration",
+    );
+}
+
+scenarios!(
+    "tests/features/rule_support/mixed",
+    fixtures = [execution_log: ExecutionLog]
+);
+
+scenarios!(
+    "tests/features/rule_support/tagged",
+    tags = "@rule-tag",
+    fixtures = [execution_log: ExecutionLog]
+);
+
+#[scenario(
+    path = "tests/features/rule_support/selection/selection.feature",
+    index = 0
+)]
+fn selects_feature_case_by_index(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "feature-selection",
+        "index 0 must keep selecting the feature-level case",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/selection/selection.feature",
+    index = 1
+)]
+fn selects_rule_case_by_index(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "rule-selection",
+        "rule cases must be appended after feature-level cases",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/selection/selection.feature",
+    name = "Rule second"
+)]
+fn selects_rule_case_by_name(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "rule-selection",
+        "a rule-owned case must be selectable by its title",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/rule_only/rule_only.feature",
+    name = "Rule-only case"
+)]
+fn selects_rule_only_case_by_name(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "rule-only",
+        "a rule-only feature must expose its case by title",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/rule_only/rule_only.feature",
+    index = 0
+)]
+fn selects_rule_only_case_by_index(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "rule-only",
+        "a rule-only feature must expose its case at index 0",
+    );
+}
+
+/// Forces skipped scenarios to fail unless `@allow_skipped` is in effect.
+struct FailOnSkippedGuard;
+
+impl FailOnSkippedGuard {
+    /// Enable the fail-on-skipped policy for the current thread's test.
+    fn enable() -> Self {
+        rstest_bdd::config::set_fail_on_skipped(true);
+        Self
+    }
+}
+
+impl Drop for FailOnSkippedGuard {
+    fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
+}
+
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn fail_on_enabled() -> FailOnSkippedGuard { FailOnSkippedGuard::enable() }
+
+#[scenario(
+    path = "tests/features/rule_support/skip/skip.feature",
+    name = "Rule allows skipping"
+)]
+#[serial(skip_reporting)]
+fn rule_tag_allows_skip(fail_on_enabled: FailOnSkippedGuard) {
+    let _ = &fail_on_enabled;
+    panic!("scenario body must not run after a rule-tagged permitted skip");
+}
