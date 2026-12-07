@@ -1958,10 +1958,11 @@ into execution scheduling.
 The harness-side lookup that makes the second precedence level work lives in
 `crates/rstest-bdd-policy/src/lib.rs` as
 `resolve_test_attribute_hint_for_harness_path`. It accepts a `&[&str]` of path
-segments and returns `Option<TestAttributeHint>`, with the canonical mappings
-held in the `KNOWN_HARNESS_HINTS` table: `STD_HARNESS_PATH` (
-`["rstest_bdd_harness", "StdHarness"]`) maps to `TestAttributeHint::RstestOnly`,
-`TOKIO_HARNESS_PATH` (`["rstest_bdd_harness_tokio", "TokioHarness"]`) maps to
+segments and returns `Option<TestAttributeHint>`. The canonical mappings are
+held in the `FIRST_PARTY_ADAPTER_HINTS` table with the matching policy paths:
+`STD_HARNESS_PATH` (`["rstest_bdd_harness", "StdHarness"]`) maps to
+`TestAttributeHint::RstestOnly`; `TOKIO_HARNESS_PATH`
+(`["rstest_bdd_harness_tokio", "TokioHarness"]`) maps to
 `TestAttributeHint::RstestWithTokioCurrentThread`, and `GPUI_HARNESS_PATH` (
 `["rstest_bdd_harness_gpui", "GpuiHarness"]`) maps to
 `TestAttributeHint::RstestWithGpuiTest`. Unknown third-party paths return
@@ -1971,6 +1972,12 @@ result would silently bypass the harness default. Keeping this mapping in
 `rstest-bdd-policy`, rather than in the macros crate, also keeps the policy
 layer independent of `syn` and `proc-macro2` and leaves the same
 `TestAttributeHint` lookup reusable for future non-macro consumers.
+
+Renamed and imported adapter roots are resolved by `AdapterRoots` and reach the
+same table through the macros crate's `CrateSpec.hint_path`.
+`first_party_adapter_attribute_hint` resolves the stored canonical harness path
+with `resolve_test_attribute_hint_for_harness_path`, so the fallback carries no
+second hint mapping.
 
 #### 2.7.5 First-party plugin targets
 

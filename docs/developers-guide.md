@@ -3533,6 +3533,45 @@ with `io::ErrorKind::InvalidInput`.
 The `rstest-bdd-policy` crate exposes path constants and two resolver functions
 that map a type-path to a `TestAttributeHint`.
 
+#### Canonical lookup pattern
+
+`FIRST_PARTY_ADAPTER_HINTS` in `crates/rstest-bdd-policy/src/lib.rs` is the
+single source of truth for first-party adapter hints. The `rstest-bdd-policy`
+crate owns that triple table and its generic resolver.
+
+External call-sites may use only `resolve_test_attribute_hint_for_policy_path`
+and `resolve_test_attribute_hint_for_harness_path`. The triple table and
+generic resolver remain private to `rstest-bdd-policy`.
+
+Add a first-party adapter in three places:
+
+1. Add one `(harness path, policy path, hint)` row to
+   `FIRST_PARTY_ADAPTER_HINTS` in `crates/rstest-bdd-policy/src/lib.rs`.
+2. Add a `CrateSpec` in `crates/rstest-bdd-macros/src/codegen/mod.rs` whose
+   `hint_path` is `Some(<HARNESS_PATH>)`, and include that specification in the
+   list searched by `first_party_adapter_spec`.
+3. Extend `AdapterRoots` in
+   `crates/rstest-bdd-macros/src/codegen/policy_diagnostics/classify.rs` to
+   read the new package's resolved root: widen its `answers` array and read the
+   new answer in both `read` and `read_or_absent`. Without that wiring, a
+   renamed or bare-imported adapter path is not recognized through the
+   fallback; the classifier returns `SlotClass::Foreign` for it, so no evidence
+   warning is emitted. Combining that harness with
+   `runtime = "tokio-current-thread"` still emits `E002`.
+
+`CrateSpec.hint_path` records the canonical harness path rather than the hint
+itself. `first_party_adapter_attribute_hint` passes that path to
+`resolve_test_attribute_hint_for_harness_path`, so canonical, imported, and
+renamed adapter roots all read the same table.
+
+Do not add a parallel hint table in a consuming crate, because that would
+reintroduce the drift risk addressed by ADR-004. The removed drift-guard test
+is unnecessary because both lookups agree by construction;
+`resolves_attribute_policy_paths` and `resolves_harness_paths` pin the public
+resolver behaviour, and the Tokio and GPUI cases of
+`a_renamed_dependency_is_recognized_through_its_root` cover the renamed-root
+fallback for each adapter.
+
 #### Path constants
 
 The following `&[&str]` constants identify the known first-party harness and
@@ -3557,10 +3596,10 @@ truth and may be updated in future releases.
 
 Table: Resolver functions mapping a type path to a `TestAttributeHint`
 
-| Function                                                                                   | Use                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve_test_attribute_hint_for_policy_path(path: &[&str]) -> Option<TestAttributeHint>`  | Returns the hint for a known first-party attribute-policy type path. Returns `None` for any path that is not an exact match for a known first-party policy path. Do not use this function for harness paths.                                 |
-| `resolve_test_attribute_hint_for_harness_path(path: &[&str]) -> Option<TestAttributeHint>` | Returns the hint for a known first-party harness type path, delegating to the policy-path resolver for the corresponding attribute-policy type. Returns `None` for any path that is not an exact match for a known first-party harness path. |
+| Function                                                                                   | Use                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `resolve_test_attribute_hint_for_policy_path(path: &[&str]) -> Option<TestAttributeHint>`  | Returns the hint for a known first-party attribute-policy type path. Returns `None` for any path that is not an exact match for a known first-party policy path. Do not use this function for harness paths. |
+| `resolve_test_attribute_hint_for_harness_path(path: &[&str]) -> Option<TestAttributeHint>` | Returns the hint for a known first-party harness type path. Returns `None` for any path that is not an exact match for a known first-party harness path.                                                     |
 
 Both functions require exact matches against first-party paths. Paths with
 wrong prefixes, extra segments, or partial matches all return `None`. Use
