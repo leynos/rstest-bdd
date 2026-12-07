@@ -249,9 +249,9 @@ mod tests;
 /// The entry already owns the background composition, so this helper appends
 /// the scenario's own steps and converts each one, resolving `*` wildcards
 /// against the step sequence that actually executes.
-fn iter_parsed_steps_with_background<'a>(
-    entry: ScenarioEntry<'a>,
-) -> impl Iterator<Item = Result<ParsedStep, syn::Error>> + 'a {
+fn iter_parsed_steps_with_background(
+    entry: ScenarioEntry<'_>,
+) -> impl Iterator<Item = Result<ParsedStep, syn::Error>> + '_ {
     let mut last_primary = None;
     entry
         .background_steps()

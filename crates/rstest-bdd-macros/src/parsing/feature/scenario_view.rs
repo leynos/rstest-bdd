@@ -149,20 +149,20 @@ mod tests {
     }
 
     #[rstest]
-    #[case(0, Some(None), "feature case")]
-    #[case(1, Some(Some("late fees")), "rule case")]
-    #[case(2, Some(Some("discounts")), "second rule case")]
-    #[case(3, None, "")]
+    #[case(0, Some("feature case"), None)]
+    #[case(1, Some("rule case"), Some("late fees"))]
+    #[case(2, Some("second rule case"), Some("discounts"))]
+    #[case(3, None, None)]
     fn yields_cases_in_flattened_order(
         #[case] index: usize,
-        #[case] expected_rule: Option<Option<&str>>,
-        #[case] expected_name: &str,
+        #[case] expected_name: Option<&str>,
+        #[case] expected_rule: Option<&str>,
     ) {
         let feature = parse(MIXED);
         let entry = scenario_at(&feature, index);
         assert_eq!(
-            entry.map(|entry| (entry.rule_name(), entry.scenario().name.as_str())),
-            expected_rule.map(|rule| (rule, expected_name)),
+            entry.map(|entry| (entry.scenario().name.as_str(), entry.rule_name())),
+            expected_name.map(|name| (name, expected_rule)),
             "flattened entry at index {index} should match the documented order",
         );
     }
