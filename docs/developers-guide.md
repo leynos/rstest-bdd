@@ -2364,6 +2364,14 @@ accepts, and checks the pool rule at both ends of the machine range. It runs
 the pass rather than reading the configured values, because a pool pinned to
 one worker still satisfies every string assertion.
 
+The df12 pass (`$(DF12_PYLINT)`) uses the same pool rule. It runs
+`df12-python-lints` pinned by `DF12_PYTHON_LINTS_REF` to commit
+`390ab091270cc3f70ac013deee8ed16f5180d802`, the revision that registers the
+plugin's checkers once, so a multi-worker run reports each message once instead
+of once per worker. The gate test expands the command and requires the `-j`
+flag it carries, and runs the pass over six probe modules at a width that gives
+two workers, requiring exactly one `C9102` per module.
+
 ## Python docstring coverage (interrogate)
 
 `make lint-python` first runs `make interrogate`, which requires a docstring on

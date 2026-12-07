@@ -207,6 +207,24 @@ def test_the_df12_pass_reports_each_diagnostic_once_with_a_worker_pool(
 
     reported = [line for line in result.stdout.splitlines() if "C9102" in line]
     assert result.returncode != 0, "a bare assert must fail the df12 pass"
-    assert len(reported) == len(modules), (
-        f"each bare assert must be reported exactly once:\n{result.stdout}"
-    )
+    for module in modules:
+        occurrences = [line for line in reported if module.name in line]
+        assert len(occurrences) == 1, (
+            f"{module.name} must be reported exactly once:\n{result.stdout}"
+        )
+    assert len(reported) == len(modules), result.stdout
+
+
+def test_the_df12_pass_carries_the_worker_pool_flag() -> None:
+    """The expanded df12 command must pass ``-j`` with the pool's width.
+
+    A pass that quietly ran serially would still report each diagnostic once,
+    so the multi-worker test above cannot see it; the flag is read from the
+    command the recipe runs.
+    """
+    recipe = f"{SHOW_TARGET}: ; @echo $(DF12_PYLINT)"
+    result = _run_make("--eval", recipe, SHOW_TARGET, "PYLINT_CPUS=20")
+    assert result.returncode == 0, result.stderr
+    words = result.stdout.split()
+    assert "-j" in words, result.stdout
+    assert words[words.index("-j") + 1] == "2", result.stdout
