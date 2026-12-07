@@ -1,5 +1,7 @@
 //! Invalid step-attribute diagnostic tests.
 
+use rstest::rstest;
+
 use super::*;
 
 #[rstest]

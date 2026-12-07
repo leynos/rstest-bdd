@@ -1,5 +1,7 @@
 //! Property tests for Rust step-index traversal.
 
+use proptest::prelude::*;
+
 use super::*;
 
 #[derive(Clone, Debug)]

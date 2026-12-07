@@ -2,5 +2,6 @@
 
 use super::*;
 
-#[path = "tests/body.rs"]
-mod body;
+mod diagnostics;
+mod property;
+mod unit;

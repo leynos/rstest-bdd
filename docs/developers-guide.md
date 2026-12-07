@@ -1640,8 +1640,10 @@ The file sets the timeout policy for the test suite:
   invocations, or 7,750 s total. The configured 140 m ceiling is 8,400 s, which
   leaves 650 s above that projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
-  parsed configuration, so raising an override re-sizes this requirement
-  instead of leaving the paragraph stale.
+  parsed configuration, so raising an override re-sizes the requirement it
+  enforces. It does not rewrite this paragraph: the figures above are a
+  snapshot that must be recalculated by hand when a period changes. A smaller
+  raise can therefore pass the test while leaving the prose stale.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -2724,6 +2726,13 @@ harnesses wrap their copy, stamp, manifest and assertion logic around this
 helper; they must not reimplement environment, timeout or pipe-draining logic.
 Use `ProfileDestination::ChildScratch` for incidental nested-build coverage so
 it cannot write to the parent driver's `LLVM_PROFILE_FILE` destination.
+
+The `nested-cargo-process-tree` feature is off by default. With it disabled, a
+timed-out nested `cargo` is killed but its `rustc` descendants may keep
+running, so test callers that spawn real builds should enable the feature —
+`rstest-bdd`'s own dev-dependencies do — to have the whole tree terminated. It
+stays opt-in so fixture crates that depend on this crate do not compile
+`process-wrap` inside the timed tests it protects.
 
 ### In-crate test-support re-exports
 
