@@ -5,10 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT — awaiting approval to begin implementation. Implementation must
-not begin until the plan is explicitly approved. The decisions that required
-approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as recommended on
-2026-12-06; each carries an "Accepted" note in the Decision log.
+Status: APPROVED — implementation in progress. The user approved this plan for
+implementation on 2026-12-07. The decisions that required approval (D1, D6, D7,
+D11, D20, D23, and D25) were accepted as recommended on 2026-12-06; each
+carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006. The estate prover infrastructure was surveyed at
@@ -452,8 +452,12 @@ Budgets, with the survey that justifies them in `Context and orientation`
   size budgets against the 11.2.1 and 11.2.3 deliveries.
 - [x] (2026-12-06) The user accepted the recommended choice for every
   decision that required approval: D1, D6, D7, D11, D20, D23, and D25.
-- [ ] Plan approved by the user for implementation.
+- [x] (2026-12-07) Plan approved by the user for implementation.
 - [ ] EP-M0 orientation and green baseline.
+  - [x] (2026-12-07) Rebased onto target `d170154d` (PRs #752, #754, #782,
+    #784). PR #782 landed, so new classifier tests use its split layout; PRs
+    #926, #1005, and #1007 remain open, so no guard-release or multi-poll
+    changes apply.
 - [ ] EP-M1 permanent strict-lint feasibility lane.
 - [ ] EP-M2 proof infrastructure and verification feasibility spike.
 - [ ] EP-M3 borrow-compatibility kernel and its Verus proof.
