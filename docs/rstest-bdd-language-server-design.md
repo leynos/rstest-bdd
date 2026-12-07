@@ -932,7 +932,9 @@ feature step locations.
   position matching.
 - Matching is keyword-aware: a `#[given]` step only matches `Given` steps in
   feature files (the `gherkin` parser resolves `And`/`But` to their contextual
-  step type).
+  step type). Feature indexing resolves a `*` bullet the same way: it continues
+  the primary keyword carried from the preceding backgrounds and steps, so
+  navigation and diagnostics agree with the macro's step lookup.
 - Pattern matching uses the compiled regex from `rstest-bdd-patterns`, ensuring
   consistency with the runtime.
 

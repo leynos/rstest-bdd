@@ -7,7 +7,8 @@ be kept up to date as work proceeds.
 
 Status: IN PROGRESS
 
-Branch: `issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`
+Branch:
+`issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`
 
 Roadmap item: none. The work closes issue
 [#932](https://github.com/leynos/rstest-bdd/issues/932).
@@ -19,8 +20,8 @@ Gherkin offers two constructs that `rstest-bdd` currently mishandles.
 First, a `Rule:` groups scenarios under a business rule and may carry its own
 `Background:` and tags. The `gherkin` parser stores those scenarios in
 `Feature::rules`, but the `#[scenario]` and `scenarios!` macros enumerate only
-`Feature::scenarios`. A feature whose scenarios all live inside a rule therefore
-expands to no test at all, silently.
+`Feature::scenarios`. A feature whose scenarios all live inside a rule
+therefore expands to no test at all, silently.
 
 After this change, a rule-owned scenario is a first-class test case. The macros
 flatten feature-level scenarios and rule scenarios into one deterministic view:
@@ -81,8 +82,7 @@ budgets below are sized from the surveyed call sites: `parsing/feature`,
 `macros/scenario/selection`, `macros/scenarios`, `step_keyword`,
 `indexing/feature`, plus integration fixtures and the users' guide. Completed
 plans such as `docs/execplans/issue-910-…` and `issue-911-…` show that fixture
-and gate work dominates comparable macro changes; the contingency reflects
-that.
+and gate work dominates comparable macro changes; the contingency reflects that.
 
 - Files: stop and escalate if more than 30 non-ExecPlan files change.
 - Code: stop and escalate if net code changes exceed 1,200 lines, excluding
@@ -129,6 +129,14 @@ that.
   titled; session link posted to issue #932.
 - [x] (2026-12-07 18:35Z) ExecPlan drafted and execution authorized by the
   user's supplied coding plan and delivery instructions.
+- [x] (2026-12-07 18:55Z) `EP-M1` implementation written: borrowed
+  `scenario_view`, flattened selection, rule-qualified names, integration
+  fixtures. Focused test run queued behind compile admission.
+- [x] (2026-12-07 19:05Z) `EP-M2` indexing tests written and `*` context
+  resolution added to the server indexer.
+- [x] (2026-12-07 19:10Z) `EP-M3` sequential wildcard resolver written with
+  unit tests; integration fixture added. Large test modules split to respect
+  the 400-line limit.
 - [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
@@ -137,16 +145,25 @@ that.
 
 ## Surprises & discoveries
 
-- Observation: `gherkin` 0.16 lists `* ` in every step-keyword class
+- Observation: `gherkin` 0.16 lists the asterisk in every step-keyword class
   (`given`, `when`, `then`, `and`, `but`) and its PEG parser tries `given`
-  first, so every `*` step is typed `Given` regardless of context.
-  Evidence: `gherkin-0.16.0/src/languages.json` and the `rule step()`
-  alternatives in `gherkin-0.16.0/src/parser.rs`. Impact: the macros must
-  inspect the raw textual keyword; `StepType` cannot distinguish `*`.
+  first, so every `*` step is typed `Given` regardless of context. Evidence:
+  `gherkin-0.16.0/src/languages.json` and the `rule step()` alternatives in
+  `gherkin-0.16.0/src/parser.rs`. Impact: the macros must inspect the raw
+  textual keyword; `StepType` cannot distinguish `*`.
 - Observation: the language server already traverses `Feature::rules` in
-  `crates/rstest-bdd-server/src/indexing/feature/mod.rs` and
-  `.../outline.rs`. Evidence: `process_rule` and `extract_example_columns`.
-  Impact: this milestone becomes a regression test unless a defect appears.
+  `crates/rstest-bdd-server/src/indexing/feature/mod.rs` and `.../outline.rs`.
+  Evidence: `process_rule` and `extract_example_columns`. Impact: this
+  milestone becomes a regression test unless a defect appears.
+- Observation: `gherkin` omits `Rule` from a scenario's description
+  terminators, so a `Rule:` line directly after a **step-less** feature-level
+  scenario is consumed as that scenario's description and the rule's scenario
+  becomes feature-level. Evidence: the first run of
+  `expand_scenarios_qualifies_rule_owned_test_names` generated
+  `example_shared_case_1` instead of a rule-qualified name; the grammar's
+  `excluded_scenario` omits `rule`. Impact: fixtures must give a feature-level
+  scenario a step before a following `Rule:` or use separate feature files;
+  runnable real-world features are unaffected.
 
 ## Decision log
 
@@ -162,25 +179,64 @@ that.
   `#[scenario]` path ignores it. Rationale: the maintainer notes ask for an
   unambiguous generated name without changing feature-level names. Rejected:
   changing `ScenarioName` semantics globally. Date/Author: 2026-12-07, agent.
-- D3. Decision: `*` maps to the existing conjunction resolution path (as
-  `And`) during `ParsedStep` conversion, rather than in the registry.
-  Rationale: keeps compile-time validation, tag-independent codegen, and
-  runtime lookup already agreeing on resolved keywords, and introduces no new
-  variants or lookup rules. Rejected: a `Star` keyword variant or wildcard
-  registry lookup. Date/Author: 2026-12-07, agent.
+- D3. Decision: `*` is resolved sequentially during `ParsedStep` construction
+  from Gherkin AST nodes, using only the keywords that precede it in the
+  executed sequence, rather than mapping it to the existing `And` conjunctions.
+  Rationale: the shared conjunction fold seeds from the first primary keyword
+  anywhere in the sequence, so a leading bullet before a later `Then` would
+  resolve to `Then`; the issue requires a leading bullet to stay `Given`.
+  Resolving at ingestion keeps compile-time validation, codegen, and runtime
+  lookup agreeing on resolved keywords and introduces no new variants or lookup
+  rules. Rejected: a `Star` keyword variant, a wildcard registry lookup, or
+  changing the existing `And`/`But` look-ahead seed (pinned by
+  `codegen::scenario::tests::normalizes_sequences`). Date/Author: 2026-12-07,
+  agent.
 - D4. Decision: language-server coverage for rules is added as tests around
-  the existing traversal; the table span scanner is not replaced.
-  Rationale: the maintainer notes forbid reparsing or deduplicating by title,
-  row value, or line. Date/Author: 2026-12-07, agent.
+  the existing traversal; the table span scanner is not replaced. Rationale:
+  the maintainer notes forbid reparsing or deduplicating by title, row value,
+  or line. Date/Author: 2026-12-07, agent.
+- D5. Decision: the language server also resolves `*` against the primary
+  keyword carried from preceding backgrounds and steps. Rationale: server
+  diagnostics and navigation match steps by `step_type`; leaving `*` at `Given`
+  would report a false missing-implementation warning for a bullet after `When`
+  or `Then`. The resolution stays in Gherkin ingestion and adds no new variant
+  or lookup rule. Date/Author: 2026-12-07, agent.
+- D6. Decision: keep the literal `*` check private to the two ingestion
+  modules rather than exporting a helper from `rstest-bdd-patterns`. Rationale:
+  the plan's interface tolerance forbids expanding published runtime-crate APIs
+  for this change, and a one-line predicate does not justify it. Rejected: a
+  `pub fn is_wildcard_keyword` in `rstest-bdd-patterns`. Date/Author:
+  2026-12-07, agent.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+Implementation so far:
+
+- Rule support is a borrowed `ScenarioEntry` view in
+  `crates/rstest-bdd-macros/src/parsing/feature/scenario_view.rs`. Selection,
+  tag filtering, background composition, and generated-name qualification are
+  routed through it.
+- Wildcard resolution is a sequential pass in
+  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`, mirrored by the server
+  indexer.
+- Measured tracked change: code +486/-61 (net 425), documentation +108/-28
+  (net 80), ExecPlan +151/-113 (excluded). Untracked code and fixtures add
+  about 679 lines. Total code net is about 1,100 lines, inside the 1,200
+  tolerance; no configuration or dependency change.
+- Gate evidence collected before the final run: `make check-fmt`,
+  `make markdownlint` (which includes `make spelling`), `make lint-python`, and
+  all seven non-Cargo `make lint` scripts pass. The focused macro test and the
+  remaining Cargo gates are queued behind a long-running rust-analyzer
+  `cargo check` holding the shared build-directory lock; they remain
+  outstanding.
+- Lesson: a `Rule:` line directly after a step-less feature-level scenario is
+  parsed as that scenario's description by `gherkin` 0.16; fixtures must
+  separate them, and tests should not rely on step-less scenarios before a rule.
 
 ## Context and orientation
 
-Workspace revision inspected: `d170154dbfb81804b3832fd1f18bd2640bd32ae2`
-(equal to `origin/main` when the branch was created).
+Workspace revision inspected: `d170154dbfb81804b3832fd1f18bd2640bd32ae2` (equal
+to `origin/main` when the branch was created).
 
 The proc-macro crate `crates/rstest-bdd-macros` ingests feature files in
 `src/parsing/feature/mod.rs`:
@@ -193,23 +249,21 @@ The proc-macro crate `crates/rstest-bdd-macros` ingests feature files in
   `collect_base_tags`, and extracts Examples with
   `crate::parsing::examples::extract_examples`.
 - `ParsedStep::try_from(&gherkin::Step)` converts a step; `StepKeyword::from`
-  handles textual `And`/`But` conjunctions in
-  `src/step_keyword.rs`.
+  handles textual `And`/`But` conjunctions in `src/step_keyword.rs`.
 
-`#[scenario]` selects a case in
-`src/macros/scenario/selection.rs` (`ensure_feature_not_empty`,
-`resolve_candidate_indices`, `find_scenario_by_name`, `select_scenario`).
+`#[scenario]` selects a case in `src/macros/scenario/selection.rs`
+(`ensure_feature_not_empty`, `resolve_candidate_indices`,
+`find_scenario_by_name`, `select_scenario`).
 
 `scenarios!` enumerates cases in `src/macros/scenarios/mod.rs`
 (`process_scenarios`, `process_scenario`) and names generated tests in
-`src/macros/scenarios/test_generation/mod.rs`
-(`generate_scenario_test`, using `feature_stem` and `ScenarioData::name`).
+`src/macros/scenarios/test_generation/mod.rs` (`generate_scenario_test`, using
+`feature_stem` and `ScenarioData::name`).
 
 The language server indexes feature files in
-`crates/rstest-bdd-server/src/indexing/feature/mod.rs`
-(`index_feature_text`, `process_scenarios`, `process_rule`,
-`index_steps_for_container`) and builds outlines/Examples columns in
-`.../outline.rs` and `.../table.rs`.
+`crates/rstest-bdd-server/src/indexing/feature/mod.rs` (`index_feature_text`,
+`process_scenarios`, `process_rule`, `index_steps_for_container`) and builds
+outlines/Examples columns in `.../outline.rs` and `.../table.rs`.
 
 Integration fixtures and behavioural tests live under
 `crates/rstest-bdd/tests/`; macro-level unit tests live next to the macro
@@ -267,14 +321,15 @@ REQ-STAR        -> EP-M3 -> step_keyword tests + runtime integration test
 
 A parsed feature is a sequence of containers: the feature itself and each rule.
 Each container has optional background steps and an ordered list of scenarios.
-The flattened case list is `feature.scenarios ++ concat(rule.scenarios for each
-rule in feature.rules)`. A case's executed step list is the concatenation of
-the feature background (if any), its owning rule's background (if any), and its
-own steps. A case's base tags are the ordered, de-duplicated union of feature
-tags, owning rule tags (if any), and scenario tags. Step keyword resolution is a
-left fold over the executed step list, seeded from the first primary keyword in
-the list (or `Given`): primary keywords replace the accumulator, conjunctions
-(`And`, `But`, and raw `*`) return it.
+The flattened case list is
+`feature.scenarios ++ concat(rule.scenarios for each rule in feature.rules)`. A
+case's executed step list is the concatenation of the feature background (if
+any), its owning rule's background (if any), and its own steps. A case's base
+tags are the ordered, de-duplicated union of feature tags, owning rule tags (if
+any), and scenario tags. Step keyword resolution is a left fold over the
+executed step list, seeded from the first primary keyword in the list (or
+`Given`): primary keywords replace the accumulator, conjunctions (`And`, `But`,
+and raw `*`) return it.
 
 ### Invariants and lemmas
 
@@ -297,8 +352,7 @@ the list (or `Given`): primary keywords replace the accumulator, conjunctions
 
 - `AXIOM-GHERKIN`: `gherkin` 0.16 parses the accepted syntax into
   `Feature::rules`, preserves rule/tag/background ownership, and types every
-  `*` step as `Given`. Source: `gherkin-0.16.0/src/lib.rs` and
-  `src/parser.rs`.
+  `*` step as `Given`. Source: `gherkin-0.16.0/src/lib.rs` and `src/parser.rs`.
 - `AXIOM-RSTEST`: `rstest` invokes generated test functions as declared.
 - `AXIOM-CARGO`: Cargo drives procedural-macro expansion once per crate/module
   and surfaces `compile_error!` diagnostics.
@@ -317,49 +371,48 @@ the list (or `Given`): primary keywords replace the accumulator, conjunctions
   steps.
 - Obligation `REQ-RULE-EXEC` / `INV-BACKGROUND`.
   Method: behavioural integration tests using `#[scenario]` and `scenarios!`
-  against a mixed fixture with distinguishable feature and rule background
-  side effects. Rationale: execution order is an end-to-end promise owned by
-  the generated test, not a private helper. Artefact:
+  against a mixed fixture with distinguishable feature and rule background side
+  effects. Rationale: execution order is an end-to-end promise owned by the
+  generated test, not a private helper. Artefact:
   `crates/rstest-bdd/tests/rule_support.rs` and
   `crates/rstest-bdd/tests/features/rule_support/mixed.feature`. Evidence: a
-  recording fixture asserts the sequence `feature`, `rule`, `scenario`;
-  the feature-level control asserts only `feature`, `scenario`.
-  Non-vacuity: the feature-level control would fail if rule background steps
-  leaked, and the rule case would fail if they were omitted.
+  recording fixture asserts the sequence `feature`, `rule`, `scenario`; the
+  feature-level control asserts only `feature`, `scenario`. Non-vacuity: the
+  feature-level control would fail if rule background steps leaked, and the
+  rule case would fail if they were omitted.
 - Obligation `REQ-RULE-TAGS` / `INV-TAGS`.
   Method: distinct feature, rule, and scenario tags with a tag-filtered
   `scenarios!` invocation and an `@allow_skipped` case. Rationale: tag
   selection is a finite boolean contract. Artefact: the mixed fixture and
   integration test above. Evidence: only the rule-tagged case is generated
-  under a rule-tag filter; `@allow_skipped` on the rule permits a skipped
-  step. Non-vacuity: the feature-level control must not match the rule-tag
-  filter.
+  under a rule-tag filter; `@allow_skipped` on the rule permits a skipped step.
+  Non-vacuity: the feature-level control must not match the rule-tag filter.
 - Obligation `REQ-RULE-NAMES` / `L-UNIQUE-NAME`.
   Method: expansion token assertions plus actual generated test discovery.
-  Rationale: names are observable in `cargo test -- --list`.
-  Artefact: `.../macros/scenarios/tests.rs` and the integration fixture.
-  Evidence: the rule case generates `{stem}_{rule}_{scenario}` and the
-  feature-level case keeps `{stem}_{scenario}`. Non-vacuity: the two cases
-  share a display title, so a name collision would either dedupe to `_1` or
-  drop a test; the test asserts both names exist exactly once.
+  Rationale: names are observable in `cargo test -- --list`. Artefact:
+  `.../macros/scenarios/tests.rs` and the integration fixture. Evidence: the
+  rule case generates `{stem}_{rule}_{scenario}` and the feature-level case
+  keeps `{stem}_{scenario}`. Non-vacuity: the two cases share a display title,
+  so a name collision would either dedupe to `_1` or drop a test; the test
+  asserts both names exist exactly once.
 - Obligation `REQ-LSP-RULE`.
   Method: unit tests over `index_feature_source` with mixed and rule-only
-  sources. Rationale: indexing is a pure function of source text.
-  Artefact: `crates/rstest-bdd-server/src/indexing/feature/tests.rs`.
-  Evidence: step count, rule outline count, `step_indices`, background indices,
-  and Examples column spans each appear exactly once at the expected byte
-  offsets. Non-vacuity: a duplicate traversal would double the counts; a
-  dropped traversal would reduce them; span assertions distinguish the rule
-  case from the feature case.
+  sources. Rationale: indexing is a pure function of source text. Artefact:
+  `crates/rstest-bdd-server/src/indexing/feature/tests.rs`. Evidence: step
+  count, rule outline count, `step_indices`, background indices, and Examples
+  column spans each appear exactly once at the expected byte offsets.
+  Non-vacuity: a duplicate traversal would double the counts; a dropped
+  traversal would reduce them; span assertions distinguish the rule case from
+  the feature case.
 - Obligation `REQ-STAR` / `INV-STAR`.
   Method: unit tests for keyword conversion/resolution plus a behavioural
   integration test with `*` after `When` and after `Then`. Rationale: the
   contract is small and finite. Artefact: `.../step_keyword.rs` tests and
-  `crates/rstest-bdd/tests/star_steps.rs` with a dedicated feature.
-  Evidence: `*` after `When` finds `#[when]`, `*` after `Then` finds
-  `#[then]`, and a leading `*` finds `#[given]`. Non-vacuity: before the fix
-  the after-`Then` case panics with `Step not found ... Given ...`; the test
-  asserts successful execution, not just compilation.
+  `crates/rstest-bdd/tests/star_steps.rs` with a dedicated feature. Evidence:
+  `*` after `When` finds `#[when]`, `*` after `Then` finds `#[then]`, and a
+  leading `*` finds `#[given]`. Non-vacuity: before the fix the after-`Then`
+  case panics with `Step not found ... Given ...`; the test asserts successful
+  execution, not just compilation.
 
 Formal verification is not selected: the change introduces finite ordering and
 keyword-resolution contracts with no arithmetic, concurrency, or unsafe
@@ -403,17 +456,16 @@ Feature: Star steps
 
 ### `EP-M1` Flatten rule-owned scenarios
 
-Add a borrowed view in `crates/rstest-bdd-macros/src/parsing/feature/`
-(module `scenario_view` or equivalent). It exposes case entries with the
-scenario reference, optional owning rule, the composed background steps, and
-the composed base tags. `extract_scenario_steps` uses the view;
-`ScenarioData` gains a private `rule_name: Option<String>` used by
-`generate_scenario_test` to compose `{stem}_{rule}_{scenario}`. Update
-`ensure_feature_not_empty`, `resolve_candidate_indices`,
-`find_scenario_by_name`, `process_scenarios`, and the tag-filter diagnostics to
-use the flattened length/order. Add unit tests over real parsed fixtures in a
-new child test module (keeping files under 400 lines), then add the
-behavioural fixture and integration test.
+Add a borrowed view in `crates/rstest-bdd-macros/src/parsing/feature/` (module
+`scenario_view` or equivalent). It exposes case entries with the scenario
+reference, optional owning rule, the composed background steps, and the
+composed base tags. `extract_scenario_steps` uses the view; `ScenarioData`
+gains a private `rule_name: Option<String>` used by `generate_scenario_test` to
+compose `{stem}_{rule}_{scenario}`. Update `ensure_feature_not_empty`,
+`resolve_candidate_indices`, `find_scenario_by_name`, `process_scenarios`, and
+the tag-filter diagnostics to use the flattened length/order. Add unit tests
+over real parsed fixtures in a new child test module (keeping files under 400
+lines), then add the behavioural fixture and integration test.
 
 Red: add the parsing/selection tests and the integration fixture; run the
 focused macro tests and observe the rule case absent (no generated test /
@@ -426,17 +478,21 @@ Add tests in `crates/rstest-bdd-server/src/indexing/feature/tests.rs` for a
 mixed feature and a rule-only feature. Assert every step, rule outline, and
 Examples column appears exactly once at byte spans that slice the expected
 source text. If the existing traversal is correct, the tests are regression
-coverage; if not, fix `process_rule`/span scanning minimally without
-reparsing or deduplicating by title, row, or line.
+coverage; if not, fix `process_rule`/span scanning minimally without reparsing
+or deduplicating by title, row, or line.
 
 ### `EP-M3` Resolve `*` steps
 
-Extend `conjunction_from_keyword` in
-`crates/rstest-bdd-macros/src/step_keyword.rs` to recognise a trimmed literal
-`*` as a conjunction. Keep `StepType` conversion unchanged. Add unit tests for
-conversion and resolution and an integration fixture/test proving lookup after
-`When` and after `Then`, plus a leading `*` defaulting to `Given`. Keep the
-rule fixture free of `*` steps.
+Resolve `*` while converting Gherkin AST steps in
+`crates/rstest-bdd-macros/src/parsing/feature/mod.rs`: a small sequential
+resolver records the last primary keyword in execution order and rewrites a
+literal `*` step to it, defaulting to `Given` when no primary keyword precedes
+it. Leave `StepType` conversion and the existing `And`/`But` look-ahead fold
+untouched. Add unit tests in `parsing/feature/wildcard_tests.rs` and an
+integration fixture/test proving lookup after `When` and after `Then`, plus a
+leading `*` defaulting to `Given`. Keep the rule fixture free of `*` steps.
+Mirror the same sequential resolution in the language server's feature indexer,
+seeded from each container's backgrounds, with indexing tests.
 
 ### `EP-M4` Documentation and delivery
 
@@ -444,29 +500,29 @@ Update `docs/users-guide.md`: remove the `*` limitation, state that `*`
 continues the previous primary keyword, and document `Rule:` support
 (selection, ordering, backgrounds, tags, generated names). Update
 `docs/rstest-bdd-design.md` §3.7.1 to describe the flattened ordering and rule
-ownership. Update `docs/CHANGELOG.md` under "Unreleased". Run
-`make check-fmt`, `make lint`, `make test`, `make markdownlint`, `make nixie`
-if diagrams change, commit, push over SSH, open a draft PR titled with
-`(#932)` and `Closes #932`, and babysit to equilibrium.
+ownership. Update `docs/CHANGELOG.md` under "Unreleased". Run `make check-fmt`,
+`make lint`, `make test`, `make markdownlint`, `make nixie` if diagrams change,
+commit, push over SSH, open a draft PR titled with `(#932)` and `Closes #932`,
+and babysit to equilibrium.
 
 ## Milestones and plateaus
 
 - `EP-M1` outcome: both macros generate and execute rule-owned cases with the
   documented ordering, backgrounds, and tags. Requirements: `REQ-RULE-*`.
-  Acceptance evidence: focused macro tests plus `cargo test --test rule_support`.
-  Conformance: dependency set unchanged; no runtime API change; feature-level
-  indices unchanged; trace links current. Recovery: revert the milestone commit.
-  Remaining gaps: language-server regression coverage and `*`.
+  Acceptance evidence: focused macro tests plus
+  `cargo test --test rule_support`. Conformance: dependency set unchanged; no
+  runtime API change; feature-level indices unchanged; trace links current.
+  Recovery: revert the milestone commit. Remaining gaps: language-server
+  regression coverage and `*`.
 - `EP-M2` outcome: language-server tests prove exactly-once indexing for mixed
   and rule-only features. Requirements: `REQ-LSP-RULE`. Acceptance evidence:
   focused indexing tests. Recovery: revert the test/fix commit.
 - `EP-M3` outcome: `*` lookup works after `When` and `Then`, defaults to
-  `Given` when leading, and introduces no new keyword variant.
-  Requirements: `REQ-STAR`. Acceptance evidence: focused unit and integration
-  tests. Recovery: revert the milestone commit.
+  `Given` when leading, and introduces no new keyword variant. Requirements:
+  `REQ-STAR`. Acceptance evidence: focused unit and integration tests.
+  Recovery: revert the milestone commit.
 - `EP-M4` outcome: documentation updated, all gates green, draft PR open and
-  merged after review equilibrium. Acceptance evidence: gate logs and merged
-  PR.
+  merged after review equilibrium. Acceptance evidence: gate logs and merged PR.
 
 Compatibility decisions: none required. The macros and patterns crate are
 pre-1.0 private surfaces; no deployed consumer requires source compatibility.
@@ -493,8 +549,7 @@ cargo test -p rstest-bdd --test rule_support
 cargo test -p rstest-bdd-server --lib indexing::feature
 ```
 
-Repository gates, in order, each captured to a log under `/tmp` with
-`pipefail`:
+Repository gates, in order, each captured to a log under `/tmp` with `pipefail`:
 
 ```sh
 make check-fmt
@@ -560,14 +615,25 @@ pub(crate) fn iter_scenarios(feature: &gherkin::Feature)
 ```
 
 Reuse policy: all rule flattening, background composition, and tag composition
-live in this one module and are consumed by `extract_scenario_steps`;
-callers must not re-derive ownership or reparsing the feature text. The
-`StepKeyword` conjunction helper remains the single keyword-resolution point
-for Gherkin ingestion. `crates/rstest-bdd-server` keeps its own feature
-traversal and only gains tests unless a defect is proven.
+live in this one module and are consumed by `extract_scenario_steps`; callers
+must not re-derive ownership or reparse the feature text. The literal `*`
+spelling is checked at each Gherkin ingestion boundary (the macro's
+`parsing::feature` module and the server's `indexing::feature` module) with a
+narrow `keyword.trim() == "*"` test. A shared public helper on
+`rstest-bdd-patterns` was rejected to avoid expanding a published runtime
+crate's API for a one-line predicate; the duplication is confined to the two
+ingestion adapters. The `StepKeyword` conjunction helpers remain the single
+keyword-resolution point for `And`/`But`.
 
 ## Revision note
 
 - 2026-12-07: Initial plan drafted from issue #932, the maintainer acceptance
   notes, and repository reconnaissance. Execution authorized by the user's
   supplied coding plan and explicit delivery instructions.
+- 2026-12-07: Revised after implementation. Wildcard resolution moved from the
+  shared conjunction fold to a sequential ingestion pass so a leading bullet
+  stays `Given` (D3). The language server now mirrors that resolution (D5). A
+  shared public patterns helper was rejected to keep the published API
+  unchanged (D6). Recorded the `gherkin` step-less-scenario description quirk
+  and split oversized test modules. Milestones, tolerances, and verification
+  obligations otherwise stand.
