@@ -110,8 +110,12 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
     );
     assert!(
         !output.contains("fn __rstest_bdd_execute_single_step"),
-        "{shape:?}: the direct synchronous executor must not be emitted beside the harness one: \
-         {output}"
+        concat!(
+            "{shape:?}: the direct synchronous executor must not be emitted beside the ",
+            "harness one: {output}",
+        ),
+        shape = shape,
+        output = output,
     );
 }
 
@@ -155,5 +159,62 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     assert!(
         output.contains("if ! self . recorded && ! std :: thread :: panicking ()"),
         "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
+    );
+}
+
+#[test]
+fn harness_body_keeps_the_user_block_in_a_synchronous_closure() {
+    // The generated body is an async future, so a bare block would make
+    // `.await` legal in a scenario function the author declared without
+    // `async`. Wrapping the block in a synchronous closure keeps that
+    // rejection: the expansion must contain `(|| { <block> })()` and must not
+    // contain the block unwrapped inside the async body.
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let block: syn::Block = syn::parse_quote!({
+        async {}.await;
+    });
+    let tags = Vec::new();
+    let sig: syn::Signature = syn::parse_quote!(fn rendered());
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness);
+    let config = ScenarioConfig {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: FeaturePath::new("tests/features/harness_body.feature".to_owned()),
+        scenario_name: ScenarioName::new("harness body".to_owned()),
+        steps: vec![ParsedStep {
+            text: "a step".to_owned(),
+            ..blank()
+        }],
+        examples: None,
+        allow_skipped: false,
+        line: 3,
+        tags: &tags,
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness: Some(&harness),
+        attributes: None,
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
+    let output = generate_scenario_code(
+        &config,
+        std::iter::empty(),
+        std::iter::empty(),
+        std::iter::empty(),
+    )
+    .to_string();
+
+    assert!(
+        output.contains("(|| { async { } . await ; }) ()"),
+        "the user block must stay inside a synchronous closure: {output}"
+    );
+    assert!(
+        !output.contains("async move { async { } . await ; }"),
+        "the user block must not be placed directly in the async body: {output}"
     );
 }

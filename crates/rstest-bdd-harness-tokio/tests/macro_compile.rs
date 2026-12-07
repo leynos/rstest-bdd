@@ -46,6 +46,8 @@ fn tokio_macro_fixtures_compile() -> Result<(), Box<dyn std::error::Error>> {
         "tests/fixtures_macros/policy_opt_out.rs",
         "tests/fixtures_macros/rstest_async_test_attr_accepted_canary.rs",
         "tests/fixtures_macros/policy_e002_empty_expansion.rs",
+        "tests/fixtures_macros/scenario_harness_blocks_return.rs",
+        "tests/fixtures_macros/third_party_async_harness_surface.rs",
     ] {
         tests.pass(case);
     }
