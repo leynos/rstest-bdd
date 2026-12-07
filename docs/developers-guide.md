@@ -3449,8 +3449,9 @@ Add a first-party adapter in three places:
    `crates/rstest-bdd-macros/src/codegen/policy_diagnostics/classify.rs` to
    read the new package's resolved root: widen its `answers` array and read the
    new answer in both `read` and `read_or_absent`. Without that wiring, a
-   renamed or bare-imported adapter path cannot resolve a root, so the
-   classifier reports it as evidence instead of recognizing it.
+   renamed or bare-imported adapter path is not recognized through the
+   fallback; the classifier returns `SlotClass::Foreign` for it, so the
+   diagnostic stays silent.
 
 `CrateSpec.hint_path` records the canonical harness path rather than the hint
 itself. `first_party_adapter_attribute_hint` passes that path to
