@@ -101,22 +101,35 @@ fn write_units(target: &Path, packages: &[&str]) -> io::Result<()> {
 /// Evict one package's compiled units and fingerprint records.
 fn evict_package(target: &Path, package: &str) -> io::Result<()> {
     let root = cap_std::fs::Dir::open_ambient_dir(target, ambient_authority())?;
-    let deps = format!("{}/deps", nested_cargo::DEFAULT_PROFILE);
-    let fingerprints = format!("{}/.fingerprint", nested_cargo::DEFAULT_PROFILE);
     let prefix = format!("{package}-");
-    for entry in root.read_dir(&deps)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(&prefix) {
-            root.remove_file(format!("{deps}/{name}"))?;
-        }
-    }
-    let stem_prefix = format!("{fingerprints}/{package}-");
-    for entry in root.read_dir(&fingerprints)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if format!("{fingerprints}/{name}").starts_with(&stem_prefix) {
-            root.remove_dir_all(format!("{fingerprints}/{name}"))?;
+    evict_entries(
+        &root,
+        &format!("{}/deps", nested_cargo::DEFAULT_PROFILE),
+        &prefix,
+        cap_std::fs::Dir::remove_file,
+    )?;
+    evict_entries(
+        &root,
+        &format!("{}/.fingerprint", nested_cargo::DEFAULT_PROFILE),
+        &prefix,
+        cap_std::fs::Dir::remove_dir_all,
+    )
+}
+
+/// Remove every entry in `directory` whose name starts with `prefix`.
+///
+/// `remove` distinguishes a file from a directory: the dep-info records are
+/// files, while each fingerprint record is a directory.
+fn evict_entries(
+    root: &cap_std::fs::Dir,
+    directory: &str,
+    prefix: &str,
+    remove: impl Fn(&cap_std::fs::Dir, String) -> io::Result<()>,
+) -> io::Result<()> {
+    for entry in root.read_dir(directory)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.starts_with(prefix) {
+            remove(root, format!("{directory}/{name}"))?;
         }
     }
     Ok(())
