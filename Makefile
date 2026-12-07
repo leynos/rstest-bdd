@@ -94,12 +94,12 @@ PYLINT_TARGETS ?= scripts tests/workflow_contracts
 # at a chosen width rather than only at the width of the machine running it.
 PYLINT_CPUS ?= $(shell nproc)
 PYLINT_JOBS ?= $(shell n=$(PYLINT_CPUS); jobs=$$((n / 10)); [ $$jobs -lt 2 ] && jobs=2; echo $$jobs)
-DF12_PYTHON_LINTS_REF ?= v0.3.0
+DF12_PYTHON_LINTS_REF ?= 390ab091270cc3f70ac013deee8ed16f5180d802
 DF12_PYTHON_LINTS = git+https://github.com/leynos/df12-python-lints.git@$(DF12_PYTHON_LINTS_REF)
 DF12_PYTHON ?= 3.14
 PYLINT = $(UV_ENV) $(UV) run --python $(PYLINT_PYTHON) pylint -j $(PYLINT_JOBS)
 DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112
-DF12_PYLINT = $(UV_ENV) $(UV) run --python $(DF12_PYTHON) pylint \
+DF12_PYLINT = $(UV_ENV) $(UV) run --python $(DF12_PYTHON) pylint -j $(PYLINT_JOBS) \
 	--py-version=$(DF12_PYTHON) --disable=all --load-plugins=df12_python_lints \
 	--enable=$(DF12_PYLINT_MESSAGES)
 AMBRLEAKS = $(UV_ENV) $(UV) tool run --python $(DF12_PYTHON) \
