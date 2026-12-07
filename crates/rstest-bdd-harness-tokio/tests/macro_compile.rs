@@ -3,7 +3,11 @@
 //! These tests live with the Tokio harness crate so the core `rstest-bdd`
 //! package can be published without resolving Tokio harness dev-dependencies.
 
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use rstest_bdd_harness::{
     macrotest_support::{
@@ -11,6 +15,7 @@ use rstest_bdd_harness::{
         assert_snapshot_omits,
         snapshot_refresh_is_enabled,
     },
+    nested_cargo,
     trybuild_staging::copy_file,
 };
 use serial_test::serial;
@@ -46,8 +51,6 @@ fn tokio_macro_fixtures_compile() -> Result<(), Box<dyn std::error::Error>> {
         "tests/fixtures_macros/policy_opt_out.rs",
         "tests/fixtures_macros/rstest_async_test_attr_accepted_canary.rs",
         "tests/fixtures_macros/policy_e002_empty_expansion.rs",
-        "tests/fixtures_macros/scenario_harness_blocks_return.rs",
-        "tests/fixtures_macros/third_party_async_harness_surface.rs",
     ] {
         tests.pass(case);
     }
@@ -164,4 +167,156 @@ fn stage_trybuild_support_files() -> Result<(), Box<dyn std::error::Error>> {
 
 fn tokio_trybuild_crate_root() -> Result<PathBuf, Box<dyn std::error::Error>> {
     preparation::generated_crate_root()
+}
+
+/// Generated scenarios that must type-check in test mode.
+///
+/// `trybuild` builds fixtures as binaries, and `rstest` emits `#[test]`
+/// functions. A binary build does not type-check a `#[test]` body, so a
+/// scenario fixture needs an integration-test target to prove the generated
+/// code compiles. These sources use the prepared trybuild crate as their
+/// dependency graph.
+const TEST_MODE_POSITIVE: &str = r#"
+use std::task::{Context, Poll, Waker};
+
+use rstest_bdd_harness::{
+    HarnessAdapter, HarnessResult, RunMode, ScenarioRunRequest, ScenarioRunner,
+};
+use rstest_bdd_macros::{given, scenario, then, when};
+
+#[given("a precondition")]
+fn precondition() {}
+
+#[when("an action occurs")]
+fn action() {}
+
+#[then("a result is produced")]
+fn result() {}
+
+#[derive(Debug)]
+struct ScenarioFailure;
+
+fn may_fail() -> Result<(), ScenarioFailure> { Ok(()) }
+
+#[scenario(path = "basic.feature", harness = rstest_bdd_harness_tokio::TokioHarness)]
+fn infallible_return_under_the_tokio_harness() { return; }
+
+#[scenario(path = "basic.feature", harness = rstest_bdd_harness::StdHarness)]
+fn infallible_return_under_the_standard_harness() { return; }
+
+#[scenario(path = "basic.feature", harness = rstest_bdd_harness_tokio::TokioHarness)]
+fn fallible_result_under_the_tokio_harness() -> Result<(), ScenarioFailure> {
+    may_fail()?;
+    Ok(())
+}
+
+#[scenario(path = "basic.feature", harness = rstest_bdd_harness::StdHarness)]
+fn fallible_result_under_the_standard_harness() -> Result<(), ScenarioFailure> {
+    may_fail()?;
+    Ok(())
+}
+
+#[derive(Default)]
+struct AwaitingHarness;
+
+impl HarnessAdapter for AwaitingHarness {
+    type Context = ();
+
+    fn run<T>(&self, request: ScenarioRunRequest<'_, (), T>) -> HarnessResult<T> {
+        let mut future = std::pin::pin!(request.run_async(()));
+        let mut context = Context::from_waker(Waker::noop());
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => Ok(value),
+            Poll::Pending => panic!("the generated body should not suspend here"),
+        }
+    }
+}
+
+#[scenario(path = "basic.feature", harness = AwaitingHarness)]
+fn with_a_third_party_awaiting_harness() {}
+
+#[test]
+fn third_party_runner_surface_is_public() {
+    let _runner =
+        ScenarioRunner::new_async(|(): (), mode: RunMode| async move { mode.is_async() });
+}
+"#;
+
+/// Generated scenario whose user block must be rejected in test mode.
+const TEST_MODE_AWAIT_REJECTED: &str = r#"
+use rstest_bdd_macros::{given, scenario, then, when};
+
+#[given("a precondition")]
+fn precondition() {}
+
+#[when("an action occurs")]
+fn action() {}
+
+#[then("a result is produced")]
+fn result() {}
+
+#[scenario(path = "basic.feature", harness = rstest_bdd_harness_tokio::TokioHarness)]
+fn awaits_inside_a_synchronous_scenario_body() {
+    std::future::ready(()).await;
+}
+"#;
+
+/// Compile *source* as an integration test target of the prepared crate.
+fn run_generated_test(
+    root: &Path,
+    name: &str,
+    source: &str,
+) -> Result<std::process::Output, Box<dyn std::error::Error>> {
+    let tests_dir = root.join("tests");
+    fs::create_dir_all(&tests_dir)?;
+    let path = tests_dir.join(format!("{name}.rs"));
+    fs::write(&path, source)?;
+    // Build into the workspace target, not the shared trybuild target: a
+    // preparation family stamps the whole trybuild tree, so writing build
+    // directories there would invalidate a sibling family's stamp.
+    let Some(target_dir) = root.parent().and_then(Path::parent).and_then(Path::parent) else {
+        return Err(std::io::Error::other("the generated crate has no workspace target").into());
+    };
+    let mut command = Command::new(env!("CARGO"));
+    command
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", target_dir)
+        .env("CARGO_NET_OFFLINE", "true")
+        // `check --test` type-checks the generated `#[test]` bodies without
+        // building the package's compile-fail fixture bins.
+        .args(["check", "--offline", "--locked", "--test", name]);
+    let output = nested_cargo::run_bounded(&mut command)?;
+    fs::remove_file(&path)?;
+    Ok(output)
+}
+
+#[test]
+#[serial]
+fn generated_harness_scenarios_type_check_in_test_mode() -> Result<(), Box<dyn std::error::Error>> {
+    preparation::tree().ensure_prepared(preparation::prepare)?;
+    stage_trybuild_support_files()?;
+    let root = preparation::generated_crate_root()?;
+
+    let positive = run_generated_test(&root, "generated_harness_blocks", TEST_MODE_POSITIVE)?;
+    let positive_stderr = String::from_utf8_lossy(&positive.stderr);
+    assert!(
+        positive.status.success(),
+        "the positive harness scenarios must compile in test mode: {positive_stderr}"
+    );
+
+    let negative = run_generated_test(&root, "generated_harness_await", TEST_MODE_AWAIT_REJECTED)?;
+    let negative_stderr = String::from_utf8_lossy(&negative.stderr);
+    assert!(
+        !negative.status.success(),
+        "a synchronous harness body must reject `.await` in test mode: {negative_stderr}"
+    );
+    assert!(
+        negative_stderr.contains("E0728"),
+        "the rejection must be E0728: {negative_stderr}"
+    );
+    assert!(
+        negative_stderr.contains("await` is only allowed inside `async` functions and blocks"),
+        "the rejection must name the async requirement: {negative_stderr}"
+    );
+    Ok(())
 }
