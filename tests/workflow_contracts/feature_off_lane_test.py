@@ -19,13 +19,13 @@ Run via ``make test-workflow-contracts``.
 import typing as typ
 
 import pytest
+from feature_off_commands import feature_off_command_violations
 from feature_off_lane import (
     BUILD_TEST_JOB,
     CI_WORKFLOW,
     FEATURE_OFF_STEP,
     DuplicateFeatureOffStepError,
     MissingFeatureOffStepError,
-    feature_off_command_violations,
     feature_off_step,
     guard_violations,
     unexpected_direct_workspace_test_steps,
@@ -228,9 +228,9 @@ def test_a_workspace_selection_is_refused() -> None:
         "cargo test --workspace",
     )
     violations = _violations_for(script)
-    assert any("-p rstest-bdd" in violation for violation in violations), (
-        f"a workspace selection must be reported, got {violations}"
-    )
+    assert any(
+        "must select exactly the package" in violation for violation in violations
+    ), f"a workspace selection must be reported, got {violations}"
 
 
 def test_the_preparation_must_come_before_the_suite() -> None:
@@ -307,6 +307,40 @@ def test_explicit_feature_selection_is_refused(flag: str) -> None:
     violations = _violations_for(script)
     assert any("carries" in violation for violation in violations), (
         f"explicit feature selection must be reported, got {violations}"
+    )
+
+
+def test_a_sibling_package_selection_is_refused() -> None:
+    """A package whose name contains the runtime's is not the runtime."""
+    script = VALID_SCRIPT.replace(
+        "cargo test -p rstest-bdd",
+        "cargo test -p rstest-bdd-macros",
+    )
+    violations = _violations_for(script)
+    assert any(
+        "must select exactly the package" in violation for violation in violations
+    ), f"a sibling package must be reported, got {violations}"
+
+
+def test_a_no_run_command_is_refused() -> None:
+    """Compiling without running would make the leg prove nothing."""
+    suite = "cargo test -p rstest-bdd --all-targets --no-default-features"
+    script = VALID_SCRIPT.replace(f"{suite}\n", f"{suite} --no-run\n")
+    violations = _violations_for(script)
+    assert any("carries '--no-run'" in violation for violation in violations), (
+        f"--no-run must be reported, got {violations}"
+    )
+
+
+def test_a_positive_assertion_that_cannot_fail_is_refused() -> None:
+    """``|| true`` suppresses the failure the positive probe depends on."""
+    script = VALID_SCRIPT.replace(
+        "grep -qF 'diagnostics' <<<\"$with_default\"",
+        "grep -qF 'diagnostics' <<<\"$with_default\" || true",
+    )
+    violations = _violations_for(script)
+    assert any("fail the step" in violation for violation in violations), (
+        f"an assertion that cannot fail must be reported, got {violations}"
     )
 
 

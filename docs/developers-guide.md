@@ -2498,20 +2498,22 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `workflow_queries`, `publish_report_support`, `lockfile_refresh_support`,
 `lading_pins`, `timeout_budgets`, `nextest_config`, `strict_workflow_loader`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
-`feature_off_probes`, `coverage_support`, `coverage_lane_pairs`,
-`runner_label_support`, and `job_name_support` — are private to the directory.
-They are importable only because pytest puts the test directory on `sys.path`,
-and nothing outside `tests/workflow_contracts` imports them.
+`feature_off_commands`, `feature_off_probes`, `coverage_support`,
+`coverage_lane_pairs`, `runner_label_support`, and `job_name_support` — are
+private to the directory. They are importable only because pytest puts the test
+directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
+them.
 
-`feature_off_lane` owns the identity and command shape of the blocking
-`--no-default-features` lane in `ci.yml`. It locates the step by name rather
-than by its flags, asserts the package selection, the preparation-then-suite
-order without a positional suite filter, and the pull-request guard, and
-exposes the one direct-runner exemption `runner_placement_test` consumes.
-`feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'` probes
-and the separate positive and rejecting assertions they feed. Their contract
-test is `feature_off_lane_test`, which drives both detections over synthetic
-steps for the missing, duplicated, flag-lost, widened, filtered, and
+`feature_off_lane` owns the identity, the pull-request guard, and the one
+direct-runner exemption `runner_placement_test` consumes for the blocking
+`--no-default-features` lane in `ci.yml`; it locates the step by name rather
+than by its flags. `feature_off_commands` owns the command shape: exactly the
+runtime package, every target, no default features, the preparation filter
+before an unfiltered suite, and no widening, explicit-feature, or `--no-run`
+flag. `feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'`
+probes and the separate positive and rejecting assertions they feed. Their
+contract test is `feature_off_lane_test`, which drives the detections over
+synthetic steps for the missing, duplicated, flag-lost, widened, filtered, and
 assertion-lost cases, so the repository's single correct instance cannot make a
 broken detector look green.
 

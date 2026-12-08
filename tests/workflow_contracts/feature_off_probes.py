@@ -83,6 +83,58 @@ def _has_failing_branch(lines: list[str], index: int) -> bool:
     return False
 
 
+def _block_fails(lines: list[str], index: int) -> bool:
+    """Report whether a ``{`` block opened at *index* exits non-zero.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The script's non-comment lines.
+    index : int
+        The position of the line that opens the block.
+
+    Returns
+    -------
+    bool
+        True when an exit or return of a failure appears before the block's
+        closing brace.
+    """
+    for following in lines[index + 1 :]:
+        stripped = following.strip()
+        if stripped == "}":
+            return False
+        if stripped.startswith(("exit ", "return ", "false")):
+            return True
+    return False
+
+
+def _assertion_fails(lines: list[str], index: int) -> bool:
+    """Report whether the assertion at *index* propagates a failure.
+
+    A bare ``grep`` fails the script under ``set -e``. A ``||`` continuation
+    must itself fail: ``|| { ... exit 1; }`` does, ``|| true`` does not.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The script's non-comment lines.
+    index : int
+        The position of the assertion being judged.
+
+    Returns
+    -------
+    bool
+        True when a failed assertion still fails the step.
+    """
+    line = lines[index]
+    if "||" not in line:
+        return True
+    tail = line.split("||", 1)[1].strip()
+    if tail.startswith("{"):
+        return _block_fails(lines, index)
+    return tail.startswith(("exit ", "return ", "false"))
+
+
 def probe_violations(step: dict[str, object]) -> list[str]:
     """Return the violations of the feature-graph probes.
 
@@ -108,14 +160,18 @@ def probe_violations(step: dict[str, object]) -> list[str]:
     if "without_default=" not in script:
         violations.append("must bind the feature-off probe's output to without_default")
 
-    positive = any(
-        "grep" in line and FEATURE_MARKER in line and "$with_default" in line
-        for line in lines
+    positive = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if "grep" in line and FEATURE_MARKER in line and "$with_default" in line
+        ),
+        None,
     )
-    if not positive:
+    if positive is None or not _assertion_fails(lines, positive):
         violations.append(
             f"must assert the {FEATURE_MARKER!r} marker against the default "
-            "probe's output"
+            "probe's output and fail the step when it is missing"
         )
 
     negative = next(
