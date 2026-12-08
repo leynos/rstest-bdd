@@ -49,9 +49,9 @@ Issue #932 is the prerequisite: it introduces the borrowed flattened case view,
 rule discovery in both macros, rule-qualified generated names, and the language
 server traversal over `Feature::rules`. That work is still in progress on
 `issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`.
-This branch is stacked on its head commit (`ac5cc4cf`, "Address final
-CodeRabbit documentation findings"), which is also the head of draft pull
-request [#1021](https://github.com/leynos/rstest-bdd/pull/1021).
+This branch is stacked on its head commit (`072cb9aa`, "Clear Whitaker
+findings in the scenario tests"), which is also the head of draft pull request
+[#1021](https://github.com/leynos/rstest-bdd/pull/1021).
 
 D1 records the rationale. When #932 lands on `main`, this branch is rebased onto
 `main` and its pull request is retargeted; until then the pull request shows
@@ -183,6 +183,12 @@ only the follow-up commits against the #932 branch.
   feature background and the rule, which is a parser-compatible way to
   represent the same structure. The language-server regression uses the same
   shape so both paths index the rule exactly once.
+- #932 later refactored `scenarios!` signature assembly into
+  `test_generation/signature.rs`, moved the server's rule-indexing tests into
+  `tests/rule_indexing.rs`, and reshaped `scenario_view`. Rebasing kept the
+  refactored structure and re-added only `step_lines`; the generated-body
+  snapshots were unaffected because the refactor does not touch the
+  `codegen/scenario` assembly path.
 
 ## Decision log
 
