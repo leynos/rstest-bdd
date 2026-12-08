@@ -51,7 +51,9 @@ fn skip_scenario() {
 
 #[given("the {provider} integration is unavailable")]
 fn unavailable_integration(provider: String) {
-    bdd::skip!("{provider} integration is unavailable", provider = provider);
+    let message = format!("{provider} integration is unavailable");
+    drop(provider);
+    bdd::skip!(message);
 }
 
 #[given("a scenario will skip without a message")]

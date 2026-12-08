@@ -11,7 +11,9 @@ use rstest_bdd_macros::{given, scenarios};
 
 #[given("the {provider} integration is unavailable")]
 fn unavailable_integration(provider: String) {
-    rstest_bdd::skip!("{provider} integration is unavailable", provider = provider);
+    let message = format!("{provider} integration is unavailable");
+    drop(provider);
+    rstest_bdd::skip!(message);
 }
 
 #[given("a scenario will be skipped")]
