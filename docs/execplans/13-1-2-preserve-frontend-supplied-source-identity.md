@@ -6,9 +6,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: DRAFT — revised after the expert-panel review (D12) and rebased onto
-`origin/main` at `d170154d` (D14-D20), awaiting approval. No implementation may
-begin until the plan is explicitly approved.
+Status: APPROVED — revised after the expert-panel review (D12) and rebased onto
+`origin/main` at `d170154d` (D14-D20). Approved by the user on 2026-12-08;
+implementation proceeds through EP-M1 to EP-M4.
 
 ## Purpose / big picture
 
