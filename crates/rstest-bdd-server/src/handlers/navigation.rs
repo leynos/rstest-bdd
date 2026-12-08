@@ -18,6 +18,7 @@ use crate::{
 
 /// One navigation request: the client inputs, the server state they are
 /// resolved against, and the guard labels.
+#[derive(Clone, Copy)]
 pub(super) struct NavigationRequest<'a> {
     /// Server state consulted by the lookup and collect closures.
     pub(super) state: &'a ServerState,
