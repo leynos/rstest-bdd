@@ -261,7 +261,7 @@ fn process_scenario_returns_validation_errors_without_generating_a_test() -> Res
     });
     let mut names = HashSet::new();
 
-    let result = process_scenario(&feature, 0, &context, &mut names);
+    let result = process_scenario(&feature, 0, &context, &mut names, None);
     let error = result
         .err()
         .ok_or_else(|| "ambiguous selected definitions should fail validation".to_owned())?
