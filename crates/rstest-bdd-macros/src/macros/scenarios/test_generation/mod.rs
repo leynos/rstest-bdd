@@ -9,11 +9,14 @@ use std::{collections::HashSet, path::Path};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::macro_args::{
-    FixtureSpec,
-    RuntimeCompatibilityAlias,
-    RuntimeMode,
-    runtime_compatibility_alias,
+use super::{
+    macro_args::{
+        FixtureSpec,
+        RuntimeCompatibilityAlias,
+        RuntimeMode,
+        runtime_compatibility_alias,
+    },
+    naming::{dedupe_name, scenario_test_base_name},
 };
 use crate::{
     codegen::{
@@ -126,42 +129,6 @@ fn resolve_effective_runtime(
     } else {
         runtime
     }
-}
-
-/// Derive the undeduplicated test function name for a scenario.
-///
-/// A rule-owned case is qualified by its rule so two cases that share a title
-/// (one feature-level, one rule-owned) keep distinct generated names. Names of
-/// cases outside any rule are unchanged.
-/// ```rust,ignore
-/// assert_eq!(scenario_test_base_name("billing", None, "Pay"), "billing_pay");
-/// assert_eq!(
-///     scenario_test_base_name("billing", Some("Late fees"), "Pay"),
-///     "billing_late_fees_pay",
-/// );
-/// ```
-pub(super) fn scenario_test_base_name(
-    feature_stem: &str,
-    rule_name: Option<&str>,
-    scenario_name: &str,
-) -> String {
-    let scenario = sanitize_ident(scenario_name);
-    rule_name.map_or_else(
-        || format!("{feature_stem}_{scenario}"),
-        |rule| format!("{feature_stem}_{}_{scenario}", sanitize_ident(rule)),
-    )
-}
-
-/// Provides the internal `dedupe_name` operation.
-pub(super) fn dedupe_name(base: &str, used: &mut HashSet<String>) -> String {
-    let mut name = base.to_owned();
-    let mut counter = 1usize;
-    while used.contains(&name) {
-        name = format!("{base}_{counter}");
-        counter += 1;
-    }
-    used.insert(name.clone());
-    name
 }
 
 /// Builds lint suppression attributes when fixtures are present.
@@ -314,6 +281,7 @@ pub(super) fn generate_scenario_test(
     ctx: &ScenarioTestContext<'_>,
     used_names: &mut HashSet<String>,
     data: ScenarioData,
+    reserved_name: Option<&str>,
 ) -> TokenStream2 {
     let ScenarioData {
         name,
@@ -324,8 +292,13 @@ pub(super) fn generate_scenario_test(
         line,
     } = data;
     let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&tags);
-    let base_name = scenario_test_base_name(ctx.feature_stem, rule_name.as_deref(), &name);
-    let fn_name = dedupe_name(&base_name, used_names);
+    let fn_name = reserved_name.map_or_else(
+        || {
+            let base_name = scenario_test_base_name(ctx.feature_stem, rule_name.as_deref(), &name);
+            dedupe_name(&base_name, used_names)
+        },
+        str::to_owned,
+    );
     let fn_ident = format_ident!("{}", fn_name);
 
     let attrs = build_lint_attributes(ctx.fixtures);

@@ -152,6 +152,13 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       the two shared test helpers no longer call `.expect()`. Focused
       rechecks pass: macro 32, server 9, star 3, and Clippy on both changed
       crates.
+- [x] (2026-12-08 18:10Z) A second CodeRabbit pass found that rule-owned
+      names could steal a feature-level name from a later feature file,
+      because one `used_names` set spans the expansion. `naming.rs` now
+      reserves every tag-eligible feature-level name across all files before
+      any rule-owned name is assigned; rule-owned names take numeric suffixes
+      instead. The scenario macro suite passes 85 tests, including a two-file
+      `billing` / `billing_late` regression case.
 - [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
@@ -232,6 +239,14 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   diagnostics. Rejected: trusting `step.ty` for conjunctions (CodeRabbit
   finding, confirmed by the extended indexing test). Date/Author: 2026-12-08,
   agent.
+- D8. Decision: reserve every tag-eligible feature-level test name across the
+  whole `scenarios!` expansion before assigning any rule-owned name, in a
+  dedicated `naming` module. Rationale: one `used_names` set spans all
+  discovered files, so an earlier rule-owned name could otherwise claim a later
+  feature-level name and suffix it, breaking the guarantee that existing
+  feature-level names are unchanged. Rejected: per-file name sets (would
+  reintroduce duplicate test names) and renaming feature-level cases (the
+  contract this change preserves). Date/Author: 2026-12-08, agent.
 
 ## Outcomes & retrospective
 

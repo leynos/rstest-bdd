@@ -93,7 +93,7 @@ fn generated_scenario_metadata_uses_portable_feature_separators() {
         line: 1,
     };
 
-    let generated = generate_scenario_test(&ctx, &mut HashSet::new(), data).to_string();
+    let generated = generate_scenario_test(&ctx, &mut HashSet::new(), data, None).to_string();
     assert!(generated.contains("tests/x.feature"), "{generated}");
     assert!(!generated.contains(r"tests\x.feature"), "{generated}");
 }

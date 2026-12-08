@@ -228,8 +228,8 @@ fn process_scenario_skips_filtered_out_scenarios() -> Result<(), String> {
     });
     let mut names = HashSet::new();
 
-    let result =
-        process_scenario(&feature, 0, &context, &mut names).map_err(|error| error.to_string())?;
+    let result = process_scenario(&feature, 0, &context, &mut names, None)
+        .map_err(|error| error.to_string())?;
     assert!(result.is_none());
     Ok(())
 }
@@ -301,7 +301,7 @@ fn process_scenario_generates_a_test_when_validation_succeeds() -> Result<(), St
     });
     let mut names = HashSet::new();
 
-    let generated = process_scenario(&feature, 0, &context, &mut names)
+    let generated = process_scenario(&feature, 0, &context, &mut names, None)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "valid scenario should generate a test".to_owned())?
         .to_string();

@@ -3,7 +3,8 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::{GeneratedScenariosModule, sanitize_ident};
+use super::GeneratedScenariosModule;
+use crate::utils::ident::sanitize_ident;
 
 /// Emit the generated scenarios module after expansion preparation completes.
 pub(super) fn generate_scenarios_module(module: GeneratedScenariosModule) -> TokenStream2 {

@@ -46,6 +46,55 @@ fn expand_scenarios_qualifies_rule_owned_test_names() -> Result<(), String> {
     Ok(())
 }
 
+/// Slice one generated test function out of the expanded token text.
+fn generated_function<'a>(tokens: &'a str, name: &str) -> &'a str {
+    let needle = format!("fn {name} (");
+    let Some(start) = tokens.find(&needle) else {
+        panic!("generated function {name} not found in: {tokens}");
+    };
+    let rest = &tokens[start..];
+    let end = rest[1..]
+        .find(" fn ")
+        .map_or_else(|| rest.len(), |offset| offset + 1);
+    &rest[..end]
+}
+
+#[test]
+fn feature_level_names_are_reserved_across_files() -> Result<(), String> {
+    // `billing.feature` sorts first and its rule-owned `Late / Pay` would
+    // otherwise claim `billing_late_pay`, suffixing the feature-level `Pay`
+    // in `billing_late.feature`.
+    let temp =
+        tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).map_err(|error| error.to_string())?;
+    std::fs::write(
+        temp.path().join("billing.feature"),
+        "Feature: Billing\nRule: Late\n  Scenario: Pay\n",
+    )
+    .map_err(|error| error.to_string())?;
+    std::fs::write(
+        temp.path().join("billing_late.feature"),
+        "Feature: Billing late\nScenario: Pay\n",
+    )
+    .map_err(|error| error.to_string())?;
+    let tokens = expand_scenarios_tokens(scenarios_args(temp.path())).to_string();
+
+    let feature_level = generated_function(&tokens, "billing_late_pay");
+    assert!(
+        feature_level.contains("billing_late.feature"),
+        "the feature-level case must keep its unsuffixed name: {feature_level}"
+    );
+    let rule_owned = generated_function(&tokens, "billing_late_pay_1");
+    assert!(
+        rule_owned.contains("billing.feature"),
+        "the rule-owned case must take the suffix: {rule_owned}"
+    );
+    assert!(
+        !tokens.contains("fn billing_late_pay_2 ("),
+        "each case must be generated exactly once: {tokens}"
+    );
+    Ok(())
+}
+
 #[test]
 fn expand_scenarios_generates_a_rule_only_feature() -> Result<(), String> {
     let (temp, _) = write_feature(concat!(
