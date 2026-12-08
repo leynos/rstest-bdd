@@ -239,6 +239,38 @@ def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
     )
 
 
+def test_an_inverted_negative_assertion_is_refused() -> None:
+    """``-v`` swaps the meaning while every expected substring remains."""
+    script = VALID_SCRIPT.replace("if grep -qF", "if grep -vqF")
+    violations = violations_for(script)
+    assert any("must not invert" in violation for violation in violations), (
+        f"an inverted negative assertion must be reported, got {violations}"
+    )
+
+
+def test_an_inverted_positive_assertion_is_refused() -> None:
+    """The positive probe must not invert its match either."""
+    script = VALID_SCRIPT.replace(
+        POSITIVE, "grep -vqF 'diagnostics' <<<\"$with_default\""
+    )
+    violations = violations_for(script)
+    assert any("must not invert" in violation for violation in violations), (
+        f"an inverted positive assertion must be reported, got {violations}"
+    )
+
+
+def test_a_reassigned_probe_output_is_refused() -> None:
+    """A later empty assignment would make the assertion read nothing."""
+    script = VALID_SCRIPT.replace(
+        "if grep -qF",
+        'without_default=""\nif grep -qF',
+    )
+    violations = violations_for(script)
+    assert any(
+        "must probe the feature graph" in violation for violation in violations
+    ), f"a reassigned probe output must be reported, got {violations}"
+
+
 def test_a_detached_probe_is_refused() -> None:
     """The probe must be inside the substitution that binds the variable."""
     script = VALID_SCRIPT.replace(

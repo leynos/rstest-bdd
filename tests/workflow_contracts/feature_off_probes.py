@@ -20,6 +20,7 @@ feature_off_lane : The lane identity, command shape, and guard contracts.
 """
 
 import re
+import shlex
 
 #: The root package's enabled features, read directly rather than as edges.
 DEFAULT_PROBE = "cargo tree -p rstest-bdd --depth 0 --format '{f}'"
@@ -169,6 +170,44 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
     return bool(_failing_status(tail))
 
 
+def _is_inverting_option(word: str) -> bool:
+    """Report whether one grep argument selects inverted matching."""
+    if not word.startswith("-") or word.startswith("--"):
+        return False
+    return "v" in word[1:]
+
+
+def _grep_inverting(line: str) -> bool:
+    """Report whether a ``grep`` command inverts its match.
+
+    A positive assertion must fire when the marker is present, and the
+    negative assertion must fire when it is absent. ``-v``/``--invert-match``
+    swaps those meanings while leaving every substring the caller looks for in
+    place.
+
+    Parameters
+    ----------
+    line : str
+        The assertion line.
+
+    Returns
+    -------
+    bool
+        True when the grep is inverted.
+    """
+    for word in shlex.split(line):
+        if word == "--invert-match" or _is_inverting_option(word):
+            return True
+    return False
+
+
+def _is_single_bound_probe(matches: list[str], probe: str, writes: int) -> bool:
+    """Report whether one substitution binds *probe* and nothing rewrites it."""
+    if len(matches) != 1:
+        return False
+    return probe in matches[0] and writes == 1
+
+
 def _assignment_violations(
     step: dict[str, object], variable: str, probe: str
 ) -> list[str]:
@@ -197,14 +236,15 @@ def _assignment_violations(
     text = "\n".join(script_lines(step))
     pattern = re.compile(rf'{re.escape(variable)}="\$\((.*?)\)"', re.DOTALL)
     matches = [" ".join(match.split()) for match in pattern.findall(text)]
-    if len(matches) != 1 or probe not in matches[0]:
-        return [
-            (
-                f"must probe the feature graph with {probe!r} inside "
-                f"{variable}'s command substitution"
-            )
-        ]
-    return []
+    writes = len(re.findall(rf"\b{re.escape(variable)}=", text))
+    if _is_single_bound_probe(matches, probe, writes):
+        return []
+    return [
+        (
+            f"must probe the feature graph with {probe!r} inside "
+            f"{variable}'s command substitution, and assign it exactly once"
+        )
+    ]
 
 
 def probe_violations(step: dict[str, object]) -> list[str]:
@@ -234,7 +274,16 @@ def probe_violations(step: dict[str, object]) -> list[str]:
         ),
         None,
     )
-    if positive is None or not _assertion_fails(lines, positive):
+    if positive is None:
+        violations.append(
+            f"must assert the {FEATURE_MARKER!r} marker against the default "
+            "probe's output and fail the step when it is missing"
+        )
+    elif _grep_inverting(lines[positive]):
+        violations.append(
+            f"must not invert the {FEATURE_MARKER!r} match in the default probe"
+        )
+    elif not _assertion_fails(lines, positive):
         violations.append(
             f"must assert the {FEATURE_MARKER!r} marker against the default "
             "probe's output and fail the step when it is missing"
@@ -250,7 +299,16 @@ def probe_violations(step: dict[str, object]) -> list[str]:
         ),
         None,
     )
-    if negative is None or not _has_failing_branch(lines, negative):
+    if negative is None:
+        violations.append(
+            f"must reject the {FEATURE_MARKER!r} marker in the feature-off "
+            "probe's output"
+        )
+    elif _grep_inverting(lines[negative]):
+        violations.append(
+            f"must not invert the {FEATURE_MARKER!r} match in the feature-off probe"
+        )
+    elif not _has_failing_branch(lines, negative):
         violations.append(
             f"must reject the {FEATURE_MARKER!r} marker in the feature-off "
             "probe's output"
