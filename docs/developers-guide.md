@@ -1653,9 +1653,9 @@ The file sets the timeout policy for the test suite:
   hang-detector periods: `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for
   preparation, one cold CLI invocation, the `binary_test_support_cargo` example
   build, the rebuild lane's three scenarios and the prelude fixtures. The
-  projected cold-cache increase is about 19 s for each of roughly ten nested
-  invocations, or 7,750 s total. The configured 140 m ceiling is 8,400 s, which
-  leaves 650 s above that projection, exceeding the required 600 s reserve.
+  projected cold-cache increase is about 19 s for each of twelve nested
+  invocations, or 7,788 s total. The configured 140 m ceiling is 8,400 s, which
+  leaves 612 s above that projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it
   enforces. It does not rewrite this paragraph: the figures above are a
@@ -3637,6 +3637,16 @@ answers once, the recognition predicates are pure over them, and evidence
 classification performs one further fallible read (`is_direct_dependency`). An
 unreadable manifest is reported rather than folded into "not recognized".
 
+`codegen::rstest` owns the consumer-resolved path the macro emits:
+`RstestResolution::read` reads the consuming crate's `rstest` dependency
+through the same injected `CrateResolver`, so renamed, missing, and unreadable
+answers are testable without a manifest. `SharedPolicyDiagnostics` stores the
+answer beside the adapter resolutions, and `ScenarioConfig` generation reads it
+back, so one read per expansion produces every generated test's attribute.
+`AttributePolicy`, `TestAttribute`, and their canonical values stay untouched:
+the policy layer describes what an adapter expects, and the macro substitutes
+the consumer's actual root.
+
 Keep each helper single-purpose by preserving that split. Classification turns
 one supplied `syn::Path` into a `SlotClass` or a `ResolveError`; the model
 decides findings from the classified inputs; the renderer turns findings into
@@ -3659,9 +3669,10 @@ The pair may be reached from exactly two places, the two expansion boundaries:
 - `expand_scenarios_tokens` in
   `crates/rstest-bdd-macros/src/macros/scenarios/mod.rs`.
 
-Direct code generation never emits. Where `codegen::scenario` needs the API
-paths a caller supplied, it uses `SharedPolicyDiagnostics::resolve_api`, which
-resolves the harness and attribute-policy API paths without producing findings.
+Direct code generation never emits. Where `codegen::scenario` needs the paths a
+caller supplied, it uses `SharedPolicyDiagnostics::resolve_api`, which resolves
+the harness and attribute-policy API paths, and the `rstest` root, without
+producing findings.
 
 Scenario generation beneath a boundary must never re-resolve or re-emit: on
 nightly the emission is a side-effecting `.emit()` call, so a second one would
@@ -3670,10 +3681,11 @@ duplicate the warning rather than be collapsed.
 ##### Composition
 
 `SharedPolicyDiagnostics` composes each boundary's work. The value carries the
-two `HarnessApiResolution`s that generated code consumes and, separately, the
-classified inputs and decided findings that diagnostics consume. They are
-separate because `scenarios!` classifies the *explicit* `harness` argument but
-generates against the path the runtime alias supplies.
+two `HarnessApiResolution`s and the resolved `RstestResolution` that generated
+code consumes and, separately, the classified inputs and decided findings that
+diagnostics consume. They are separate because `scenarios!` classifies the
+*explicit* `harness` argument but generates against the path the runtime alias
+supplies.
 
 Three constructors cover the permitted uses:
 
@@ -3705,13 +3717,15 @@ nothing: rustc's handling of lints beside a `compile_error!` varies, both error
 messages already carry the fix where one applies, and a nightly warning that
 has already been printed cannot be withdrawn.
 
-The two classes of error are decided separately. A manifest failure is never
-excused by an empty result, so `scenarios!` checks `manifest_error()` before
-its empty-expansion return, while `E001` and `E002` remain decided per
-generated test (decision D46). Warning emission also suppresses itself when the
-boundary carries a manifest failure, so the invariant does not rest on call
-order alone. A generated feature error is handled by the expansion, which
-checks it before emitting.
+The error classes are decided separately. A manifest failure is never excused
+by an empty result, so `scenarios!` checks `manifest_error()` before its
+empty-expansion return, while `E001`, `E002`, and `E003` remain decided per
+generated test (decision D46). `policy_errors()` reports a missing `rstest`
+dependency before the path findings, and an unreadable `rstest` read is folded
+into `manifest_error()` so its Cargo cause is preserved rather than reported as
+a missing dependency. Warning emission suppresses itself whenever any error
+fires, so the invariant does not rest on call order alone. A generated feature
+error is handled by the expansion, which checks it before emitting.
 
 ##### Packaged-fixture staging
 

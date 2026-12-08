@@ -6,6 +6,12 @@ Accepted (2026-11-16): `crates/rstest-bdd` re-exports the procedural macros from
 `rstest-bdd-macros` unconditionally and publishes `rstest_bdd::prelude`, a
 documented subset of its own crate root.
 
+Amended by [ADR-0031](adr-0031-resolve-the-rstest-attribute-path.md)
+(2026-12-08): the renamed-dependency limitation recorded under known risks is
+addressed by resolving the generated `rstest` attribute path through
+`proc_macro_crate`, and an omitted dependency now reports `rstest-bdd[E003]`.
+The decision to keep `rstest` out of the prelude is unchanged.
+
 ## Date
 
 2026-11-16.
@@ -209,3 +215,18 @@ the implementation crate. The crate root now re-exports it. It does not enter
 the prelude: the entry rule above admits only an item that a step signature, a
 `#[derive]`, or an attribute in the examples needs, and no example declares a
 library yet.
+
+### 2026-12-08: the renamed `rstest` dependency is resolved
+
+The known-risks section said a consumer that renames its `rstest` dependency
+still fails with a bare `unresolved import rstest` from generated code, and
+that resolving the generated path through `proc_macro_crate` was deferred past
+v0.6.1. [ADR-0031](adr-0031-resolve-the-rstest-attribute-path.md) records the
+resolution: the macro crate now reads the consuming manifest once per expansion
+and emits the name that manifest gave the package. An omitted dependency is
+reported as `rstest-bdd[E003]` instead of the bare import error.
+
+The original decision is unchanged. `rstest` is still not re-exported and stays
+the consumer's direct dependency and version choice; the static
+`AttributePolicy` values remain canonical descriptions rather than resolved
+paths.

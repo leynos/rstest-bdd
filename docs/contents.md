@@ -158,6 +158,9 @@
 - [ADR 0030: run nested Cargo offline in tests][adr-0030] records the
   three-layer offline contract: a prefetch, evidence at every spawn, Cargo's
   `[env]` default, and the Linux network-namespace proof profile.
+- [ADR 0031: resolve the generated `rstest` attribute path through
+  `proc_macro_crate`][adr-0031] records renamed-dependency support and the
+  `rstest-bdd[E003]` missing-dependency diagnostic.
 
 ## Execution plans
 
@@ -188,6 +191,7 @@
 [adr-0028]: adrs/adr-0028-publish-a-facade-prelude.md
 [adr-0029]: adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md
 [adr-0030]: adrs/adr-0030-offline-nested-cargo-test-contract.md
+[adr-0031]: adrs/adr-0031-resolve-the-rstest-attribute-path.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
