@@ -2064,7 +2064,7 @@ override and third-party escape hatch. The deprecated
 `runtime = "tokio-current-thread"` form remains compatibility syntax for
 `scenarios!`, not the primary configuration surface.
 
-**The `rstest` attribute is always emitted.** Every generated scenario test is
+**The `rstest` attribute is always emitted for tests.** Every generated scenario test is
 decorated with an `rstest` attribute because the framework fundamentally relies
 on rstest for fixture injection, regardless of the harness or attribute policy
 in use. The path is resolved from the consuming manifest through
@@ -2075,7 +2075,8 @@ omits the dependency receives one actionable `rstest-bdd[E003]` error instead
 of a bare `unresolved import rstest` in generated code. An unreadable manifest
 retains its own error, and an empty `scenarios!` expansion does not report the
 missing dependency because it emits no attribute; an unreadable manifest is
-still reported even when no test is generated.
+still reported even when no test is generated. The explicit callable opt-in in §2.7.7 is the one exception: it emits no
+generated test attribute at all.
 
 **Dependency addition.** The macro crate (`rstest-bdd-macros`) gains a
 compile-time dependency on `rstest-bdd-harness` so it can emit fully-qualified
@@ -2638,6 +2639,41 @@ defaults to a file under the operating system's temporary directory, and can be
 customized with `path` and key arguments. `#[file_serial]` does not mutually
 exclude tests annotated with `#[serial]`, because the two attributes lock using
 different mechanisms.
+
+#### 2.7.7 Callable scenario emission for doctests (ADR-0039)
+
+Rustdoc removes `#[test]` items from a doctest crate. Because every ADR-0008
+policy includes `#[rstest::rstest]`, and `rstest` emits `#[test]`, a published
+`#[scenario]` example cannot run from the doctest that loads it. ADR-0039 adds
+a third `attributes` state: the empty list.
+
+The parser represents omission, a policy path, and the empty list distinctly.
+Callable emission is selected explicitly before the ADR-0008 resolver runs. It
+emits no generated test attribute and applies no GPUI return adaptation, while
+retaining feature tracking, selector and tag handling, step scope and
+validation, harness resolution and trait assertions, reporting, and the unit or
+fallible return contract. The generated function is therefore a plain
+synchronous function that a doctest can call by name.
+
+The callable contract is deliberately narrow: synchronous, parameterless, and
+row-free. An `async fn`, any function parameter (including a fixture), a
+selected `Examples` table, and test-wrapper attributes are rejected against the
+user's syntax before fixture extraction and before any native warning. Ordinary
+attributes such as `cfg` and `doc` are preserved; conditional attributes that
+expand to a test attribute cannot be evaluated by a procedural macro and are
+documented as unsupported.
+
+Policy diagnostics keep their ownership and channel rules. A callable expansion
+still reports an unreadable manifest and a non-canonical harness path, but
+findings that reason about an inferred or required test attribute are
+suppressed because the empty list is an explicit decision to emit none.
+`scenarios!` keeps the existing test path and rejects the empty list.
+
+The canonical example is a Markdown file inside the `rstest-bdd` crate,
+included in the library documentation under `cfg(doctest)`. It defines a local
+harness and steps, calls the generated binding, and asserts the scenario's
+externally observable effect. The users' guide documents the opt-in and links
+to that canonical file.
 
 ### 2.8 Attributed DocStrings and caller-provided decoding
 

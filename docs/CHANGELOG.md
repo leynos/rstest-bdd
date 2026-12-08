@@ -104,6 +104,17 @@
   provenance are recorded in `docs/ortho-config-v0-12-0-provenance.md`; the
   [v0.8.0 migration guide](v0-8-0-migration-guide.md) covers the conflict and
   its fix.
+- Added callable scenario emission for doctests (ADR-0039).
+  `#[scenario(path = "...", attributes = [])]` now emits a plain synchronous
+  function with no generated test attribute, so a rustdoc doctest can call the
+  annotated function by name while it still runs the selected Gherkin scenario
+  through the existing runner, harness delegation, and reporting guard. The
+  opt-in supports synchronous, parameterless, row-free scenarios only; async
+  signatures, parameters (including fixtures), scenario outlines with
+  `Examples`, and test-wrapper attributes are rejected with source-spanned
+  errors. Omitted and policy-path `attributes` arguments, and every
+  `scenarios!` declaration, keep their existing test behaviour.
+
 
 - Scenario Outline rows now produce readable test names. Both `#[scenario]`
   and `scenarios!` emit rstest's named case form (`#[case::<label>(...)]`),

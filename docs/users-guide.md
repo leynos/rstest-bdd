@@ -1213,7 +1213,7 @@ scenario defined in a `.feature` file. It accepts eight arguments:
 | `name: &str`             | Optional scenario title; resolves when unique.                             | **Implemented**: searches feature-level and rule-owned cases; errors when missing and directs duplicates to `index`. |
 | `tags: &str`             | Optional tag-expression filter applied at expansion.                       | **Implemented**: filters scenarios and outline example rows; errors when nothing matches.                            |
 | `harness: Path`          | Optional harness adapter type implementing `HarnessAdapter + Default`.     | **Implemented**: emits trait-bound assertions and delegates execution when specified.                                |
-| `attributes: Path`       | Optional attribute policy type implementing `AttributePolicy`.             | **Implemented**: emits a compile-time trait-bound assertion and resolves policy-backed test attributes.              |
+| `attributes: Path or []` | Optional attribute policy type, or `[]` for callable emission.             | **Implemented**: resolves policy-backed attributes, or emits a plain callable function (see below).                   |
 | `libraries: [path, ...]` | Optional list of step-library module paths to search for step definitions. | **Implemented**: adds the listed libraries to the scenario's resolution scope.                                       |
 | `skip_unless: Path`      | Optional `fn() -> Result<(), E>` guard (`E: Display`).                     | **Implemented**: records a skip before any step when the guard returns `Err`.                                        |
 
@@ -1557,6 +1557,34 @@ In simple terms, attribute selection works like this:
    case deduplication suppresses the second copy).
 5. If none of those apply, the macro emits the normal synchronous `rstest`
    attribute set.
+
+#### Callable scenarios for doctests
+
+Rustdoc removes `#[test]` items from a doctest crate, and `#[rstest::rstest]`
+always emits one. A published `#[scenario]` example therefore cannot be called
+by the doctest that loads it. Write `attributes = []` to opt into callable
+emission: the macro emits a plain synchronous function with no generated test
+attribute, and the doctest can call it by name.
+
+Callable emission is intentionally narrow:
+
+- the function must be synchronous;
+- it must take no parameters, so fixtures and harness-supplied function
+  parameters are unavailable;
+- the selected scenario must not be an outline with `Examples` rows;
+- the function must not carry a test attribute or test helper such as
+  `#[test]`, `#[tokio::test]`, `#[gpui::test]`, `#[rstest]`, `#[test_case]`,
+  `#[case]`, `#[should_panic]`, or `#[ignore]`.
+
+Ordinary attributes such as `#[cfg]` and `#[doc]` are preserved. Conditional
+attributes that expand to a test attribute cannot be evaluated during macro
+expansion, so avoid them on a callable scenario.
+
+Callable emission still runs the selected scenario through the normal step
+executor, reporting guard, and harness adapter. The canonical
+[`callable_scenario_example.md`](https://github.com/leynos/rstest-bdd/blob/main/crates/rstest-bdd/src/docs/callable_scenario_example.md)
+is included in the `rstest-bdd` crate's documentation under `cfg(doctest)` and
+executed by `cargo test --doc`, so the published fence itself is the test.
 
 #### Third-party harness adapter cookbook
 
