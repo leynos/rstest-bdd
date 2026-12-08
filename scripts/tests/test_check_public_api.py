@@ -281,6 +281,19 @@ def test_wrong_tool_version_exits_two_and_names_the_pin(
     )
 
 
+def test_a_warning_line_does_not_change_the_version(
+    gate: Gate,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The version is read from the tool's own line, not the last token."""
+    monkeypatch.setenv(
+        "FAKE_VERSION_OUTPUT",
+        "warning: rustc 1.99.0 is old\ncargo-public-api 0.53.0",
+    )
+    result = gate.run()
+    assert result.returncode == 0, result.stderr
+
+
 def test_empty_listing_is_refused(gate: Gate) -> None:
     """An empty output is a failed run, not a recorded empty surface."""
     gate.listing.write_text("\n", encoding="utf-8")
@@ -305,8 +318,12 @@ def test_update_records_atomically_and_repeats_identically(gate: Gate) -> None:
     assert "0 added, 0 removed" in second.stdout, (
         "the repeated update must report no change"
     )
-    leftovers = list((gate.root / RECORDED).parent.glob("*.tmp"))
-    assert not leftovers, "the atomic write must leave no temporary file"
+    leftovers = sorted(
+        path.name
+        for path in (gate.root / RECORDED).parent.iterdir()
+        if path.name not in {CONFIGURATION.name, RECORDED.name}
+    )
+    assert not leftovers, f"the atomic write must leave no temporary file: {leftovers}"
 
 
 def test_update_reports_prelude_additions(gate: Gate) -> None:
