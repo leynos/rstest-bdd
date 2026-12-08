@@ -55,15 +55,17 @@ impl HarnessAdapter for RowTagHarness {
     }
 }
 
-/// Unfiltered discovery generates both blocks' rows.
 mod all_rows {
+    //! Unfiltered discovery generates both blocks' rows.
+
     use super::*;
 
     scenarios!("tests/features/row_tags", harness = RowTagHarness);
 }
 
-/// A tag filter keeps only the block that names it.
 mod optional_rows {
+    //! A tag filter keeps only the block that names it.
+
     use super::*;
 
     scenarios!(
@@ -73,8 +75,9 @@ mod optional_rows {
     );
 }
 
-/// The sibling block must not inherit `@allow_skipped`.
 mod required_rows {
+    //! The sibling block must not inherit `@allow_skipped`.
+
     use super::*;
 
     scenarios!(
