@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN PROGRESS (implementation complete; hosted gates, readiness, and
+merge pending)
 
 Branch:
 `issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`
@@ -165,10 +166,12 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       files; the scenario processor, signature assembly, server background
       context, duplicated tests, and runtime case tables were refactored into
       cohesive types. `cs review` reports 10.0 for every changed Rust file.
-- [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
-- [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
-- [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
+- [x] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
+- [x] `EP-M2` Pin language-server exactly-once indexing for rule content.
+- [x] `EP-M3` Resolve `*` steps to the previous primary keyword.
 - [ ] `EP-M4` Update guides, run all gates, push, open the draft PR, babysit.
+  Guides are updated, focused and static gates pass, and draft PR #1021 is
+  open; hosted CI, assessments, readiness, and merge remain.
 - [ ] Local `make test` full workspace suite: blocked by the environment (see
   Surprises); CI is the full-suite gate.
 - [ ] Gate evidence recorded and PR merged.
