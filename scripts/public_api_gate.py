@@ -19,8 +19,9 @@ Exit statuses
 1
     The surface differs from the recording: an unrecorded API decision.
 2
-    The gate could not run: wrong tool version, an empty listing, or a failed
-    listing or registry-backed published diff.
+    The gate could not run: bad configuration, wrong tool version, a missing
+    recording, an empty listing, or a failed listing or registry-backed
+    published diff.
 """
 
 import dataclasses
