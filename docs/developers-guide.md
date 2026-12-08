@@ -3945,6 +3945,33 @@ which `prepare_publish`-only tests cannot observe:
   suite: an unimplemented/unused step yields a non-empty `publishDiagnostics`,
   and resolving it re-publishes an empty array for the same URI.
 
+## Canonical save-pipeline result application: `apply_index_result`
+
+`rstest_bdd_server::handlers::save_pipeline::apply_index_result` is the single
+skeleton for applying a completed file-index result. It matches the result,
+records the indexing metric on both arms, and dispatches to the pipeline's own
+success or error closure. Feature and Rust saves differ only in their state
+mutation, logging, and diagnostic publication.
+
+- **Ownership:** the helper and its `IndexOutcomeMapping` configuration live in
+  `handlers/save_pipeline.rs` and are owned by the handler layer. Neither is
+  re-exported from `handlers`.
+- **Permitted call-sites:** `apply_feature_index_result` in
+  `handlers/text_document.rs` and `apply_rust_index_result` in
+  `handlers/text_document/rust_index_result.rs`, the latter reached through
+  `apply_rust_source_index_result`. New save pipelines must delegate to the
+  helper instead of repeating the match-and-record sequence.
+- **Composition rules:** each caller supplies its metric operation label, its
+  error-to-outcome mapping, and its success and error closures. The helper owns
+  only the outcome recording; the closures own state updates, per-item
+  diagnostics, logging, and the publish gate. Clearing stale diagnostics stays
+  in the error closure, which is why the Rust pipeline clears and the feature
+  pipeline does not.
+
+The metric taxonomy — operation and outcome label values, the Rust
+`recoverable-diagnostic` count, and the registered counter shape — is pinned by
+`crates/rstest-bdd-server/src/handlers/text_document/tests/metrics.rs`.
+
 ## Smoke LSP definition indexing sequence
 
 The definition-location smoke test must complete workspace indexing before it
@@ -4479,6 +4506,35 @@ no extension.
 Invariants (ASCII-case insensitivity, rejection of differing extensions, and
 behaviour for missing, repeated, and trailing dots) are pinned by the property
 suite in `crates/rstest-bdd-server/tests/has_extension_props.rs`.
+
+### Navigation handler template: `run_navigation_handler`
+
+`rstest_bdd_server::handlers::navigation::run_navigation_handler` is the single
+template for LSP navigation requests. It owns the URI-to-path guard, the
+`has_extension` check, the cursor-lookup guard, the empty-result guard, and
+response wrapping. The definition and implementation handlers supply the domain
+seams as closures.
+
+- **Ownership:** the template and its `NavigationRequest` configuration live in
+  `handlers/navigation.rs` and are owned by the language-server handler layer.
+  The module stays private to `handlers`; neither item is re-exported.
+- **Permitted call-sites:** `handle_definition` and `handle_implementation`. A
+  new navigation handler must reuse the template rather than copy the guard
+  sequence.
+- **Composition rules:** the caller supplies the request labels, a lookup
+  closure that turns a path and cursor position into a domain item, a collect
+  closure that returns matching locations, and a wrap closure that selects the
+  response variant. The lookup and collect closures keep the domain matching
+  logic, the implementation-side feature-index fetch, and the debug fields
+  (`pattern`, `step_text`, and `count`); the template must not absorb them.
+  Guard message text is assembled from the `request_kind` and `file_kind`
+  labels, so callers pass the nouns that keep the existing messages unchanged.
+
+The contract is pinned by the behavioural suites in
+`crates/rstest-bdd-server/tests/definition_navigation.rs` and
+`crates/rstest-bdd-server/tests/implementation_navigation.rs`, which cover
+empty, single-match, multi-match, keyword-filtered, parameterized, `And`/`But`
+resolution, and unindexed-file cases.
 
 ## Feature-file rebuild invalidation conventions (roadmap 10.3.3)
 
