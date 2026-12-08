@@ -1047,12 +1047,13 @@ is rejected even when part of the destination path is not yet present.
 ## Macro expansion snapshot helpers (`macrotest_support`)
 
 The `rstest-bdd-harness` crate exposes a `#[doc(hidden)]` module
-`macrotest_support` that provides shared helpers for the `macro_compile`
-integration suites in the Tokio and GPUI harness crates. Both suites run
-`macrotest` against committed `.expanded.rs` snapshots and need a common way to
-gate snapshot refresh, perform substring assertions over snapshot contents, and
-resolve per-crate trybuild scratch directories. The module is not part of the
-supported public surface of `rstest-bdd-harness`.
+`macrotest_support`, compiled only with the harness's `test-support` feature,
+that provides shared helpers for the `macro_compile` integration suites in the
+Tokio and GPUI harness crates. Both suites run `macrotest` against committed
+`.expanded.rs` snapshots and need a common way to gate snapshot refresh,
+perform substring assertions over snapshot contents, and resolve per-crate
+trybuild scratch directories. The module is not part of the supported public
+surface of `rstest-bdd-harness`.
 
 ### Snapshot refresh gating
 
@@ -3227,6 +3228,16 @@ cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
 the whole stream, because callers such as the feature-rebuild harness parse
 Cargo JSON to locate a test executable and cannot recover a discarded record.
 
+### Harness test-support modules
+
+`binary_test_support` and `macrotest_support` compile only with
+`rstest-bdd-harness`'s `test-support` feature. The feature also enables the
+optional `cargo_metadata` dependency those modules use, so a consumer that does
+not enable it does not build `cargo_metadata` through the harness. A crate
+whose tests use either module enables the feature on its dev-dependency; the
+harness's own self dev-dependency does the same. Neither module is part of the
+supported public surface.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
@@ -3398,6 +3409,9 @@ process environment, so a `CARGO_TARGET_DIR` set by the test runner or a
 coverage job cannot displace the branch under test.
 
 ### `binary_test_support` API reference
+
+The module compiles only with the harness's `test-support` feature, which also
+enables the optional `cargo_metadata` dependency it uses.
 
 ```rust
 use std::path::{Path, PathBuf};

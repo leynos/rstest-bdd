@@ -30,14 +30,16 @@ will refuse to compile a crate on a compiler older than that crate requires.
 The workspace uses the Rust 2024 edition.
 
 The 1.88 floor describes the libraries' own requirements; a consuming lockfile
-must also resolve their dependencies to releases that keep it satisfied. The
-library crates reach one such dependency through `cargo_metadata`, which
-accepts any `cargo-platform` from v0.3.0 onwards. v0.3.3 of `cargo-platform`
-requires Rust 1.91, so a resolution that selects it raises the floor of a
-workspace that depends on `rstest-bdd` while asking for nothing newer itself.
-This repository's `Cargo.lock` pins v0.3.2, which builds with 1.88. The
-[v0.7.0 migration guide][v0-7-0-migration-guide] repeats the caveat for
-downstream consumers.
+must also resolve their dependencies to releases that keep it satisfied. A
+default library build no longer reaches `cargo_metadata`, so its
+`cargo-platform` requirement does not apply unless the harness's test support
+is enabled. Enabling `rstest-bdd-harness`'s `test-support` feature brings
+`cargo_metadata` back into the graph: it accepts any `cargo-platform` from
+v0.3.0 onwards, and v0.3.3 of that crate requires Rust 1.91. A resolution that
+selects it raises the floor of a workspace that enables the feature while
+asking for nothing newer itself. This repository's `Cargo.lock` pins v0.3.2,
+which builds with 1.88. The [v0.7.0 migration guide][v0-7-0-migration-guide]
+repeats the caveat for downstream consumers.
 
 `rstest-bdd` builds on stable Rust from its declared minimum (the `msrv` CI job
 checks it). The repository's own builds, tests, and lints use the dated nightly
@@ -3706,7 +3708,17 @@ This API exists for test-support code and is not intended for production paths.
 The `binary_test_support` module of `rstest-bdd-harness` helps a test find a
 workspace binary and build it when it is absent. The module is `#[doc(hidden)]`
 test support and is not part of the supported public API, so use it only from
-test helpers.
+test helpers. It compiles only when the harness's `test-support` feature is
+enabled:
+
+```toml
+[dev-dependencies]
+rstest-bdd-harness = { version = "0.7.0", features = ["test-support"] }
+```
+
+The feature also enables the optional `cargo_metadata` dependency the module
+uses. Without it, the harness and every crate that depends on it avoid
+compiling that dependency on the harness's behalf.
 
 `locate_or_build_binary` returns a `std::process::Command` for the binary. It
 first settles on one candidate path, and falls back to metadata when that path
