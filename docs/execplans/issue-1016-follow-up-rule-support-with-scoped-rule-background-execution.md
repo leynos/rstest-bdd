@@ -49,8 +49,9 @@ Issue #932 is the prerequisite: it introduces the borrowed flattened case view,
 rule discovery in both macros, rule-qualified generated names, and the language
 server traversal over `Feature::rules`. That work is still in progress on
 `issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`.
-This branch is stacked on its head commit at the time of writing
-(`0380383d`, "Reserve feature-level names before rule-owned names").
+This branch is stacked on its head commit (`63cb5207`, "Pass the reserved name
+through the validation test"), which is also the head of draft pull request
+[#1021](https://github.com/leynos/rstest-bdd/pull/1021).
 
 D1 records the rationale. When #932 lands on `main`, this branch is rebased
 onto `main` and its pull request is retargeted; until then the pull request
@@ -129,7 +130,8 @@ shows only the follow-up commits against the #932 branch.
       reference: Rule-level backgrounds are supported; one background per
       Feature or Rule; each scenario runs both.
 - [x] (2026-12-08) Stacked this branch on the #932 head and recorded the
-      decision (D1).
+      decision (D1). Rebasing onto `63cb5207` followed #932's draft pull
+      request #1021.
 - [ ] Milestone 1: journal fixture and behavioural coverage for composition,
       isolation, outline freshness, edge cases, selection and tags.
   - [x] Added `tests/features/rule_background/{journal,edge,tagged}` fixtures
@@ -145,7 +147,12 @@ shows only the follow-up commits against the #932 branch.
   - [ ] Compile and focused test run pending (admission queue).
 - [ ] Milestone 3: language-server indexing regressions for backgrounds,
       duplicate names, mixed and rule-only features.
+  - [x] Added `background_tests.rs` covering mixed, rule-only, empty
+        backgrounds, duplicate display names, and Examples column spans.
+  - [ ] Compile and test run pending.
 - [ ] Milestone 4: documentation, migration note, full gates, review, PR.
+  - [x] Updated the users' guide, design document, and CHANGELOG.
+  - [ ] Full gates, CodeRabbit, draft pull request, merge.
 
 ## Surprises & discoveries
 
@@ -194,6 +201,8 @@ shows only the follow-up commits against the #932 branch.
 - D5: Do not add a new Examples row metadata type. Rule tags reach
   `ExampleTable::row_tags` through `base_tags`; runtime row metadata remains
   #1013's concern.
+- D6: Rebase onto `63cb5207` once #932 opened draft pull request #1021, so this
+  branch's base is the reviewed #932 head rather than an older local commit.
 
 ## Outcomes & retrospective
 
