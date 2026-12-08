@@ -1,0 +1,11 @@
+# Reviewed settings for the rstest-bdd public-API surface gate.
+#
+# `package` names the workspace crate whose surface is recorded beside this
+# file as `<package>.api`. `published-version` is the most recent version on
+# crates.io and is moved only as part of a release; see
+# docs/releasing-crates.md. `all-features = true` makes the recording cover the
+# whole feature surface, and the same selection is applied to the published
+# comparison.
+package = "rstest-bdd"
+published-version = "0.6.0"
+all-features = true

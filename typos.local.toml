@@ -27,6 +27,8 @@ ignore = [
   "install-mold",
   # GitHub Actions and Cargo machine interfaces retain upstream spelling.
   '(?m)^\s*CARGO_TERM_COLOR: always$',
+  # The public-API gate sets the same variable for its Cargo children.
+  '(?m)^\s*environment\["CARGO_TERM_COLOR"\] = "never"$',
   # The environment variable markdownlint-cli2 honours; `make fmt` clears it.
   '\bFORCE_COLOR\b',
   '\b--color\b',

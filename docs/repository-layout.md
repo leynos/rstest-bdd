@@ -128,6 +128,9 @@ truth for requirements, design rationale, process notes, and planning.
   watcher in `scripts/receipt_cleanup.py`; see
   [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md).
   Tests for these scripts live in [scripts/tests](../scripts/tests/).
+- [tools/public-api](../tools/public-api/) records the reviewed `rstest-bdd`
+  public-API surface and the settings for `make public-api`; see the
+  [recording contract](../tools/public-api/README.md).
 - [.markdownlint-cli2.jsonc](../.markdownlint-cli2.jsonc) configures Markdown
   linting.
 - [.vale.ini](../.vale.ini) configures prose linting.

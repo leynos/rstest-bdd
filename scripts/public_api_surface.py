@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+r"""
+Compare recorded and generated `rstest-bdd` public-API surfaces.
+
+`cargo public-api` prints one public item per line, so the surface test is a
+line comparison: a name that appears, disappears, or changes its rendering
+moves a line. This module owns that comparison and the wording attached to it.
+The subprocess boundary lives in :mod:`public_api_commands`, and the
+command-line entry point lives in :mod:`check_public_api`.
+
+Two comparisons matter. The first is between the surface recorded in
+`tools/public-api/` and the surface generated from the working tree; a
+difference is an unrecorded API decision. The second is between the working
+tree and the last published release; its additions are the changes a downstream
+glob importer can collide with, so the gate names the prelude additions
+explicitly.
+
+Examples
+--------
+>>> change = compare_surfaces("pub fn a\n", "pub fn a\npub fn b\n")
+>>> change.added
+('pub fn b',)
+>>> change.is_empty()
+False
+>>> parse_published_diff("Added items to the public API\n+pub fn b\n").added
+('pub fn b',)
+"""
+
+import dataclasses
+import difflib
+
+PRELUDE_PATH = "rstest_bdd::prelude::"
+ADDED_MARKER = "+"
+REMOVED_MARKER = "-"
+SECTION_HEADINGS = {
+    "Removed items from the public API": "removed",
+    "Changed items in the public API": "changed",
+    "Added items to the public API": "added",
+}
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SurfaceChange:
+    """The line-level difference between two public-API listings."""
+
+    added: tuple[str, ...]
+    removed: tuple[str, ...]
+
+    def is_empty(self) -> bool:
+        """Return whether both listings hold the same items."""
+        return not self.added and not self.removed
+
+    def prelude_additions(self) -> tuple[str, ...]:
+        """Return added items reachable through `rstest_bdd::prelude`."""
+        return tuple(item for item in self.added if PRELUDE_PATH in item)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublishedDiff:
+    """The item changes between the last published release and this tree."""
+
+    added: tuple[str, ...]
+    removed: tuple[str, ...]
+    changed: tuple[tuple[str, str], ...]
+
+    def is_empty(self) -> bool:
+        """Return whether the working tree matches the published release."""
+        return not self.added and not self.removed and not self.changed
+
+    def prelude_additions(self) -> tuple[str, ...]:
+        """Return published-release additions reachable through the prelude."""
+        changed = (new for _, new in self.changed)
+        return tuple(item for item in (*self.added, *changed) if PRELUDE_PATH in item)
+
+    def summary(self, baseline: str) -> str:
+        """Render one line describing the change against *baseline*."""
+        return (
+            f"compared with published {baseline}: "
+            f"{len(self.added)} added, {len(self.removed)} removed, "
+            f"{len(self.changed)} changed"
+        )
+
+
+def listing_lines(text: str) -> tuple[str, ...]:
+    """
+    Return the normalized item lines in a public-API listing.
+
+    Parameters
+    ----------
+    text : str
+        Standard output from `cargo public-api`.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The item lines with platform line endings removed, blank edges dropped,
+        and trailing whitespace trimmed from each line.
+    """
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    return tuple(line.rstrip() for line in lines)
+
+
+def empty_listing(text: str) -> bool:
+    """
+    Return whether *text* holds no public items.
+
+    Parameters
+    ----------
+    text : str
+        Standard output from `cargo public-api`.
+
+    Returns
+    -------
+    bool
+        True when the normalized listing is empty.
+    """
+    return not listing_lines(text)
+
+
+def compare_surfaces(recorded: str, generated: str) -> SurfaceChange:
+    """
+    Compare the recorded surface with a freshly generated one.
+
+    Parameters
+    ----------
+    recorded : str
+        The recorded listing read from `tools/public-api/`.
+    generated : str
+        The listing generated from the working tree.
+
+    Returns
+    -------
+    SurfaceChange
+        The added and removed lines, in listing order.
+    """
+    recorded_lines = listing_lines(recorded)
+    generated_lines = listing_lines(generated)
+    matcher = difflib.SequenceMatcher(
+        a=recorded_lines,
+        b=generated_lines,
+        autojunk=False,
+    )
+    added: list[str] = []
+    removed: list[str] = []
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag in {"delete", "replace"}:
+            removed.extend(recorded_lines[old_start:old_end])
+        if tag in {"insert", "replace"}:
+            added.extend(generated_lines[new_start:new_end])
+    return SurfaceChange(tuple(added), tuple(removed))
+
+
+def render_surface_diff(
+    recorded: str,
+    generated: str,
+    *,
+    recorded_label: str,
+    generated_label: str,
+) -> str:
+    """
+    Render the difference between two listings as a unified diff.
+
+    Parameters
+    ----------
+    recorded : str
+        The recorded listing.
+    generated : str
+        The freshly generated listing.
+    recorded_label : str
+        The file label shown for the recorded side.
+    generated_label : str
+        The file label shown for the generated side.
+
+    Returns
+    -------
+    str
+        A unified diff without trailing newlines, or an empty string when the
+        listings agree.
+    """
+    lines = difflib.unified_diff(
+        listing_lines(recorded),
+        listing_lines(generated),
+        fromfile=recorded_label,
+        tofile=generated_label,
+        lineterm="",
+    )
+    return "\n".join(lines)
+
+
+def _sections(text: str) -> dict[str, tuple[str, ...]]:
+    """
+    Split `cargo public-api diff` output into its three item sections.
+
+    Parameters
+    ----------
+    text : str
+        Standard output from `cargo public-api --color never diff`.
+
+    Returns
+    -------
+    dict[str, tuple[str, ...]]
+        The lines belonging to each section, keyed by ``removed``,
+        ``changed``, and ``added``.
+    """
+    sections: dict[str, list[str]] = {"removed": [], "changed": [], "added": []}
+    current: str | None = None
+    for line in listing_lines(text):
+        heading = next(
+            (name for name in SECTION_HEADINGS if line.startswith(name)),
+            None,
+        )
+        if heading is not None:
+            current = SECTION_HEADINGS[heading]
+            continue
+        if current is None or _is_section_noise(line):
+            continue
+        sections[current].append(line)
+    return {name: tuple(lines) for name, lines in sections.items()}
+
+
+def _is_section_noise(line: str) -> bool:
+    """Return whether *line* carries no item text."""
+    if not line:
+        return True
+    return set(line) == {"="} or line == "(none)"
+
+
+def _marked_items(lines: tuple[str, ...], marker: str) -> tuple[str, ...]:
+    """Return the item text on lines carrying *marker*."""
+    return tuple(
+        line[len(marker) :].strip() for line in lines if line.startswith(marker)
+    )
+
+
+def _changed_pairs(lines: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Pair each removed line in the changed section with its added line."""
+    pairs: list[tuple[str, str]] = []
+    index = 0
+    while index + 1 < len(lines):
+        old, new = lines[index], lines[index + 1]
+        if old.startswith(REMOVED_MARKER) and new.startswith(ADDED_MARKER):
+            pairs.append((
+                old[len(REMOVED_MARKER) :].strip(),
+                new[len(ADDED_MARKER) :].strip(),
+            ))
+            index += 2
+        else:
+            index += 1
+    return tuple(pairs)
+
+
+def parse_published_diff(text: str) -> PublishedDiff:
+    """
+    Parse `cargo public-api diff` output into added, removed, and changed items.
+
+    The command prints three headed sections. Removed items carry a leading
+    `-`, added items a leading `+`, and a changed item contributes one line of
+    each, adjacent inside its own section.
+
+    Parameters
+    ----------
+    text : str
+        Standard output from `cargo public-api --color never diff`.
+
+    Returns
+    -------
+    PublishedDiff
+        The items each section reports. A ``(none)`` section yields no items.
+    """
+    sections = _sections(text)
+    return PublishedDiff(
+        added=_marked_items(sections["added"], ADDED_MARKER),
+        removed=_marked_items(sections["removed"], REMOVED_MARKER),
+        changed=_changed_pairs(sections["changed"]),
+    )

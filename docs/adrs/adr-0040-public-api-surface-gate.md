@@ -1,0 +1,180 @@
+# Architectural decision record (ADR) 0040: Gate public-API changes on a recorded surface
+
+## Status
+
+Accepted (2026-12-08): `make public-api` records the `rstest-bdd` public
+surface in `tools/public-api/rstest-bdd.api`, fails an unrecorded change, and
+reports the surface delta against the last published release. A deliberate
+change is recorded with `make update-public-api` in the same pull request.
+
+## Date
+
+2026-12-08.
+
+## Context and problem statement
+
+`rstest_bdd::prelude` is a glob-import target. A downstream crate that writes
+`use rstest_bdd::prelude::*;` and also defines, or glob-imports, a name that
+the prelude later starts exporting gets an ambiguity error on a patch release.
+The Cargo Book classifies an added public item as a minor change while noting
+that it "may cause compile-time errors due to glob imports", so
+`cargo-semver-checks` does not report the hazard. Until this decision the
+repository had no public-API gate at all, and ADR-0028 recorded the absence as
+a known risk mitigated only by a written admission bar and a changelog note.
+
+The prelude is not the only surface that can grow, and the problem is not
+confined to additions. A removal or a changed signature is a breaking change
+that review can miss, and a patch release can carry it. The question is how to
+make every public-API change a recorded, reviewable decision without making the
+main test suite depend on the network or on a particular nightly compiler.
+
+## Decision drivers
+
+- An addition to a glob-imported module is a real downstream failure, even
+  though SemVer tooling treats it as minor.
+- The gate must fail the pull request, not merely print a warning that nobody
+  reads.
+- A deliberate change must remain possible, and its rationale must be visible
+  in the review diff.
+- The check must be reproducible: the same tool, toolchain, crate, and feature
+  selection must produce the same recording.
+- Ordinary builds, tests, and the offline test contract must keep their current
+  behaviour; only the new gate may reach the registry.
+- The Rust dependency graph and the published crate's dev-dependencies must not
+  grow for a repository-only check.
+
+## Requirements
+
+### Functional requirements
+
+- Record the public surface of the `rstest-bdd` crate in the repository.
+- Compare the working tree with the recording and fail when they differ.
+- Compare the working tree with the last published release and report the
+  delta, including additions to `rstest_bdd::prelude`.
+- Provide one command that records a deliberate change:
+  `make update-public-api`.
+- Fail with an actionable status when the gate cannot run, distinct from the
+  status for an unrecorded change.
+- Never write the recording during a check.
+
+### Technical requirements
+
+- Pin the `cargo-public-api` version and the nightly toolchain that supplies
+  rustdoc JSON; refuse to run on a different tool version.
+- Apply the same feature selection to the working tree and the published
+  crate, so the comparison is like for like.
+- Set `CARGO_NET_OFFLINE=false` only for the gate's own `cargo public-api`
+  children.
+- Keep the recording deterministic across repeated runs.
+- Run the gate in CI on Linux, where the pinned nightly and registry access are
+  available, without adding it to every platform's `make lint`.
+
+## Options considered
+
+### Option A: adopt `cargo-semver-checks` and stop there
+
+Rejected. It is the right tool for removals and signature changes, but its
+model follows the Cargo Book's classification, which treats an added re-export
+as minor. The specific failure this decision addresses is therefore invisible
+to it.
+
+### Option B: add a snapshot test with the `public-api` library
+
+Rejected. The recommended library recipe adds `public-api`, `rustdoc-json`, and
+`rustup-toolchain` to the crate's dev-dependencies, installs a nightly
+toolchain at test time, and asserts against a snapshot from a `cargo test`
+case. It would put a repository-only verification into the published crate's
+dependency graph, make the ordinary test suite depend on rustdoc JSON, and
+duplicate toolchain management that the repository already pins for formatting.
+
+### Option C: record the full surface and derive the published delta
+
+Accepted. `scripts/check_public_api.py` invokes the pinned `cargo public-api`
+CLI, compares the result with `tools/public-api/rstest-bdd.api`, and separately
+runs its `diff` subcommand against the version in `tools/public-api/gate.toml`.
+The recording is the full surface, so it is reproducible without the registry
+and the review sees exactly what changed. The published delta is derived on
+every run, so the review also sees the cumulative change since the release.
+
+### Option D: record only the diff against the published release
+
+Rejected. It ties the record to a moving baseline, makes the reviewed artefact
+a diff of a diff, and requires the registry to interpret the recording. The
+full-surface recording plus a derived delta gives the same information with a
+stable artefact.
+
+## Decision outcome
+
+### The recorded surface and its settings
+
+`tools/public-api/gate.toml` records the package, the last published version,
+and the feature selection. The surface is recorded beside it as
+`tools/public-api/rstest-bdd.api`, one item per line. The settings are reviewed
+repository data, not command-line defaults: moving the baseline is a release
+decision, and changing the feature selection changes what the recording means.
+
+### The check
+
+`make public-api` runs the gate in check mode. It exits `0` when the recording
+matches and the published comparison ran, `1` when the surface differs from the
+recording, and `2` when the gate could not run: bad configuration, a mismatched
+tool version, an empty listing, or a failed listing or registry-backed
+published diff. A difference prints a unified diff and names
+`make update-public-api`; prelude additions carry the glob-import warning and
+the changelog requirement from the admission bar.
+
+### Recording a decision
+
+`make update-public-api` regenerates the recording atomically. The resulting
+`rstest-bdd.api` diff is the decision record and is reviewed with the code
+change. Recording twice with the same inputs is byte-identical, and the tool
+version check prevents an unpinned upgrade from rewriting the surface.
+
+### Pins, network, and CI
+
+The `cargo-public-api` version is a Makefile variable repeated in CI and
+protected by the existing tool-version contract test. The toolchain is the same
+nightly the repository already installs for rustfmt. The published comparison
+is the only part that needs the registry; the gate sets
+`CARGO_NET_OFFLINE=false` for its own children, leaving the repository's
+offline default intact for every other process. CI runs the gate in the Linux
+tools lane, outside `make lint`.
+
+`cargo-public-api` publishes no prebuilt release binaries, so CI installs the
+pinned crate with `cargo install --locked`. The workflow contract that
+otherwise forbids source builds carries one exact exception for that command,
+including its version pin and lock; any other source build still fails the
+contract.
+
+## Known risks and limitations
+
+- `cargo-public-api` reports items from rustdoc JSON. Macro re-exports are not
+  guaranteed to appear as distinct prelude paths, so the gate is not the sole
+  guard for macro additions. `scripts/check_prelude_exports.py` already fails
+  when `prelude.rs` and the users' guide disagree, including the attribute and
+  derive macros, and the admission bar requires a changelog note for every
+  prelude addition.
+- The recording is only comparable while the tool and nightly pins hold. The
+  gate fails closed on a tool mismatch rather than reporting spurious drift.
+- The published comparison needs registry access. A registry failure is a gate
+  error with the failed command and standard error, not a silent pass.
+- The nightly rustdoc JSON build is slower than the stable build and is not
+  shared with the ordinary test cache. The cost is confined to one Linux lane
+  and one target.
+- The tool is compiled from source on a cache miss because upstream publishes
+  no binaries. The exception is pinned to one exact command with a fixed
+  version and `--locked`, and the compiled binary is covered by the CI tool
+  cache, but a cold cache pays the build cost.
+- The gate records the `rstest-bdd` crate only. Other publishable crates may
+  need their own recording if their public surfaces grow glob-imported modules;
+  the configuration already names the package, so extending it is additive.
+
+## Architectural rationale
+
+The repository already separates policy gates into small Python scripts under
+`scripts/`, tests them against temporary fixtures, and wires the cheap ones into
+`make lint`. This gate follows that shape but stays out of `make lint` because
+its inputs are expensive and network-backed. Recording the surface as
+repository data keeps the decision in the repository's reviewable history
+rather than in a tool's cache, and deriving the published delta satisfies the
+SemVer concern without making the recording depend on crates.io.

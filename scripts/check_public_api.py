@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""
+Check or record the `rstest-bdd` public-API surface.
+
+`rstest_bdd::prelude` is a glob-import target: adding a name to it can make a
+downstream `use rstest_bdd::prelude::*;` ambiguous on a patch release, which
+the Cargo Book classifies as a permitted minor change. `cargo-semver-checks`
+does not report that hazard. This entry point records the surface with
+`cargo public-api`, compares it with the working tree, and compares the working
+tree with the last published release. A difference from the recording fails the
+pull request until the recording is updated in the same change, so every
+addition is visible in review.
+
+Use ``make public-api`` to check and ``make update-public-api`` to record a
+deliberate change. The recorded surface is ``tools/public-api/rstest-bdd.api``,
+and the reviewed settings are ``tools/public-api/gate.toml``. The orchestration
+lives in :mod:`public_api_gate`; the exit statuses are documented there.
+"""
+
+import dataclasses
+import sys
+import typing as typ
+from pathlib import Path
+
+import cyclopts
+from cyclopts import Parameter
+from public_api_commands import (
+    CONFIGURATION_PATH,
+    ConfigurationError,
+    PublicApiInvocation,
+    read_configuration,
+)
+from public_api_gate import EXIT_GATE_ERROR, GateOutcome, run_gate
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
+DEFAULT_TOOL_VERSION = "0.53.0"
+
+app = cyclopts.App(
+    name="check-public-api",
+    help="Check rstest-bdd public-API changes against the recorded surface.",
+)
+
+
+def _emit(outcome: GateOutcome) -> None:
+    """Print an outcome to the stream its status deserves."""
+    stream = sys.stdout if outcome.exit_code == 0 else sys.stderr
+    for message in outcome.messages:
+        print(message, file=stream)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GateOptions:
+    """Command-line options for one gate invocation."""
+
+    tool_version: str = DEFAULT_TOOL_VERSION
+    root: Path = REPOSITORY_ROOT
+    config: Path | None = None
+    cargo: str = "cargo"
+    toolchain: str = DEFAULT_TOOLCHAIN
+    update: bool = False
+
+
+DEFAULT_OPTIONS = GateOptions()
+
+
+@app.default
+def main(
+    options: typ.Annotated[GateOptions, Parameter(name="*")] = DEFAULT_OPTIONS,
+) -> int:
+    """
+    Check or record the `rstest-bdd` public API.
+
+    Parameters
+    ----------
+    options : GateOptions
+        The parsed command-line options.
+
+    Returns
+    -------
+    int
+        The gate's exit status.
+    """
+    configuration_path = (
+        options.config
+        if options.config is not None
+        else options.root / CONFIGURATION_PATH
+    )
+    try:
+        configuration = read_configuration(configuration_path)
+    except ConfigurationError as error:
+        print(error, file=sys.stderr)
+        return EXIT_GATE_ERROR
+    invocation = PublicApiInvocation(
+        root=options.root,
+        cargo=options.cargo,
+        toolchain=options.toolchain,
+        configuration=configuration,
+    )
+    outcome = run_gate(
+        invocation,
+        configuration.recorded_path(options.root),
+        update=options.update,
+        tool_version=options.tool_version,
+    )
+    _emit(outcome)
+    return outcome.exit_code
+
+
+if __name__ == "__main__":
+    app()

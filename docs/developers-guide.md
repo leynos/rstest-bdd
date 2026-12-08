@@ -1055,6 +1055,38 @@ literals, `rust_source_syntax.py` finds facade paths and use-tree members,
 `rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
 detects step attributes. Each helper has a test module under `scripts/tests/`.
 
+## Public-API surface gate
+
+`make public-api` compares the working tree's `rstest-bdd` public surface with
+the reviewed recording in `tools/public-api/rstest-bdd.api`, and compares the
+working tree with the last published release named in
+`tools/public-api/gate.toml`. It exists because `rstest_bdd::prelude` is a
+glob-import target: adding a name can make a downstream
+`use rstest_bdd::prelude::*;` ambiguous, and the Cargo Book classifies that
+addition as a permitted minor change, so `cargo-semver-checks` does not report
+it. The recorded surface makes every addition a visible decision in review.
+
+The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
+`PUBLIC_API_TOOLCHAIN`, both defined in the `Makefile` and repeated in CI. It
+refuses to run when the installed tool's version differs from the pin, so a
+tool upgrade cannot silently rewrite the surface. The published comparison
+needs registry access; the Python gate sets `CARGO_NET_OFFLINE=false` for its
+own `cargo public-api` children only.
+
+A difference exits `1` and prints a unified diff. A deliberate change is
+recorded in the same pull request with `make update-public-api`; the recording
+diff is the decision. An addition to `rstest_bdd::prelude` must also be noted in
+`docs/CHANGELOG.md` as a possible disambiguation for glob importers. The gate
+exits `2` when it cannot run: bad configuration, a mismatched tool version, an
+empty listing, or a failed listing or registry-backed published diff. A failed
+check never writes.
+
+The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
+build, the pinned tool binary, and registry access. CI runs it in the Linux
+tools lane. The recording contract, exit statuses, and release-time baseline
+bump are documented in
+[`tools/public-api/README.md`](../tools/public-api/README.md).
+
 ## Staging fixtures for trybuild tests
 
 The `rstest-bdd-harness` crate exposes a `#[doc(hidden)]` module

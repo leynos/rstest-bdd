@@ -1257,6 +1257,7 @@ jobs:
       # an assigned RUSTFLAGS displaces `.cargo/config.toml`.
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
+      CARGO_PUBLIC_API_VERSION: '0.53.0'
       RUFF_VERSION: '0.16.4'
       TY_VERSION: '0.0.74'
       WHITAKER_INSTALLER_VERSION: '0.2.12'
@@ -1338,6 +1339,26 @@ jobs:
 
       - name: Type check
         run: make typecheck
+
+      # The recorded surface is only meaningful with the pinned tool and the
+      # nightly rustdoc JSON it reads. The tool binary installs on stable; the
+      # invocation selects the nightly named by PUBLIC_API_TOOLCHAIN.
+      - name: Install cargo-public-api
+        run: |
+          set -euo pipefail
+          expected="cargo-public-api ${CARGO_PUBLIC_API_VERSION}"
+          installed="$(cargo public-api --version 2>/dev/null | head -n 1 || true)"
+          if [[ "$installed" != "$expected" ]]; then
+            cargo install cargo-public-api \
+              --version "${CARGO_PUBLIC_API_VERSION}" --locked
+          fi
+          cargo public-api --version | head -n 1 | grep -Fx "$expected"
+
+      # This is the one gate in this lane allowed to reach the registry: it
+      # diffs the working tree against the last published release. The Python
+      # gate sets CARGO_NET_OFFLINE=false for its own children only.
+      - name: Public API surface
+        run: make public-api
 
       # One writer per key: the trunk's run of this job, and only when the
       # restore missed the exact key.

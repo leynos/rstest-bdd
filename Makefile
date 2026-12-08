@@ -9,7 +9,7 @@ VALE ?= vale
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow
-.PHONY: test-workflow-contracts
+.PHONY: test-workflow-contracts public-api update-public-api
 .PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
 SHELL := bash
@@ -30,6 +30,12 @@ ABORT_TEST_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
 # Error-number annotations on `compile_fail` doctests are also nightly-only, so
 # the diagnostic check reuses the same pinned nightly.
 DOC_COMPILE_FAIL_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
+# `cargo-public-api` reads rustdoc JSON, so it runs on a nightly toolchain even
+# though the binary itself installs on stable. Both pins are repeated in CI; the
+# tool-version pair is protected by tests/workflow_contracts/tool_version_sync_test.py.
+# See tools/public-api/README.md for the recording contract.
+PUBLIC_API_TOOLCHAIN ?= nightly-2026-08-07
+CARGO_PUBLIC_API_VERSION ?= 0.53.0
 BUILD_JOBS ?=
 RUST_FLAGS ?= -D warnings
 # The development build standard (concordat rule `rust-build-defaults`): the
@@ -254,6 +260,20 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
+
+# The public-API gate is deliberately outside `lint`: it needs a nightly
+# rustdoc JSON build, the pinned cargo-public-api binary, and registry access to
+# fetch the last published release. CI runs it in the Linux tools lane; the
+# recording contract lives in tools/public-api/README.md.
+public-api: build-python ## Check the recorded rstest-bdd public API surface
+	$(PROJECT_PYTHON) scripts/check_public_api.py \
+		--toolchain $(PUBLIC_API_TOOLCHAIN) \
+		--tool-version $(CARGO_PUBLIC_API_VERSION)
+
+update-public-api: build-python ## Record the current rstest-bdd public API surface
+	$(PROJECT_PYTHON) scripts/check_public_api.py --update \
+		--toolchain $(PUBLIC_API_TOOLCHAIN) \
+		--tool-version $(CARGO_PUBLIC_API_VERSION)
 
 # Select the aggregated suite by name rather than with `--all`. The suite
 # already registers every constituent lint, so naming it loads the same lint

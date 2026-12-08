@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""
+Run the pinned `cargo public-api` commands for the `rstest-bdd` API gate.
+
+The gate shells out to one fixed argv per operation: a version query, a listing
+of the working tree, and a diff against the last published release. This module
+owns that process boundary, including the one environment override the gate
+needs, and turns a non-zero exit into an error carrying the tail of standard
+error. The comparison itself lives in :mod:`public_api_surface`, and the
+command-line entry point lives in :mod:`check_public_api`.
+
+The repository's Cargo configuration sets `CARGO_NET_OFFLINE` for every process
+a test starts. The published-release diff is the one check that must download a
+crate from the registry, so this boundary sets `CARGO_NET_OFFLINE=false` for its
+own children only; no other gate inherits the override.
+"""
+
+import dataclasses
+import os
+import re
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argv, never shell text.
+import tomllib
+from pathlib import Path
+
+CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
+RECORDED_DIRECTORY = Path("tools") / "public-api"
+STDERR_TAIL_LINES = 40
+SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+CONFIGURATION_KEYS = {
+    "package",
+    "published-version",
+    "all-features",
+    "no-default-features",
+    "features",
+}
+
+
+class ConfigurationError(ValueError):
+    """Raised when the gate configuration cannot be read or is invalid."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GateConfiguration:
+    """The reviewed settings that define one public-API surface."""
+
+    package: str
+    published_version: str
+    all_features: bool = True
+    no_default_features: bool = False
+    features: tuple[str, ...] = ()
+
+    def recorded_path(self, root: Path) -> Path:
+        """Return the recorded surface's path under *root*."""
+        return root / RECORDED_DIRECTORY / f"{self.package}.api"
+
+
+def read_configuration(path: Path) -> GateConfiguration:
+    """
+    Read and validate a gate configuration document.
+
+    Parameters
+    ----------
+    path : Path
+        The TOML document, normally ``tools/public-api/gate.toml``.
+
+    Returns
+    -------
+    GateConfiguration
+        The validated settings.
+
+    Raises
+    ------
+    ConfigurationError
+        If the file is missing, is not TOML, holds unknown keys, or names an
+        empty package or a version that is not an explicit release.
+    """
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        message = f"{path}: gate configuration is missing"
+        raise ConfigurationError(message) from error
+    except tomllib.TOMLDecodeError as error:
+        message = f"{path}: invalid TOML: {error}"
+        raise ConfigurationError(message) from error
+    unknown = set(document) - CONFIGURATION_KEYS
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        message = f"{path}: unknown configuration keys: {names}"
+        raise ConfigurationError(message)
+    package = _required_text(document, "package", path)
+    version = _required_text(document, "published-version", path)
+    if SEMVER.fullmatch(version) is None:
+        message = (
+            f"{path}: published-version must name an explicit release, not {version!r}"
+        )
+        raise ConfigurationError(message)
+    return GateConfiguration(
+        package=package,
+        published_version=version,
+        all_features=_optional_bool(document, "all-features", path, fallback=True),
+        no_default_features=_optional_bool(
+            document, "no-default-features", path, fallback=False
+        ),
+        features=_optional_features(document, path),
+    )
+
+
+def _required_text(document: dict[str, object], key: str, path: Path) -> str:
+    """Return one required non-empty string setting."""
+    value = document.get(key)
+    if not isinstance(value, str) or not value.strip():
+        message = f"{path}: {key} must be a non-empty string"
+        raise ConfigurationError(message)
+    return value.strip()
+
+
+def _optional_bool(
+    document: dict[str, object], key: str, path: Path, *, fallback: bool
+) -> bool:
+    """Return one optional boolean setting."""
+    value = document.get(key, fallback)
+    if not isinstance(value, bool):
+        message = f"{path}: {key} must be true or false"
+        raise ConfigurationError(message)
+    return value
+
+
+def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ...]:
+    """Return the optional feature list as a tuple of non-empty names."""
+    value = document.get("features", [])
+    if not isinstance(value, list) or not all(
+        isinstance(feature, str) and feature.strip() for feature in value
+    ):
+        message = f"{path}: features must be a list of feature names"
+        raise ConfigurationError(message)
+    return tuple(feature.strip() for feature in value)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublicApiInvocation:
+    """One configured way of reaching `cargo public-api`."""
+
+    root: Path
+    cargo: str
+    toolchain: str
+    configuration: GateConfiguration
+
+    def _feature_flags(self) -> tuple[str, ...]:
+        """Return the Cargo feature selection forwarded to the tool."""
+        flags: list[str] = []
+        if self.configuration.all_features:
+            flags.append("--all-features")
+        if self.configuration.no_default_features:
+            flags.append("--no-default-features")
+        if self.configuration.features:
+            flags.extend(("--features", ",".join(self.configuration.features)))
+        return tuple(flags)
+
+    def base_argv(self) -> tuple[str, ...]:
+        """Return the argv shared by the listing and diff operations."""
+        return (
+            self.cargo,
+            f"+{self.toolchain}",
+            "public-api",
+            "--color",
+            "never",
+            "-p",
+            self.configuration.package,
+            *self._feature_flags(),
+        )
+
+    def version_argv(self) -> tuple[str, ...]:
+        """Return the argv that reports the installed tool version."""
+        return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
+
+    def diff_argv(self) -> tuple[str, ...]:
+        """Return the argv that diffs against the published release."""
+        return (*self.base_argv(), "diff", self.configuration.published_version)
+
+
+@dataclasses.dataclass(frozen=True)
+class CommandError(Exception):
+    """A `cargo public-api` invocation exited non-zero."""
+
+    mode: str
+    argv: tuple[str, ...]
+    returncode: int
+    stderr: str
+
+    def __post_init__(self) -> None:
+        """Give the exception a printable message and argument tuple."""
+        Exception.__init__(
+            self,
+            f"{self.mode} command failed with exit {self.returncode}: {self.command}",
+        )
+
+    @property
+    def command(self) -> str:
+        """The invocation as one printable line."""
+        return " ".join(self.argv)
+
+
+class ToolVersionError(RuntimeError):
+    """The installed `cargo-public-api` is not the pinned version."""
+
+    def __init__(self, expected: str, found: str) -> None:
+        """Record the expected and observed versions."""
+        super().__init__(
+            f"cargo-public-api {expected} is required, found {found or 'nothing'}"
+        )
+
+
+def _stderr_tail(stderr: str) -> str:
+    """Return the last lines of standard error, bounded for a report."""
+    lines = stderr.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    return "\n".join(lines[-STDERR_TAIL_LINES:])
+
+
+def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> str:
+    """Run one fixed argv and return its standard output."""
+    environment = os.environ.copy()
+    environment["CARGO_NET_OFFLINE"] = "false"
+    environment["CARGO_TERM_COLOR"] = "never"
+    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - argv is fixed by this module; no shell or user text.
+        argv,
+        cwd=invocation.root,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise CommandError(
+            mode=mode,
+            argv=argv,
+            returncode=completed.returncode,
+            stderr=_stderr_tail(completed.stderr),
+        )
+    return completed.stdout
+
+
+def check_tool_version(invocation: PublicApiInvocation, expected: str) -> None:
+    """
+    Verify that the installed `cargo-public-api` is the pinned version.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The configured invocation.
+    expected : str
+        The version the recorded surface was generated with.
+
+    Raises
+    ------
+    ToolVersionError
+        If the reported version differs from *expected*. A failed query
+        propagates as ``CommandError`` from :func:`_run`.
+    """
+    output = _run(invocation, invocation.version_argv(), "version")
+    tokens = output.split()
+    found = tokens[-1] if tokens else ""
+    if found != expected:
+        raise ToolVersionError(expected, found)
+
+
+def current_listing(invocation: PublicApiInvocation) -> str:
+    """
+    Return the public API of the working tree.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The configured invocation.
+
+    Returns
+    -------
+    str
+        Standard output from `cargo public-api`. A non-zero exit propagates as
+        ``CommandError`` from :func:`_run`.
+    """
+    return _run(invocation, invocation.base_argv(), "listing")
+
+
+def published_diff(invocation: PublicApiInvocation) -> str:
+    """
+    Return the public-API diff against the configured published release.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The configured invocation.
+
+    Returns
+    -------
+    str
+        Standard output from `cargo public-api diff`. A non-zero exit, including
+        a registry failure that prevents the published crate being fetched,
+        propagates as ``CommandError`` from :func:`_run`.
+    """
+    return _run(invocation, invocation.diff_argv(), "diff")

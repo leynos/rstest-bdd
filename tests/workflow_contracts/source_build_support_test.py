@@ -1,0 +1,53 @@
+"""Contract tests for the workflow source-build exception list."""
+
+from source_build_support import (
+    SOURCE_BUILD_EXCEPTIONS,
+    joined_commands,
+    source_build_violations,
+)
+from workflow_queries import workflow_names
+from workflow_support import ROOT
+
+
+def test_joined_commands_joins_a_backslash_continuation() -> None:
+    """A continued install becomes one command for the exception match."""
+    text = "cargo install cargo-public-api \\\n  --version 1.2.3 --locked\n"
+    assert joined_commands(text) == [
+        "cargo install cargo-public-api --version 1.2.3 --locked"
+    ], "the continuation must join into one command"
+
+
+def test_the_reviewed_exception_is_not_a_violation() -> None:
+    """The exact pinned install the gate uses is permitted."""
+    command = SOURCE_BUILD_EXCEPTIONS[0][0]
+    assert source_build_violations(command) == [], (
+        "the reviewed cargo-public-api install must pass"
+    )
+
+
+def test_an_unpinned_or_foreign_install_is_a_violation() -> None:
+    """Every other source build is still rejected."""
+    violations = source_build_violations(
+        "cargo install cargo-public-api --version 0.53.0\n"
+        "cargo install some-other-tool --locked\n"
+    )
+    assert violations == [
+        "cargo install cargo-public-api --version 0.53.0",
+        "cargo install some-other-tool --locked",
+    ], "only the exact reviewed command is exempt"
+
+
+def test_the_exception_is_still_exercised() -> None:
+    """An exception that no workflow uses must not linger."""
+    workflow_directory = ROOT / ".github" / "workflows"
+    commands = {
+        command
+        for name in workflow_names()
+        for command in joined_commands(
+            (workflow_directory / name).read_text(encoding="utf-8")
+        )
+    }
+    for command, reason in SOURCE_BUILD_EXCEPTIONS:
+        assert command in commands, (
+            f"stale source-build exception: {command!r} ({reason})"
+        )

@@ -1,8 +1,8 @@
-"""Contract tests that keep CI and Makefile Python-tool pins in step.
+"""Contract tests that keep CI and Makefile tool pins in step.
 
 The values are deliberately not asserted here: upgrades should need only a
 single paired configuration change. The contract is that CI supplies exactly
-the version that the Makefile resolves for every pinned Python tool.
+the version that the Makefile resolves for every pinned tool.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -16,7 +16,7 @@ import yaml
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPOSITORY_ROOT / "Makefile"
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
-TOOL_NAMES = ("RUFF", "TY")
+TOOL_NAMES = ("CARGO_PUBLIC_API", "RUFF", "TY")
 
 
 def _makefile_tool_version(makefile: str, tool: str) -> str:

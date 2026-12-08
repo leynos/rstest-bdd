@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""
+Orchestrate the recorded `rstest-bdd` public-API gate.
+
+The gate has three inputs: the generated surface, the reviewed recording, and
+the diff against the last published release. This module turns them into one
+outcome with an exit status and the messages to print. It also owns the
+recording write, which is the only operation allowed to change repository
+files.
+
+The subprocess boundary lives in :mod:`public_api_commands`, the comparison in
+:mod:`public_api_surface`, and the command-line entry point in
+:mod:`check_public_api`.
+
+Exit statuses
+-------------
+0
+    The surface matches the recording and the published comparison ran.
+1
+    The surface differs from the recording: an unrecorded API decision.
+2
+    The gate could not run: wrong tool version, an empty listing, or a failed
+    listing or registry-backed published diff.
+"""
+
+import dataclasses
+import tempfile
+from pathlib import Path
+
+from public_api_commands import (
+    CommandError,
+    GateConfiguration,
+    PublicApiInvocation,
+    ToolVersionError,
+    check_tool_version,
+    current_listing,
+    published_diff,
+)
+from public_api_surface import (
+    PublishedDiff,
+    compare_surfaces,
+    empty_listing,
+    listing_lines,
+    parse_published_diff,
+    render_surface_diff,
+)
+
+EXIT_OK = 0
+EXIT_UNRECORDED = 1
+EXIT_GATE_ERROR = 2
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GateOutcome:
+    """The exit status and messages one gate run produced."""
+
+    exit_code: int
+    messages: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GateSubject:
+    """The configuration and reviewed surface one gate run checks."""
+
+    configuration: GateConfiguration
+    recorded_path: Path
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublishedComparison:
+    """The published-release diff, or the failure that prevented it."""
+
+    diff: PublishedDiff | None = None
+    error: CommandError | None = None
+
+
+def _prelude_lines(items: tuple[str, ...]) -> tuple[str, ...]:
+    """Render the prelude-addition notice for *items*."""
+    if not items:
+        return ()
+    listed = "".join(f"\n  {item}" for item in items)
+    return (
+        "prelude additions can break glob importers; record each in"
+        " docs/CHANGELOG.md and re-check the admission bar in"
+        " docs/developers-guide.md:" + listed,
+    )
+
+
+def _recorded_text(generated: str) -> str:
+    """Return the canonical file contents for *generated*."""
+    return "\n".join(listing_lines(generated)) + "\n"
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Replace *path* with *text* without exposing a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        delete=False,
+        dir=path.parent,
+        encoding="utf-8",
+    ) as temporary:
+        temporary.write(text)
+        temporary_path = Path(temporary.name)
+    try:
+        temporary_path.replace(path)
+    except OSError:
+        temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def _record(subject: GateSubject, generated: str) -> GateOutcome:
+    """Write *generated* to the recorded path and report what changed."""
+    previous = (
+        subject.recorded_path.read_text(encoding="utf-8")
+        if subject.recorded_path.exists()
+        else ""
+    )
+    change = compare_surfaces(previous, generated)
+    _write_atomic(subject.recorded_path, _recorded_text(generated))
+    verb = "updated" if previous else "created"
+    messages = [
+        (
+            f"{verb} {subject.recorded_path}"
+            f" with {len(listing_lines(generated))} items"
+            f" ({len(change.added)} added, {len(change.removed)} removed)"
+        ),
+        *_prelude_lines(change.prelude_additions()),
+    ]
+    return GateOutcome(EXIT_OK, tuple(messages))
+
+
+def _published_messages(
+    subject: GateSubject,
+    published: PublishedDiff,
+) -> tuple[str, ...]:
+    """Render the published-release summary and its prelude reminder."""
+    baseline = subject.configuration.published_version
+    return (
+        published.summary(baseline),
+        *_prelude_lines(published.prelude_additions()),
+    )
+
+
+def _unrecorded(
+    subject: GateSubject,
+    recorded: str,
+    generated: str,
+    published: PublishedComparison,
+) -> GateOutcome:
+    """Report a surface that differs from the reviewed recording."""
+    change = compare_surfaces(recorded, generated)
+    diff = render_surface_diff(
+        recorded,
+        generated,
+        recorded_label=str(subject.recorded_path),
+        generated_label="working tree",
+    )
+    messages = [
+        (
+            f"{subject.configuration.package} public API differs"
+            " from the recorded surface:"
+        ),
+        diff,
+        "If the change is deliberate, record it with `make update-public-api`",
+        f"and commit {subject.recorded_path} with the change.",
+        *_prelude_lines(change.prelude_additions()),
+    ]
+    if published.diff is not None:
+        messages.extend(_published_messages(subject, published.diff))
+    if published.error is not None:
+        messages.append(
+            "the published-release comparison also failed:"
+            f" {published.error.stderr or published.error.command}"
+        )
+    return GateOutcome(EXIT_UNRECORDED, tuple(messages))
+
+
+def _recorded_status(
+    subject: GateSubject,
+    generated: str,
+    published: PublishedComparison,
+) -> GateOutcome:
+    """Report success, or the failure that prevented the published check."""
+    if published.error is not None:
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (
+                (
+                    f"could not diff {subject.configuration.package}"
+                    f" against published {subject.configuration.published_version};"
+                    " the gate needs registry access and sets"
+                    " CARGO_NET_OFFLINE=false for this command:"
+                ),
+                published.error.command,
+                published.error.stderr or "(no standard error)",
+            ),
+        )
+    summary = (
+        published.diff.summary(subject.configuration.published_version)
+        if published.diff is not None
+        else "the published comparison produced no result"
+    )
+    return GateOutcome(
+        EXIT_OK,
+        (
+            (
+                f"{subject.configuration.package} public API matches"
+                f" {subject.recorded_path}"
+                f" ({len(listing_lines(generated))} items); {summary}"
+            ),
+        ),
+    )
+
+
+def _check(
+    subject: GateSubject,
+    generated: str,
+    published: PublishedComparison,
+) -> GateOutcome:
+    """Decide the outcome for a generated surface that is not being recorded."""
+    if not subject.recorded_path.exists():
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (
+                (
+                    f"{subject.recorded_path}: recorded surface is missing;"
+                    " run `make update-public-api` and commit the result"
+                ),
+            ),
+        )
+    recorded = subject.recorded_path.read_text(encoding="utf-8")
+    if compare_surfaces(recorded, generated).is_empty():
+        return _recorded_status(subject, generated, published)
+    return _unrecorded(subject, recorded, generated, published)
+
+
+def _generate(
+    invocation: PublicApiInvocation,
+    tool_version: str,
+) -> str | GateOutcome:
+    """Return the generated listing, or the gate error that prevented it."""
+    try:
+        check_tool_version(invocation, tool_version)
+        return current_listing(invocation)
+    except ToolVersionError as error:
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (
+                str(error),
+                (
+                    "install the pinned tool with"
+                    " `cargo install cargo-public-api"
+                    f" --version {tool_version} --locked`"
+                ),
+            ),
+        )
+    except CommandError as error:
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (
+                "could not run cargo-public-api; is the pinned tool installed?",
+                error.command,
+                error.stderr or "(no standard error)",
+            ),
+        )
+
+
+def run_gate(
+    invocation: PublicApiInvocation,
+    recorded_path: Path,
+    *,
+    update: bool,
+    tool_version: str,
+) -> GateOutcome:
+    """
+    Run one complete public-API gate pass.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The configured `cargo public-api` invocation.
+    recorded_path : Path
+        The reviewed surface file.
+    update : bool
+        Whether to record the generated surface instead of checking it.
+    tool_version : str
+        The pinned `cargo-public-api` version.
+
+    Returns
+    -------
+    GateOutcome
+        The exit status and the messages to print.
+    """
+    generated = _generate(invocation, tool_version)
+    if isinstance(generated, GateOutcome):
+        return generated
+    if empty_listing(generated):
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            ("cargo-public-api produced no public items; refusing an empty surface",),
+        )
+    subject = GateSubject(invocation.configuration, recorded_path)
+    if update:
+        return _record(subject, generated)
+    published = PublishedComparison()
+    try:
+        published = PublishedComparison(
+            diff=parse_published_diff(published_diff(invocation))
+        )
+    except CommandError as error:
+        published = PublishedComparison(error=error)
+    return _check(subject, generated, published)

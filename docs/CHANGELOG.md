@@ -13,6 +13,16 @@
   a fixture, and a placeholder with no matching parameter remains a compile
   error. See the v0.7.0 migration guide and RFC 0002.
 
+- Added `make public-api`, a recorded public-API surface gate for
+  `rstest-bdd`, `rstest-bdd-harness`, and `rstest-bdd-patterns`. It fails a
+  pull request whose surface changes without updating the matching
+  `tools/public-api/*.api` recording, and reports the delta against the last
+  published release. This guards the prelude's additive re-exports, which
+  `cargo-semver-checks` treats as minor even though they can break glob
+  importers; the definitions the facade re-exports with `#[doc(inline)]`,
+  which its own recording would otherwise hide; and the re-exported
+  `StepKeyword` variants. See ADR-0040.
+
 - Scenario Outline substitution now replaces only `<name>` tokens whose
   interior exactly matches a declared Examples header. Other angle-bracket
   text, including XML/HTML tags, attributes, and generic-type-like text, is
