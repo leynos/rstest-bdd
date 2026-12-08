@@ -172,9 +172,12 @@ struct Unresolvable;
 impl crate::codegen::CrateResolver for Unresolvable {
     fn resolved_root(
         &self,
-        _: &str,
+        package: &str,
     ) -> Result<Option<proc_macro2::Ident>, crate::codegen::ResolveError> {
-        Ok(None)
+        // `rstest` is present so the warning assertion below is about adapter
+        // evidence, not about the missing-dependency error suppressing it.
+        let is_rstest = package == crate::codegen::rstest::RSTEST_PACKAGE;
+        Ok(is_rstest.then(|| proc_macro2::Ident::new("rstest", proc_macro2::Span::call_site())))
     }
 
     fn is_direct_dependency(&self, _: &str) -> Result<bool, crate::codegen::ResolveError> {
