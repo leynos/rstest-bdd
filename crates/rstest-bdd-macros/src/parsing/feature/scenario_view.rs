@@ -29,6 +29,15 @@ pub(crate) struct ScenarioEntry<'a> {
 }
 
 impl<'a> ScenarioEntry<'a> {
+    /// Pair a scenario with the feature and optional owning rule.
+    fn new(feature: &'a Feature, scenario: &'a Scenario, rule: Option<&'a Rule>) -> Self {
+        Self {
+            feature,
+            scenario,
+            rule,
+        }
+    }
+
     /// Borrow the parsed scenario itself.
     pub(crate) fn scenario(self) -> &'a Scenario { self.scenario }
 
@@ -72,17 +81,14 @@ impl<'a> ScenarioEntry<'a> {
 
 /// Iterate every selectable scenario in the documented selection order.
 pub(crate) fn iter_scenarios(feature: &Feature) -> impl Iterator<Item = ScenarioEntry<'_>> {
-    let feature_level = feature.scenarios.iter().map(move |scenario| ScenarioEntry {
-        feature,
-        scenario,
-        rule: None,
-    });
+    let feature_level = feature
+        .scenarios
+        .iter()
+        .map(move |scenario| ScenarioEntry::new(feature, scenario, None));
     let rule_owned = feature.rules.iter().flat_map(move |rule| {
-        rule.scenarios.iter().map(move |scenario| ScenarioEntry {
-            feature,
-            scenario,
-            rule: Some(rule),
-        })
+        rule.scenarios
+            .iter()
+            .map(move |scenario| ScenarioEntry::new(feature, scenario, Some(rule)))
     });
     feature_level.chain(rule_owned)
 }
@@ -167,63 +173,34 @@ mod tests {
         );
     }
 
-    #[test]
-    fn feature_level_case_keeps_only_the_feature_background() {
+    #[rstest]
+    #[case(0, &["an open ledger"], &["@feature"])]
+    #[case(
+        1,
+        &["an open ledger", "a late invoice"],
+        &["@feature", "@rule-a", "@scenario-a"]
+    )]
+    fn entry_composes_backgrounds_and_tags(
+        #[case] index: usize,
+        #[case] expected_steps: &[&str],
+        #[case] expected_tags: &[&str],
+    ) {
         let feature = parse(MIXED).expect("test fixture should parse");
-        let Some(entry) = scenario_at(&feature, 0) else {
-            panic!("feature-level case should exist");
+        let Some(entry) = scenario_at(&feature, index) else {
+            panic!("case at index {index} should exist");
         };
         let steps: Vec<&str> = entry
             .background_steps()
             .map(|step| step.value.as_str())
             .collect();
         assert_eq!(
-            steps,
-            vec!["an open ledger"],
-            "feature-level case must not inherit the rule background",
+            steps, expected_steps,
+            "case {index} background composition differs",
         );
-    }
-
-    #[test]
-    fn rule_case_runs_feature_then_rule_background() {
-        let feature = parse(MIXED).expect("test fixture should parse");
-        let Some(entry) = scenario_at(&feature, 1) else {
-            panic!("rule-owned case should exist");
-        };
-        let steps: Vec<&str> = entry
-            .background_steps()
-            .map(|step| step.value.as_str())
-            .collect();
-        assert_eq!(
-            steps,
-            vec!["an open ledger", "a late invoice"],
-            "rule-owned case must run the feature background then the rule background",
-        );
-    }
-
-    #[test]
-    fn rule_case_tags_follow_feature_rule_scenario_order() {
-        let feature = parse(MIXED).expect("test fixture should parse");
-        let Some(entry) = scenario_at(&feature, 1) else {
-            panic!("rule-owned case should exist");
-        };
         assert_eq!(
             entry.base_tags(),
-            vec!["@feature", "@rule-a", "@scenario-a"],
-            "effective tags must be feature, rule, then scenario tags",
-        );
-    }
-
-    #[test]
-    fn feature_level_case_does_not_inherit_rule_tags() {
-        let feature = parse(MIXED).expect("test fixture should parse");
-        let Some(entry) = scenario_at(&feature, 0) else {
-            panic!("feature-level case should exist");
-        };
-        assert_eq!(
-            entry.base_tags(),
-            vec!["@feature"],
-            "feature-level case must not inherit rule tags",
+            expected_tags,
+            "case {index} effective tags differ",
         );
     }
 

@@ -46,17 +46,16 @@ fn expand_scenarios_qualifies_rule_owned_test_names() -> Result<(), String> {
     Ok(())
 }
 
-/// Slice one generated test function out of the expanded token text.
+/// Select one generated test function from the expanded token text.
+///
+/// Token rendering separates functions with ` fn `, so splitting on that
+/// delimiter yields one segment per function without string indexing.
 fn generated_function<'a>(tokens: &'a str, name: &str) -> &'a str {
-    let needle = format!("fn {name} (");
-    let Some(start) = tokens.find(&needle) else {
-        panic!("generated function {name} not found in: {tokens}");
-    };
-    let rest = &tokens[start..];
-    let end = rest[1..]
-        .find(" fn ")
-        .map_or_else(|| rest.len(), |offset| offset + 1);
-    &rest[..end]
+    let prefix = format!("{name} (");
+    tokens
+        .split(" fn ")
+        .find(|segment| segment.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("generated function {name} not found in: {tokens}"))
 }
 
 #[test]

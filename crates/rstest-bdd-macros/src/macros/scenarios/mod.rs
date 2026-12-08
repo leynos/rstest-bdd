@@ -102,6 +102,42 @@ fn resolve_manifest_directory() -> Result<PathBuf, TokenStream2> {
         })
 }
 
+/// Per-file state for processing the flattened scenarios of one feature.
+struct ScenarioProcessor<'feature, 'ctx> {
+    /// The parsed feature whose cases are processed.
+    feature: &'feature gherkin::Feature,
+    /// Generation settings shared by every case in the file.
+    ctx: &'ctx ScenarioTestContext<'ctx>,
+    /// Names already used by the whole expansion.
+    used_names: &'ctx mut HashSet<String>,
+    /// Reserved names indexed by flattened case position.
+    reserved_names: &'ctx [Option<String>],
+}
+
+impl ScenarioProcessor<'_, '_> {
+    /// Process one scenario while preserving generation and validation order.
+    fn process(&mut self, index: usize) -> Result<Option<TokenStream2>, TokenStream2> {
+        let mut data = extract_scenario_steps(self.feature, Some(index))?;
+        if !self
+            .ctx
+            .tag_filter
+            .is_none_or(|filter| data.filter_by_tags(filter))
+        {
+            return Ok(None);
+        }
+        validate_steps_compile_time(&data.steps, self.ctx.library_validation_names)
+            .map_err(|error| error_to_tokens(&error))?;
+        let reserved_name = self.reserved_names.get(index).and_then(Option::as_deref);
+
+        Ok(Some(generate_scenario_test(
+            self.ctx,
+            self.used_names,
+            data,
+            reserved_name,
+        )))
+    }
+}
+
 /// Provides the internal `process_scenarios` operation.
 fn process_scenarios(
     feature: &gherkin::Feature,
@@ -111,10 +147,15 @@ fn process_scenarios(
 ) -> (Vec<TokenStream2>, Vec<TokenStream2>) {
     let mut tests = Vec::new();
     let mut errors = Vec::new();
+    let mut processor = ScenarioProcessor {
+        feature,
+        ctx,
+        used_names,
+        reserved_names,
+    };
 
     for index in 0..scenario_count(feature) {
-        let reserved_name = reserved_names.get(index).and_then(Option::as_deref);
-        match process_scenario(feature, index, ctx, used_names, reserved_name) {
+        match processor.process(index) {
             Ok(Some(test)) => tests.push(test),
             Ok(None) => {}
             Err(error) => errors.push(error),
@@ -122,32 +163,6 @@ fn process_scenarios(
     }
 
     (tests, errors)
-}
-
-/// Process one scenario while preserving generation and validation ordering.
-fn process_scenario(
-    feature: &gherkin::Feature,
-    index: usize,
-    ctx: &ScenarioTestContext<'_>,
-    used_names: &mut HashSet<String>,
-    reserved_name: Option<&str>,
-) -> Result<Option<TokenStream2>, TokenStream2> {
-    let mut data = extract_scenario_steps(feature, Some(index))?;
-    if !ctx
-        .tag_filter
-        .is_none_or(|filter| data.filter_by_tags(filter))
-    {
-        return Ok(None);
-    }
-    validate_steps_compile_time(&data.steps, ctx.library_validation_names)
-        .map_err(|error| error_to_tokens(&error))?;
-
-    Ok(Some(generate_scenario_test(
-        ctx,
-        used_names,
-        data,
-        reserved_name,
-    )))
 }
 /// Provides the internal `process_feature_file` operation.
 fn process_feature_file(

@@ -123,6 +123,15 @@ or filter them out with `tags =` until they are ready. `#[scenario]` does not
 add tests by itself: an existing binding still selects only its scenario, and
 each rule-owned case you want to run needs its own binding.
 
+### Wildcard steps follow the previous keyword
+
+A `*` step now continues the previous primary keyword. A `*` after `When` or
+`Then` looks up a `#[when]` or `#[then]` definition; previously `gherkin` typed
+every `*` as `Given`, so the same bullet looked up a `#[given]` definition. A
+bullet before any primary keyword still resolves to `Given`. Audit feature
+files that use `*` after `When` or `Then`: a suite may now execute a different
+definition or fail with a missing-step diagnostic.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in
@@ -453,6 +462,9 @@ cannot be suppressed.
   for unbound rule-owned cases, while `#[scenario]` needs an explicit binding
   for each case you want to run; feature-level names and indices are unchanged.
   [Details](#scenarios-under-rule-now-run).
+- [ ] Audit `*` steps that follow `When` or `Then`: they now resolve to the
+  matching `#[when]` or `#[then]` definition instead of `#[given]`.
+  [Details](#wildcard-steps-follow-the-previous-keyword).
 
 ## Common errors
 

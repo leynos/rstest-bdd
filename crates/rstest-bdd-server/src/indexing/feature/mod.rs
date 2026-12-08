@@ -135,22 +135,14 @@ fn index_feature_text(
         scenario_outlines: &mut scenario_outlines,
     };
 
-    process_scenarios(
-        source,
-        &feature.scenarios,
-        &mut accumulators,
-        &feature_background_indices,
-        feature_last_primary,
-    )?;
+    let background = BackgroundContext {
+        step_indices: &feature_background_indices,
+        last_primary: feature_last_primary,
+    };
+    process_scenarios(source, &feature.scenarios, &mut accumulators, background)?;
 
     for rule in &feature.rules {
-        process_rule(
-            source,
-            rule,
-            &mut accumulators,
-            &feature_background_indices,
-            feature_last_primary,
-        )?;
+        process_rule(source, rule, &mut accumulators, background)?;
     }
 
     let example_columns = extract_example_columns(source, &feature);
@@ -164,20 +156,27 @@ fn index_feature_text(
     })
 }
 
+/// Background steps and inherited keyword for the scenarios of one container.
+#[derive(Clone, Copy)]
+struct BackgroundContext<'a> {
+    /// Indices of background steps in the shared step list.
+    step_indices: &'a [usize],
+    /// Primary keyword a leading `*` or conjunction inherits.
+    last_primary: Option<StepType>,
+}
+
 /// Process a list of scenarios, indexing their steps and building scenario outlines.
 ///
-/// `background_last_primary` is the primary keyword a scenario inherits from
-/// the backgrounds that execute before it, so a leading `*` bullet continues
-/// the right keyword. Each scenario resolves independently from that seed.
+/// Each scenario resolves independently from the inherited background context,
+/// so a leading `*` bullet continues the right keyword.
 fn process_scenarios(
     source: FeatureSource<'_>,
     scenarios: &[gherkin::Scenario],
     accumulators: &mut IndexingAccumulators<'_>,
-    background_step_indices: &[usize],
-    background_last_primary: Option<StepType>,
+    background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
     for scenario in scenarios {
-        let mut last_primary = background_last_primary;
+        let mut last_primary = background.last_primary;
         let step_start_index = accumulators.steps.len();
         accumulators.steps.extend(index_steps_for_container(
             source,
@@ -190,7 +189,7 @@ fn process_scenarios(
             let indices = ScenarioStepIndices {
                 start: step_start_index,
                 end: step_end_index,
-                background: background_step_indices.to_vec(),
+                background: background.step_indices.to_vec(),
             };
             let outline = build_scenario_outline(source, scenario, indices);
             accumulators.scenario_outlines.push(outline);
@@ -204,12 +203,11 @@ fn process_rule(
     source: FeatureSource<'_>,
     rule: &gherkin::Rule,
     accumulators: &mut IndexingAccumulators<'_>,
-    feature_background_indices: &[usize],
-    feature_last_primary: Option<StepType>,
+    feature_background: BackgroundContext<'_>,
 ) -> Result<(), FeatureIndexError> {
     // A rule background runs after the feature background, so it inherits the
     // feature background's last primary keyword.
-    let mut last_primary = feature_last_primary;
+    let mut last_primary = feature_background.last_primary;
     let rule_background_start = accumulators.steps.len();
     if let Some(background) = rule.background.as_ref() {
         accumulators.steps.extend(index_steps_for_container(
@@ -221,15 +219,17 @@ fn process_rule(
     let rule_background_end = accumulators.steps.len();
 
     // Combine feature-level and rule-level background indices
-    let mut combined_background_indices = feature_background_indices.to_vec();
+    let mut combined_background_indices = feature_background.step_indices.to_vec();
     combined_background_indices.extend(rule_background_start..rule_background_end);
 
     process_scenarios(
         source,
         &rule.scenarios,
         accumulators,
-        &combined_background_indices,
-        last_primary,
+        BackgroundContext {
+            step_indices: &combined_background_indices,
+            last_primary,
+        },
     )
 }
 

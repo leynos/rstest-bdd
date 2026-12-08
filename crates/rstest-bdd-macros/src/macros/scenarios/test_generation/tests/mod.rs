@@ -26,29 +26,41 @@ use super::{
 };
 use crate::{codegen::SharedPolicyDiagnostics, parsing::feature::ScenarioData};
 
+/// Case for the rule-aware generated-name table.
+struct NameCase {
+    /// Feature-file stem used in the name.
+    stem: &'static str,
+    /// Owning rule, when the scenario is rule-owned.
+    rule: Option<&'static str>,
+    /// Scenario title.
+    scenario: &'static str,
+    /// Expected generated identifier.
+    expected: &'static str,
+}
+
 #[rstest]
-#[case::outside_rule("billing", None, "Pay invoice", "billing_pay_invoice")]
-#[case::inside_rule(
-    "billing",
-    Some("Late fees"),
-    "Pay invoice",
-    "billing_late_fees_pay_invoice"
-)]
-#[case::shared_title_stays_distinct(
-    "billing",
-    Some("Late fees"),
-    "Shared case",
-    "billing_late_fees_shared_case"
-)]
-fn scenario_names_include_rule_when_present(
-    #[case] stem: &str,
-    #[case] rule: Option<&str>,
-    #[case] scenario: &str,
-    #[case] expected: &str,
-) {
+#[case::outside_rule(NameCase {
+    stem: "billing",
+    rule: None,
+    scenario: "Pay invoice",
+    expected: "billing_pay_invoice",
+})]
+#[case::inside_rule(NameCase {
+    stem: "billing",
+    rule: Some("Late fees"),
+    scenario: "Pay invoice",
+    expected: "billing_late_fees_pay_invoice",
+})]
+#[case::shared_title_stays_distinct(NameCase {
+    stem: "billing",
+    rule: Some("Late fees"),
+    scenario: "Shared case",
+    expected: "billing_late_fees_shared_case",
+})]
+fn scenario_names_include_rule_when_present(#[case] case: NameCase) {
     assert_eq!(
-        scenario_test_base_name(stem, rule, scenario),
-        expected,
+        scenario_test_base_name(case.stem, case.rule, case.scenario),
+        case.expected,
         "rule ownership must shape the generated name exactly once",
     );
 }
@@ -190,18 +202,20 @@ fn build_lint_attributes_multiple_fixtures_still_produces_single_attribute() {
 }
 
 #[rstest::rstest]
-#[case::sync(false, "fn test_name ()")]
-#[case::async_variant(true, "async fn test_name ()")]
-fn build_test_signature_no_fixtures_no_examples(#[case] is_async: bool, #[case] expected: &str) {
+#[case::sync((false, "fn test_name ()"))]
+#[case::async_variant((true, "async fn test_name ()"))]
+fn build_test_signature_no_fixtures_no_examples(#[case] case: (bool, &str)) {
+    let (is_async, expected) = case;
     let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
     let sig = build_test_signature(&fn_ident, &[], &[], is_async);
     assert_eq!(sig_to_string(&sig), expected);
 }
 
 #[rstest::rstest]
-#[case::sync(false, "fn")]
-#[case::async_variant(true, "async fn")]
-fn build_test_signature_fixtures_only(#[case] is_async: bool, #[case] prefix: &str) {
+#[case::sync((false, "fn"))]
+#[case::async_variant((true, "async fn"))]
+fn build_test_signature_fixtures_only(#[case] case: (bool, &str)) {
+    let (is_async, prefix) = case;
     let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
     let fixture_params: Vec<TokenStream2> = vec![quote!(f1: T1), quote!(f2: T2)];
 
@@ -301,32 +315,56 @@ fn resolve_harness_path_runtime_alias_resolves_to_tokio_harness() {
 // pipeline inside generate_scenario_test without crossing the
 // proc-macro API boundary.
 
+/// Case for the runtime and harness resolution pipeline.
+struct RuntimePipelineCase {
+    /// Selected runtime mode.
+    runtime: RuntimeMode,
+    /// Explicit harness path, when supplied.
+    explicit_harness: Option<&'static str>,
+    /// Runtime mode expected after alias resolution.
+    expected_runtime: RuntimeMode,
+    /// Fragments the resolved harness path must contain.
+    required_fragments: &'static [&'static str],
+    /// Fragments the resolved harness path must not contain.
+    forbidden_fragments: &'static [&'static str],
+    /// Prefix expected on the generated test signature.
+    expected_sig_prefix: &'static str,
+}
+
 #[rstest::rstest]
-#[case::alias_without_explicit_harness(
-    RuntimeMode::TokioCurrentThread,
-    None,
-    RuntimeMode::Sync,
-    &["rstest_bdd_harness_tokio", "TokioHarness"],
-    &[],
-    "fn "
-)]
-#[case::alias_with_explicit_harness(
-    RuntimeMode::TokioCurrentThread,
-    Some("my::ExplicitHarness"),
-    RuntimeMode::TokioCurrentThread,
-    &["ExplicitHarness"],
-    &["rstest_bdd_harness_tokio"],
-    "async fn"
-)]
-#[case::sync_without_alias(RuntimeMode::Sync, None, RuntimeMode::Sync, &[], &[], "fn ")]
-fn runtime_harness_signature_pipeline(
-    #[case] runtime: RuntimeMode,
-    #[case] explicit_harness_str: Option<&str>,
-    #[case] expected_runtime: RuntimeMode,
-    #[case] required_fragments: &[&str],
-    #[case] forbidden_fragments: &[&str],
-    #[case] expected_sig_prefix: &str,
-) {
+#[case::alias_without_explicit_harness(RuntimePipelineCase {
+    runtime: RuntimeMode::TokioCurrentThread,
+    explicit_harness: None,
+    expected_runtime: RuntimeMode::Sync,
+    required_fragments: &["rstest_bdd_harness_tokio", "TokioHarness"],
+    forbidden_fragments: &[],
+    expected_sig_prefix: "fn ",
+})]
+#[case::alias_with_explicit_harness(RuntimePipelineCase {
+    runtime: RuntimeMode::TokioCurrentThread,
+    explicit_harness: Some("my::ExplicitHarness"),
+    expected_runtime: RuntimeMode::TokioCurrentThread,
+    required_fragments: &["ExplicitHarness"],
+    forbidden_fragments: &["rstest_bdd_harness_tokio"],
+    expected_sig_prefix: "async fn",
+})]
+#[case::sync_without_alias(RuntimePipelineCase {
+    runtime: RuntimeMode::Sync,
+    explicit_harness: None,
+    expected_runtime: RuntimeMode::Sync,
+    required_fragments: &[],
+    forbidden_fragments: &[],
+    expected_sig_prefix: "fn ",
+})]
+fn runtime_harness_signature_pipeline(#[case] case: RuntimePipelineCase) {
+    let RuntimePipelineCase {
+        runtime,
+        explicit_harness: explicit_harness_str,
+        expected_runtime,
+        required_fragments,
+        forbidden_fragments,
+        expected_sig_prefix,
+    } = case;
     // Given: runtime and optional explicit harness
     let alias = runtime_compatibility_alias(runtime);
     let explicit_path: Option<syn::Path> =
