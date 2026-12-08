@@ -115,9 +115,12 @@ rule, and scenario tags in that order. `scenarios!` names rule-owned tests
 `{feature_stem}_{rule}_{scenario}`; names of feature-level cases are unchanged,
 and rule-owned cases follow feature-level cases in `index =` order.
 
-A suite whose rules contain failing or undefined scenarios that never ran
-before will now report them. Fix those scenarios, or filter them out with
-`tags =` until they are ready.
+`scenarios!` now discovers rule-owned cases, so a suite using it will report
+failing or undefined rule scenarios that never ran before. Fix those scenarios,
+or filter them out with `tags =` until they are ready. `#[scenario]` does not
+add tests by itself: an existing binding still selects only its scenario, and
+each rule-owned case you want to run needs its own binding. Rule-owned cases
+follow feature-level cases in `index =` order.
 
 ## New scoped-vocabulary model
 

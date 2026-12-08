@@ -99,11 +99,11 @@ scenarios. A `Rule` groups related scenarios under one business rule and may
 declare its own `Background` and tags. Advanced constructs such as data tables
 and doc strings provide structured or free‑form arguments to steps.
 
-The `*` keyword is also accepted as a wildcard step keyword. A `*` step
-continues the previous primary keyword, exactly as `And` and `But` do, so a
-bullet after `Then` resolves to the same step definition as a `Then` step. A
-bullet before any primary keyword in the executed step sequence resolves to
-`Given`.
+The `*` keyword is also accepted as a wildcard step keyword. After a primary
+keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
+bullet after `Then` resolves to the same step definition as a `Then` step.
+Unlike `And` and `But`, a leading `*` never looks ahead: a bullet before any
+primary keyword in the executed step sequence resolves to `Given`.
 
 ### Rules, backgrounds, and tags
 

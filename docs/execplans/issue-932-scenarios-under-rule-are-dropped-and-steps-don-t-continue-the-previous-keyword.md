@@ -141,8 +141,17 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   608 tests, server indexing 9, rule behavioural 11, star behavioural 3.
 - [x] (2026-12-08 08:00Z) `make check-fmt`, `make markdownlint`,
       `make lint-python`, all non-Cargo lint scripts, Clippy, rustdoc, and
-      Whitaker pass
-      at revision `918c5d37`.
+      Whitaker pass at revision `918c5d37`.
+- [x] (2026-12-08 13:25Z) CodeRabbit found seven issues; all were addressed.
+      The server returns the effective previous primary keyword for English
+      conjunctions, the star behavioural test asserts the full executed-step
+      sequence, the ExecPlan model separates wildcard ingestion from the
+      `And`/`But` fold, the migration guide distinguishes `scenarios!`
+      discovery from explicit `#[scenario]` bindings, the users' guide no
+      longer claims exact `And`/`But` equivalence for a leading bullet, and
+      the two shared test helpers no longer call `.expect()`. Focused
+      rechecks pass: macro 32, server 9, star 3, and Clippy on both changed
+      crates.
 - [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
@@ -215,6 +224,14 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   for this change, and a one-line predicate does not justify it. Rejected: a
   `pub fn is_wildcard_keyword` in `rstest-bdd-patterns`. Date/Author:
   2026-12-07, agent.
+- D7. Decision: the language-server indexer returns the recorded primary
+  keyword for an English conjunction, falling back to the parser's type only
+  when no primary precedes it. Rationale: `gherkin` resolves `And`/`But` from
+  its own last step, which a `*` resets to `Given`; after `Then`, `*`, `And`
+  the conjunction must still be `Then` for keyword-based navigation and
+  diagnostics. Rejected: trusting `step.ty` for conjunctions (CodeRabbit
+  finding, confirmed by the extended indexing test). Date/Author: 2026-12-08,
+  agent.
 
 ## Outcomes & retrospective
 
@@ -362,10 +379,14 @@ The flattened case list is
 case's executed step list is the concatenation of the feature background (if
 any), its owning rule's background (if any), and its own steps. A case's base
 tags are the ordered, de-duplicated union of feature tags, owning rule tags (if
-any), and scenario tags. Step keyword resolution is a left fold over the
-executed step list, seeded from the first primary keyword in the list (or
-`Given`): primary keywords replace the accumulator, conjunctions (`And`, `But`,
-and raw `*`) return it.
+any), and scenario tags.
+
+Wildcard ingestion is a left fold over the executed step list whose accumulator
+starts at `Given`: a primary keyword replaces the accumulator, and a raw `*`
+returns it without replacing it. `And` and `But` are not part of that fold. The
+shared conjunction fold used by codegen and validation seeds from the first
+primary keyword anywhere in the list (or `Given`), so a leading `And` or `But`
+can look ahead to a later primary, whereas a leading `*` stays `Given`.
 
 ### Invariants and lemmas
 
