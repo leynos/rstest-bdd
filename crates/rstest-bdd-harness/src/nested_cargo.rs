@@ -47,6 +47,7 @@ pub use environment::{
     describe_env,
     env_from_vars,
 };
+#[cfg(feature = "test-support")]
 pub(crate) use preparation::cargo_config_inputs_from_with;
 pub use preparation::{
     Admission,

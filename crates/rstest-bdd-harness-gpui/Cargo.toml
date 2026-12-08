@@ -31,7 +31,7 @@ tracing.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
 rstest-bdd.workspace = true
-rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree"] }
+rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree", "test-support"] }
 rstest-bdd-macros.workspace = true
 rstest-bdd-harness-tokio.workspace = true
 rustversion.workspace = true
