@@ -152,23 +152,46 @@ fn callable_emission_overrides_a_tokio_harness_default() {
 }
 
 #[test]
-fn callable_emission_keeps_fallible_errors_unadapted() {
+fn callable_emission_keeps_fallible_gpui_errors_unadapted() {
     let sig: syn::Signature = syn::parse_quote!(fn callable_fallible() -> Result<(), &'static str>);
-    let output = Case {
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness_gpui::GpuiHarness);
+    let callable = Case {
         sig: &sig,
         is_callable: true,
         attribute_runtime: RuntimeMode::Sync,
-        harness: None,
+        harness: Some(&harness),
         return_kind: ScenarioReturnKind::ResultUnit,
     }
     .render();
 
     assert!(
-        output.contains("Err (__rstest_bdd_err)"),
-        "a fallible callable must return the body error unchanged: {output}"
+        callable.contains("fn callable_fallible () -> Result"),
+        "a fallible callable must keep its Result signature: {callable}"
     );
     assert!(
-        !output.contains("scenario returned an error"),
-        "the GPUI return adaptation must not apply to callable emission: {output}"
+        callable.contains("Err (__rstest_bdd_err)"),
+        "a fallible callable must return the body error unchanged: {callable}"
+    );
+    assert!(
+        !callable.contains("scenario returned an error"),
+        "the GPUI return adaptation must not apply to callable emission: {callable}"
+    );
+
+    let ordinary = Case {
+        sig: &sig,
+        is_callable: false,
+        attribute_runtime: RuntimeMode::Sync,
+        harness: Some(&harness),
+        return_kind: ScenarioReturnKind::ResultUnit,
+    }
+    .render();
+
+    assert!(
+        ordinary.contains("fn callable_fallible () {"),
+        "ordinary GPUI emission must make the scenario function unit-returning: {ordinary}"
+    );
+    assert!(
+        ordinary.contains("scenario returned an error"),
+        "ordinary GPUI emission must emit the fixed panic message: {ordinary}"
     );
 }
