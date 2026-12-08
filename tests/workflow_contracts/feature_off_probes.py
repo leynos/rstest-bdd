@@ -19,6 +19,8 @@ See Also
 feature_off_lane : The lane identity, command shape, and guard contracts.
 """
 
+import re
+
 #: The root package's enabled features, read directly rather than as edges.
 DEFAULT_PROBE = "cargo tree -p rstest-bdd --depth 0 --format '{f}'"
 FEATURE_OFF_PROBE = (
@@ -54,13 +56,36 @@ def script_lines(step: dict[str, object]) -> list[str]:
     ]
 
 
-def _normalized_script(step: dict[str, object]) -> str:
-    """Return the script with continuations joined into one run of spaces."""
-    return " ".join(str(step.get("run", "")).replace("\\\n", " ").split())
+def _failing_status(command: str) -> bool | None:
+    """Report whether *command* is a handler that exits non-zero.
+
+    Parameters
+    ----------
+    command : str
+        One shell command, stripped.
+
+    Returns
+    -------
+    bool | None
+        True for ``false`` or an ``exit``/``return`` with no status or a
+        non-zero status; False for ``exit 0``/``return 0``; None when the
+        command is not a status handler.
+    """
+    words = command.split()
+    if not words:
+        return None
+    if words[0] == "false":
+        return True
+    if words[0] not in {"exit", "return"}:
+        return None
+    if len(words) == 1:
+        # A bare exit or return inherits the failed command's status.
+        return True
+    return words[1] != "0"
 
 
 def _has_failing_branch(lines: list[str], index: int) -> bool:
-    """Report whether an ``if`` at *index* carries an ``exit 1`` before ``fi``.
+    """Report whether an ``if`` at *index* exits non-zero before ``fi``.
 
     Parameters
     ----------
@@ -72,14 +97,15 @@ def _has_failing_branch(lines: list[str], index: int) -> bool:
     Returns
     -------
     bool
-        True when a line starting with ``exit 1`` appears before the closing
-        ``fi``; False when the branch is absent or cannot fail.
+        True when a non-zero exit appears before the closing ``fi``; False
+        when the branch is absent or exits successfully.
     """
     for following in lines[index + 1 :]:
         if following == "fi":
             return False
-        if following.startswith("exit 1"):
-            return True
+        failing = _failing_status(following)
+        if failing is not None:
+            return failing
     return False
 
 
@@ -96,15 +122,15 @@ def _block_fails(lines: list[str], index: int) -> bool:
     Returns
     -------
     bool
-        True when an exit or return of a failure appears before the block's
-        closing brace.
+        True when a non-zero exit appears before the block's closing brace.
     """
     for following in lines[index + 1 :]:
         stripped = following.strip()
         if stripped == "}":
             return False
-        if stripped.startswith(("exit ", "return ", "false")):
-            return True
+        failing = _failing_status(stripped)
+        if failing is not None:
+            return failing
     return False
 
 
@@ -112,7 +138,8 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
     """Report whether the assertion at *index* propagates a failure.
 
     A bare ``grep`` fails the script under ``set -e``. A ``||`` continuation
-    must itself fail: ``|| { ... exit 1; }`` does, ``|| true`` does not.
+    must itself fail: ``|| { ... exit 1; }`` does, ``|| true`` and
+    ``|| exit 0`` do not.
 
     Parameters
     ----------
@@ -132,7 +159,45 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
     tail = line.split("||", 1)[1].strip()
     if tail.startswith("{"):
         return _block_fails(lines, index)
-    return tail.startswith(("exit ", "return ", "false"))
+    return bool(_failing_status(tail))
+
+
+def _assignment_violations(
+    step: dict[str, object], variable: str, probe: str
+) -> list[str]:
+    """Return a violation unless *probe* is assigned to *variable*.
+
+    The probe must be inside the command substitution that binds the variable,
+    not merely somewhere in the script. A detached probe, or a substitution
+    whose command was commented out, leaves the assertion reading an empty
+    value while every substring check would still pass.
+
+    Parameters
+    ----------
+    step : dict[str, object]
+        The located feature-off step.
+    variable : str
+        The shell variable the probe's output is bound to.
+    probe : str
+        The ``cargo tree`` command the lane must run.
+
+    Returns
+    -------
+    list[str]
+        One message when the assignment is absent, duplicated, or does not
+        contain the probe.
+    """
+    text = "\n".join(script_lines(step))
+    pattern = re.compile(rf'{re.escape(variable)}="\$\((.*?)\)"', re.DOTALL)
+    matches = [" ".join(match.split()) for match in pattern.findall(text)]
+    if len(matches) != 1 or probe not in matches[0]:
+        return [
+            (
+                f"must probe the feature graph with {probe!r} inside "
+                f"{variable}'s command substitution"
+            )
+        ]
+    return []
 
 
 def probe_violations(step: dict[str, object]) -> list[str]:
@@ -148,17 +213,11 @@ def probe_violations(step: dict[str, object]) -> list[str]:
     list[str]
         One message per missing probe, missing binding, or missing assertion.
     """
-    script = _normalized_script(step)
     lines = script_lines(step)
     violations = [
-        f"must probe the feature graph with {probe!r}"
-        for probe in (DEFAULT_PROBE, FEATURE_OFF_PROBE)
-        if probe not in script
+        *_assignment_violations(step, "with_default", DEFAULT_PROBE),
+        *_assignment_violations(step, "without_default", FEATURE_OFF_PROBE),
     ]
-    if "with_default=" not in script:
-        violations.append("must bind the default probe's output to with_default")
-    if "without_default=" not in script:
-        violations.append("must bind the feature-off probe's output to without_default")
 
     positive = next(
         (
