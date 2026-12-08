@@ -152,193 +152,207 @@ fn collector_records_skips_without_message() {
     assert_eq!(details.message(), None);
 }
 
-/// Each Examples block's tags reach only its own rows.
+/// Effective tags shared by every optional-provider row.
+const OPTIONAL_ROW_TAGS: &[&str] = &[
+    "@feature_scope",
+    "@scenario_scope",
+    "@optional",
+    "@allow_skipped",
+];
+
+/// Effective tags shared by every required-provider row.
+const REQUIRED_ROW_TAGS: &[&str] = &["@feature_scope", "@scenario_scope", "@required"];
+
+/// One generated scenario invocation in a row-tag matrix.
+struct RowInvocation {
+    /// Generated scenario function to call.
+    run: fn(usize, &'static str),
+    /// Hidden case index to pass.
+    index: usize,
+    /// Examples row value to pass.
+    provider: &'static str,
+    /// Whether fail-on-skipped must make this invocation panic.
+    should_panic: bool,
+}
+
+impl RowInvocation {
+    /// Construct one row invocation for a matrix.
+    const fn new(
+        run: fn(usize, &'static str),
+        index: usize,
+        provider: &'static str,
+        should_panic: bool,
+    ) -> Self {
+        Self {
+            run,
+            index,
+            provider,
+            should_panic,
+        }
+    }
+}
+
+/// One recorded row a matrix expects to find.
+struct ExpectedRow {
+    /// Tag that identifies the row in the collector output.
+    tag: &'static str,
+    /// Complete effective tag set for the row.
+    tags: &'static [&'static str],
+    /// Effective skip permission recorded for the row.
+    allow_skipped: bool,
+    /// Whether fail-on-skipped forced a failure.
+    forced_failure: bool,
+}
+
+impl ExpectedRow {
+    /// Construct one expected row for a matrix.
+    const fn new(
+        tag: &'static str,
+        tags: &'static [&'static str],
+        allow_skipped: bool,
+        forced_failure: bool,
+    ) -> Self {
+        Self {
+            tag,
+            tags,
+            allow_skipped,
+            forced_failure,
+        }
+    }
+}
+
+/// One complete row-tag matrix scenario.
+struct MatrixCase {
+    /// Human-readable case name used in assertion diagnostics.
+    name: &'static str,
+    /// Feature file suffix used to select collected records.
+    feature_suffix: &'static str,
+    /// Whether fail-on-skipped is enabled for this matrix.
+    fail_on_skipped: bool,
+    /// Scenario invocations to run.
+    invocations: &'static [RowInvocation],
+    /// Rows the collector must record.
+    expected: &'static [ExpectedRow],
+}
+
+/// Run one row-tag matrix under its controlled fail-on-skipped policy.
 ///
-/// The unfiltered two-block outline is invoked one row at a time so the
-/// collector can pair each recorded tag set with the row that produced it.
-#[test]
-#[serial(skip_reporting)]
-fn row_reports_carry_only_their_examples_tags() {
+/// Each invocation is called once with its own hidden case index, then the
+/// collected records are matched by tag against the expected row set. This
+/// keeps the assertion shape identical across filtered, unfiltered, and
+/// placeholder-free outlines.
+fn assert_row_tag_matrix(case: &MatrixCase) {
     let _ = drain_reports();
-    let guard = FailOnSkippedGuard::disable();
-    row_tags_all(0, "preview");
-    row_tags_all(1, "stable");
+    let guard = if case.fail_on_skipped {
+        FailOnSkippedGuard::enable()
+    } else {
+        FailOnSkippedGuard::disable()
+    };
+    for invocation in case.invocations {
+        let run = invocation.run;
+        let index = invocation.index;
+        let provider = invocation.provider;
+        let result = std::panic::catch_unwind(|| run(index, provider));
+        assert_eq!(
+            result.is_err(),
+            invocation.should_panic,
+            "case {:?}: the invocation for {provider:?} had the wrong panic outcome",
+            case.name,
+        );
+    }
     drop(guard);
 
-    let records = records_for("skip_allowance/row_tags.feature");
+    let records = records_for(case.feature_suffix);
     assert_eq!(
         records.len(),
-        2,
-        "the two-block outline should record one skip per row: {records:?}",
+        case.expected.len(),
+        "case {:?} should record one skip per expected row: {records:?}",
+        case.name,
     );
-    assert_skip_record(
-        record_with_tag(&records, "@optional"),
-        &[
-            "@feature_scope",
-            "@scenario_scope",
-            "@optional",
-            "@allow_skipped",
-        ],
-        true,
-        false,
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@required"),
-        &["@feature_scope", "@scenario_scope", "@required"],
-        false,
-        false,
-    );
+    for row in case.expected {
+        assert_skip_record(
+            record_with_tag(&records, row.tag),
+            row.tags,
+            row.allow_skipped,
+            row.forced_failure,
+        );
+    }
 }
 
-/// With fail-on-skipped enabled, only the tagged Examples block may skip.
+/// Row-tag matrices: unfiltered, filtered, and placeholder-free outlines.
+const MATRIX_CASES: &[MatrixCase] = &[
+    MatrixCase {
+        name: "unfiltered two-block outline",
+        feature_suffix: "skip_allowance/row_tags.feature",
+        fail_on_skipped: false,
+        invocations: &[
+            RowInvocation::new(row_tags_all, 0, "preview", false),
+            RowInvocation::new(row_tags_all, 1, "stable", false),
+        ],
+        expected: &[
+            ExpectedRow::new("@optional", OPTIONAL_ROW_TAGS, true, false),
+            ExpectedRow::new("@required", REQUIRED_ROW_TAGS, false, false),
+        ],
+    },
+    MatrixCase {
+        name: "unfiltered outline with failures enabled",
+        feature_suffix: "skip_allowance/row_tags.feature",
+        fail_on_skipped: true,
+        invocations: &[
+            RowInvocation::new(row_tags_all, 0, "preview", false),
+            RowInvocation::new(row_tags_all, 1, "stable", true),
+        ],
+        expected: &[
+            ExpectedRow::new("@optional", OPTIONAL_ROW_TAGS, true, false),
+            ExpectedRow::new("@required", REQUIRED_ROW_TAGS, false, true),
+        ],
+    },
+    MatrixCase {
+        name: "tag-filtered selections",
+        feature_suffix: "skip_allowance/row_tags.feature",
+        fail_on_skipped: true,
+        invocations: &[
+            RowInvocation::new(row_tags_optional, 0, "preview", false),
+            RowInvocation::new(row_tags_required, 0, "stable", true),
+        ],
+        expected: &[
+            ExpectedRow::new("@optional", OPTIONAL_ROW_TAGS, true, false),
+            ExpectedRow::new("@required", REQUIRED_ROW_TAGS, false, true),
+        ],
+    },
+    MatrixCase {
+        name: "placeholder-free outline",
+        feature_suffix: "skip_allowance/row_tags_no_placeholders.feature",
+        fail_on_skipped: false,
+        invocations: &[
+            RowInvocation::new(row_tags_no_placeholders, 0, "preview", false),
+            RowInvocation::new(row_tags_no_placeholders, 1, "stable", false),
+        ],
+        expected: &[
+            ExpectedRow::new("@optional", OPTIONAL_ROW_TAGS, true, false),
+            ExpectedRow::new("@required", REQUIRED_ROW_TAGS, false, false),
+        ],
+    },
+    MatrixCase {
+        name: "placeholder-free filtered selections",
+        feature_suffix: "skip_allowance/row_tags_no_placeholders.feature",
+        fail_on_skipped: true,
+        invocations: &[
+            RowInvocation::new(row_tags_no_placeholders_optional, 0, "preview", false),
+            RowInvocation::new(row_tags_no_placeholders_required, 0, "stable", true),
+        ],
+        expected: &[
+            ExpectedRow::new("@optional", OPTIONAL_ROW_TAGS, true, false),
+            ExpectedRow::new("@required", REQUIRED_ROW_TAGS, false, true),
+        ],
+    },
+];
+
+/// Each Examples block's tags reach only its own rows and decide skip policy.
 #[test]
 #[serial(skip_reporting)]
-fn only_the_tagged_examples_block_may_skip_when_failures_are_enabled() {
-    let _ = drain_reports();
-    let guard = FailOnSkippedGuard::enable();
-    // The allowed row returns normally; the required row must panic.
-    row_tags_all(0, "preview");
-    let required = std::panic::catch_unwind(|| row_tags_all(1, "stable"));
-    drop(guard);
-
-    assert!(
-        required.is_err(),
-        "the row without @allow_skipped must be a forced failure",
-    );
-    let records = records_for("skip_allowance/row_tags.feature");
-    assert_eq!(
-        records.len(),
-        2,
-        "both rows should be recorded even when one is forced: {records:?}",
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@optional"),
-        &[
-            "@feature_scope",
-            "@scenario_scope",
-            "@optional",
-            "@allow_skipped",
-        ],
-        true,
-        false,
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@required"),
-        &["@feature_scope", "@scenario_scope", "@required"],
-        false,
-        true,
-    );
-}
-
-/// A tag filter keeps the selected row's tags and drops the sibling block's.
-#[test]
-#[serial(skip_reporting)]
-fn filtered_examples_report_only_the_selected_rows_tags() {
-    let _ = drain_reports();
-    let guard = FailOnSkippedGuard::enable();
-    row_tags_optional(0, "preview");
-    let required = std::panic::catch_unwind(|| row_tags_required(0, "stable"));
-    drop(guard);
-
-    assert!(
-        required.is_err(),
-        "filtering to @required must not inherit @allow_skipped",
-    );
-    let records = records_for("skip_allowance/row_tags.feature");
-    assert_eq!(
-        records.len(),
-        2,
-        "each filtered binding should record its selected row: {records:?}",
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@optional"),
-        &[
-            "@feature_scope",
-            "@scenario_scope",
-            "@optional",
-            "@allow_skipped",
-        ],
-        true,
-        false,
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@required"),
-        &["@feature_scope", "@scenario_scope", "@required"],
-        false,
-        true,
-    );
-}
-
-/// An outline whose steps contain no placeholders still selects per-row policy.
-#[test]
-#[serial(skip_reporting)]
-fn rows_without_placeholders_report_their_own_tags() {
-    let _ = drain_reports();
-    let guard = FailOnSkippedGuard::disable();
-    row_tags_no_placeholders(0, "preview");
-    row_tags_no_placeholders(1, "stable");
-    drop(guard);
-
-    let records = records_for("skip_allowance/row_tags_no_placeholders.feature");
-    assert_eq!(
-        records.len(),
-        2,
-        "both rows of the placeholder-free outline should be recorded: {records:?}",
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@optional"),
-        &[
-            "@feature_scope",
-            "@scenario_scope",
-            "@optional",
-            "@allow_skipped",
-        ],
-        true,
-        false,
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@required"),
-        &["@feature_scope", "@scenario_scope", "@required"],
-        false,
-        false,
-    );
-}
-
-/// Filtering a placeholder-free outline still selects the row's own policy.
-#[test]
-#[serial(skip_reporting)]
-fn filtered_placeholder_free_rows_keep_their_own_policy() {
-    let _ = drain_reports();
-    let guard = FailOnSkippedGuard::enable();
-    row_tags_no_placeholders_optional(0, "preview");
-    let required = std::panic::catch_unwind(|| row_tags_no_placeholders_required(0, "stable"));
-    drop(guard);
-
-    assert!(
-        required.is_err(),
-        "the required row must stay a forced failure after filtering",
-    );
-    let records = records_for("skip_allowance/row_tags_no_placeholders.feature");
-    assert_eq!(
-        records.len(),
-        2,
-        "each filtered binding should record its selected row: {records:?}",
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@optional"),
-        &[
-            "@feature_scope",
-            "@scenario_scope",
-            "@optional",
-            "@allow_skipped",
-        ],
-        true,
-        false,
-    );
-    assert_skip_record(
-        record_with_tag(&records, "@required"),
-        &["@feature_scope", "@scenario_scope", "@required"],
-        false,
-        true,
-    );
+fn row_tag_matrices_keep_tags_and_skip_policy() {
+    for case in MATRIX_CASES {
+        assert_row_tag_matrix(case);
+    }
 }
