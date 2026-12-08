@@ -505,6 +505,12 @@ plus tests.
   links design §3.6a and the adapter tests. The adapter's doc comment also now
   describes the process-state fallback accurately. Date/Author: 2026-12-08,
   agent.
+- D15. Decision: correct the v0.8.0 migration guide's remediation, as the
+  paused review found it inaccurate. Rationale: the four `cargo-bdd` settings
+  are boolean fields with no nested schema, so advising users to "use only the
+  nested keys" was wrong. The guide now says to keep the boolean scalar and
+  remove the nested key, and that a nested key is never a valid way to set a
+  boolean field; the checklist says the same. Date/Author: 2026-12-09, agent.
 
 ### Imported-text review disposition
 
@@ -1413,3 +1419,7 @@ dependency is added, removed or re-scoped.
   `AbsoluteHomeEnv` in the developers' guide, and correcting the adapter's
   fallback comment. The final comparison is 34 non-ExecPlan files (18 imports,
   16 authored).
+- 2026-12-09: The paused CodeRabbit review found the v0.8.0 migration guide's
+  remediation wrong: these settings are booleans with no nested schema, so the
+  guide now keeps the boolean scalar and removes the nested key. The
+  developer-documentation check now passes in the summary.
