@@ -7,22 +7,23 @@ use quote::quote;
 use rstest::rstest;
 
 use super::{
-    super::macro_args::{
-        FixtureSpec,
-        RuntimeCompatibilityAlias,
-        RuntimeMode,
-        runtime_compatibility_alias,
+    super::{
+        macro_args::{
+            FixtureSpec,
+            RuntimeCompatibilityAlias,
+            RuntimeMode,
+            runtime_compatibility_alias,
+        },
+        naming::{dedupe_name, scenario_test_base_name},
     },
     ScenarioTestContext,
     build_fixture_params,
     build_lint_attributes,
     build_test_signature,
-    dedupe_name,
     generate_scenario_test,
     resolve_effective_runtime,
     resolve_fixture_error_type,
     resolve_harness_path,
-    scenario_test_base_name,
 };
 use crate::{codegen::SharedPolicyDiagnostics, parsing::feature::ScenarioData};
 

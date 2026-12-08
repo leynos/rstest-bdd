@@ -159,6 +159,12 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       any rule-owned name is assigned; rule-owned names take numeric suffixes
       instead. The scenario macro suite passes 85 tests, including a two-file
       `billing` / `billing_late` regression case.
+- [x] (2026-12-08 20:00Z) Draft PR #1021 opened; hosted Linux CI found a
+      `clippy::string_slice` in the new token-splitting test helper, fixed by
+      splitting on ` fn ` instead of indexing. CodeScene flagged six touched
+      files; the scenario processor, signature assembly, server background
+      context, duplicated tests, and runtime case tables were refactored into
+      cohesive types. `cs review` reports 10.0 for every changed Rust file.
 - [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
