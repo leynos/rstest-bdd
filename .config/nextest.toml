@@ -150,6 +150,17 @@ slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.default.overrides]]
+# The variant-admission regression builds a tiny fixture crate three times —
+# once per feature selection and once more to reproduce the first request —
+# into a temporary target directory under `CARGO_TARGET_TMPDIR`. Each command
+# carries its own 300 s bound in the harness, so this period only guards the
+# combined worst case on a host whose shared compile-admission queue is deep.
+# It joins the serialized lane so it cannot overlap another nested-Cargo test.
+filter = "binary_id(rstest-bdd-harness::variant_admission)"
+slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
+[[profile.default.overrides]]
 # trybuild-based compile tests invoke `cargo build` against a large dependency
 # tree; on cold caches this can legitimately exceed the default 60 s limit.
 # Allow the full fixture set to rebuild without treating slow, healthy compiler

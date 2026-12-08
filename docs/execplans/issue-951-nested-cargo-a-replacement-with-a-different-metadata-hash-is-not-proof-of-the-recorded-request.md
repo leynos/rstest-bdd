@@ -1,0 +1,434 @@
+# Issue 951: require exact recorded artefacts in nested preparation
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-951-nested-cargo-a-replacement-with-a-different-metadata-hash-is-not-proof-of-the-recorded-request`
+
+Roadmap item: none. This is a correctness repair in the nested-Cargo
+test-support harness, tracked by
+[issue 951](https://github.com/leynos/rstest-bdd/issues/951).
+
+## Purpose / big picture
+
+A nested Cargo build is expensive, so the harness prepares fixture artefacts
+once and writes a stamp: if the build-relevant inputs are unchanged and every
+artefact the preparation recorded is still present, a timed test may reuse the
+tree. The stamp records exact artefact names, such as
+`deps/libunit-<hash>.rlib` and `.fingerprint/unit-<hash>/lib-unit`.
+
+Before this change, `artefacts::replacement::superseded` also accepted an
+unrecorded name as the "rebuild" of a recorded one when the two agreed on
+directory, stem and suffix and differed only in Cargo's 16-hex metadata hash.
+That is unsound. The hash is a digest of the *compilation request* — features,
+compiler, profile, rustflags and dependencies — not of a rebuild generation. An
+unchanged request reproduces its hash, so a different hash names a different
+request. Two feature variants of one crate in a shared profile differ only in
+that hash. The surviving variant could therefore satisfy a stamp meant to prove
+the evicted request was built, and the timed assertion behind it would rebuild
+inside its own deadline.
+
+After this change a stamp requires every recorded path to be present exactly.
+The old relaxation is deleted, and two regressions pin both directions: a
+gate-level case over the classic Cargo layout that the old predicate admitted,
+and an end-to-end case over real Cargo builds that also proves an unchanged
+request rebuilds under its original paths.
+
+## Constraints
+
+- `Preparation`'s public API and the stamp's on-disk format stay unchanged.
+  Existing stamps remain readable: a check either reuses intact recorded paths
+  or follows the existing preparation/refusal path for missing ones.
+- The ownership lists (`owned_packages`, `owned_if_built`), the structural
+  layout check, error propagation, and the admission/lifecycle boundary stay as
+  they are.
+- The Nextest refusal path must not build. The regression asserts this with a
+  build callback that panics if invoked.
+- No deadline changes: `PREPARATION_COMMAND_TIMEOUT`, the assertion deadlines,
+  and the prepared-fixture workflow are untouched.
+- The new test's nested builds use offline Cargo, a bounded child process, a
+  temporary target directory under `CARGO_TARGET_TMPDIR`, and environment
+  overrides applied only to the child. They must not disturb the workspace's
+  prepared artefacts.
+- Completed ExecPlans, including `issue-910`, are historical documents and
+  must not be rewritten.
+- Documentation follows the repository style guide; Markdown prose wraps at 80
+  columns.
+
+## Tolerances (exception triggers)
+
+The comparison base is `d170154dbfb81804b3832fd1f18bd2640bd32ae2`, the branch's
+merge base with `origin/main`. ExecPlan files are excluded from every count.
+Counts are net lines from `git diff --numstat <base>`.
+
+- Files: more than 12 non-ExecPlan files changed, stop and escalate.
+- Code: more than 600 net lines in Rust test/support files, stop and escalate.
+- Configuration: more than 40 net lines in `.config/nextest.toml` and
+  `dylint.toml`, stop and escalate.
+- Documentation: more than 250 net lines in `docs/` and `AGENTS.md`, excluding
+  ExecPlan files, stop and escalate.
+- Interface: any public API change beyond the existing `#[doc(hidden)]` test
+  seams, stop and escalate.
+- Dependencies: any new dependency, stop and escalate.
+- Iterations: more than three focused attempts at one failing assertion with no
+  new evidence, stop and escalate.
+- Time: more than eight hours of wall-clock work on one milestone, stop and
+  escalate.
+- Ambiguity: if the classic and 1.100 Cargo layouts imply different acceptance
+  behaviour for a supported caller, stop and present both readings.
+
+Budget survey: the existing preparation module is roughly 13,600 lines across
+64 files; the change touches one production module, two test files, two
+configuration files, and two documentation files. Comparable completed plans
+(`issue-910`, `issue-911`) added several hundred test-support lines and one
+nextest override without raising repository limits, so the code and
+configuration budgets above are sized for one harness regression plus its
+support module.
+
+## Risks
+
+- Risk: the real Cargo regression is slow or flaky on a loaded host.
+  Severity: medium. Likelihood: medium. Mitigation: a tiny dependency-free
+  fixture, `--offline`, bounded commands, the serialized `cargo-spawning`
+  nextest group, and a 600 s test period.
+- Risk: the two feature variants do not produce different metadata hashes on a
+  future Cargo. Severity: high. Likelihood: low. Mitigation: the regression
+  derives both hashes from the stamps and fails if the second build adds no new
+  hash; the `cfg`-gated function also changes the compiled code.
+- Risk: Cargo's layout changes again and the selective eviction stops finding
+  the unit directory. Severity: medium. Likelihood: medium. Mitigation:
+  eviction is driven by the recorded paths, not by a literal `deps` path; the
+  test supports both the classic and 1.100 shapes and fails loudly if neither
+  is present.
+- Risk: the 400-line file limit is breached by the end-to-end case.
+  Severity: low. Likelihood: high if unsplit. Mitigation: colocated `support`
+  and `stamp` submodules under `tests/variant_admission/`.
+- Risk: the shared compile-admission queue delays gates for hours.
+  Severity: low. Likelihood: high on this host. Mitigation: start each gate
+  once, let the queue serialize it, and report queue state rather than
+  bypassing admission.
+
+## Progress
+
+- [x] (2026-12-08 19:20Z) Reconnaissance: read `artefacts.rs`, `replacement.rs`,
+  its tests, the stamp format, the lifecycle/admission boundary, and the
+  `owned_packages` history (`e6734069`, `fdcfdff9`).
+- [x] (2026-12-08 19:30Z) Measured Cargo 1.100.1: two feature variants produce
+  distinct metadata hashes and coexist under `build/<pkg>/<hash>/out`; the
+  classic `deps`/`.fingerprint` names are the shape the old predicate could
+  match.
+- [x] (2026-12-08 19:40Z) Removed `artefacts/replacement.rs`, required exact
+  recorded-name presence, and added the classic-layout gate regression.
+- [x] (2026-12-08 19:45Z) Rewrote the end-to-end regression to build both
+  variants in one profile, evict only one, and verify restoration; split it
+  into the test binary plus `support` and `stamp` submodules.
+- [ ] `EP-M1` focused gate regression passes and fails with the old predicate.
+- [ ] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
+  reusable.
+- [ ] `EP-M3` documentation, ExecPlan evidence, and repository gates are
+  complete.
+
+## Surprises & discoveries
+
+- Observation: on Cargo 1.100.1, `cargo build` and `cargo test --no-run` place
+  units under `target/debug/build/<pkg>/<hash>/`, not `deps/`. Evidence: a
+  scratch fixture built with and without a feature produced
+  `build/variant-fixture/a7925fb8cb3f65c9/out/...` and
+  `build/variant-fixture/4e2d100e5c656683/out/...`, with no `deps/` or
+  `.fingerprint/` at the profile root. Impact: the old predicate is inert on
+  this layout for those names; the reachable unsoundness is the classic
+  `deps`/`.fingerprint` shape, which the gate regression pins directly.
+- Observation: the removed predicate accepts every classic-layout name in the
+  fixture. Evidence: a mirror of `UnitPath::parse`/`replaces` over
+  `deps/libunit-<old>.rlib` and `.fingerprint/unit-<old>/...` returns true for
+  each sibling name. Impact: the gate regression fails with the predicate
+  restored, so it is a non-vacuous control.
+- Observation: the issue's measured cascade
+  (`cargo build` → `cargo clean -p` → `cargo build` reproduces the same hash
+  and recompiles) is verifiable on a disposable temporary target without
+  touching the workspace. Impact: the end-to-end restoration control can be
+  hermetic.
+
+## Decision log
+
+- D1. Decision: delete the different-hash substitution instead of recording and
+  comparing fingerprint-record digests. Rationale: the substitution was
+  introduced in `e6734069` before `owned_packages` existed; `fdcfdff9` scoped
+  each stamp to the packages its own preparation built, so a sibling's designed
+  clean no longer removes recorded names. An unchanged request reproduces its
+  hash, so exact presence is sufficient and does not require parsing Cargo's
+  internal JSON. Date/Author: 2026-12-08, CodeRabbit coding plan and the
+  implementing agent.
+- D2. Decision: keep a gate-level regression over hand-written classic-layout
+  names in `artefacts/tests/variants.rs`. Rationale: Cargo 1.100's per-unit
+  layout puts the hash in the owning directory as well, so the old predicate
+  never matched there; a real-Cargo case alone would pass with the predicate
+  present. Date/Author: 2026-12-08, implementing agent.
+- D3. Decision: the real-Cargo regression prepares A, then B, before evicting A
+  selectively, rather than cleaning the whole package. Rationale:
+  `cargo clean -p` removes every feature variant; the issue's case is one
+  variant evicted while the other survives. Date/Author: 2026-12-08,
+  implementing agent following the coding plan.
+- D4. Decision: register the new binary in the nextest timeout policy and
+  exclude it from `no_std_fs_operations`. Rationale: it spawns bounded nested
+  Cargo commands from an ambient temporary target, like the sibling fixture
+  suites. Date/Author: 2026-12-08, implementing agent.
+
+## Outcomes & retrospective
+
+Pending completion. The intended outcome is a gate that refuses a surviving
+feature variant as proof of an evicted request, while still admitting a
+legitimate rebuild of the unchanged request.
+
+## Context and orientation
+
+The preparation gate lives in
+`crates/rstest-bdd-harness/src/nested_cargo/preparation/`. `artefacts.rs`
+decides whether a stamped tree still holds what it recorded;
+`artefacts/recording.rs` lists the owned units and records;
+`artefacts/state.rs` and `layout.rs` discover Cargo's directories; `stamp/`
+reads and writes the stamp; `lifecycle/admission.rs` is the read-only admission
+query and `lifecycle.rs` is the build-capable gate.
+`Preparation::owned_packages` in `preparation.rs` scopes a stamp to the
+packages its own preparation built.
+
+The removed module `artefacts/replacement.rs` split a recorded name into
+directory, stem, hash and suffix and accepted a same-surroundings name under a
+different hash. The change deletes it and computes missing names with a borrowed
+`BTreeSet<&str>` over the present names.
+
+The regressions are:
+
+- `crates/rstest-bdd-harness/src/nested_cargo/preparation/artefacts/tests/variants.rs`
+  for the classic layout;
+- `crates/rstest-bdd-harness/tests/variant_admission.rs` with
+  `variant_admission/support.rs` and `variant_admission/stamp.rs` for real
+  Cargo.
+
+The relevant repository guidance is `AGENTS.md` (test boundaries, 400-line
+files, en-GB spelling), `docs/developers-guide.md` (the recorded-name rule and
+its evidence), and `.config/nextest.toml` (nested-Cargo serialization).
+
+## Conformance basis
+
+There is no Terms of Reference or technical design for this internal harness
+repair. The conformance sources are:
+
+- Issue 951's body and the CodeRabbit coding plan comment on it, which specify
+  removal of the substitution, exact recorded paths, and the two regressions.
+- `docs/adrs/adr-0025-nested-cargo-preparation-gate-query-boundary.md`, which
+  separates the read-only admission query from the build-capable gate; this
+  change preserves that boundary.
+- `docs/developers-guide.md`, section "A stamp only vouches for inputs and
+  environment", for the recorded-name rule.
+
+Requirements:
+
+- `REQ-exact`: every path a stamp records must be present exactly.
+- `REQ-refuse-variant`: a surviving feature variant must not satisfy the stamp
+  of an evicted one.
+- `REQ-restore`: an unchanged request must reproduce its recorded paths and
+  restore admission.
+- `REQ-no-build`: the Nextest refusal path must not invoke a build.
+
+Trace:
+
+```plaintext
+issue-951 -> REQ-exact -> EP-M1 -> artefacts/tests/variants.rs
+issue-951 -> REQ-refuse-variant -> EP-M2 -> tests/variant_admission.rs
+issue-951 -> REQ-restore -> EP-M2 -> tests/variant_admission.rs
+issue-951 -> REQ-no-build -> EP-M2 -> tests/variant_admission.rs
+```
+
+## Verification plan
+
+### Abstract model
+
+A preparation records a finite set of relative artefact paths `R` in a stamp.
+At gate time the profile yields a present set `P` of owned paths. The gate
+admits the stamp exactly when `R` is a subset of `P` (plus the structural
+profile check). The old rule admitted when every missing `r` in `R \ P` had a
+same-stem, same-suffix, same-surroundings candidate in `P \ R` with a different
+16-hex hash.
+
+### Invariants and lemmas
+
+- `INV-exact`: for every recorded path `r`, admission requires `r` in `P`.
+- `INV-variant`: if two requests produce names differing only in the metadata
+  hash, neither request's stamp is satisfied by the other's paths.
+- `INV-restore`: rebuilding the same request recreates exactly the recorded
+  paths, so the original stamp becomes satisfied without rewriting it.
+- `INV-no-build`: a matching stamp whose recorded paths are missing yields an
+  error under Nextest without invoking the preparation callback.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-hash`: Cargo's metadata hash is a deterministic function of the
+  compilation request, and an unchanged request reproduces it. Evidence: the
+  issue's measured `rstest-bdd-policy` rebuild and this plan's disposable
+  target control.
+- `AXIOM-layout`: rustc writes a unit's `.d` record beside its outputs, and
+  Cargo's layout is discovered rather than named. The production `layout`
+  module owns this assumption; the regression reads the stamp, not Cargo
+  internals.
+
+### Methods per obligation
+
+- `INV-exact`: parameterized gate test over the classic shape plus the existing
+  record/eviction cases. Artefact: `artefacts/tests/variants.rs` and
+  `artefacts/tests/records.rs`. Evidence: the variant case reports exactly the
+  evicted names and the gate refuses; the existing cases still pass.
+  Non-vacuity: the old predicate mirror accepts the sibling names, so the case
+  fails with the substitution restored.
+- `INV-variant`: real-Cargo test with two feature selections, both hashes
+  derived from the stamps, selective eviction, and a Nextest refusal asserting
+  the missing path. Artefact: `tests/variant_admission.rs`. Non-vacuity: the
+  second build must add a new hash, and the sibling's files must survive.
+- `INV-restore`: direct rebuild without re-stamping, then assert every original
+  recorded path exists and admission is reusable; plus a disposable-target
+  build/clean/build that re-records and compares paths. Artefact:
+  `tests/variant_admission.rs`.
+- `INV-no-build`: the Nextest refusal helper's build closure panics if called;
+  the test requires an error naming a missing path instead. Artefact:
+  `tests/variant_admission.rs`.
+
+Formal verification decision: not needed. The obligations are finite membership
+and file-presence properties over one profile; parameterized and end-to-end
+tests with a negative control are proportionate. A proof would add no assurance
+about Cargo's external behaviour, which is an axiom above.
+
+### Suggested BDD features
+
+Not applicable: the change is internal test-support policy with no user-facing
+Gherkin behaviour. The regression tests are the acceptance specification.
+
+## Plan of work
+
+### `EP-M1` exact membership and the focused regression
+
+Remove `artefacts/replacement.rs` and its predicate tests; compute missing
+names with a borrowed index in `artefacts.rs`; add the classic-layout
+two-variant gate regression; update the developer guide and changelog. The
+plateau is a production rule that requires exact presence and a gate test that
+fails with the old predicate.
+
+### `EP-M2` real-Cargo admission and restoration
+
+Add the end-to-end two-family regression with its `support` and `stamp`
+submodules, register the new binary in `.config/nextest.toml` and its contract,
+and exclude it from `no_std_fs_operations`. The plateau is a real Cargo profile
+where both variants coexist, one is evicted, the survivor's files remain, the
+evicted stamp refuses without building, and the unchanged rebuild restores the
+recorded paths.
+
+### `EP-M3` documentation and delivery closure
+
+Record the decision and evidence in this ExecPlan, run the focused and
+downstream suites, run `make check-prepared-fixture-workflow`, `make check-fmt`,
+`make lint`, `make test`, and `make markdownlint`, then commit, push, and
+create the draft pull request. The plateau is a green candidate ready for
+review.
+
+## Milestones and plateaus
+
+- `EP-M1`: exact recorded-name rule with the classic regression.
+  Requirements: `REQ-exact`, `REQ-refuse-variant` (classic shape). Acceptance:
+  focused gate test passes; the old predicate mirror admits the sibling names.
+  Conformance: no public API or stamp-format change; ownership and structural
+  checks unchanged. Recovery: revert the removal commit and restore
+  `replacement.rs`. Remaining: real Cargo. Compatibility: none; the stamp
+  format is unchanged and existing stamps remain readable.
+- `EP-M2`: real-Cargo two-family admission and restoration.
+  Requirements: `REQ-refuse-variant`, `REQ-restore`, `REQ-no-build`. Acceptance:
+  `variant_admission` passes with both hashes distinct and the sibling's files
+  surviving. Conformance: offline bounded children, temporary target under
+  `CARGO_TARGET_TMPDIR`, no workspace artefacts touched. Recovery: rerun the
+  focused test; the temporary tree is dropped automatically. Remaining: gates
+  and delivery. Compatibility: the nextest override is additive policy for a
+  new test binary.
+- `EP-M3`: documentation and delivery.
+  Requirements: all. Acceptance: the gate sequence below passes and the PR is
+  ready. Conformance: no historical ExecPlan edited; docs agree with code.
+  Remaining: review convergence.
+
+## Concrete steps
+
+Working directory: the candidate worktree.
+
+```plaintext
+Focused gate:  cargo nextest run --profile local -p rstest-bdd-harness --lib \
+                 -E 'test(artefacts::tests::variants)'
+Focused Cargo: cargo nextest run --profile local -p rstest-bdd-harness \
+                 --test variant_admission
+Restoration:   cargo nextest run --profile local -p rstest-bdd-harness \
+                 --lib -E 'test(preparation::tests::eviction)'
+Downstream:    make prepare-nested-fixtures
+               EXPR="(binary_id(rstest-bdd::feature_rebuild_invalidation) \
+               | binary_id(cargo-bdd::cli) \
+               | binary_id(rstest-bdd::prelude_fixture)) \
+               & not test(/nested_fixture_preparation/)"
+               make nextest-run EXPR="$EXPR"
+Workflow:      make check-prepared-fixture-workflow
+Format:        make check-fmt
+Lint:          make lint
+Tests:         make test
+Markdown:      make markdownlint
+```
+
+Record each gate's log under `/tmp/` with the branch name and run the gates
+sequentially. A queued build is not a failure; let the shared admission pool
+serialize it.
+
+## Validation and acceptance
+
+- `variants::a_surviving_feature_variant_does_not_answer_for_an_evicted_one`
+  passes and reports exactly the evicted variant's names. With the old
+  predicate restored it would report no eviction; the mirror check in
+  `Surprises & discoveries` establishes that direction.
+- `variant_admission::two_feature_variants_in_one_profile_admit_only_the_recorded_request`
+  passes: A and B hashes differ, A's stamp bytes are unchanged by B's
+  preparation, only A's hashed paths are missing after eviction, B's files
+  survive, admission is `NotPrepared`, the Nextest gate refuses without
+  building, and the unchanged rebuild restores every recorded path and
+  `Reusable`.
+- `variant_admission::an_unchanged_request_reproduces_its_recorded_paths`
+  passes: a build/clean/build on a disposable target reproduces the recorded
+  paths after re-recording.
+- The downstream sibling suite passes, showing the designed sibling clean still
+  leaves the addition family's stamp usable.
+
+## Idempotence and recovery
+
+The focused tests build only inside `tempfile` trees under
+`CARGO_TARGET_TMPDIR` and drop them on completion or panic. Re-running a test
+starts from a fresh tree. Repository gates are idempotent; a queued or
+interrupted gate is restarted once, never duplicated concurrently. The
+production change is confined to one module plus tests, so reverting the commit
+restores the previous predicate.
+
+## Artefacts and notes
+
+- Cargo 1.100.1 layout probe: `build/variant-fixture/<hash>/out/...` for both
+  feature selections, no profile-level `deps` or `.fingerprint`.
+- Old-predicate mirror: `deps/libunit-<old>.rlib`, `.fingerprint/unit-<old>/...`
+  are each accepted by the sibling names under another hash.
+- Focused and gate transcripts are recorded in `Progress` and the pull request.
+
+## Interfaces and dependencies
+
+No new dependencies. The test reuses the existing public `#[doc(hidden)]` seams
+`prepare_now_reported`, `admit_with_probe`, `ensure_prepared_building_reported`,
+`invalidate`, `cargo_command`, `env_for_directory`, and `run_bounded`. The
+production interface `artefacts::recorded_names`, `eviction_of`, and the stamp
+format are unchanged except for the missing-name computation, which stays
+private to `artefacts.rs`.
+
+## Revision note
+
+- 2026-12-08: Initial plan recording the removal of hash substitution, the two
+  regressions, and the gate sequence. Implementation is in progress.

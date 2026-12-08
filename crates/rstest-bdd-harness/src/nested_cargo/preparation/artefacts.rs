@@ -31,11 +31,23 @@
 //! because a unit that was linked has an `.rlib` in it and a check-only unit
 //! never does.
 //!
+//! The record is deliberately exact. Cargo's `<hash>` in a unit name is a
+//! digest of the *compilation request* — features, rustc, profile, rustflags,
+//! dependencies — not of a rebuild generation, so an unchanged request always
+//! reproduces its hash and a different hash therefore names a different
+//! request. Reading one variant's artefacts as the rebuild of another would let
+//! a tree that never built the request a stamp describes satisfy the gate, and
+//! the timed assertion behind it would rebuild inside its own deadline. An
+//! earlier version accepted a same-stem, same-suffix name under a different
+//! hash; `a_surviving_feature_variant_does_not_answer_for_an_evicted_one`
+//! pins that it must not.
+//!
 //! Neither layer names a directory. Cargo's layout is explicitly unstable and
 //! changed under this module once already; [`super::layout`] discovers where the
 //! units are, and this module records what it found there.
 
 use std::{
+    collections::BTreeSet,
     io,
     path::{Path, PathBuf},
 };
@@ -46,7 +58,6 @@ use super::{Preparation, stamp::Stamp};
 
 mod ownership;
 mod recording;
-mod replacement;
 mod state;
 mod verification;
 
@@ -177,7 +188,7 @@ fn eviction_of(
         // artefacts that are all gone is an eviction, and the empty presence
         // list makes every recorded name missing without a second rule.
         let present = recording::recorded_names(directory, layout, owned)?;
-        let missing = replacement::missing_names(recorded, &present);
+        let missing = missing_names(recorded, &present);
         if missing.is_empty() {
             // The exact comparison refuses only what the section names, so a
             // section naming nothing refuses nothing however damaged the
@@ -202,6 +213,28 @@ fn eviction_of(
     // No stamp section, so only the structural answer is available, and it is
     // the one a successful target-selected build can make look like damage.
     Ok(structural_eviction(directory, state, waive_empty))
+}
+
+/// The recorded names the profile no longer holds.
+///
+/// Exact presence is the whole rule. Cargo's metadata hash identifies the
+/// compilation request, so a different hash names a different unit rather than
+/// a newer generation of the recorded one; an unchanged request reproduces its
+/// hash, which the nested-Cargo suites rely on when they rebuild a fixture
+/// after `cargo clean -p`. Reading a same-stem name under another hash as a
+/// rebuild is therefore unsound, and the module documentation describes the
+/// eviction that mistake would admit.
+///
+/// The present names are indexed once and borrowed, rather than searched for
+/// each recorded name: a warm profile holds thousands of names and the check
+/// runs once per gate.
+fn missing_names(recorded: &[String], present: &[String]) -> Vec<String> {
+    let present_index: BTreeSet<&str> = present.iter().map(String::as_str).collect();
+    recorded
+        .iter()
+        .filter(|name| !present_index.contains(name.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// The structural answer: refuse a profile whose layout is missing a half.

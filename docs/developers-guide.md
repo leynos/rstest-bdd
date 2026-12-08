@@ -1214,6 +1214,28 @@ was recorded from. That rule pairs a `.d` record with the outputs rustc named
 for its stem, but the pairing only *discovers* which names belong together — it
 never decides that a tree is usable.
 
+The rule is exact, and that is deliberate. A unit name's metadata hash is a
+digest of the *compilation request* — features, compiler, profile, rustflags,
+dependencies — rather than of a rebuild generation, so an unchanged request
+reproduces its hash and a different hash names a different request. Measured on
+`rstest-bdd-policy`: `cargo build`, `cargo clean -p rstest-bdd-policy`, then
+`cargo build` reproduced the same `librstest_bdd_policy-<hash>.rlib`, and the
+second build did recompile. An earlier version treated a same-stem,
+same-suffix, same-directory name under another hash as the recorded name's
+rebuild. That is unsound: two feature variants of one crate in a shared profile
+differ only in the hash, so the surviving variant would satisfy a gate meant to
+prove the evicted one was built, and the timed assertion behind it would pay
+for the missing build inside its own deadline. The rule was introduced before
+`owned_packages` existed, when a sibling's designed `cargo clean -p` looked
+like an eviction; scoping each stamp to the packages its own preparation built
+removed that case. Two regression cases pin both directions:
+`a_surviving_feature_variant_does_not_answer_for_an_evicted_one` fixes the
+refusal at the artefact layer over the classic layout, and
+`two_feature_variants_in_one_profile_admit_only_the_recorded_request` fixes the
+same refusal over real Cargo builds while
+`an_unchanged_request_reproduces_its_recorded_paths` fixes the rebuild the rule
+must still admit.
+
 `.fingerprint` is covered by **both**, which is worth being precise about
 because it is easy to understate. It is checked for being populated, as part of
 the structural rule. It is also *recorded*: `record_names` walks every per-unit

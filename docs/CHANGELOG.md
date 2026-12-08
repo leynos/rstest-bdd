@@ -84,6 +84,13 @@
   name to have been built. This is additive: the existing `ProfileDestination`
   API is unchanged.
 
+- `rstest-bdd-harness::nested_cargo` now requires every artefact name a
+  preparation stamp records to be present exactly. It no longer reads a unit
+  built under a different metadata hash as the recorded unit's rebuild: the
+  hash identifies the compilation request, so a different hash names a
+  different request. An unchanged request reproduces its hash, which the
+  nested-Cargo suites rely on after `cargo clean -p`. No API changed.
+
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
   `find_step_with_mode` in favour of `lookup_step_with_metadata` and
