@@ -29,6 +29,28 @@ pub(crate) struct ExampleTable {
     pub(crate) row_tags: Vec<Vec<String>>,
 }
 
+/// Returns true when an Examples row carries at least one non-empty cell.
+///
+/// A fully blank row separates groups visually and generates no test case.
+fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
+
+impl ExampleTable {
+    /// Iterate the rows that generate test cases, paired with their effective
+    /// tags.
+    ///
+    /// Blank separator rows generate no `#[case(...)]` attribute, so they are
+    /// skipped here. Every consumer that numbers cases uses this iterator, which
+    /// keeps compile-time case attributes, runtime step selection, and
+    /// per-row metadata on the same compact index.
+    pub(crate) fn cases(&self) -> impl Iterator<Item = (&[String], &[String])> + '_ {
+        self.rows
+            .iter()
+            .zip(self.row_tags.iter())
+            .filter(|(row, _)| row_has_values(row))
+            .map(|(row, tags)| (row.as_slice(), tags.as_slice()))
+    }
+}
+
 /// Provides the internal `should_process_outline` operation.
 fn should_process_outline(scenario: &gherkin::Scenario) -> bool {
     scenario.keyword == "Scenario Outline" || !scenario.examples.is_empty()
@@ -106,9 +128,98 @@ pub(crate) fn extract_examples(
 mod tests {
     //! Tests for example table extraction.
 
-    use gherkin::{LineCol, Scenario, Span};
+    use gherkin::{Feature, GherkinEnv, LineCol, Scenario, Span};
 
-    use super::get_first_examples_table;
+    use super::{extract_examples, get_first_examples_table};
+
+    /// Parse a feature and return each generated case's row and tags.
+    fn outline_cases(feature_text: &str, base_tags: &[&str]) -> Vec<(Vec<String>, Vec<String>)> {
+        let feature = Feature::parse(feature_text, GherkinEnv::default())
+            .expect("fixture feature should parse");
+        let scenario = feature
+            .scenarios
+            .first()
+            .expect("fixture feature should contain a scenario");
+        let base_tags: Vec<String> = base_tags.iter().map(|tag| (*tag).to_owned()).collect();
+        let table = extract_examples(scenario, &base_tags)
+            .expect("examples extraction should succeed")
+            .expect("scenario outline should have an examples table");
+        table
+            .cases()
+            .map(|(row, tags)| (row.to_vec(), tags.to_vec()))
+            .collect()
+    }
+
+    #[test]
+    fn cases_pair_each_row_with_its_own_examples_tags() {
+        let cases = outline_cases(
+            concat!(
+                "Feature: tags\n",
+                "  Scenario Outline: check <provider>\n",
+                "    Given the <provider> integration\n",
+                "    @optional @allow_skipped\n",
+                "    Examples: optional\n",
+                "      | provider |\n",
+                "      | preview  |\n",
+                "    @required\n",
+                "    Examples: required\n",
+                "      | provider |\n",
+                "      | stable   |\n",
+            ),
+            &["@feature_scope", "@scenario_scope"],
+        );
+
+        assert_eq!(
+            cases,
+            vec![
+                (
+                    vec!["preview".to_owned()],
+                    vec![
+                        "@feature_scope".to_owned(),
+                        "@scenario_scope".to_owned(),
+                        "@optional".to_owned(),
+                        "@allow_skipped".to_owned(),
+                    ],
+                ),
+                (
+                    vec!["stable".to_owned()],
+                    vec![
+                        "@feature_scope".to_owned(),
+                        "@scenario_scope".to_owned(),
+                        "@required".to_owned(),
+                    ],
+                ),
+            ],
+            "each case must carry its own block's tags without leaking to a sibling",
+        );
+    }
+
+    #[test]
+    fn cases_skip_blank_separator_rows_without_shifting_indices() {
+        let cases = outline_cases(
+            concat!(
+                "Feature: blank rows\n",
+                "  Scenario Outline: check <provider>\n",
+                "    Given the <provider> integration\n",
+                "    @block\n",
+                "    Examples:\n",
+                "      | provider |\n",
+                "      | preview  |\n",
+                "      |          |\n",
+                "      | stable   |\n",
+            ),
+            &[],
+        );
+
+        assert_eq!(
+            cases,
+            vec![
+                (vec!["preview".to_owned()], vec!["@block".to_owned()],),
+                (vec!["stable".to_owned()], vec!["@block".to_owned()],),
+            ],
+            "blank rows generate no case and must not create an index gap",
+        );
+    }
 
     fn empty_scenario() -> Scenario {
         Scenario {

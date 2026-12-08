@@ -2341,8 +2341,10 @@ Pass an optional string to describe the reason, and use the standard `format!`
 syntax to interpolate values when needed. Set the `RSTEST_BDD_FAIL_ON_SKIPPED`
 environment variable to `1`, or call
 `rstest_bdd::config::set_fail_on_skipped(true)`, to escalate skipped scenarios
-into test failures unless the feature or scenario carries an `@allow_skipped`
-tag. (Example-level tags are not yet evaluated.)
+into test failures unless the feature, the scenario, or the `Examples:` block
+that produced the row carries an `@allow_skipped` tag. Tags recorded for an
+outline row are the union of the feature, scenario, and that row's `Examples:`
+block; sibling blocks contribute nothing to each other's rows.
 
 The macro captures the current execution scope internally, so helper functions
 may freely call `skip!` as long as they eventually run within a step or hook.
@@ -2379,13 +2381,32 @@ fn resilience_test() {
 }
 ```
 
-When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature or the
-scenario to document that the skip is expected:
+When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature, the
+scenario, or the `Examples:` block whose rows may skip, to document that the
+skip is expected:
 
 ```gherkin
 @allow_skipped
 Scenario: Behaviour pending external contract
   Given a dependent service is unavailable
+```
+
+For an outline, place the tag on the `Examples:` block whose rows may skip. The
+sibling block keeps its own policy:
+
+```gherkin
+Scenario Outline: Check <provider>
+  Given the <provider> integration is unavailable
+
+  @optional @allow_skipped
+  Examples: Optional providers
+    | provider |
+    | preview  |
+
+  @required
+  Examples: Required providers
+    | provider |
+    | stable   |
 ```
 
 To record the step definitions bypassed by a skip, build a `BypassedScenario`

@@ -49,6 +49,11 @@ fn skip_scenario() {
     bdd::skip!("skip requested for coverage");
 }
 
+#[given("the {provider} integration is unavailable")]
+fn unavailable_integration(provider: String) {
+    bdd::skip!("{provider} integration is unavailable");
+}
+
 #[given("a scenario will skip without a message")]
 fn skip_scenario_without_message() {
     bdd::skip!();
@@ -114,16 +119,51 @@ fn feature_tag_allows_skip(fail_on_enabled: FailOnSkippedGuard) {
     panic!("scenario body should not execute when feature-level tags allow skipping");
 }
 
+/// Bind the two-block outline so each generated case can be invoked directly.
+///
+/// Direct calls keep the fail-on-skipped matrix deterministic: the collector
+/// module controls the process policy and observes the recorded status and
+/// tags for one row at a time.
+#[scenario(path = "tests/features/skip_allowance/row_tags.feature")]
+#[serial(skip_reporting)]
+fn row_tags_all(_provider: &'static str) {}
+
+/// Bind only the `@allow_skipped` Examples block.
 #[scenario(
-    path = "tests/features/skip_allowance/example_tag.feature",
-    name = "example tag ignored"
+    path = "tests/features/skip_allowance/row_tags.feature",
+    tags = "@optional"
 )]
 #[serial(skip_reporting)]
-#[should_panic(expected = "Scenario skipped with fail_on_skipped enabled")]
-fn example_tag_does_not_allow_skip(fail_on_enabled: FailOnSkippedGuard, case: String) {
-    let _ = case;
-    let _ = &fail_on_enabled;
-}
+fn row_tags_optional(_provider: &'static str) {}
+
+/// Bind only the block without `@allow_skipped`.
+#[scenario(
+    path = "tests/features/skip_allowance/row_tags.feature",
+    tags = "@required"
+)]
+#[serial(skip_reporting)]
+fn row_tags_required(_provider: &'static str) {}
+
+/// Bind an outline whose steps contain no placeholders.
+#[scenario(path = "tests/features/skip_allowance/row_tags_no_placeholders.feature")]
+#[serial(skip_reporting)]
+fn row_tags_no_placeholders(_provider: &'static str) {}
+
+/// Filter the placeholder-free outline to its `@allow_skipped` block.
+#[scenario(
+    path = "tests/features/skip_allowance/row_tags_no_placeholders.feature",
+    tags = "@optional"
+)]
+#[serial(skip_reporting)]
+fn row_tags_no_placeholders_optional(_provider: &'static str) {}
+
+/// Filter the placeholder-free outline to the block without skip permission.
+#[scenario(
+    path = "tests/features/skip_allowance/row_tags_no_placeholders.feature",
+    tags = "@required"
+)]
+#[serial(skip_reporting)]
+fn row_tags_no_placeholders_required(_provider: &'static str) {}
 
 #[scenario(path = "tests/features/reporting.feature", name = "scenario passes")]
 #[serial(skip_reporting)]

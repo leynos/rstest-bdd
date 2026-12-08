@@ -62,7 +62,6 @@ fn regular_scenario_item_is_stable() {
         scenario_name: ScenarioName::new("regular snapshot".to_owned()),
         steps,
         examples: None,
-        allow_skipped: false,
         line: 7,
         tags: &tags,
         runtime: RuntimeMode::Sync,
@@ -100,7 +99,6 @@ fn outline_scenario_item_is_stable() {
         scenario_name: ScenarioName::new("outline snapshot".to_owned()),
         steps,
         examples: Some(examples),
-        allow_skipped: false,
         line: 11,
         tags: &tags,
         runtime: RuntimeMode::Sync,
@@ -114,4 +112,61 @@ fn outline_scenario_item_is_stable() {
     };
 
     insta::assert_snapshot!("outline_scenario_item", render(&config));
+}
+
+#[test]
+fn outline_without_placeholders_selects_per_row_metadata() {
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let sig: syn::Signature =
+        syn::parse_quote!(fn outline_without_placeholders(provider: &'static str));
+    let block: syn::Block = syn::parse_quote!({});
+    let tags = Vec::new();
+    let steps = vec![step(crate::StepKeyword::Given, "a plain step")];
+    let examples = ExampleTable {
+        headers: vec!["provider".to_owned()],
+        rows: vec![vec!["preview".to_owned()], vec!["stable".to_owned()]],
+        row_tags: vec![
+            vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
+            vec!["@required".to_owned()],
+        ],
+    };
+    let config = ScenarioConfig {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: FeaturePath::new("tests/features/snapshot.feature".to_owned()),
+        scenario_name: ScenarioName::new("outline without placeholders".to_owned()),
+        steps,
+        examples: Some(examples),
+        line: 13,
+        tags: &tags,
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness: None,
+        attributes: None,
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
+
+    let tokens = render(&config);
+    for needle in [
+        "__RSTEST_BDD_SCENARIO_TAGS_BY_CASE",
+        "__RSTEST_BDD_ALLOW_SKIPPED_BY_CASE",
+        "__rstest_bdd_case_idx",
+        "@optional",
+        "@required",
+    ] {
+        assert!(
+            tokens.contains(needle),
+            "outline without placeholders should emit {needle}: {tokens}",
+        );
+    }
+    assert!(
+        !tokens.contains("static __RSTEST_BDD_SCENARIO_TAGS :"),
+        "a per-row outline must not emit one shared tag set: {tokens}",
+    );
 }

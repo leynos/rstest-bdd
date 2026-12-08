@@ -43,12 +43,7 @@ use adapters::resolve_scenario_adapters;
 pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
 pub(crate) use helpers::process_steps;
-use helpers::{
-    generate_case_attrs,
-    generate_indexed_case_attrs,
-    process_steps_substituted,
-    row_has_values,
-};
+use helpers::{generate_indexed_case_attrs, process_steps_substituted};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use runtime::{
     ContextIterators,
@@ -60,10 +55,7 @@ use runtime::{
 };
 
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
-use crate::{
-    macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::placeholder::contains_placeholders,
-};
+use crate::macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint;
 
 /// Return kinds supported by scenario bodies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,8 +89,6 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) steps: Vec<crate::parsing::feature::ParsedStep>,
     /// Examples table for scenario outlines.
     pub(crate) examples: Option<crate::parsing::examples::ExampleTable>,
-    /// Whether the scenario permits skipping without failing the suite.
-    pub(crate) allow_skipped: bool,
     /// Line number where the scenario is declared in the feature file.
     pub(crate) line: u32,
     /// Tags inherited from the feature and scenario declarations.
@@ -131,24 +121,13 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) postlude: Q,
 }
 
-/// Determine whether inherited scenario tags permit skipping the scenario.
+/// Determine whether a tag set permits skipping the scenario.
+///
+/// For a scenario outline row, callers pass that row's effective tags rather
+/// than the feature/scenario union, so an `@allow_skipped` tag on an Examples
+/// block applies only to that block's rows.
 pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
     tags.iter().any(|tag| tag == "@allow_skipped")
-}
-
-/// Checks if any step in the scenario contains placeholder tokens.
-fn steps_contain_placeholders(steps: &[crate::parsing::feature::ParsedStep]) -> bool {
-    steps.iter().any(|step| {
-        contains_placeholders(&step.text)
-            || step
-                .docstring
-                .as_ref()
-                .is_some_and(|d| contains_placeholders(d))
-            || step.table.as_ref().is_some_and(|t| {
-                t.iter()
-                    .any(|row| row.iter().any(|cell| contains_placeholders(cell)))
-            })
-    })
 }
 
 /// The shape-specific materials for one generated scenario item.
@@ -193,9 +172,11 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
-    let is_outline_with_placeholders =
-        config.examples.is_some() && steps_contain_placeholders(&config.steps);
-    let item = if is_outline_with_placeholders {
+    // Every Examples-bearing scenario runs through the outline path, even when
+    // its steps contain no placeholders. Each generated case needs its own tag
+    // set and skip policy, and that requires the hidden case index and the
+    // per-row arrays built there.
+    let item = if config.examples.is_some() {
         match assemble_outline_scenario(config, metadata, ctx) {
             Ok(item) => item,
             Err(error) => return error,
@@ -279,10 +260,8 @@ where
         },
         metadata,
     };
-    let case_attrs = config
-        .examples
-        .as_ref()
-        .map_or_else(Vec::new, generate_case_attrs);
+    // Only scenario shapes without Examples reach this path, so there are no
+    // per-row case attributes to emit.
     let body = generate_test_tokens(
         &test_config,
         ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
@@ -290,7 +269,7 @@ where
 
     ScenarioItem {
         signature: Cow::Borrowed(config.sig),
-        case_attrs,
+        case_attrs: Vec::new(),
         body,
     }
 }
@@ -311,11 +290,9 @@ fn substituted_outline_steps<'a>(
     let examples = config.examples.as_ref()?;
     let headers = ExampleHeaders::new(examples.headers.clone());
     let substituted = examples
-        .rows
-        .iter()
-        .filter(|row| row_has_values(row))
-        .map(|row| {
-            let row = ExampleRow::new(row.clone());
+        .cases()
+        .map(|(row, _)| {
+            let row = ExampleRow::new(row.to_vec());
             process_steps_substituted(&config.steps, &headers, &row)
         })
         .collect();

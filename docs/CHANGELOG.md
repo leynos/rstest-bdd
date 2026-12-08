@@ -39,6 +39,12 @@
   [v0.8.0 migration guide](v0-8-0-migration-guide.md) covers the conflict and
   its fix.
 
+- Fixed `Scenario Outline` reporting and harness metadata to carry each
+  Examples row's effective tags, and derive the `@allow_skipped` skip policy
+  from that same row-specific tag set. Previously an `@allow_skipped` tag on an
+  `Examples:` block had no effect, and recorded tags omitted the Examples
+  block's tags. Feature- and scenario-level tag behaviour is unchanged.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a

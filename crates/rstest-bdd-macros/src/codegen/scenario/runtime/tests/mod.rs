@@ -273,6 +273,7 @@ fn feature_path_literal_is_manifest_relative_in_the_generated_metadata() {
         scenario_line: 1,
         allow_skipped: false,
         tags: &[],
+        cases: None,
     };
     let literals = create_scenario_literals(input);
     assert_eq!(

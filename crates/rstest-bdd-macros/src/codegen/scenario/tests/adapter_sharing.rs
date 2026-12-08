@@ -62,7 +62,6 @@ fn scenario_output_with_shared_resolutions(
         scenario_name: ScenarioName::new("shared resolution".to_owned()),
         steps: vec![blank()],
         examples: None,
-        allow_skipped: false,
         line: 1,
         tags: &tags,
         runtime: RuntimeMode::Sync,

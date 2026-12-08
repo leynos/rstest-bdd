@@ -283,7 +283,6 @@ pub(super) fn generate_scenario_test(
         tags,
         line,
     } = data;
-    let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&tags);
 
     let attrs = build_lint_attributes(ctx.fixtures);
     let ScenarioSignature {
@@ -319,7 +318,6 @@ pub(super) fn generate_scenario_test(
         scenario_name: ScenarioName::new(name),
         steps,
         examples,
-        allow_skipped,
         line,
         tags: &tags,
         runtime: effective_runtime,

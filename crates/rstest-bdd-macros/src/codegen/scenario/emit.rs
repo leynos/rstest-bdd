@@ -11,25 +11,42 @@ use std::borrow::Cow;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{ScenarioConfig, boundary::finalize_scenario_signature, runtime::ScenarioMetadata};
+use super::{
+    ScenarioConfig,
+    boundary::finalize_scenario_signature,
+    runtime::{CaseMetadata, ScenarioMetadata},
+    scenario_allows_skip,
+};
 use crate::codegen::SharedPolicyDiagnostics;
 
 /// Project the per-scenario metadata both generators feed to the runtime.
 ///
 /// Regular and outline scenarios differ only in how their steps are produced;
 /// the metadata is the same projection of the configuration in both cases, so
-/// it is built once here rather than duplicated at each call site.
+/// it is built once here rather than duplicated at each call site. A scenario
+/// with Examples projects one entry per surviving row from that row's effective
+/// tags; a scenario without Examples projects its feature/scenario tags.
 pub(super) fn scenario_metadata<'a>(
     config: &'a ScenarioConfig<'_>,
     harness_api_path: Option<TokenStream2>,
 ) -> ScenarioMetadata<'a> {
+    let cases = config.examples.as_ref().map(|examples| {
+        examples
+            .cases()
+            .map(|(_, tags)| CaseMetadata {
+                tags: tags.to_vec(),
+                allow_skipped: scenario_allows_skip(tags),
+            })
+            .collect()
+    });
     ScenarioMetadata {
         feature_path: &config.feature_path,
         scenario_name: &config.scenario_name,
         scenario_line: config.line,
         tags: config.tags,
         block: config.block,
-        allow_skipped: config.allow_skipped,
+        allow_skipped: scenario_allows_skip(config.tags),
+        cases,
         is_async: config.runtime.is_async(),
         return_kind: config.return_kind,
         harness: config.harness,

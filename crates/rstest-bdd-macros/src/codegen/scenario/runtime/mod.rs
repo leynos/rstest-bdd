@@ -1,6 +1,7 @@
 //! Helpers that generate the runtime scaffolding for scenario tests.
 
 mod body;
+mod case_policy;
 mod generators;
 mod harness;
 #[cfg(test)]
@@ -8,6 +9,7 @@ mod tests;
 mod types;
 
 use body::wrap_scenario_block;
+use case_policy::{CasePolicyLiterals, generate_case_policy};
 use generators::{
     generate_async_step_executor,
     generate_async_step_executor_loop,
@@ -22,13 +24,14 @@ use generators::{
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use types::{CodeComponents, ScenarioLiterals, ScenarioLiteralsInput, TokenAssemblyContext};
 pub(crate) use types::{
+    CaseMetadata,
     OutlineTestTokensConfig,
     ProcessedSteps,
     ScenarioMetadata,
     TestTokensConfig,
 };
+use types::{CodeComponents, ScenarioLiterals, ScenarioLiteralsInput, TokenAssemblyContext};
 
 use super::helpers::ProcessedStepTokens;
 use crate::codegen::scenario::ScenarioReturnKind;
@@ -117,9 +120,18 @@ where
     }
 }
 
+/// Convert one tag list into string literals for generated tokens.
+fn tag_literals(tags: &[String]) -> Vec<syn::LitStr> {
+    tags.iter()
+        .map(|tag| syn::LitStr::new(tag, proc_macro2::Span::call_site()))
+        .collect()
+}
+
 /// Convert scenario metadata into literals embedded in generated test tokens.
+///
+/// A scenario with Examples carries one tag set and skip decision per row; one
+/// without carries a single shared pair.
 fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiterals {
-    let allow_literal = syn::LitBool::new(input.allow_skipped, proc_macro2::Span::call_site());
     let feature_literal =
         syn::LitStr::new(input.feature_path.as_str(), proc_macro2::Span::call_site());
     let scenario_literal =
@@ -128,18 +140,25 @@ fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiteral
         &input.scenario_line.to_string(),
         proc_macro2::Span::call_site(),
     );
-    let tag_literals = input
-        .tags
-        .iter()
-        .map(|tag| syn::LitStr::new(tag, proc_macro2::Span::call_site()))
-        .collect();
+    let case_policy = input.cases.map_or_else(
+        || CasePolicyLiterals::Shared {
+            tag_literals: tag_literals(input.tags),
+            allow_literal: syn::LitBool::new(input.allow_skipped, proc_macro2::Span::call_site()),
+        },
+        |cases| CasePolicyLiterals::PerCase {
+            tag_literals: cases.iter().map(|case| tag_literals(&case.tags)).collect(),
+            allow_literals: cases
+                .iter()
+                .map(|case| syn::LitBool::new(case.allow_skipped, proc_macro2::Span::call_site()))
+                .collect(),
+        },
+    );
 
     ScenarioLiterals {
-        allow_literal,
+        case_policy,
         feature_literal,
         scenario_literal,
         scenario_line_literal,
-        tag_literals,
     }
 }
 
@@ -211,11 +230,10 @@ fn assemble_test_tokens(
         block,
     } = context;
     let ScenarioLiterals {
-        allow_literal,
+        case_policy,
         feature_literal,
         scenario_literal,
         scenario_line_literal,
-        tag_literals,
     } = literals;
 
     let CodeComponents {
@@ -227,19 +245,20 @@ fn assemble_test_tokens(
     } = components;
 
     let path = crate::codegen::rstest_bdd_path();
+    let policy = generate_case_policy(&case_policy, &path);
+    let policy_items = &policy.items;
+    let policy_bindings = &policy.bindings;
+    let tags_expr = &policy.tags_expr;
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
         const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
-        static __RSTEST_BDD_SCENARIO_TAGS: std::sync::LazyLock<#path::reporting::ScenarioTags> =
-            std::sync::LazyLock::new(|| {
-                std::sync::Arc::<[String]>::from(vec![#(#tag_literals.to_string()),*])
-            });
+        #policy_items
         #step_executor
         #skip_extractor
         #scenario_guard
 
-        let __rstest_bdd_allow_skipped: bool = #allow_literal;
+        #policy_bindings
         #(#ctx_prelude)*
         let mut ctx = {
             let mut ctx = #path::StepContext::default();
@@ -251,7 +270,7 @@ fn assemble_test_tokens(
             __RSTEST_BDD_FEATURE_PATH,
             __RSTEST_BDD_SCENARIO_NAME,
             __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
+            #tags_expr,
             __RSTEST_BDD_STEP_SCOPE,
         );
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
