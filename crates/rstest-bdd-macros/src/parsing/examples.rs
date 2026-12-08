@@ -132,11 +132,11 @@ mod tests {
 
     use super::{extract_examples, get_first_examples_table};
 
+    /// One generated outline case: its row cells and effective tags.
+    type OutlineCase = (Vec<String>, Vec<String>);
+
     /// Parse a feature and return each generated case's row and tags.
-    fn outline_cases(
-        feature_text: &str,
-        base_tags: &[&str],
-    ) -> Result<Vec<(Vec<String>, Vec<String>)>, String> {
+    fn outline_cases(feature_text: &str, base_tags: &[&str]) -> Result<Vec<OutlineCase>, String> {
         let feature = Feature::parse(feature_text, GherkinEnv::default())
             .map_err(|err| format!("fixture feature should parse: {err}"))?;
         let scenario = feature
