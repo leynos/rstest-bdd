@@ -30,8 +30,10 @@ impl ExecutionError {
     /// # Examples
     ///
     /// ```
-    /// use rstest_bdd::execution::ExecutionError;
-    /// use rstest_bdd::localization::{Localizations, language_loader};
+    /// use rstest_bdd::{
+    ///     execution::ExecutionError,
+    ///     localization::{Localizations, language_loader},
+    /// };
     /// use unic_langid::langid;
     ///
     /// let loader = {

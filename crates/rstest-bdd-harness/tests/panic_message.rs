@@ -40,10 +40,7 @@ fn render(payload: &(dyn Any + Send)) -> String {
 #[case::unit(|| Box::new(()) as Box<dyn Any + Send>, "()")]
 #[case::integer(|| Box::new(7_u32) as Box<dyn Any + Send>, "7")]
 #[case::boolean(|| Box::new(true) as Box<dyn Any + Send>, "true")]
-fn panic_message_renders_common_payloads(
-    #[case] payload: PayloadFactory,
-    #[case] expected: &str,
-) {
+fn panic_message_renders_common_payloads(#[case] payload: PayloadFactory, #[case] expected: &str) {
     let payload = payload();
 
     assert_eq!(

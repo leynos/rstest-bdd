@@ -215,11 +215,7 @@ where
 /// assert!(rendered.contains("Example"));
 /// ```
 #[must_use]
-pub fn message_with_loader<F>(
-    loader: &FluentLanguageLoader,
-    id: &str,
-    configure: F,
-) -> String
+pub fn message_with_loader<F>(loader: &FluentLanguageLoader, id: &str, configure: F) -> String
 where
     F: FnOnce(&mut FluentArgs<'static>),
 {
