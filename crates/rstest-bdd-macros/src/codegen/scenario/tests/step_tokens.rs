@@ -8,12 +8,13 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
+use crate::codegen::scenario::helpers::process_step_lines;
+
 use super::{
     ExampleHeaders,
     ExampleRow,
     ParsedStep,
     blank,
-    process_step_lines,
     process_steps,
     process_steps_substituted,
 };
