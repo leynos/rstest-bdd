@@ -26,6 +26,7 @@
 //! ```
 
 mod args;
+mod callable;
 mod diagnostics;
 mod expansion;
 pub(super) mod paths;
@@ -38,6 +39,7 @@ use proc_macro2::Span;
 
 use self::{
     args::{ScenarioArgs, library_scope_tokens},
+    callable::{reject_callable_outline, validate_callable},
     expansion::{
         BoundaryDiagnostics,
         ScenarioExpansion,
@@ -97,9 +99,14 @@ fn try_scenario(
     // happens to name.
     let (return_kind, runtime) =
         classify_return_and_runtime(&item_fn.sig).map_err(into_macro_tokens)?;
+    // Callable emission cannot satisfy an async executor, a harness-supplied
+    // parameter, or a test-wrapper attribute, so reject those against the
+    // user's function before touching the feature file.
+    validate_callable(args, &item_fn).map_err(into_macro_tokens)?;
 
     let SelectedScenario { feature_path, data } =
         select_scenario_data(args).map_err(into_macro_tokens)?;
+    reject_callable_outline(args, &data).map_err(into_macro_tokens)?;
     validate_selected_scenario(&data, &mut item_fn.sig, args.libraries.as_deref())
         .map_err(into_macro_tokens)?;
 

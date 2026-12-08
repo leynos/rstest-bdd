@@ -3,7 +3,7 @@
 use quote::quote;
 use syn::parse_quote;
 
-use super::ScenarioArgs;
+use super::{AttributeSelection, ScenarioArgs};
 
 fn parse_scenario_args(tokens: proc_macro2::TokenStream) -> syn::Result<ScenarioArgs> {
     syn::parse2(tokens)
@@ -45,12 +45,38 @@ fn parses_attributes_argument() {
         attributes = rstest_bdd_harness::DefaultAttributePolicy
     ))
     .expect("scenario args should parse");
-    let attr_policy = args.attributes.expect("attributes should be set");
+    let attr_policy = args
+        .attributes
+        .policy_path()
+        .expect("attributes policy should be set");
     let attr_str = quote!(#attr_policy).to_string();
     assert!(
         attr_str.contains("DefaultAttributePolicy"),
         "should contain DefaultAttributePolicy: {attr_str}"
     );
+}
+
+#[test]
+fn parses_callable_empty_attribute_list() {
+    let args = parse_scenario_args(quote!(path = "test.feature", attributes = []))
+        .expect("scenario args should parse");
+    assert!(
+        args.attributes.is_callable(),
+        "an empty attribute list must select callable emission"
+    );
+    assert!(
+        args.attributes.policy_path().is_none(),
+        "callable emission selects no attribute policy"
+    );
+}
+
+#[test]
+fn rejects_non_empty_attribute_list() {
+    let result = parse_scenario_args(quote!(
+        path = "test.feature",
+        attributes = [rstest_bdd_harness::DefaultAttributePolicy]
+    ));
+    assert_parse_error_contains(result, "only an empty attribute list");
 }
 
 #[test]
@@ -62,7 +88,7 @@ fn parses_harness_and_attributes_together() {
     ))
     .expect("scenario args should parse");
     assert!(args.harness.is_some());
-    assert!(args.attributes.is_some());
+    assert!(args.attributes.policy_path().is_some());
 }
 
 #[test]
@@ -79,15 +105,15 @@ fn parses_harness_with_all_other_arguments() {
     assert!(args.selector.is_some());
     assert!(args.tag_filter.is_some());
     assert!(args.harness.is_some());
-    assert!(args.attributes.is_some());
+    assert!(args.attributes.policy_path().is_some());
 }
 
 #[test]
-fn defaults_harness_and_attributes_to_none() {
+fn defaults_harness_and_attributes_to_absent() {
     let args =
         parse_scenario_args(quote!(path = "test.feature")).expect("scenario args should parse");
     assert!(args.harness.is_none());
-    assert!(args.attributes.is_none());
+    assert!(matches!(args.attributes, AttributeSelection::Omitted));
     assert!(
         args.skip_unless.is_none(),
         "skip_unless must default to None when the argument is absent",

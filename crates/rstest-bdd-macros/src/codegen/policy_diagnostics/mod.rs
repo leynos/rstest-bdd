@@ -321,6 +321,23 @@ impl SharedPolicyDiagnostics {
             .map_or_else(PolicyFindings::default, |state| state.findings)
     }
 
+    /// Drop findings that reason about an inferred or required test attribute.
+    ///
+    /// Callable `#[scenario(..., attributes = [])]` expansions deliberately
+    /// emit no test attribute, so W002, W003, and E001 cannot describe them.
+    /// Manifest failures and path warnings are unaffected: an unreadable Cargo
+    /// state still suppresses every channel, and a non-canonical harness path
+    /// still changes which API types are generated against.
+    #[must_use]
+    pub(crate) fn without_attribute_inference(mut self) -> Self {
+        if let Some(state) = self.state.as_mut() {
+            state.findings.missing_attribute_policy = false;
+            state.findings.conflicting_frameworks = None;
+            state.findings.missing_executor = false;
+        }
+        self
+    }
+
     /// The errors this boundary would report, without emitting anything.
     ///
     /// A manifest failure comes first: it explains why no path could be

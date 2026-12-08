@@ -9,10 +9,38 @@ use syn::{
     LitStr,
     parse::{Parse, ParseStream},
     punctuated::Punctuated,
+    spanned::Spanned,
     token::Comma,
 };
 
 use crate::macros::args::set_once_arg;
+
+mod attributes;
+
+pub(super) use attributes::AttributeSelection;
+use attributes::parse_attribute_selection;
+
+impl AttributeSelection {
+    /// The explicit attribute-policy path, when one was supplied.
+    pub(super) fn policy_path(&self) -> Option<&syn::Path> {
+        match self {
+            Self::Policy(path) => Some(path),
+            Self::Omitted | Self::Callable { .. } => None,
+        }
+    }
+
+    /// Whether the empty list selected callable emission.
+    pub(super) fn is_callable(&self) -> bool { matches!(self, Self::Callable { .. }) }
+
+    /// The source span used for diagnostics about this selection.
+    pub(super) fn span(&self) -> Span {
+        match self {
+            Self::Omitted => Span::call_site(),
+            Self::Policy(path) => path.span(),
+            Self::Callable { span } => *span,
+        }
+    }
+}
 
 /// Internal data used by the macros implementation.
 pub(super) struct ScenarioArgs {
@@ -24,8 +52,8 @@ pub(super) struct ScenarioArgs {
     pub(super) tag_filter: Option<LitStr>,
     /// Stores the internal `harness` value.
     pub(super) harness: Option<syn::Path>,
-    /// Stores the internal `attributes` value.
-    pub(super) attributes: Option<syn::Path>,
+    /// How the explicit `attributes` argument selects emission.
+    pub(super) attributes: AttributeSelection,
     /// Explicitly selected step libraries.
     pub(super) libraries: Option<Vec<syn::Path>>,
     /// Optional `fn() -> Result<(), E>` guard evaluated before the first step.
@@ -62,8 +90,8 @@ enum ScenarioArg {
     Tags(LitStr),
     /// Represents the internal validation outcome.
     Harness(syn::Path),
-    /// Represents the internal validation outcome.
-    Attributes(syn::Path),
+    /// How the explicit `attributes` argument selects emission.
+    Attributes(AttributeSelection),
     /// Closed list of selected step libraries.
     Libraries(Vec<syn::Path>),
     /// Precondition evaluated before the first step.
@@ -89,7 +117,7 @@ impl ScenarioArg {
             "name" => Ok(Self::Name(input.parse()?)),
             "tags" => Ok(Self::Tags(input.parse()?)),
             "harness" => Ok(Self::Harness(input.parse()?)),
-            "attributes" => Ok(Self::Attributes(input.parse()?)),
+            "attributes" => Ok(Self::Attributes(parse_attribute_selection(input)?)),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
             "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
             _ => Err(input.error(concat!(
@@ -107,6 +135,7 @@ fn parse_libraries(input: ParseStream<'_>) -> syn::Result<Vec<syn::Path>> {
         .into_iter()
         .collect())
 }
+
 impl Parse for ScenarioArgs {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let args = Punctuated::<ScenarioArg, Comma>::parse_terminated(input)?;
@@ -114,7 +143,7 @@ impl Parse for ScenarioArgs {
         let mut selector = None;
         let mut tag_filter = None;
         let mut harness = None;
-        let mut attributes = None;
+        let mut attributes = AttributeSelection::Omitted;
         let mut libraries = None;
         let mut skip_unless = None;
 
@@ -127,8 +156,8 @@ impl Parse for ScenarioArgs {
                 ScenarioArg::Harness(p) => {
                     set_once_arg(&mut harness, p, "harness", input)?;
                 }
-                ScenarioArg::Attributes(p) => {
-                    set_once_arg(&mut attributes, p, "attributes", input)?;
+                ScenarioArg::Attributes(selection) => {
+                    set_attribute_selection(&mut attributes, selection, input)?;
                 }
                 ScenarioArg::Libraries(paths) => {
                     validate_unique_libraries(&paths)?;
@@ -152,6 +181,22 @@ impl Parse for ScenarioArgs {
             skip_unless,
         })
     }
+}
+
+/// Store the first `attributes` selection, rejecting a repeat.
+///
+/// `AttributeSelection` is not an `Option`, so the shared `set_once_arg`
+/// helper cannot express the absent state; the diagnostic is kept identical.
+fn set_attribute_selection(
+    slot: &mut AttributeSelection,
+    selection: AttributeSelection,
+    input: ParseStream<'_>,
+) -> syn::Result<()> {
+    if !matches!(slot, AttributeSelection::Omitted) {
+        return Err(input.error("duplicate `attributes` argument"));
+    }
+    *slot = selection;
+    Ok(())
 }
 
 /// Reject a repeated library path before it can create duplicate candidates.

@@ -145,11 +145,11 @@ fn classifies_ignored_binding_failures() {
     let malformed_path = "path = 7".parse().expect("valid binding tokens");
 
     assert!(matches!(
-        parse_binding_arguments(&missing_path),
+        parse_binding_arguments(&missing_path, BindingKind::Feature),
         Err(BindingIndexFailure::MissingPath)
     ));
     assert!(matches!(
-        parse_binding_arguments(&malformed_path),
+        parse_binding_arguments(&malformed_path, BindingKind::Feature),
         Err(BindingIndexFailure::Malformed)
     ));
 }
@@ -161,7 +161,7 @@ fn rejects_unknown_binding_arguments() {
         .expect("valid binding tokens");
 
     assert!(matches!(
-        parse_binding_arguments(&tokens),
+        parse_binding_arguments(&tokens, BindingKind::Feature),
         Err(BindingIndexFailure::Malformed)
     ));
 }
@@ -173,7 +173,7 @@ fn rejects_repeated_path_binding_arguments() {
         .expect("valid binding tokens");
 
     assert!(matches!(
-        parse_binding_arguments(&tokens),
+        parse_binding_arguments(&tokens, BindingKind::Feature),
         Err(BindingIndexFailure::Malformed)
     ));
 }
@@ -185,7 +185,7 @@ fn rejects_repeated_libraries_binding_arguments() {
         .expect("valid binding tokens");
 
     assert!(matches!(
-        parse_binding_arguments(&tokens),
+        parse_binding_arguments(&tokens, BindingKind::Feature),
         Err(BindingIndexFailure::Malformed)
     ));
 }
@@ -218,4 +218,78 @@ fn duplicate_binding_arguments_produce_one_diagnostic_without_indexing() {
             Some("malformed-arguments")
         ));
     }
+}
+
+#[test]
+fn indexes_a_callable_scenario_with_an_empty_attribute_list() {
+    let file = syn::parse_file(concat!(
+        "#[scenario(path = \"tests/features/account.feature\", attributes = [], ",
+        "libraries = [common])]\n",
+        "fn account() {}\n",
+    ))
+    .expect("Rust source");
+
+    let index = index_scenario_bindings(&file, Path::new("steps.rs"));
+
+    assert!(
+        index.diagnostics.is_empty(),
+        "the empty attribute list must not be malformed: {:?}",
+        index
+            .diagnostics
+            .iter()
+            .map(ScenarioBindingIndexDiagnostic::failure_category)
+            .collect::<Vec<_>>()
+    );
+    let binding = index
+        .bindings
+        .first()
+        .expect("the callable binding must be indexed");
+    assert_eq!(
+        binding.libraries,
+        ["common"],
+        "the explicit libraries scope must survive callable emission"
+    );
+    assert!(
+        matches!(
+            &binding.target,
+            ScenarioBindingTarget::Feature(path)
+                if path == &PathBuf::from("tests/features/account.feature")
+        ),
+        "the binding must still target the selected feature file"
+    );
+}
+
+/// Whether each `attributes = ...` spelling is accepted for its binding kind.
+///
+/// `#[scenario]` accepts a policy path and the callable empty list but no
+/// non-empty list; `scenarios!` generates tests, so it accepts only a path.
+#[rstest]
+#[case::feature_policy_path("path = \"test.feature\"", BindingKind::Feature, true)]
+#[case::feature_empty_list("path = \"test.feature\", attributes = []", BindingKind::Feature, true)]
+#[case::feature_rejects_nonempty_list(
+    "path = \"test.feature\", attributes = [Policy]",
+    BindingKind::Feature,
+    false
+)]
+#[case::scenarios_rejects_empty_list(
+    "dir = \"tests/features\", attributes = []",
+    BindingKind::Directory,
+    false
+)]
+#[case::scenarios_policy_path(
+    "dir = \"tests/features\", attributes = rstest_bdd_harness::DefaultAttributePolicy",
+    BindingKind::Directory,
+    true
+)]
+fn attributes_spellings_are_accepted_only_for_their_binding_kind(
+    #[case] arguments: &str,
+    #[case] kind: BindingKind,
+    #[case] should_succeed: bool,
+) {
+    let tokens = arguments.parse().expect("valid binding tokens");
+    assert_eq!(
+        parse_binding_arguments(&tokens, kind).is_ok(),
+        should_succeed,
+        "the {kind:?} binding must treat `attributes` this way: {arguments}"
+    );
 }

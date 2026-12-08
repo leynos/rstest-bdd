@@ -60,31 +60,39 @@ pub(super) fn finalize_scenario_signature(
     signature: &mut Cow<'_, syn::Signature>,
     body: TokenStream2,
 ) -> (TokenStream2, TokenStream2, TokenStream2, TokenStream2) {
-    let policy = TestAttrPolicy {
-        runtime: config.attribute_runtime,
-        harness: config.harness,
-        attributes: config.attributes,
-    };
-    let generated_test_attrs = generate_test_attrs_with_boundary(
-        config.attrs,
-        &policy,
-        config.runtime.is_async(),
-        resolutions.rstest(),
-    );
     let trait_assertions = generate_trait_assertions(
         config.harness.zip(resolutions.harness.as_ref()),
         config.attributes.zip(resolutions.attributes.as_ref()),
     );
-    let adapted_body =
-        if generated_test_attrs.uses_gpui_boundary && config.return_kind.is_fallible() {
-            adapt_fallible_gpui_boundary(true, config.return_kind, signature.to_mut(), body)
-        } else {
-            body
+    // Select callable emission before consulting the ADR-0008 resolver: the
+    // empty list is an explicit decision to emit no test attribute at all, not
+    // another policy the resolver should interpret.
+    let (test_attrs, adapted_body) = if config.is_callable {
+        (TokenStream2::new(), body)
+    } else {
+        let policy = TestAttrPolicy {
+            runtime: config.attribute_runtime,
+            harness: config.harness,
+            attributes: config.attributes,
         };
+        let generated_test_attrs = generate_test_attrs_with_boundary(
+            config.attrs,
+            &policy,
+            config.runtime.is_async(),
+            resolutions.rstest(),
+        );
+        let adapted_body =
+            if generated_test_attrs.uses_gpui_boundary && config.return_kind.is_fallible() {
+                adapt_fallible_gpui_boundary(true, config.return_kind, signature.to_mut(), body)
+            } else {
+                body
+            };
+        (generated_test_attrs.tokens, adapted_body)
+    };
     let underscore_expect = generate_underscore_expect(signature);
     (
         trait_assertions,
-        generated_test_attrs.tokens,
+        test_attrs,
         underscore_expect,
         adapted_body,
     )

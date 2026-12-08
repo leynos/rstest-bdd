@@ -119,6 +119,10 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) attributes: Option<&'a syn::Path>,
     /// Optional `fn() -> Result<(), E>` precondition evaluated before any step.
     pub(crate) skip_unless: Option<&'a syn::Path>,
+    /// Whether this expansion emits a plain callable function instead of a
+    /// test. Callable emission skips every generated test attribute and the
+    /// GPUI return adaptation while keeping the shared runner.
+    pub(crate) is_callable: bool,
     /// Boundary resolution; direct code-generation tests may use the pure local resolver.
     pub(crate) resolutions: Option<&'a crate::codegen::SharedPolicyDiagnostics>,
     /// Boundary tokens for `#[scenario]`; `scenarios!` emits around its module.

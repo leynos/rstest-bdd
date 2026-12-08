@@ -25,12 +25,37 @@ pub(crate) use diagnostics::ScenarioBindingIndexDiagnostic;
 use path_resolution::resolve_library_path;
 
 /// Binding kind determines whether the path names one feature or a directory.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum BindingKind {
     /// `#[scenario]` selects one feature file.
     Feature,
     /// `scenarios!` selects every feature under one directory.
     Directory,
+}
+
+impl BindingKind {
+    /// Whether this binding form accepts an `attributes` value.
+    ///
+    /// `#[scenario(..., attributes = [])]` opts into callable emission and is
+    /// valid; a non-empty list is not. `scenarios!` accepts only a policy path
+    /// because it generates tests rather than callable functions.
+    fn accepts_attributes(self, form: AttributesForm) -> bool {
+        match self {
+            Self::Feature => form != AttributesForm::NonEmptyList,
+            Self::Directory => form == AttributesForm::Path,
+        }
+    }
+}
+
+/// The syntactic form of an `attributes = ...` binding argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AttributesForm {
+    /// `attributes = path` selects an attribute policy.
+    Path,
+    /// `attributes = []` selects callable emission.
+    EmptyList,
+    /// `attributes = [one, ...]` is not a supported form.
+    NonEmptyList,
 }
 
 /// Mutable state shared while indexing bindings from one Rust source file.
@@ -52,6 +77,8 @@ struct BindingArguments {
     path: Option<LitStr>,
     /// Explicit closed step-library list.
     libraries: Option<Vec<syn::Path>>,
+    /// Syntactic form of the `attributes` argument, when supplied.
+    attributes: Option<AttributesForm>,
 }
 
 /// One parsed argument, including ignored arguments accepted by the macros.
@@ -60,6 +87,8 @@ enum BindingArgument {
     Path(LitStr),
     /// Closed step-library list.
     Libraries(Vec<syn::Path>),
+    /// The syntactic form of an `attributes` argument.
+    Attributes(AttributesForm),
     /// An argument that does not affect scope selection.
     Ignored,
 }
@@ -101,7 +130,9 @@ fn parse_named_argument(name: &syn::Ident, input: ParseStream<'_>) -> syn::Resul
         "fixtures" => skip_bracketed(input),
         "index" => skip_value::<syn::LitInt>(input),
         "name" | "tags" | "runtime" => skip_value::<LitStr>(input),
-        "harness" | "attributes" | "skip_unless" => skip_value::<syn::Path>(input),
+        "harness" => skip_value::<syn::Path>(input),
+        "skip_unless" => skip_value::<syn::Path>(input),
+        "attributes" => parse_attributes(input),
         _ => Err(syn::Error::new(
             name.span(),
             concat!(
@@ -135,6 +166,27 @@ fn parse_libraries(input: ParseStream<'_>) -> syn::Result<BindingArgument> {
     Ok(BindingArgument::Libraries(paths.into_iter().collect()))
 }
 
+/// Parse `attributes = path` or the callable opt-in `attributes = []`.
+///
+/// Indexing only needs to know which form was written; binding-kind
+/// validation decides whether it is accepted.
+fn parse_attributes(input: ParseStream<'_>) -> syn::Result<BindingArgument> {
+    if !input.peek(syn::token::Bracket) {
+        input.parse::<syn::Path>()?;
+        return Ok(BindingArgument::Attributes(AttributesForm::Path));
+    }
+
+    let content;
+    syn::bracketed!(content in input);
+    let tokens: proc_macro2::TokenStream = content.parse()?;
+    let form = if tokens.is_empty() {
+        AttributesForm::EmptyList
+    } else {
+        AttributesForm::NonEmptyList
+    };
+    Ok(BindingArgument::Attributes(form))
+}
+
 impl Parse for BindingArguments {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let arguments = Punctuated::<BindingArgument, Comma>::parse_terminated(input)?;
@@ -160,6 +212,15 @@ impl Parse for BindingArguments {
                         ));
                     }
                     parsed.libraries = Some(libraries);
+                }
+                BindingArgument::Attributes(form) => {
+                    if parsed.attributes.is_some() {
+                        return Err(syn::Error::new(
+                            input.span(),
+                            "duplicate `attributes` argument; select emission once",
+                        ));
+                    }
+                    parsed.attributes = Some(form);
                 }
                 BindingArgument::Ignored => {}
             }
@@ -275,7 +336,7 @@ impl BindingCollector<'_> {
         kind: BindingKind,
         module_path: &[String],
     ) {
-        let arguments = match parse_binding_arguments(tokens) {
+        let arguments = match parse_binding_arguments(tokens, kind) {
             Ok(arguments) => arguments,
             Err(failure) => {
                 self.diagnostics.push(ScenarioBindingIndexDiagnostic::new(
@@ -306,11 +367,22 @@ impl BindingCollector<'_> {
 }
 
 /// Parse one binding and require the target used by scope resolution.
+///
+/// The `attributes` form is validated against the binding kind because the
+/// macro grammar differs: callable `#[scenario(..., attributes = [])]` is
+/// valid, while `scenarios!` accepts only a policy path.
 fn parse_binding_arguments(
     tokens: &proc_macro2::TokenStream,
+    kind: BindingKind,
 ) -> Result<ParsedBindingArguments, BindingIndexFailure> {
     let arguments = syn::parse2::<BindingArguments>(tokens.clone())
         .map_err(|_| BindingIndexFailure::Malformed)?;
+    if arguments
+        .attributes
+        .is_some_and(|form| !kind.accepts_attributes(form))
+    {
+        return Err(BindingIndexFailure::Malformed);
+    }
     let path = arguments.path.ok_or(BindingIndexFailure::MissingPath)?;
     Ok(ParsedBindingArguments {
         path,

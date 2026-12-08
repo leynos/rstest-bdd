@@ -36,9 +36,17 @@ pub(super) fn build_scenario_diagnostics(
     let resolutions =
         crate::codegen::SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
             harness: args.harness.as_ref(),
-            attributes: args.attributes.as_ref(),
+            attributes: args.attributes.policy_path(),
             facts,
         });
+    // Callable emission deliberately emits no test attribute, so findings that
+    // reason about an inferred or required attribute cannot describe it.
+    // Manifest failures and harness-path warnings remain meaningful.
+    let resolutions = if args.attributes.is_callable() {
+        resolutions.without_attribute_inference()
+    } else {
+        resolutions
+    };
     if let Some(errors) = resolutions.errors() {
         return Err(errors);
     }

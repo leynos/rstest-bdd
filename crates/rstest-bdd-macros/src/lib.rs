@@ -204,6 +204,12 @@ pub fn step_library(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - Expressions accept case-sensitive tag names combined with `not`, `and`, and `or`, following
 ///   the precedence `not` > `and` > `or`. Parentheses may be used to override the default binding.
 ///
+/// Callable examples:
+/// - Provide `attributes = []` to emit a plain synchronous function with no generated test
+///   attribute. A rustdoc doctest can then call the function by name, which ordinary test emission
+///   cannot support because rustdoc removes `#[test]` items. Callable emission takes no parameters
+///   and cannot select a scenario outline. The users' guide documents the full contract.
+///
 /// Example:
 /// ```ignore
 /// use rstest_bdd_macros::scenario;
@@ -213,6 +219,17 @@ pub fn step_library(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     tags = "@fast and not (@wip or @flaky)"
 /// )]
 /// fn fast_stable_cases() {}
+/// ```
+///
+/// Callable example:
+/// ```ignore
+/// use rstest_bdd_macros::scenario;
+///
+/// #[scenario(
+///     "tests/features/filtering.feature",
+///     attributes = []
+/// )]
+/// fn published_example() {}
 /// ```
 #[proc_macro_attribute]
 pub fn scenario(attr: TokenStream, item: TokenStream) -> TokenStream {

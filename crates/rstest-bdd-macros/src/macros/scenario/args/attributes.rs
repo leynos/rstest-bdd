@@ -1,0 +1,42 @@
+//! The `attributes` argument's three distinct parser states.
+//!
+//! Omission preserves the ADR-0008 resolver, a policy path selects an explicit
+//! test attribute set, and the empty list opts into a plain callable function
+//! that carries no test attributes at all. Only the empty bracket pair is a
+//! list form; a non-empty list is rejected rather than silently ignored.
+
+use proc_macro2::Span;
+use syn::parse::ParseStream;
+
+/// How the `attributes` argument selects scenario emission.
+pub(crate) enum AttributeSelection {
+    /// The argument was not supplied.
+    Omitted,
+    /// `attributes = path` selects an explicit attribute policy.
+    Policy(syn::Path),
+    /// `attributes = []` selects callable emission.
+    Callable {
+        /// Source span of the opening bracket.
+        span: Span,
+    },
+}
+
+/// Parse `attributes = path` or the callable opt-in `attributes = []`.
+pub(super) fn parse_attribute_selection(input: ParseStream<'_>) -> syn::Result<AttributeSelection> {
+    if !input.peek(syn::token::Bracket) {
+        return input.parse::<syn::Path>().map(AttributeSelection::Policy);
+    }
+
+    let span = input.span();
+    let content;
+    syn::bracketed!(content in input);
+    if content.is_empty() {
+        Ok(AttributeSelection::Callable { span })
+    } else {
+        Err(content.error(concat!(
+            "only an empty attribute list (`attributes = []`) is supported; ",
+            "supply an attribute policy path such as ",
+            "`attributes = rstest_bdd_harness::DefaultAttributePolicy`",
+        )))
+    }
+}
