@@ -152,7 +152,10 @@ only the follow-up commits against the #932 branch.
   - [ ] Compile and test run pending.
 - [ ] Milestone 4: documentation, migration note, full gates, review, PR.
   - [x] Updated the users' guide, design document, and CHANGELOG.
-  - [ ] Full gates, CodeRabbit, draft pull request, merge.
+  - [x] `make check-fmt`, `make markdownlint`, `make -B spelling`, and the
+        `scripts/check_*.py` gates pass.
+  - [ ] Rust compile and focused tests still blocked in the compile-admission
+        queue; then CodeRabbit, draft pull request, merge.
 
 ## Surprises & discoveries
 
