@@ -152,12 +152,21 @@ lines are additions minus deletions.
   guide section.
 - [x] (2026-12-08 18:50Z) Lody session titled and issue comment posted with the
   session link; branch renamed and pushed with upstream tracking.
-- [ ] `EP-M1` ExecPlan committed.
-- [ ] `EP-M2` `process-wrap` 10.0.2 adopted; the adapter keeps leader-based
-  completion; cross-target check passes.
-- [ ] `EP-M3` Windows descendant test added and cross-checked.
-- [ ] `EP-M4` Developers' guide updated; full gates run; CodeRabbit review
-  cleared.
+- [x] (2026-12-08 19:40Z) `EP-M1` ExecPlan committed as `60de7c8d` after
+  `make check-fmt` and `make markdownlint` passed.
+- [x] (2026-12-08 22:09Z) `EP-M2` `process-wrap` 10.0.2 adopted and the adapter
+  completes on the leader; committed as `41c3bba8`. The Windows-target
+  `cargo check -p rstest-bdd-harness --all-targets` finished `EXIT=0` in 36m03s
+  at revision `60de7c8d`.
+- [x] (2026-12-08 22:57Z) Focused Unix suite:
+  `cargo nextest run -p rstest-bdd-harness --test nested_cargo_env` ran 22
+  tests, all passed, at revision `60de7c8d`; the success-with-lingering-
+  descendant test took 4.06 s and the tree-kill test passed.
+- [x] (2026-12-08 23:05Z) `EP-M3` Windows descendant test added; compiled by
+  the cross-target check; committed as `e4318249`.
+- [ ] `EP-M4` Developers' guide updated (committed with this plan update);
+  `make check-fmt` and `make markdownlint` green; `make lint` and `make test`
+  pending; CodeRabbit review pending.
 - [ ] `EP-M5` Draft pull request opened; Windows CI lane green; pull request
   merged.
 
@@ -570,6 +579,41 @@ process-wrap v10.0.2 src/std/job_object.rs wrap_child:
         return Err(error);
     }
 ```
+
+Implementation evidence, all at revision `60de7c8d` unless stated:
+
+```plaintext
+$ cargo check -p rstest-bdd-harness --all-targets --target x86_64-pc-windows-msvc
+    Finished `dev` profile [optimized] target(s) in 36m 03s
+EXIT=0
+2026-12-08T19:31:12Z .. 2026-12-08T20:07:16Z
+
+$ cargo nextest run -p rstest-bdd-harness --test nested_cargo_env
+     Summary [1668.065s] 22 tests run: 22 passed, 0 skipped
+    PASS run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant [4.064s]
+    PASS tree_kill::run_bounded_kills_the_descendants_of_a_timed_out_child [0.756s]
+EXIT=0
+
+$ make check-fmt
+152 files left unchanged.
+EXIT=0
+
+$ make markdownlint
+Summary: 0 error(s)
+EXIT=0
+```
+
+The cross-check log recorded different `git diff` hashes at start and end. The
+only change in that window was `git add` of the documentation for a Markdown
+gate: no tracked file's bytes changed, and the compiled revision is identical
+at both ends (`REV_START = REV_END = 60de7c8d`). The Windows check also
+compiled the new integration target, as its `build-limits` slot requests for
+`nested_cargo_tree_kill_windows` show.
+
+The global compiler pool was saturated for most of this work (several hundred
+to over eight hundred queued requests). Two runs were stopped at their
+background limits while still queued; both resumed from cached artefacts. That
+is queue behaviour, not a gate failure.
 
 ## Interfaces and dependencies
 
