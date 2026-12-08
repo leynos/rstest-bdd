@@ -131,19 +131,6 @@ fn process_feature_index(
     if !selected {
         return Vec::new();
     }
-    // Read feature file for span conversion
-    let source = match std::fs::read_to_string(&feature_index.path) {
-        Ok(s) => s,
-        Err(err) => {
-            debug!(
-                path = %feature_index.path.display(),
-                error = %err,
-                "failed to read feature file for span conversion"
-            );
-            return Vec::new();
-        }
-    };
-
     let Ok(uri) = Url::from_file_path(&feature_index.path) else {
         debug!(
             path = %feature_index.path.display(),
@@ -159,7 +146,11 @@ fn process_feature_index(
         .filter(|step| step_def.regex.is_match(&step.text))
         .map(|step| Location {
             uri: uri.clone(),
-            range: gherkin_span_to_lsp_range(&source, step.span),
+            // Convert spans against the indexed source. Reading the file again
+            // here would bypass the `WorkspaceRoot` capability boundary and
+            // could observe text newer than the index, shifting the reported
+            // ranges away from the indexed steps.
+            range: gherkin_span_to_lsp_range(&feature_index.source, step.span),
         })
         .collect()
 }
