@@ -221,6 +221,24 @@ def test_a_positive_assertion_that_cannot_fail_is_refused(handler: str) -> None:
     )
 
 
+def test_a_positive_assertion_with_an_and_list_is_refused() -> None:
+    """``set -e`` does not stop on the left-hand side of an ``&&`` list."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} && echo marker-present")
+    violations = violations_for(script)
+    assert any("fail the step" in violation for violation in violations), (
+        f"an AND-list assertion must be reported, got {violations}"
+    )
+
+
+def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
+    """A bare exit inherits grep's success when the marker is present."""
+    script = VALID_SCRIPT.replace("  exit 1", "  exit")
+    violations = violations_for(script)
+    assert any("must reject" in violation for violation in violations), (
+        f"a bare exit must be reported, got {violations}"
+    )
+
+
 def test_a_detached_probe_is_refused() -> None:
     """The probe must be inside the substitution that binds the variable."""
     script = VALID_SCRIPT.replace(

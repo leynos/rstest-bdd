@@ -67,9 +67,10 @@ def _failing_status(command: str) -> bool | None:
     Returns
     -------
     bool | None
-        True for ``false`` or an ``exit``/``return`` with no status or a
-        non-zero status; False for ``exit 0``/``return 0``; None when the
-        command is not a status handler.
+        True for ``false`` or an ``exit``/``return`` with a non-zero status;
+        False for ``exit 0``/``return 0`` and for a bare ``exit``/``return``,
+        whose inherited status is not established here; None when the command
+        is not a status handler.
     """
     words = command.split()
     if not words:
@@ -79,8 +80,10 @@ def _failing_status(command: str) -> bool | None:
     if words[0] not in {"exit", "return"}:
         return None
     if len(words) == 1:
-        # A bare exit or return inherits the failed command's status.
-        return True
+        # A bare exit or return inherits the last command's status. In a
+        # branch whose preceding command may have succeeded, that is zero,
+        # so it is not evidence of a failure.
+        return False
     return words[1] != "0"
 
 
@@ -137,9 +140,11 @@ def _block_fails(lines: list[str], index: int) -> bool:
 def _assertion_fails(lines: list[str], index: int) -> bool:
     """Report whether the assertion at *index* propagates a failure.
 
-    A bare ``grep`` fails the script under ``set -e``. A ``||`` continuation
-    must itself fail: ``|| { ... exit 1; }`` does, ``|| true`` and
-    ``|| exit 0`` do not.
+    A bare ``grep`` fails the script under ``set -e``. An ``&&`` list is
+    rejected because ``set -e`` does not stop on a failure in the list's
+    left-hand command, so a missing marker could continue to the tests. A
+    ``||`` continuation must itself fail: ``|| { ... exit 1; }`` does,
+    ``|| true`` and ``|| exit 0`` do not.
 
     Parameters
     ----------
@@ -154,6 +159,8 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
         True when a failed assertion still fails the step.
     """
     line = lines[index]
+    if "&&" in line:
+        return False
     if "||" not in line:
         return True
     tail = line.split("||", 1)[1].strip()
