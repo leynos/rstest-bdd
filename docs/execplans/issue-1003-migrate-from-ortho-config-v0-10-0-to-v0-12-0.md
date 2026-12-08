@@ -326,8 +326,13 @@ plus tests.
   2,671 tests across 137 binaries. The hosted run at `2a5ca49b`/`9d47bad7`
   reports 2,692 total across 142 binaries; the difference is 21 tests and five
   binaries from `main`.
-- [ ] `EP-M4` rerun gates, request assessment confirmation, mark ready, obtain
-  formal review and merge.
+- [x] (2026-12-08 22:30 CET) Cleared the two CodeRabbit pre-merge
+  documentation warnings: added `docs/v0-8-0-migration-guide.md` with the
+  breaking-change before/after and fix, indexed it, linked it from the users'
+  guide and changelog, and added the `AbsoluteHomeEnv` paragraph to the
+  developers' guide. The adapter doc comment now describes its process-state
+  fallback accurately. Final file count: 34 (18 imports, 16 authored).
+- [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
 
@@ -451,11 +456,13 @@ plus tests.
   escalate. Rationale: at `e4404ced` the comparison changed 32 non-ExecPlan
   files (18 imports and 14 authored); at `2a5ca49b` the end-to-end discovery
   tests add `crates/cargo-bdd/tests/invocation/workspace.rs`, making 33 files
-  (18 imports and 15 authored). Eighteen are the issue-mandated byte-for-byte
-  imports (three flat guides, three mirrored guides and twelve pointer copies).
-  The original guard of 25 did not distinguish imports, so the authored count
-  remains within it. The tolerance now states the distinction explicitly. Both
-  counts are preserved here as evidence at their respective heads. Date/Author:
+  (18 imports and 15 authored). The final documentation round adds
+  `docs/v0-8-0-migration-guide.md`, making 34 files (18 imports and 16
+  authored). Eighteen are the issue-mandated byte-for-byte imports (three flat
+  guides, three mirrored guides and twelve pointer copies). The original guard
+  of 25 did not distinguish imports, so the authored count remains within it.
+  The tolerance now states the distinction explicitly. All three counts are
+  preserved here as evidence at their respective heads. Date/Author:
   2026-12-08, agent.
 - D11. Decision: treat the two assessment findings as in-scope repairs.
   Rationale: the discovery change contradicted the issue's
@@ -487,6 +494,17 @@ plus tests.
   (`cargo +1.89.0 check --locked -p cargo-bdd --bins`, exit 0), and the hosted
   MSRV 1.89 lane passes the same check. Focused test execution on 1.89 remains
   unestablished and is recorded as such. Date/Author: 2026-12-08, agent.
+- D14. Decision: clear the two CodeRabbit pre-merge documentation warnings
+  rather than accept them. Rationale: the conflict is a user-facing breaking
+  change, so the user-facing check requires an n+1 migration signpost; the PR
+  now adds `docs/v0-8-0-migration-guide.md`, indexes it, links it from the
+  users' guide and the changelog, and gives the before/after behaviour and fix.
+  The developer-documentation check requires new internal abstractions to be
+  documented in the developers' guide; the guide now names `AbsoluteHomeEnv`,
+  states that raw `ProcessEnv` must not be passed to subcommand discovery, and
+  links design §3.6a and the adapter tests. The adapter's doc comment also now
+  describes the process-state fallback accurately. Date/Author: 2026-12-08,
+  agent.
 
 ### Imported-text review disposition
 
@@ -1390,3 +1408,8 @@ dependency is added, removed or re-scoped.
   excerpt, and recorded the 33-file count and the verified 2,671-test head
   inventory. The implementation is unchanged; this revision only completes the
   evidence record requested by the assessment.
+- 2026-12-08: Cleared the two CodeRabbit pre-merge documentation warnings by
+  adding the v0.8.0 migration guide and its links, documenting
+  `AbsoluteHomeEnv` in the developers' guide, and correcting the adapter's
+  fallback comment. The final comparison is 34 non-ExecPlan files (18 imports,
+  16 authored).

@@ -123,9 +123,10 @@ impl<S: EnvSource> EnvSource for AbsoluteHomeEnv<S> {
 ///
 /// A relative value is joined to the working directory the source reports; a
 /// drive-less rooted Windows path keeps that directory's drive. A value that is
-/// already absolute is returned unchanged. Failing to resolve leaves the
-/// variable unset, which is safer than probing process state the source did not
-/// name.
+/// already absolute is returned unchanged. If the source cannot report a
+/// working directory, the value is left to [`std::path::absolute`], which may
+/// consult process state, matching v0.10's behaviour; a value that still cannot
+/// be resolved leaves the variable unset.
 fn resolve_home(value: &OsStr, source: &dyn EnvSource) -> Option<OsString> {
     let path = Path::new(value);
     if path.is_absolute() {

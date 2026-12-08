@@ -4085,6 +4085,16 @@ configuration error in v0.12.0; the test
 `config::tests::a_nested_environment_key_beneath_a_boolean_field_is_rejected`
 pins the diagnostic.
 
+The private `AbsoluteHomeEnv<S>` in `crates/cargo-bdd/src/config.rs` wraps the
+process discovery source. It resolves a relative or drive-less rooted `HOME` or
+`USERPROFILE` against the discovery working directory before OrthoConfig
+v0.12's subcommand path discovery sees them, which would otherwise treat such a
+value as unusable. Do not pass raw `ProcessEnv` to subcommand discovery; use
+`ConfigSources::process`, which installs the adapter. The adapter tests are
+`config::tests::discovery::*`, and
+[design §3.6a](rstest-bdd-design.md#36a-cargo-bdd-configuration-boundary-adr-0026)
+records the rule.
+
 The workspace lockfile keeps `cargo-platform` at v0.3.2 because v0.3.3 raises
 the MSRV of library crates that reach it through `cargo_metadata`. This holds
 only for builds that resolve through this repository's lockfile: a downstream
