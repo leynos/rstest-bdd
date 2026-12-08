@@ -154,8 +154,10 @@ only the follow-up commits against the #932 branch.
   - [x] Updated the users' guide, design document, and CHANGELOG.
   - [x] `make check-fmt`, `make markdownlint`, `make -B spelling`, and the
         `scripts/check_*.py` gates pass.
-  - [ ] Rust compile and focused tests still blocked in the compile-admission
-        queue; then CodeRabbit, draft pull request, merge.
+  - [x] `cargo check -p rstest-bdd-macros --all-features` passes; the cold
+        dependency build took 49m58s under compile admission.
+  - [ ] Focused macro, server, and behavioural tests; then CodeRabbit, draft
+        pull request, merge.
 
 ## Surprises & discoveries
 
