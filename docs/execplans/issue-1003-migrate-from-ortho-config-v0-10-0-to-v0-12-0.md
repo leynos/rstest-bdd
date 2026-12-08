@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation and validation; PR #1019 merge is delegated to
+the PR-babysitting workflow).
 
 Branch: `issue-1003-migrate-from-ortho-config-v0-10-0-to-v0-12-0`
 
@@ -262,11 +263,28 @@ plus tests.
   `cargo clippy --workspace --all-targets --all-features -- -D warnings` passed
   (`CLIPPY_EXIT=0`), so the package-scoped failure is an artefact of that
   narrower feature selection, not a change in this branch.
-- [ ] `EP-M3` Update the design guide, developer guide, ADR amendment and
-  changelog.
-- [ ] `EP-M4` Run the full gate sequence on the final tree, run
-  `coderabbit review --agent`, push, open the draft PR, and babysit it to
-  equilibrium and merge.
+- [x] (2026-12-07 22:50 CET) `EP-M3`: updated design §3.6a, the developer
+  guide, the dated ADR 0026 amendment and the Unreleased changelog. `make fmt`
+  touched only those five documents; all eighteen imported checksums are
+  unchanged, and `make check-fmt`, `make markdownlint` and `make spelling`
+  pass. Committed as `88e4e8e6`.
+- [x] (2026-12-08 02:15 CET) `EP-M4` publication: pushed the branch over SSH
+  and opened draft PR #1019 against `main`. Hosted CI at `88e4e8e6` is green:
+  both MSRV lanes, both Windows build-test lanes, the Linux coverage lane (1 h
+  53 m 46 s) and the CodeScene check.
+- [x] (2026-12-08 03:05 CET) `EP-M4` local gates on `88e4e8e6`:
+  `make lint` (nine steps), `make typecheck`, `make check-fmt`,
+  `make markdownlint`, `make spelling`, `make nixie`,
+  `make check-fixture-lockfiles` and `make test-workflow-contracts` pass. The
+  workflow-contract rerun with `FORCE_COLOR` unset passed 371/371; the first
+  attempt failed only because ANSI escapes broke a Pylint substring assertion.
+- [x] (2026-12-08 03:40 CET) `EP-M4` full local `make test` was stopped by the
+  two-hour background cap while still preparing nested fixtures behind a
+  compile queue that reached several hundred requests. The hosted Linux
+  coverage lane ran the complete workspace suite and passed, so the complete
+  suite evidence is hosted. `make check-published-gpui` was also stopped
+  locally as redundant; the hosted Linux lane runs that target and passed.
+- [ ] `EP-M4` assessments, readiness, formal review and merge.
 
 ## Surprises & discoveries
 
@@ -393,7 +411,34 @@ recorded here with its disposition; none is edited locally.
 
 ## Outcomes & retrospective
 
-To be completed when EP-M4 closes.
+Delivered as specified. `crates/cargo-bdd` now resolves OrthoConfig v0.12.0,
+and the only source change is the `RequiredConfigSchema` bound that the typed
+subcommand loaders now require. The four configurable settings keep their file,
+environment and command-line spellings, their precedence order and their
+no-configuration output, statuses and streams. The single observable change is
+the new conflict diagnostic when a field key is overlapped by a nested
+environment key; v0.10.0 silently ignored the nested key, which the red-stage
+test demonstrates.
+
+The explicit-equals-default rule cannot be expressed through this CLI, because
+the shipped flags are presence-only and default to `false`. Rather than change
+the frozen help text, the plan pins the resolver rule with a test-only command
+that carries the production argument ids.
+
+Evidence at `88e4e8e6`: hosted CI green (both MSRV lanes, both Windows lanes,
+the Linux coverage lane and CodeScene), and local `make lint`, `make typecheck`,
+`make check-fmt`, `make markdownlint`, `make spelling`, `make nixie`,
+`make check-fixture-lockfiles` and `make test-workflow-contracts` green. The
+local `make test` did not finish inside its platform background cap under heavy
+host contention; the hosted Linux lane ran the complete workspace suite
+instead. The lockfile change is confined to the three OrthoConfig packages.
+
+Lessons: the baseline value probe was essential — the assumption that Clap's
+`SetTrue` accepted `--flag=false` was wrong for the user parser, and testing it
+prevented a CLI-contract change. The plan-scoped review converged slowly but
+caught several real inconsistencies. Host compile contention, not the change,
+set the local gate duration; hosted lanes are the reliable complete-suite
+evidence here.
 
 ## Context and orientation
 
@@ -1094,3 +1139,11 @@ dependency is added, removed or re-scoped.
   against 0.12.0; the explicit-value and sibling tests were guards. The
   lockfile change is confined to the three OrthoConfig packages, and the
   focused config, check and invocation suites are green.
+- 2026-12-08: Final delivery evidence recorded. PR #1019 is open against
+  `main`; hosted CI and CodeScene are green at `88e4e8e6`; local lint,
+  typecheck, formatting, Markdown, spelling, Mermaid, fixture-lockfile and
+  workflow-contract gates pass. The local `make test` was capped by the
+  platform while preparing fixtures under heavy host contention, so the
+  complete workspace suite is evidenced by the hosted Linux coverage lane.
+  Status set to `COMPLETE` for the implementation, with the merge delegated to
+  the PR-babysitting workflow.
