@@ -1,0 +1,297 @@
+# Follow up Rule support with scoped Rule Background execution
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1016-follow-up-rule-support-with-scoped-rule-background-execution`
+
+Roadmap item: none. The work closes issue
+[#1016](https://github.com/leynos/rstest-bdd/issues/1016) and follows
+[#932](https://github.com/leynos/rstest-bdd/issues/932).
+
+## Purpose / big picture
+
+Gherkin permits a `Background:` at both Feature and Rule scope. The Cucumber
+reference states that a Rule-level background is supported and that a Feature
+or Rule may own one background. The Pickle compiler therefore composes both:
+for a rule-owned case it emits the Feature background steps followed by the
+owning Rule's background steps before the case's own steps.
+
+Issue #932 made rule-owned scenarios selectable. This follow-up proves and
+hardens the runtime promise that discovery alone does not deliver: every
+selected rule-owned scenario, and every selected Examples row of a rule-owned
+outline, executes
+
+1. the Feature background once for that case,
+2. the owning Rule's background once for that case,
+3. the case's own steps in declaration order.
+
+The same composition applies to a direct `#[scenario]` selection and to
+`scenarios!` discovery. Rule ownership is retained; steps are not hoisted into
+a flattened list and deduplicated later. Rule backgrounds must not leak into
+feature-level scenarios, sibling rules, or subsequent cases.
+
+Observable outcome: the journal fixture below distinguishes every wrong
+composition (missing, duplicated, reordered, or leaked background steps) with a
+single exact journal assertion, each outline row starts with a fresh fixture,
+background failures and skips stop the remaining steps and name the original
+background step's source line, and the language server indexes each background
+and nested case once at its own source location.
+
+## Dependency and stacking decision
+
+Issue #932 is the prerequisite: it introduces the borrowed flattened case view,
+rule discovery in both macros, rule-qualified generated names, and the language
+server traversal over `Feature::rules`. That work is still in progress on
+`issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`.
+This branch is stacked on its head commit at the time of writing
+(`0380383d`, "Reserve feature-level names before rule-owned names").
+
+D1 records the rationale. When #932 lands on `main`, this branch is rebased
+onto `main` and its pull request is retargeted; until then the pull request
+shows only the follow-up commits against the #932 branch.
+
+## Constraints
+
+- Do not replace the `gherkin` parser or adopt the downstream fork's parser.
+  Keep `Feature::rules` ownership and compose backgrounds from borrowed
+  `gherkin::Step` values at extraction.
+- Do not hoist rule steps into `Feature::scenarios` or deduplicate composed
+  steps.
+- Do not change feature-level numeric selections. Feature-level cases keep
+  their indexes; rule-owned cases follow them in rule and source order.
+- Do not add a second Examples row metadata representation. Effective row tags
+  continue to flow through `extract_examples` and `ExampleTable::row_tags`;
+  runtime metadata and skip policy for Examples tags remain issue #1013.
+- Preserve the `*` wildcard behaviour from #932. The background fixture must
+  not use `*` steps, so wildcard coverage stays independent.
+- Follow roadmap item 13.1.2 and ADR 0018: do not add Gherkin fields to
+  `ExecutionError`, and do not require the broader macro-to-runner migration.
+  Source metadata is kept beside the generated step invocation.
+- Runtime files stay under 400 lines, start with `//!` documentation, and every
+  assertion carries a diagnostic message. Markdown follows the repository
+  style (en-GB-oxendict, 80-column prose, 120-column code blocks).
+- Do not implement issue #934 (its full panic-context format) or issue #1013
+  (row metadata and skip policy). This issue coordinates with them by carrying
+  the terminal step's own source line through the existing paths.
+- Do not modify completed ExecPlan documents.
+
+## Tolerances (exception triggers)
+
+- Files: stop and escalate if more than 30 non-ExecPlan files change.
+- Code: stop and escalate if net code changes exceed 1,000 lines, excluding
+  this ExecPlan and fixtures.
+- Interface: stop and escalate before changing any public runtime API beyond
+  additive, macro-internal plumbing.
+- Dependencies: stop and escalate before adding or changing any dependency.
+- Architecture: stop and escalate if composition cannot remain a borrowed view
+  over the parsed AST.
+- Iterations: stop and escalate after three failed attempts at the same gate
+  for the same root cause.
+- Ambiguity: stop and escalate if the issue's journal semantics and the #932
+  ordering contract cannot be satisfied together.
+
+## Risks
+
+- Risk: the stacked base moves while this work is in progress. Severity:
+  medium. Likelihood: high. Mitigation: keep this branch's commits focused and
+  rebase onto the #932 head or `main` once it settles; re-run the affected
+  gates after each rebase.
+- Risk: adding a source line to generated step data changes snapshots and
+  shape-level tests. Severity: low. Likelihood: high. Mitigation: update
+  snapshots only after confirming the change is the intended additive line.
+- Risk: a journal assertion passes because the fixture is shared between
+  cases. Severity: high. Likelihood: low. Mitigation: the outline rows assert
+  exact journal contents, so a shared fixture fails on the second row.
+- Risk: a sibling rule's background leaks into another rule. Severity: high.
+  Likelihood: low. Mitigation: two rules with distinguishable backgrounds and
+  exact journal assertions.
+- Risk: rule and feature cases with identical display names conflate
+  selection or indexing. Severity: medium. Likelihood: medium. Mitigation:
+  duplicate-name fixtures at both the macro and language-server layers.
+- Risk: failure-location plumbing accidentally changes `ExecutionError`'s
+  public shape or locale strings. Severity: medium. Likelihood: low.
+  Mitigation: append the generated location beside the error's existing
+  `Display` output; no new error fields.
+
+## Progress
+
+- [x] (2026-12-08) Reconnaissance: inspected `main` at `d170154d` and the
+      #932 branch at `0380383d`; confirmed #932 composes feature and rule
+      backgrounds in `ScenarioEntry::background_steps` and indexes rule
+      backgrounds in `process_rule`.
+- [x] (2026-12-08) Verified upstream semantics with the Cucumber Gherkin
+      reference: Rule-level backgrounds are supported; one background per
+      Feature or Rule; each scenario runs both.
+- [x] (2026-12-08) Stacked this branch on the #932 head and recorded the
+      decision (D1).
+- [ ] Milestone 1: journal fixture and behavioural coverage for composition,
+      isolation, outline freshness, edge cases, selection and tags.
+- [ ] Milestone 2: terminal step source line carried beside generated step
+      invocations for sync and async paths; background failure/skip tests.
+- [ ] Milestone 3: language-server indexing regressions for backgrounds,
+      duplicate names, mixed and rule-only features.
+- [ ] Milestone 4: documentation, migration note, full gates, review, PR.
+
+## Surprises & discoveries
+
+- The #932 branch already composes the Feature background then the owning Rule
+  background in one borrowed iterator (`ScenarioEntry::background_steps`), so
+  the follow-up does not need a second composition path. The missing piece is
+  adversarial behavioural coverage and the isolation/edge cases, not the basic
+  ordering.
+- `ParsedStep` currently has no source position; the generated step loop passes
+  only the feature path and scenario name to runtime errors. The follow-up must
+  carry each step's own line beside the generated invocation so a background
+  step's failure names its line without changing `ExecutionError`.
+- `gherkin` synthetic test fixtures use a zero position, so the carried line
+  must be optional rather than assumed one-based.
+- The Cucumber reference confirms one background per Feature or Rule, which
+  makes the empty-background and absent-background cases the only structural
+  variants to cover.
+
+## Decision log
+
+- D1: Stack this branch on the #932 head instead of duplicating its rule
+  discovery. Rationale: the issue explicitly follows #932 and the coding plan
+  says to use its case identity; duplicating the parser/macro work would
+  produce two competing implementations and merge conflicts. Rebase onto
+  `main` once #932 lands.
+- D2: Carry step source lines in a parallel `step_lines` collection on
+  `ScenarioData`/`ScenarioConfig` rather than adding a field to every
+  `ParsedStep` literal. Rationale: fewer construction sites, no equality
+  churn, and the metadata stays literally beside the generated invocation.
+  A debug assertion pins the length invariant.
+- D3: Render a background step's line as an additive `at path:line` suffix on
+  the generated panic, and on the `fail_on_skipped` panic. Rationale: satisfies
+  the observable requirement without changing `ExecutionError` (ADR 0018 /
+  13.1.2) and leaves #934 free to add keyword/example context.
+- D4: Add language-server tests only unless they expose a defect. The #932
+  traversal already indexes backgrounds once and threads combined background
+  indices into outline records; regressions pin it.
+- D5: Do not add a new Examples row metadata type. Rule tags reach
+  `ExampleTable::row_tags` through `base_tags`; runtime row metadata remains
+  #1013's concern.
+
+## Outcomes & retrospective
+
+To be completed at close.
+
+## Conformance basis
+
+Upstream artefacts:
+
+- Issue #1016, "Follow up Rule support with scoped Rule Background execution",
+  with its coding plan.
+- Issue #932, including maintainer acceptance notes, and the #932 ExecPlan.
+- Cucumber Gherkin reference, `Background` section
+  (<https://cucumber.io/docs/gherkin/reference/#background>): Background is
+  supported at Rule scope; one background per Feature or Rule.
+- Cucumber Pickle compiler `compileRule`
+  (<https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/javascript/src/pickles/compile.ts>):
+  feature and rule backgrounds both contribute to a rule-owned pickle.
+- Issue #934 (step-failure locations), issue #1013 (Examples tag metadata),
+  roadmap item 13.1.2, ADR 0018.
+
+Derived requirements:
+
+- `REQ-COMPOSE`: every selected rule-owned case runs the Feature background
+  once, the owning Rule background once, then its own steps.
+- `REQ-ISOLATE`: rule backgrounds never run for feature-level cases, sibling
+  rules, or later cases; each outline row starts with a fresh case fixture.
+- `REQ-SELECT`: feature-level numeric selections are unchanged; rule-owned
+  cases are selectable by index and by unambiguous name; tag filters select
+  cases without changing background scope or order.
+- `REQ-TAGS`: feature, rule, scenario and Examples tags remain attached to the
+  cases they describe; a case with a rule tag is selected, and a case without
+  it is not.
+- `REQ-TERMINAL`: a failure or skip in either background stops the remaining
+  steps and reports the original background step's source line.
+- `REQ-LSP`: every background step and nested case, including duplicate
+  display names and outline rows, is indexed once at its own source location.
+- `REQ-EDGE`: rule-only features, rules without backgrounds, absent Feature
+  backgrounds, and empty background blocks behave as composition with zero
+  steps.
+- `REQ-STAR-INDEPENDENT`: the background fixture uses no `*` steps.
+
+## Verification plan
+
+### Abstract model
+
+A parsed feature is a container with optional background steps, an ordered list
+of feature scenarios, and an ordered list of rules. Each rule has an optional
+background and an ordered list of scenarios. The flattened case order is the
+feature scenarios in source order followed by each rule's scenarios in rule and
+source order.
+
+For a case `c`, let `F` be the feature background steps (possibly empty), `R(c)`
+the owning rule's background steps (empty for a feature-level case), and `S(c)`
+the case's own steps. The executed step list is `F ++ R(c) ++ S(c)`. The case's
+base tags are `tags(Feature) ++ tags(Rule(c)) ++ tags(Scenario(c))`, with
+duplicates removed in first-occurrence order. Row tags add the matching
+Examples block's tags to that base.
+
+### Invariants
+
+- `INV-COMPOSE`: executed steps equal `F ++ R(c) ++ S(c)` for every case.
+- `INV-ISOLATE`: a feature-level case's list is `F ++ S(c)`; no rule step
+  appears in another rule's case.
+- `INV-FRESH`: each generated test invocation, including each outline row,
+  constructs its own fixture instance.
+- `INV-TERMINAL`: the position of the first failing or skipping step in
+  `F ++ R(c) ++ S(c)` is the position rendered in the panic; no later step
+  executes.
+- `INV-INDEX`: the multiset of indexed steps and outlines equals the source
+  nodes, each once; background records point at the owning containers only.
+
+### Methods per obligation
+
+- `REQ-COMPOSE`, `REQ-ISOLATE`, `REQ-EDGE`: a behavioural journal fixture with
+  a feature background, two rules with distinct backgrounds, a feature-level
+  control, a rule scenario, a rule outline with two rows, and a sibling rule
+  control. Each `Then` asserts the exact comma-separated journal. That single
+  assertion rejects a missing, duplicated, reordered, or leaked background.
+  Outline rows prove freshness because a shared journal would contain the
+  previous row's entry.
+- `REQ-SELECT`: parameterized unit tests over the flattened view plus
+  `#[scenario(index = …)]`, `#[scenario(name = …)]`, and tag-filtered
+  `scenarios!` cases against the journal fixture.
+- `REQ-TAGS`: rule tags participate in tag filters and `@allow_skipped`;
+  feature-level cases never inherit rule tags. A duplicate-name unit test
+  proves name selection reports ambiguity instead of choosing silently.
+- `REQ-TERMINAL`: step handlers that fail or skip in the feature background and
+  in a rule background, with trailing steps that would panic with a different
+  message. `#[should_panic(expected = "<fixture>:<background-line>")]` fails if
+  the wrong step terminates the case or if the remaining steps run.
+- `REQ-LSP`: unit tests over `index_feature_source` with mixed, rule-only,
+  empty-background, and duplicate-name sources; assert step/outline/Examples
+  counts, ordering, background index lists, and spans against the source.
+- `REQ-STAR-INDEPENDENT`: the journal and edge fixtures contain no `*`; the
+  existing `star_steps` suite from #932 remains the wildcard proof.
+
+### Gate commands
+
+- `make check-fmt`
+- `make lint`
+- `make test`
+- `make markdownlint` and `make spelling` for documentation
+- `make nixie` only if Mermaid changes
+- `coderabbit review --agent` after each major milestone, with deterministic
+  gates green first
+
+## Milestones
+
+1. Fixtures and behavioural journal coverage; commit.
+2. Terminal step source lines and failure/skip coverage; commit.
+3. Language-server indexing regressions; commit.
+4. Documentation, migration guidance, full gates, CodeRabbit, draft PR; commit.
+
+## Revision / scope note
+
+Scope figures in this plan are measured against the stacked base `0380383d`.
+They are re-resolved after any rebase onto a moved #932 head or `main`.
