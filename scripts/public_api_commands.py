@@ -26,6 +26,7 @@ CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
 RECORDED_DIRECTORY = Path("tools") / "public-api"
 STDERR_TAIL_LINES = 40
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+VERSION_TOKEN = re.compile(r"\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b")
 CONFIGURATION_KEYS = {
     "package",
     "published-version",
@@ -239,6 +240,16 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
     return completed.stdout
 
 
+def _reported_version(output: str) -> str:
+    """Return the version stated on a cargo-public-api line of *output*."""
+    for line in output.splitlines():
+        if "public-api" in line:
+            match = VERSION_TOKEN.search(line)
+            if match is not None:
+                return match.group(0)
+    return ""
+
+
 def check_tool_version(invocation: PublicApiInvocation, expected: str) -> None:
     """
     Verify that the installed `cargo-public-api` is the pinned version.
@@ -257,8 +268,7 @@ def check_tool_version(invocation: PublicApiInvocation, expected: str) -> None:
         propagates as ``CommandError`` from :func:`_run`.
     """
     output = _run(invocation, invocation.version_argv(), "version")
-    tokens = output.split()
-    found = tokens[-1] if tokens else ""
+    found = _reported_version(output)
     if found != expected:
         raise ToolVersionError(expected, found)
 

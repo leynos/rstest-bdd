@@ -113,6 +113,12 @@ and the feature selection. The surface is recorded beside it as
 repository data, not command-line defaults: moving the baseline is a release
 decision, and changing the feature selection changes what the recording means.
 
+The default, non-simplified listing is deliberate. `cargo public-api` can omit
+blanket, auto-trait, and auto-derived implementations with `-sss`, but those
+are part of the surface a consumer can observe, and the pinned tool and
+toolchain make them deterministic. A pin bump may therefore require refreshing
+the recording; that refresh is itself a reviewed change.
+
 ### The check
 
 `make public-api` runs the gate in check mode. It exits `0` when the recording

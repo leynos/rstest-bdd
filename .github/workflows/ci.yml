@@ -304,6 +304,7 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
+          tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -567,6 +568,10 @@ jobs:
       - name: Spelling (en-GB-oxendict)
         if: ${{ matrix.tools }}
         run: make spelling
+
+      - name: Lint
+        if: ${{ matrix.tools }}
+        run: make lint
 
       - name: Workflow contract tests
         if: ${{ matrix.tools }}
@@ -1346,13 +1351,17 @@ jobs:
       - name: Install cargo-public-api
         run: |
           set -euo pipefail
-          expected="cargo-public-api ${CARGO_PUBLIC_API_VERSION}"
-          installed="$(cargo public-api --version 2>/dev/null | head -n 1 || true)"
-          if [[ "$installed" != "$expected" ]]; then
+          installed="$(
+            cargo public-api --version 2>/dev/null \
+              | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -n 1 || true
+          )"
+          if [[ "$installed" != "$CARGO_PUBLIC_API_VERSION" ]]; then
             cargo install cargo-public-api \
               --version "${CARGO_PUBLIC_API_VERSION}" --locked
           fi
-          cargo public-api --version | head -n 1 | grep -Fx "$expected"
+          cargo public-api --version \
+            | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -n 1 \
+            | grep -Fx "$CARGO_PUBLIC_API_VERSION"
 
       # This is the one gate in this lane allowed to reach the registry: it
       # diffs the working tree against the last published release. The Python
