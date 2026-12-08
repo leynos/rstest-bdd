@@ -4,7 +4,8 @@
 //! The suite parses `.config/nextest.toml` with `toml` and asserts its timeout
 //! policy, including `global-timeout` and the `cargo-spawning` thread limit.
 //!
-//! Five contracts are pinned here, and the `local` profile's in `local_profile`:
+//! Five contracts are pinned here, the `local` profile's in `local_profile`,
+//! and the opt-in `local-deep-queue` profile's in `deep_queue_profile`:
 //!
 //! * `preparation_nextest_override_preserves_timeout_contract` requires exactly one override to
 //!   match `test(/nested_fixture_preparation$/)`, at an 80 m period with the same termination
@@ -98,6 +99,9 @@ mod preparation;
 
 #[path = "nextest_config/local_profile.rs"]
 mod local_profile;
+
+#[path = "nextest_config/deep_queue_profile.rs"]
+mod deep_queue_profile;
 
 const FEATURE_REBUILD_FILTER: &str = "binary_id(rstest-bdd::feature_rebuild_invalidation)";
 const PRELUDE_FIXTURE_FILTER: &str = "binary_id(rstest-bdd::prelude_fixture)";

@@ -398,16 +398,29 @@ prefetch-fixture-deps: ## Warm the Cargo cache for every offline test route
 # the same selection runs under `cargo test`, which is the lazy-preparation
 # path the timed tests take anyway.
 #
-# Every nextest invocation in this Makefile — this pass, both passes of `test`
-# and `nextest-run` — selects `--profile local`, whose run, preparation and
+# Every timed nextest invocation in this Makefile — both passes of `test` and
+# `nextest-run` — selects `--profile local`, whose run, preparation and
 # compile-test limits are sized for a development host where nested builds
 # queue behind hundreds of other compile requests. The default profile's limits
 # are tied to the CI watchdog and job timeouts and cannot grow that far; see
 # `profile.local` in `.config/nextest.toml`.
+#
+# The preparation pass can opt into `profile.local-deep-queue` when a host's
+# queue is deeper than the local profile's 240 m preparation period can
+# absorb. The opt-in is exact: only `DEEP_QUEUE_PREPARE=1` selects it. It
+# applies to this target alone, so no timed assertion inherits a preparation
+# ceiling, and a command-line variable reaches both recursive calls `test`
+# makes. See `profile.local-deep-queue` in `.config/nextest.toml`.
 PREPARE_FLAGS ?= $(CARGO_FLAGS)
+DEEP_QUEUE_PREPARE ?= 0
+ifeq ($(DEEP_QUEUE_PREPARE),1)
+PREPARE_PROFILE := local-deep-queue
+else
+PREPARE_PROFILE := local
+endif
 prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before a test pass
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E 'test(/nested_fixture_preparation$$/)'; \
 	else \
 		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(PREPARE_FLAGS) $(BUILD_JOBS) \
