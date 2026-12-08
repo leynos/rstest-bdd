@@ -2,11 +2,10 @@
 
 use std::sync::Arc;
 
-use i18n_embed::fluent::fluent_language_loader;
 use rstest_bdd::{
     Localizations,
     execution::{MissingFixtureDiagnostic, MissingFixturesDetails},
-    localization::{ScopedLocalization, strip_directional_isolates},
+    localization::{ScopedLocalization, language_loader, strip_directional_isolates},
 };
 use unic_langid::langid;
 
@@ -38,7 +37,7 @@ fn missing_fixtures_snapshot() {
 
 #[test]
 fn execution_error_handler_failed_formats_nested_error_with_loader() {
-    let loader = fluent_language_loader!();
+    let loader = language_loader();
     if let Err(e) = i18n_embed::select(&loader, &Localizations, &[langid!("pl")]) {
         panic!("failed to load Polish translations: {e}");
     }

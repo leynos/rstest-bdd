@@ -1,11 +1,10 @@
 //! Unit tests for `StepError` display formatting.
 
-use i18n_embed::fluent::fluent_language_loader;
 use rstest::rstest;
 use rstest_bdd::{
     Localizations,
     StepError,
-    localization::{ScopedLocalization, strip_directional_isolates},
+    localization::{ScopedLocalization, language_loader, strip_directional_isolates},
 };
 use unic_langid::{LanguageIdentifier, langid};
 
@@ -81,7 +80,7 @@ fn step_error_formats_in_locales(
 
 #[test]
 fn format_with_loader_uses_provided_loader() {
-    let loader = fluent_language_loader!();
+    let loader = language_loader();
     if let Err(error) = i18n_embed::select(&loader, &Localizations, &[langid!("fr")]) {
         panic!("failed to load French translations: {error}");
     }

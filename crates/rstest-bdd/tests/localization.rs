@@ -1,6 +1,5 @@
 //! Behavioural coverage for localization helpers and diagnostics.
 
-use i18n_embed::fluent::fluent_language_loader;
 use rstest_bdd::{
     Localizations,
     StepError,
@@ -8,6 +7,7 @@ use rstest_bdd::{
         ScopedLocalization,
         current_languages,
         install_localization_loader,
+        language_loader,
         message,
         message_with_args,
         select_localizations,
@@ -87,7 +87,7 @@ fn current_languages_reports_thread_override() {
 #[serial(localization)]
 fn install_localization_loader_replaces_global_loader() {
     let replacement = {
-        let loader = fluent_language_loader!();
+        let loader = language_loader();
         i18n_embed::select(&loader, &Localizations, &[langid!("fr")])
             .expect("failed to prepare replacement loader");
         loader
@@ -99,7 +99,7 @@ fn install_localization_loader_replaces_global_loader() {
     assert_eq!(languages, vec![langid!("fr"), langid!("en-US")]);
 
     let restore = {
-        let loader = fluent_language_loader!();
+        let loader = language_loader();
         i18n_embed::select(&loader, &Localizations, &[langid!("en-US")])
             .expect("failed to prepare restoration loader");
         loader

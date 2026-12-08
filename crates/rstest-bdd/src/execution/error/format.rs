@@ -30,14 +30,13 @@ impl ExecutionError {
     /// # Examples
     ///
     /// ```
-    /// use i18n_embed::fluent::fluent_language_loader;
     /// use rstest_bdd::execution::ExecutionError;
+    /// use rstest_bdd::localization::{Localizations, language_loader};
     /// use unic_langid::langid;
     ///
     /// let loader = {
     ///     use i18n_embed::LanguageLoader;
-    ///     use rstest_bdd::Localizations;
-    ///     let loader = fluent_language_loader!();
+    ///     let loader = language_loader();
     ///     i18n_embed::select(&loader, &Localizations, &[langid!("en-US")])
     ///         .expect("en-US locale should always be available");
     ///     loader

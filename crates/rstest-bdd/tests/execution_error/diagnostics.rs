@@ -1,11 +1,10 @@
 //! Loader and translated-diagnostic tests for execution errors.
 
-use i18n_embed::fluent::fluent_language_loader;
 use rstest::rstest;
 use rstest_bdd::{
     Localizations,
     execution::ExecutionError,
-    localization::{ScopedLocalization, strip_directional_isolates},
+    localization::{ScopedLocalization, language_loader, strip_directional_isolates},
 };
 use unic_langid::{LanguageIdentifier, langid};
 
@@ -86,7 +85,7 @@ fn execution_error_format_with_loader_wires_i18n_and_context(
     #[case] error: ExecutionError,
     #[case] expected_substrings: &[(&str, &str)],
 ) {
-    let loader = fluent_language_loader!();
+    let loader = language_loader();
     if let Err(e) = i18n_embed::select(&loader, &Localizations, std::slice::from_ref(&locale)) {
         panic!("failed to load {locale} translations: {e}");
     }
@@ -115,7 +114,7 @@ fn non_english_missing_fixture_diagnostics_include_runtime_arguments() {
 fn assert_non_english_missing_fixture_diagnostics_include_runtime_arguments(
     locale: &LanguageIdentifier,
 ) {
-    let loader = fluent_language_loader!();
+    let loader = language_loader();
     if let Err(e) = i18n_embed::select(&loader, &Localizations, std::slice::from_ref(locale)) {
         panic!("failed to load {locale} translations: {e}");
     }
