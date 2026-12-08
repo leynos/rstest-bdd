@@ -52,10 +52,13 @@ fn expand_scenarios_qualifies_rule_owned_test_names() -> Result<(), String> {
 /// delimiter yields one segment per function without string indexing.
 fn generated_function<'a>(tokens: &'a str, name: &str) -> &'a str {
     let prefix = format!("{name} (");
-    tokens
+    let Some(segment) = tokens
         .split(" fn ")
         .find(|segment| segment.starts_with(&prefix))
-        .unwrap_or_else(|| panic!("generated function {name} not found in: {tokens}"))
+    else {
+        panic!("generated function {name} not found in: {tokens}");
+    };
+    segment
 }
 
 #[test]
