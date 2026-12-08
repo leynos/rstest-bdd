@@ -156,90 +156,62 @@ fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> 
     Ok(())
 }
 
-/// The V-2 manifest claim: the facade and `rstest`, and nothing else.
+/// The dependencies the prelude fixture must declare, and no others.
+const PRELUDE_DEPENDENCIES: &[&str] = &["rstest", "rstest-bdd"];
+
+/// The dependencies the renamed fixture must declare, and no others.
+const RENAMED_DEPENDENCIES: &[&str] = &["my_rstest", "rstest-bdd"];
+
+/// The dependencies the compile-fail fixture must declare, and no others.
+const MISSING_DEPENDENCIES: &[&str] = &["rstest-bdd"];
+
+/// Each fixture declares exactly the dependencies its claim requires.
 ///
-/// `rstest` is the one entry the prelude cannot hide, because expansion
-/// requires it in the consuming manifest. The claim under test is that it is
-/// the *only* one, so an exact set comparison is the honest assertion; a
-/// `does not contain` check alone would pass on an unread or empty manifest.
-#[test]
-fn prelude_only_fixture_declares_only_the_facade_and_rstest() -> io::Result<()> {
-    let manifest = support::read_manifest(PRELUDE_ONLY)?;
+/// An exact set comparison is the honest assertion: a `does not contain` check
+/// alone would pass on an unread or empty manifest, and the alias claim proves
+/// nothing if a canonical `rstest` entry also exists.
+#[rstest::rstest]
+#[case::prelude_only(PRELUDE_ONLY, PRELUDE_DEPENDENCIES)]
+#[case::renamed_rstest(RENAMED_RSTEST, RENAMED_DEPENDENCIES)]
+#[case::missing_rstest(MISSING_RSTEST, MISSING_DEPENDENCIES)]
+fn fixture_declares_exactly_its_required_dependencies(
+    #[case] fixture: Fixture,
+    #[case] expected: &[&str],
+) -> io::Result<()> {
+    let manifest = support::read_manifest(fixture)?;
     let declared = support::declared_dependencies(&manifest);
     assert_eq!(
-        declared,
-        ["rstest", "rstest-bdd"],
-        "the V-2 fixture proves nothing unless its manifest names only the facade and rstest",
+        declared, expected,
+        "{fixture} must declare exactly the dependencies its claim requires",
     );
     Ok(())
 }
 
-/// The fixture's `rstest` requirement is the workspace's, not a second literal.
+/// Each fixture's `rstest` requirement is the workspace's, not a new literal.
 ///
-/// R-11's mitigation asks the fixture to derive its requirement from
+/// R-11's mitigation asks the fixtures to derive their requirement from
 /// `[workspace.dependencies]`. A standalone fixture opts out of the workspace,
 /// so `rstest.workspace = true` cannot resolve there; the equality is asserted
-/// here instead. A workspace bump that forgets the fixture therefore fails this
+/// here instead. A workspace bump that forgets a fixture therefore fails this
 /// test rather than leaving two literals to drift.
-#[test]
-fn prelude_only_fixture_takes_its_rstest_requirement_from_the_workspace() -> io::Result<()> {
+#[rstest::rstest]
+#[case::prelude_only(PRELUDE_ONLY, "rstest")]
+#[case::renamed_rstest(RENAMED_RSTEST, "my_rstest")]
+fn fixture_takes_its_rstest_requirement_from_the_workspace(
+    #[case] fixture: Fixture,
+    #[case] dependency: &str,
+) -> io::Result<()> {
     let workspace = support::read_workspace_manifest()?;
-    let fixture = support::read_manifest(PRELUDE_ONLY)?;
+    let manifest = support::read_manifest(fixture)?;
     let expected = support::workspace_requirement(&workspace, "rstest");
     assert!(
         expected.is_some(),
         "the workspace must state a version requirement for rstest",
     );
     assert_eq!(
-        support::dependency_requirement(&fixture, "dev-dependencies", "rstest"),
+        support::dependency_requirement(&manifest, "dev-dependencies", dependency),
         expected,
-        "the fixture must state the workspace's rstest requirement",
-    );
-    Ok(())
-}
-
-/// The renamed fixture declares the facade and the alias, and nothing else.
-#[test]
-fn renamed_rstest_fixture_declares_only_the_facade_and_alias() -> io::Result<()> {
-    let manifest = support::read_manifest(RENAMED_RSTEST)?;
-    let declared = support::declared_dependencies(&manifest);
-    assert_eq!(
-        declared,
-        ["my_rstest", "rstest-bdd"],
-        "the renamed fixture proves nothing unless `rstest` is reached through \
-         the alias and no canonical entry exists",
-    );
-    Ok(())
-}
-
-/// The renamed fixture's requirement is the workspace's, not a second literal.
-#[test]
-fn renamed_rstest_fixture_takes_its_rstest_requirement_from_the_workspace() -> io::Result<()> {
-    let workspace = support::read_workspace_manifest()?;
-    let fixture = support::read_manifest(RENAMED_RSTEST)?;
-    let expected = support::workspace_requirement(&workspace, "rstest");
-    assert!(
-        expected.is_some(),
-        "the workspace must state a version requirement for rstest",
-    );
-    assert_eq!(
-        support::dependency_requirement(&fixture, "dev-dependencies", "my_rstest"),
-        expected,
-        "the renamed fixture must state the workspace's rstest requirement",
-    );
-    Ok(())
-}
-
-/// The compile-fail fixture declares the facade and no `rstest` entry at all.
-#[test]
-fn missing_rstest_fixture_declares_only_the_facade() -> io::Result<()> {
-    let manifest = support::read_manifest(MISSING_RSTEST)?;
-    let declared = support::declared_dependencies(&manifest);
-    assert_eq!(
-        declared,
-        ["rstest-bdd"],
-        "the compile-fail fixture proves nothing unless `rstest` is absent from \
-         every dependency table",
+        "{fixture} must state the workspace's `{dependency}` requirement",
     );
     Ok(())
 }

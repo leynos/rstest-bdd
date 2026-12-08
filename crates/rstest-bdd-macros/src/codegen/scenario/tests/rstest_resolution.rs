@@ -54,12 +54,6 @@ fn default_policy<'a>() -> TestAttrPolicy<'a> {
     }
 }
 
-/// The canonical Tokio harness path.
-fn tokio_harness() -> syn::Path { syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness) }
-
-/// The canonical GPUI policy path.
-fn gpui_policy() -> syn::Path { syn::parse_quote!(rstest_bdd_harness_gpui::GpuiAttributePolicy) }
-
 /// Assert an attribute occurs before another, both being present.
 fn assert_precedes(rendered: &str, first: &str, second: &str) {
     let first_at = rendered.find(first);
@@ -83,28 +77,63 @@ fn the_default_policy_addresses_the_resolved_root() {
     );
 }
 
-#[test]
-fn the_tokio_policy_keeps_the_resolved_rstest_first() {
-    let harness = tokio_harness();
-    let policy = TestAttrPolicy {
-        runtime: RuntimeMode::Sync,
-        harness: Some(&harness),
-        attributes: None,
-    };
-    let rendered = render(&policy, true);
-    assert_precedes(&rendered, "# [my_rstest :: rstest]", "tokio :: test");
+/// A first-party policy whose attributes must keep `rstest` first.
+#[derive(Clone, Copy)]
+enum FirstPartyPolicy {
+    /// The canonical Tokio harness path.
+    Tokio,
+    /// The canonical GPUI policy path.
+    Gpui,
 }
 
-#[test]
-fn the_gpui_policy_keeps_the_resolved_rstest_first() {
-    let attributes = gpui_policy();
+impl FirstPartyPolicy {
+    /// The harness path this policy selects, if it is harness-led.
+    fn harness(self) -> Option<syn::Path> {
+        match self {
+            Self::Tokio => Some(syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness)),
+            Self::Gpui => None,
+        }
+    }
+
+    /// The explicit attribute-policy path this policy selects, if any.
+    fn attributes(self) -> Option<syn::Path> {
+        match self {
+            Self::Tokio => None,
+            Self::Gpui => Some(syn::parse_quote!(
+                rstest_bdd_harness_gpui::GpuiAttributePolicy
+            )),
+        }
+    }
+
+    /// Whether the selected policy needs an async test signature.
+    fn is_async(self) -> bool { matches!(self, Self::Tokio) }
+
+    /// The framework attribute the selected policy adds after `rstest`.
+    fn framework_attribute(self) -> &'static str {
+        match self {
+            Self::Tokio => "tokio :: test",
+            Self::Gpui => "gpui :: test",
+        }
+    }
+}
+
+#[rstest::rstest]
+#[case::tokio(FirstPartyPolicy::Tokio)]
+#[case::gpui(FirstPartyPolicy::Gpui)]
+fn the_first_party_policy_keeps_the_resolved_rstest_first(#[case] selected: FirstPartyPolicy) {
+    let harness = selected.harness();
+    let attributes = selected.attributes();
     let policy = TestAttrPolicy {
         runtime: RuntimeMode::Sync,
-        harness: None,
-        attributes: Some(&attributes),
+        harness: harness.as_ref(),
+        attributes: attributes.as_ref(),
     };
-    let rendered = render(&policy, false);
-    assert_precedes(&rendered, "# [my_rstest :: rstest]", "gpui :: test");
+    let rendered = render(&policy, selected.is_async());
+    assert_precedes(
+        &rendered,
+        "# [my_rstest :: rstest]",
+        selected.framework_attribute(),
+    );
 }
 
 #[test]
