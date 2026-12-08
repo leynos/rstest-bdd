@@ -46,6 +46,9 @@ mod observability;
 #[path = "tests/property.rs"]
 mod property;
 
+#[path = "tests/discovery.rs"]
+mod discovery;
+
 /// Defaults yield false, a file enables the setting, an environment value
 /// overrides the file, and an explicit flag overrides the environment.
 #[rstest]

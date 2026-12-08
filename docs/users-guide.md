@@ -3703,6 +3703,16 @@ The tool inspects the runtime step registry and offers four commands:
 - `cargo bdd skipped` lists skipped scenarios and supports `--reasons` to show
   file and line numbers alongside the explanatory message.
 
+Configuration is layered: discovered TOML files first, then `CARGO_BDD_CMDS_*`
+environment variables, then explicitly typed flags. A field key overlapped by a
+nested environment key is a configuration error rather than an order-dependent
+result. For example, if `CARGO_BDD_CMDS_STEPS_SKIPPED` and
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` are both set, remove the unintended
+variable or rename one so the paths no longer overlap. Discovery reads
+`$HOME`/`USERPROFILE` and the XDG bases; a relative home value is resolved
+against the process working directory before discovery, preserving the
+documented file locations.
+
 The subcommand builds each test target in the workspace and runs the resulting
 binary with `RSTEST_BDD_DUMP_STEPS=1` and a private `--dump-steps` flag to
 collect the registered steps and recently executed scenario outcomes as JSON.

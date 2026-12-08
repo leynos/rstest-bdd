@@ -2929,6 +2929,15 @@ example `CARGO_BDD_CMDS_STEPS_SKIPPED=true` beside
 ``environment key `skipped` conflicts: found object and string``. v0.10.0
 silently ignored the nested key.
 
+The release's subcommand path discovery treats a relative or drive-less rooted
+`HOME` or `USERPROFILE` as unusable, because that resolver has no working
+directory to anchor it to; v0.10.0 probed such a value relative to the process
+directory. `AbsoluteHomeEnv` wraps the process discovery source and resolves
+those variables against the source's working directory before the loader sees
+them, so the application's documented discovery locations are unchanged. Unit
+tests pin relative `HOME` and `USERPROFILE` resolution, unchanged absolute
+values, and the Windows drive-less shape.
+
 The release also preserves an explicit command-line value equal to the
 configured default. That rule is not expressible through this application's
 CLI: each configurable flag uses Clap's presence-only `SetTrue` action, rejects
