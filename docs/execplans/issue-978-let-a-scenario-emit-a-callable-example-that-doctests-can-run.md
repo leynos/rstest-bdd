@@ -146,8 +146,27 @@ documentation budget carries proportional contingency.
   `1 passed; 0 failed; 0 filtered out`. Task `bsy98askn` exited 0. Its logs are
   `/tmp/doctest-callable-rstest-bdd-issue-978.out` and
   `/tmp/test-callable-integration-rstest-bdd-issue-978.out`.
-- [ ] `EP-M2` Commit the phase, rebase onto `origin/main`, and run the full
-  repository gates.
+- [x] (2026-12-08 23:01Z) Phase 2 committed as `124de98c` (doctest and
+  regressions) and `1bcbe7be` (documentation and ADR), then replayed onto
+  `origin/main` at `d9511505` from the exclusive boundary `d170154d`. The
+  rebase was clean; `git range-diff` reports all five commits unchanged, and
+  `git diff --check d9511505..7548b9cf` is clean. Recovery refs remain under
+  `refs/recovery/issue-978/`.
+- [ ] `EP-M2` Run the full repository gates against the rebased candidate.
+
+## Gate ledger
+
+Run sequentially in this order, each against `7548b9cf` or a later commit that
+only the gate itself justifies:
+
+1. `make check-fmt`
+2. `make lint`
+3. `make test`
+4. `make markdownlint`
+5. `make nixie`
+
+Record each target's exit status and log path here. A log is identified by its
+content and revision, not by name or mtime.
 - [x] `EP-M1` Callable parsing, validation, codegen, policy-diagnostic
   suppression, and LSP indexing with focused unit tests. Macro and server tests
   pass; Phase 1 is committed.
