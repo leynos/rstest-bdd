@@ -1,0 +1,27 @@
+[package]
+name = "rstest-bdd-renamed-rstest-fixture"
+version = "0.1.0"
+edition = "2024"
+
+# A consumer that renames its `rstest` dependency. Generated scenario tests
+# must address the name this manifest gave the package, so `my_rstest` is the
+# only spelling that resolves here. A hard-coded `rstest::rstest` attribute
+# fails with `unresolved import rstest` inside code the consumer never wrote,
+# even though the dependency is present under its alias.
+#
+# `rstest-bdd` stays the only framework dependency. `tests/scenario.rs` drives
+# both `#[scenario]` and `scenarios!`, so both macro entry points prove they
+# read the consuming manifest.
+#
+# This standalone workspace cannot inherit `[workspace.dependencies]`, so the
+# literal below is the workspace's requirement rather than a second opinion.
+# The fixture's lockfile is seeded from the workspace lock, and
+# `scripts/fixture_lockfile_alignment.py` fails if a package here resolves to a
+# version or source the workspace did not pick.
+[dependencies]
+rstest-bdd = { path = "../../../../../crates/rstest-bdd", features = ["diagnostics", "test-support"] }
+
+[dev-dependencies]
+my_rstest = { package = "rstest", version = "0.26.1" }
+
+[workspace]

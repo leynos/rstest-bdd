@@ -27,9 +27,9 @@
 //! * `nested_cargo_run_retains_cold_build_reserve` recomputes the R-6 sizing scenario from the
 //!   periods the configuration applies: the preparation budget for the one cold compile, one cold
 //!   CLI invocation, the `binary_test_support_cargo` example build, the rebuild lane's three
-//!   scenarios and the prelude fixtures. It adds ten cold nested invocations at 19 s each and a 600
-//!   s reserve, then requires the default profile's `global-timeout` to cover the total, and the
-//!   `cargo-spawning` group's `max-threads` to stay at 1 so nested builds keep serializing.
+//!   scenarios and the prelude fixtures. It adds twelve cold nested invocations at 19 s each and a
+//!   600 s reserve, then requires the default profile's `global-timeout` to cover the total, and
+//!   the `cargo-spawning` group's `max-threads` to stay at 1 so nested builds keep serializing.
 //!
 //! The timed overrides are asserted at their exact periods rather than only
 //! against the global timeout, because widening one is how a cold build gets
@@ -106,7 +106,10 @@ const BINARY_TEST_SUPPORT_FILTER: &str = "binary_id(rstest-bdd-harness::binary_t
 /// The rebuild lane's three scenario tests.
 const REBUILD_SCENARIO_TESTS: u64 = 3;
 /// Cold-cache drift measured across the nested invocations in R-6.
-const COLD_INVOCATIONS: u64 = 10;
+///
+/// Two more invocations arrived with the renamed and missing `rstest`
+/// fixtures; both keep the per-invocation drift allowance.
+const COLD_INVOCATIONS: u64 = 12;
 const ADDITIONAL_SECONDS_PER_COLD_INVOCATION: u64 = 19;
 /// Headroom the run-level ceiling must keep above the projection.
 const MINIMUM_RESERVE_SECONDS: u64 = 600;

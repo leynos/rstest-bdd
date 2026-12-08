@@ -2,8 +2,8 @@
 //!
 //! Everything the parent module and the preparation submodule share lives
 //! here: where the fixtures are, how a manifest's declared dependencies are
-//! read, and the command shape both the preparation and the timed run use, so
-//! the two cannot warm different graphs.
+//! read, and the command shape the preparation and the timed runs use, so the
+//! runnable fixtures cannot warm different graphs.
 
 use std::{
     collections::BTreeSet,
@@ -31,6 +31,13 @@ pub(crate) struct Fixture(&'static str);
 impl Fixture {
     /// The fixture's directory name beneath `tests/fixtures/`.
     pub(crate) fn as_str(self) -> &'static str { self.0 }
+
+    /// Whether the fixture is expected to fail compilation.
+    ///
+    /// Preparation skips it: its dependency graph is a subset of the renamed
+    /// fixture's, and its integration test is the failure the timed assertion
+    /// inspects.
+    pub(crate) fn is_compile_fail(self) -> bool { self.0 == MISSING_RSTEST.0 }
 }
 
 impl fmt::Display for Fixture {
@@ -40,6 +47,10 @@ impl fmt::Display for Fixture {
 /// Fixture directory names under `tests/fixtures/`.
 pub(crate) const PRELUDE_ONLY: Fixture = Fixture("prelude_only");
 pub(crate) const MACROS_DIRECT: Fixture = Fixture("macros_direct");
+/// A consumer that renames its `rstest` dependency to `my_rstest`.
+pub(crate) const RENAMED_RSTEST: Fixture = Fixture("renamed_rstest");
+/// A consumer that omits `rstest`; its test must fail with `rstest-bdd[E003]`.
+pub(crate) const MISSING_RSTEST: Fixture = Fixture("missing_rstest");
 
 /// The crate the `rstest-bdd` facade re-exports, and which a consumer writing
 /// through the prelude must not name.
@@ -48,8 +59,14 @@ pub(crate) const MACROS_CRATE: &str = "rstest-bdd-macros";
 /// The dependency tables a Cargo manifest can declare a crate in.
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
-/// Every fixture this binary drives, in the order the preparation builds them.
-pub(crate) const FIXTURES: [Fixture; 2] = [PRELUDE_ONLY, MACROS_DIRECT];
+/// Every fixture this binary owns, in preparation order.
+///
+/// The compile-fail fixture is included because its lockfile contributes
+/// registry packages to the family's ownership set and its manifest needs a
+/// setup script. `prepare` skips it: the renamed fixture's graph already warms
+/// every dependency its test needs.
+pub(crate) const FIXTURES: [Fixture; 4] =
+    [PRELUDE_ONLY, MACROS_DIRECT, RENAMED_RSTEST, MISSING_RSTEST];
 
 /// Wall-clock bound for one fixture run.
 ///
@@ -64,9 +81,9 @@ pub(crate) fn fixture_directory(fixture: Fixture) -> PathBuf {
     fixtures_root().join(fixture.as_str())
 }
 
-/// The directory holding both consumer fixtures.
+/// The directory holding every consumer fixture.
 ///
-/// The preparation family covers both fixtures but can record one working
+/// The preparation family covers every fixture but can record one working
 /// directory, so it names their common parent rather than either fixture.
 pub(crate) fn fixtures_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")

@@ -1,0 +1,18 @@
+[package]
+name = "rstest-bdd-missing-rstest-fixture"
+version = "0.1.0"
+edition = "2024"
+
+# A consumer that omitted `rstest` entirely. Generated scenario tests carry an
+# `rstest` attribute, so compiling this crate must fail with the actionable
+# `rstest-bdd[E003]` diagnostic rather than a bare `unresolved import rstest`
+# from code the consumer never wrote. The fixture is compile-fail by design:
+# `crates/rstest-bdd/tests/prelude_fixture.rs` asserts the diagnostic and also
+# asserts the bare compiler error is absent.
+#
+# `rstest-bdd` stays the only dependency, including dev-dependencies, so no
+# transitive resolution can satisfy the generated attribute.
+[dependencies]
+rstest-bdd = { path = "../../../../../crates/rstest-bdd", features = ["diagnostics", "test-support"] }
+
+[workspace]

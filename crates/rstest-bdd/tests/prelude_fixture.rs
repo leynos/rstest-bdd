@@ -1,5 +1,4 @@
-//! Builds and runs the two standalone consumer fixtures under
-//! `tests/fixtures/`.
+//! Builds and runs the standalone consumer fixtures under `tests/fixtures/`.
 //!
 //! `prelude_only` is the load-bearing claim of roadmap 11.2.2: a real crate
 //! whose manifest names only `rstest-bdd` and `rstest` writes a complete
@@ -15,10 +14,17 @@
 //! fixture as clean for the wrong reason. It also keeps a compiled consumer of
 //! the direct import path once no example names that crate any more.
 //!
-//! Both fixtures are driven with the shared nested-Cargo helpers. Their cold
-//! dependency graph is compiled by the `nested_fixture_preparation` test that
-//! `.config/nextest.toml` schedules first, so the timed assertions reuse a
-//! stamped tree or fail fast naming `make prepare-nested-fixtures`.
+//! `renamed_rstest` proves both macro entry points address the name the
+//! consuming manifest gave the dependency. `missing_rstest` is its compile-fail
+//! counterpart: the test must fail with the actionable `rstest-bdd[E003]`
+//! diagnostic, and the bare `unresolved import rstest` must be absent.
+//!
+//! Every fixture is driven with the shared nested-Cargo helpers. The runnable
+//! fixtures' cold dependency graph is compiled by the `nested_fixture_preparation`
+//! test that `.config/nextest.toml` schedules first, so the timed assertions
+//! reuse a stamped tree or fail fast naming `make prepare-nested-fixtures`. The
+//! compile-fail fixture reuses the renamed fixture's graph and compiles only its
+//! own test crate in the timed assertion.
 
 use std::io;
 
@@ -30,7 +36,7 @@ mod preparation;
 #[path = "prelude_fixture/support.rs"]
 mod support;
 
-use support::{Fixture, MACROS_CRATE, MACROS_DIRECT, PRELUDE_ONLY};
+use support::{Fixture, MACROS_CRATE, MACROS_DIRECT, MISSING_RSTEST, PRELUDE_ONLY, RENAMED_RSTEST};
 
 /// The family claims its own units and no sibling family's.
 ///
@@ -58,6 +64,7 @@ fn prelude_family_declares_its_owned_packages() -> io::Result<()> {
     for package in [
         "rstest-bdd-prelude-only-fixture",
         "rstest-bdd-macros-direct-fixture",
+        "rstest-bdd-renamed-rstest-fixture",
         "rstest-bdd",
         "rstest-bdd-harness",
         "rstest-bdd-macros",
@@ -76,6 +83,7 @@ fn prelude_family_declares_its_owned_packages() -> io::Result<()> {
     for package in [
         "rstest-bdd-prelude-only-fixture",
         "rstest-bdd-macros-direct-fixture",
+        "rstest-bdd-renamed-rstest-fixture",
         "rstest-bdd",
         "rstest-bdd-harness",
         "rstest-bdd-macros",
@@ -91,7 +99,7 @@ fn prelude_family_declares_its_owned_packages() -> io::Result<()> {
     Ok(())
 }
 
-/// Compile both fixture graphs before the timed assertions run.
+/// Compile the runnable fixtures' graphs before the timed assertions run.
 ///
 /// The name is the one `.config/nextest.toml` schedules with a preparation
 /// budget, and the same one `make prepare-nested-fixtures` selects.
@@ -107,6 +115,46 @@ fn prelude_only_fixture_runs_its_scenario() -> io::Result<()> { run_fixture(PREL
 /// The macro crate's own entry point still works for a consumer that names it.
 #[test]
 fn macros_direct_fixture_runs_its_scenario() -> io::Result<()> { run_fixture(MACROS_DIRECT) }
+
+/// A consumer that renames `rstest` can still write and run scenarios.
+#[test]
+fn renamed_rstest_fixture_runs_its_scenarios() -> io::Result<()> { run_fixture(RENAMED_RSTEST) }
+
+/// Omitting `rstest` fails with the actionable diagnostic, not a bare import.
+#[test]
+fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> {
+    preparation::ensure()?;
+    let environment = support::child_environment()?;
+    let mut command = support::fixture_command(&environment, MISSING_RSTEST, &["--no-run"]);
+    let output = nested_cargo::run_bounded_with_timeout(&mut command, support::RUN_TIMEOUT)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // rustc wraps long diagnostics at the terminal width; collapse the
+    // continuation whitespace so a phrase assertion cannot depend on where it
+    // broke.
+    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(
+        !output.status.success(),
+        "the missing-rstest fixture must fail to compile:\n{stderr}"
+    );
+    assert!(
+        normalized.contains("rstest-bdd[E003]"),
+        "the failure must carry the actionable diagnostic:\n{stderr}"
+    );
+    assert!(
+        normalized.contains("not a direct dependency"),
+        "the diagnostic must name the missing dependency:\n{stderr}"
+    );
+    assert!(
+        normalized.contains("`rstest = \"0.26.1\"`"),
+        "the diagnostic must show the manifest fix:\n{stderr}"
+    );
+    assert!(
+        !normalized.contains("unresolved import"),
+        "the diagnostic must replace the bare unresolved-import error:\n{stderr}"
+    );
+    Ok(())
+}
 
 /// The V-2 manifest claim: the facade and `rstest`, and nothing else.
 ///
@@ -146,6 +194,52 @@ fn prelude_only_fixture_takes_its_rstest_requirement_from_the_workspace() -> io:
         support::dependency_requirement(&fixture, "dev-dependencies", "rstest"),
         expected,
         "the fixture must state the workspace's rstest requirement",
+    );
+    Ok(())
+}
+
+/// The renamed fixture declares the facade and the alias, and nothing else.
+#[test]
+fn renamed_rstest_fixture_declares_only_the_facade_and_alias() -> io::Result<()> {
+    let manifest = support::read_manifest(RENAMED_RSTEST)?;
+    let declared = support::declared_dependencies(&manifest);
+    assert_eq!(
+        declared,
+        ["my_rstest", "rstest-bdd"],
+        "the renamed fixture proves nothing unless `rstest` is reached through \
+         the alias and no canonical entry exists",
+    );
+    Ok(())
+}
+
+/// The renamed fixture's requirement is the workspace's, not a second literal.
+#[test]
+fn renamed_rstest_fixture_takes_its_rstest_requirement_from_the_workspace() -> io::Result<()> {
+    let workspace = support::read_workspace_manifest()?;
+    let fixture = support::read_manifest(RENAMED_RSTEST)?;
+    let expected = support::workspace_requirement(&workspace, "rstest");
+    assert!(
+        expected.is_some(),
+        "the workspace must state a version requirement for rstest",
+    );
+    assert_eq!(
+        support::dependency_requirement(&fixture, "dev-dependencies", "my_rstest"),
+        expected,
+        "the renamed fixture must state the workspace's rstest requirement",
+    );
+    Ok(())
+}
+
+/// The compile-fail fixture declares the facade and no `rstest` entry at all.
+#[test]
+fn missing_rstest_fixture_declares_only_the_facade() -> io::Result<()> {
+    let manifest = support::read_manifest(MISSING_RSTEST)?;
+    let declared = support::declared_dependencies(&manifest);
+    assert_eq!(
+        declared,
+        ["rstest-bdd"],
+        "the compile-fail fixture proves nothing unless `rstest` is absent from \
+         every dependency table",
     );
     Ok(())
 }
