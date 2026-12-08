@@ -60,8 +60,8 @@ wheels = [
 
 [[package]]
 name = "df12-python-lints"
-version = "0.3.0"
-source = { git = "https://github.com/leynos/df12-python-lints.git?rev=v0.3.0#4cf41736cce2f7ba2778882a5c629c044568a0e5" }
+version = "0.4.0"
+source = { git = "https://github.com/leynos/df12-python-lints.git?rev=390ab091270cc3f70ac013deee8ed16f5180d802#390ab091270cc3f70ac013deee8ed16f5180d802" }
 dependencies = [
     { name = "pylint" },
 ]
@@ -385,7 +385,7 @@ python-tools = [
 
 [package.metadata.requires-dev]
 python-tools = [
-    { name = "df12-python-lints", git = "https://github.com/leynos/df12-python-lints.git?rev=v0.3.0" },
+    { name = "df12-python-lints", git = "https://github.com/leynos/df12-python-lints.git?rev=390ab091270cc3f70ac013deee8ed16f5180d802" },
     { name = "hypothesis" },
     { name = "lading", git = "https://github.com/leynos/lading?rev=f2a24c51a59783318f76182053ade0ed1e1cd329" },
     { name = "pathspec", specifier = "==1.1.1" },
