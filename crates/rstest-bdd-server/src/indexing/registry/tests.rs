@@ -101,11 +101,39 @@ fn invalidates_swapped_keyword_entries_by_their_updated_position() {
     registry.replace_rust_file(&final_index);
     // Removing the middle entry swaps the final entry into its slot, so the
     // final entry's recorded position must be re-keyed before it can be
-    // removed by identity.
+    // removed by identity. Assert the displaced keyword entry itself, not only
+    // the per-file maps, or a stale position would leave the wrong entry in
+    // the keyword bucket and this test would still pass.
     registry.invalidate_file(&middle_path);
+    let after_middle = registry.steps_for_keyword(StepType::Given);
+    assert_eq!(
+        after_middle.len(),
+        2,
+        "the first and displaced final entries should remain: {after_middle:?}"
+    );
+    assert_eq!(
+        after_middle.get(1).map(|step| step.source_path.as_path()),
+        Some(final_path.as_path()),
+        "the final entry should occupy the middle entry's slot: {after_middle:?}"
+    );
+
     registry.invalidate_file(&final_path);
+    let remaining = registry.steps_for_keyword(StepType::Given);
+    assert_eq!(
+        remaining.len(),
+        1,
+        "only the first file's keyword entry should remain: {remaining:?}"
+    );
+    assert_eq!(
+        remaining.first().map(|step| step.source_path.as_path()),
+        Some(first_path.as_path()),
+        "the surviving keyword entry must belong to the first file: {remaining:?}"
+    );
+    assert!(
+        remaining.iter().all(|step| step.source_path == first_path),
+        "no keyword entry should survive from an invalidated file: {remaining:?}"
+    );
     assert_eq!(registry.steps_for_file(&first_path).len(), 1);
-    assert_eq!(registry.steps_for_keyword(StepType::Given).len(), 1);
     assert!(registry.steps_for_file(&middle_path).is_empty());
     assert!(registry.steps_for_file(&final_path).is_empty());
 }

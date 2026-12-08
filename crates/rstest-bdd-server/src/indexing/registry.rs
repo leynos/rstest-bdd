@@ -201,10 +201,13 @@ impl StepDefinitionRegistry {
 
     /// Allocate the registry's next step identity.
     ///
-    /// Identities are never reused, so a retired entry can never alias a newer
-    /// one. Allocating `u64::MAX` steps would require more memory than a
-    /// process can address, so overflow handling is deliberately omitted;
-    /// debug builds still trap the arithmetic overflow.
+    /// Identities are monotonic and are never reissued within a registry
+    /// lifetime, so a retired entry can never alias a newer one. The counter
+    /// is cumulative: exhaustion would require more than `u64::MAX` step
+    /// insertions over that lifetime, not merely a large live index, so
+    /// overflow handling is deliberately omitted. Debug builds trap the
+    /// overflow; a release build could only wrap after that unreachable number
+    /// of insertions, which is the assumption this guarantee rests on.
     fn allocate_step_id(&mut self) -> StepId {
         let id = StepId(self.next_id);
         self.next_id += 1;
