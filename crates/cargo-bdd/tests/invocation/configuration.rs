@@ -196,7 +196,7 @@ fn conflicting_parent_and_nested_environment_keys_exit_one(
 
 /// A relative HOME still reaches configuration through the binary.
 ///
-/// Without the discovery adapter, OrthoConfig v0.12 would treat the relative
+/// Without the discovery adapter, `OrthoConfig` v0.12 would treat the relative
 /// home as unusable, find no `skipped = true`, and reject `--json`.
 #[rstest]
 fn relative_home_loads_configuration_through_the_binary(
@@ -218,7 +218,7 @@ fn relative_home_loads_configuration_through_the_binary(
     Ok(())
 }
 
-/// Windows selects USERPROFILE when HOME is unset.
+/// Windows selects `USERPROFILE` when `HOME` is unset.
 #[cfg(windows)]
 #[rstest]
 fn userprofile_supplies_home_when_home_is_unset(
