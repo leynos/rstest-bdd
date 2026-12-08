@@ -216,6 +216,11 @@ pub fn binary_path_in_target_dir(target_directory: &Path, binary_name: BinaryNam
 ///
 /// Performs I/O: spawns a `cargo metadata` subprocess.
 ///
+/// # Errors
+///
+/// Returns the `cargo_metadata::Error` when the subprocess cannot be spawned or
+/// exits unsuccessfully, or when its output cannot be parsed as metadata.
+///
 /// # Examples
 ///
 /// ```no_run
@@ -235,6 +240,13 @@ pub fn target_directory_for_manifest(
 
 /// Locates `binary_name` or builds it via `cargo build --bin <name>` if
 /// absent. Returns a `std::process::Command` ready to execute the binary.
+///
+/// # Errors
+///
+/// Returns [`BinaryLocateError`] when manifest metadata cannot be read, when
+/// `cargo build` cannot be spawned, when the build exits unsuccessfully
+/// (carrying its captured stdout and stderr), or when the binary is still
+/// absent after a successful build.
 ///
 /// # Examples
 ///
@@ -289,7 +301,13 @@ pub fn locate_or_build_binary(
 /// Builds `binary_name` via `cargo build --bin <name>` in `workspace_root`.
 ///
 /// Returns the captured `Output` so callers can include stdout/stderr in
-/// diagnostics. Returns `Err` only when the subprocess cannot be spawned.
+/// diagnostics. A non-zero build status is reported in that `Output`, not as
+/// an error.
+///
+/// # Errors
+///
+/// Returns the `io::Error` from spawning `cargo build` or waiting for it to
+/// exit.
 ///
 /// # Examples
 ///
