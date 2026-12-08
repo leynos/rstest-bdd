@@ -560,7 +560,8 @@ rule's case.
 
 Each composed step retains the source line of the container that declared it.
 The macros emit that line beside the generated step invocation, and the
-generated loop appends `at <feature path>:<line>` to a failure panic and to the
+generated loop appends `at <feature path>:<line>` to the failure it reports (an
+unresolved step, a missing fixture, or a returned handler error) and to the
 `fail_on_skipped` panic. The line is deliberately not added to
 `ExecutionError`: the runtime error stays frontend-neutral, and the fuller
 step-failure context remains issue #934's concern.

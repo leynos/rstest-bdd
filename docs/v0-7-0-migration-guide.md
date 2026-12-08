@@ -126,10 +126,10 @@ each rule-owned case you want to run needs its own binding.
 Each selected case composes its backgrounds independently, and every
 `Scenario Outline` row starts again from the feature and rule backgrounds with
 its own fixtures. If a step in either background fails or requests a skip, the
-remaining steps do not run, and the failure or `fail_on_skipped` panic ends with
-`at <feature path>:<line>` naming the step that terminated the case. A test
-that asserts a complete panic message should expect the new suffix; substring
-assertions keep working.
+remaining steps do not run, and the failure reported by the generated step loop
+or the `fail_on_skipped` panic ends with `at <feature path>:<line>` naming the
+step that terminated the case. A test that asserts a complete panic message
+should expect the new suffix; substring assertions keep working.
 
 ### Wildcard steps follow the previous keyword
 

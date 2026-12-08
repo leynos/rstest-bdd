@@ -144,9 +144,10 @@ declares them: they do not run for feature-level cases, sibling rules, or later
 cases.
 
 If a step in either background fails or requests a skip, the remaining steps do
-not run. A failure panic and the `fail_on_skipped` panic append
-`at <feature path>:<line>` naming the failing or skipping step's own source
-line, including when that step belongs to a background.
+not run. A failure reported by the generated step loop (an unresolved step, a
+missing fixture, or a handler that returns an error) and the `fail_on_skipped`
+panic append `at <feature path>:<line>` naming the failing or skipping step's
+own source line, including when that step belongs to a background.
 
 ### Example feature file
 

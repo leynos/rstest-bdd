@@ -54,7 +54,7 @@
   that use rules: scenarios that previously never ran now generate tests and
   may fail. See the users' guide's "Rules, backgrounds, and tags" section.
 
-- Step failures and `fail_on_skipped` panics now append
+- Generated step-loop failure panics and `fail_on_skipped` panics now append
   `at <feature path>:<line>` naming the failing or skipping step, including
   when that step belongs to a feature or rule `Background`. Rule background
   composition gained behavioural regression coverage for per-case execution,
