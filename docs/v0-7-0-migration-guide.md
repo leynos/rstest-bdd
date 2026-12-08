@@ -107,20 +107,21 @@ a skip that carries no message.
 
 ### Scenarios under `Rule:` now run
 
-`#[scenario]` and `scenarios!` previously read only `Feature::scenarios`, so
-scenarios declared under a Gherkin `Rule:` generated no test and produced no
-diagnostic. They now generate tests. A rule-owned case runs the feature
-background, then its rule background, then its own steps, and inherits feature,
-rule, and scenario tags in that order. `scenarios!` names rule-owned tests
-`{feature_stem}_{rule}_{scenario}`; names of feature-level cases are unchanged,
-and rule-owned cases follow feature-level cases in `index =` order.
+`#[scenario]` and `scenarios!` previously read only `Feature::scenarios`, so an
+unbound scenario declared under a Gherkin `Rule:` generated no test and passed
+silently. A selector that named one could instead fail with a missing-title or
+out-of-range error. Both macros now resolve rule-owned cases. A rule-owned case
+runs the feature background, then its rule background, then its own steps, and
+inherits feature, rule, and scenario tags in that order. `scenarios!` names
+rule-owned tests `{feature_stem}_{rule}_{scenario}`; names of feature-level
+cases are unchanged, and rule-owned cases follow feature-level cases in
+`index =` order.
 
 `scenarios!` now discovers rule-owned cases, so a suite using it will report
 failing or undefined rule scenarios that never ran before. Fix those scenarios,
 or filter them out with `tags =` until they are ready. `#[scenario]` does not
 add tests by itself: an existing binding still selects only its scenario, and
-each rule-owned case you want to run needs its own binding. Rule-owned cases
-follow feature-level cases in `index =` order.
+each rule-owned case you want to run needs its own binding.
 
 ## New scoped-vocabulary model
 
