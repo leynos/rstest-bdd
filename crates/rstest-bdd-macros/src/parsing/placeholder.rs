@@ -49,8 +49,17 @@ pub struct PlaceholderError {
 ///
 /// # Returns
 ///
-/// The text with all placeholders substituted, or an error if any placeholder
-/// references a column that doesn't exist in the headers.
+/// The text with all placeholders substituted.
+///
+/// # Errors
+///
+/// Returns [`PlaceholderError`] naming the first placeholder whose column is
+/// absent from `headers`, together with the headers that were available.
+///
+/// # Panics
+///
+/// Panics when `row` is shorter than `headers`. That mismatch indicates a
+/// parsing bug in the Examples-table reader rather than invalid user input.
 ///
 /// # Examples
 ///

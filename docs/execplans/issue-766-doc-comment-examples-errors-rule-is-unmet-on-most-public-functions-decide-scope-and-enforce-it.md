@@ -84,22 +84,23 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - The examples checker could become a maintenance liability. Mitigation: a
   narrow surface (crate-root re-exports, `lib.rs` functions, proc-macro entry
   points), an allowlist that must shrink, and an ADR recording the scope.
-- Clippy's `missing_errors_doc` covers reachable public functions, which is a
-  wider surface than the examples checker. Mitigation: remediate first, then
-  deny, as separate commits.
+- Clippy's `missing_errors_doc` and the examples checker use different surfaces:
+  the lint covers every exported function, while the checker covers the curated
+  crate-root surface. Mitigation: state both boundaries in the policy and ADR,
+  and remediate the measured public gap before denying the lint.
 
 ## Progress
 
 - [x] 2026-12-08: renamed the branch, set the Lody session title, and linked the
   session from issue #766.
-- [ ] 2026-12-08: Phase 1, document the scope in `AGENTS.md`,
+- [x] 2026-12-08: Phase 1, documented the scope in `AGENTS.md`,
   `docs/developers-guide.md`, ADR-0031, and `docs/contents.md`.
 - [ ] 2026-12-08: Phase 2, add `# Errors` sections to every documented
   `Result`-returning public function.
 - [ ] 2026-12-08: Phase 3, deny `clippy::missing_errors_doc` and pass
   `make lint`.
-- [ ] 2026-12-08: Phase 4, add the examples checker, allowlist, tests, and the
-  `make lint` wiring.
+- [x] 2026-12-08: Phase 4, added the examples checker, allowlist, tests, and
+  the `make lint` wiring.
 - [ ] 2026-12-08: push, open a draft pull request, pass CodeRabbit and CI, and
   merge.
 
@@ -109,11 +110,25 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   all reconnaissance used grep and direct file reads.
 - 2026-12-08: `CRUSH.md` is a symlink to `AGENTS.md`; editing one automatically
   satisfies the byte-identical requirement.
-- 2026-12-08: a corrected text scan found 10 `pub fn` items returning `Result`
-  without `# Errors` in library sources (3 macros, 1 server, 6 harness), not
-  the audit's 57. The audit counted all crate-local `pub fn` items, including
-  private modules and binary-crate internals; Clippy's reachability rule is the
-  enforcement authority for Phase 3.
+- 2026-12-08: a corrected text scan found 9 `pub fn` items returning a generic
+  `Result<...>` without `# Errors` in library sources (3 macros, 6 harness),
+  not the audit's 57. Requiring the generic argument avoids false positives
+  such as `InitializeResult`, a struct. The audit counted every nominal
+  `pub fn`, including restricted visibility, private modules, test support, and
+  binary-crate internals.
+- 2026-12-08: Clippy's `missing_errors_doc` lints only exported functions and
+  returns early when any parent item carries `#[doc(hidden)]`
+  (`clippy_lints/src/doc/missing_headers.rs`, checked against the master
+  source). The 9 measured `pub fn` items are therefore not currently
+  lint-flagged: three live in private modules and six in `#[doc(hidden)]`
+  modules. `missing_errors_doc` is in the `pedantic` group, which the workspace
+  already enables, so Phase 3's explicit `deny` hardens the policy rather than
+  closing a live failure.
+- 2026-12-08: a scan that included `pub(crate)` and `pub(super)` roles found
+  108 items without `# Errors` in the five audit crates. That exceeds the
+  plan's estimate by more than the 20-item tolerance, so Phase 2 is re-scoped
+  to the 9 exact `pub fn` items; internal helpers remain documented by
+  `missing_docs` and are outside the error-contract policy.
 
 ## Decision log
 
@@ -126,6 +141,12 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - 2026-12-08: The checker checks functions rather than every item because
   `AGENTS.md` states the rule for function documentation and the issue measures
   `pub fn` counts.
+- 2026-12-08: Phase 2 re-scoped from the audit's approximate 57 to the 9 exact
+  `pub fn` items. The tolerance was triggered by the 108-item
+  restricted-visibility count; the policy states `# Errors` for public
+  functions, and Clippy flags none of the current reachable functions. Fixing
+  the 9 closes the nominal public gap without adding ceremonial sections to
+  private helpers.
 - 2026-12-08: Error documentation uses Clippy's `missing_errors_doc` rather than
   a bespoke checker because the compiler already resolves reachability.
 - 2026-12-08: Allowlist identity is `<repository-relative path>:<item name>`,

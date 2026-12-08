@@ -19,6 +19,11 @@ mod prop_tests;
 
 /// Copies a single file, creating parent directories as needed.
 ///
+/// # Errors
+///
+/// Returns an `io::Error` when the destination's parent directory cannot be
+/// created or when reading the source or writing the destination fails.
+///
 /// ```
 /// use std::{
 ///     fs,
@@ -158,6 +163,14 @@ fn reject_overlapping_copy_dir_tree_paths(source: &Path, destination: &Path) -> 
 ///
 /// The `source` path itself and any symlinks beneath it are rejected so a
 /// malicious or accidental link cannot escape the tree or create copy loops.
+///
+/// # Errors
+///
+/// Returns an `io::Error` when either path is a symlink, when the paths
+/// overlap (the destination contains or equals the source), when the source
+/// cannot be read, when the destination cannot be removed or created, or when
+/// an entry cannot be copied. A symlink inside the tree is reported as
+/// [`io::ErrorKind::InvalidInput`].
 ///
 /// ```
 /// use std::{
