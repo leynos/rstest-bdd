@@ -81,9 +81,9 @@ fn workspace_root() -> PathBuf {
 
 /// The inputs whose change invalidates a prepared build.
 ///
-/// Both fixtures depend on workspace crates by path, so a change to any crate
-/// source or manifest can alter what they compile, and a lockfile change can
-/// alter the versions they resolve. The fixtures themselves live under
+/// The prepared fixtures depend on workspace crates by path, so a change to any
+/// crate source or manifest can alter what they compile, and a lockfile change
+/// can alter the versions they resolve. The fixtures themselves live under
 /// `crates/`, so the same walk covers them. `nested_cargo::input_hash` skips
 /// every `target` directory, so build output never invalidates its own stamp.
 ///
