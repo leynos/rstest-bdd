@@ -1,0 +1,7 @@
+error: `#[scenario(..., attributes = [])]` emits no test wrapper, so a scenario outline's Examples rows cannot be run. Select a row-free scenario by `index` or `name`, or restore a test attribute policy.
+  --> tests/fixtures_macros/scenario_callable_outline.rs:19:18
+   |
+19 |     attributes = [],
+   |                  ^^
+   |
+   = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

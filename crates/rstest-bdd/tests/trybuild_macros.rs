@@ -144,6 +144,7 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenarios_autodiscovery_invalid_path.rs"),
         MacroFixtureCase::from("scenario_harness_invalid.rs"),
         MacroFixtureCase::from("scenario_attributes_invalid.rs"),
+        MacroFixtureCase::from("scenario_callable_outline.rs"),
         MacroFixtureCase::from("scenarios_harness_invalid.rs"),
         MacroFixtureCase::from("scenarios_attributes_invalid.rs"),
         MacroFixtureCase::from("scenario_harness_not_default.rs"),
