@@ -1067,11 +1067,12 @@ addition as a permitted minor change, so `cargo-semver-checks` does not report
 it. The recorded surface makes every addition a visible decision in review.
 
 The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
-`PUBLIC_API_TOOLCHAIN`, both defined in the `Makefile` and repeated in CI. It
-refuses to run when the installed tool's version differs from the pin, so a
-tool upgrade cannot silently rewrite the surface. The published comparison
-needs registry access; the Python gate sets `CARGO_NET_OFFLINE=false` for its
-own `cargo public-api` children only.
+`PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and
+repeated in CI; the toolchain is the same nightly the repository installs for
+rustfmt. The gate refuses to run when the installed tool's version differs from
+the pin, so a tool upgrade cannot silently rewrite the surface. The published
+comparison needs registry access; the Python gate sets
+`CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only.
 
 A difference exits `1` and prints a unified diff. A deliberate change is
 recorded in the same pull request with `make update-public-api`; the recording
