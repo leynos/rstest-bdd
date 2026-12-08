@@ -1,0 +1,203 @@
+# Skip scenarios without unwinding under `panic = "abort"` and Cranelift
+
+This ExecPlan is a living document. The sections `Progress`,
+`Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must
+be kept up to date as work proceeds.
+
+This document must be maintained in accordance with `AGENTS.md`.
+
+## Purpose / Big Picture
+
+`rstest_bdd::skip!` records a skipped scenario by raising a `SkipRequest` panic
+payload that a generated step wrapper catches with `catch_unwind`. That works
+only where panics unwind. A build compiled with `panic = "abort"`, or with the
+Cranelift backend shipped by rustup (which cannot unwind), aborts the whole
+test process instead of recording the skip.
+
+After this change an author can skip a scenario in two additional ways that do
+not unwind:
+
+1. A scenario precondition declared with
+   `#[scenario(path = "…", skip_unless = predicate)]`, where `predicate` is a
+   `fn() -> Result<(), E>` with `E: Display`. The generated test evaluates it
+   before any step runs and records the scenario as skipped when it returns
+   `Err`.
+2. A step returning `StepResult<T>` that returns
+   `rstest_bdd::skipped("reason")`, which constructs
+   `Err(StepError::Skipped { .. })`; the generated wrapper recognises that
+   variant and returns `StepExecution::Skipped` directly.
+
+Both routes reuse the existing skip reporting, `@allow_skipped` tag handling and
+`fail_on_skipped` policy, so a scenario skipped this way is indistinguishable
+from a `skip!` skip in reports and policy. `skip!` remains supported and
+documented as requiring unwinding.
+
+Observable success: a dedicated test binary compiled with
+`CARGO_PROFILE_TEST_PANIC=abort` on nightly (`-Z panic-abort-tests`) records
+both new skip routes without aborting, and the same routes behave identically
+in the normal unwinding test suite.
+
+## Progress
+
+- [x] (2026-12-08) Renamed branch, set the Lody session title, and linked the
+  session from issue #941.
+- [x] (2026-12-08) Surveyed skip, wrapper, scenario codegen, return dispatch,
+  reporting, and CI surfaces; validated `panic = "abort"` test execution with a
+  scratch probe.
+- [ ] Milestone 1: return-value skip (`StepError::Skipped`,
+  `rstest_bdd::skipped`, type-identity probe, wrapper mapping).
+- [ ] Milestone 2: `#[scenario(skip_unless = …)]` parsing, codegen and
+  pre-step skip recording.
+- [ ] Milestone 3: behavioural, abort-profile and parser-neutral tests.
+- [ ] Milestone 4: documentation (macro docs, users' guide, design record),
+  full gates, CodeRabbit, PR and merge.
+
+## Surprises & Discoveries
+
+- `CARGO_PROFILE_TEST_PANIC=abort cargo +nightly test -Z panic-abort-tests`
+  produces `cfg(panic = "abort")` in the test target even though Cargo prints
+  `warning: 'panic' setting is ignored for 'test' profile`. A scratch probe
+  confirmed that `catch_unwind` does not catch in that build, so the probe is a
+  real abort-mode witness.
+- The generated scenario loop declares `__rstest_bdd_steps` inside the loop
+  function; the diagnostics skip handler reads it after the loop, so a
+  precondition guard must wrap only the `for`, not the whole loop block.
+- `StepError` is formatted through one `step_error_message!` match; a new
+  variant forces a decision about localization. `Skipped` carries a user
+  message, so it is rendered directly rather than through Fluent.
+
+## Decision Log
+
+- Decision: represent a returned skip as a new `StepError::Skipped { message }`
+  variant and have `rstest_bdd::skipped` return `StepResult<T>`. Rationale:
+  `StepResult<T>` is the documented fallible step alias, the variant is
+  explicitly proposed by issue #941, and no `Any`, `'static`, `Send` or `Error`
+  bound is added to existing step error types.
+- Decision: detect the variant with a compile-time type-identity probe
+  (`StepSkipProbe<'_, Result<T, StepError>>` inherent method plus a blanket
+  trait fallback), not a runtime downcast. Rationale: borrowed error types keep
+  working; the probe follows the existing `StepReturnProbe` method-resolution
+  pattern recorded in ADR-0019.
+- Decision: the precondition signature is `fn() -> Result<(), E>` with
+  `E: Display`; the `Err` display text becomes the skip reason. Rationale:
+  `Result<(), String>` from the issue is the common case, and `Display` admits
+  existing error types without a new trait.
+- Decision: a precondition skip records all steps as bypassed in diagnostics
+  by treating a missing skip index as "before step 0". Rationale: the steps
+  genuinely did not run, and the existing handler already uses the index to
+  slice the bypassed list.
+- Decision: the abort proof is an opt-in Make target run on the Linux CI lane
+  with the pinned nightly already installed for rustfmt, rather than a
+  workspace-wide `panic = "abort"` test profile. Rationale: the workspace suite
+  contains `#[should_panic]` and `catch_unwind` tests that legitimately require
+  unwinding.
+
+## Outcomes & Retrospective
+
+To be completed.
+
+## Context and orientation
+
+The runtime crate is `crates/rstest-bdd`. `src/skip.rs` owns `SkipRequest`, the
+`skip!` panic payload and thread-local scope tracking. `src/step_return.rs` is
+the hidden type-directed bridge that normalises a step's return value into
+`Result<Option<Box<dyn Any>>, String>`;
+`crates/rstest-bdd-macros/src/ codegen/wrapper/emit/assembly/` emits
+synchronous and asynchronous wrappers around it.
+`crates/rstest-bdd/src/execution/mod.rs` maps `Ok(StepExecution::Skipped)` to
+`ExecutionError::Skip`, which both the generated scenario loop and the
+parser-neutral runner turn into a skipped scenario.
+
+Scenario generation lives in `crates/rstest-bdd-macros/src/codegen/scenario`.
+`#[scenario]` arguments are parsed in `src/macros/scenario/args.rs` into
+`ScenarioArgs`, projected through `ScenarioConfig` and `ScenarioMetadata`, and
+assembled into the generated test by `runtime::assemble_test_tokens` (plain) or
+`runtime::harness::assemble_test_tokens_with_harness` (harness path).
+`scenarios!` builds the same `ScenarioConfig` in
+`src/macros/scenarios/test_generation/mod.rs` and passes no precondition.
+
+## Constraints
+
+- No `unsafe` code, no process-wide environment mutation, no global test
+  serialization added to production paths.
+- No new bound on existing step error types (`Any`, `'static`, `Send`, `Error`).
+- Generated code must remain valid for both `#[scenario]` and `scenarios!`, sync
+  and async, plain and harness paths.
+- `skip!` semantics and reports must not change.
+- Source files stay within 400 lines; modules keep `//!` documentation; all
+  assertions carry diagnostics; en-GB-oxendict spelling.
+- ExecPlan files are excluded from any size budget.
+
+## Tolerances (exception triggers)
+
+- More than 900 net lines of code (production plus tests, excluding this plan)
+  requires a pause and review.
+- More than 350 net lines of documentation (excluding this plan) requires a
+  pause and review.
+- Any change to the public shape of `ExecutionError`, `ScenarioStatus`,
+  `ScenarioOutcome`, or the reporting schema requires a pause and review.
+- A gate failure that cannot be explained by a cited log and a concrete fix
+  requires escalation.
+
+## Risks
+
+- The type-identity probe may not select the inherent implementation in generic
+  positions. Mitigation: probe a concrete value inside the generated wrapper,
+  exactly as `StepReturnProbe` already does, and test the selection directly.
+- Abort-mode test execution depends on nightly `-Z panic-abort-tests`.
+  Mitigation: pin the already-installed rustfmt nightly and add a
+  `cfg(panic = "abort")` guard test so the lane cannot pass in unwind mode.
+- Diagnostics bypassed-step recording is feature-gated; a mistake there is
+  invisible in `default-features = false` builds. Mitigation: keep the emitted
+  call unconditional and the runtime helper's non-diagnostics branch a no-op.
+
+## Verification plan
+
+Invariants to establish:
+
+- INV-1: A step returning `Err(StepError::Skipped { message })` yields
+  `StepExecution::Skipped { message }` from both sync and async wrappers.
+- INV-2: Any other returned `Err` still becomes `StepError::ExecutionError`
+  with the `Display` text, and any `Ok` still becomes a payload.
+- INV-3: `#[scenario(skip_unless = p)]` records a skipped scenario with `p`'s
+  `Err` text, records no step as executed, and never enters the scenario body.
+- INV-4: `fail_on_skipped` and `@allow_skipped` produce the same
+  `forced_failure` value and panic/no-panic behaviour as a `skip!` skip.
+- INV-5: Both new routes work in a test binary compiled with
+  `panic = "abort"`.
+
+Verification methods:
+
+- Unit tests in `crates/rstest-bdd/src/step_return.rs` (or its tests) for the
+  probe selection and normalisation outcomes, plus `step_return_dispatch.rs`
+  structural tests.
+- Collector tests in `crates/rstest-bdd/tests/skip_without_unwinding.rs` that
+  call generated scenario functions directly and drain `rstest_bdd::reporting`
+  records, asserting status, message and flags.
+- A parser-neutral runner test that runs a plan whose step returns
+  `rstest_bdd::skipped(...)` and asserts `ScenarioStatus::Skipped`.
+- `make test-skip-abort`, which runs the same binary under
+  `CARGO_PROFILE_TEST_PANIC=abort` on nightly and includes a
+  `cfg(panic = "abort")` guard.
+- Non-vacuity: the return-value test fails if the wrapper maps the variant to
+  `ExecutionError`; the abort guard fails if the profile is unwind; the
+  precondition test's step panics if it is entered.
+
+Axioms: Cargo applies `CARGO_PROFILE_TEST_PANIC=abort` to the test target under
+`-Z panic-abort-tests`; `catch_unwind` cannot recover in that build (both
+observed on this host).
+
+## Milestones
+
+1. Return-value skip. Add `StepError::Skipped`, `rstest_bdd::skipped`, the skip
+   probe and `StepReturnOutcome`; update both wrappers and the parser-neutral
+   normalisation; tests. Acceptance: focused `cargo test` for `rstest-bdd` and
+   `rstest-bdd-macros` passes.
+2. Precondition. Parse `skip_unless`, thread it through `ScenarioConfig` and
+   `ScenarioMetadata`, emit the predicate check and guard the step loop, record
+   bypassed steps from index 0. Acceptance: macro tests plus the collector test.
+3. Abort and regression coverage. Add the abort Make target and CI step; run
+   the abort lane. Acceptance: `make test-skip-abort` passes.
+4. Documentation and delivery. Update `skip!` docs, `#[scenario]` reference and
+   skip section, add ADR-0031, run `make check-fmt`, `make lint`, `make test`,
+   `make test-workflow-contracts`, CodeRabbit review, then push a draft PR.
