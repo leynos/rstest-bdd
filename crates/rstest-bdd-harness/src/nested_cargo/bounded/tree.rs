@@ -4,6 +4,14 @@
 //! safe API, so ending the tree needs no `unsafe` and no helper process. This
 //! module is compiled only with the `nested-cargo-process-tree` feature, which
 //! the test crates enable and nested fixtures do not.
+//!
+//! Spawning and killing use the wrapper; completion uses the leader underneath
+//! it. `process-wrap` 10 reports a Windows job-object child as running until
+//! every process in the job has exited, while this module must release the
+//! caller as soon as the leader exits: a descendant that survives its parent
+//! only gets the bounded output drain (`DRAIN_GRACE`), never a longer wait.
+//! Asking the leader's own child also avoids a Unix trap where the wrapper
+//! reaps the leader before its inner `std::process::Child` can report it.
 
 use std::{
     io,
@@ -54,8 +62,22 @@ impl Spawned {
     /// Take the piped standard error, once.
     pub(super) fn take_stderr(&mut self) -> Option<ChildStderr> { self.0.stderr().take() }
 
-    /// Poll the child without blocking.
-    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.0.try_wait() }
+    /// Poll the direct child without blocking.
+    ///
+    /// The inner child is the leader, so this reports the leader's exit rather
+    /// than the wrapper's completion rule. On Windows in `process-wrap` 10 the
+    /// job-object wrapper keeps reporting `None` until the whole job empties;
+    /// using it here would turn "leader finished, a descendant lingers" into a
+    /// timeout. Output collection already bounds such a descendant.
+    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        // Windows queues a job notification per process start and exit. Asking
+        // the wrapper consumes them so a long build cannot grow the port's
+        // queue; its answer is ignored because completion is the leader's, and
+        // a bookkeeping error must not end an otherwise healthy command.
+        #[cfg(windows)]
+        let _ = self.0.try_wait();
+        self.0.inner_mut().try_wait()
+    }
 
     /// End the child and its descendants, then reap the direct child within
     /// [`REAP_BOUND`].
@@ -75,7 +97,7 @@ impl Spawned {
             let _ = self.0.inner_mut().start_kill();
         }
         let deadline = Instant::now() + REAP_BOUND;
-        while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < deadline {
+        while matches!(self.0.inner_mut().try_wait(), Ok(None)) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
     }

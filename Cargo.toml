@@ -39,7 +39,10 @@ regex = "1.12.2"
 thiserror = "2.0"
 # A Unix process group and a Windows job object behind a safe API, so a timed-out
 # nested command takes its descendants with it without `unsafe` in this tree.
-process-wrap = { version = "9.0.1", default-features = false, features = ["std", "process-group", "job-object"] }
+# The 10.x floor is load-bearing: a Windows child is created suspended for job
+# assignment, and 10.x terminates it when assignment or thread resumption fails
+# instead of returning the error with the child still suspended.
+process-wrap = { version = "10.0.2", default-features = false, features = ["std", "process-group", "job-object"] }
 derive_more = { version = "2.1", features = ["deref", "from", "into_iterator"] }
 quote = "1"
 syn = { version = "3", features = ["full", "extra-traits", "visit"] }
