@@ -1813,7 +1813,7 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under the `local` profile                                        |
 | nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under the `local` profile                                       |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
-| Job `timeout-minutes`    | the whole job                      | the coverage jobs in `ci.yml` and `coverage-main.yml`                                   | 330 m on the Linux lane (240 m + the 90 m feature-off step); 240 m otherwise |
+| Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
@@ -1882,7 +1882,10 @@ The blocking `--no-default-features` leg runs after coverage and outside the
 watchdog's window, so the job ceiling adds its own 90-minute `timeout-minutes`:
 240 m + 90 m = 330 m. That step budget is the outermost bound for the leg; the
 job timer stays above it, so an overrun is reported by the step rather than as
-a cancelled job whose log is discarded.
+a cancelled job whose log is discarded. The ceiling belongs to the shared
+`build-test` job, so the two Windows lanes inherit it; their own 165-minute
+coverage watchdog still bounds their runs, and neither carries the feature-off
+step.
 
 ### The cargo watchdog is the tier nobody expects
 
@@ -2495,19 +2498,22 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `workflow_queries`, `publish_report_support`, `lockfile_refresh_support`,
 `lading_pins`, `timeout_budgets`, `nextest_config`, `strict_workflow_loader`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
-`coverage_support`, `coverage_lane_pairs`, `runner_label_support`, and
-`job_name_support` — are private to the directory. They are importable only
-because pytest puts the test directory on `sys.path`, and nothing outside
-`tests/workflow_contracts` imports them.
+`feature_off_probes`, `coverage_support`, `coverage_lane_pairs`,
+`runner_label_support`, and `job_name_support` — are private to the directory.
+They are importable only because pytest puts the test directory on `sys.path`,
+and nothing outside `tests/workflow_contracts` imports them.
 
-`feature_off_lane` owns the identity and script shape of the blocking
+`feature_off_lane` owns the identity and command shape of the blocking
 `--no-default-features` lane in `ci.yml`. It locates the step by name rather
-than by its flags, asserts the package selection, both feature-graph probes,
-the preparation-then-suite order, and the pull-request guard, and exposes the
-one direct-runner exemption `runner_placement_test` consumes. Its contract test
-is `feature_off_lane_test`, which drives the detector over synthetic steps for
-the missing, duplicated, flag-lost, and widened cases, so the repository's
-single correct instance cannot make a broken detector look green.
+than by its flags, asserts the package selection, the preparation-then-suite
+order without a positional suite filter, and the pull-request guard, and
+exposes the one direct-runner exemption `runner_placement_test` consumes.
+`feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'` probes
+and the separate positive and rejecting assertions they feed. Their contract
+test is `feature_off_lane_test`, which drives both detections over synthetic
+steps for the missing, duplicated, flag-lost, widened, filtered, and
+assertion-lost cases, so the repository's single correct instance cannot make a
+broken detector look green.
 
 `cache_step_support` owns the anatomy of a cache step: the approved action and
 its pinned ref, the predicates that recognize a restore or save step, the guard

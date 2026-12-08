@@ -21,13 +21,16 @@ permitted direct runner is this crate-level leg.
 
 See Also
 --------
+feature_off_probes : The feature-graph probe assertions consumed here.
 feature_off_lane_test : The contracts that drive these helpers.
 runner_placement_test : The placement contract that consumes the exemption.
 """
 
+import shlex
 import typing as typ
 
 from cache_step_support import runs_workspace_tests
+from feature_off_probes import probe_violations, script_lines
 from guard_conditions import (
     UnknownContextError,
     UnsupportedGuardError,
@@ -57,10 +60,8 @@ TEST_DRIVER = "cargo test"
 PREPARATION_FILTER = "nested_fixture_preparation"
 #: One preparation invocation and one full-suite invocation.
 EXPECTED_TEST_COMMANDS = 2
-#: Probes that make the negative feature-graph assertion non-vacuous.
-DEFAULT_PROBE = "cargo tree -p rstest-bdd -e features"
-FEATURE_OFF_PROBE = "cargo tree -p rstest-bdd --no-default-features -e features"
-FEATURE_MARKER = 'feature "diagnostics"'
+#: Options whose value is not a positional test filter.
+_VALUE_OPTIONS = ("-p", "--package")
 
 #: Guards that would silently weaken the lane if the condition were wrong.
 _LINUX_PULL_REQUEST = {"runner.os": "Linux", "github.event_name": "pull_request"}
@@ -186,32 +187,6 @@ def feature_off_step(job_steps: list[dict[str, object]]) -> dict[str, object]:
     return matches[0]
 
 
-def _script_lines(step: dict[str, object]) -> list[str]:
-    """Return the non-comment lines of a step's script, continuations joined.
-
-    A shell continuation splits one command across lines, and a detector that
-    read the lines separately would see the filter's argument without the
-    driver that owns it. The join happens before the commands are selected,
-    so the property under test is read from a whole command.
-
-    Returns
-    -------
-    list[str]
-        The script's lines, stripped, with comments and blank lines removed.
-    """
-    script = str(step.get("run", "")).replace("\\\n", " ")
-    return [
-        line.strip()
-        for line in script.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-
-
-def _normalized_script(step: dict[str, object]) -> str:
-    """Return the script with continuations joined into one run of spaces."""
-    return " ".join(str(step.get("run", "")).replace("\\\n", " ").split())
-
-
 def _is_test_command(line: str) -> bool:
     """Report whether a script line invokes cargo's test driver."""
     return line == TEST_DRIVER or line.startswith(f"{TEST_DRIVER} ")
@@ -228,7 +203,13 @@ def _command_violations(line: str) -> list[str]:
         violations.append(f"does not build every target with {TARGETS_FLAG!r}")
     violations.extend(
         f"carries {forbidden!r}, which widens or cancels the leg"
-        for forbidden in ("--all-features", "--workspace", "$(CARGO_FLAGS)")
+        for forbidden in (
+            "--all-features",
+            "--workspace",
+            "--features",
+            "-F",
+            "$(CARGO_FLAGS)",
+        )
         if forbidden in line
     )
     return violations
@@ -250,6 +231,44 @@ def _selection_violations(commands: list[str]) -> list[str]:
     return violations
 
 
+def _positional_arguments(line: str) -> list[str]:
+    """Return the test filter, if any, a ``cargo test`` command passes.
+
+    Cargo accepts a positional test-name filter after its options. A suite
+    invocation that carries one runs a subset while looking like the full
+    suite, so the filter is read rather than inferred from the absence of the
+    preparation name. Options that take a separate value are consumed with it;
+    ``--`` hands every following token to the test binary and is treated the
+    same way.
+
+    Parameters
+    ----------
+    line : str
+        One ``cargo test`` command line.
+
+    Returns
+    -------
+    list[str]
+        The positional tokens after ``cargo test``, in command order.
+    """
+    tokens = shlex.split(line)
+    tokens = tokens[2:] if tokens[:2] == ["cargo", "test"] else tokens
+    positionals: list[str] = []
+    index = 0
+    while index < len(tokens):
+        word = tokens[index]
+        if word == "--":
+            positionals.extend(tokens[index + 1 :])
+            break
+        if word in _VALUE_OPTIONS:
+            index += 2
+            continue
+        if not word.startswith("-"):
+            positionals.append(word)
+        index += 1
+    return positionals
+
+
 def _is_out_of_order(
     commands: list[str], preparation: list[str], suite: list[str]
 ) -> bool:
@@ -257,6 +276,26 @@ def _is_out_of_order(
     if not preparation or not suite:
         return False
     return commands.index(preparation[0]) > commands.index(suite[0])
+
+
+def _filter_violations(preparation: list[str], suite: list[str]) -> list[str]:
+    """Return the violations of each command's positional filter."""
+    violations = []
+    for line in suite:
+        filters = _positional_arguments(line)
+        if filters:
+            violations.append(
+                f"{line!r} must not pass a test filter, which would run only "
+                f"matching tests; got {filters!r}"
+            )
+    for line in preparation:
+        filters = _positional_arguments(line)
+        if filters != [PREPARATION_FILTER]:
+            violations.append(
+                f"{line!r} must pass only the {PREPARATION_FILTER!r} filter; "
+                f"got {filters!r}"
+            )
+    return violations
 
 
 def _preparation_violations(commands: list[str]) -> list[str]:
@@ -271,37 +310,9 @@ def _preparation_violations(commands: list[str]) -> list[str]:
         )
     if len(suite) != 1:
         violations.append(f"must run the unfiltered suite exactly once, got {suite!r}")
+    violations.extend(_filter_violations(preparation, suite))
     if _is_out_of_order(commands, preparation, suite):
         violations.append("must prepare the fixtures before running the suite")
-    return violations
-
-
-def _probe_violations(step: dict[str, object]) -> list[str]:
-    """Return the violations of the feature-graph probes.
-
-    The marker must appear in a ``grep`` command, not merely somewhere in the
-    script: a comment that names it would otherwise satisfy the contract while
-    the probe that makes the negative assertion non-vacuous was removed.
-
-    Returns
-    -------
-    list[str]
-        One message per missing probe or missing marker assertion.
-    """
-    script = _normalized_script(step)
-    violations = [
-        f"must probe the feature graph with {probe!r}"
-        for probe in (DEFAULT_PROBE, FEATURE_OFF_PROBE)
-        if probe not in script
-    ]
-    asserts_marker = any(
-        "grep" in line and FEATURE_MARKER in line for line in _script_lines(step)
-    )
-    if not asserts_marker:
-        violations.append(
-            f"must assert the {FEATURE_MARKER!r} marker in a grep probe rather "
-            "than trust the flags"
-        )
     return violations
 
 
@@ -326,11 +337,11 @@ def feature_off_command_violations(step: dict[str, object]) -> list[str]:
         shape. The messages name the offending command so a failure points at
         the text rather than only at the contract.
     """
-    commands = [line for line in _script_lines(step) if _is_test_command(line)]
+    commands = [line for line in script_lines(step) if _is_test_command(line)]
     return [
         *_selection_violations(commands),
         *_preparation_violations(commands),
-        *_probe_violations(step),
+        *probe_violations(step),
     ]
 
 

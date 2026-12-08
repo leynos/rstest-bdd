@@ -805,15 +805,18 @@ jobs:
           RUST_BACKTRACE: '0'
         run: |
           set -euo pipefail
-          with_default="$(cargo tree -p rstest-bdd -e features)"
-          grep -qF 'feature "diagnostics"' <<<"$with_default" || {
+          with_default="$(
+            cargo tree -p rstest-bdd --depth 0 --format '{f}'
+          )"
+          grep -qF 'diagnostics' <<<"$with_default" || {
             echo '::error title=feature-off-lane::the default graph lacks diagnostics; the negative probe would be vacuous' >&2
             exit 1
           }
           without_default="$(
-            cargo tree -p rstest-bdd --no-default-features -e features
+            cargo tree -p rstest-bdd --no-default-features --depth 0 \
+              --format '{f}'
           )"
-          if grep -qF 'feature "diagnostics"' <<<"$without_default"; then
+          if grep -qF 'diagnostics' <<<"$without_default"; then
             echo '::error title=feature-off-lane::the no-default graph still resolves diagnostics' >&2
             exit 1
           fi

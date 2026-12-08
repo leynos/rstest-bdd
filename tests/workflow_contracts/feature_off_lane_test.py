@@ -38,10 +38,14 @@ from workflow_support import steps
 #: coincidence of the whole text.
 VALID_SCRIPT = """\
 set -euo pipefail
-with_default="$(cargo tree -p rstest-bdd -e features)"
-grep -qF 'feature "diagnostics"' <<<"$with_default"
-without_default="$(cargo tree -p rstest-bdd --no-default-features -e features)"
-if grep -qF 'feature "diagnostics"' <<<"$without_default"; then
+with_default="$(
+  cargo tree -p rstest-bdd --depth 0 --format '{f}'
+)"
+grep -qF 'diagnostics' <<<"$with_default"
+without_default="$(
+  cargo tree -p rstest-bdd --no-default-features --depth 0 --format '{f}'
+)"
+if grep -qF 'diagnostics' <<<"$without_default"; then
   exit 1
 fi
 cargo test -p rstest-bdd --all-targets --no-default-features \\
@@ -248,10 +252,13 @@ def test_the_preparation_must_come_before_the_suite() -> None:
 
 def test_a_missing_feature_graph_probe_is_refused() -> None:
     """The lane must prove the marker is visible before it asserts absence."""
-    script = VALID_SCRIPT.replace(
-        'with_default="$(cargo tree -p rstest-bdd -e features)"\n', ""
+    lines = VALID_SCRIPT.splitlines()
+    start = next(
+        index for index, line in enumerate(lines) if line.startswith("with_default=")
     )
-    violations = _violations_for(script)
+    end = next(index for index in range(start, len(lines)) if lines[index] == ')"')
+    del lines[start : end + 1]
+    violations = _violations_for("\n".join(lines))
     assert any(
         "must probe the feature graph" in violation for violation in violations
     ), f"a missing positive probe must be reported, got {violations}"
@@ -263,8 +270,43 @@ def test_a_probe_without_the_marker_assertion_is_refused() -> None:
         line for line in VALID_SCRIPT.splitlines() if "grep -qF" not in line
     )
     violations = _violations_for(script)
-    assert any("in a grep probe" in violation for violation in violations), (
+    assert any("must assert" in violation for violation in violations), (
         f"a probe without the marker assertion must be reported, got {violations}"
+    )
+
+
+def test_a_missing_negative_graph_assertion_is_refused() -> None:
+    """The positive grep must not stand in for the rejecting branch."""
+    lines = VALID_SCRIPT.splitlines()
+    start = next(
+        index for index, line in enumerate(lines) if line.startswith("if grep")
+    )
+    end = next(index for index in range(start, len(lines)) if lines[index] == "fi")
+    del lines[start : end + 1]
+    violations = _violations_for("\n".join(lines))
+    assert any("must reject" in violation for violation in violations), (
+        f"a missing negative assertion must be reported, got {violations}"
+    )
+
+
+def test_a_suite_test_filter_is_refused() -> None:
+    """A positional filter would run a subset while looking like the suite."""
+    suite = "cargo test -p rstest-bdd --all-targets --no-default-features"
+    script = VALID_SCRIPT.replace(f"{suite}\n", f"{suite} runner_cancel\n")
+    violations = _violations_for(script)
+    assert any(
+        "must not pass a test filter" in violation for violation in violations
+    ), f"a suite filter must be reported, got {violations}"
+
+
+@pytest.mark.parametrize("flag", ["--features diagnostics", "-Fdiagnostics"])
+def test_explicit_feature_selection_is_refused(flag: str) -> None:
+    """A feature list would re-enable the feature the lane varies."""
+    suite = "cargo test -p rstest-bdd --all-targets --no-default-features"
+    script = VALID_SCRIPT.replace(f"{suite}\n", f"{suite} {flag}\n")
+    violations = _violations_for(script)
+    assert any("carries" in violation for violation in violations), (
+        f"explicit feature selection must be reported, got {violations}"
     )
 
 
