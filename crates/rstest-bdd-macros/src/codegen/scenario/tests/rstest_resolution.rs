@@ -54,8 +54,8 @@ fn default_policy<'a>() -> TestAttrPolicy<'a> {
     }
 }
 
-/// Assert an attribute occurs before another, both being present.
-fn assert_precedes(rendered: &str, first: &str, second: &str) {
+/// Assert `first` leads the rendered output and `second` follows it.
+fn assert_leads_with(rendered: &str, first: &str, second: &str) {
     let first_at = rendered.find(first);
     let second_at = rendered.find(second);
     assert!(
@@ -129,7 +129,7 @@ fn the_first_party_policy_keeps_the_resolved_rstest_first(#[case] selected: Firs
         attributes: attributes.as_ref(),
     };
     let rendered = render(&policy, selected.is_async());
-    assert_precedes(
+    assert_leads_with(
         &rendered,
         "# [my_rstest :: rstest]",
         selected.framework_attribute(),
