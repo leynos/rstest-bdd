@@ -13,7 +13,7 @@ use rust_index_result::apply_rust_index_result;
 
 use super::{
     diagnostics::{FeatureDiagnosticPublication, publish_feature_diagnostics},
-    save_pipeline::{IndexOutcomeMapping, apply_index_result},
+    save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     util::has_extension,
     workspace_metrics::{record_deferred_save_depth, record_workspace_outcome},
 };
@@ -110,14 +110,16 @@ pub(super) fn apply_feature_index_result(
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     apply_index_result(
-        state,
-        path,
-        index_result,
-        diagnostic_publication,
-        &IndexOutcomeMapping {
-            operation: "feature",
-            outcome_for_error: feature_indexing_outcome,
+        SavePipeline {
+            state,
+            path,
+            diagnostic_publication,
+            outcomes: IndexOutcomeMapping {
+                operation: "feature",
+                outcome_for_error: feature_indexing_outcome,
+            },
         },
+        index_result,
         |state, path, index, publication| {
             debug!(
                 path = %path.display(),

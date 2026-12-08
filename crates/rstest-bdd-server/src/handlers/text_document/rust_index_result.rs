@@ -10,7 +10,7 @@ use crate::{
             publish_all_feature_diagnostics,
             publish_rust_index_result_diagnostics,
         },
-        save_pipeline::{IndexOutcomeMapping, apply_index_result},
+        save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     },
     indexing::{RustStepIndexDiagnostic, RustStepIndexError, RustStepIndexResult},
     server::ServerState,
@@ -28,14 +28,16 @@ pub(in crate::handlers) fn apply_rust_index_result(
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
     apply_index_result(
-        state,
-        path,
-        index_result,
-        diagnostic_publication,
-        &IndexOutcomeMapping {
-            operation: "rust",
-            outcome_for_error: rust_indexing_outcome,
+        SavePipeline {
+            state,
+            path,
+            diagnostic_publication,
+            outcomes: IndexOutcomeMapping {
+                operation: "rust",
+                outcome_for_error: rust_indexing_outcome,
+            },
         },
+        index_result,
         apply_rust_index_success,
         apply_rust_index_failure,
     );

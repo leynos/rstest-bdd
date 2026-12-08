@@ -37,10 +37,10 @@ pub fn handle_definition(
     let position = params.text_document_position_params.position;
 
     Ok(run_navigation_handler(
-        state,
-        uri,
-        position,
-        &NavigationRequest {
+        NavigationRequest {
+            state,
+            uri,
+            position,
             request_kind: "definition",
             file_kind: "Rust",
             extension: "rs",

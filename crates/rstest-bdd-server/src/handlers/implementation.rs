@@ -43,10 +43,10 @@ pub fn handle_implementation(
     let position = params.text_document_position_params.position;
 
     Ok(run_navigation_handler(
-        state,
-        uri,
-        position,
-        &NavigationRequest {
+        NavigationRequest {
+            state,
+            uri,
+            position,
             request_kind: "implementation",
             file_kind: "feature",
             extension: "feature",

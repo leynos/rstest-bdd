@@ -3953,9 +3953,9 @@ records the indexing metric on both arms, and dispatches to the pipeline's own
 success or error closure. Feature and Rust saves differ only in their state
 mutation, logging, and diagnostic publication.
 
-- **Ownership:** the helper and its `IndexOutcomeMapping` configuration live in
-  `handlers/save_pipeline.rs` and are owned by the handler layer. Neither is
-  re-exported from `handlers`.
+- **Ownership:** the helper, its `SavePipeline` context, and its
+  `IndexOutcomeMapping` configuration live in `handlers/save_pipeline.rs` and
+  are owned by the handler layer. None is re-exported from `handlers`.
 - **Permitted call-sites:** `apply_feature_index_result` in
   `handlers/text_document.rs` and `apply_rust_index_result` in
   `handlers/text_document/rust_index_result.rs`, the latter reached through
@@ -4515,9 +4515,10 @@ template for LSP navigation requests. It owns the URI-to-path guard, the
 response wrapping. The definition and implementation handlers supply the domain
 seams as closures.
 
-- **Ownership:** the template and its `NavigationRequest` configuration live in
-  `handlers/navigation.rs` and are owned by the language-server handler layer.
-  The module stays private to `handlers`; neither item is re-exported.
+- **Ownership:** the template and its `NavigationRequest` (client inputs,
+  server state, and guard labels) live in `handlers/navigation.rs` and are
+  owned by the language-server handler layer. The module stays private to
+  `handlers`; neither item is re-exported.
 - **Permitted call-sites:** `handle_definition` and `handle_implementation`. A
   new navigation handler must reuse the template rather than copy the guard
   sequence.

@@ -16,8 +16,15 @@ use crate::{
     server::ServerState,
 };
 
-/// Guard and reply configuration for [`run_navigation_handler`].
-pub(super) struct NavigationRequest {
+/// One navigation request: the client inputs, the server state they are
+/// resolved against, and the guard labels.
+pub(super) struct NavigationRequest<'a> {
+    /// Server state consulted by the lookup and collect closures.
+    pub(super) state: &'a ServerState,
+    /// Document URI supplied by the client.
+    pub(super) uri: &'a Url,
+    /// Cursor position supplied by the client.
+    pub(super) position: Position,
     /// Request name used in guard messages, such as `"definition"`.
     pub(super) request_kind: &'static str,
     /// Human-readable file kind used in extension guard messages, such as
@@ -31,38 +38,40 @@ pub(super) struct NavigationRequest {
 
 /// Run the guards and response wrapping shared by navigation requests.
 ///
-/// `lookup` returns the domain item at `position`; `collect` turns that item
-/// into matching locations and owns the domain-specific debug logging; `wrap`
-/// selects the response variant. Returns `None` when the URI is not a file,
-/// the file has the wrong kind, no item sits at the cursor, or no locations
-/// match.
+/// `lookup` returns the domain item at the cursor position; `collect` turns
+/// that item into matching locations and owns the domain-specific debug
+/// logging; `wrap` selects the response variant. Returns `None` when the URI
+/// is not a file, the file has the wrong kind, no item sits at the cursor, or
+/// no locations match.
 #[must_use]
 pub(super) fn run_navigation_handler<'a, Item, R>(
-    state: &'a ServerState,
-    uri: &Url,
-    position: Position,
-    request: &NavigationRequest,
+    request: NavigationRequest<'a>,
     lookup: impl FnOnce(&'a ServerState, &Path, Position) -> Option<Item>,
     collect: impl FnOnce(&'a ServerState, &Item) -> Vec<Location>,
     wrap: impl FnOnce(Vec<Location>) -> R,
 ) -> Option<R> {
+    let NavigationRequest {
+        state,
+        uri,
+        position,
+        request_kind,
+        file_kind,
+        extension,
+        missing_item_message,
+    } = request;
     let Ok(path) = uri.to_file_path() else {
-        debug!(
-            %uri,
-            "ignoring {} request for non-file URI",
-            request.request_kind
-        );
+        debug!(%uri, "ignoring {} request for non-file URI", request_kind);
         return None;
     };
-    if !has_extension(&path, request.extension) {
+    if !has_extension(&path, extension) {
         debug!(
             ?path,
-            "ignoring {} request for non-{} file", request.request_kind, request.file_kind
+            "ignoring {} request for non-{} file", request_kind, file_kind
         );
         return None;
     }
     let Some(item) = lookup(state, &path, position) else {
-        debug!(?position, "{}", request.missing_item_message);
+        debug!(?position, "{}", missing_item_message);
         return None;
     };
     let locations = collect(state, &item);
