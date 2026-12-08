@@ -35,6 +35,51 @@ from workflow_queries import StepRef
 
 SUITE = "cargo test -p rstest-bdd --all-targets --no-default-features"
 POSITIVE = "grep -qF 'diagnostics' <<<\"$with_default\""
+PROBE_MISSING = "must probe the feature graph"
+
+
+def _without_block(script: str, start_prefix: str, end_marker: str) -> str:
+    """Return *script* with the block from *start_prefix* through *end_marker*.
+
+    Parameters
+    ----------
+    script : str
+        The lane's ``run`` script.
+    start_prefix : str
+        The prefix of the block's first line.
+    end_marker : str
+        The block's closing line.
+
+    Returns
+    -------
+    str
+        The script with that block removed.
+    """
+    lines = script.splitlines()
+    start = next(
+        index for index, line in enumerate(lines) if line.startswith(start_prefix)
+    )
+    end = next(
+        index for index in range(start, len(lines)) if lines[index] == end_marker
+    )
+    del lines[start : end + 1]
+    return "\n".join(lines)
+
+
+def _assert_reported(script: str, marker: str) -> None:
+    """Assert that the command contract reports *marker* for *script*.
+
+    Parameters
+    ----------
+    script : str
+        The lane's ``run`` script.
+    marker : str
+        The substring the expected violation must contain.
+    """
+    violations = violations_for(script)
+    assert any(marker in violation for violation in violations), (
+        f"{marker!r} must be reported, got {violations}"
+    )
 
 
 def test_a_missing_lane_is_refused() -> None:
@@ -64,9 +109,7 @@ def test_a_lane_that_lost_the_feature_flag_is_still_found_and_refused() -> None:
     assert located.get("name") == FEATURE_OFF_STEP, (
         "the step that lost the flag must still be located by name"
     )
-    assert any("does not carry" in violation for violation in violations_for(script)), (
-        "losing --no-default-features must be a violation"
-    )
+    _assert_reported(script, "does not carry")
 
 
 @pytest.mark.parametrize(
@@ -83,10 +126,7 @@ def test_a_widening_flag_is_refused(replacement: str, expected: str) -> None:
     other members' default-feature edges back in.
     """
     script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} {replacement}\n")
-    violations = violations_for(script)
-    assert any(expected in violation for violation in violations), (
-        f"{replacement} must be reported as a violation, got {violations}"
-    )
+    _assert_reported(script, expected)
 
 
 def test_a_workspace_selection_is_refused() -> None:
@@ -101,10 +141,7 @@ def test_a_workspace_selection_is_refused() -> None:
         "cargo test -p rstest-bdd",
         "cargo test --workspace",
     )
-    violations = violations_for(script)
-    assert any(
-        "must select exactly the package" in violation for violation in violations
-    ), f"a workspace selection must be reported, got {violations}"
+    _assert_reported(script, "must select exactly the package")
 
 
 def test_the_preparation_must_come_before_the_suite() -> None:
@@ -118,24 +155,13 @@ def test_the_preparation_must_come_before_the_suite() -> None:
     preparation = lines[start : start + 2]
     del lines[start : start + 2]
     lines.extend(preparation)
-    violations = violations_for("\n".join(lines))
-    assert any(
-        "prepare the fixtures before" in violation for violation in violations
-    ), f"a preparation after the suite must be reported, got {violations}"
+    _assert_reported("\n".join(lines), "prepare the fixtures before")
 
 
 def test_a_missing_feature_graph_probe_is_refused() -> None:
     """The lane must prove the marker is visible before it asserts absence."""
-    lines = VALID_SCRIPT.splitlines()
-    start = next(
-        index for index, line in enumerate(lines) if line.startswith("with_default=")
-    )
-    end = next(index for index in range(start, len(lines)) if lines[index] == ')"')
-    del lines[start : end + 1]
-    violations = violations_for("\n".join(lines))
-    assert any(
-        "must probe the feature graph" in violation for violation in violations
-    ), f"a missing positive probe must be reported, got {violations}"
+    script = _without_block(VALID_SCRIPT, "with_default=", ')"')
+    _assert_reported(script, PROBE_MISSING)
 
 
 def test_a_probe_without_the_marker_assertion_is_refused() -> None:
@@ -143,43 +169,26 @@ def test_a_probe_without_the_marker_assertion_is_refused() -> None:
     script = "\n".join(
         line for line in VALID_SCRIPT.splitlines() if "grep -qF" not in line
     )
-    violations = violations_for(script)
-    assert any("must assert" in violation for violation in violations), (
-        f"a probe without the marker assertion must be reported, got {violations}"
-    )
+    _assert_reported(script, "must assert")
 
 
 def test_a_missing_negative_graph_assertion_is_refused() -> None:
     """The positive grep must not stand in for the rejecting branch."""
-    lines = VALID_SCRIPT.splitlines()
-    start = next(
-        index for index, line in enumerate(lines) if line.startswith("if grep")
-    )
-    end = next(index for index in range(start, len(lines)) if lines[index] == "fi")
-    del lines[start : end + 1]
-    violations = violations_for("\n".join(lines))
-    assert any("must reject" in violation for violation in violations), (
-        f"a missing negative assertion must be reported, got {violations}"
-    )
+    script = _without_block(VALID_SCRIPT, "if grep", "fi")
+    _assert_reported(script, "must reject")
 
 
 def test_a_suite_test_filter_is_refused() -> None:
     """A positional filter would run a subset while looking like the suite."""
     script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} runner_cancel\n")
-    violations = violations_for(script)
-    assert any(
-        "must not pass a test filter" in violation for violation in violations
-    ), f"a suite filter must be reported, got {violations}"
+    _assert_reported(script, "must not pass a test filter")
 
 
 @pytest.mark.parametrize("flag", ["--features diagnostics", "-Fdiagnostics"])
 def test_explicit_feature_selection_is_refused(flag: str) -> None:
     """A feature list would re-enable the feature the lane varies."""
     script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} {flag}\n")
-    violations = violations_for(script)
-    assert any("carries" in violation for violation in violations), (
-        f"explicit feature selection must be reported, got {violations}"
-    )
+    _assert_reported(script, "carries")
 
 
 def test_a_sibling_package_selection_is_refused() -> None:
@@ -188,19 +197,13 @@ def test_a_sibling_package_selection_is_refused() -> None:
         "cargo test -p rstest-bdd",
         "cargo test -p rstest-bdd-macros",
     )
-    violations = violations_for(script)
-    assert any(
-        "must select exactly the package" in violation for violation in violations
-    ), f"a sibling package must be reported, got {violations}"
+    _assert_reported(script, "must select exactly the package")
 
 
 def test_a_no_run_command_is_refused() -> None:
     """Compiling without running would make the leg prove nothing."""
     script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} --no-run\n")
-    violations = violations_for(script)
-    assert any("carries '--no-run'" in violation for violation in violations), (
-        f"--no-run must be reported, got {violations}"
-    )
+    _assert_reported(script, "carries '--no-run'")
 
 
 @pytest.mark.parametrize(
@@ -215,37 +218,25 @@ def test_a_no_run_command_is_refused() -> None:
 def test_a_positive_assertion_that_cannot_fail_is_refused(handler: str) -> None:
     """A handler that succeeds turns a missing marker into success."""
     script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
-    violations = violations_for(script)
-    assert any("fail the step" in violation for violation in violations), (
-        f"an assertion that cannot fail must be reported, got {violations}"
-    )
+    _assert_reported(script, "fail the step")
 
 
 def test_a_positive_assertion_with_an_and_list_is_refused() -> None:
     """``set -e`` does not stop on the left-hand side of an ``&&`` list."""
     script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} && echo marker-present")
-    violations = violations_for(script)
-    assert any("fail the step" in violation for violation in violations), (
-        f"an AND-list assertion must be reported, got {violations}"
-    )
+    _assert_reported(script, "fail the step")
 
 
 def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
     """A bare exit inherits grep's success when the marker is present."""
     script = VALID_SCRIPT.replace("  exit 1", "  exit")
-    violations = violations_for(script)
-    assert any("must reject" in violation for violation in violations), (
-        f"a bare exit must be reported, got {violations}"
-    )
+    _assert_reported(script, "must reject")
 
 
 def test_an_inverted_negative_assertion_is_refused() -> None:
     """``-v`` swaps the meaning while every expected substring remains."""
     script = VALID_SCRIPT.replace("if grep -qF", "if grep -vqF")
-    violations = violations_for(script)
-    assert any("must not invert" in violation for violation in violations), (
-        f"an inverted negative assertion must be reported, got {violations}"
-    )
+    _assert_reported(script, "must not invert")
 
 
 def test_an_inverted_positive_assertion_is_refused() -> None:
@@ -253,10 +244,7 @@ def test_an_inverted_positive_assertion_is_refused() -> None:
     script = VALID_SCRIPT.replace(
         POSITIVE, "grep -vqF 'diagnostics' <<<\"$with_default\""
     )
-    violations = violations_for(script)
-    assert any("must not invert" in violation for violation in violations), (
-        f"an inverted positive assertion must be reported, got {violations}"
-    )
+    _assert_reported(script, "must not invert")
 
 
 def test_a_reassigned_probe_output_is_refused() -> None:
@@ -265,10 +253,7 @@ def test_a_reassigned_probe_output_is_refused() -> None:
         "if grep -qF",
         'without_default=""\nif grep -qF',
     )
-    violations = violations_for(script)
-    assert any(
-        "must probe the feature graph" in violation for violation in violations
-    ), f"a reassigned probe output must be reported, got {violations}"
+    _assert_reported(script, PROBE_MISSING)
 
 
 def test_a_detached_probe_is_refused() -> None:
@@ -282,10 +267,7 @@ def test_a_detached_probe_is_refused() -> None:
 cargo tree -p rstest-bdd --no-default-features --depth 0 --format '{f}'
 """,
     )
-    violations = violations_for(script)
-    assert any(
-        "must probe the feature graph" in violation for violation in violations
-    ), f"a detached probe must be reported, got {violations}"
+    _assert_reported(script, PROBE_MISSING)
 
 
 def test_a_commented_out_probe_is_refused() -> None:
@@ -294,10 +276,7 @@ def test_a_commented_out_probe_is_refused() -> None:
         "  cargo tree -p rstest-bdd --no-default-features --depth 0 --format '{f}'",
         "  # cargo tree -p rstest-bdd --no-default-features --depth 0 --format '{f}'",
     )
-    violations = violations_for(script)
-    assert any(
-        "must probe the feature graph" in violation for violation in violations
-    ), f"a commented-out probe must be reported, got {violations}"
+    _assert_reported(script, PROBE_MISSING)
 
 
 @pytest.mark.parametrize(

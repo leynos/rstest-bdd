@@ -19,8 +19,10 @@ See Also
 feature_off_lane : The lane identity, command shape, and guard contracts.
 """
 
+import dataclasses
 import re
 import shlex
+import typing as typ
 
 #: The root package's enabled features, read directly rather than as edges.
 DEFAULT_PROBE = "cargo tree -p rstest-bdd --depth 0 --format '{f}'"
@@ -29,6 +31,13 @@ FEATURE_OFF_PROBE = (
 )
 #: The feature whose presence and absence the two probes establish.
 FEATURE_MARKER = "diagnostics"
+_POSITIVE_MESSAGE = (
+    f"must assert the {FEATURE_MARKER!r} marker against the default probe's "
+    "output and fail the step when it is missing"
+)
+_NEGATIVE_MESSAGE = (
+    f"must reject the {FEATURE_MARKER!r} marker in the feature-off probe's output"
+)
 
 
 def script_lines(step: dict[str, object]) -> list[str]:
@@ -247,6 +256,82 @@ def _assignment_violations(
     ]
 
 
+def _positive_line(line: str) -> bool:
+    """Report whether a line is the default-graph assertion."""
+    return "grep" in line and FEATURE_MARKER in line and "$with_default" in line
+
+
+def _negative_line(line: str) -> bool:
+    """Report whether a line is the feature-off-graph assertion."""
+    return (
+        line.startswith("if grep")
+        and FEATURE_MARKER in line
+        and "$without_default" in line
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Assertion:
+    """One feature-graph assertion and the messages it can produce."""
+
+    matches: typ.Any
+    fails: typ.Any
+    message: str
+    inversion_message: str
+
+
+def _assertion_violations(lines: list[str], assertion: _Assertion) -> list[str]:
+    """Return the violations of one assertion.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The script's non-comment lines.
+    assertion : _Assertion
+        How to locate, judge, and describe the assertion.
+
+    Returns
+    -------
+    list[str]
+        One message when the assertion is absent or wrong; empty otherwise.
+    """
+    index = next(
+        (position for position, line in enumerate(lines) if assertion.matches(line)),
+        None,
+    )
+    if index is None:
+        return [assertion.message]
+    if _grep_inverting(lines[index]):
+        return [assertion.inversion_message]
+    if not assertion.fails(lines, index):
+        return [assertion.message]
+    return []
+
+
+_POSITIVE_ASSERTION = _Assertion(
+    _positive_line,
+    _assertion_fails,
+    _POSITIVE_MESSAGE,
+    f"must not invert the {FEATURE_MARKER!r} match in the default probe",
+)
+_NEGATIVE_ASSERTION = _Assertion(
+    _negative_line,
+    _has_failing_branch,
+    _NEGATIVE_MESSAGE,
+    f"must not invert the {FEATURE_MARKER!r} match in the feature-off probe",
+)
+
+
+def _positive_violations(lines: list[str]) -> list[str]:
+    """Return the violations of the default-graph assertion."""
+    return _assertion_violations(lines, _POSITIVE_ASSERTION)
+
+
+def _negative_violations(lines: list[str]) -> list[str]:
+    """Return the violations of the feature-off-graph assertion."""
+    return _assertion_violations(lines, _NEGATIVE_ASSERTION)
+
+
 def probe_violations(step: dict[str, object]) -> list[str]:
     """Return the violations of the feature-graph probes.
 
@@ -261,56 +346,9 @@ def probe_violations(step: dict[str, object]) -> list[str]:
         One message per missing probe, missing binding, or missing assertion.
     """
     lines = script_lines(step)
-    violations = [
+    return [
         *_assignment_violations(step, "with_default", DEFAULT_PROBE),
         *_assignment_violations(step, "without_default", FEATURE_OFF_PROBE),
+        *_positive_violations(lines),
+        *_negative_violations(lines),
     ]
-
-    positive = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if "grep" in line and FEATURE_MARKER in line and "$with_default" in line
-        ),
-        None,
-    )
-    if positive is None:
-        violations.append(
-            f"must assert the {FEATURE_MARKER!r} marker against the default "
-            "probe's output and fail the step when it is missing"
-        )
-    elif _grep_inverting(lines[positive]):
-        violations.append(
-            f"must not invert the {FEATURE_MARKER!r} match in the default probe"
-        )
-    elif not _assertion_fails(lines, positive):
-        violations.append(
-            f"must assert the {FEATURE_MARKER!r} marker against the default "
-            "probe's output and fail the step when it is missing"
-        )
-
-    negative = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if line.startswith("if grep")
-            and FEATURE_MARKER in line
-            and "$without_default" in line
-        ),
-        None,
-    )
-    if negative is None:
-        violations.append(
-            f"must reject the {FEATURE_MARKER!r} marker in the feature-off "
-            "probe's output"
-        )
-    elif _grep_inverting(lines[negative]):
-        violations.append(
-            f"must not invert the {FEATURE_MARKER!r} match in the feature-off probe"
-        )
-    elif not _has_failing_branch(lines, negative):
-        violations.append(
-            f"must reject the {FEATURE_MARKER!r} marker in the feature-off "
-            "probe's output"
-        )
-    return violations

@@ -181,8 +181,8 @@ def _is_out_of_order(
     return commands.index(preparation[0]) > commands.index(suite[0])
 
 
-def _filter_violations(preparation: list[str], suite: list[str]) -> list[str]:
-    """Return the violations of each command's positional filter."""
+def _suite_filter_violations(suite: list[str]) -> list[str]:
+    """Return the violations of the suite commands' positional filters."""
     violations = []
     for line in suite:
         filters = _positional_arguments(line)
@@ -191,6 +191,12 @@ def _filter_violations(preparation: list[str], suite: list[str]) -> list[str]:
                 f"{line!r} must not pass a test filter, which would run only "
                 f"matching tests; got {filters!r}"
             )
+    return violations
+
+
+def _preparation_filter_violations(preparation: list[str]) -> list[str]:
+    """Return the violations of the preparation command's positional filter."""
+    violations = []
     for line in preparation:
         filters = _positional_arguments(line)
         if filters != [PREPARATION_FILTER]:
@@ -199,6 +205,14 @@ def _filter_violations(preparation: list[str], suite: list[str]) -> list[str]:
                 f"got {filters!r}"
             )
     return violations
+
+
+def _filter_violations(preparation: list[str], suite: list[str]) -> list[str]:
+    """Return the violations of each command's positional filter."""
+    return [
+        *_suite_filter_violations(suite),
+        *_preparation_filter_violations(preparation),
+    ]
 
 
 def _preparation_violations(commands: list[str]) -> list[str]:
