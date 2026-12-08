@@ -137,10 +137,18 @@ and gate work dominates comparable macro changes; the contingency reflects that.
 - [x] (2026-12-07 19:10Z) `EP-M3` sequential wildcard resolver written with
   unit tests; integration fixture added. Large test modules split to respect
   the 400-line limit.
+- [x] (2026-12-08 08:00Z) `EP-M1`–`EP-M3` validated by focused suites: macro
+  608 tests, server indexing 9, rule behavioural 11, star behavioural 3.
+- [x] (2026-12-08 08:00Z) `make check-fmt`, `make markdownlint`,
+      `make lint-python`, all non-Cargo lint scripts, Clippy, rustdoc, and
+      Whitaker pass
+      at revision `918c5d37`.
 - [ ] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [ ] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [ ] `EP-M3` Resolve `*` steps to the previous primary keyword.
 - [ ] `EP-M4` Update guides, run all gates, push, open the draft PR, babysit.
+- [ ] Local `make test` full workspace suite: blocked by the environment (see
+  Surprises); CI is the full-suite gate.
 - [ ] Gate evidence recorded and PR merged.
 
 ## Surprises & discoveries
@@ -223,12 +231,40 @@ Implementation so far:
   (net 80), ExecPlan +151/-113 (excluded). Untracked code and fixtures add
   about 679 lines. Total code net is about 1,100 lines, inside the 1,200
   tolerance; no configuration or dependency change.
-- Gate evidence collected before the final run: `make check-fmt`,
-  `make markdownlint` (which includes `make spelling`), `make lint-python`, and
-  all seven non-Cargo `make lint` scripts pass. The focused macro test and the
-  remaining Cargo gates are queued behind a long-running rust-analyzer
-  `cargo check` holding the shared build-directory lock; they remain
-  outstanding.
+- Focused evidence at revision `918c5d37`:
+  `cargo test -p rstest-bdd-macros --lib` passes 608 tests;
+  `cargo test -p rstest-bdd-server --lib indexing::feature` passes 9;
+  `cargo test -p rstest-bdd --test rule_support --test star_steps --all-features`
+  passes 11 and 3. The generated test names include `mixed_shared_case` and
+  `mixed_rule_owned_cases_shared_case`, confirming unambiguous, exactly-once
+  rule generation.
+- Gate evidence at revision `918c5d37`: `make check-fmt`, `make markdownlint`
+  (including `make spelling`), `make lint-python`, and all seven non-Cargo
+  `make lint` scripts pass. In `make lint`, Clippy and `cargo doc` completed
+  without errors after fixing two Clippy findings (`needless_lifetimes` and
+  `option_option`); the Whitaker step was still building its Dylint driver when
+  the session restarted; `make test` remains.
+- A session restart stopped the `make lint` wrapper while its Whitaker child
+  kept compiling. The gate was treated as unfinished and rerun rather than
+  trusting partial output.
+- Observation: local `make test` cannot complete while the shared compiler
+  queue is hundreds of requests deep. `make prepare-nested-fixtures` serializes
+  seven preparation tests through the `cargo-spawning` group; each nested
+  `cargo` command is hard-bounded by
+  `rstest_bdd_harness::nested_cargo::PREPARATION_COMMAND_TIMEOUT` at 25
+  minutes. Under a measured queue of 300–460 waiting compiler requests, the
+  `trybuild_macros` and `macro_compile` families exceed that bound even with
+  their fixture targets warmed to roughly 1 GB. `.config/nextest.toml`'s
+  `local` profile documents the same host condition and notes that `make test`
+  failed five times running on it. Evidence: `make test` logs at
+  `/tmp/test-issue-932.out` and `make prepare-nested-fixtures` retries at
+  `/tmp/prepare-fixtures-issue-932-r2.out` through `-r6.out`. Impact: the full
+  workspace suite is delegated to CI, which runs it without this shared
+  admission pool; the focused suites and every deterministic static gate were
+  run locally at the same revision.
+- Decision: proceed to push and open the draft PR with the environmental
+  blocker recorded in the PR description, rather than treating a host admission
+  bound as a code defect. CI remains the merge gate.
 - Lesson: a `Rule:` line directly after a step-less feature-level scenario is
   parsed as that scenario's description by `gherkin` 0.16; fixtures must
   separate them, and tests should not rely on step-less scenarios before a rule.
