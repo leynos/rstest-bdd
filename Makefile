@@ -261,6 +261,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
+	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
 # The public-API gate is deliberately outside `lint`: it needs a nightly
 # rustdoc JSON build, the pinned cargo-public-api binary, and registry access to
