@@ -1234,8 +1234,8 @@ FAIL rstest-bdd::trybuild_macros runner::step_macros_compile
 
 Each of the seven failures names its own fixture family as not prepared:
 
-- `bound_feature_file_is_tracked_dependency`:
-  `nested fixture artefacts for family `feature-rebuild-invalidation` are not prepared (... missing or stale).`
+- `bound_feature_file_is_tracked_dependency`: the diagnostic names
+  `feature-rebuild-invalidation` as not prepared (`... missing or stale`).
 - `feature_addition_triggers_rebuild`: the same diagnostic for
   `feature-addition`.
 - `feature_edit_forces_rebuild_and_fresh_failure`: the same diagnostic for
