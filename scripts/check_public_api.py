@@ -53,12 +53,25 @@ def _emit(outcome: GateOutcome) -> None:
 class GateOptions:
     """Command-line options for one gate invocation."""
 
-    tool_version: str = DEFAULT_TOOL_VERSION
-    root: Path = REPOSITORY_ROOT
-    config: Path | None = None
-    cargo: str = "cargo"
-    toolchain: str = DEFAULT_TOOLCHAIN
-    update: bool = False
+    tool_version: typ.Annotated[
+        str, Parameter(help="Pinned cargo-public-api version.")
+    ] = DEFAULT_TOOL_VERSION
+    root: typ.Annotated[
+        Path, Parameter(help="Repository root the configured paths resolve against.")
+    ] = REPOSITORY_ROOT
+    config: typ.Annotated[
+        Path | None,
+        Parameter(help="Gate configuration; defaults to tools/public-api/gate.toml."),
+    ] = None
+    cargo: typ.Annotated[
+        str, Parameter(help="Cargo executable used to dispatch the tool.")
+    ] = "cargo"
+    toolchain: typ.Annotated[
+        str, Parameter(help="Rust toolchain that supplies rustdoc JSON.")
+    ] = DEFAULT_TOOLCHAIN
+    update: typ.Annotated[
+        bool, Parameter(help="Record the generated surface instead of checking it.")
+    ] = False
 
 
 DEFAULT_OPTIONS = GateOptions()
