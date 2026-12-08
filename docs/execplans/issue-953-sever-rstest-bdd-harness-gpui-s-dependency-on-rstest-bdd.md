@@ -1,0 +1,573 @@
+# Sever the GPUI harness adapter's dependency on the runtime crate
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch: `issue-953-sever-rstest-bdd-harness-gpui-s-dependency-on-rstest-bdd`
+
+Tracking issue: <https://github.com/leynos/rstest-bdd/issues/953>
+
+The user supplied the coding plan in the issue and instructed implementation
+through to a merged pull request, so the approval gate is satisfied by that
+standing instruction.
+
+## Purpose / big picture
+
+`rstest-bdd-harness-gpui` exists to let Behaviour-Driven Development (BDD)
+scenarios run inside GPUI's test harness. It uses exactly one item from the
+`rstest-bdd` runtime crate: `rstest_bdd::panic_message`, at
+`crates/rstest-bdd-harness-gpui/src/gpui_harness/mod.rs:40`. That single call
+forces every GPUI user to compile `rstest-bdd` and its procedural-macro
+dependency, `rstest-bdd-macros`, even though the GPUI adapter never runs a
+scenario. The issue asks for the helper to move into `rstest-bdd-harness` so
+the production dependency edge disappears.
+
+After this change a GPUI user's normal dependency graph contains
+`rstest-bdd-harness`, `rstest-bdd-patterns`, GPUI, and `tracing`, but not
+`rstest-bdd` or `rstest-bdd-macros`. The runtime crate still exposes
+`rstest_bdd::panic_message` and `rstest_bdd::localization` at their existing
+paths, and localized panic diagnostics keep working because both crates share
+one Fluent catalogue.
+
+The observable acceptance check is:
+
+```plaintext
+$ cargo tree -p rstest-bdd-harness-gpui -e normal | grep -E '(^|[ /])rstest-bdd v'
+(no output)
+$ cargo tree -p rstest-bdd-harness-gpui -e normal | grep rstest-bdd-harness
+├── rstest-bdd-harness v0.7.0 (...)
+```
+
+## Constraints
+
+- Public runtime paths must remain source-compatible:
+  `rstest_bdd::panic_message`, `rstest_bdd::panic_support::panic_message`,
+  `rstest_bdd::localization::*`, and `rstest_bdd::panic_localized!` all
+  continue to resolve, and their rendered output is unchanged.
+- The runtime crate's public re-exports are permanent surface. The moved
+  items may be re-exported, but the old paths must not be deleted.
+- The new harness feature must be optional. A consumer that depends only on
+  `rstest-bdd-harness` must not compile Fluent, `i18n-embed`, `rust-embed`, or
+  `unic-langid` unless it enables the feature.
+- Localized diagnostics must stay shared: installing a loader through
+  `rstest_bdd::install_localization_loader` (or scoping one through
+  `ScopedLocalization`) must affect the GPUI panic renderer. One catalogue and
+  one loader implementation, not two.
+- The GPUI adapter's panic augmentation, diagnostic sinks, cleanup guard, and
+  unwind behaviour must not change.
+- The package-time dependency graph across normal, build, and development edges
+  must stay acyclic.
+- Files must stay under 400 lines, functions under the configured cognitive
+  complexity ceiling, and documentation must pass the spelling and Markdown
+  gates. Follow `AGENTS.md` for Rust docs, error handling, and tests.
+- Formatter, lint, Clippy, rustdoc, tests, Markdown, Mermaid, and
+  `publish-check` gates must pass before the pull request is marked ready.
+- Historical ExecPlans are not rewritten. Completed plans describe the
+  repository at their implementation time.
+
+## Tolerances (exception triggers)
+
+The comparison base is the branch fork point from `origin/main`. Counts use
+`git diff --numstat -M <base>...HEAD` and exclude this ExecPlan file. Moved
+translation assets with unchanged content count as zero changed lines under
+rename detection.
+
+- Files: more than 60 non-ExecPlan files changed, counting both sides of a
+  rename once. Stop and escalate.
+- Code: more than 500 net lines of Rust production and test code. Stop and
+  escalate.
+- Configuration: more than 120 net lines of manifests, `i18n.toml`, and other
+  declarative settings. Pure renames of unchanged `.ftl` assets are excluded.
+  Stop and escalate.
+- Documentation: more than 300 net lines excluding ExecPlan files. Stop and
+  escalate.
+- Interface: any public API change beyond the authorized re-exports,
+  `rstest-bdd-harness::panic_message`, and
+  `rstest-bdd-harness::localization::language_loader`. Stop and escalate.
+- Dependencies: any new external crate beyond moving existing workspace
+  dependencies between crates. Stop and escalate.
+- Architecture: any change that makes `rstest-bdd-harness` depend on
+  `rstest-bdd`, or that reintroduces a normal or build dependency from
+  `rstest-bdd-harness-gpui` to `rstest-bdd`. Stop and escalate.
+- Iterations: if a focused test still fails after five distinct fix attempts,
+  stop and escalate.
+- Ambiguity: if a public path cannot be preserved without compatibility
+  machinery, stop and present options.
+
+## Risks
+
+- Risk: localized output changes silently because the harness loader is a
+  second copy. Severity: high. Likelihood: low. Mitigation: move the whole
+  localization module, its catalogue, and its global/thread-local loader state
+  into the harness and re-export the module; the runtime holds no copy.
+- Risk: `fluent_language_loader!()` expands in the calling crate and reads that
+  crate's `i18n.toml`. Removing the file from `rstest-bdd` breaks its doctests
+  and integration tests. Severity: medium. Likelihood: high if overlooked.
+  Mitigation: add `localization::language_loader()` in the harness, which owns
+  the only `i18n.toml`, and migrate runtime tests and doctests to it.
+- Risk: a feature-gated re-export fails when the runtime is built without the
+  harness feature. Severity: high. Likelihood: low. Mitigation: the runtime
+  always enables the harness `localization` feature in its manifest; verify the
+  `--no-default-features` leg still builds.
+- Risk: the moved catalogue is missing from published packages. Severity:
+  medium. Likelihood: medium. Mitigation: `cargo package --list` for the
+  harness and runtime, plus `make publish-check`.
+- Risk: native GPUI tests are unavailable on the host. Severity: medium.
+  Likelihood: low. Mitigation: `make test` runs with `--all-features`, which
+  enables `native-gpui-tests`; if the environment refuses, record the exact
+  failure and run every non-GPUI gate.
+- Risk: adding the runtime's direct harness edge pulls new crates. Severity:
+  low. Likelihood: low. Mitigation: `cargo tree` shows the edge already exists
+  through `rstest-bdd-macros`; record the before/after package sets.
+
+## Progress
+
+- [x] (2026-12-08) Reconnaissance: located `panic_message`, the localization
+  module, the Fluent assets, ADR-0027, and the crate manifests.
+- [x] (2026-12-08) Drafted this ExecPlan.
+- [ ] `EP-M1` Move the shared localization module, catalogue, and
+  `panic_message` into `rstest-bdd-harness` behind `localization`.
+- [ ] `EP-M2` Preserve runtime public paths and localized behaviour through
+  re-exports; migrate loader construction.
+- [ ] `EP-M3` Remove the GPUI production edge and add the dependency-graph
+  regression test.
+- [ ] `EP-M4` Update ADR-0027, the design and layout documents, run the gates,
+  and deliver the draft pull request.
+- [ ] `EP-M5` Shepherd CodeRabbit and CI to equilibrium and merge.
+
+## Surprises & discoveries
+
+- Observation: `rstest-bdd` already reaches `rstest-bdd-harness` transitively
+  through `rstest-bdd-macros`. Evidence: `cargo tree -i rstest-bdd-harness`
+  shows `rstest-bdd-macros -> rstest-bdd`. Impact: adding a direct runtime edge
+  changes no compiled package set, so the new edge is cheap.
+- Observation: `fluent_language_loader!()` reads the expanding crate's
+  `i18n.toml` via `i18n-config`. Evidence: `i18n-embed-impl-0.8.4/src/lib.rs`
+  calls `i18n_config::locate_crate_paths`. Impact: the runtime cannot simply
+  delete `i18n.toml` while its tests call the macro; use the harness-owned
+  loader constructor instead.
+
+## Decision log
+
+- D1. Decision: put both `panic_message` and the shared localization module in
+  `rstest-bdd-harness`, gated by one optional `localization` feature.
+  Rationale: the issue asks for the renderer to move; the renderer's opaque
+  payload message needs the Fluent loader. Moving both keeps one implementation
+  and one loader state. A second copy in the runtime would silently diverge on
+  locale changes. Date/Author: 2026-12-08, agent.
+- D2. Decision: the runtime re-exports the harness module and macro instead of
+  keeping a parallel module. Rationale: `rstest_bdd::localization::*`,
+  `rstest_bdd::panic_message`, and `rstest_bdd::panic_support::panic_message`
+  remain valid with no duplicated state. Re-exporting a whole module also keeps
+  rustdoc paths resolvable. Date/Author: 2026-12-08, agent.
+- D3. Decision: add `localization::language_loader()` in the harness and use it
+  from runtime doctests and tests. Rationale: the `fluent_language_loader!()`
+  macro reads the calling crate's `i18n.toml`; moving the catalogue out of the
+  runtime would otherwise force a duplicate config file. One constructor keeps
+  domain and fallback language in one crate and gives downstream users a
+  documented way to build a loader. Date/Author: 2026-12-08, agent.
+- D4. Decision: keep `rstest-bdd` as a GPUI development dependency.
+  Rationale: generated `#[scenario]` test code names `::rstest_bdd` runtime
+  paths. The issue and the plan target the production edge; development
+  dependencies do not enter a consumer's package graph. Date/Author:
+  2026-12-08, agent.
+- D5. Decision: add an integration test that reads the GPUI crate's manifest
+  with `cargo metadata --no-deps` and rejects a normal or build dependency on
+  `rstest-bdd`. Rationale: the issue is a dependency-graph contract; without a
+  gate the edge can silently return. `--no-deps` avoids resolution and the
+  package-cache lock. Date/Author: 2026-12-08, agent.
+
+## Outcomes & retrospective
+
+To be completed at delivery. The intended outcome is a GPUI normal graph without
+`rstest-bdd`, unchanged runtime paths and localized output, and a harness
+crate whose localization cost is opt-in.
+
+## Context and orientation
+
+The workspace is a Rust 2024 virtual workspace at version 0.7.0. The crates
+relevant here are:
+
+- `crates/rstest-bdd/` — the runtime and user-facing facade. It owns step
+  registry, scenario execution, diagnostics, the Fluent catalogue under `i18n/`,
+  `src/localization.rs`, and `src/panic_support.rs`.
+- `crates/rstest-bdd-harness/` — the framework-agnostic harness contracts.
+  It currently owns `HarnessAdapter`, `ScenarioRunner`, `ScenarioRunRequest`,
+  `AttributePolicy`, `StdHarness`, and nested-Cargo test support. It does not
+  depend on the runtime.
+- `crates/rstest-bdd-harness-gpui/` — the GPUI adapter. It depends on the
+  harness, `rstest-bdd-patterns`, `tracing`, and `rstest-bdd`.
+- `crates/rstest-bdd-macros/` — the procedural macros. It depends on the
+  harness and never on the runtime.
+
+`panic_message` downcasts common panic payload types and falls back to the
+Fluent key `panic-message-opaque-payload` for opaque payloads. The fallback is
+why the function needs `i18n-embed`, `rust-embed`, `fluent`, and `unic-langid`.
+The localization module maintains one global
+`LazyLock<RwLock<FluentLanguageLoader>>` plus a thread-local override used by
+scoped tests.
+
+The GPUI harness calls `panic_message` in `augmented_panic_message`, then
+records a `tracing::error!` event, writes to stderr, forgets the original
+payload, and resumes the unwind with the augmented string. None of that changes.
+
+Existing gates are `make check-fmt`, `make lint`, `make test`,
+`make markdownlint`, `make nixie`, and `make publish-check`. The test target
+runs the workspace with `--workspace --all-targets --all-features`, then a
+`rstest-bdd` `--no-default-features` leg. Package history: no comparable
+ExecPlan moved a translation catalogue between crates, so budgets here are
+estimated from the file inventory (35 `.ftl` files, one config file, five Rust
+source files, three manifests, four documentation files).
+
+## Conformance basis
+
+- Issue #953: remove the GPUI production dependency on `rstest-bdd` by moving
+  `panic_message` into `rstest-bdd-harness`.
+- ADR-0027 (revision on `main` at
+  `docs/adrs/adr-0027-harness-adapter-crates-for-framework-specific-test-integration.md`):
+  harness adapters are opt-in crates and the core harness is "traits and
+  shared types only". This work amends that boundary.
+- `docs/rstest-bdd-design.md` §2.7.1 (harness adapter core), §3.12 (harness
+  adapters), and the localization chapter.
+- Agent guidance in `AGENTS.md`: public docs, 400-line cap, spelling,
+  test conventions, dependency policy.
+
+Requirements:
+
+- `REQ-EDGE`: no normal or build dependency from `rstest-bdd-harness-gpui` to
+  `rstest-bdd`.
+- `REQ-PATH`: every pre-existing public runtime path for the moved items still
+  resolves.
+- `REQ-LOCALE`: localized opaque-payload diagnostics use the shared loader from
+  both crates.
+- `REQ-OPTIONAL`: the harness localization dependencies compile only when the
+  feature is enabled.
+- `REQ-ASSETS`: published harness packages include the relocated Fluent
+  catalogue.
+- `REQ-BEHAVIOUR`: GPUI panic augmentation, sinks, cleanup, and unwind are
+  unchanged.
+
+Trace links: `REQ-EDGE -> EP-M3 -> dependency_graph test and cargo tree`,
+`REQ-PATH -> EP-M2 -> rstest-bdd localization and assert_macros tests`,
+`REQ-LOCALE -> EP-M1/EP-M2 -> harness panic_message tests and runtime
+localization tests`,
+`REQ-OPTIONAL -> EP-M1 -> feature-off build`,
+`REQ-ASSETS -> EP-M4 -> cargo package --list and publish-check`,
+`REQ-BEHAVIOUR -> EP-M3 -> GPUI scenario_name_in_logs suite`.
+
+## Verification plan
+
+### Abstract model
+
+The change moves a pure renderer and a process-wide localization state from
+crate R to crate H, then makes R re-export H's items and makes G depend on H
+instead of R. Inputs are panic payloads of arbitrary type; state is the active
+`FluentLanguageLoader`; outputs are rendered strings and Cargo package graphs.
+
+### Invariants and lemmas
+
+- `INV-PATH`: for every item path published by crate R before the change, the
+  same path resolves after the change. Established by compiling the existing
+  runtime tests and doctests unchanged except for loader construction.
+- `INV-LOCALE`: a locale installed through R's public API affects the string
+  returned by H's `panic_message`. Established by scoping French through the
+  runtime path, panicking with an opaque payload, and asserting the French
+  fragment appears in the harness renderer's output.
+- `INV-GRAPH`: G's manifest has no normal or build dependency named
+  `rstest-bdd`. Established by the manifest-reading test and `cargo tree`.
+- `INV-OPTIONAL`: building H without the `localization` feature does not
+  compile the localization dependencies. Established by
+  `cargo check -p rstest-bdd-harness --no-default-features` and the dependency
+  list.
+- `INV-ASSETS`: `Localizations::get("fr/rstest-bdd.ftl")` succeeds from within
+  the harness crate and the packaged harness contains the file. Established by
+  a harness test and `cargo package --list`.
+- Lemma `L-SAME-LOADER`: there is exactly one `LANGUAGE_LOADER` static and one
+  `OVERRIDE_LOADER` thread-local after the change. Established by source
+  inspection: the symbols exist only under `crates/rstest-bdd-harness/src/`.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-CARGO`: Cargo unifies optional features per package across a build and
+  applies a package's self dev-dependency features to its own test targets.
+  Source: Cargo Book, feature unification and development-dependencies.
+- `AXIOM-I18N`: `fluent_language_loader!()` reads `i18n.toml` from the
+  compiling crate and generates a loader for the configured domain and
+  fallback. Source: `i18n-embed-impl 0.8.4`.
+- `AXIOM-GPUI`: `gpui::run_test` executes the closure on a single-threaded
+  test dispatcher and the existing serial-test discipline is sufficient.
+  Source: vendored GPUI test support and existing GPUI suites.
+
+### Methods per obligation
+
+- Obligation: `INV-PATH`.
+  Method: compile-and-run the pre-existing runtime tests and doctests. Domain:
+  `crates/rstest-bdd/tests/localization.rs`,
+  `crates/rstest-bdd/tests/assert_macros.rs`, and the doctests in `src/lib.rs`,
+  `src/execution/error/format.rs`. Artefact: the existing tests, unchanged in
+  assertions. Evidence: `cargo test -p rstest-bdd --all-features` passes;
+  before the re-export is added the same targets fail to resolve
+  `rstest_bdd::panic_message`. Non-vacuity: the tests include a French
+  localized assertion and opaque-payload rendering, so a broken re-export or a
+  split loader fails them.
+
+- Obligation: `INV-LOCALE`.
+  Method: named integration test with a scoped locale. Domain: an opaque
+  payload rendered through both the harness and runtime paths under `fr`.
+  Artefact: `crates/rstest-bdd-harness/tests/panic_message.rs` and an assertion
+  in the runtime localization suite. Evidence: the rendered string contains
+  `charge utile de panique non affichable`; an English-only renderer fails.
+  Non-vacuity: English is checked first to prove the French fragment is not the
+  fallback.
+
+- Obligation: `INV-GRAPH`.
+  Method: manifest inspection test plus `cargo tree`. Domain: the GPUI crate's
+  declared normal and build dependencies. Artefact:
+  `crates/rstest-bdd-harness-gpui/tests/dependency_graph.rs`. Evidence: before
+  the manifest edit the test names the `rstest-bdd` normal dependency and
+  fails; after the edit it passes. Non-vacuity: the test also asserts the
+  presence of `rstest-bdd-harness` with the `localization` feature, so a
+  manifest that drops both edges fails.
+
+- Obligation: `INV-OPTIONAL`.
+  Method: feature-specific `cargo check` and `cargo tree -e features`. Domain:
+  the harness package with and without `localization`. Artefact: none beyond
+  the commands. Evidence: without the feature the tree has no `i18n-embed`;
+  with it the tree has the four dependencies. Non-vacuity: both directions are
+  checked, so both a mandatory and a missing dependency are rejected.
+
+- Obligation: `INV-ASSETS`.
+  Method: runtime test plus package listing. Domain: `Localizations::get` and
+  `cargo package --list`. Artefact: the harness panic-message test and the
+  packaging transcript. Evidence: the test reads the French file; the listing
+  contains `i18n/fr/rstest-bdd.ftl`. Non-vacuity: an empty or unembedded folder
+  fails the test.
+
+Formal verification is not used: the change relocates pure code and declarative
+assets, and the obligations are compile-time or example-checkable. Kani or
+Verus would add no coverage over payload downcasting and feature resolution.
+
+### Suggested BDD features
+
+The repository uses `rstest-bdd` for its own behaviour tests, but the moved
+behaviour is a pure function plus manifest contract. Named integration tests
+are proportionate. A proposed scenario, if adopted later:
+
+```gherkin
+Feature: Localized panic rendering in the harness
+  Scenario: An opaque payload renders in the scoped locale
+    Given the active localization is French
+    When an opaque panic payload is rendered by the harness helper
+    Then the message is the French opaque-payload diagnostic
+```
+
+## Plan of work
+
+### `EP-M1` Harness owns the shared localization and panic renderer
+
+Move `crates/rstest-bdd/src/localization.rs` to
+`crates/rstest-bdd-harness/src/localization.rs`; move `crates/rstest-bdd/i18n/`
+and `crates/rstest-bdd/i18n.toml` to the harness crate root. Add
+`crates/rstest-bdd-harness/src/panic_message.rs` containing the moved
+`panic_message` function. In `crates/rstest-bdd-harness/Cargo.toml`, add the
+optional dependencies and the `localization` feature; enable it in the crate's
+self dev-dependency. In `crates/rstest-bdd-harness/src/lib.rs`, gate and export
+the module and function. Add `localization::language_loader()` and use it where
+the module previously called `fluent_language_loader!()`.
+
+Red test: add `crates/rstest-bdd-harness/tests/panic_message.rs` asserting the
+payload downcasts, the English opaque fallback, the French scoped fallback, and
+the embedded catalogue. Run it before the production move; it fails because the
+items do not exist.
+
+Green: move the code and assets, then rerun.
+
+### `EP-M2` Runtime preserves its public paths and behaviour
+
+In `crates/rstest-bdd/Cargo.toml`, add
+`rstest-bdd-harness = { workspace = true, features = ["localization"] }` and
+remove the now-unused `fluent` and `rust-embed` direct dependencies. In
+`crates/rstest-bdd/src/lib.rs`, remove `pub mod localization;` and re-export
+`rstest_bdd_harness::{localization, panic_localized}`. Keep
+`pub use panic_support::panic_message;` and add
+`pub use rstest_bdd_harness::panic_message;` inside
+`crates/rstest-bdd/src/panic_support.rs`. Migrate runtime doctests and tests
+from `fluent_language_loader!()` to
+`rstest_bdd::localization::language_loader()`.
+
+Green: `cargo test -p rstest-bdd --all-features` and
+`cargo test -p rstest-bdd --no-default-features --all-targets`.
+
+### `EP-M3` Remove the GPUI production edge
+
+In `crates/rstest-bdd-harness-gpui/Cargo.toml`, enable the harness
+`localization` feature and delete `rstest-bdd` from `[dependencies]`, leaving
+the development dependency. Change
+`crates/rstest-bdd-harness-gpui/src/gpui_harness/mod.rs` and
+`tests/scenario_name_in_logs.rs` to import `rstest_bdd_harness::panic_message`.
+Add `crates/rstest-bdd-harness-gpui/tests/dependency_graph.rs`.
+
+Red: run the graph test before the manifest edit and observe that it rejects
+the normal `rstest-bdd` dependency. Green: apply the edit and rerun; run
+`cargo tree` and the native GPUI suite.
+
+### `EP-M4` Documentation, gates, and delivery
+
+Amend ADR-0027 with the new harness boundary, update design §2.7.1, §3.12, and
+the localization chapter, and update `docs/repository-layout.md`. Run the full
+gate sequence with logs, then push and open a draft pull request with the
+session link. Reconcile the plan's conformance basis before marking it complete.
+
+### `EP-M5` Review and merge
+
+Run `coderabbit review --agent`, address every actionable finding, monitor
+GitHub Actions and CodeScene, then follow the pr-babysitting workflow to
+equilibrium and merge.
+
+## Milestones and plateaus
+
+- `EP-M1` outcome: the harness compiles with and without `localization` and
+  owns the catalogue, renderer, and loader state. Requirements: `REQ-LOCALE`,
+  `REQ-OPTIONAL`, `REQ-ASSETS`. Acceptance: harness tests pass with the
+  feature; feature-off check passes. Conformance check: no runtime items were
+  duplicated; no unapproved dependency; ADR still pending. Recovery: revert the
+  move commit; the runtime remains functional. Remaining gaps: runtime
+  re-exports and GPUI edge. Compatibility: no external consumer requires a
+  shim; runtime re-exports are the committed surface.
+
+- `EP-M2` outcome: runtime public paths and localized output are preserved.
+  Requirements: `REQ-PATH`, `REQ-LOCALE`. Acceptance: runtime localization,
+  assert-macro, and doctest suites pass. Conformance check: re-exports only; no
+  duplicated loader; no new external crate. Recovery: revert the runtime
+  commit. Remaining gaps: GPUI edge. Compatibility: the runtime's released
+  paths are preserved by re-export.
+
+- `EP-M3` outcome: GPUI has no production dependency on the runtime and the
+  graph test guards it. Requirements: `REQ-EDGE`, `REQ-BEHAVIOUR`. Acceptance:
+  graph test passes; GPUI native suite passes. Conformance check: normal and
+  build edges absent; dev edge retained for generated code; acyclic. Recovery:
+  restore the manifest line; the harness path still works. Remaining gaps:
+  documentation and release gates. Compatibility: none required; this is the
+  intended graph change.
+
+- `EP-M4` outcome: documentation matches the delegated boundary, all gates are
+  green, and a draft PR exists. Requirements: `REQ-ASSETS` plus documentation
+  accuracy. Acceptance: gate logs with expected pass results; package listings
+  include the catalogue. Recovery: revert documentation commits independently.
+  Remaining gaps: review and merge. Compatibility: none.
+
+## Concrete steps
+
+Working directory: repository root
+`/home/leynos/.lody/repos/github---leynos---rstest-bdd/worktrees/aae1281e-1dc8-467d-80f2-8a28d80eb427`.
+
+Focused red/green commands:
+
+```plaintext
+Red: cargo test -p rstest-bdd-harness --test panic_message --all-features
+     -> cannot find `panic_message` in `rstest_bdd_harness`
+Red: cargo test -p rstest-bdd-harness-gpui --test dependency_graph
+     -> declared normal dependency `rstest-bdd` must be absent
+Green: the same commands after each milestone -> all tests pass
+Feature-off: cargo check -p rstest-bdd-harness --no-default-features
+Graph: cargo tree -p rstest-bdd-harness-gpui -e normal
+       cargo tree -p rstest-bdd-harness -e features
+```
+
+Full gate sequence, run sequentially and `tee`-d to
+`/tmp/$ACTION-rstest-bdd-$(git branch --show-current).out` with `pipefail`:
+
+```plaintext
+make check-fmt
+make lint
+make test
+make markdownlint
+make nixie
+make publish-check
+```
+
+## Validation and acceptance
+
+Acceptance is observable as:
+
+1. `cargo tree -p rstest-bdd-harness-gpui -e normal` contains no `rstest-bdd`
+   package line.
+2. `cargo test -p rstest-bdd-harness --all-features` passes, including the
+   opaque-payload French assertion, and fails if the catalogue or loader is
+   missing.
+3. `cargo test -p rstest-bdd --all-features` passes with the existing
+   `rstest_bdd::localization` and `rstest_bdd::panic_message` paths.
+4. `cargo check -p rstest-bdd-harness --no-default-features` succeeds without
+   compiling `i18n-embed`.
+5. `cargo package --list -p rstest-bdd-harness` includes
+   `i18n/fr/rstest-bdd.ftl`.
+6. `make test` passes, including the `native-gpui-tests` suites.
+
+## Idempotence and recovery
+
+Each milestone is a separate commit. The file moves are reversible with
+`git revert`. Moving the catalogue back requires only the inverse `git mv`; no
+data migration exists. Gate logs are append-safe; rerunning a gate overwrites
+its log. Do not run two gates concurrently for this worktree.
+
+## Artefacts and notes
+
+Expected key evidence, to be filled in as milestones complete:
+
+```plaintext
+$ cargo tree -p rstest-bdd-harness-gpui -e normal
+rstest-bdd-harness-gpui v0.7.0
+├── gpui v0.2.2 ...
+├── rstest-bdd-harness v0.7.0 ...
+├── rstest-bdd-patterns v0.7.0 ...
+└── tracing v0.1.x
+(no rstest-bdd or rstest-bdd-macros)
+```
+
+## Interfaces and dependencies
+
+At the end of `EP-M1`, `crates/rstest-bdd-harness/src/lib.rs` must expose:
+
+```rust
+#[cfg(feature = "localization")]
+pub mod localization;
+#[cfg(feature = "localization")]
+pub use panic_message::panic_message;
+```
+
+and `crates/rstest-bdd-harness/src/localization.rs` must expose:
+
+```rust
+pub fn language_loader() -> FluentLanguageLoader;
+pub fn message(id: &str) -> String;
+pub fn message_with_args<F>(id: &str, configure: F) -> String
+where
+    F: FnOnce(&mut FluentArgs<'static>);
+pub fn with_loader<R>(callback: impl FnOnce(&FluentLanguageLoader) -> R) -> R;
+pub fn message_with_loader<F>(
+    loader: &FluentLanguageLoader,
+    id: &str,
+    configure: F,
+) -> String
+where
+    F: FnOnce(&mut FluentArgs<'static>);
+```
+
+`with_loader` and `message_with_loader` move from `pub(crate)` to `pub` so the
+runtime can keep calling them through the re-export. Ownership of the catalogue
+and loader state sits entirely in the harness.
+
+Authorized dependencies: the harness gains optional `i18n-embed`, `rust-embed`,
+`fluent`, and `unic-langid` (all existing workspace versions); the runtime
+gains a normal `rstest-bdd-harness` edge with `localization` and drops `fluent`
+and `rust-embed`; the GPUI crate flips `rstest-bdd` from normal to development
+and enables `localization` on the harness. No new external crates.
+
+## Revision note
+
+- 2026-12-08: Initial draft created from issue #953, ADR-0027, and a source
+  survey at the branch fork point.
