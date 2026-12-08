@@ -8,7 +8,8 @@
 - [Users' guide](users-guide.md) explains how to use `rstest-bdd`, its macros,
   fixture model, harness adapters, and Gherkin integration.
 - [Developer guide](developers-guide.md) explains contributor workflows,
-  maintainer conventions, and implementation practices.
+  maintainer conventions, and implementation practices, including the
+  [canonical documentation standard for public API](developers-guide.md#canonical-documentation-standard-for-public-api).
 - [Repository layout](repository-layout.md) maps the workspace directories,
   crates, examples, support scripts, and vendored shims.
 - [Documentation style guide](documentation-style-guide.md) defines the
@@ -196,6 +197,10 @@
 - [ADR 0038: match declared Examples headers in outlines][adr-0038] records
   substituting only declared Examples headers, preserving other angle-bracket
   text, and retiring the default missing-column diagnostic.
+- [ADR 0039: scope documentation examples to the public API][adr-0039] records
+  the public-API boundary for the examples rule, the decision to deny
+  `missing_errors_doc`, and the bespoke checker and shrinking allowlist that
+  enforce examples.
 
 ## Execution plans
 
@@ -234,6 +239,7 @@
 [adr-0036]: adrs/adr-0036-non-unwinding-skip-routes.md
 [adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
 [adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
+[adr-0039]: adrs/adr-0039-scope-documentation-examples-to-public-api.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
