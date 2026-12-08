@@ -299,6 +299,24 @@ plus tests.
   repairs are in progress: `AbsoluteHomeEnv` restores relative-home discovery,
   the invocation suite gains the conflict boundary test, and the user guide
   documents the conflict and discovery rules.
+- [x] (2026-12-08 15:05 CET) Assessment follow-up repairs: added end-to-end
+  discovery tests through the binary (relative `HOME`, and `USERPROFILE`
+  fallback on Windows), corrected the file-count disposition to 32 files (18
+  imports, 14 authored), and reconciled the inventories. Head inventory at
+  `e4404ced`: 2,670 tests across 137 binaries; the hosted Linux merge with base
+  `d170154d` reports 2,691 total (2,684 passed, seven skipped) across 142
+  binaries, the difference being 21 tests and five binaries from the five
+  `main` commits since the comparison base.
+- [x] (2026-12-08 15:25 CET) Added end-to-end discovery tests through the
+  binary: a relative `HOME` loads `[cmds.steps] skipped = true` on both
+  platforms (the invocation suite ran 21 tests green), and a Windows-only case
+  selects `USERPROFILE` when `HOME` is unset.
+- [x] (2026-12-08 15:25 CET) Rust 1.89 focused-test attempt recorded as a
+  specific exception: the test target's `serial_test 4.0.1` dev-dependency
+  requires Rust 1.93.1, so `cargo +1.89.0 test -p cargo-bdd --bin cargo-bdd`
+  cannot build. The non-dev locked graph checks on 1.89
+  (`cargo +1.89.0 check --locked -p cargo-bdd --bins`, exit 0), and the hosted
+  MSRV 1.89 lane passes the same check.
 - [ ] `EP-M4` rerun gates, request assessment confirmation, mark ready, obtain
   formal review and merge.
 
@@ -421,12 +439,12 @@ plus tests.
   `USERPROFILE`, unchanged absolute values, and the Windows drive-less shape.
   Date/Author: 2026-12-08, agent.
 - D10. Decision: disposition the file-count tolerance breach rather than
-  escalate. Rationale: the comparison changes 29 non-ExecPlan files. Eighteen
-  are the issue-mandated byte-for-byte imports (three flat guides, three
-  mirrored guides and twelve pointer copies); eleven are authored. The original
-  guard of 25 did not distinguish imports, so the authored count remains within
-  it. The tolerance now states the distinction explicitly. Date/Author:
-  2026-12-08, agent.
+  escalate. Rationale: the comparison at `e4404ced` changes 32 non-ExecPlan
+  files. Eighteen are the issue-mandated byte-for-byte imports (three flat
+  guides, three mirrored guides and twelve pointer copies); fourteen are
+  authored. The original guard of 25 did not distinguish imports, so the
+  authored count remains within it. The tolerance now states the distinction
+  explicitly. Date/Author: 2026-12-08, agent.
 - D11. Decision: treat the two assessment findings as in-scope repairs.
   Rationale: the discovery change contradicted the issue's
   contract-preservation requirement; the missing public-boundary conflict test,

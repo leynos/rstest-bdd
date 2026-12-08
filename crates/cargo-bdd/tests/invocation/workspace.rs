@@ -12,7 +12,7 @@
 //! as never covered — so the passthrough is the difference between a measured
 //! binary and an unmeasured one.
 
-use std::{ffi::OsStr, io, process::Command};
+use std::{ffi::OsStr, io, path::Path, process::Command};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs::Dir};
@@ -115,6 +115,27 @@ impl IsolatedWorkspace {
             command.env("LLVM_PROFILE_FILE", profile);
         }
         Ok(command)
+    }
+
+    /// Write a file beneath the child's working directory.
+    ///
+    /// The relative path is interpreted from the directory the child runs in,
+    /// so a test can place a configuration file under a relative home.
+    pub(super) fn write_working_file(&self, relative: &str, contents: &str) -> io::Result<()> {
+        let path = Path::new(relative);
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            self.root.create_dir_all(Path::new("work").join(parent))?;
+        }
+        self.root.write(Path::new("work").join(path), contents)
+    }
+
+    /// Write the home dotfile the child discovers first.
+    #[cfg(windows)]
+    pub(super) fn write_home_config(&self, contents: &str) -> io::Result<()> {
+        self.root.write("home/.cargo_bdd.toml", contents)
     }
 
     /// Run the binary by absolute path with the given arguments.
