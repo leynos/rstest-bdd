@@ -128,17 +128,26 @@ policy requires.
   environment-bound `cargo metadata` query in
   `cargo-bdd::cli::preparation::ownership` while the shared package-cache lock
   is saturated. No failure is attributable to this change.
-- [ ] (2026-12-08) Re-run `make test` when the host's package-cache and
-  compile-admission contention allows the environment-bounded nested Cargo
-  queries to complete; then commit milestone 1.
-- [x] (2026-12-07T18:30Z) Milestone 2 drafted: `docs/developers-guide.md`
-  canonical-pattern section and the language-server design correction.
-- [ ] (2026-12-08) Milestone 2 gates: `make fmt`, `make markdownlint`,
-  `make spelling`, `make nixie`; commit.
-- [ ] (2026-12-08) CodeRabbit review after each milestone; clear findings.
-- [ ] (2026-12-08) Push the branch and open a draft pull request that closes
-  issue 760.
-- [ ] (2026-12-08) Babysit the pull request to equilibrium and merge.
+- [x] (2026-12-08T18:55Z) Milestone 1 committed as `7dcf472f`, and milestone 2
+  plus this plan committed as `a2bdb670`.
+- [x] (2026-12-08T19:36Z)
+      `coderabbit review --agent --committed --base-commit d170154d` completed
+      with 0 findings.
+- [x] (2026-12-08T19:48Z) Pushed the branch and opened draft PR #1024 with
+  `Closes #760` and the Lody session link.
+- [x] (2026-12-08T20:22Z) The first hosted head `a2bdb670` failed only
+  `make check-fmt` because this plan needed `mdtablefix` after its progress
+  update; fixed in `11a7d2ab`.
+- [x] (2026-12-08T21:31Z) Hosted CI is green for head `11a7d2ab`: Linux and
+  both Windows lanes, both MSRV jobs, CodeScene, and Gecko Security all pass.
+  The Linux lane ran the full all-features/all-targets suite with doctests.
+- [x] (2026-12-08T21:37Z) Posted the ExecPlan and original-issue assessments.
+  The ExecPlan assessment replied with four findings: complete `make test`,
+  strengthen the displaced-entry keyword assertions, update this plan's
+  progress, and correct the identity-overflow rationale. Findings 2-4 are
+  repaired in the follow-up commit; finding 1 remains open on the local host.
+- [ ] (2026-12-08) Run `make test` to completion locally and obtain clear
+  reassessments for the repaired head before readiness and merge.
 
 ## Surprises & discoveries
 
@@ -171,6 +180,14 @@ policy requires.
   --bin step_return_dispatch_lint_clean`
   in `crates/rstest-bdd`; and trybuild's exact `cargo check --bins` command
   for the `target/tests/trybuild/rstest-bdd-server` project.
+- The first hosted head failed `make check-fmt` only because edits to this plan
+  were made after the last `mdtablefix` check. Markdown lint alone does not
+  reflow prose, so both `mdtablefix --check` and `markdownlint` must run after
+  any plan edit.
+- The ExecPlan assessment flagged that the identity counter is cumulative
+  rather than bounded by live memory. The documented guarantee now states that
+  conditional assumption explicitly instead of claiming memory bounds alone
+  prevent overflow.
 
 ## Decision log
 
@@ -187,10 +204,26 @@ policy requires.
 - Decision: assign identities only at insertion, not during compilation.
   Rationale: compilation is a pure transformation of one file index; registry
   membership is what the identifier names.
+- Decision: keep the `u64` counter unchecked, as the coding plan permits, and
+  state the guarantee conditionally in its documentation. Rationale: the
+  counter is cumulative, so exhaustion requires more than `u64::MAX` insertions
+  over a registry lifetime; enforcing it would add a fallible path that no
+  caller can act on. Debug builds trap the overflow.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+The pointer key is gone: the registry now allocates a monotonic `StepId` at
+insertion, keys `reverse_index` and `keyword_positions` by it, and pairs each
+keyword bucket with a parallel identity vector so `swap_remove` re-keying reads
+the identifier directly. The public borrowed-slice queries are unchanged.
+
+The new uniqueness test and the strengthened displaced-entry test pin the
+invariant, and the canonical-pattern documentation covers ownership,
+call-sites, and composition rules. Hosted CI is green at the repaired head. The
+exact local `make test` recipe remains the one open acceptance item because the
+development host's shared Cargo caches are saturated; the hosted Linux lane has
+run the all-features/all-targets suite and doctests, but not the separate
+`rstest-bdd --no-default-features` leg that the local recipe adds.
 
 ## Verification plan
 
