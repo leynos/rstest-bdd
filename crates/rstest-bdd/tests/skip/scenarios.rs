@@ -51,7 +51,7 @@ fn skip_scenario() {
 
 #[given("the {provider} integration is unavailable")]
 fn unavailable_integration(provider: String) {
-    bdd::skip!("{provider} integration is unavailable");
+    bdd::skip!("{provider} integration is unavailable", provider = provider);
 }
 
 #[given("a scenario will skip without a message")]
@@ -126,7 +126,7 @@ fn feature_tag_allows_skip(fail_on_enabled: FailOnSkippedGuard) {
 /// tags for one row at a time.
 #[scenario(path = "tests/features/skip_allowance/row_tags.feature")]
 #[serial(skip_reporting)]
-fn row_tags_all(_provider: &'static str) {}
+fn row_tags_all(provider: &'static str) { let _ = provider; }
 
 /// Bind only the `@allow_skipped` Examples block.
 #[scenario(
@@ -134,7 +134,7 @@ fn row_tags_all(_provider: &'static str) {}
     tags = "@optional"
 )]
 #[serial(skip_reporting)]
-fn row_tags_optional(_provider: &'static str) {}
+fn row_tags_optional(provider: &'static str) { let _ = provider; }
 
 /// Bind only the block without `@allow_skipped`.
 #[scenario(
@@ -142,12 +142,12 @@ fn row_tags_optional(_provider: &'static str) {}
     tags = "@required"
 )]
 #[serial(skip_reporting)]
-fn row_tags_required(_provider: &'static str) {}
+fn row_tags_required(provider: &'static str) { let _ = provider; }
 
 /// Bind an outline whose steps contain no placeholders.
 #[scenario(path = "tests/features/skip_allowance/row_tags_no_placeholders.feature")]
 #[serial(skip_reporting)]
-fn row_tags_no_placeholders(_provider: &'static str) {}
+fn row_tags_no_placeholders(provider: &'static str) { let _ = provider; }
 
 /// Filter the placeholder-free outline to its `@allow_skipped` block.
 #[scenario(
@@ -155,7 +155,7 @@ fn row_tags_no_placeholders(_provider: &'static str) {}
     tags = "@optional"
 )]
 #[serial(skip_reporting)]
-fn row_tags_no_placeholders_optional(_provider: &'static str) {}
+fn row_tags_no_placeholders_optional(provider: &'static str) { let _ = provider; }
 
 /// Filter the placeholder-free outline to the block without skip permission.
 #[scenario(
@@ -163,7 +163,7 @@ fn row_tags_no_placeholders_optional(_provider: &'static str) {}
     tags = "@required"
 )]
 #[serial(skip_reporting)]
-fn row_tags_no_placeholders_required(_provider: &'static str) {}
+fn row_tags_no_placeholders_required(provider: &'static str) { let _ = provider; }
 
 #[scenario(path = "tests/features/reporting.feature", name = "scenario passes")]
 #[serial(skip_reporting)]

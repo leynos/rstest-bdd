@@ -133,21 +133,24 @@ mod tests {
     use super::{extract_examples, get_first_examples_table};
 
     /// Parse a feature and return each generated case's row and tags.
-    fn outline_cases(feature_text: &str, base_tags: &[&str]) -> Vec<(Vec<String>, Vec<String>)> {
+    fn outline_cases(
+        feature_text: &str,
+        base_tags: &[&str],
+    ) -> Result<Vec<(Vec<String>, Vec<String>)>, String> {
         let feature = Feature::parse(feature_text, GherkinEnv::default())
-            .expect("fixture feature should parse");
+            .map_err(|err| format!("fixture feature should parse: {err}"))?;
         let scenario = feature
             .scenarios
             .first()
-            .expect("fixture feature should contain a scenario");
+            .ok_or_else(|| "fixture feature should contain a scenario".to_owned())?;
         let base_tags: Vec<String> = base_tags.iter().map(|tag| (*tag).to_owned()).collect();
         let table = extract_examples(scenario, &base_tags)
-            .expect("examples extraction should succeed")
-            .expect("scenario outline should have an examples table");
-        table
+            .map_err(|tokens| format!("examples extraction should succeed: {tokens}"))?
+            .ok_or_else(|| "scenario outline should have an examples table".to_owned())?;
+        Ok(table
             .cases()
             .map(|(row, tags)| (row.to_vec(), tags.to_vec()))
-            .collect()
+            .collect())
     }
 
     #[test]
@@ -167,7 +170,8 @@ mod tests {
                 "      | stable   |\n",
             ),
             &["@feature_scope", "@scenario_scope"],
-        );
+        )
+        .expect("fixture outline should yield cases");
 
         assert_eq!(
             cases,
@@ -209,7 +213,8 @@ mod tests {
                 "      | stable   |\n",
             ),
             &[],
-        );
+        )
+        .expect("fixture outline should yield cases");
 
         assert_eq!(
             cases,
