@@ -133,8 +133,7 @@ fn resolve_home(value: &OsStr, source: &dyn EnvSource) -> Option<OsString> {
     }
     let anchored = source
         .current_dir()
-        .map(|directory| directory.join(path))
-        .unwrap_or_else(|_| path.to_path_buf());
+        .map_or_else(|_| path.to_path_buf(), |directory| directory.join(path));
     std::path::absolute(&anchored)
         .ok()
         .map(PathBuf::into_os_string)
