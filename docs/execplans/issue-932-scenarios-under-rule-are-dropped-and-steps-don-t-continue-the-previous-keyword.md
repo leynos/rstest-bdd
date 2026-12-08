@@ -596,8 +596,11 @@ and babysit to equilibrium.
 - `EP-M4` outcome: documentation updated, all gates green, draft PR open and
   merged after review equilibrium. Acceptance evidence: gate logs and merged PR.
 
-Compatibility decisions: none required. The macros and patterns crate are
-pre-1.0 private surfaces; no deployed consumer requires source compatibility.
+Compatibility decisions: no public API is added, removed, or changed.
+`rstest-bdd-macros` is a published proc-macro crate and `rstest-bdd-patterns`
+is a published library crate, both pre-1.0. The patterns crate is untouched,
+and the macro crate's exported macros keep their signatures, so no unified
+workspace version bump is required.
 
 ## Concrete steps
 

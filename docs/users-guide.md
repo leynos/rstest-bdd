@@ -121,6 +121,11 @@ tags therefore participate in `tags = "..."` filters and in `@allow_skipped`.
 The feature-level control scenarios do not inherit a rule's background steps or
 tags.
 
+The `gherkin` parser treats a `Rule:` line that immediately follows a
+feature-level scenario with no steps as part of that scenario's description.
+The rule's scenarios are then parsed as feature-level cases. Give such a
+scenario at least one step, or keep the rule in its own feature file.
+
 ### Example feature file
 
 ```gherkin

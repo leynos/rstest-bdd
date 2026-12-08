@@ -449,8 +449,9 @@ cannot be suppressed.
   `StepExecution::Skipped` in the producer and `ExecutionError::skip_message()`
   in the consumer.
   [Details](#replace-encode_skip_message-and-decode_skip_message).
-- [ ] Run suites that use `Rule:` blocks once. Scenarios that previously never
-  ran now generate tests; feature-level names and indices are unchanged.
+- [ ] Run suites that use `Rule:` blocks once. `scenarios!` now generates tests
+  for unbound rule-owned cases, while `#[scenario]` needs an explicit binding
+  for each case you want to run; feature-level names and indices are unchanged.
   [Details](#scenarios-under-rule-now-run).
 
 ## Common errors
