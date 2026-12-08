@@ -30,9 +30,10 @@ The [crates](../crates/) directory contains all workspace crates.
 - [crates/rstest-bdd](../crates/rstest-bdd/) is the primary user-facing crate.
   It depends on `rstest-bdd-macros`, re-exports the step attributes and
   scenario macros at its crate root, and publishes `rstest_bdd::prelude` for
-  integration imports. It also exposes the runtime diagnostics and localization
-  assets, plus the in-crate `test_support` module its integration tests
-  re-export from `tests/support/mod.rs`.
+  integration imports. It also exposes the runtime diagnostics and re-exports
+  the shared localization helpers and panic renderer owned by
+  `rstest-bdd-harness`, plus the in-crate `test_support` module its integration
+  tests re-export from `tests/support/mod.rs`.
 - [crates/rstest-bdd-macros](../crates/rstest-bdd-macros/) owns procedural
   macro parsing and expansion. It must never depend on `rstest-bdd`, in any
   dependency table, so the facade edge is one-way.
@@ -42,6 +43,8 @@ The [crates](../crates/) directory contains all workspace crates.
   types shared across macro and harness crates.
 - [crates/rstest-bdd-harness](../crates/rstest-bdd-harness/) defines the base
   harness adapter API, scenario execution contracts, and shared test support.
+  Its optional `localization` feature owns the shared Fluent catalogue, the
+  `panic_message` renderer, and the loader state that the runtime re-exports.
   Its `nested_cargo` helper owns nested-Cargo environment filtering, command
   construction, bounded execution and coverage-profile isolation, and serves
   both the `nested_cargo_env` contract test and the
@@ -49,7 +52,9 @@ The [crates](../crates/) directory contains all workspace crates.
 - [crates/rstest-bdd-harness-tokio](../crates/rstest-bdd-harness-tokio/)
   provides the first-party Tokio harness adapter.
 - [crates/rstest-bdd-harness-gpui](../crates/rstest-bdd-harness-gpui/)
-  provides the first-party GPUI harness adapter.
+  provides the first-party GPUI harness adapter. It depends on the harness with
+  `localization` enabled for panic diagnostics and has no production dependency
+  on `rstest-bdd`.
 - [crates/rstest-bdd-server](../crates/rstest-bdd-server/) contains server-side
   and language-service support code.
 - [crates/cargo-bdd](../crates/cargo-bdd/) contains the command-line interface

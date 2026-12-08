@@ -129,12 +129,15 @@ rename detection.
 - [x] (2026-12-08) Reconnaissance: located `panic_message`, the localization
   module, the Fluent assets, ADR-0027, and the crate manifests.
 - [x] (2026-12-08) Drafted this ExecPlan.
-- [ ] `EP-M1` Move the shared localization module, catalogue, and
-  `panic_message` into `rstest-bdd-harness` behind `localization`.
-- [ ] `EP-M2` Preserve runtime public paths and localized behaviour through
-  re-exports; migrate loader construction.
-- [ ] `EP-M3` Remove the GPUI production edge and add the dependency-graph
-  regression test.
+- [x] (2026-12-08) `EP-M1` and `EP-M2` implemented together so every commit
+  remains buildable: the harness owns the catalogue, module, renderer, and
+  loader constructor; the runtime re-exports them and migrates its tests.
+  `cargo check -p rstest-bdd-harness -p rstest-bdd -p
+  rstest-bdd-harness-gpui --all-features --all-targets`
+  passed with `-D warnings` after 103 minutes in the host's compile queue.
+- [x] (2026-12-08) `EP-M3` implemented: the GPUI manifest keeps `rstest-bdd`
+  only as a development dependency, both source and native test import the
+  harness renderer, and a manifest-reading regression test pins the graph.
 - [ ] `EP-M4` Update ADR-0027, the design and layout documents, run the gates,
   and deliver the draft pull request.
 - [ ] `EP-M5` Shepherd CodeRabbit and CI to equilibrium and merge.
@@ -150,6 +153,14 @@ rename detection.
   calls `i18n_config::locate_crate_paths`. Impact: the runtime cannot simply
   delete `i18n.toml` while its tests call the macro; use the harness-owned
   loader constructor instead.
+- Observation: the red-phase `cargo test` survived the session boundary as an
+  orphan and held this worktree's build-directory lock, blocking the later
+  check. Evidence: `ps` showed
+  `cargo test -p rstest-bdd-harness --test panic_message` parented to the user
+  systemd instance for 27 minutes while the new check reported "Blocking
+  waiting for file lock on build directory". Impact: the orphan was terminated
+  as this worktree's own process; the structural red condition (unresolved
+  imports before the move) is recorded rather than a transcript.
 
 ## Decision log
 
@@ -180,6 +191,11 @@ rename detection.
   `rstest-bdd`. Rationale: the issue is a dependency-graph contract; without a
   gate the edge can silently return. `--no-deps` avoids resolution and the
   package-cache lock. Date/Author: 2026-12-08, agent.
+- D6. Decision: deliver `EP-M1` and `EP-M2` in one commit. Rationale: moving
+  the module out of the runtime without rewiring the runtime leaves the
+  workspace uncompilable, so the intermediate state would not be a valid
+  plateau. The harness move, runtime re-exports, loader migration, and their
+  tests form one coherent change. Date/Author: 2026-12-08, agent.
 
 ## Outcomes & retrospective
 
@@ -571,3 +587,7 @@ and enables `localization` on the harness. No new external crates.
 
 - 2026-12-08: Initial draft created from issue #953, ADR-0027, and a source
   survey at the branch fork point.
+- 2026-12-08: Implementation started. `EP-M1` and `EP-M2` were combined into
+  one commit (D6) because the move and rewire must land together to keep the
+  workspace buildable. `EP-M3` and the documentation edits are prepared; gate
+  execution is waiting on the host's compile-admission queue.

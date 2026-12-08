@@ -861,7 +861,8 @@ dev-dependency to a lower-level crate to host integration coverage.
 Use the existing dependency-load-bearing crates before introducing or widening
 edges. `rstest-bdd-patterns` owns shared pattern parsing, `rstest-bdd-policy`
 owns shared runtime and attribute-policy classification, and
-`rstest-bdd-harness` owns adapter contracts and test-staging helpers. The
+`rstest-bdd-harness` owns adapter contracts, test-staging helpers, and the
+shared Fluent catalogue behind its optional `localization` feature. The
 procedural macro crate may depend on those shared crates, but it must not
 depend on `rstest-bdd`; macro/runtime integration tests live under `rstest-bdd`
 instead.
