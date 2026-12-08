@@ -93,7 +93,7 @@ pub(crate) fn start_deferred_document_save_replay(
         }
         .instrument(span),
     );
-    state.replace_workspace_task(task);
+    state.workspace_lifecycle_mut().replace_task(task);
 }
 
 /// Emit completed deferred indexes back to the LSP router.
@@ -116,14 +116,17 @@ pub fn handle_deferred_document_saves_indexed(
     state: &mut ServerState,
     event: DeferredDocumentSavesIndexed,
 ) {
-    if !state.is_current_workspace_initialization(event.initialization_id) {
+    if !state
+        .workspace_lifecycle()
+        .is_current(event.initialization_id)
+    {
         debug!(
             initialization_id = event.initialization_id,
             "discarding stale deferred-save replay"
         );
         return;
     }
-    state.clear_workspace_task();
+    state.workspace_lifecycle_mut().clear_task();
     for result in event.results {
         record_workspace_outcome("deferred-save", "replayed");
         match result {
@@ -224,7 +227,7 @@ mod tests {
         let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let task = tokio::spawn(pending::<()>());
-        state.replace_workspace_task(task);
+        state.workspace_lifecycle_mut().replace_task(task);
         let path = PathBuf::from("stale.feature");
         let index = index_feature_source(path.clone(), "Feature: stale\n")
             .expect("feature source should index");
@@ -240,9 +243,13 @@ mod tests {
             },
         );
 
-        assert!(state.is_current_workspace_initialization(current_initialization_id));
+        assert!(
+            state
+                .workspace_lifecycle()
+                .is_current(current_initialization_id)
+        );
         assert!(state.feature_index(&path).is_none());
-        let Some(task) = state.take_workspace_task() else {
+        let Some(task) = state.workspace_lifecycle_mut().take_task() else {
             panic!("the current workspace task should remain retained");
         };
         task.abort();

@@ -5119,6 +5119,48 @@ would step outside the `WorkspaceRoot` boundary and could observe text newer
 than the indexed steps, shifting the reported ranges away from the spans they
 describe.
 
+### Workspace lifecycle composition root: `WorkspaceLifecycle`
+
+`crates/rstest-bdd-server/src/server/lifecycle.rs` owns `WorkspaceLifecycle`,
+the in-flight workspace-lifecycle state for one server instance. It groups the
+client workspace folders, the monotonic initialization identifier, the
+preparation-pending flag, the owned background `WorkspaceTask`, and the bounded
+`DeferredDocumentSaves` queue. `ServerState` remains the composition root: it
+owns the discovered `WorkspaceInfo`, the `WorkspaceRoot` capability, and one
+`workspace_lifecycle` field, which it exposes through `workspace_lifecycle` and
+`workspace_lifecycle_mut`. A repository-wide sweep found no other lifecycle
+abstraction, so this sub-struct is the single owner.
+
+- **Ownership boundary.** `WorkspaceLifecycle` lives in the server crate's
+  `server` module. It is not part of the library's supported API: the module is
+  `#[doc(hidden)]`, and `server.rs` imports the type privately rather than
+  re-exporting it. It is reachable outside the library only because the binary
+  target is a separate crate; that target may use exactly the task-handle
+  methods it needs to wire the router.
+- **Permitted call-sites.** The composition root and its four production
+  callers own the lifecycle: `handlers/lifecycle/mod.rs` finishes preparation,
+  clears the task, and reads the deferred count; `handlers/deferred_replay.rs`
+  checks initialization currency and replaces or clears the task;
+  `handlers/text_document.rs` reads the preparation flag, defers a save, and
+  reads the deferred count; and `main.rs::configure_router` replaces and takes
+  the task. Tests reach the same accessors. Everything else must go through
+  `ServerState`.
+- **Composition rules.** `ServerState::begin_workspace_initialization` remains
+  the single orchestration transaction: it clears `workspace_info` and
+  `workspace_root` on the composition root, then delegates folders, identifier,
+  task, pending flag, and deferred saves to `WorkspaceLifecycle::begin`. Do not
+  call `WorkspaceLifecycle::begin` directly, because that would leave
+  `workspace_info` and `workspace_root` stale across an initialization retry.
+  Those two fields stay on `ServerState` and are not lifecycle fields. Read the
+  lifecycle through `workspace_lifecycle()` and mutate it through
+  `workspace_lifecycle_mut()`; do not add per-operation forwarding wrappers on
+  `ServerState`.
+
+The behaviour is pinned by the retry, deferred-save, and delivery-failure tests
+under `crates/rstest-bdd-server/src/handlers/lifecycle/tests/`, by the
+stale-replay test in `handlers/deferred_replay.rs`, and by the
+task-cancellation test in `server/lifecycle.rs`.
+
 ### Bounded indexing metrics
 
 The on-save handlers record the counter `rstest_bdd_server_indexing_total` with

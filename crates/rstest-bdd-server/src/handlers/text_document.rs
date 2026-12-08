@@ -37,15 +37,16 @@ use crate::{
 /// scenario bindings, step index, and compiled steps are all discarded so no
 /// feature resolves against a half-updated index.
 pub fn handle_did_save_text_document(state: &mut ServerState, params: DidSaveTextDocumentParams) {
-    if state.workspace_preparation_pending() {
-        match state.defer_document_save(params) {
+    if state.workspace_lifecycle().preparation_pending() {
+        let deferred = state.workspace_lifecycle_mut().defer_save(params);
+        match deferred {
             Ok(depth) => {
                 record_workspace_outcome("deferred-save", "queued");
                 record_deferred_save_depth(depth);
             }
             Err(reason) => {
                 record_workspace_outcome("deferred-save", reason.metric_outcome());
-                record_deferred_save_depth(state.deferred_document_save_count());
+                record_deferred_save_depth(state.workspace_lifecycle().deferred_count());
                 warn!(
                     ?reason,
                     "discarding deferred didSave because its bounded queue is full"
