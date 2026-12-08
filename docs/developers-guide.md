@@ -4867,6 +4867,14 @@ to `index_feature_source`, avoiding a second read and a race with the editor's
 on-disk write. `index_feature_source` applies the canonical trailing-newline
 normalization before parsing.
 
+Navigation reads must use the retained index rather than the filesystem.
+`FeatureFileIndex::source` holds the same normalized text the indexer parsed,
+so every handler that maps an indexed span back to an LSP range — including
+`handlers/definition.rs` — converts against `feature_index.source`. A re-read
+would step outside the `WorkspaceRoot` boundary and could observe text newer
+than the indexed steps, shifting the reported ranges away from the spans they
+describe.
+
 ### Bounded indexing metrics
 
 The on-save handlers record the counter `rstest_bdd_server_indexing_total` with
