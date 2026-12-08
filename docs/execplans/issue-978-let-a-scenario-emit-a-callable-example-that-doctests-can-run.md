@@ -127,9 +127,10 @@ documentation budget carries proportional contingency.
       `cargo test -p rstest-bdd-macros --lib --all-features` passed: 651 tests,
       0 failed, including every new callable
       parser, validation, codegen, and diagnostic-suppression test.
-- [x] (2026-12-08 21:30Z) `cargo test -p rstest-bdd-server --lib
-  scenario_bindings` passed: 23 tests, 0 failed, including the empty-list
-  acceptance and list-form rejection regressions.
+- [x] (2026-12-08 21:30Z)
+      `cargo test -p rstest-bdd-server --lib scenario_bindings` passed: 23
+      tests, 0 failed, including the empty-list
+      acceptance and list-form rejection regressions.
 - [x] (2026-12-08 21:31Z) Phase 1 committed as `033af2eb` after both focused
   suites passed. A milestone `coderabbit review --agent` found one trivial
   test-strength issue (the fallible test did not exercise the GPUI boundary);
@@ -187,12 +188,12 @@ the doctest reported `running 1 test` and
 `crates/rstest-bdd/src/lib.rs - CallableScenarioExample (line 30) ... ok`, and
 the integration target reported
 `callable_scenario_returns_the_body_error_unchanged ... ok`. Workspace
-`cargo +nightly-2026-08-07 fmt --all -- --check` also exits 0. Phase 2 is
-about to be committed in code and documentation commits. `origin/main` has
-advanced by `d9511505` and `870d6d29`; the overlap with this branch is limited
-to `Makefile` and the language-server design document, neither of which this
-branch edits, so the rebase is expected to be clean and must happen before
-the gates. Next actions: commit Phase 2, rebase onto `origin/main`, run
+`cargo +nightly-2026-08-07 fmt --all -- --check` also exits 0. Phase 2 is about
+to be committed in code and documentation commits. `origin/main` has advanced by
+`d9511505` and `870d6d29`; the overlap with this branch is limited to
+`Makefile` and the language-server design document, neither of which this
+branch edits, so the rebase is expected to be clean and must happen before the
+gates. Next actions: commit Phase 2, rebase onto `origin/main`, run
 `make check-fmt`, `make lint`, `make test`, `make markdownlint`, and
 `make nixie` sequentially, request the CodeRabbit milestone review after the
 gates, open the draft pull request, and babysit it to merge.
@@ -275,12 +276,12 @@ gates, open the draft pull request, and babysit it to merge.
   the callable path never interprets the empty list as a policy. Date/Author:
   2026-12-08, agent.
 - D7. Decision: keep the doctest call as the compile-time guard against test
-  emission, and rely on the token-level codegen tests for the explicit "no
-  test attribute" assertion. Rationale: the issue's minimal reproduction
-  establishes that a doctest cannot resolve a call to a generated `#[test]`
-  item, so the call fails if callable emission regresses; the token tests make
-  the attribute property explicit even if a future rustdoc makes test items
-  callable. Date/Author: 2026-12-08, agent.
+  emission, and rely on the token-level codegen tests for the explicit "no test
+  attribute" assertion. Rationale: the issue's minimal reproduction establishes
+  that a doctest cannot resolve a call to a generated `#[test]` item, so the
+  call fails if callable emission regresses; the token tests make the attribute
+  property explicit even if a future rustdoc makes test items callable.
+  Date/Author: 2026-12-08, agent.
 
 ## Outcomes & retrospective
 
