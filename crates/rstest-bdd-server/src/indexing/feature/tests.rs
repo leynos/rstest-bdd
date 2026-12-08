@@ -139,10 +139,14 @@ fn regular_scenario_not_indexed_as_outline() {
 
 /// Slice the indexed normalized source at a span for span assertions.
 fn source_at(index: &FeatureFileIndex, span: gherkin::Span) -> &str {
-    index
-        .source
-        .get(span.start..span.end)
-        .expect("span should be valid for the indexed source")
+    let Some(text) = index.source.get(span.start..span.end) else {
+        panic!(
+            "span {:?} is outside the indexed source (length {})",
+            span,
+            index.source.len(),
+        );
+    };
+    text
 }
 
 #[test]
@@ -298,6 +302,7 @@ fn wildcard_step_continues_previous_primary_keyword() {
         "    When a payment\n",
         "    Then a fee\n",
         "    * the ledger balances\n",
+        "    And a final check\n",
     );
 
     let index = index_feature(&path, feature);
@@ -309,10 +314,15 @@ fn wildcard_step_continues_previous_primary_keyword() {
             StepType::When,
             StepType::Then,
             StepType::Then,
+            StepType::Then,
         ],
-        "a `*` step must continue the previous primary keyword",
+        "a `*` step and a following conjunction must continue the previous primary keyword",
     );
-    let wildcard = index.steps.last().expect("wildcard step should be indexed");
+    let wildcard = index
+        .steps
+        .iter()
+        .find(|step| step.text == "the ledger balances")
+        .expect("wildcard step should be indexed");
     assert_eq!(
         wildcard.keyword.trim(),
         "*",

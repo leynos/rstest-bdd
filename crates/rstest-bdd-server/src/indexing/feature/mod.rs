@@ -297,13 +297,16 @@ fn resolve_indexed_step_type(
     if keyword == "*" {
         return last_primary.unwrap_or(StepType::Given);
     }
-    // English conjunctions inherit the preceding primary keyword, which is
-    // already recorded; leaving `last_primary` untouched matches the macro's
-    // fold, including after a leading conjunction.
+    // English conjunctions inherit the effective previous primary keyword.
+    // The parser's `step.ty` cannot be trusted here: after a `*` it types the
+    // conjunction `Given`, even when the wildcard continued a `Then`. A
+    // leading conjunction has no primary to inherit, so it keeps the parser's
+    // type.
     let is_conjunction = keyword.eq_ignore_ascii_case("and") || keyword.eq_ignore_ascii_case("but");
-    if !is_conjunction {
-        *last_primary = Some(step.ty);
+    if is_conjunction {
+        return last_primary.unwrap_or(step.ty);
     }
+    *last_primary = Some(step.ty);
     step.ty
 }
 

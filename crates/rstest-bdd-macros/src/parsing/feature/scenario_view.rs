@@ -134,13 +134,13 @@ mod tests {
         "      Then a discount is applied\n",
     );
 
-    fn parse(source: &str) -> Feature {
-        Feature::parse(source, GherkinEnv::default()).expect("test feature should parse")
+    fn parse(source: &str) -> Result<Feature, gherkin::ParseError> {
+        Feature::parse(source, GherkinEnv::default())
     }
 
     #[test]
     fn counts_feature_level_and_rule_owned_cases() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         assert_eq!(
             scenario_count(&feature),
             3,
@@ -158,7 +158,7 @@ mod tests {
         #[case] expected_name: Option<&str>,
         #[case] expected_rule: Option<&str>,
     ) {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let entry = scenario_at(&feature, index);
         assert_eq!(
             entry.map(|entry| (entry.scenario().name.as_str(), entry.rule_name())),
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn feature_level_case_keeps_only_the_feature_background() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let Some(entry) = scenario_at(&feature, 0) else {
             panic!("feature-level case should exist");
         };
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn rule_case_runs_feature_then_rule_background() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let Some(entry) = scenario_at(&feature, 1) else {
             panic!("rule-owned case should exist");
         };
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn rule_case_tags_follow_feature_rule_scenario_order() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let Some(entry) = scenario_at(&feature, 1) else {
             panic!("rule-owned case should exist");
         };
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn feature_level_case_does_not_inherit_rule_tags() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let Some(entry) = scenario_at(&feature, 0) else {
             panic!("feature-level case should exist");
         };
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn iterates_every_case_once() {
-        let feature = parse(MIXED);
+        let feature = parse(MIXED).expect("test fixture should parse");
         let names: Vec<&str> = iter_scenarios(&feature)
             .map(|entry| entry.scenario().name.as_str())
             .collect();
