@@ -53,9 +53,9 @@ This branch is stacked on its head commit (`63cb5207`, "Pass the reserved name
 through the validation test"), which is also the head of draft pull request
 [#1021](https://github.com/leynos/rstest-bdd/pull/1021).
 
-D1 records the rationale. When #932 lands on `main`, this branch is rebased
-onto `main` and its pull request is retargeted; until then the pull request
-shows only the follow-up commits against the #932 branch.
+D1 records the rationale. When #932 lands on `main`, this branch is rebased onto
+`main` and its pull request is retargeted; until then the pull request shows
+only the follow-up commits against the #932 branch.
 
 ## Constraints
 
@@ -75,8 +75,8 @@ shows only the follow-up commits against the #932 branch.
   `ExecutionError`, and do not require the broader macro-to-runner migration.
   Source metadata is kept beside the generated step invocation.
 - Runtime files stay under 400 lines, start with `//!` documentation, and every
-  assertion carries a diagnostic message. Markdown follows the repository
-  style (en-GB-oxendict, 80-column prose, 120-column code blocks).
+  assertion carries a diagnostic message. Markdown follows the repository style
+  (en-GB-oxendict, 80-column prose, 120-column code blocks).
 - Do not implement issue #934 (its full panic-context format) or issue #1013
   (row metadata and skip policy). This issue coordinates with them by carrying
   the terminal step's own source line through the existing paths.
@@ -173,24 +173,24 @@ shows only the follow-up commits against the #932 branch.
 - `gherkin` 0.16's `excluded_background` description set omits `Rule` and
   `Background`. An *empty* feature background immediately followed by `Rule:`
   therefore swallows the rule header and the rule's background header as
-  background description text, turning the rule's scenario into a feature
-  case. The empty-background fixture keeps a feature-level scenario between
-  the empty feature background and the rule, which is a parser-compatible way
-  to represent the same structure. The language-server regression uses the
-  same shape so both paths index the rule exactly once.
+  background description text, turning the rule's scenario into a feature case.
+  The empty-background fixture keeps a feature-level scenario between the empty
+  feature background and the rule, which is a parser-compatible way to
+  represent the same structure. The language-server regression uses the same
+  shape so both paths index the rule exactly once.
 
 ## Decision log
 
 - D1: Stack this branch on the #932 head instead of duplicating its rule
   discovery. Rationale: the issue explicitly follows #932 and the coding plan
   says to use its case identity; duplicating the parser/macro work would
-  produce two competing implementations and merge conflicts. Rebase onto
-  `main` once #932 lands.
+  produce two competing implementations and merge conflicts. Rebase onto `main`
+  once #932 lands.
 - D2: Carry step source lines in a parallel `step_lines` collection on
   `ScenarioData`/`ScenarioConfig` rather than adding a field to every
-  `ParsedStep` literal. Rationale: fewer construction sites, no equality
-  churn, and the metadata stays literally beside the generated invocation.
-  A debug assertion pins the length invariant.
+  `ParsedStep` literal. Rationale: fewer construction sites, no equality churn,
+  and the metadata stays literally beside the generated invocation. A debug
+  assertion pins the length invariant.
 - D3: Render a background step's line as an additive `at path:line` suffix on
   the generated panic, and on the `fail_on_skipped` panic. Rationale: satisfies
   the observable requirement without changing `ExecutionError` (ADR 0018 /
@@ -255,11 +255,11 @@ background and an ordered list of scenarios. The flattened case order is the
 feature scenarios in source order followed by each rule's scenarios in rule and
 source order.
 
-For a case `c`, let `F` be the feature background steps (possibly empty), `R(c)`
-the owning rule's background steps (empty for a feature-level case), and `S(c)`
-the case's own steps. The executed step list is `F ++ R(c) ++ S(c)`. The case's
-base tags are `tags(Feature) ++ tags(Rule(c)) ++ tags(Scenario(c))`, with
-duplicates removed in first-occurrence order. Row tags add the matching
+For a case `c`, let `F` be the feature background steps (possibly empty),
+`R(c)` the owning rule's background steps (empty for a feature-level case), and
+`S(c)` the case's own steps. The executed step list is `F ++ R(c) ++ S(c)`. The
+case's base tags are `tags(Feature) ++ tags(Rule(c)) ++ tags(Scenario(c))`,
+with duplicates removed in first-occurrence order. Row tags add the matching
 Examples block's tags to that base.
 
 ### Invariants
@@ -299,6 +299,19 @@ Examples block's tags to that base.
   counts, ordering, background index lists, and spans against the source.
 - `REQ-STAR-INDEPENDENT`: the journal and edge fixtures contain no `*`; the
   existing `star_steps` suite from #932 remains the wildcard proof.
+
+### Requirement trace
+
+```plaintext
+REQ-COMPOSE   -> tests/rule_background.rs journal scenarios
+REQ-ISOLATE   -> journal feature control, sibling control, outline rows
+REQ-SELECT    -> selects_*_by_index/name in tests/rule_background.rs
+REQ-TAGS      -> scenarios!(tags = "@late") and parsing::examples row-tag test
+REQ-TERMINAL  -> failure/skip cases with should_panic(expected = "file:line")
+REQ-LSP       -> indexing/feature/background_tests.rs
+REQ-EDGE      -> tests/features/rule_background/edge/*.feature
+REQ-STAR-INDEPENDENT -> every new fixture avoids `*` steps
+```
 
 ### Gate commands
 
