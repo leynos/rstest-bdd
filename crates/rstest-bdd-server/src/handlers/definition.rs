@@ -10,7 +10,10 @@ use std::{path::Path, sync::Arc};
 use async_lsp::ResponseError;
 use tracing::debug;
 
-use super::util::{gherkin_span_to_lsp_range, has_extension};
+use super::{
+    navigation::{NavigationRequest, run_navigation_handler},
+    util::gherkin_span_to_lsp_range,
+};
 use crate::{
     indexing::CompiledStepDefinition,
     lsp::{GotoDefinitionParams, GotoDefinitionResponse, Location, Url},
@@ -33,38 +36,34 @@ pub fn handle_definition(
     let uri = &params.text_document_position_params.text_document.uri;
     let position = params.text_document_position_params.position;
 
-    // Only handle Rust files
-    let Ok(path) = uri.to_file_path() else {
-        debug!(%uri, "ignoring definition request for non-file URI");
-        return Ok(None);
-    };
-
-    if !has_extension(&path, "rs") {
-        debug!(?path, "ignoring definition request for non-Rust file");
-        return Ok(None);
-    }
-
-    // Find step definition at cursor position
-    let Some(step_def) = find_step_at_position(state, &path, position) else {
-        debug!(?position, "no step definition at cursor position");
-        return Ok(None);
-    };
-
-    // Find all matching feature steps
-    let locations = find_matching_feature_locations(state, &step_def);
-
-    if locations.is_empty() {
-        debug!(pattern = %step_def.pattern, "no matching feature steps found");
-        return Ok(None);
-    }
-
-    debug!(
-        pattern = %step_def.pattern,
-        count = locations.len(),
-        "found matching feature steps"
-    );
-
-    Ok(Some(GotoDefinitionResponse::Array(locations)))
+    Ok(run_navigation_handler(
+        state,
+        uri,
+        position,
+        &NavigationRequest {
+            request_kind: "definition",
+            file_kind: "Rust",
+            extension: "rs",
+            missing_item_message: "no step definition at cursor position",
+        },
+        find_step_at_position,
+        |state, step_def| {
+            // Only feature steps matching the cursor step's keyword and
+            // pattern are locations the user can navigate to.
+            let locations = find_matching_feature_locations(state, step_def);
+            if locations.is_empty() {
+                debug!(pattern = %step_def.pattern, "no matching feature steps found");
+            } else {
+                debug!(
+                    pattern = %step_def.pattern,
+                    count = locations.len(),
+                    "found matching feature steps"
+                );
+            }
+            locations
+        },
+        GotoDefinitionResponse::Array,
+    ))
 }
 
 /// Check if a position falls within an attribute span.

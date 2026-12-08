@@ -7,7 +7,7 @@ use crate::indexing::{FeatureIndexError, RustStepIndexError};
 pub(super) const INDEXING_COUNTER: &str = "rstest_bdd_server_indexing_total";
 
 /// Record one indexing operation outcome.
-pub(super) fn record_indexing_outcome(operation: &'static str, outcome: &'static str) {
+pub(in crate::handlers) fn record_indexing_outcome(operation: &'static str, outcome: &'static str) {
     describe_counter!(
         INDEXING_COUNTER,
         "Language-server indexing outcomes, labelled by operation and outcome"
