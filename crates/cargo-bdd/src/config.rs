@@ -86,13 +86,14 @@ pub(crate) struct SkippedSettings {
 
 /// Discovery source that restores the pre-v0.12 handling of relative homes.
 ///
-/// OrthoConfig v0.12's subcommand path discovery treats a relative or
+/// `OrthoConfig` v0.12's subcommand path discovery treats a relative or
 /// drive-less rooted `HOME` or `USERPROFILE` as unusable, because the resolver
 /// has no working directory to anchor it to. v0.10 probed such a value relative
 /// to the process's directory. Resolving the value before v0.12 sees it keeps
 /// the application's discovery contract without changing the loader.
 #[derive(Debug)]
 struct AbsoluteHomeEnv<S> {
+    /// The source whose home variables are resolved.
     inner: S,
 }
 

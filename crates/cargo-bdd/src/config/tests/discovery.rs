@@ -1,6 +1,6 @@
 //! Tests for the discovery-source adapter that preserves relative homes.
 //!
-//! OrthoConfig v0.12's subcommand path discovery rejects a relative or
+//! `OrthoConfig` v0.12's subcommand path discovery rejects a relative or
 //! drive-less rooted home, because it has no working directory to anchor one.
 //! These cases pin the adapter that resolves the value against the discovery
 //! source's working directory before the loader sees it.
