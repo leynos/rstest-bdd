@@ -122,13 +122,12 @@ policy requires.
   repository script checks.
 - [x] (2026-12-08T14:23Z) All seven nested-fixture preparations pass
   (`make prepare-nested-fixtures`, exit 0) after warming their Cargo graphs
-  unbounded. The warm-up commands are recorded in
-  `Surprises & discoveries`.
+  unbounded. The warm-up commands are recorded in `Surprises & discoveries`.
 - [x] (2026-12-08T15:28Z) `make test` preparation stage passes 7/7 and the
   main suite runs 2488/2679 tests: 2487 pass and one fails on the
   environment-bound `cargo metadata` query in
-  `cargo-bdd::cli::preparation::ownership` while the shared package-cache
-  lock is saturated. No failure is attributable to this change.
+  `cargo-bdd::cli::preparation::ownership` while the shared package-cache lock
+  is saturated. No failure is attributable to this change.
 - [ ] (2026-12-08) Re-run `make test` when the host's package-cache and
   compile-admission contention allows the environment-bounded nested Cargo
   queries to complete; then commit milestone 1.
@@ -160,18 +159,18 @@ policy requires.
   `cargo-bdd::cli::preparation::ownership::the_declaration_covers_the_fixtures_workspace_dependencies`.
   Its `cargo metadata` and closure queries take the shared package-cache lock
   and are bounded at 119 and 17 seconds respectively; other agents held that
-  lock continuously, so the queries were killed before they ran. The test's
-  own documentation names this "busy cache" failure mode. The test passed in
+  lock continuously, so the queries were killed before they ran. The test's own
+  documentation names this "busy cache" failure mode. The test passed in
   earlier gate attempts when the lock was momentarily free.
 - Fixture graphs warmed unbounded with `cargo` run outside the test, so the
-  bounded preparation children become cache hits:
-  `cargo-bdd steps` in `crates/cargo-bdd/tests/fixtures/minimal`;
+  bounded preparation children become cache hits: `cargo-bdd steps` in
+  `crates/cargo-bdd/tests/fixtures/minimal`;
   `cargo test --no-run --locked --offline` in
   `target/tests/rebuild-invalidation/fixture`;
   `cargo clippy --locked --offline --manifest-path tests/ui_lints/Cargo.toml
-  --bin step_return_dispatch_lint_clean` in `crates/rstest-bdd`;
-  and trybuild's exact `cargo check --bins` command for the
-  `target/tests/trybuild/rstest-bdd-server` project.
+  --bin step_return_dispatch_lint_clean`
+  in `crates/rstest-bdd`; and trybuild's exact `cargo check --bins` command
+  for the `target/tests/trybuild/rstest-bdd-server` project.
 
 ## Decision log
 
