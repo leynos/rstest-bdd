@@ -154,7 +154,7 @@ fn a_third_party_policy_falls_back_to_the_resolved_rstest() {
 #[test]
 fn an_existing_tokio_attribute_does_not_duplicate_the_framework_attribute() {
     let attrs: Vec<syn::Attribute> = vec![syn::parse_quote!(#[tokio::test])];
-    let harness = tokio_harness();
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness);
     let policy = TestAttrPolicy {
         runtime: RuntimeMode::Sync,
         harness: Some(&harness),
