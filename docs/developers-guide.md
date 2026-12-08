@@ -254,12 +254,13 @@ the `diagnostics` marker before the no-default graph is asserted free of it.
 The leg is a step of the required `build-test (linux, default features)` check,
 so it can red a pull request. It is not a duplicate of the coverage run: it
 selects one crate and a feature graph no coverage lane builds.
-`runner_placement_test.py` permits this one direct runner and rejects any
-other, and `feature_off_lane_test.py` holds the command, its guard, its budget,
-and the negative cases of the detector. Like the Windows strict lane, it runs
-on pull requests only, so a semantic merge conflict that breaks the feature-off
-graph after the checks passed is not re-tested on the trunk; the PR check is
-the gate.
+`runner_placement_test.py` permits this one direct runner and rejects any other.
+`feature_off_lane_test.py` holds the contracts over the real workflow, and
+`feature_off_lane_negative_test.py` the synthetic negative cases; together they
+cover the command, guard, budget, and detector. Like the Windows strict lane,
+it runs on pull requests only, so a semantic merge conflict that breaks the
+feature-off graph after the checks passed is not re-tested on the trunk; the PR
+check is the gate.
 
 | Lane                        | Platform | Executed set                                                                                                                                                                                     |
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
