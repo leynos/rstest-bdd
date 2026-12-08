@@ -319,6 +319,13 @@ plus tests.
   cannot build. The non-dev locked graph checks on 1.89
   (`cargo +1.89.0 check --locked -p cargo-bdd --bins`, exit 0), and the hosted
   MSRV 1.89 lane passes the same check.
+- [x] (2026-12-08 20:55 CET) Fourth evidence round: recorded all seven
+  `--no-fail-fast` failures with their fixture-family diagnostics, the timeout
+  panic, the compile-slot queue excerpt, the preparation results, the corrected
+  33-file count (18 imports, 15 authored) and the verified head inventory of
+  2,671 tests across 137 binaries. The hosted run at `2a5ca49b`/`9d47bad7`
+  reports 2,692 total across 142 binaries; the difference is 21 tests and five
+  binaries from `main`.
 - [ ] `EP-M4` rerun gates, request assessment confirmation, mark ready, obtain
   formal review and merge.
 
@@ -1201,24 +1208,51 @@ warning: 103/833 tests were not run due to test failure
 ```
 
 The test's own stderr also carries the compile-admission queue while the child
-waited (`[build-limits] ... waiting for a compile slot`), which is the evidence
-for attributing the timeout to host contention rather than a code defect.
+waited, for example:
+
+```plaintext
+[build-limits] build_script_build: waiting for a compile slot (171 ahead, 45s)
+[build-limits] build_script_build: waiting for a compile slot (113 ahead, 90s)
+[build-limits] build_script_build: waiting for a compile slot (11 ahead, 135s)
+```
+
+That queue is the evidence for attributing the timeout to host contention
+rather than a code defect.
 
 `--no-fail-fast` rerun excluding the preparation test:
 
 ```plaintext
 Summary [2332.541s] 830 tests run: 823 passed, 7 failed, 10 skipped
+FAIL rstest-bdd::feature_rebuild_invalidation bound_feature_file_is_tracked_dependency
 FAIL rstest-bdd::feature_rebuild_invalidation feature_addition_triggers_rebuild
 FAIL rstest-bdd::feature_rebuild_invalidation feature_edit_forces_rebuild_and_fresh_failure
 FAIL rstest-bdd::feature_rebuild_invalidation scenarios_directory_filtered_file_is_tracked
 FAIL rstest-bdd::prelude_fixture macros_direct_fixture_runs_its_scenario
 FAIL rstest-bdd::prelude_fixture prelude_only_fixture_runs_its_scenario
 FAIL rstest-bdd::trybuild_macros runner::step_macros_compile
-Error: nested fixture artefacts for family `trybuild-macros` are not prepared
-(... the artefacts it vouched for are gone ...). Prepare them first with
-`make prepare-nested-fixtures`, then run the filtered selection through
-`make nextest-run`, which carries the matching environment.
 ```
+
+Each of the seven failures names its own fixture family as not prepared:
+
+- `bound_feature_file_is_tracked_dependency`:
+  `nested fixture artefacts for family `feature-rebuild-invalidation` are not prepared (... missing or stale).`
+- `feature_addition_triggers_rebuild`: the same diagnostic for
+  `feature-addition`.
+- `feature_edit_forces_rebuild_and_fresh_failure`: the same diagnostic for
+  `feature-rebuild-invalidation`.
+- `scenarios_directory_filtered_file_is_tracked`: the same diagnostic for
+  `feature-rebuild-invalidation`.
+- `prelude_fixture macros_direct_fixture_runs_its_scenario`: the same
+  diagnostic for `prelude-fixture`.
+- `prelude_fixture prelude_only_fixture_runs_its_scenario`: the same
+  diagnostic for `prelude-fixture`.
+- `trybuild_macros runner::step_macros_compile`: the same diagnostic for
+  `trybuild-macros`, including
+  `the artefacts it vouched for are gone (... target/tests/trybuild (absent))`.
+
+All seven also carry the same recovery text naming
+`make prepare-nested-fixtures` and `make nextest-run`, and the fingerprint
+requirement that both halves agree on `RUSTFLAGS` and the feature selection.
 
 The seven failures therefore report the missing preparation precondition, not a
 code defect. The repository preparation was then run with
@@ -1351,3 +1385,8 @@ dependency is added, removed or re-scoped.
   the conflict child-process test, the corrected counts and the recorded
   exceptions address them. Status returns to `IN PROGRESS` pending the
   confirmation reply; the implementation and hosted CI at `2a5ca49b` are green.
+- 2026-12-08: A fourth evidence round named all seven no-default rerun
+  failures with their fixture-family diagnostics and the compile-slot queue
+  excerpt, and recorded the 33-file count and the verified 2,671-test head
+  inventory. The implementation is unchanged; this revision only completes the
+  evidence record requested by the assessment.
