@@ -132,6 +132,13 @@ fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> 
     // continuation whitespace so a phrase assertion cannot depend on where it
     // broke.
     let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The suggested version follows the workspace requirement, so a bump that
+    // forgets the diagnostic fails here rather than leaving a stale example.
+    let workspace = support::read_workspace_manifest()?;
+    let requirement = support::workspace_requirement(&workspace, "rstest").ok_or_else(|| {
+        io::Error::other("the workspace must state a version requirement for rstest")
+    })?;
+    let expected_fix = format!("`rstest = \"{requirement}\"`");
 
     assert!(
         !output.status.success(),
@@ -146,8 +153,8 @@ fn missing_rstest_fixture_reports_the_actionable_diagnostic() -> io::Result<()> 
         "the diagnostic must name the missing dependency:\n{stderr}"
     );
     assert!(
-        normalized.contains("`rstest = \"0.26.1\"`"),
-        "the diagnostic must show the manifest fix:\n{stderr}"
+        normalized.contains(&expected_fix),
+        "the diagnostic must show the manifest fix `{expected_fix}`:\n{stderr}"
     );
     assert!(
         !normalized.contains("unresolved import"),

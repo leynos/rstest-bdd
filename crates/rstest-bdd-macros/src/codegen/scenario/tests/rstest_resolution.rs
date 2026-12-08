@@ -56,14 +56,11 @@ fn default_policy<'a>() -> TestAttrPolicy<'a> {
 
 /// Assert `first` leads the rendered output and `second` follows it.
 fn assert_leads_with(rendered: &str, first: &str, second: &str) {
-    let first_at = rendered.find(first);
-    let second_at = rendered.find(second);
+    let Some(remainder) = rendered.strip_prefix(first) else {
+        panic!("`{first}` must lead the attribute set, got: {rendered}");
+    };
     assert!(
-        first_at.is_some_and(|index| index == 0),
-        "`{first}` must come first, got: {rendered}"
-    );
-    assert!(
-        second_at.is_some_and(|index| first_at.is_some_and(|first_index| index > first_index)),
+        remainder.contains(second),
         "`{second}` must follow `{first}`, got: {rendered}"
     );
 }
