@@ -94,7 +94,11 @@ CLI, compares the result with `tools/public-api/rstest-bdd.api`, and separately
 runs its `diff` subcommand against the version in `tools/public-api/gate.toml`.
 The recording is the full surface, so it is reproducible without the registry
 and the review sees exactly what changed. The published delta is derived on
-every run, so the review also sees the cumulative change since the release.
+every run, so the review also sees the cumulative change since the release. The
+subprocess boundary uses the repository's established argv-list
+`subprocess.run` pattern and its documented Ruff ignores, as
+`scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
+dependency for the gate.
 
 ### Option D: record only the diff against the published release
 
