@@ -3129,8 +3129,10 @@ runner, which is a distinction that matters in both directions:
 
 - Under `cargo nextest`, `.config/nextest.toml` gives the compile-test binaries
   a 20-minute `slow-timeout` and the preparation tests an 80-minute one. The
-  `local` profile that every Makefile nextest recipe selects raises them to 120
-  and 240 minutes, for hosts whose compile queue is deep. That runner period is
+  `local` profile that every timed Makefile nextest recipe selects raises them
+  to 120 and 240 minutes, for hosts whose compile queue is deep. The opt-in
+  `local-deep-queue` preparation profile raises the preparation period to 480
+  minutes; see the [developers' guide][developers-guide]. That runner period is
   the only limit a trybuild preparation has.
 - Under plain `cargo test` there is no per-command bound *and* no per-test
   bound, so a wedged trybuild child is limited only by whatever the invocation
