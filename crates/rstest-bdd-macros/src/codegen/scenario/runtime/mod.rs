@@ -72,6 +72,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
+            &self.step_lines,
             &ComponentConfig::from_metadata(&self.metadata),
         )
     }
@@ -135,6 +136,7 @@ fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiteral
         tag_literals,
     }
 }
+// refused_by: modify_delete_guard · collision: none (no common ancestor text)
 
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
@@ -265,3 +267,4 @@ where
         config.harness(),
     )
 }
+// refused_by: modify_delete_guard · collision: none (no common ancestor text)

@@ -132,8 +132,17 @@ shows only the follow-up commits against the #932 branch.
       decision (D1).
 - [ ] Milestone 1: journal fixture and behavioural coverage for composition,
       isolation, outline freshness, edge cases, selection and tags.
+  - [x] Added `tests/features/rule_background/{journal,edge,tagged}` fixtures
+        and `tests/rule_background.rs`.
+  - [ ] Focused test run pending (cold target; compile admission queue).
 - [ ] Milestone 2: terminal step source line carried beside generated step
       invocations for sync and async paths; background failure/skip tests.
+  - [x] `ScenarioData`/`ScenarioConfig` carry `step_lines`; the regular and
+        outline loops emit `__RSTEST_BDD_STEP_LINES` and append
+        `at path:line` to failure and `fail_on_skipped` panics.
+  - [x] Added failure and skip fixtures with trailing steps whose distinctive
+        panics prove termination.
+  - [ ] Compile and focused test run pending (admission queue).
 - [ ] Milestone 3: language-server indexing regressions for backgrounds,
       duplicate names, mixed and rule-only features.
 - [ ] Milestone 4: documentation, migration note, full gates, review, PR.
@@ -154,6 +163,14 @@ shows only the follow-up commits against the #932 branch.
 - The Cucumber reference confirms one background per Feature or Rule, which
   makes the empty-background and absent-background cases the only structural
   variants to cover.
+- `gherkin` 0.16's `excluded_background` description set omits `Rule` and
+  `Background`. An *empty* feature background immediately followed by `Rule:`
+  therefore swallows the rule header and the rule's background header as
+  background description text, turning the rule's scenario into a feature
+  case. The empty-background fixture keeps a feature-level scenario between
+  the empty feature background and the rule, which is a parser-compatible way
+  to represent the same structure. The language-server regression uses the
+  same shape so both paths index the rule exactly once.
 
 ## Decision log
 

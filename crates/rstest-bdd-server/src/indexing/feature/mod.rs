@@ -288,3 +288,7 @@ fn index_steps_for_container(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "background_tests.rs"]
+mod background_tests;
