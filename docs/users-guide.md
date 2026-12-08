@@ -136,6 +136,18 @@ feature-level scenario with no steps as part of that scenario's description.
 The rule's scenarios are then parsed as feature-level cases. Give such a
 scenario at least one step, or keep the rule in its own feature file.
 
+Background composition happens independently for each selected case. Every
+`Scenario Outline` row is a separate case, so it starts again from the feature
+and rule backgrounds and receives its own fixtures; a value recorded by one row
+is not visible to the next. Rule backgrounds are scoped to the rule that
+declares them: they do not run for feature-level cases, sibling rules, or later
+cases.
+
+If a step in either background fails or requests a skip, the remaining steps do
+not run. A failure panic and the `fail_on_skipped` panic append
+`at <feature path>:<line>` naming the failing or skipping step's own source
+line, including when that step belongs to a background.
+
 ### Example feature file
 
 ```gherkin

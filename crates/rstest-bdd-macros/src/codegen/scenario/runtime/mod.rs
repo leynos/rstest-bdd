@@ -77,6 +77,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
+            &self.step_lines,
             self.metadata.is_async,
             self.metadata.return_kind,
             &self.metadata.scope,
@@ -181,12 +182,13 @@ fn generate_code_components(
         values,
         docstrings,
         tables,
+        step_lines,
     } = processed_steps;
 
     let step_executor_loop = if is_async {
-        generate_async_step_executor_loop(keyword_tokens, values, docstrings, tables)
+        generate_async_step_executor_loop(keyword_tokens, values, docstrings, tables, step_lines)
     } else {
-        generate_step_executor_loop(keyword_tokens, values, docstrings, tables)
+        generate_step_executor_loop(keyword_tokens, values, docstrings, tables, step_lines)
     };
 
     CodeComponents {
@@ -333,6 +335,7 @@ where
 /// and produces a loop executor that iterates over rows at runtime.
 fn generate_code_components_outline(
     all_rows_steps: &[ProcessedStepTokens],
+    step_lines: &[TokenStream2],
     is_async: bool,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
@@ -340,9 +343,9 @@ fn generate_code_components_outline(
     let (step_executor, skip_extractor, scenario_guard, skip_handler) =
         generate_common_components(is_async, return_kind, scope);
     let step_executor_loop = if is_async {
-        generate_async_step_executor_loop_outline(all_rows_steps)
+        generate_async_step_executor_loop_outline(all_rows_steps, step_lines)
     } else {
-        generate_step_executor_loop_outline(all_rows_steps)
+        generate_step_executor_loop_outline(all_rows_steps, step_lines)
     };
 
     CodeComponents {

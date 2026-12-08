@@ -54,6 +54,15 @@
   that use rules: scenarios that previously never ran now generate tests and
   may fail. See the users' guide's "Rules, backgrounds, and tags" section.
 
+- Rule `Background:` composition now has behavioural regression coverage:
+  every selected rule-owned case runs the feature background once, its rule
+  background once, then its own steps. Each Examples row is a fresh case with
+  its own fixtures, and a rule background never leaks into a feature-level
+  case, a sibling rule, or a later case. Step failures and `fail_on_skipped`
+  panics append `at <feature path>:<line>` naming the failing or skipping
+  step, including when that step belongs to a background. See the users'
+  guide's "Rules, backgrounds, and tags" section.
+
 - `*` steps now continue the previous primary keyword, as the Cucumber
   specification requires and as `And` and `But` do when a primary keyword
   precedes them. A `*` after `When` or `Then` finds the corresponding `#[when]`

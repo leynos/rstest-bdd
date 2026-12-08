@@ -9,9 +9,9 @@ use quote::quote;
 
 /// Parameter object grouping step data slices for code generation.
 ///
-/// This struct bundles the four parallel arrays of step metadata (keywords,
-/// values, docstrings, tables) that are used together during step executor
-/// loop generation.
+/// This struct bundles the five parallel arrays of step metadata (keywords,
+/// values, docstrings, tables, source lines) that are used together during
+/// step executor loop generation.
 #[derive(Clone, Copy)]
 struct StepDataSlices<'a> {
     /// Stores the internal `keyword_tokens` value.
@@ -22,6 +22,8 @@ struct StepDataSlices<'a> {
     docstrings: &'a [TokenStream2],
     /// Stores the internal `tables` value.
     tables: &'a [TokenStream2],
+    /// One optional source line per step, aligned with the other slices.
+    step_lines: &'a [TokenStream2],
 }
 
 /// Generates the result-handling match block for step execution loops.
@@ -77,8 +79,11 @@ pub(super) fn generate_step_result_handler(callee: &TokenStream2, is_async: bool
                     __rstest_bdd_skipped_at = Some(__rstest_bdd_index);
                     break;
                 } else {
-                    // Store non-skip errors for deferred panic after loop
+                    // Store non-skip errors for deferred panic after loop,
+                    // remembering the position so the panic can name the
+                    // failing step's own source line.
                     __rstest_bdd_failed = Some(format!("{}", __rstest_bdd_error));
+                    __rstest_bdd_failed_at = Some(__rstest_bdd_index);
                     break;
                 }
             }
@@ -104,17 +109,25 @@ fn generate_step_executor_loop_impl(
         values,
         docstrings,
         tables,
+        step_lines,
     } = step_data;
     let result_handler = generate_step_result_handler(callee, is_async);
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
+        let mut __rstest_bdd_failed_at: Option<usize> = None;
+        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         let __rstest_bdd_steps = [#((#keyword_tokens, #values, #docstrings, #tables)),*];
         for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
             #result_handler
         }
         if let Some(error_msg) = __rstest_bdd_failed {
-            panic!("{}", error_msg);
+            let __rstest_bdd_suffix = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
+                .map_or_else(String::new, |line| {
+                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
+                });
+            panic!("{}{}", error_msg, __rstest_bdd_suffix);
         }
     }
 }
@@ -130,6 +143,7 @@ macro_rules! generate_step_executor_loop_fn {
             values: &[TokenStream2],
             docstrings: &[TokenStream2],
             tables: &[TokenStream2],
+            step_lines: &[TokenStream2],
         ) -> TokenStream2 {
             let callee = quote! { $executor_ident };
             generate_step_executor_loop_impl(
@@ -139,6 +153,7 @@ macro_rules! generate_step_executor_loop_fn {
                     values,
                     docstrings,
                     tables,
+                    step_lines,
                 },
                 false,
             )
@@ -164,15 +179,18 @@ generate_step_executor_loop_fn! {
     ///
     /// ```text
     /// let mut __rstest_bdd_failed: Option<String> = None;
+    /// let mut __rstest_bdd_failed_at: Option<usize> = None;
+    /// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(8), ...];
     /// let __rstest_bdd_steps = [(keyword, text, docstring, table), ...];
     /// for (index, (keyword, text, docstring, table)) in steps.iter().enumerate() {
     ///     match __rstest_bdd_execute_single_step(...) {
     ///         Ok(value) => { /* insert value into context */ }
-    ///         Err(error) => { /* extract skip or store error, break */ }
+    ///         Err(error) => { /* extract skip or store error and index, break */ }
     ///     }
     /// }
     /// if let Some(error_msg) = __rstest_bdd_failed {
-    ///     panic!("{}", error_msg);
+    ///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
+    ///     panic!("{}{}", error_msg, suffix);
     /// }
     /// ```
     pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop => __rstest_bdd_execute_single_step
@@ -184,6 +202,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_async_step_executor_loop(
     values: &[TokenStream2],
     docstrings: &[TokenStream2],
     tables: &[TokenStream2],
+    step_lines: &[TokenStream2],
 ) -> TokenStream2 {
     let callee = quote! { __rstest_bdd_process_async_step };
     generate_step_executor_loop_impl(
@@ -193,6 +212,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_async_step_executor_loop(
             values,
             docstrings,
             tables,
+            step_lines,
         },
         true,
     )

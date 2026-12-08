@@ -167,11 +167,17 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             ));
             if __rstest_bdd_forced_failure {
                 let __rstest_bdd_detail = __rstest_bdd_message.unwrap_or_else(|| "scenario skipped".to_string());
+                let __rstest_bdd_skip_suffix = __rstest_bdd_skipped_at
+                    .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
+                    .map_or_else(String::new, |line| {
+                        format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
+                    });
                 panic!(
-                    "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {})",
+                    "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
                     __rstest_bdd_detail,
                     __RSTEST_BDD_FEATURE_PATH,
-                    __RSTEST_BDD_SCENARIO_NAME
+                    __RSTEST_BDD_SCENARIO_NAME,
+                    __rstest_bdd_skip_suffix
                 );
             }
             #return_tokens

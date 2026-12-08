@@ -20,6 +20,7 @@ use crate::codegen::scenario::helpers::ProcessedStepTokens;
 fn generate_step_executor_loop_outline_impl(
     callee: &TokenStream2,
     all_rows_steps: &[ProcessedStepTokens],
+    step_lines: &[TokenStream2],
     is_async: bool,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
@@ -36,6 +37,8 @@ fn generate_step_executor_loop_outline_impl(
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
+        let mut __rstest_bdd_failed_at: Option<usize> = None;
+        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         const __RSTEST_BDD_ALL_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
             #(#row_arrays),*
         ];
@@ -44,7 +47,12 @@ fn generate_step_executor_loop_outline_impl(
             #result_handler
         }
         if let Some(error_msg) = __rstest_bdd_failed {
-            panic!("{}", error_msg);
+            let __rstest_bdd_suffix = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
+                .map_or_else(String::new, |line| {
+                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
+                });
+            panic!("{}{}", error_msg, __rstest_bdd_suffix);
         }
     }
 }
@@ -64,6 +72,8 @@ fn generate_step_executor_loop_outline_impl(
 ///
 /// ```text
 /// let mut __rstest_bdd_failed: Option<String> = None;
+/// let mut __rstest_bdd_failed_at: Option<usize> = None;
+/// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(5), ...];
 /// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
 ///     &[(kw0, "substituted text row 0", ...), ...],
 ///     &[(kw0, "substituted text row 1", ...), ...],
@@ -72,18 +82,20 @@ fn generate_step_executor_loop_outline_impl(
 /// for (index, (keyword, text, docstring, table)) in steps.iter().copied().enumerate() {
 ///     match __rstest_bdd_execute_single_step(...) {
 ///         Ok(value) => { /* insert value into context */ }
-///         Err(error) => { /* extract skip or store error, break */ }
+///         Err(error) => { /* extract skip or store error and index, break */ }
 ///     }
 /// }
 /// if let Some(error_msg) = __rstest_bdd_failed {
-///     panic!("{}", error_msg);
+///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
+///     panic!("{}{}", error_msg, suffix);
 /// }
 /// ```
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     all_rows_steps: &[ProcessedStepTokens],
+    step_lines: &[TokenStream2],
 ) -> TokenStream2 {
     let callee = quote! { __rstest_bdd_execute_single_step };
-    generate_step_executor_loop_outline_impl(&callee, all_rows_steps, false)
+    generate_step_executor_loop_outline_impl(&callee, all_rows_steps, step_lines, false)
 }
 
 /// Generates the async step executor loop for scenario outlines.
@@ -101,6 +113,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
 /// # Generated code
 ///
 /// ```text
+/// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(5), ...];
 /// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
 ///     &[(kw0, "substituted text row 0", ...), ...],
 ///     &[(kw0, "substituted text row 1", ...), ...],
@@ -109,11 +122,12 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
 /// for (index, (keyword, text, docstring, table)) in steps.iter().copied().enumerate() {
 ///     match __rstest_bdd_process_async_step(...) {
 ///         Ok(value) => { /* insert value into context */ }
-///         Err(error) => { /* extract skip or store error, break */ }
+///         Err(error) => { /* extract skip or store error and index, break */ }
 ///     }
 /// }
 /// if let Some(error_msg) = __rstest_bdd_failed {
-///     panic!("{}", error_msg);
+///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
+///     panic!("{}{}", error_msg, suffix);
 /// }
 /// ```
 ///
@@ -123,7 +137,8 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
 /// async test functions execute the substituted steps in the correct order.
 pub(in crate::codegen::scenario::runtime) fn generate_async_step_executor_loop_outline(
     all_rows_steps: &[ProcessedStepTokens],
+    step_lines: &[TokenStream2],
 ) -> TokenStream2 {
     let callee = quote! { __rstest_bdd_process_async_step };
-    generate_step_executor_loop_outline_impl(&callee, all_rows_steps, true)
+    generate_step_executor_loop_outline_impl(&callee, all_rows_steps, step_lines, true)
 }

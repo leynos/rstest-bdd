@@ -95,6 +95,12 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) scenario_name: ScenarioName,
     /// Steps in the scenario.
     pub(crate) steps: Vec<crate::parsing::feature::ParsedStep>,
+    /// One-based source line for each entry in `steps`, in the same order.
+    ///
+    /// Kept beside the generated invocation so placeholder substitution and
+    /// row filtering cannot change a step's origin. `None` means the parser
+    /// recorded no usable position.
+    pub(crate) step_lines: Vec<Option<u32>>,
     /// Examples table for scenario outlines.
     pub(crate) examples: Option<crate::parsing::examples::ExampleTable>,
     /// Whether the scenario permits skipping without failing the suite.
@@ -269,12 +275,19 @@ where
 {
     let (keyword_tokens, values, docstrings, tables) = process_steps(&config.steps);
     debug_assert_eq!(keyword_tokens.len(), config.steps.len());
+    let step_lines = helpers::process_step_lines(&config.step_lines);
+    debug_assert_eq!(
+        step_lines.len(),
+        config.steps.len(),
+        "every generated step must carry exactly one source line",
+    );
     let test_config = TestTokensConfig {
         processed_steps: ProcessedSteps {
             keyword_tokens,
             values,
             docstrings,
             tables,
+            step_lines,
         },
         metadata,
     };
@@ -345,9 +358,16 @@ where
         return Err(error.into_compile_error());
     };
     let all_rows_steps = substituted?;
+    let step_lines = helpers::process_step_lines(&config.step_lines);
+    debug_assert_eq!(
+        step_lines.len(),
+        config.steps.len(),
+        "every generated outline step must carry exactly one source line",
+    );
 
     let outline_config = OutlineTestTokensConfig {
         all_rows_steps,
+        step_lines,
         metadata,
     };
     let case_attrs = generate_indexed_case_attrs(examples);

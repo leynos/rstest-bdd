@@ -552,6 +552,19 @@ rule-owned test identifier with the rule name, producing
 `{feature_stem}_{scenario}`, and the existing numeric-suffix deduplication
 still applies.
 
+Composition happens once per selected case. A rule-owned outline substitutes
+each Examples row into the same composed step sequence, so every row starts
+again from the feature and rule backgrounds and receives its own fixture
+instance. A rule background never enters a feature-level case or a sibling
+rule's case.
+
+Each composed step retains the source line of the container that declared it.
+The macros emit that line beside the generated step invocation, and the
+generated loop appends `at <feature path>:<line>` to a failure panic and to the
+`fail_on_skipped` panic. The line is deliberately not added to
+`ExecutionError`: the runtime error stays frontend-neutral, and the fuller
+step-failure context remains issue #934's concern.
+
 Gherkin's `*` step keyword is a wildcard that continues the previous primary
 keyword. The parser lists `*` in its keyword classes and matches the `given`
 alternative first, so it types every `*` step as `Given` and consumers cannot

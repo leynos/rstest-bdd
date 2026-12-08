@@ -20,6 +20,8 @@ pub(crate) struct ProcessedSteps {
     pub(crate) docstrings: Vec<TokenStream2>,
     /// Stores the internal `tables` value.
     pub(crate) tables: Vec<TokenStream2>,
+    /// One `Option<u32>` token per step, aligned with the other vectors.
+    pub(crate) step_lines: Vec<TokenStream2>,
 }
 
 /// Shared metadata for scenario test generation.
@@ -76,6 +78,9 @@ pub(crate) struct TestTokensConfig<'a> {
 pub(crate) struct OutlineTestTokensConfig<'a> {
     /// Processed steps for each Examples row (one set per row).
     pub(crate) all_rows_steps: Vec<ProcessedStepTokens>,
+    /// One `Option<u32>` token per step; substitution leaves lines unchanged,
+    /// so every row shares this array.
+    pub(crate) step_lines: Vec<TokenStream2>,
     /// Metadata shared by each generated outline case.
     pub(crate) metadata: ScenarioMetadata<'a>,
 }

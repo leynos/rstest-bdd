@@ -242,6 +242,7 @@ fn try_scenario(
         // ownership is not needed for identifier generation here.
         rule_name: _,
         steps,
+        step_lines,
         examples,
         tags,
         line,
@@ -255,6 +256,7 @@ fn try_scenario(
         feature_path: FeaturePath::new(feature_path),
         scenario_name: ScenarioName::new(scenario_name),
         steps,
+        step_lines,
         examples,
         allow_skipped,
         line,

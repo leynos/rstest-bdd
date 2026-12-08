@@ -13,7 +13,12 @@ mod case_attrs;
 mod steps;
 
 pub(crate) use case_attrs::{generate_case_attrs, generate_indexed_case_attrs};
-pub(crate) use steps::{ProcessedStepTokens, process_steps, process_steps_substituted};
+pub(crate) use steps::{
+    ProcessedStepTokens,
+    process_step_lines,
+    process_steps,
+    process_steps_substituted,
+};
 
 /// Create a `LitStr` from an examples table cell.
 fn cell_to_lit(value: &str) -> syn::LitStr {

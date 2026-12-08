@@ -132,6 +132,38 @@ mod tests {
     }
 
     #[test]
+    fn rule_tags_merge_into_examples_row_tags() {
+        let source = concat!(
+            "@feature\n",
+            "Feature: tags\n",
+            "  @rule\n",
+            "  Rule: late\n",
+            "    @scenario\n",
+            "    Scenario Outline: outline\n",
+            "      Given a step <value>\n",
+            "      @examples\n",
+            "      Examples:\n",
+            "        | value |\n",
+            "        | one   |\n",
+        );
+        let feature = gherkin::Feature::parse(source, gherkin::GherkinEnv::default())
+            .expect("tag fixture should parse");
+        let data = crate::parsing::feature::extract_scenario_steps(&feature, Some(0))
+            .expect("rule outline should extract");
+        let examples = data.examples.expect("rule outline should carry examples");
+        assert_eq!(
+            examples.row_tags,
+            vec![vec![
+                "@feature".to_owned(),
+                "@rule".to_owned(),
+                "@scenario".to_owned(),
+                "@examples".to_owned(),
+            ]],
+            "row tags must merge feature, rule, scenario, and Examples tags in order",
+        );
+    }
+
+    #[test]
     fn missing_examples_error_includes_scenario_name() {
         let scenario = scenario_outline_without_examples("outline without examples");
 
