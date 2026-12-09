@@ -137,7 +137,7 @@ mod tests {
     #[case::json("\"\"\"json", BODY)]
     #[case::mime("\"\"\"application/vnd.api+json", BODY)]
     #[case::json_without_body("\"\"\"json", "")]
-    #[case::parameterised("\"\"\"application/json; charset=utf-8", BODY)]
+    #[case::parameterized("\"\"\"application/json; charset=utf-8", BODY)]
     fn annotated_docstrings_match_bare_ones(#[case] delimiter_line: &str, #[case] body: &str) {
         let bare = parsed_docstring::get("\"\"\"", body);
         let annotated = parsed_docstring::get(delimiter_line, body);
