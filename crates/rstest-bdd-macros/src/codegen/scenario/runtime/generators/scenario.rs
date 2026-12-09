@@ -137,7 +137,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                     #path::record_bypassed_steps(
                         #path::BypassedScenario::new(
                             __RSTEST_BDD_FEATURE_PATH,
-                            __RSTEST_BDD_SCENARIO_NAME,
+                            __rstest_bdd_scenario_name,
                             __RSTEST_BDD_SCENARIO_LINE,
                         )
                         .with_tags(__rstest_bdd_scenario_guard.tags())
@@ -156,7 +156,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             );
             let __rstest_bdd_metadata = #path::reporting::ScenarioMetadata::new(
                 __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_scenario_name,
                 __RSTEST_BDD_SCENARIO_LINE,
                 __rstest_bdd_scenario_tags_owned,
             )
@@ -171,7 +171,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                     "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {})",
                     __rstest_bdd_detail,
                     __RSTEST_BDD_FEATURE_PATH,
-                    __RSTEST_BDD_SCENARIO_NAME
+                    __rstest_bdd_scenario_name
                 );
             }
             #return_tokens

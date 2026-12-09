@@ -78,6 +78,13 @@
   v0.7.0 migration guide's
   [removal subsection](../../docs/v0-7-0-migration-guide.md#replace-encode_skip_message-and-decode_skip_message).
 
+### Fixed (Unreleased)
+
+- `Scenario Outline` display names now render each retained `Examples` row's
+  placeholders, matching Gherkin's per-row scenario-name semantics. The
+  rendered name is used in reports, harness metadata, and step-failure messages;
+  `#[scenario(name = ...)]` still selects the declaration template.
+
 ### Known issues
 
 - A rustc internal compiler error (ICE) on some nightly compilers affects

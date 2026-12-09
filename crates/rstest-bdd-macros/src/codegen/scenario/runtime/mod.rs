@@ -3,6 +3,7 @@
 mod body;
 mod generators;
 mod harness;
+mod literals;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -20,6 +21,7 @@ use generators::{
     generate_step_executor_loop_outline,
 };
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
+use literals::{create_scenario_literals, generate_scenario_name_binding};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use types::{CodeComponents, ScenarioLiterals, ScenarioLiteralsInput, TokenAssemblyContext};
@@ -40,8 +42,19 @@ pub(crate) trait ScenarioTestConfig {
     /// Returns the metadata shared by every scenario test configuration.
     fn metadata(&self) -> &ScenarioMetadata<'_>;
 
+    /// Returns the rendered display names for an Examples outline.
+    ///
+    /// Regular scenarios and placeholder-free outlines have one declaration
+    /// title and return `None`.
+    fn display_names(&self) -> Option<&[String]> { None }
+
     /// Extracts the common scenario metadata fields.
-    fn literals_input(&self) -> ScenarioLiteralsInput<'_> { self.metadata().literals_input() }
+    fn literals_input(&self) -> ScenarioLiteralsInput<'_> {
+        ScenarioLiteralsInput {
+            display_names: self.display_names(),
+            ..self.metadata().literals_input()
+        }
+    }
 
     /// Returns the test function block.
     fn block(&self) -> &syn::Block { self.metadata().block }
@@ -84,6 +97,8 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     }
 
     fn metadata(&self) -> &ScenarioMetadata<'_> { &self.metadata }
+
+    fn display_names(&self) -> Option<&[String]> { Some(&self.display_names) }
 }
 
 /// Context token stream iterators for test generation.
@@ -114,32 +129,6 @@ where
             inserts,
             postlude,
         }
-    }
-}
-
-/// Convert scenario metadata into literals embedded in generated test tokens.
-fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiterals {
-    let allow_literal = syn::LitBool::new(input.allow_skipped, proc_macro2::Span::call_site());
-    let feature_literal =
-        syn::LitStr::new(input.feature_path.as_str(), proc_macro2::Span::call_site());
-    let scenario_literal =
-        syn::LitStr::new(input.scenario_name.as_str(), proc_macro2::Span::call_site());
-    let scenario_line_literal = syn::LitInt::new(
-        &input.scenario_line.to_string(),
-        proc_macro2::Span::call_site(),
-    );
-    let tag_literals = input
-        .tags
-        .iter()
-        .map(|tag| syn::LitStr::new(tag, proc_macro2::Span::call_site()))
-        .collect();
-
-    ScenarioLiterals {
-        allow_literal,
-        feature_literal,
-        scenario_literal,
-        scenario_line_literal,
-        tag_literals,
     }
 }
 
@@ -210,10 +199,12 @@ fn assemble_test_tokens(
         ctx_postlude,
         block,
     } = context;
+    let name_binding = generate_scenario_name_binding(&literals);
     let ScenarioLiterals {
         allow_literal,
         feature_literal,
-        scenario_literal,
+        declaration_name_literal: _declaration_name_literal,
+        display_name_literals: _display_name_literals,
         scenario_line_literal,
         tag_literals,
     } = literals;
@@ -229,7 +220,6 @@ fn assemble_test_tokens(
     let path = crate::codegen::rstest_bdd_path();
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         static __RSTEST_BDD_SCENARIO_TAGS: std::sync::LazyLock<#path::reporting::ScenarioTags> =
             std::sync::LazyLock::new(|| {
@@ -239,6 +229,7 @@ fn assemble_test_tokens(
         #skip_extractor
         #scenario_guard
 
+        #name_binding
         let __rstest_bdd_allow_skipped: bool = #allow_literal;
         #(#ctx_prelude)*
         let mut ctx = {
@@ -249,7 +240,7 @@ fn assemble_test_tokens(
 
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
             __RSTEST_BDD_SCENARIO_LINE,
             __RSTEST_BDD_SCENARIO_TAGS.clone(),
             __RSTEST_BDD_STEP_SCOPE,

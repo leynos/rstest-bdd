@@ -55,6 +55,7 @@ impl<'a> ScenarioMetadata<'a> {
         ScenarioLiteralsInput {
             feature_path: self.feature_path,
             scenario_name: self.scenario_name,
+            display_names: None,
             scenario_line: self.scenario_line,
             tags: self.tags,
             allow_skipped: self.allow_skipped,
@@ -74,8 +75,10 @@ pub(crate) struct TestTokensConfig<'a> {
 /// Configuration for generating test tokens for scenario outlines.
 #[derive(Debug)]
 pub(crate) struct OutlineTestTokensConfig<'a> {
-    /// Processed steps for each Examples row (one set per row).
+    /// Processed steps for each retained Examples row (one set per row).
     pub(crate) all_rows_steps: Vec<ProcessedStepTokens>,
+    /// Rendered display names aligned one-to-one with `all_rows_steps`.
+    pub(crate) display_names: Vec<String>,
     /// Metadata shared by each generated outline case.
     pub(crate) metadata: ScenarioMetadata<'a>,
 }
@@ -87,8 +90,14 @@ pub(super) struct ScenarioLiterals {
     pub(super) allow_literal: syn::LitBool,
     /// Stores the internal `feature_literal` value.
     pub(super) feature_literal: syn::LitStr,
-    /// Stores the internal `scenario_literal` value.
-    pub(super) scenario_literal: syn::LitStr,
+    /// Declaration title from the feature file, still containing any outline
+    /// template placeholders.
+    pub(super) declaration_name_literal: syn::LitStr,
+    /// Per-row rendered titles for an Examples outline.
+    ///
+    /// `None` for a regular scenario or a placeholder-free outline, where the
+    /// declaration title is already the runtime display name.
+    pub(super) display_name_literals: Option<Vec<syn::LitStr>>,
     /// Stores the internal `scenario_line_literal` value.
     pub(super) scenario_line_literal: syn::LitInt,
     /// Stores the internal `tag_literals` value.
@@ -100,8 +109,10 @@ pub(super) struct ScenarioLiterals {
 pub(crate) struct ScenarioLiteralsInput<'a> {
     /// Stores the internal `feature_path` value.
     pub(super) feature_path: &'a FeaturePath,
-    /// Stores the internal `scenario_name` value.
+    /// Declaration title of the scenario.
     pub(super) scenario_name: &'a ScenarioName,
+    /// Per-row rendered titles, aligned with the retained Examples rows.
+    pub(super) display_names: Option<&'a [String]>,
     /// Stores the internal `scenario_line` value.
     pub(super) scenario_line: u32,
     /// Stores the internal `tags` value.

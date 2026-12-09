@@ -8,13 +8,10 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{
-    ExampleHeaders,
-    ExampleRow,
-    ParsedStep,
-    blank,
-    process_steps,
-    process_steps_substituted,
+use super::{ParsedStep, blank, process_steps};
+use crate::codegen::scenario::{
+    domain::{ExampleHeaders, ExampleRow},
+    helpers::process_steps_substituted,
 };
 
 /// Build a step with the supplied content, keeping the shared blank defaults.

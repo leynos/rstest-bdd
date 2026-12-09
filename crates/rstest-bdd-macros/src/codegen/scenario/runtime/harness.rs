@@ -10,7 +10,10 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext};
+use super::{
+    generate_scenario_name_binding,
+    types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
+};
 
 /// Generates the const/static metadata declarations and item definitions
 /// (step executor, skip extractor, scenario guard) that live outside the
@@ -23,11 +26,13 @@ fn generate_metadata_constants(
     // Deliberately exhaustive (no `..` rest): a future field addition to
     // `ScenarioLiterals` must be a hard error here, not a silent omission
     // (ExecPlan Milestone 6). `allow_literal` is unused by this assembler —
-    // the harness accepts the scenario's skip policy from its request —
-    // so it is bound as `_allow_literal` to satisfy that contract.
+    // the harness accepts the scenario's skip policy from its request — and
+    // the name literals are emitted by the shared display-name binding, so
+    // all three are bound with a leading underscore.
     let ScenarioLiterals {
         feature_literal,
-        scenario_literal,
+        declaration_name_literal: _declaration_name_literal,
+        display_name_literals: _display_name_literals,
         scenario_line_literal,
         tag_literals,
         allow_literal: _allow_literal,
@@ -41,7 +46,6 @@ fn generate_metadata_constants(
 
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         static __RSTEST_BDD_SCENARIO_TAGS: std::sync::LazyLock<#path::reporting::ScenarioTags> =
             std::sync::LazyLock::new(|| {
@@ -108,7 +112,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
 
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
             __RSTEST_BDD_SCENARIO_LINE,
             __RSTEST_BDD_SCENARIO_TAGS.clone(),
             __RSTEST_BDD_STEP_SCOPE,
@@ -152,6 +156,7 @@ pub(super) fn assemble_test_tokens_with_harness(
     };
 
     let constants = generate_metadata_constants(literals, components, &path);
+    let name_binding = generate_scenario_name_binding(literals);
     let closure_body = generate_runner_closure_body(RunnerClosureParams {
         allow_literal: &literals.allow_literal,
         ctx_prelude: context.ctx_prelude,
@@ -169,9 +174,10 @@ pub(super) fn assemble_test_tokens_with_harness(
     quote! {
         #constants
 
+        #name_binding
         let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
             __RSTEST_BDD_SCENARIO_LINE,
             vec![#(#tag_literals.to_string()),*],
         );
@@ -194,7 +200,7 @@ pub(super) fn assemble_test_tokens_with_harness(
         )
         .unwrap_or_else(|err| {
             let feature_path = __RSTEST_BDD_FEATURE_PATH;
-            let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
+            let scenario_name = __rstest_bdd_scenario_name;
             let harness_type = std::any::type_name::<#harness_path>();
             let err = err.with_scenario_context(feature_path, scenario_name);
             #harness_crate::tracing::error!(
