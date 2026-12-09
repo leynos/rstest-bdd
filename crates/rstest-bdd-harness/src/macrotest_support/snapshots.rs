@@ -46,9 +46,9 @@ pub fn refresh_decision(opted_in: bool, offline: Option<&str>) -> RefreshDecisio
 /// returning `Ok(false)` would turn an opted-in run into a silent skip.
 ///
 /// Returns `Ok(false)` when the route was not requested, and when the probe
-/// completes with a non-zero exit (the subcommand is not installed). Returns
-/// `Ok(true)` when the route was requested, offline mode holds, and
-/// `cargo expand --version` succeeds.
+/// completes unsuccessfully (for example, because the subcommand is not
+/// installed). Returns `Ok(true)` when the route was requested, offline mode
+/// holds, and `cargo expand --version` succeeds.
 ///
 /// # Errors
 ///

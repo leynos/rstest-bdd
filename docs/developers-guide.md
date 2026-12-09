@@ -983,9 +983,10 @@ exercised during deliberate snapshot-refresh workflows. It returns `Ok(true)`
 only when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode
 already holds (`CARGO_NET_OFFLINE` is `true` or `1`), and
 `cargo expand --version` succeeds. It returns `Ok(false)` when the route was
-not requested, and when the probe starts but exits non-zero (the subcommand is
-not installed). A failure to spawn the probe is returned as an `io::Error`, so
-a broken toolchain is not mistaken for an unavailable command.
+not requested, and when the probe starts but exits non-zero (for example,
+because the subcommand is not installed). A failure to spawn the probe is
+returned as an `io::Error`, so a broken toolchain is not mistaken for an
+unavailable command.
 
 The offline condition is a refusal, not a skip. `macrotest` starts its own
 Cargo, which inherits this process's environment, so an opted-in run with
