@@ -355,6 +355,12 @@ plus tests.
   migration series and its acceptance command carries `-D warnings`; the
   v0.12.0 provenance records the bounded one-hop mirror, the profile-name link
   erratum and the example-source pointer.
+- [x] (2026-12-09 14:10 CET) CI at `68ede19a` caught a Markdown wrap that
+  `markdownlint` does not check: wrapping `mold` in backticks after the last
+  `mdtablefix` pass pushed an acceptance note past 80 columns. Re-ran
+  `mdtablefix` and `make check-fmt`. CodeRabbit also noted that the mirrored
+  `hello_world` README's `LANG=ja_JP.UTF-8` commands are overridden by an
+  inherited `LC_ALL`; `SOURCE.md` now sets `LC_ALL=ja_JP.UTF-8`.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
@@ -1071,8 +1077,8 @@ cargo test -p cargo-bdd --test invocation -- configuration
 ```
 
 The `-Clink-arg=-fuse-ld=mold` flag matches `STANDARD_RUSTFLAGS` in the
-`Makefile` on Linux; omit it on a host without `mold`. `make typecheck` runs the
-same check over the workspace with `RUST_FLAGS`.
+`Makefile` on Linux; omit it on a host without `mold`. `make typecheck` runs
+the same check over the workspace with `RUST_FLAGS`.
 
 EP-M3:
 

@@ -9,4 +9,14 @@ The complete example at the pinned revision is available at:
 
 <https://github.com/leynos/ortho-config/tree/00d273c3bf3fa0b8009195c67be354df907c4a41/examples/hello_world>
 
+When the example is run from that checkout, set `LC_ALL` rather than only
+`LANG`. The example consults `LC_ALL` before `LC_MESSAGES` and `LANG`, so an
+inherited `LC_ALL` that selects English overrides the README's
+`LANG=ja_JP.UTF-8` prefix. Use `LC_ALL=ja_JP.UTF-8` for the Japanese help
+output, for example:
+
+```sh
+LC_ALL=ja_JP.UTF-8 cargo run -p hello_world -- --help
+```
+
 The README beside this note is an unedited copy from the same revision.
