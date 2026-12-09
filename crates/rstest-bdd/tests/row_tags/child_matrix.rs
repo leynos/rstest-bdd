@@ -1,0 +1,98 @@
+//! Child-process policy matrix for `scenarios!` row tags.
+//!
+//! Every filtered and unfiltered shape runs under both fail-on-skipped
+//! policies, so the generated `rstest` cases themselves prove the binding.
+
+use crate::row_tag_child_matrix::{ChildCase, run_matrix};
+
+/// The generated-case invocations for every outline shape.
+const CASES: &[ChildCase] = &[
+    ChildCase {
+        label: "check unfiltered, policy disabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok", "case_2 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "check unfiltered, policy enabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... ok", "case_2 ... FAILED"],
+        should_fail: true,
+    },
+    ChildCase {
+        label: "check filtered optional, policy disabled",
+        filter: "optional_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "check filtered optional, policy enabled",
+        filter: "optional_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "check filtered required, policy disabled",
+        filter: "required_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "check filtered required, policy enabled",
+        filter: "required_rows::row_tags_scenarios::row_tags_check_provider",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... FAILED"],
+        should_fail: true,
+    },
+    ChildCase {
+        label: "placeholder-free unfiltered, policy disabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok", "case_2 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "placeholder-free unfiltered, policy enabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... ok", "case_2 ... FAILED"],
+        should_fail: true,
+    },
+    ChildCase {
+        label: "placeholder-free optional, policy disabled",
+        filter: "optional_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "placeholder-free optional, policy enabled",
+        filter: "optional_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "placeholder-free required, policy disabled",
+        filter: "required_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: false,
+        expected_results: &["case_1 ... ok"],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "placeholder-free required, policy enabled",
+        filter: "required_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
+        fail_on_skipped: true,
+        expected_results: &["case_1 ... FAILED"],
+        should_fail: true,
+    },
+];
+
+/// Generated cases bind the matching row to its own skip policy.
+#[test]
+fn generated_cases_bind_rows_to_their_own_skip_policy() { run_matrix(CASES); }

@@ -12,15 +12,17 @@
 //! generated cases bind the right row rather than only that the token helpers
 //! agree with each other.
 
-use std::{
-    process::Command,
-    sync::{Mutex, MutexGuard},
-};
+use std::sync::{Mutex, MutexGuard};
 
-use rstest::rstest;
 use rstest_bdd::reporting::{ScenarioRecord, ScenarioStatus, drain as drain_reports};
 use rstest_bdd_harness::{HarnessAdapter, HarnessError, StdScenarioRunRequest};
 use rstest_bdd_macros::{given, scenarios, then};
+
+#[path = "common/row_tag_child_matrix.rs"]
+mod row_tag_child_matrix;
+
+#[path = "row_tags/child_matrix.rs"]
+mod child_matrix;
 
 /// Serializes harness runs so the shared report collector can be drained safely.
 ///
@@ -129,8 +131,32 @@ impl CaseContext {
         Self { name, tags, class }
     }
 
-    /// Whether the effective tag set contains `tag`.
-    fn has_tag(&self, tag: &str) -> bool { self.tags.iter().any(|value| value == tag) }
+    /// The exact effective tag set this row must carry.
+    fn expected_tags(&self) -> Vec<&'static str> {
+        match self.class {
+            BlockClass::Optional => vec![
+                "@feature_scope",
+                "@scenario_scope",
+                "@optional",
+                "@allow_skipped",
+            ],
+            BlockClass::Required => vec!["@feature_scope", "@scenario_scope", "@required"],
+            BlockClass::Available => vec!["@feature_scope", "@scenario_scope", "@available"],
+            BlockClass::Bypass => vec!["@feature_scope", "@scenario_scope", "@bypass"],
+        }
+    }
+
+    /// The skip message this row's step must produce.
+    fn expected_skip_message(&self) -> String {
+        if self.name.starts_with("Rows without placeholders") {
+            "skip requested for coverage".to_owned()
+        } else {
+            format!(
+                "{} integration is unavailable",
+                self.class.expected_provider()
+            )
+        }
+    }
 }
 
 impl HarnessAdapter for RowTagHarness {
@@ -140,48 +166,61 @@ impl HarnessAdapter for RowTagHarness {
         let case = CaseContext::from_request(&request);
         assert_case_tags(&case);
 
-        let _guard = lock(&REPORT_LOCK);
+        let guard = lock(&REPORT_LOCK);
         let _ = drain_reports();
         *lock(&LAST_PROVIDER) = None;
-        let result = request.run_without_context();
+        // A required row under fail-on-skipped records its report and then
+        // panics. Catch that panic so the record can be asserted before the
+        // panic is resumed, preserving the real test failure.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            request.run_without_context()
+        }));
         let record = take_record(&case);
         assert_recorded_tags(&case, &record);
-        assert_status_and_policy(&case, &record);
+        let forced_failure = assert_status_and_policy(&case, &record);
         assert_provider_matches(&case);
 
         #[cfg(feature = "diagnostics")]
         {
             if case.class == BlockClass::Bypass {
-                assert_trailing_step_bypassed();
+                assert_trailing_step_bypassed(&case);
             }
         }
+        drop(guard);
 
-        Ok(result)
+        match outcome {
+            Ok(value) => {
+                assert!(
+                    !forced_failure,
+                    "case {:?}: a forced failure must panic",
+                    case.name,
+                );
+                Ok(value)
+            }
+            Err(payload) => {
+                assert!(
+                    forced_failure,
+                    "case {:?}: the scenario panicked without a forced skip",
+                    case.name,
+                );
+                std::panic::resume_unwind(payload);
+            }
+        }
     }
 }
 
-/// Assert the case carries the row's skip tag and both shared scopes.
+/// Assert the case carries exactly the row's effective tag set.
 ///
 /// `CaseContext::from_request` has already rejected a tag set that names no
-/// block or more than one block.
+/// block or more than one block. Exact equality here rejects any extra tag, so
+/// a sibling block's tag cannot leak into the row unnoticed.
 fn assert_case_tags(case: &CaseContext) {
+    let expected = case.expected_tags();
+    let actual: Vec<&str> = case.tags.iter().map(String::as_str).collect();
     assert_eq!(
-        case.has_tag("@allow_skipped"),
-        case.class == BlockClass::Optional,
-        "case {:?}: @allow_skipped must belong only to the optional block",
+        actual, expected,
+        "case {:?}: effective tags must be exactly the feature, scenario, and block tags",
         case.name,
-    );
-    assert!(
-        case.has_tag("@feature_scope"),
-        "case {:?}: feature tags must reach every row, got {:?}",
-        case.name,
-        case.tags,
-    );
-    assert!(
-        case.has_tag("@scenario_scope"),
-        "case {:?}: scenario tags must reach every row, got {:?}",
-        case.name,
-        case.tags,
     );
 }
 
@@ -209,7 +248,9 @@ fn assert_recorded_tags(case: &CaseContext, record: &ScenarioRecord) {
 }
 
 /// Assert the recorded status and the row's own skip policy.
-fn assert_status_and_policy(case: &CaseContext, record: &ScenarioRecord) {
+///
+/// Returns whether fail-on-skipped must have forced this row to fail.
+fn assert_status_and_policy(case: &CaseContext, record: &ScenarioRecord) -> bool {
     if case.class == BlockClass::Available {
         assert!(
             matches!(record.status(), ScenarioStatus::Passed),
@@ -217,7 +258,7 @@ fn assert_status_and_policy(case: &CaseContext, record: &ScenarioRecord) {
             case.name,
             record.status(),
         );
-        return;
+        return false;
     }
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
@@ -226,17 +267,28 @@ fn assert_status_and_policy(case: &CaseContext, record: &ScenarioRecord) {
             record.status(),
         );
     };
+    let allow_skipped = case.class == BlockClass::Optional;
     assert_eq!(
         details.allow_skipped(),
-        case.class == BlockClass::Optional,
+        allow_skipped,
         "case {:?}: the skip record must use the row's own policy",
         case.name,
     );
-    assert!(
-        !details.forced_failure(),
-        "case {:?}: default policy must not force the skip",
+    let expected_message = case.expected_skip_message();
+    assert_eq!(
+        details.message(),
+        Some(expected_message.as_str()),
+        "case {:?}: the skip record must carry the row's own reason",
         case.name,
     );
+    let forced_failure = rstest_bdd::config::fail_on_skipped() && !allow_skipped;
+    assert_eq!(
+        details.forced_failure(),
+        forced_failure,
+        "case {:?}: fail_on_skipped must combine with the row's own decision",
+        case.name,
+    );
+    forced_failure
 }
 
 /// Assert the row value that executed matches the block the tags name.
@@ -256,9 +308,9 @@ fn assert_provider_matches(case: &CaseContext) {
     );
 }
 
-/// Assert the trailing step after a skip is recorded in the diagnostics registry.
+/// Assert the trailing step after a skip is recorded with the row's tags.
 #[cfg(feature = "diagnostics")]
-fn assert_trailing_step_bypassed() {
+fn assert_trailing_step_bypassed(case: &CaseContext) {
     let Ok(json) = rstest_bdd::dump_registry() else {
         panic!("the registry dump should serialize");
     };
@@ -275,6 +327,32 @@ fn assert_trailing_step_bypassed() {
                 && step.get("bypassed").and_then(serde_json::Value::as_bool) == Some(true)
         }),
         "the trailing step should be recorded as bypassed: {json}",
+    );
+    let Some(bypassed) = dump
+        .get("bypassed_steps")
+        .and_then(serde_json::Value::as_array)
+    else {
+        panic!("the registry dump should contain bypassed_steps: {json}");
+    };
+    let expected: Vec<&str> = case.expected_tags();
+    assert!(
+        bypassed.iter().any(|entry| {
+            entry
+                .get("scenario_name")
+                .and_then(serde_json::Value::as_str)
+                == Some(case.name.as_str())
+                && entry.get("pattern").and_then(serde_json::Value::as_str)
+                    == Some("a trailing step executes")
+                && entry
+                    .get("tags")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|tags| {
+                        tags.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .eq(expected.iter().copied())
+                    })
+        }),
+        "the bypass record must carry the row's effective tags: {json}",
     );
 }
 
@@ -308,83 +386,4 @@ mod required_rows {
         tags = "@required",
         harness = RowTagHarness,
     );
-}
-
-/// Run the generated tests in a child test process under a skip policy.
-fn run_child(filter: &str, fail_on_skipped: bool) -> std::process::Output {
-    let Ok(exe) = std::env::current_exe() else {
-        panic!("test binary path should resolve");
-    };
-    let Ok(output) = Command::new(exe)
-        .args(["--test-threads=1", "--nocapture", filter])
-        .env(
-            "RSTEST_BDD_FAIL_ON_SKIPPED",
-            if fail_on_skipped { "1" } else { "0" },
-        )
-        .output()
-    else {
-        panic!("child test process should run");
-    };
-    output
-}
-
-/// Combine a child process's standard streams for assertion diagnostics.
-fn child_output(output: &std::process::Output) -> String {
-    format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    )
-}
-
-/// Generated cases bind the matching row to its own skip policy.
-#[rstest]
-#[case::unfiltered_disabled("all_rows::row_tags_scenarios::row_tags_check_provider", false, false)]
-#[case::unfiltered_enabled("all_rows::row_tags_scenarios::row_tags_check_provider", true, true)]
-#[case::filtered_optional_enabled(
-    "optional_rows::row_tags_scenarios::row_tags_check_provider",
-    true,
-    false
-)]
-#[case::filtered_required_enabled(
-    "required_rows::row_tags_scenarios::row_tags_check_provider",
-    true,
-    true
-)]
-#[case::placeholder_free_disabled(
-    "all_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
-    false,
-    false
-)]
-#[case::placeholder_free_enabled(
-    "all_rows::row_tags_scenarios::row_tags_rows_without_placeholders",
-    true,
-    true
-)]
-fn generated_cases_bind_rows_to_their_own_skip_policy(
-    #[case] filter: &str,
-    #[case] fail_on_skipped: bool,
-    #[case] should_fail: bool,
-) {
-    let output = run_child(filter, fail_on_skipped);
-    let text = child_output(&output);
-    assert!(
-        !text.contains("running 0 tests"),
-        "child filter {filter:?} selected no cases:\n{text}",
-    );
-    assert_eq!(
-        !output.status.success(),
-        should_fail,
-        "child run for {filter:?} (fail_on_skipped={fail_on_skipped}) had the wrong status:\n{text}",
-    );
-    if filter.starts_with("all_rows") && fail_on_skipped {
-        assert!(
-            text.contains("case_1 ... ok") && text.contains("case_2 ... FAILED"),
-            "the optional case must pass and the required case must fail:\n{text}",
-        );
-        assert!(
-            text.contains("Scenario skipped with fail_on_skipped enabled"),
-            "the forced failure should report the row policy:\n{text}",
-        );
-    }
 }
