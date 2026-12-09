@@ -168,6 +168,23 @@ only the gate itself justifies:
 
 Record each target's exit status and log path here. A log is identified by its
 content and revision, not by name or mtime.
+
+### Gate results
+
+- `make check-fmt` on `ccf94c71`: exit 0. The first run at `250a368f` failed
+  only in the final `mdtablefix --check` step; the ExecPlan was reformatted and
+  committed as `ccf94c71`, and the rerun passed. Log:
+  `/tmp/check-fmt-rstest-bdd-issue-978-r2.out`.
+- `make lint`: the single long-running invocation was terminated by the
+  two-hour background cap while still inside the Clippy step, with no failure
+  reported and no orphaned process left in this worktree. It is being re-run as
+  the recipe's own stages, sequentially and from the same commit: Clippy,
+  rustdoc, `lint-whitaker`, `lint-python`, and the seven script checks. Stage
+  logs are `/tmp/lint-a-clippy-978.out` and the numbered stage logs that follow.
+- Lint stage A,
+  `cargo clippy --workspace --all-targets --all-features -- -D warnings` on
+  `ccf94c71`: exit 0 after 11m12s once resumed; only pre-existing Cargo
+  manifest warnings were printed. Log: `/tmp/lint-a-clippy-978.out`.
 - [x] `EP-M1` Callable parsing, validation, codegen, policy-diagnostic
   suppression, and LSP indexing with focused unit tests. Macro and server tests
   pass; Phase 1 is committed.
