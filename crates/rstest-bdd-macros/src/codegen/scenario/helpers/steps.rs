@@ -231,12 +231,15 @@ pub(crate) fn process_steps(
 pub(crate) fn process_step_lines(lines: &[Option<u32>]) -> Vec<TokenStream2> {
     lines
         .iter()
-        .map(|line| match line {
-            Some(line) => {
-                let literal = syn::LitInt::new(&line.to_string(), proc_macro2::Span::call_site());
-                quote! { Some(#literal) }
-            }
-            None => quote! { None },
+        .map(|line| {
+            line.map_or_else(
+                || quote! { None },
+                |line| {
+                    let literal =
+                        syn::LitInt::new(&line.to_string(), proc_macro2::Span::call_site());
+                    quote! { Some(#literal) }
+                },
+            )
         })
         .collect()
 }
