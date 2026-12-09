@@ -67,9 +67,9 @@ is shared by the preparation tests that the `cargo-spawning` group serializes.
 
 ## Tolerances (exception triggers)
 
-Comparison base is `d9511505` (`main` after the rebase described in `Progress`;
-the work began from `d170154d`). ExecPlan files are excluded from every size
-budget.
+Comparison base is `3d6f7f80` (`main` after the rebases described in
+`Progress`; the work began from `d170154d`). ExecPlan files are excluded from
+every size budget.
 
 - Files: more than 8 non-ExecPlan files changed — stop and escalate.
 - Code (Rust tests, Python tests, Makefile recipe logic): more than 650 net
@@ -163,8 +163,26 @@ budget.
   navigation scaffolding, and rstest path resolution).
   `cs delta origin/main HEAD` is clear, `make check-fmt` passes, and the
   focused Rust (14/14) and Python (24/24) contracts pass. The pre-rebase
-  `make lint` result at `19dca60b` remains historical evidence; the final head
-  is covered by hosted CI.
+  `make lint` result at `19dca60b` remains historical evidence. The code head
+  `ab361548` has a successful hosted CI run (`48253195961`); later heads are
+  documentation or conflict-resolution commits and are verified separately.
+- [x] (2026-12-09) Rebased a third time onto `origin/main` `3d6f7f80`
+  (exact recorded artefacts in nested preparation). The `.config/nextest.toml`
+  conflict was resolved by keeping both the new `variant_admission` local
+  override and the `local-deep-queue` profile; the developers' guide conflict
+  keeps both descriptions. `cs delta origin/main HEAD` is clear, the focused
+  Python contracts pass 24/24, and the focused Rust contract is rerun on this
+  base.
+- [x] (2026-12-09) The effective-configuration check
+      (`cargo nextest show-config test-groups`) with the workspace selection and
+      `--profile local-deep-queue` succeeded and listed all seven preparation
+      tests under the
+      profile's override.
+- [x] (2026-12-09) CodeRabbit's ExecPlan assessment
+  (`ep-1020-20261209-1`) and original-issue assessment
+  (`issue-1020-20261209-1`) found no correctness defect. Their evidence gaps
+  are addressed by D7 and the `show-config` transcript; the host acceptance
+  remains the plan-permitted outstanding evidence.
 
 ## Surprises & discoveries
 
@@ -244,10 +262,11 @@ budget.
   Rationale: the approved verification plan requires two contract suites and
   exhaustive routing cases, and the pylint 400-line cap forces the Python cases
   into a second module plus shared support. The estimate was made before the
-  test decomposition was known; the actual change is 563 insertions and 60
-  deletions across eight non-ExecPlan files. No production Rust API, dependency
-  or CI tier changes. Date/Author: 2026-12-08, implementation agent. This is
-  the first revision of this budget.
+  test decomposition was known; the implementation commit changes 563
+  insertions and 60 deletions across eight non-ExecPlan files. The complete
+  change spans ten non-ExecPlan files once the two guides are counted; see D7.
+  No production Rust API, dependency or CI tier changes. Date/Author:
+  2026-12-08, implementation agent. This is the first revision of this budget.
 
 - D6. Decision: do not extend `PREPARATION_COMMAND_TIMEOUT` (25 m) in this
   change, and record the host acceptance as outstanding. Rationale: the
@@ -256,6 +275,16 @@ budget.
   m while the queue was hundreds deep. Extending it would move a documented
   invariant and needs its own design and evidence. Date/Author: 2026-12-09,
   implementation agent.
+
+- D7. Escalation: the completed change touches ten non-ExecPlan files, above
+  the plan's eight-file tolerance. The ten are the two Rust nextest contract
+  files, the three Python contract and support files, `.config/nextest.toml`,
+  the `Makefile`, `pyproject.toml`, and the two guides. The approved coding
+  plan requires the contract suites and the guide updates; the Python suite
+  splits at pylint's 400-line cap and shares its readers. D5's "eight" counted
+  the implementation commit before the guides. No further files are planned.
+  Recorded for review rather than silently raising the threshold. Date/Author:
+  2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -616,6 +645,30 @@ period. The deep queue profile and setup-script inheritance are exercised by
 the passing first family; the remaining families need a host where one nested
 command fits in 25 m. This is the outstanding evidence permitted by the plan.
 
+Effective configuration at the assessed head:
+
+```plaintext
+$ RUSTFLAGS='-D warnings -Clink-arg=-fuse-ld=mold' \
+    cargo nextest show-config test-groups --profile local-deep-queue \
+    --workspace --all-targets --all-features
+* override for local-deep-queue profile with filter
+  'test(/nested_fixture_preparation$/)':
+    cargo-bdd::cli:
+        preparation::nested_fixture_preparation
+    rstest-bdd::feature_rebuild_invalidation:
+        nested_fixture_preparation
+    rstest-bdd::prelude_fixture:
+        nested_fixture_preparation
+    rstest-bdd::trybuild_macros:
+        preparation::nested_fixture_preparation
+    rstest-bdd-harness-gpui::macro_compile:
+        preparation::nested_fixture_preparation
+    rstest-bdd-harness-tokio::macro_compile:
+        preparation::nested_fixture_preparation
+    rstest-bdd-server::workspace_discovery_compile:
+        preparation::nested_fixture_preparation
+```
+
 ## Interfaces and dependencies
 
 No Rust interfaces change. The new nextest profile is selected by the literal
@@ -631,3 +684,10 @@ is authorized.
   host acceptance attempt. The host run is outstanding because the unchanged 25
   m per-command bound fires before the 480 m runner period on a host whose
   queue is hundreds of requests deep. See D6.
+- 2026-12-09: Recorded the ten-file escalation (D7) and the effective
+  `show-config` selection of all seven preparation tests, addressing the two
+  evidence gaps from CodeRabbit's ExecPlan assessment.
+- 2026-12-09: Rebased onto the later `3d6f7f80` and resolved the overlapping
+  nextest local override and developers' guide text by keeping both the
+  variant-admission additions and the deep queue profile. The CI claim is now
+  scoped to the code head that actually ran, not to later documentation heads.
