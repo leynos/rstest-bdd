@@ -258,8 +258,14 @@ def _preparation_violations(commands: list[str]) -> list[str]:
 def _shell_option_violations(step: dict[str, object]) -> list[str]:
     """Return a violation unless errexit and pipefail protect the script."""
     lines = script_lines(step)
-    if any("+e" in line.split() for line in lines if line.startswith("set ")):
-        return ["must not disable errexit; the probe assertions rely on it"]
+    disabling = any(
+        line.startswith("set ") and any(word in {"+e", "+o"} for word in line.split())
+        for line in lines
+    )
+    if disabling:
+        return [
+            "must not disable errexit or pipefail; the probe assertions rely on them"
+        ]
     if REQUIRED_SHELL_OPTIONS not in lines:
         return [
             f"must declare {REQUIRED_SHELL_OPTIONS!r} so a failed probe stops the step"

@@ -118,13 +118,17 @@ def test_a_missing_errexit_declaration_is_refused() -> None:
     assert_reported(script, "must declare 'set -euo pipefail'")
 
 
-def test_disabling_errexit_is_refused() -> None:
-    """A later ``set +e`` would make the probes advisory."""
+@pytest.mark.parametrize(
+    "disabler",
+    ["set +e", "set +o errexit", "set +o pipefail"],
+)
+def test_disabling_shell_options_is_refused(disabler: str) -> None:
+    """A later ``set +e`` or ``set +o`` would make the probes advisory."""
     script = VALID_SCRIPT.replace(
         "set -euo pipefail\n",
-        "set -euo pipefail\nset +e\n",
+        f"set -euo pipefail\n{disabler}\n",
     )
-    assert_reported(script, "must not disable errexit")
+    assert_reported(script, "must not disable")
 
 
 def test_a_suite_test_filter_is_refused() -> None:

@@ -209,6 +209,12 @@ def test_a_backgrounded_positive_assertion_is_refused() -> None:
     assert_reported(script, "must assert")
 
 
+def test_a_piped_positive_assertion_is_refused() -> None:
+    """A pipeline would hide the ``grep`` status from a bare ``set -e``."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} | cat")
+    assert_reported(script, "must assert")
+
+
 def test_a_function_bodied_positive_assertion_is_refused() -> None:
     """A never-called function body would not execute the assertion."""
     body = f"f() {{\n  {POSITIVE}\n}}"

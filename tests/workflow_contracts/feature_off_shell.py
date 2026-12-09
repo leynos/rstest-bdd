@@ -174,6 +174,11 @@ def _has_background_operator(text: str) -> bool:
     return False
 
 
+def _has_pipeline(text: str) -> bool:
+    """Report whether *text* pipes a command's status into another command."""
+    return "|" in _unquoted(text).replace("||", " ")
+
+
 def _has_unsafe_operator(text: str) -> bool:
     """Report whether *text* carries an operator this validator cannot prove.
 
@@ -340,6 +345,7 @@ def assertion_fails(lines: list[str], index: int) -> bool:
         "{" in _unquoted(context),
         _has_background_operator(line),
         _has_control_flow(f"{context} {line}"),
+        _has_pipeline(line),
     )
     if any(checks):
         return False
