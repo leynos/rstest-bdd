@@ -52,6 +52,7 @@ fn generated_scenario_metadata_uses_portable_feature_separators() {
         name: "scenario".to_owned(),
         rule_name: None,
         steps: vec![],
+        step_lines: vec![],
         examples: None,
         tags: vec![],
         line: 1,

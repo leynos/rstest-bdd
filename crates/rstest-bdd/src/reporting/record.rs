@@ -217,6 +217,8 @@ pub struct SkippedScenario {
     allow_skipped: bool,
     /// Whether global policy converts the skip into a failure.
     forced_failure: bool,
+    /// One-based line of the step that requested the skip, when known.
+    terminal_line: Option<u32>,
 }
 
 impl SkippedScenario {
@@ -243,8 +245,39 @@ impl SkippedScenario {
             message,
             allow_skipped,
             forced_failure,
+            terminal_line: None,
         }
     }
+
+    /// Attach the one-based line of the step that requested the skip.
+    ///
+    /// The generated Gherkin loop supplies the line when the parser recorded
+    /// one. A frontend that has no step location leaves it unset.
+    ///
+    /// # Examples
+    /// ```
+    /// use rstest_bdd::reporting::SkippedScenario;
+    ///
+    /// let skipped = SkippedScenario::new(None, true, false).with_terminal_line(Some(12));
+    /// assert_eq!(skipped.terminal_line(), Some(12));
+    /// ```
+    #[must_use]
+    pub const fn with_terminal_line(mut self, line: Option<u32>) -> Self {
+        self.terminal_line = line;
+        self
+    }
+
+    /// Return the one-based line of the skipping step, when known.
+    ///
+    /// # Examples
+    /// ```
+    /// use rstest_bdd::reporting::SkippedScenario;
+    ///
+    /// let skipped = SkippedScenario::new(None, true, false);
+    /// assert_eq!(skipped.terminal_line(), None);
+    /// ```
+    #[must_use]
+    pub const fn terminal_line(&self) -> Option<u32> { self.terminal_line }
 
     /// Retrieve the message provided by the skipping step, if any.
     ///

@@ -223,6 +223,27 @@ pub(crate) fn process_steps(
     processed
 }
 
+/// Convert each step's optional source line into an `Option<u32>` token.
+///
+/// The generated step loop keeps this array beside the step tuples, so a
+/// failure or skip can name the step's own line. A missing line stays `None`
+/// rather than inventing a position.
+pub(crate) fn process_step_lines(lines: &[Option<u32>]) -> Vec<TokenStream2> {
+    lines
+        .iter()
+        .map(|line| {
+            line.map_or_else(
+                || quote! { None },
+                |line| {
+                    let literal =
+                        syn::LitInt::new(&line.to_string(), proc_macro2::Span::call_site());
+                    quote! { Some(#literal) }
+                },
+            )
+        })
+        .collect()
+}
+
 /// Provides the internal `substitute_table_placeholders` operation.
 fn substitute_table_placeholders(
     table: &[Vec<String>],

@@ -30,7 +30,6 @@ pub(crate) use types::{
     TestTokensConfig,
 };
 
-use super::helpers::ProcessedStepTokens;
 use crate::codegen::scenario::ScenarioReturnKind;
 /// Common interface for scenario test configuration types.
 pub(crate) trait ScenarioTestConfig {
@@ -74,14 +73,7 @@ impl ScenarioTestConfig for TestTokensConfig<'_> {
 }
 
 impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
-    fn generate_components(&self) -> CodeComponents {
-        generate_code_components_outline(
-            &self.all_rows_steps,
-            self.metadata.is_async,
-            self.metadata.return_kind,
-            &self.metadata.scope,
-        )
-    }
+    fn generate_components(&self) -> CodeComponents { generate_code_components_outline(self) }
 
     fn metadata(&self) -> &ScenarioMetadata<'_> { &self.metadata }
 }
@@ -176,17 +168,11 @@ fn generate_code_components(
 ) -> CodeComponents {
     let (step_executor, skip_extractor, scenario_guard, skip_handler) =
         generate_common_components(is_async, return_kind, scope);
-    let ProcessedSteps {
-        keyword_tokens,
-        values,
-        docstrings,
-        tables,
-    } = processed_steps;
 
     let step_executor_loop = if is_async {
-        generate_async_step_executor_loop(keyword_tokens, values, docstrings, tables)
+        generate_async_step_executor_loop(processed_steps)
     } else {
-        generate_step_executor_loop(keyword_tokens, values, docstrings, tables)
+        generate_step_executor_loop(processed_steps)
     };
 
     CodeComponents {
@@ -331,18 +317,16 @@ where
 /// Unlike `generate_code_components`, which handles a single step array,
 /// this function accepts a 2D array of processed steps (one set per Examples row)
 /// and produces a loop executor that iterates over rows at runtime.
-fn generate_code_components_outline(
-    all_rows_steps: &[ProcessedStepTokens],
-    is_async: bool,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-) -> CodeComponents {
-    let (step_executor, skip_extractor, scenario_guard, skip_handler) =
-        generate_common_components(is_async, return_kind, scope);
-    let step_executor_loop = if is_async {
-        generate_async_step_executor_loop_outline(all_rows_steps)
+fn generate_code_components_outline(config: &OutlineTestTokensConfig<'_>) -> CodeComponents {
+    let (step_executor, skip_extractor, scenario_guard, skip_handler) = generate_common_components(
+        config.metadata.is_async,
+        config.metadata.return_kind,
+        &config.metadata.scope,
+    );
+    let step_executor_loop = if config.metadata.is_async {
+        generate_async_step_executor_loop_outline(&config.all_rows_steps, &config.step_lines)
     } else {
-        generate_step_executor_loop_outline(all_rows_steps)
+        generate_step_executor_loop_outline(&config.all_rows_steps, &config.step_lines)
     };
 
     CodeComponents {

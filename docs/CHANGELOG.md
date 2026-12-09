@@ -54,6 +54,14 @@
   that use rules: scenarios that previously never ran now generate tests and
   may fail. See the users' guide's "Rules, backgrounds, and tags" section.
 
+- Generated step-loop failure panics and `fail_on_skipped` panics now append
+  `at <feature path>:<line>` naming the failing or skipping step, including
+  when that step belongs to a feature or rule `Background`. Permitted skips
+  record the skipping step's line in the scenario record and JSON report. Rule
+  background composition gained behavioural regression coverage for per-case
+  execution, outline freshness, sibling isolation, and empty or absent
+  backgrounds. See the users' guide's "Rules, backgrounds, and tags" section.
+
 - `*` steps now continue the previous primary keyword, as the Cucumber
   specification requires and as `And` and `But` do when a primary keyword
   precedes them. A `*` after `When` or `Then` finds the corresponding `#[when]`

@@ -64,6 +64,14 @@ pub(crate) struct ScenarioData {
     pub(crate) rule_name: Option<String>,
     /// Stores the internal `steps` value.
     pub steps: Vec<ParsedStep>,
+    /// One-based source line for each entry in `steps`, in the same order.
+    ///
+    /// The line travels beside the generated step invocation rather than
+    /// inside the runtime error, so a background step's failure can name its
+    /// own source line without adding frontend fields to `ExecutionError`.
+    /// `None` means the parser reported no usable position; synthetic test
+    /// fixtures use line zero.
+    pub(crate) step_lines: Vec<Option<u32>>,
     /// Stores the internal `examples` value.
     pub(crate) examples: Option<ExampleTable>,
     /// Stores the internal `tags` value.
@@ -224,9 +232,15 @@ pub(crate) fn extract_scenario_steps(
         error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
     })?;
 
-    let steps = iter_parsed_steps_with_background(entry)
+    let steps_with_lines = iter_parsed_steps_with_background(entry)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| error_to_tokens(&err))?;
+    let (steps, step_lines): (Vec<_>, Vec<_>) = steps_with_lines.into_iter().unzip();
+    debug_assert_eq!(
+        steps.len(),
+        step_lines.len(),
+        "every extracted step must carry exactly one source line",
+    );
 
     let base_tags = entry.base_tags();
     let examples = crate::parsing::examples::extract_examples(scenario, &base_tags)?;
@@ -235,6 +249,7 @@ pub(crate) fn extract_scenario_steps(
         name: scenario_name,
         rule_name: entry.rule_name().map(str::to_owned),
         steps,
+        step_lines,
         examples,
         tags: base_tags,
         line: scenario_line,
@@ -244,19 +259,35 @@ pub(crate) fn extract_scenario_steps(
 #[cfg(test)]
 mod tests;
 
-/// Return scenario steps, prefixing the feature and owning-rule background.
+/// Return scenario steps with their source lines, prefixing the backgrounds.
 ///
 /// The entry already owns the background composition, so this helper appends
 /// the scenario's own steps and converts each one, resolving `*` wildcards
-/// against the step sequence that actually executes.
+/// against the step sequence that actually executes. Each step keeps the line
+/// of the container that declared it, so a feature or rule background step
+/// names itself rather than the scenario it precedes.
 fn iter_parsed_steps_with_background(
     entry: ScenarioEntry<'_>,
-) -> impl Iterator<Item = Result<ParsedStep, syn::Error>> + '_ {
+) -> impl Iterator<Item = Result<(ParsedStep, Option<u32>), syn::Error>> + '_ {
     let mut last_primary = None;
     entry
         .background_steps()
         .chain(entry.scenario().steps.iter())
-        .map(move |step| parsed_step_with_resolved_keyword(step, &mut last_primary))
+        .map(move |step| {
+            let parsed = parsed_step_with_resolved_keyword(step, &mut last_primary)?;
+            Ok((parsed, step_source_line(step)))
+        })
+}
+
+/// Return a step's one-based source line when the parser recorded one.
+///
+/// Gherkin positions are one-based. Synthetic fixtures built by tests use a
+/// zero position, which is no location at all rather than line zero, so it is
+/// reported as `None`.
+fn step_source_line(step: &Step) -> Option<u32> {
+    u32::try_from(step.position.line)
+        .ok()
+        .filter(|line| *line > 0)
 }
 
 /// Convert one Gherkin step, resolving its effective primary keyword.

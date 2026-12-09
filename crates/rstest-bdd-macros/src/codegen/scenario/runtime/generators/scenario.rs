@@ -97,6 +97,28 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard() -> TokenS
     }
 }
 
+/// Generates the `fail_on_skipped` panic with the terminal step's location.
+fn generate_forced_failure_panic() -> TokenStream2 {
+    quote! {
+        if __rstest_bdd_forced_failure {
+            let __rstest_bdd_detail = __rstest_bdd_message
+                .unwrap_or_else(|| "scenario skipped".to_string());
+            let __rstest_bdd_skip_suffix = __rstest_bdd_skipped_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
+                .map_or_else(String::new, |line| {
+                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
+                });
+            panic!(
+                "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
+                __rstest_bdd_detail,
+                __RSTEST_BDD_FEATURE_PATH,
+                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_skip_suffix
+            );
+        }
+    }
+}
+
 /// Generates the skip handler code that processes skipped scenarios.
 ///
 /// The generated code handles scenarios that were skipped during execution,
@@ -123,6 +145,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
     } else {
         quote! { return; }
     };
+    let forced_failure_panic = generate_forced_failure_panic();
     quote! {
         if let Some(__rstest_bdd_message) = __rstest_bdd_skipped {
             let __rstest_bdd_fail_on_skipped_enabled = #path::config::fail_on_skipped();
@@ -149,11 +172,14 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             }
             __rstest_bdd_scenario_guard.mark_recorded();
             let __rstest_bdd_scenario_tags_owned = __rstest_bdd_scenario_guard.take_tags();
+            let __rstest_bdd_terminal_line = __rstest_bdd_skipped_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten());
             let __rstest_bdd_skip_details = #path::reporting::SkippedScenario::new(
                 __rstest_bdd_message.clone(),
                 __rstest_bdd_allow_skipped,
                 __rstest_bdd_forced_failure,
-            );
+            )
+            .with_terminal_line(__rstest_bdd_terminal_line);
             let __rstest_bdd_metadata = #path::reporting::ScenarioMetadata::new(
                 __RSTEST_BDD_FEATURE_PATH,
                 __RSTEST_BDD_SCENARIO_NAME,
@@ -165,15 +191,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                 __rstest_bdd_metadata,
                 #path::reporting::ScenarioStatus::Skipped(__rstest_bdd_skip_details),
             ));
-            if __rstest_bdd_forced_failure {
-                let __rstest_bdd_detail = __rstest_bdd_message.unwrap_or_else(|| "scenario skipped".to_string());
-                panic!(
-                    "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {})",
-                    __rstest_bdd_detail,
-                    __RSTEST_BDD_FEATURE_PATH,
-                    __RSTEST_BDD_SCENARIO_NAME
-                );
-            }
+            #forced_failure_panic
             #return_tokens
         }
     }
