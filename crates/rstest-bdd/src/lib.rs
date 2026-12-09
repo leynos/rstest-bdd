@@ -280,11 +280,10 @@ pub enum StepError {
     },
     /// Returned when a step asks the scenario to be skipped without unwinding.
     ///
-    /// A step declared to return [`StepResult<T>`](StepResult) can return
-    /// [`skipped`](crate::skipped) from anywhere in its body. The generated
-    /// wrapper maps this variant to a skipped scenario, so it also works in
-    /// builds compiled with `panic = "abort"` or the Cranelift backend. It is
-    /// never a step failure.
+    /// A step declared to return [`StepResult<T>`] can return [`skipped`] from
+    /// anywhere in its body. The generated wrapper maps this variant to a
+    /// skipped scenario, so it also works in builds compiled with
+    /// `panic = "abort"` or the Cranelift backend. It is never a step failure.
     Skipped {
         /// Optional reason describing why execution stopped.
         message: Option<String>,

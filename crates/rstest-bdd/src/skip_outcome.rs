@@ -8,8 +8,8 @@ use crate::{StepError, StepResult};
 
 /// Return a step outcome that asks the scenario to be skipped.
 ///
-/// A step declared to return [`StepResult<T>`](StepResult) may return this
-/// value from anywhere in its body; the generated wrapper converts the error
+/// A step declared to return [`StepResult<T>`] may return this value from
+/// anywhere in its body; the generated wrapper converts the error
 /// into a skipped scenario without raising a panic. Use it in builds where
 /// panics abort, such as `panic = "abort"` test profiles and the Cranelift
 /// backend shipped by rustup.
