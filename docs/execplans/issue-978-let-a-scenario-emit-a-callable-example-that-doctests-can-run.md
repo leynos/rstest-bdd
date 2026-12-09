@@ -185,6 +185,9 @@ content and revision, not by name or mtime.
   `cargo clippy --workspace --all-targets --all-features -- -D warnings` on
   `ccf94c71`: exit 0 after 11m12s once resumed; only pre-existing Cargo
   manifest warnings were printed. Log: `/tmp/lint-a-clippy-978.out`.
+- Lint stage B,
+  `RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc --workspace --no-deps` on
+  `3c769871`: exit 0 after 39m25s. Log: `/tmp/lint-b-doc-978.out`.
 - [x] `EP-M1` Callable parsing, validation, codegen, policy-diagnostic
   suppression, and LSP indexing with focused unit tests. Macro and server tests
   pass; Phase 1 is committed.
