@@ -61,27 +61,32 @@ fn collector_marks_forced_failure_skips() {
     assert_eq!(details.message(), Some("skip requested for coverage"));
 }
 
+/// Run a disallowed skip scenario and assert its recorded forced failure.
+fn assert_forced_skip(scenario: fn(), expected_message: &str) {
+    let _ = drain_reports();
+    let result = std::panic::catch_unwind(scenario);
+    assert!(
+        result.is_err(),
+        "a disallowed skip should panic under fail_on_skipped",
+    );
+    let records = drain_reports();
+    let [record] = records.as_slice() else {
+        panic!("expected a single skip record for '{expected_message}'");
+    };
+    let details = assert_scenario_skipped!(
+        record.status(),
+        message = expected_message,
+        allow_skipped = false,
+        forced_failure = true,
+    );
+    assert_eq!(details.message(), Some(expected_message));
+}
+
 /// A precondition skip without `@allow_skipped` is recorded and forced.
 #[test]
 #[serial(skip_reporting)]
 fn collector_marks_precondition_forced_failure() {
-    let _ = drain_reports();
-    let result = std::panic::catch_unwind(precondition_skip_disallowed);
-    assert!(
-        result.is_err(),
-        "a disallowed precondition skip should panic under fail_on_skipped",
-    );
-    let records = drain_reports();
-    let [record] = records.as_slice() else {
-        panic!("expected a single precondition skip record");
-    };
-    let details = assert_scenario_skipped!(
-        record.status(),
-        message = "precondition gate closed",
-        allow_skipped = false,
-        forced_failure = true,
-    );
-    assert_eq!(details.message(), Some("precondition gate closed"));
+    assert_forced_skip(precondition_skip_disallowed, "precondition gate closed");
 }
 
 /// A precondition skip carrying `@allow_skipped` stays permitted.
@@ -107,23 +112,7 @@ fn collector_allows_precondition_skip_when_tagged() {
 #[test]
 #[serial(skip_reporting)]
 fn collector_marks_returned_skip_forced_failure() {
-    let _ = drain_reports();
-    let result = std::panic::catch_unwind(returned_skip_disallowed);
-    assert!(
-        result.is_err(),
-        "a disallowed returned skip should panic under fail_on_skipped",
-    );
-    let records = drain_reports();
-    let [record] = records.as_slice() else {
-        panic!("expected a single returned skip record");
-    };
-    let details = assert_scenario_skipped!(
-        record.status(),
-        message = "step returned a skip",
-        allow_skipped = false,
-        forced_failure = true,
-    );
-    assert_eq!(details.message(), Some("step returned a skip"));
+    assert_forced_skip(returned_skip_disallowed, "step returned a skip");
 }
 
 #[test]

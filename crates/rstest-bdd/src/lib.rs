@@ -290,18 +290,27 @@ pub enum StepError {
     },
 }
 
+/// Context interpolated into a localized step failure message.
+struct StepFailureContext<'a> {
+    /// Fluent identifier for the diagnostic.
+    id: &'a str,
+    /// Pattern text used when invoking the step.
+    pattern: &'a str,
+    /// Name of the step function.
+    function: &'a str,
+    /// Detail rendered for the failure.
+    message: &'a str,
+}
+
 /// Render a Fluent message interpolating a step's pattern, function and detail.
 fn rendered_step_context(
     loader: &FluentLanguageLoader,
-    id: &str,
-    pattern: &str,
-    function: &str,
-    message: &str,
+    context: &StepFailureContext<'_>,
 ) -> String {
-    localization::message_with_loader(loader, id, |args| {
-        args.set("pattern", pattern.to_owned());
-        args.set("function", function.to_owned());
-        args.set("message", message.to_owned());
+    localization::message_with_loader(loader, context.id, |args| {
+        args.set("pattern", context.pattern.to_owned());
+        args.set("function", context.function.to_owned());
+        args.set("message", context.message.to_owned());
     })
 }
 
@@ -348,12 +357,28 @@ impl StepError {
                 pattern,
                 function,
                 message,
-            } => rendered_step_context(loader, "step-error-execution", pattern, function, message),
+            } => rendered_step_context(
+                loader,
+                &StepFailureContext {
+                    id: "step-error-execution",
+                    pattern,
+                    function,
+                    message,
+                },
+            ),
             Self::PanicError {
                 pattern,
                 function,
                 message,
-            } => rendered_step_context(loader, "step-error-panic", pattern, function, message),
+            } => rendered_step_context(
+                loader,
+                &StepFailureContext {
+                    id: "step-error-panic",
+                    pattern,
+                    function,
+                    message,
+                },
+            ),
             Self::Skipped { message } => message
                 .clone()
                 .unwrap_or_else(|| "scenario skipped".to_owned()),
