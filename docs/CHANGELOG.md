@@ -116,7 +116,7 @@
 - `StepContext::insert_value` is now a pure command: it reports ambiguity only
   as `InsertOutcome::AmbiguousIgnored` and emits no diagnostic. The new
   `StepContext::insert_step_return` wrapper performs the same insert and emits
-  the localised ambiguity warning. The generated scenario runner and the
+  the localized ambiguity warning. The generated scenario runner and the
   parser-neutral runner call the wrapper, so runtime behaviour is unchanged;
   direct callers that want the warning can call the wrapper, and those that
   want the outcome alone can keep calling `insert_value`.

@@ -13,7 +13,7 @@
 - `StepContext::insert_value` is now a pure command: it reports ambiguity only
   as `InsertOutcome::AmbiguousIgnored` and emits no diagnostic. The new
   `StepContext::insert_step_return` wrapper performs the same insert and emits
-  the localised ambiguity warning. The generated scenario runner and the
+  the localized ambiguity warning. The generated scenario runner and the
   parser-neutral runner call the wrapper, so runtime behaviour is unchanged.
 - Redesigned `StepContext` borrowing to be guard-based (ADR-0012): borrow
   methods take `&self`, so one step can hold mutable guards for distinct

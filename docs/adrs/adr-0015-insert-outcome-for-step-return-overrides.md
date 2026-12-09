@@ -143,7 +143,7 @@ borrowing redesign related to this ADR's `StepContext` return-value change.
 
 `StepContext::insert_value` is now a pure command: it reports
 `AmbiguousIgnored` and emits no diagnostic. A new
-`StepContext::insert_step_return` wrapper owns the localised ambiguity warning,
+`StepContext::insert_step_return` wrapper owns the localized ambiguity warning,
 and the generated scenario runner and parser-neutral runner call the wrapper.
 The three-outcome enum, its `#[must_use]` contract, and the runtime policy for
 ambiguous matches from this ADR are unchanged; only the location of the side

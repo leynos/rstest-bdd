@@ -4447,7 +4447,7 @@ Three points matter when touching this code:
 
 - `insert_value` is a pure command: it reports `AmbiguousIgnored` without
   emitting a diagnostic, so the ambiguity path is testable from the outcome
-  alone. `insert_step_return` wraps it and owns the localised ambiguity
+  alone. `insert_step_return` wraps it and owns the localized ambiguity
   warning. The generated scenario runner and the parser-neutral runner call the
   wrapper.
 - `InsertOutcome` is `#[must_use]`. The generated scenario runner is the one

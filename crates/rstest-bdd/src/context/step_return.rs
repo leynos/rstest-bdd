@@ -2,7 +2,7 @@
 //!
 //! [`StepContext::insert_value`] is the pure command that records a step's
 //! return value as an override when exactly one fixture has its type.
-//! [`StepContext::insert_step_return`] wraps it to keep the localised warning
+//! [`StepContext::insert_step_return`] wraps it to keep the localized warning
 //! that the generated scenario loop and the parser-neutral runner rely on.
 //! Keeping the side effect in its own module makes the command/query split
 //! visible in the file layout as well as in the signatures.
@@ -116,7 +116,7 @@ impl StepContext<'_> {
     /// the runtime diagnostic: when more than one fixture matches the value's
     /// type, the outcome is [`InsertOutcome::AmbiguousIgnored`] and an
     /// ambiguity warning is emitted as a `tracing` event, mirrored to stderr
-    /// when no logging listener would receive it. The warning is localised
+    /// when no logging listener would receive it. The warning is localized
     /// under the `step-context-ambiguous-override` key.
     ///
     /// The generated scenario runner and the parser-neutral runner call this
