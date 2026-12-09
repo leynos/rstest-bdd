@@ -32,6 +32,7 @@ mod error;
 mod guards;
 mod harness;
 mod insert_outcome;
+mod step_return;
 #[cfg(test)]
 mod tests;
 mod warnings;
@@ -112,6 +113,7 @@ pub struct StepContext<'a> {
     /// Owned type-erased values returned by previous steps.
     values: HashMap<&'static str, RefCell<Box<dyn Any>>>,
 }
+
 impl<'a> StepContext<'a> {
     /// Create an owned fixture cell for use with [`insert_owned`](Self::insert_owned).
     ///
@@ -209,89 +211,6 @@ impl<'a> StepContext<'a> {
     /// ```
     pub fn available_fixtures(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.fixtures.keys().copied()
-    }
-
-    /// Insert a prior step's value, overriding a fixture only when exactly one
-    /// fixture has the same type; otherwise the value is ignored.
-    ///
-    /// [`InsertOutcome`] distinguishes the three results a bare `Option`
-    /// previously conflated: a recorded override (carrying any displaced
-    /// value), no matching fixture type, and an ambiguous match. Ambiguity also
-    /// emits a `tracing` warning, mirrored to stderr when no logging listener
-    /// would receive it.
-    ///
-    /// # A rejected value is dropped here, under its own guard
-    ///
-    /// Two of the three outcomes drop the step's own value on this function's
-    /// own stack: [`NoMatch`](InsertOutcome::NoMatch), where nothing matched it,
-    /// and [`AmbiguousIgnored`](InsertOutcome::AmbiguousIgnored), where more
-    /// than one fixture did. Both drops are wrapped by
-    /// `crate::panic_support::drop_guarded`, which catches the unwind and logs
-    /// it, so a destructor that panics does not unwind out of the caller. That
-    /// matters here rather than in the caller because `insert_value` is called
-    /// from inside the runner's per-step record, and the runner's contract is
-    /// that every failure reaches the caller as a returned outcome — a
-    /// step-returned value whose destructor panics is a failure the runner
-    /// caused to drop, so it is an unwind the runner must not emit.
-    ///
-    /// [`Inserted`](InsertOutcome::Inserted) guards nothing, and the distinction
-    /// is not a gap. It returns the displaced override to the caller, so that
-    /// drop happens on the caller's frame rather than this one — and the caller
-    /// guards it there, through `ValueFate`'s conversion in
-    /// `runner::outcome::step`. Claiming all three paths guard a drop here would
-    /// be wrong twice over: it would credit this function with a drop it does
-    /// not perform, and it would leave the displaced override looking unguarded
-    /// when it is in fact covered one call away.
-    ///
-    /// A destructor panic is therefore logged as a warning: it does not unwind
-    /// out of this function, and the outcome returned below is the one the
-    /// matching rule produced rather than an error the drop introduced. The one
-    /// case that still aborts is a detonation raised while an unwind is already
-    /// in progress — a `catch_unwind` cannot catch a panic that begins during
-    /// one, so there the process dies rather than reporting. That is the same
-    /// deliberate trade D11 already made for cleanup in `runner::scope`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use rstest_bdd::{InsertOutcome, StepContext};
-    ///
-    /// let fixture = 1_u32;
-    /// let mut ctx = StepContext::default();
-    /// ctx.insert("number", &fixture);
-    ///
-    /// let first = ctx.insert_value(Box::new(5_u32));
-    /// assert!(matches!(first, InsertOutcome::Inserted(None)));
-    /// let second = ctx.insert_value(Box::new(7_u32));
-    /// assert!(matches!(second, InsertOutcome::Inserted(Some(_))));
-    ///
-    /// let unmatched = ctx.insert_value(Box::new("text"));
-    /// assert!(matches!(unmatched, InsertOutcome::NoMatch));
-    /// ```
-    pub fn insert_value(&mut self, value: Box<dyn Any>) -> InsertOutcome {
-        let ty = value.as_ref().type_id();
-        let mut matches = self
-            .fixtures
-            .iter()
-            .filter_map(|(&name, entry)| (entry.type_id == ty).then_some(name));
-        let Some(name) = matches.next() else {
-            report_drop_panic(drop_guarded(value));
-            return InsertOutcome::NoMatch;
-        };
-        if matches.next().is_some() {
-            let message =
-                crate::localization::message_with_args("step-context-ambiguous-override", |args| {
-                    args.set("type_id", format!("{ty:?}"));
-                });
-            warnings::emit_visible_warning(&message);
-            report_drop_panic(drop_guarded(value));
-            return InsertOutcome::AmbiguousIgnored;
-        }
-        InsertOutcome::Inserted(
-            self.values
-                .insert(name, RefCell::new(value))
-                .map(RefCell::into_inner),
-        )
     }
 
     /// Drop every value a step returned, leaving the fixtures untouched.

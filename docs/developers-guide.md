@@ -4432,12 +4432,17 @@ The old `Option` return collapsed the last two into the same `None` as a
 successful insert that displaced nothing, which is why a silently discarded
 step return was invisible at the call site.
 
-Two points matter when touching this code:
+Three points matter when touching this code:
 
+- `insert_value` is a pure command: it reports `AmbiguousIgnored` without
+  emitting a diagnostic, so the ambiguity path is testable from the outcome
+  alone. `insert_step_return` wraps it and owns the localised ambiguity
+  warning. The generated scenario runner and the parser-neutral runner call the
+  wrapper.
 - `InsertOutcome` is `#[must_use]`. The generated scenario runner is the one
   place where dropping the outcome is correct, and it says so explicitly with
-  `let _ = ctx.insert_value(…)` rather than relying on an implicit discard.
-  Suppressing the warning anywhere else should be justified in review.
+  `let _ = ctx.insert_step_return(…)` rather than relying on an implicit
+  discard. Suppressing the warning anywhere else should be justified in review.
 - Prefer the accessors over matching where the distinction does not matter.
   `into_previous()` consumes the outcome and yields the displaced override —
   the old `Option` result exactly — and `is_inserted()` answers the boolean

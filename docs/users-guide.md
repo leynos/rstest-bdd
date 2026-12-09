@@ -533,10 +533,15 @@ three results a bare `Option` previously conflated:
 - `InsertOutcome::NoMatch` — no fixture uses the value's type, so the value was
   dropped.
 - `InsertOutcome::AmbiguousIgnored` — more than one fixture matches the value's
-  type, so the value was dropped to avoid an ambiguous override (a warning is
-  emitted).
+  type, so the value was dropped to avoid an ambiguous override.
 
-The warning is emitted as a `tracing::warn!` event under the target
+`insert_value` is a pure command: ambiguity is reported only through the
+returned variant, so callers can test the decision without capturing output.
+The higher-level `StepContext::insert_step_return` performs the same insert and
+also warns on `AmbiguousIgnored`; the generated scenario runner and the
+parser-neutral runner call that wrapper.
+
+The wrapper's warning is emitted as a `tracing::warn!` event under the target
 `rstest_bdd::context`. A `tracing` subscriber receives it when it accepts
 `WARN`; otherwise, if no `tracing` dispatcher was ever installed and a `log`
 logger (such as `env_logger`) accepts `WARN` for that target, the warning is
@@ -546,11 +551,11 @@ logging configured.
 
 `InsertOutcome` is `#[must_use]`, so the compiler warns when a direct caller
 implicitly discards it and might miss a dropped step return; an explicit
-`let _ = ctx.insert_value(…)` still suppresses that warning, as the generated
-scenario runner does. Callers that need only the displaced previous override —
-the value the old `Option<Box<dyn Any>>`-returning API yielded — can call
-`InsertOutcome::into_previous()`, which returns the previous override for the
-`Inserted` case and `None` for `NoMatch` and `AmbiguousIgnored`.
+`let _ = ctx.insert_step_return(…)` still suppresses that warning, as the
+generated scenario runner does. Callers that need only the displaced previous
+override — the value the old `Option<Box<dyn Any>>`-returning API yielded — can
+call `InsertOutcome::into_previous()`, which returns the previous override for
+the `Inserted` case and `None` for `NoMatch` and `AmbiguousIgnored`.
 `InsertOutcome::is_inserted()` reports whether the override was recorded
 without consuming the outcome.
 

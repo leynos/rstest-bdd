@@ -3261,7 +3261,7 @@ sequenceDiagram
     end
     alt Ok(Some(payload))
       Wrap-->>Scenario: Ok(Some(Box<dyn Any>))
-      Scenario->>Ctx: insert_value(payload)
+      Scenario->>Ctx: insert_step_return(payload)
       Ctx-->>Scenario: InsertOutcome — Inserted, NoMatch or AmbiguousIgnored
     else Ok(None)
       Wrap-->>Scenario: Ok(None)
@@ -3278,7 +3278,8 @@ normalize each return value so successful payloads override fixtures and errors
 abort the scenario. Offering a payload does not guarantee it is recorded:
 `insert_value` returns an `InsertOutcome` naming whether the override took
 effect, or was dropped because no fixture had that type (`NoMatch`) or several
-did (`AmbiguousIgnored`). See
+did (`AmbiguousIgnored`). The insert is a pure command; the runner calls
+`insert_step_return`, which wraps it and emits the ambiguity warning. See
 [ADR-0015](adrs/adr-0015-insert-outcome-for-step-return-overrides.md). Once
 recorded, an override is visible through `try_borrow` and `try_borrow_mut` and
 takes precedence over the original fixture. `get::<T>` deliberately ignores

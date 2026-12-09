@@ -60,16 +60,6 @@ pub(super) fn scoped_subscriber(max_level: Level) -> (Arc<AtomicUsize>, DefaultG
     (events, tracing::subscriber::set_default(subscriber))
 }
 
-/// Fixture that keeps a warning listener installed for the duration of a test.
-///
-/// Inject it into tests that trigger step-context warnings so the mirrored
-/// `eprintln!` stays quiet and the test output remains readable.
-#[rstest::fixture]
-fn warning_listener() -> DefaultGuard {
-    let (_events, guard) = scoped_subscriber(Level::WARN);
-    guard
-}
-
 #[test]
 fn borrow_mut_returns_mutable_fixture() {
     let cell: RefCell<Box<dyn Any>> = RefCell::new(Box::new(String::from("seed")));
@@ -173,17 +163,13 @@ fn insert_value_overrides_a_unique_fixture() {
     assert_unique_fixture_can_be_overridden_twice!(ctx);
 }
 
-/// Assert an ambiguous fixture type drops the step return and warns.
+/// Assert an ambiguous fixture type drops the step return without warning.
 ///
 /// Two fixtures of the returned type make the override ambiguous; the value
-/// is dropped, both fixtures stay untouched, and the ambiguity warning fires.
-/// The listener fixture keeps the mirrored `eprintln!` out of test output.
-#[rstest::rstest]
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "rstest fixture injection requires the parameter"
-)]
-fn insert_value_reports_an_ambiguous_fixture_type(_warning_listener: DefaultGuard) {
+/// is dropped and both fixtures stay untouched. `insert_value` is a pure
+/// command, so the ambiguity must be observable from the outcome alone.
+#[test]
+fn insert_value_reports_an_ambiguous_fixture_type() {
     // Storage for fixtures must outlive the context
     let fixture_one: u32 = 1;
     let fixture_two: u32 = 2;
@@ -213,6 +199,34 @@ fn insert_value_reports_an_ambiguous_fixture_type(_warning_listener: DefaultGuar
     };
     assert_eq!(*one, 1);
     assert_eq!(*two, 2);
+}
+
+/// Assert the wrapper keeps the ambiguity warning that `insert_value` shed.
+///
+/// The scoped subscriber records events without installing a process-global
+/// dispatcher, so the test observes the diagnostic without capturing stderr.
+#[test]
+fn insert_step_return_warns_for_an_ambiguous_fixture_type() {
+    // Storage for fixtures must outlive the context
+    let fixture_one: u32 = 1;
+    let fixture_two: u32 = 2;
+
+    let mut ctx = StepContext::default();
+    ctx.insert("one", &fixture_one);
+    ctx.insert("two", &fixture_two);
+
+    let (events, _guard) = scoped_subscriber(Level::WARN);
+    let result = ctx.insert_step_return(Box::new(5u32));
+
+    assert!(
+        matches!(&result, InsertOutcome::AmbiguousIgnored),
+        "the wrapper must preserve the AmbiguousIgnored outcome"
+    );
+    assert_eq!(
+        events.load(Ordering::Relaxed),
+        1,
+        "the wrapper must emit exactly one ambiguity warning"
+    );
 }
 
 /// Assert a step return with no matching fixture type is dropped silently.
