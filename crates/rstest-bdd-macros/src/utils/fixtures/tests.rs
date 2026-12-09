@@ -1,5 +1,7 @@
 //! Unit tests for fixture binding and extraction from function signatures.
 
+use proptest::prelude::*;
+use quote::ToTokens;
 use rstest::rstest;
 use syn::parse_quote;
 
@@ -198,6 +200,21 @@ fn bind_wildcard_fixtures_rejects_a_bare_wildcard() {
 }
 
 #[test]
+fn bind_wildcard_fixtures_rejects_an_unsupported_pattern() {
+    let mut sig: syn::Signature = parse_quote! {
+        fn scenario(#[from(state)] (left, right): (u32, u32))
+    };
+    let Err(err) = bind_wildcard_fixtures(&mut sig) else {
+        panic!("a tuple pattern should be rejected even with #[from(...)]")
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("must bind to an identifier"),
+        "error should require an identifier binding, got: {msg}"
+    );
+}
+
+#[test]
 fn extract_function_fixtures_does_not_mutate_the_signature() {
     let mut sig: syn::Signature = parse_quote! {
         fn scenario(#[from(state)] _: MyState)
@@ -211,4 +228,77 @@ fn extract_function_fixtures_does_not_mutate_the_signature() {
         sig, before,
         "extract_function_fixtures must not rewrite the signature"
     );
+}
+
+/// Fixture parameter form exercised by the binding property.
+#[derive(Debug, Clone, Copy)]
+enum ParamForm {
+    /// A named binding, which binding must leave untouched.
+    Named,
+    /// A wildcard with `#[from(...)]`, which binding must rewrite.
+    Wildcard,
+}
+
+/// Build a scenario signature from `forms` and the patterns binding should
+/// produce.
+fn signature_for(forms: &[ParamForm]) -> (syn::Signature, Vec<String>) {
+    let mut params = Vec::with_capacity(forms.len());
+    let mut expected = Vec::with_capacity(forms.len());
+
+    for (index, form) in forms.iter().enumerate() {
+        match form {
+            ParamForm::Named => {
+                params.push(format!("fixture_{index}: u32"));
+                expected.push(format!("fixture_{index}"));
+            }
+            ParamForm::Wildcard => {
+                params.push(format!("#[from(fixture_{index})] _: u32"));
+                expected.push(format!("__rstest_bdd_fixture_{index}"));
+            }
+        }
+    }
+
+    let source = format!("fn scenario({})", params.join(", "));
+    let sig =
+        syn::parse_str::<syn::Signature>(&source).expect("generated signature source should parse");
+    (sig, expected)
+}
+
+/// Render each typed fixture parameter's binding pattern.
+fn binding_patterns(sig: &syn::Signature) -> Vec<String> {
+    sig.inputs
+        .iter()
+        .filter_map(|input| match input {
+            syn::FnArg::Typed(pat_ty) => Some(pat_ty.pat.to_token_stream().to_string()),
+            syn::FnArg::Receiver(_) => None,
+        })
+        .collect()
+}
+
+proptest! {
+    /// Binding rewrites exactly the supported wildcards, keeps named bindings,
+    /// is idempotent, and leaves the extractor reading the same identifiers.
+    #[test]
+    fn binding_rewrites_only_supported_wildcards(
+        forms in prop::collection::vec(
+            prop_oneof![Just(ParamForm::Named), Just(ParamForm::Wildcard)],
+            0..8,
+        ),
+    ) {
+        let (mut sig, expected) = signature_for(&forms);
+
+        bind_wildcard_fixtures(&mut sig)
+            .expect("supported fixture parameters should bind");
+        prop_assert_eq!(binding_patterns(&sig), expected.clone());
+
+        let bound = sig.clone();
+        bind_wildcard_fixtures(&mut sig)
+            .expect("rebinding an already bound signature should succeed");
+        prop_assert!(sig == bound, "rebinding must be idempotent");
+
+        let (idents, _code) = extract_function_fixtures(&sig)
+            .expect("the bound signature should extract");
+        let actual: Vec<String> = idents.iter().map(ToString::to_string).collect();
+        prop_assert_eq!(actual, expected);
+    }
 }
