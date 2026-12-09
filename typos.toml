@@ -15,7 +15,7 @@ extend-exclude = [
     ".venv",
     "Cargo.lock",
     "bun.lock",
-    "crates/rstest-bdd/i18n",
+    "crates/rstest-bdd-harness/i18n",
     "crates/rstest-bdd/tests/features/i18n/addition_de.feature",
     "crates/rstest-bdd/tests/features/i18n/addition_es.feature",
     "data/typos-oxendict-base.toml",
