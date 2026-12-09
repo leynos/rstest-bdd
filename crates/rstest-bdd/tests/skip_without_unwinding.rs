@@ -227,7 +227,11 @@ fn hinted_returned_skip_is_recorded_without_unwinding() {
     ignore = "the abort lane runs this test under --include-ignored"
 )]
 fn abort_profile_is_active() {
-    if !cfg!(panic = "abort") {
-        panic!("the abort lane must run this binary with panic=abort");
-    }
+    // A local binding keeps `assert!` from tripping `assertions_on_constants`
+    // while giving `manual_assert` a non-`if`-then form to accept.
+    let profile_is_abort = cfg!(panic = "abort");
+    assert!(
+        profile_is_abort,
+        "the abort lane must run this binary with panic=abort",
+    );
 }
