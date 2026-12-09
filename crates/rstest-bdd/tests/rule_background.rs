@@ -173,11 +173,12 @@ fn selects_late_rule_case_by_index(journal: Journal) {
     path = "tests/features/rule_background/journal/journal.feature",
     index = 2
 )]
-fn selects_rule_outline_by_index(journal: Journal) {
+fn selects_rule_outline_by_index(journal: Journal, row: String) {
     let joined = journal.joined();
-    assert!(
-        joined == "feature,late-rule,first" || joined == "feature,late-rule,second",
-        "each outline row must start from both backgrounds and add its own row; got `{joined}`",
+    assert_eq!(
+        joined,
+        format!("feature,late-rule,{row}"),
+        "each outline row must start from both backgrounds and add its own row",
     );
 }
 
