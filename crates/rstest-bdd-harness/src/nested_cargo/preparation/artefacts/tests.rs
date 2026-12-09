@@ -254,6 +254,9 @@ mod siblings;
 // profile, with only one evicted. That is the shape the removed
 // hash-substitution rule admitted, and the case that keeps it removed.
 mod variants;
-// And a fifth: the records a per-unit store holds directly, which the
+// The exact-presence comparison is a set relation over arbitrary lists, so a
+// property test beside the examples checks membership, order and multiplicity.
+mod props;
+// And a sixth: the records a per-unit store holds directly, which the
 // directory-per-unit cases above cannot reach.
 mod per_unit_records;

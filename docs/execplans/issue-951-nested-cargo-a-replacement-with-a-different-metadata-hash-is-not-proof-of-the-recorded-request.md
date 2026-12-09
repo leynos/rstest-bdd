@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (implementation, focused and hosted gates green; PR ready to
+merge)
 
 Branch:
 `issue-951-nested-cargo-a-replacement-with-a-different-metadata-hash-is-not-proof-of-the-recorded-request`
@@ -234,12 +235,45 @@ support module.
   After the split, local `cs delta` reports no findings and every helper has a
   single named responsibility; the fixture and assertions are unchanged.
   Date/Author: 2026-12-09, implementing agent.
+- D8. Decision: apply Clippy's pedantic remedies in the test helpers
+  (`is_none_or` for the negated `is_some_and` predicates, and `nextest_refusal`
+  returning the error directly, with its assertion helper infallible).
+  Rationale: the hosted Lint step rejected the two refactor heads on
+  `nonminimal_bool` and `unnecessary_wraps`; the fixes are local, preserve
+  behaviour, and make the final hosted Lint pass. Date/Author: 2026-12-09,
+  implementing agent.
+- D9. Decision: add a `proptest` for `missing_names` in
+  `artefacts/tests/props.rs`. Rationale: CodeRabbit's Testing (Property /
+  Proof) pre-merge check observed that exact presence is a set relation over
+  arbitrary recorded and present name lists. The property checks membership
+  against an independent set-difference oracle, multiplicity, and recorded
+  order; its small alphabet keeps overlapping lists reachable. The focused
+  examples remain the named regression. Date/Author: 2026-12-09, implementing
+  agent.
 
 ## Outcomes & retrospective
 
-Pending completion. The intended outcome is a gate that refuses a surviving
-feature variant as proof of an evicted request, while still admitting a
-legitimate rebuild of the unchanged request.
+The exact-presence rule is delivered. A stamp now refuses any recorded path
+that has gone, and the old different-hash substitution is deleted. The
+classic-layout gate regression fails under the removed predicate and passes
+now; the real-Cargo regression builds two feature selections into one profile,
+evicts only the first, proves the survivor's files remain and the evicted stamp
+refuses without building, and then restores the recorded paths with an
+unchanged rebuild. A disposable-target control reproduces the same paths after
+`cargo clean -p`.
+
+Hosted CI on `decc862a` passed every check: Lint, Linux and Windows build-test,
+MSRV 1.88 and 1.89, the Linux coverage suite, the prepared-fixture workflow,
+CodeScene Code Health, and Gecko Security. The local CodeRabbit agent review
+reported zero findings; the original-issue assessment was posted on the PR. Two
+hosted pre-merge warnings (the plan's status and the property obligation) are
+addressed by this revision and the new property test.
+
+Lessons: Cargo 1.100's per-unit layout repeats the hash in the owning
+directory, so the classic `deps`/`.fingerprint` shape is the non-vacuous
+regression for the old rule. A loaded development host can hold the target lock
+for hours behind an IDE workspace check; test-local queue bounds are the right
+accommodation, while CI deadlines and production deadlines stay unchanged.
 
 ## Context and orientation
 
@@ -336,11 +370,15 @@ same-stem, same-suffix, same-surroundings candidate in `P \ R` with a different
 ### Methods per obligation
 
 - `INV-exact`: parameterized gate test over the classic shape plus the existing
-  record/eviction cases. Artefact: `artefacts/tests/variants.rs` and
-  `artefacts/tests/records.rs`. Evidence: the variant case reports exactly the
-  evicted names and the gate refuses; the existing cases still pass.
-  Non-vacuity: the old predicate mirror accepts the sibling names, so the case
-  fails with the substitution restored.
+  record/eviction cases, and a generated-input property for the membership
+  relation. Artefacts: `artefacts/tests/variants.rs`,
+  `artefacts/tests/records.rs`, and `artefacts/tests/props.rs`. The property
+  draws recorded and present lists from a small alphabet so overlaps are
+  reachable, and checks the independent set-difference oracle, the absent
+  count, and recorded order/multiplicity. Evidence: the variant case reports
+  exactly the evicted names and the gate refuses; the existing and property
+  cases pass. Non-vacuity: the old predicate mirror accepts the sibling names,
+  so the case fails with the substitution restored.
 - `INV-variant`: real-Cargo test with two feature selections, both hashes
   derived from the stamps, selective eviction, and a Nextest refusal asserting
   the missing path. Artefact: `tests/variant_admission.rs`. Non-vacuity: the
