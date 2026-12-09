@@ -132,14 +132,14 @@ inherited tags when rows are filtered. The feature-level control scenarios do
 not inherit a rule's background steps or tags.
 
 The `gherkin` parser treats a `Rule:` line that immediately follows a
-feature-level scenario with no steps as part of that scenario's description. An
-empty feature `Background:` immediately followed by `Rule:` has the same
-problem: the rule header and that rule's own `Background:` header become
-background description text. In both cases the rule's scenarios run as
-feature-level cases, so the rule's background does not run for them. Give the
-scenario at least one step, place a feature-level scenario with at least one
-step between an empty feature background and the rule, or keep the rule in its
-own feature file.
+feature-level scenario with no steps as part of that scenario's description. It
+treats `Rule:` and the rule's `Background:` header as part of the feature
+background's description when the feature background is empty. In both cases
+the rule's scenarios run as feature-level cases, and the rule's background
+steps are attributed to the preceding scenario or the feature background
+instead of the rule. Give the scenario at least one step, place a feature-level
+scenario with at least one step between an empty feature background and the
+rule, or keep the rule in its own feature file.
 
 Background composition happens independently for each selected case. Every
 `Scenario Outline` row is a separate case, so it starts again from the feature
