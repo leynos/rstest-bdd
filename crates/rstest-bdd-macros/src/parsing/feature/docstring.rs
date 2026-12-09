@@ -113,9 +113,12 @@ mod tests {
     const BODY: &str = concat!("        {\n", "          \"a\": 1\n", "        }\n", "\n",);
 
     /// Characters that cannot appear in a media-type token before `;`.
+    ///
+    /// Whitespace is deliberately absent: `is_media_type` trims the token, so
+    /// padding spaces around an annotation are valid and stripping is correct.
     const INVALID_TOKEN_CHARS: &[char] = &[
-        ' ', '!', '@', '#', '$', '%', '&', '*', '(', ')', ':', ',', '?', '=', '[', ']', '{', '}',
-        '|', '~', 'é',
+        '!', '@', '#', '$', '%', '&', '*', '(', ')', ':', ',', '?', '=', '[', ']', '{', '}', '|',
+        '~', 'é',
     ];
 
     /// Parse a one-step feature and return the step's raw `gherkin` docstring.
