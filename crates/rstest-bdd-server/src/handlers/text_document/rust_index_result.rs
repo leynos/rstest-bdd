@@ -3,11 +3,14 @@ use tracing::{debug, warn};
 
 use super::indexing_metrics::{record_indexing_outcome, rust_indexing_outcome};
 use crate::{
-    handlers::diagnostics::{
-        FeatureDiagnosticPublication,
-        clear_rust_index_diagnostics,
-        publish_all_feature_diagnostics,
-        publish_rust_index_result_diagnostics,
+    handlers::{
+        diagnostics::{
+            FeatureDiagnosticPublication,
+            clear_rust_index_diagnostics,
+            publish_all_feature_diagnostics,
+            publish_rust_index_result_diagnostics,
+        },
+        save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     },
     indexing::{RustStepIndexDiagnostic, RustStepIndexError, RustStepIndexResult},
     server::ServerState,
@@ -24,10 +27,20 @@ pub(in crate::handlers) fn apply_rust_index_result(
     index_result: Result<RustStepIndexResult, RustStepIndexError>,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
-    match index_result {
-        Ok(result) => apply_rust_index_success(state, path, result, diagnostic_publication),
-        Err(err) => apply_rust_index_failure(state, path, &err),
-    }
+    apply_index_result(
+        SavePipeline {
+            state,
+            path,
+            diagnostic_publication,
+            outcomes: IndexOutcomeMapping {
+                operation: "rust",
+                outcome_for_error: rust_indexing_outcome,
+            },
+        },
+        index_result,
+        apply_rust_index_success,
+        apply_rust_index_failure,
+    );
 }
 
 /// Record, store and publish a successful Rust indexing result.
@@ -37,7 +50,7 @@ fn apply_rust_index_success(
     result: RustStepIndexResult,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
-    record_rust_success_metrics(result.diagnostics.len());
+    record_rust_diagnostic_outcomes(result.diagnostics.len());
     let index = result.index;
     debug!(
         target: LOG_TARGET,
@@ -56,9 +69,11 @@ fn apply_rust_index_success(
     }
 }
 
-/// Count one successful Rust index plus one outcome per recoverable diagnostic.
-fn record_rust_success_metrics(diagnostic_count: usize) {
-    record_indexing_outcome("rust", "success");
+/// Count one outcome per recoverable diagnostic.
+///
+/// The shared save pipeline records the successful index itself, so this
+/// helper deliberately does not count `"success"` a second time.
+fn record_rust_diagnostic_outcomes(diagnostic_count: usize) {
     for _ in 0..diagnostic_count {
         record_indexing_outcome("rust", "recoverable-diagnostic");
     }
@@ -71,13 +86,15 @@ fn warn_rust_step_diagnostics(path: &std::path::Path, diagnostics: &[RustStepInd
     }
 }
 
-/// Record a failed Rust indexing attempt and drop the file's stale index.
+/// Drop the failed file's stale index and clear its published diagnostics.
+///
+/// The shared save pipeline records the failure outcome, so this helper owns
+/// only the state cleanup and logging.
 fn apply_rust_index_failure(
     state: &mut ServerState,
     path: &std::path::Path,
     err: &RustStepIndexError,
 ) {
-    record_indexing_outcome("rust", rust_indexing_outcome(err));
     state.remove_rust_step_index(path);
     clear_rust_index_diagnostics(state, path);
     warn!(target: LOG_TARGET, path = %path.display(), error = %err, "failed to index rust step file");

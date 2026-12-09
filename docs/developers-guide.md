@@ -3959,6 +3959,35 @@ which `prepare_publish`-only tests cannot observe:
   suite: an unimplemented/unused step yields a non-empty `publishDiagnostics`,
   and resolving it re-publishes an empty array for the same URI.
 
+## Canonical save-pipeline result application: `apply_index_result`
+
+`rstest_bdd_server::handlers::save_pipeline::apply_index_result` is the single
+skeleton for applying a completed file-index result. It matches the result,
+records the indexing metric on both arms, and dispatches to the pipeline's own
+success or error closure. Feature and Rust saves differ only in their state
+mutation, logging, and diagnostic publication.
+
+- **Ownership:** the helper, its `SavePipeline` context, and its
+  `IndexOutcomeMapping` configuration live in `handlers/save_pipeline.rs` and
+  are owned by the handler layer. None is re-exported from `handlers`.
+- **Permitted call-sites:** `apply_feature_index_result` in
+  `handlers/text_document.rs` and `apply_rust_index_result` in
+  `handlers/text_document/rust_index_result.rs`, the latter reached through
+  `apply_rust_source_index_result`. New save pipelines must delegate to the
+  helper instead of repeating the match-and-record sequence.
+- **Composition rules:** each caller supplies its metric operation label, its
+  error-to-outcome mapping, and its success and error closures. The helper owns
+  only the outcome recording; the closures own state updates, per-item
+  diagnostics, logging, and the publish gate. Clearing stale diagnostics stays
+  in the error closure, which is why the Rust pipeline clears and the feature
+  pipeline does not.
+
+The metric taxonomy — operation and outcome label values, the Rust
+`recoverable-diagnostic` count, and the registered counter shape — is pinned by
+`crates/rstest-bdd-server/src/handlers/text_document/tests/metrics.rs`. The
+helper's one-outcome, one-dispatch invariant is pinned by a `proptest` in
+`handlers/save_pipeline.rs`.
+
 ## Smoke LSP definition indexing sequence
 
 The definition-location smoke test must complete workspace indexing before it
@@ -4493,6 +4522,45 @@ no extension.
 Invariants (ASCII-case insensitivity, rejection of differing extensions, and
 behaviour for missing, repeated, and trailing dots) are pinned by the property
 suite in `crates/rstest-bdd-server/tests/has_extension_props.rs`.
+
+### Navigation handler template: `run_navigation_handler`
+
+`rstest_bdd_server::handlers::navigation::run_navigation_handler` is the single
+template for LSP navigation requests. It owns the URI-to-path guard, the
+`has_extension` check, the cursor-lookup guard, the empty-result guard, and
+response wrapping. The definition and implementation handlers supply the domain
+seams as closures.
+
+- **Ownership:** the template, its `NavigationRequest` (client inputs, server
+  state, accepted extension, and guard reporter), and the `NavigationGuard`
+  decision enum live in `handlers/navigation.rs` and are owned by the
+  language-server handler layer. The module stays private to `handlers`; none
+  of these items is re-exported.
+- **Permitted call-sites:** `handle_definition` and `handle_implementation`. A
+  new navigation handler must reuse the template rather than copy the guard
+  sequence.
+- **Composition rules:** the caller supplies the accepted extension, a
+  `report_guard` function, a lookup closure that turns a path and cursor
+  position into a domain item, a collect closure that returns matching
+  locations, and a wrap closure that selects the response variant. The lookup
+  and collect closures keep the domain matching logic, the implementation-side
+  feature-index fetch, the cursor-miss logging, and the debug fields (`pattern`,
+  `step_text`, and `count`); the template must not absorb them. `report_guard`
+  is written in the handler's own module, so guard events keep the original
+  `handlers::definition` and `handlers::implementation` tracing targets instead
+  of taking the template's module; the template never logs a guard itself.
+  Keeping the lookup miss in the caller is what lets an unindexed feature file
+  report only its missing index instead of an additional cursor miss.
+
+The contract is pinned by the behavioural suites in
+`crates/rstest-bdd-server/tests/definition_navigation.rs` and
+`crates/rstest-bdd-server/tests/implementation_navigation.rs`, which cover
+empty, single-match, multi-match, keyword-filtered, parameterized, `And`/`But`
+resolution, and unindexed-file cases. The guard tracing targets, the non-file
+and wrong-kind guard messages, and the unindexed-file log sequence are pinned
+by the `navigation_logging.rs` suite in `crates/rstest-bdd-server/tests/`. The
+template's guard and dispatch invariant is pinned by a `proptest` in
+`handlers/navigation.rs`.
 
 ## Feature-file rebuild invalidation conventions (roadmap 10.3.3)
 

@@ -10,7 +10,10 @@ use std::sync::Arc;
 use async_lsp::ResponseError;
 use tracing::debug;
 
-use super::util::{has_extension, lsp_position_to_byte_offset};
+use super::{
+    navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
+    util::lsp_position_to_byte_offset,
+};
 use crate::{
     indexing::{CompiledStepDefinition, FeatureFileIndex, IndexedStep},
     lsp::{
@@ -39,47 +42,72 @@ pub fn handle_implementation(
     let uri = &params.text_document_position_params.text_document.uri;
     let position = params.text_document_position_params.position;
 
-    // Only handle feature files
-    let Ok(path) = uri.to_file_path() else {
-        debug!(%uri, "ignoring implementation request for non-file URI");
-        return Ok(None);
-    };
+    Ok(run_navigation_handler(
+        NavigationRequest {
+            state,
+            uri,
+            position,
+            extension: "feature",
+            report_guard: report_implementation_guard,
+        },
+        |state, path, position| {
+            let Some(feature_index) = state.feature_index(path) else {
+                debug!(?path, "no feature index found for file");
+                return None;
+            };
+            let step = find_step_at_position(feature_index, &feature_index.source, position);
+            if step.is_none() {
+                debug!(?position, "no step at cursor position");
+            }
+            step.map(|step| CursorStep {
+                feature_index,
+                step,
+            })
+        },
+        |state, cursor| {
+            let locations = find_matching_rust_locations(state, cursor.feature_index, cursor.step);
+            if locations.is_empty() {
+                debug!(
+                    step_text = %cursor.step.text,
+                    "no matching Rust implementations found"
+                );
+            } else {
+                debug!(
+                    step_text = %cursor.step.text,
+                    count = locations.len(),
+                    "found matching Rust implementations"
+                );
+            }
+            locations
+        },
+        GotoImplementationResponse::Array,
+    ))
+}
 
-    if !has_extension(&path, "feature") {
-        debug!(
-            ?path,
-            "ignoring implementation request for non-feature file"
-        );
-        return Ok(None);
+/// Emit an implementation-navigation guard under this module's tracing target.
+///
+/// The event is logged here rather than in the template so target-specific
+/// subscribers keep seeing `handlers::implementation` as the event target.
+fn report_implementation_guard(guard: NavigationGuard<'_>) {
+    match guard {
+        NavigationGuard::NonFileUri { uri } => {
+            debug!(%uri, "ignoring implementation request for non-file URI");
+        }
+        NavigationGuard::WrongFileKind { path } => {
+            debug!(
+                ?path,
+                "ignoring implementation request for non-feature file"
+            );
+        }
     }
+}
 
-    // Get the feature index for this file (includes the cached source text)
-    let Some(feature_index) = state.feature_index(&path) else {
-        debug!(?path, "no feature index found for file");
-        return Ok(None);
-    };
-
-    // Find the step at cursor position using the cached source
-    let Some(step) = find_step_at_position(feature_index, &feature_index.source, position) else {
-        debug!(?position, "no step at cursor position");
-        return Ok(None);
-    };
-
-    // Find all matching Rust implementations
-    let locations = find_matching_rust_locations(state, feature_index, step);
-
-    if locations.is_empty() {
-        debug!(step_text = %step.text, "no matching Rust implementations found");
-        return Ok(None);
-    }
-
-    debug!(
-        step_text = %step.text,
-        count = locations.len(),
-        "found matching Rust implementations"
-    );
-
-    Ok(Some(GotoImplementationResponse::Array(locations)))
+/// A feature step located at the cursor together with its owning index.
+struct CursorStep<'a> {
+    /// Index that owns the step; its path selects the applicable library.
+    feature_index: &'a FeatureFileIndex,
+    /// The step whose span contains the cursor.
+    step: &'a IndexedStep,
 }
 
 /// Find the step at the given cursor position.
