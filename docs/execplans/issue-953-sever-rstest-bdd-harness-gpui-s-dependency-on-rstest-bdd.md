@@ -194,12 +194,26 @@ rename detection.
   the no-`rstest-bdd`-normal-dependency rule; the developers' guide names the
   items and the adapter rule; and the changelog and v0.7.0 migration guide
   signpost the feature.
+- [x] (2026-12-09) `make check-fmt` at `85a9acc4` exited 0, and `make lint` at
+  the same head exited 0 in 1h02m43s: Clippy 33m00s, `cargo doc` 8m27s, the
+  Whitaker Dylint suite 18m36s, and every Python and script check green.
+- [x] (2026-12-09) Hosted CI run 48254065811 at `85a9acc4` succeeded: the Linux
+  and both Windows `build-test` jobs, both MSRV jobs, CodeScene, and Gecko
+  Security Review. The local CodeScene delta `0e160c6d..85a9acc4` reports no
+  findings, and every changed Rust file scores 10.00.
+- [ ] (2026-12-09) `make test` at `85a9acc4` is environment-bound. The
+  nested-fixture preparation exceeded its 1500 s per-command bound, and once
+  nextest's 240 m preparation period, while the shared admission queue held
+  200–800 requests across more than a dozen concurrent repository test runs.
+  The same suite is green on hosted CI at this head; the retry loop continues
+  against the warmed fixture targets.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, and the changelog and migration-guide
   entries are updated, and the draft pull request is open.
-- [ ] `EP-M4` gate half: `make check-fmt`, `make test`, `make markdownlint`,
-  `make nixie`, and `make publish-check` at the final head.
+- [ ] `EP-M4` gate half: `make check-fmt` and `make lint` passed at
+  `85a9acc4`; `make test` is environment-bound on this host;
+  `make markdownlint`, `make nixie`, and `make publish-check` remain.
 - [ ] `EP-M5` Shepherd CodeRabbit and CI to equilibrium and merge.
 
 ## Surprises & discoveries
@@ -313,8 +327,9 @@ rename detection.
 
 Implemented the harness-owned localization boundary and removed the GPUI
 adapter's production edge to the runtime. Delivery is in progress: the pull
-request is open, hosted CI is red pending the doctest fix, and the remaining
-local gates are still being cleared.
+request is open, hosted CI is green at `85a9acc4`, and the local `make test`
+remains environment-bound on a host whose shared admission queue is hundreds of
+requests deep.
 
 - `rstest-bdd-harness` owns `localization`, `panic_message`, the shared Fluent
   catalogue (35 locale files plus `i18n.toml`), the loader state, and the
@@ -745,4 +760,12 @@ and enables `localization` on the harness. No new external crates.
   stale adapter edge after hosted CI failed three jobs on it. `make lint` at
   `e8690b23` exited 0 in 1h15m51s; hosted CI on that head then found the
   `message_with_loader` doctest's missing locale selection, which is fixed on
-  the current head. The remaining local gates and hosted CI re-run follow.
+  the current head.
+- 2026-12-09 (final): `make check-fmt` and `make lint` passed at `85a9acc4`,
+  and hosted CI run 48254065811 is green there. The local `make test` is
+  environment-bound: its nested-fixture preparation repeatedly exhausted the
+  1500 s per-command bound (and once nextest's 240 m period) behind a shared
+  compile-admission queue of 200–800 requests, while the identical suite passes
+  on hosted CI. CodeScene is clear locally and remotely. The remaining local
+  gates are `make markdownlint`, `make nixie`, and `make publish-check`; the
+  pull request then proceeds to assessments, formal review, and merge.
