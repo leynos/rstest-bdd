@@ -141,7 +141,12 @@ support module.
   `nested_cargo::preparation::artefacts::tests::variants::a_surviving_feature_variant_does_not_answer_for_an_evicted_one`.
   The removed predicate mirror accepts the sibling names, so the case is
   non-vacuous.
-- [ ] `EP-M1` focused gate regression passes and fails with the old predicate.
+- [x] (2026-12-09 01:50Z) The real-Cargo regression passed both cases:
+  `an_unchanged_request_reproduces_its_recorded_paths` and
+  `two_feature_variants_in_one_profile_admit_only_the_recorded_request` (2/2).
+  The loaded host needed the 30-minute per-command bound: the first attempt was
+  killed at the shared 300-second bound with 218 compile requests still ahead.
+- [x] `EP-M1` focused gate regression passes and fails with the old predicate.
 - [ ] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
   reusable.
 - [ ] `EP-M3` documentation, ExecPlan evidence, and repository gates are
@@ -167,6 +172,11 @@ support module.
   and recompiles) is verifiable on a disposable temporary target without
   touching the workspace. Impact: the end-to-end restoration control can be
   hermetic.
+- Observation: the first end-to-end attempt hit the shared 300-second child
+  bound with 218 compile requests still ahead. Evidence: the nextest failure
+  payload named the queue depth. Impact: the test-local bound and local profile
+  period were sized for a loaded development host (D6), while CI's detector
+  stays at 600 seconds.
 
 ## Decision log
 
