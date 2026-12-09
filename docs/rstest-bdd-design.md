@@ -554,13 +554,18 @@ still applies.
 
 Gherkin's `*` step keyword is a wildcard that continues the previous primary
 keyword. The parser lists `*` in its keyword classes and matches the `given`
-alternative first, so it types every `*` step as `Given` and the macros cannot
+alternative first, so it types every `*` step as `Given` and consumers cannot
 rely on `StepType` alone. During Gherkin ingestion the raw textual keyword is
-inspected: a trimmed `*` is resolved to the last primary keyword seen in
-execution order, or to `Given` when no primary keyword precedes it. `And` and
-`But` keep their existing fold, including its look-ahead seeding. No `Star`
-keyword variant, wildcard registry lookup, or new step attribute is introduced,
-and the registry's keyword matching stays unchanged.
+inspected through the shared `rstest_bdd_patterns::resolve_step_type` helper,
+which both the macros and the language server call: a trimmed `*` is resolved
+to the last primary keyword seen in execution order, or to `Given` when no
+primary keyword precedes it. `And` and `But` keep their existing fold in the
+macro path, including its look-ahead seeding. The helper recognizes English
+conjunctions only; a localized conjunction is treated as a primary keyword, so
+a bullet after one continues the parser's reset type. That limitation is
+documented in the users' guide. No `Star` keyword variant, wildcard registry
+lookup, or new step attribute is introduced, and the registry's keyword
+matching stays unchanged.
 
 ## Part 2: Architectural and API specification
 

@@ -105,6 +105,15 @@ bullet after `Then` resolves to the same step definition as a `Then` step.
 Unlike `And` and `But`, a leading `*` never looks ahead: a bullet before any
 primary keyword in the executed step sequence resolves to `Given`.
 
+Wildcard continuation recognizes the raw `*` keyword and the English
+conjunctions `And` and `But`. The pinned `gherkin` parser does not expose
+localized conjunctions as conjunctions: after a bullet it types a localized
+conjunction such as French `Et` as `Given`, and the resolver treats that
+keyword as a primary keyword. A later `*` therefore continues `Given` rather
+than the keyword before the localized conjunction. Where the distinction
+matters, restate the primary keyword after the conjunction or place a bullet
+before that conjunction.
+
 ### Rules, backgrounds, and tags
 
 Scenarios declared under a `Rule` are selectable by `#[scenario]` and are
@@ -118,8 +127,9 @@ A rule-owned case executes the feature `Background`, then its rule's
 `Background`, then its own steps. Its effective tags are the feature tags, the
 rule tags, and the scenario tags, in that order, with duplicates removed. Rule
 tags therefore participate in `tags = "..."` filters and in `@allow_skipped`.
-The feature-level control scenarios do not inherit a rule's background steps or
-tags.
+For a Scenario Outline, each Examples block's tags are merged with these
+inherited tags when rows are filtered. The feature-level control scenarios do
+not inherit a rule's background steps or tags.
 
 The `gherkin` parser treats a `Rule:` line that immediately follows a
 feature-level scenario with no steps as part of that scenario's description.

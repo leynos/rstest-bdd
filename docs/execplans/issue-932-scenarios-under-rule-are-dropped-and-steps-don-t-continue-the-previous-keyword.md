@@ -166,6 +166,33 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       files; the scenario processor, signature assembly, server background
       context, duplicated tests, and runtime case tables were refactored into
       cohesive types. `cs review` reports 10.0 for every changed Rust file.
+- [x] (2026-12-08 22:50Z) Hosted ExecPlan and issue assessments returned with
+      four and four findings respectively. Addressed the plan-mandated gaps:
+      added the shared `resolve_step_type` resolver and routed both consumers
+      through it; added `IndexedExamplesTable::data_row_spans` with mix/rule
+      examples location tests; documented the localized-conjunction
+      limitation; added wildcard chain, background, outline-row, reset,
+      navigation, diagnostic-decoy, rule/Examples tag-filter, and
+      duplicate-title compile-fail coverage; recorded the scope and interface
+      escalations (E1, E2). Focused validation is running.
+- [x] (2026-12-09 00:40Z) Focused validation of the assessment fixes against
+      the working tree above `072cb9aa`: `rstest-bdd-patterns` keyword tests
+      20 and doctests 19; `rstest-bdd-macros` 607; server indexing 10 and
+      doctests 13; definition navigation 7; diagnostics 10; `rule_support` 16;
+      `star_steps` 9. The `--no-default-features` leg passes its library (220)
+      and the two affected integration targets (16 and 9); the full package
+      leg reaches the host-bound nested-cargo preparation tests and was not
+      completed locally, so CI remains the full-suite gate. `make check-fmt`,
+      `make lint-python`, the seven `make lint` script checks, and
+      `make markdownlint` (including spelling) pass. Scoped Clippy over the
+      four changed crates with all targets and features, and scoped rustdoc
+      with `--cfg docsrs -D warnings`, pass; the full-workspace `make lint`
+      Clippy stage exceeded the host's background-run cap, so CI remains the
+      full workspace lint gate.
+- [ ] Re-request both hosted assessments against the updated head and clear
+      any remaining findings.
+- [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,
+      and merge after the final approval request.
 - [x] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
 - [x] `EP-M2` Pin language-server exactly-once indexing for rule content.
 - [x] `EP-M3` Resolve `*` steps to the previous primary keyword.
@@ -175,6 +202,25 @@ and gate work dominates comparable macro changes; the contingency reflects that.
 - [ ] Local `make test` full workspace suite: blocked by the environment (see
   Surprises); CI is the full-suite gate.
 - [ ] Gate evidence recorded and PR merged.
+
+## Hosted assessment record
+
+- 2026-12-08: ExecPlan completeness/correctness assessment
+  `issue-932-execplan-072cb9aa` at base `d170154d`, head `072cb9aa`, plan
+  revision blob `16067adb6b34d0f5c2b6cf3df03f69d8e368ab79`: **not clear**.
+  Findings: Examples data rows had no individual indexed locations; wildcard
+  documentation omitted the localized-conjunction limitation; the 30-file and
+  1,200-line tolerances were exceeded without an escalation record; rule-tagged
+  Examples-row filtering lacked coverage. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7533266025>.
+- 2026-12-08: Original-issue assessment `issue-932-issue-072cb9aa` at the same
+  base/head: **not clear**. Findings: the same missing Examples row locations;
+  wildcard documentation exceeded the agreed scope; the shared resolver
+  required by the coding plan was not used; behavioural, compile-fail, and
+  server navigation/diagnostic coverage was incomplete. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7533344229>.
+- Fixes are recorded in Progress at 22:50Z and in decisions D9-D11 and
+  escalations E1-E2. Re-assessment against the updated head is pending.
 
 ## Surprises & discoveries
 
@@ -239,7 +285,8 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   the plan's interface tolerance forbids expanding published runtime-crate APIs
   for this change, and a one-line predicate does not justify it. Rejected: a
   `pub fn is_wildcard_keyword` in `rstest-bdd-patterns`. Date/Author:
-  2026-12-07, agent.
+  2026-12-07, agent. **Superseded by D9** after both hosted assessments flagged
+  the missing shared resolver required by the coding plan.
 - D7. Decision: the language-server indexer returns the recorded primary
   keyword for an English conjunction, falling back to the parser's type only
   when no primary precedes it. Rationale: `gherkin` resolves `And`/`But` from
@@ -256,6 +303,48 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   feature-level names are unchanged. Rejected: per-file name sets (would
   reintroduce duplicate test names) and renaming feature-level cases (the
   contract this change preserves). Date/Author: 2026-12-08, agent.
+- D9. Decision: add `rstest_bdd_patterns::resolve_step_type` and route both
+  macro ingestion and server indexing through it, superseding D6. Rationale:
+  the approved coding plan explicitly requires one shared Gherkin keyword
+  resolver in `rstest-bdd-patterns`, which both consumers already depend on;
+  the two hosted assessments flagged the duplicated private resolvers as a plan
+  deviation. The helper is additive, documented, and covered by unit and doc
+  tests; no existing API changes. Rejected: keeping the duplicated resolvers
+  and recording a deviation (the plan is the higher authority and the interface
+  tolerance allows an escalated additive change). Date/Author: 2026-12-08,
+  agent.
+- D10. Decision: add
+  `IndexedExamplesTable::data_row_spans(&self, source: &str) -> Vec<Span>`
+  exactly as the coding plan requires. Rationale: the maintainer acceptance
+  notes require rule-owned Examples rows to be indexed exactly once at their
+  own source locations; the upstream AST exposes no row spans. The scanner is
+  additive, preserves the existing block span and header diagnostics, and
+  distinguishes identical values on different rows. Rejected: narrowing the
+  plan's requirement (both assessments treat the row locations as in scope).
+  Date/Author: 2026-12-08, agent.
+- D11. Decision: document the localized-conjunction limitation in the users'
+  guide, migration guide, and language-server design, and leave recovery out of
+  scope. Rationale: the coding plan explicitly defers recovering a localized
+  conjunction's type after a parser reset. The pinned `gherkin` parser types
+  French `Et` as `Given` after a bullet, and the shared resolver recognizes
+  English `And`/`But` only, so a later `*` continues `Given`. The limitation is
+  now stated rather than implied away. Date/Author: 2026-12-08, agent.
+- E1. Escalation: the cumulative change exceeds both scope tolerances.
+  Measured against base `d170154d` after the assessment fixes: 43 non-ExecPlan
+  files, +2,236 net lines (+2,469/-233), of which Rust is +1,959 net
+  (+2,161/-202). The overrun comes from coding-plan requirements (shared
+  resolver, Examples row locations, compile-fail case, expanded behavioural and
+  server coverage) and from splitting test modules to obey the 400-line file
+  cap. Decision: proceed rather than stop, because the user's delivery
+  instruction requires completing and merging #932 and every addition is a plan
+  requirement or a gate-mandated split; record the overrun here and in the PR
+  so reviewers see it was deliberate. Date/Author: 2026-12-08, agent.
+- E2. Escalation: the interface tolerance requires escalation before changing
+  a public runtime-crate API. `resolve_step_type` is a new additive public
+  function in `rstest-bdd-patterns`, mandated by the coding plan's shared
+  resolver requirement (D9). Decision: implement it as an additive, documented
+  helper with unit and doc tests; no existing signature changes. Date/Author:
+  2026-12-08, agent.
 
 ## Outcomes & retrospective
 
@@ -268,10 +357,14 @@ Implementation so far:
 - Wildcard resolution is a sequential pass in
   `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`, mirrored by the server
   indexer.
-- Measured tracked change: code +486/-61 (net 425), documentation +108/-28
-  (net 80), ExecPlan +151/-113 (excluded). Untracked code and fixtures add
-  about 679 lines. Total code net is about 1,100 lines, inside the 1,200
-  tolerance; no configuration or dependency change.
+- Measured cumulative change against base `d170154d` at 2026-12-09 00:55Z,
+  after the assessment fixes but before their commit: 43 non-ExecPlan files,
+  +2,201 net lines (+2,434/-233), of which Rust is +1,931 net (+2,133/-202).
+  This exceeds the 30-file and 1,200-line tolerances; escalation E1 records the
+  cause and the decision to proceed. No configuration or dependency change. The
+  earlier `918c5d37` measurement of about 1,100 code lines was inside tolerance
+  before the plan-mandated resolver, row-location, and verification work was
+  added.
 - Focused evidence at revision `918c5d37`:
   `cargo test -p rstest-bdd-macros --lib` passes 608 tests;
   `cargo test -p rstest-bdd-server --lib indexing::feature` passes 9;

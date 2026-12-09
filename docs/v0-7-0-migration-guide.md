@@ -132,6 +132,12 @@ bullet before any primary keyword still resolves to `Given`. Audit feature
 files that use `*` after `When` or `Then`: a suite may now execute a different
 definition or fail with a missing-step diagnostic.
 
+Continuation recognizes English `And` and `But`. A localized conjunction is not
+exposed as a conjunction by the pinned parser, so a bullet after one continues
+the parser's reset type (usually `Given`) rather than the keyword before the
+conjunction. Restate the primary keyword in such a feature, or place the bullet
+before the localized conjunction.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in

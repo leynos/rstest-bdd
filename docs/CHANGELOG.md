@@ -58,9 +58,11 @@
   specification requires and as `And` and `But` do when a primary keyword
   precedes them. A `*` after `When` or `Then` finds the corresponding `#[when]`
   or `#[then]` definition instead of a `#[given]` one; a leading `*` resolves to
-  `Given` and, unlike a leading `And` or `But`, never looks ahead. The
-  language server also reports the continued step type. Suites that previously
-  avoided `*` steps because lookup failed can now use them.
+  `Given` and, unlike a leading `And` or `But`, never looks ahead.
+  Continuation recognizes English `And` and `But`; a bullet after a localized
+  conjunction keeps the parser's reset type. The language server also reports
+  the continued step type. Suites that previously avoided `*` steps because
+  lookup failed can now use them.
 
 - `rstest-bdd-harness::binary_test_support`, a `#[doc(hidden)]` test-support
   module, gained `target_directory_of`. It returns the target root of a test
