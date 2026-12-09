@@ -34,6 +34,7 @@ localization = [
 ]
 
 [dependencies]
+cap-std.workspace = true
 cargo_metadata.workspace = true
 fluent = { workspace = true, optional = true }
 i18n-embed = { workspace = true, optional = true }
@@ -50,7 +51,6 @@ unic-langid = { workspace = true, optional = true }
 # caller passing `--all-features`.
 rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree", "localization"] }
 camino.workspace = true
-cap-std.workspace = true
 insta.workspace = true
 proptest.workspace = true
 rstest.workspace = true

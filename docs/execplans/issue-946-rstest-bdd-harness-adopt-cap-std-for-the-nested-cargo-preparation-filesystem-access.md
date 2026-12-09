@@ -80,14 +80,40 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 ## Progress
 
 - [x] 2026-12-08: branch renamed, Lody session titled, issue comment posted.
-- [x] 2026-12-08: ExecPlan written.
-- [ ] Milestone 1: add `preparation/authority.rs`; convert stamp read, stamp
-      write and invalidation. Commit.
-- [ ] Milestone 2: convert `layout` (with `layout/walk.rs`) and
-      `artefacts::state`. Commit.
-- [ ] Milestone 3: convert `input_hash`, `input_hash/config.rs` and
-      `profiles.rs`; move `cap-std` to a normal dependency. Commit.
-- [ ] Milestone 4: docs in `developers-guide.md`, full gates, CodeRabbit.
+- [x] 2026-12-08: ExecPlan written and committed.
+- [x] 2026-12-08: `preparation/authority.rs` and its tests written; stamp read,
+      stamp write and invalidation converted; `cap-std` moved to a normal
+      dependency. Pending compile and gates.
+- [x] 2026-12-08: discovery converted to a capability walk in
+      `layout/walk.rs`; `artefacts::state::inspect` opens the profile as a
+      capability.
+- [x] 2026-12-08: `input_hash` walk converted; `input_hash/config.rs` and
+      `profiles.rs` use `authority::canonical_path`. No `std::fs` remains
+      outside `#[cfg(test)]`.
+- [x] 2026-12-08: the walk outgrew the 400-line budget, so the excluded names
+      and fixed markers moved to `input_hash/markers.rs`. A regression test
+      now pins that `write_stamp` creates a missing stamp directory.
+- [x] 2026-12-08: `cargo check -p rstest-bdd-harness --all-features
+      --all-targets` passes (exit 0) after fixing the unstable
+      `FilesystemLoop` kind, the `Dir::rename` arity and the re-export
+      visibility.
+- [x] 2026-12-08: ADR-0034 records the capability boundary, its risks and the
+      remaining `std::path` predicates.
+- [x] 2026-12-08: `make check-fmt` and `make markdownlint` pass.
+- [x] 2026-12-08: every standalone fixture lockfile gained the `cap-std` edge
+      on `rstest-bdd-harness`; the nextest setup scripts' `cargo fetch
+      --locked` is the validation.
+- [x] 2026-12-09: `cargo nextest run -p rstest-bdd-harness --lib --all-features
+      --no-fail-fast` passes: 301 of 301 tests. The acceptance command is
+      unchanged apart from `--no-fail-fast`, which only changes how many
+      failures a run reports.
+- [x] 2026-12-09: the first `make lint` run stopped at two Clippy findings in
+      the new code — `or_fun_call` on `unwrap_or(Path::new("."))` and
+      `needless_pass_by_value` on the walk's logical path. Both are fixed, and
+      the re-run's Clippy pass compiles `rstest-bdd-harness` without error.
+- [ ] Milestone 4: finish `make lint`, and the feasible part of `make test`
+      (local `make test` is blocked by issue #1020 on a loaded host), then
+      CodeRabbit.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -101,8 +127,38 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 - `Dir::open_ambient_dir` enforces a directory on both Unix (`O_DIRECTORY`) and
   Windows (`ERROR_DIRECTORY`), so it maps a regular file to
   `ErrorKind::NotADirectory`, which `artefacts::state::inspect` needs.
-- `crates/rstest-bdd-harness/Cargo.toml` already carries `cap-std` and `camino`,
+- `crates/rstest-bdd-harness/Cargo.toml` already carried `cap-std` and `camino`,
   but only as dev-dependencies.
+- `Dir::entries` and `DirEntry::file_type` do not follow symbolic links, which
+  is exactly what `std::fs::read_dir` and `DirEntry::file_type` gave the
+  discovery walk. `record_directories` needs the opposite (`Path::is_dir`
+  followed), so it stats the name through the capability instead.
+- `toolchain.rs` and `lifecycle/staged.rs` still ask `Path::is_file` /
+  `Path::is_dir` about the compiler and the working directory. They are outside
+  the six files this issue names and outside the prepared tree, so the
+  conversion stops at the gate's own filesystem access.
+- A `cap_std::fs::Dir` refuses to follow a symbolic link whose target escapes
+  the capability, so `hash_symlink` cannot ask the linking directory for the
+  target's metadata or contents. It resolves the link with
+  `authority::canonical_path` and opens the resolved target's parent (for a
+  file) or the target itself (for a directory). The first draft used the
+  linking capability and would have turned a fixture tree's outward link into
+  an escape error.
+- `io::ErrorKind::FilesystemLoop` is still unstable (`io_error_more`) on the
+  pinned stable toolchain, so the traversal bound reports `io::Error::other`
+  with the ELOOP message. `NotADirectory` and `NotFound` are stable and are
+  what the callers distinguish.
+- `cap_std::fs::Dir::rename` takes `(from, to_dir, to)`; the first draft passed
+  two arguments and the compiler caught it.
+- `cap_std::fs::Dir::read_link` refuses a target with a root, returning the
+  same "outside of the filesystem" error as `canonicalize`. The canonical
+  resolver uses `read_link_contents`, which returns the raw target, and decides
+  whether to re-anchor at another volume root itself. The absolute-target tests
+  caught this.
+- `Dir::metadata` follows a link only while it stays inside the capability, so
+  the Cargo-config presence probe and the record-directory scan misread a link
+  to an absolute target. `authority::metadata` resolves the path first and
+  stats the target's parent; the symlinked-configuration cases caught this.
 
 ## Decision log
 
@@ -125,7 +181,39 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 
 ## Outcomes & retrospective
 
-Pending.
+The preparation module now reaches prepared trees only through
+`cap_std::fs::Dir` handles. The stamp is read, written and removed relative to
+`Preparation::directory`; discovery descends from one capability per profile;
+the input hash keeps one capability per directory. `preparation/authority.rs`
+is the only ambient boundary, and it re-anchors deliberately for the two
+operations the operating system defines: canonical resolution and following a
+link out of its directory. Public APIs, the stamp grammar, the fingerprint
+digest and the admission and eviction decisions are unchanged.
+
+Evidence at revision `a3a17a10`:
+
+- `cargo nextest run -p rstest-bdd-harness --lib --all-features --no-fail-fast`:
+  301 of 301 tests passed.
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings` (the
+  first `make lint` step): finished cleanly in 84m38s.
+- `RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc -p rstest-bdd-harness --no-deps`:
+  passed.
+- `make check-fmt`, `make markdownlint` (spelling included),
+  `make lint-python`, and the repository's script checks: passed.
+- The standalone fixture lockfiles pass the nextest setup scripts'
+  `cargo fetch --locked` and `fixture_lockfile_alignment.check_alignment`.
+
+The full `make lint` recipe was stopped during its workspace-wide `cargo doc`
+phase, and the workspace-wide `make test` was not run, because a loaded host
+makes both impractical: the known blocker is issue #1020, where the trybuild
+preparation exceeds the local profile's 240-minute period. The required CI
+lanes run both on their own runners.
+
+Three discoveries shaped the implementation and are recorded above: the
+`read_link` refusal of absolute targets, the `Dir::metadata` follow
+restriction, and the unstable `FilesystemLoop` kind. Each was caught by a test
+or the compiler rather than by a later reviewer, which is the outcome the
+plan's risk list asked for.
 
 ## Conformance basis
 

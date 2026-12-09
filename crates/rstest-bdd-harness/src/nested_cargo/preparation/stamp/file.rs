@@ -6,13 +6,12 @@
 //! runners reach opposite conclusions from the same answer.
 
 use std::{
-    fs,
     io,
     path::{Path, PathBuf},
 };
 
 use super::{
-    super::Preparation,
+    super::{Preparation, authority},
     fingerprint::{Fingerprint, fingerprint_with},
     format::{PREPARED_FILE_SUFFIX, Stamp, parse},
 };
@@ -55,12 +54,43 @@ pub(in crate::nested_cargo::preparation) fn matching_stamp(
     stamp: &Path,
     fingerprint: &Fingerprint,
 ) -> io::Result<Option<Stamp>> {
-    let text = match fs::read_to_string(stamp) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+    match read_stamp_file(stamp)? {
+        StampFile::Absent => Ok(None),
+        StampFile::Read(text) => Ok(parse(&text, fingerprint)),
+    }
+}
+
+/// What reading the stamp file found, before its text is compared.
+///
+/// The distinction is the whole of the stamp's absence policy: both a missing
+/// directory and a missing file mean "no stamp", while every other read fault
+/// must reach the caller. Keeping the two apart here is what lets
+/// [`matching_stamp`] return `None` for an absence and an error for a loop.
+enum StampFile {
+    /// No stamp file is there, because neither it nor its directory exists.
+    Absent,
+    /// The stamp file was read.
+    Read(String),
+}
+
+/// Read `stamp` through a capability on the directory that holds it.
+///
+/// # Errors
+///
+/// Returns the read error when the stamp exists but cannot be read, and when
+/// its directory exists but cannot be opened. Absence — of the directory or of
+/// the file — is reported as [`StampFile::Absent`], not as an error.
+fn read_stamp_file(stamp: &Path) -> io::Result<StampFile> {
+    let (directory, name) = match authority::open_parent(stamp) {
+        Ok(pair) => pair,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
         Err(error) => return Err(error),
     };
-    Ok(parse(&text, fingerprint))
+    match directory.read_to_string(&name) {
+        Ok(text) => Ok(StampFile::Read(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+        Err(error) => Err(error),
+    }
 }
 
 /// What reading the stamp found, before any runner policy is applied.
@@ -126,14 +156,13 @@ where
 {
     let fingerprint = fingerprint_with(preparation, probe)?;
     let stamp = stamp_path(preparation);
-    let decision = match matching_stamp(&stamp, &fingerprint) {
-        Ok(Some(found)) => StampDecision::Matching(found),
-        // `matching_stamp` returns `None` both for an absent file and for one
-        // whose fingerprint differs. Distinguishing them matters to a caller
-        // explaining a refusal, and the file's presence is the whole
-        // difference, so it is read once more rather than guessed at.
-        Ok(None) if stamp.exists() => StampDecision::Stale,
-        Ok(None) => StampDecision::Missing,
+    let decision = match read_stamp_file(&stamp) {
+        Ok(StampFile::Absent) => StampDecision::Missing,
+        // A file that was read but does not describe this fingerprint is a
+        // stale stamp; a missing one never reaches this arm.
+        Ok(StampFile::Read(text)) => {
+            parse(&text, &fingerprint).map_or(StampDecision::Stale, StampDecision::Matching)
+        }
         Err(error) => StampDecision::Unreadable(error),
     };
     Ok(StampReading {
