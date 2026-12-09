@@ -85,12 +85,21 @@ impl StepContext<'_> {
     /// ctx.insert("number", &fixture);
     ///
     /// let first = ctx.insert_value(Box::new(5_u32));
-    /// assert!(matches!(first, InsertOutcome::Inserted(None)));
+    /// assert!(
+    ///     matches!(first, InsertOutcome::Inserted(None)),
+    ///     "the first insert should record an override with no previous value"
+    /// );
     /// let second = ctx.insert_value(Box::new(7_u32));
-    /// assert!(matches!(second, InsertOutcome::Inserted(Some(_))));
+    /// assert!(
+    ///     matches!(second, InsertOutcome::Inserted(Some(_))),
+    ///     "the second insert should carry the displaced override"
+    /// );
     ///
     /// let unmatched = ctx.insert_value(Box::new("text"));
-    /// assert!(matches!(unmatched, InsertOutcome::NoMatch));
+    /// assert!(
+    ///     matches!(unmatched, InsertOutcome::NoMatch),
+    ///     "a value with no matching fixture type should report NoMatch"
+    /// );
     /// ```
     pub fn insert_value(&mut self, value: Box<dyn Any>) -> InsertOutcome {
         match self.match_fixture_type(value.as_ref().type_id()) {
@@ -134,8 +143,15 @@ impl StepContext<'_> {
     /// ctx.insert("number", &fixture);
     ///
     /// let outcome = ctx.insert_step_return(Box::new(5_u32));
-    /// assert!(matches!(outcome, InsertOutcome::Inserted(None)));
-    /// assert_eq!(*ctx.try_borrow::<u32>("number").expect("override"), 5);
+    /// assert!(
+    ///     matches!(outcome, InsertOutcome::Inserted(None)),
+    ///     "a unique fixture match should record the override"
+    /// );
+    /// assert_eq!(
+    ///     *ctx.try_borrow::<u32>("number").expect("override"),
+    ///     5,
+    ///     "the recorded override should be readable"
+    /// );
     /// ```
     pub fn insert_step_return(&mut self, value: Box<dyn Any>) -> InsertOutcome {
         // The type must be captured before the value moves into the insert,

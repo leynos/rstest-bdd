@@ -45,7 +45,10 @@ fn resolve_fixture_name_normalizes_param(#[case] input: &str, #[case] expected: 
     let ident = syn::Ident::new(input, proc_macro2::Span::call_site());
     let pat_ty: syn::PatType = parse_quote! { #ident: WorldFixture };
     let name = resolve_fixture_name(&pat_ty).expect("fixture name resolution should succeed");
-    assert_eq!(name, expected);
+    assert_eq!(
+        name, expected,
+        "{input:?} should resolve to the fixture name {expected:?}"
+    );
 }
 
 #[test]
