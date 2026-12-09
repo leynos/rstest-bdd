@@ -107,36 +107,72 @@ fn dep_info_stem(file: &str) -> &str {
 pub(super) fn evict_recorded(profile: &Path, recorded: &[String]) -> io::Result<()> {
     let mut unit_dirs: BTreeSet<PathBuf> = BTreeSet::new();
     for name in recorded {
+        // The shared uplifted copy at the profile root carries no metadata
+        // hash and is not this variant's alone, so it must not be removed.
         if metadata_hashes(std::slice::from_ref(name)).is_empty() {
             continue;
         }
-        let path = profile.join(name);
-        if path.is_file() {
-            fs::remove_file(&path)?;
-        }
-        if let Some(directory) = unit_directory(profile, name) {
-            unit_dirs.insert(directory);
-        }
-        let components: Vec<&str> = name.split('/').collect();
-        if components
-            .first()
-            .is_some_and(|part| *part == ".fingerprint")
-        {
-            if let Some(unit) = components.get(1) {
-                unit_dirs.insert(profile.join(".fingerprint").join(unit));
-            }
-        }
-        if components.first().is_some_and(|part| *part == "deps") {
-            if let Some(file) = components.last() {
-                let stem = dep_info_stem(file);
-                let dep = profile.join("deps").join(format!("{stem}.d"));
-                if dep.is_file() {
-                    fs::remove_file(dep)?;
-                }
-            }
-        }
+        evict_variant_path(profile, name, &mut unit_dirs)?;
     }
-    for directory in unit_dirs {
+    remove_unit_directories(unit_dirs)
+}
+
+/// Remove one variant's recorded files and queue its unit directory.
+///
+/// Cargo 1.100's per-unit layout has one directory per unit; the classic
+/// layout files the fingerprint records under `.fingerprint/<unit>-<hash>`
+/// instead. The classic `deps` layout also needs the output's `.d` record
+/// removed so Cargo cannot treat the partially evicted unit as current.
+fn evict_variant_path(profile: &Path, name: &str, dirs: &mut BTreeSet<PathBuf>) -> io::Result<()> {
+    remove_if_present(&profile.join(name))?;
+    if let Some(directory) = unit_directory(profile, name) {
+        dirs.insert(directory);
+    }
+    if let Some(directory) = fingerprint_unit_directory(profile, name) {
+        dirs.insert(directory);
+    }
+    if let Some(dep) = dep_record_path(profile, name) {
+        remove_if_present(&dep)?;
+    }
+    Ok(())
+}
+
+/// Remove `path` when it is a file rather than a directory or absence.
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    if path.is_file() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// The classic `.fingerprint/<unit>-<hash>` directory a path is filed in.
+fn fingerprint_unit_directory(profile: &Path, name: &str) -> Option<PathBuf> {
+    let components: Vec<&str> = name.split('/').collect();
+    if !components
+        .first()
+        .is_some_and(|part| *part == ".fingerprint")
+    {
+        return None;
+    }
+    components
+        .get(1)
+        .map(|unit| profile.join(".fingerprint").join(unit))
+}
+
+/// The `.d` record path paired with a classic `deps` output, if it has one.
+fn dep_record_path(profile: &Path, name: &str) -> Option<PathBuf> {
+    let components: Vec<&str> = name.split('/').collect();
+    if !components.first().is_some_and(|part| *part == "deps") {
+        return None;
+    }
+    let file = components.last()?;
+    let stem = dep_info_stem(file);
+    Some(profile.join("deps").join(format!("{stem}.d")))
+}
+
+/// Remove the queued unit directories that still exist.
+fn remove_unit_directories(dirs: BTreeSet<PathBuf>) -> io::Result<()> {
+    for directory in dirs {
         if directory.exists() {
             fs::remove_dir_all(directory)?;
         }

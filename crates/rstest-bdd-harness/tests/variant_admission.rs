@@ -20,11 +20,194 @@ mod stamp;
 #[path = "variant_admission/support.rs"]
 mod support;
 
-use std::io;
+use std::{
+    collections::BTreeSet,
+    io,
+    path::{Path, PathBuf},
+};
 
-use rstest_bdd_harness::nested_cargo::{Admission, count_compiling, invalidate};
+use rstest_bdd_harness::nested_cargo::{Admission, Preparation, count_compiling, invalidate};
 use stamp::{evict_recorded, metadata_hashes, recorded_paths, stamp_bytes};
 use support::{FEATURE, Fixture, admission, cargo, clean_package, nextest_refusal, prepare};
+
+/// Assert the first family is reusable and return the hash its stamp records.
+///
+/// A preparation that records no hash, or more than one, is not the single
+/// request this case is about; either failure names the recorded paths so the
+/// fixture can be diagnosed.
+fn assert_first_prepared(first: &Preparation, recorded: &[String]) -> io::Result<BTreeSet<String>> {
+    let hashes = metadata_hashes(recorded);
+    assert_eq!(
+        hashes.len(),
+        1,
+        "the first build must record exactly its own metadata hash: {recorded:?}"
+    );
+    assert_eq!(
+        admission(first)?,
+        Admission::Reusable,
+        "a just-prepared family must be reusable"
+    );
+    Ok(hashes)
+}
+
+/// Assert the sibling's preparation left the first family's claim untouched.
+///
+/// The stamp is a separate file, and the first variant's units coexist with the
+/// second's, so both the bytes the stamp was written from and the tree it
+/// vouches for must still answer for the first family.
+fn assert_first_untouched_by_sibling(first: &Preparation, stamp: &[u8]) -> io::Result<()> {
+    assert_eq!(
+        stamp_bytes(first)?,
+        stamp,
+        "the sibling's preparation must not rewrite the first family's stamp"
+    );
+    assert_eq!(
+        admission(first)?,
+        Admission::Reusable,
+        "both variants coexist, so the first family's files are still present"
+    );
+    Ok(())
+}
+
+/// Assert the second family added exactly one hash and return it with the
+/// paths its stamp recorded.
+///
+/// Preparing the first family before the second keeps the second's hash out of
+/// the first stamp while the second stamp records both variants, which is the
+/// shared-profile state the selective eviction below starts from.
+fn assert_second_variant_added(
+    second: &Preparation,
+    first_recorded: &[String],
+    first_hashes: &BTreeSet<String>,
+) -> io::Result<(String, Vec<String>)> {
+    let recorded = recorded_paths(second)?;
+    let hashes = metadata_hashes(&recorded);
+    let mut new_hashes = hashes.difference(first_hashes).cloned();
+    let Some(second_hash) = new_hashes.next() else {
+        panic!("the second build must add a different metadata hash");
+    };
+    assert!(
+        new_hashes.next().is_none(),
+        "the second build must add exactly one new hash, got {hashes:?}"
+    );
+    assert!(
+        first_recorded
+            .iter()
+            .all(|name| !name.contains(second_hash.as_str())),
+        "the second family's hash must be absent from the first family's recorded paths"
+    );
+    Ok((second_hash, recorded))
+}
+
+/// The profile directory a preparation vouches for.
+fn profile_of(preparation: &Preparation) -> PathBuf {
+    let Some(profile) = preparation.artefacts.first() else {
+        panic!("the fixture describes the profile its units land in");
+    };
+    profile.clone()
+}
+
+/// Evict the first variant and return the paths that went.
+///
+/// The eviction is selective: only the first variant's hashed files and unit
+/// directory are removed. Admission must then refuse the first stamp, and the
+/// missing set must be exactly the hashed paths the first stamp recorded — the
+/// shared uplifted copy carries no hash and must remain.
+fn evict_first_variant(
+    profile: &Path,
+    first: &Preparation,
+    first_recorded: &[String],
+) -> io::Result<Vec<String>> {
+    evict_recorded(profile, first_recorded)?;
+    assert_eq!(
+        admission(first)?,
+        Admission::NotPrepared,
+        "a different feature selection must not answer for the evicted variant"
+    );
+    let missing: Vec<String> = first_recorded
+        .iter()
+        .filter(|name| !profile.join(name).exists())
+        .cloned()
+        .collect();
+    let expected: Vec<String> = first_recorded
+        .iter()
+        .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
+        .cloned()
+        .collect();
+    assert_eq!(
+        missing, expected,
+        "only the first variant's hashed paths may be missing"
+    );
+    Ok(missing)
+}
+
+/// Assert the sibling's hashed files survived the selective eviction.
+fn assert_survivor_files(profile: &Path, second_recorded: &[String], second_hash: &str) {
+    for name in second_recorded
+        .iter()
+        .filter(|name| name.contains(second_hash))
+    {
+        assert!(
+            profile.join(name).is_file(),
+            "the sibling's file must survive the selective eviction: {name}"
+        );
+    }
+}
+
+/// Assert the Nextest refusal names the first missing path.
+///
+/// The gate must refuse without invoking its build callback; `nextest_refusal`
+/// panics if the callback runs. Naming a missing path is what tells the reader
+/// this refusal came from the recorded-name layer rather than a structural
+/// fault that would refuse any profile.
+fn assert_nextest_refusal_names(first: &Preparation, missing: &[String]) -> io::Result<()> {
+    let error = nextest_refusal(first)?;
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "the Nextest gate must refuse an evicted stamp: {error}"
+    );
+    let message = error.to_string();
+    let Some(first_missing) = missing.first() else {
+        panic!("the evicted variant must leave a missing path");
+    };
+    assert!(
+        message.contains(first_missing.as_str()),
+        "the refusal must name the missing path {first_missing}: {message}"
+    );
+    Ok(())
+}
+
+/// Rebuild the first request directly and assert every recorded path returns.
+///
+/// The rebuild is a bare `cargo build`, not the preparation API, so the
+/// original stamp is still in place when admission reads it. A rebuild that
+/// wrote a fresh stamp could only agree with itself; this way the recorded
+/// paths are the ones measured against.
+fn assert_unchanged_rebuild_restores(
+    first: &Preparation,
+    profile: &Path,
+    recorded: &[String],
+) -> io::Result<()> {
+    let rebuilt = cargo(first, &["build", "--offline"])?;
+    assert!(
+        count_compiling(rebuilt.stderr.as_bytes()) > 0,
+        "the unchanged request must be recompiled, not reused: {}",
+        rebuilt.stderr
+    );
+    for name in recorded {
+        assert!(
+            profile.join(name).is_file(),
+            "the unchanged request must restore the recorded path {name}"
+        );
+    }
+    assert_eq!(
+        admission(first)?,
+        Admission::Reusable,
+        "an unchanged request reproduces the names its stamp recorded"
+    );
+    Ok(())
+}
 
 /// A surviving variant must not satisfy the stamp for an evicted one.
 ///
@@ -44,117 +227,18 @@ fn two_feature_variants_in_one_profile_admit_only_the_recorded_request() -> io::
     prepare(&first, None)?;
     let first_stamp = stamp_bytes(&first)?;
     let first_recorded = recorded_paths(&first)?;
-    let first_hashes = metadata_hashes(&first_recorded);
-    assert_eq!(
-        first_hashes.len(),
-        1,
-        "the first build must record exactly its own metadata hash: {first_recorded:?}"
-    );
-    assert_eq!(
-        admission(&first)?,
-        Admission::Reusable,
-        "a just-prepared family must be reusable"
-    );
+    let first_hashes = assert_first_prepared(&first, &first_recorded)?;
 
     prepare(&second, Some(FEATURE))?;
-    assert_eq!(
-        stamp_bytes(&first)?,
-        first_stamp,
-        "the sibling's preparation must not rewrite the first family's stamp"
-    );
-    assert_eq!(
-        admission(&first)?,
-        Admission::Reusable,
-        "both variants coexist, so the first family's files are still present"
-    );
+    assert_first_untouched_by_sibling(&first, &first_stamp)?;
+    let (second_hash, second_recorded) =
+        assert_second_variant_added(&second, &first_recorded, &first_hashes)?;
 
-    let second_recorded = recorded_paths(&second)?;
-    let second_hashes = metadata_hashes(&second_recorded);
-    let mut new_hashes = second_hashes.difference(&first_hashes).cloned();
-    let second_hash = new_hashes
-        .next()
-        .expect("the second build must add a different metadata hash");
-    assert!(
-        new_hashes.next().is_none(),
-        "the second build must add exactly one new hash, got {second_hashes:?}"
-    );
-    assert!(
-        first_recorded
-            .iter()
-            .all(|name| !name.contains(second_hash.as_str())),
-        "the second family's hash must be absent from the first family's recorded paths"
-    );
-
-    let profile = first
-        .artefacts
-        .first()
-        .cloned()
-        .expect("the fixture describes the profile its units land in");
-    evict_recorded(&profile, &first_recorded)?;
-    for name in second_recorded
-        .iter()
-        .filter(|name| name.contains(second_hash.as_str()))
-    {
-        assert!(
-            profile.join(name).is_file(),
-            "the sibling's file must survive the selective eviction: {name}"
-        );
-    }
-
-    assert_eq!(
-        admission(&first)?,
-        Admission::NotPrepared,
-        "a different feature selection must not answer for the evicted variant"
-    );
-    let error = nextest_refusal(&first)?;
-    assert_eq!(
-        error.kind(),
-        io::ErrorKind::NotFound,
-        "the Nextest gate must refuse an evicted stamp: {error}"
-    );
-    let message = error.to_string();
-    let missing: Vec<&String> = first_recorded
-        .iter()
-        .filter(|name| !profile.join(name).exists())
-        .collect();
-    let expected: Vec<&String> = first_recorded
-        .iter()
-        .filter(|name| !metadata_hashes(std::slice::from_ref(name)).is_empty())
-        .collect();
-    assert_eq!(
-        missing, expected,
-        "only the first variant's hashed paths may be missing"
-    );
-    let first_missing = missing
-        .first()
-        .expect("the evicted variant must leave a missing path");
-    assert!(
-        message.contains(first_missing.as_str()),
-        "the refusal must name the missing path {first_missing}: {message}"
-    );
-
-    // Built directly rather than through the preparation API, so the original
-    // stamp is still in place when admission reads it. A rebuild that wrote a
-    // fresh stamp could only ever agree with itself; this way the recorded
-    // paths are the ones measured against.
-    let rebuilt = cargo(&first, &["build", "--offline"])?;
-    assert!(
-        count_compiling(rebuilt.stderr.as_bytes()) > 0,
-        "the unchanged request must be recompiled, not reused: {}",
-        rebuilt.stderr
-    );
-    for name in &first_recorded {
-        assert!(
-            profile.join(name).is_file(),
-            "the unchanged request must restore the recorded path {name}"
-        );
-    }
-    assert_eq!(
-        admission(&first)?,
-        Admission::Reusable,
-        "an unchanged request reproduces the names its stamp recorded"
-    );
-    Ok(())
+    let profile = profile_of(&first);
+    let missing = evict_first_variant(&profile, &first, &first_recorded)?;
+    assert_survivor_files(&profile, &second_recorded, &second_hash);
+    assert_nextest_refusal_names(&first, &missing)?;
+    assert_unchanged_rebuild_restores(&first, &profile, &first_recorded)
 }
 
 /// An unchanged request rebuilds under its original paths in a clean target.
