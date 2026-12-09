@@ -66,6 +66,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
     for case in [
         MacroFixtureCase::from("step_macros.rs"),
         MacroFixtureCase::from("step_macros_unicode.rs"),
+        MacroFixtureCase::from("docstring_media_type.rs"),
         MacroFixtureCase::from("scenario_single_match.rs"),
         MacroFixtureCase::from("scenario_outline_datatable.rs"),
         MacroFixtureCase::from("scenario_state_default.rs"),

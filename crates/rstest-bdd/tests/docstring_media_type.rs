@@ -32,5 +32,10 @@ fn parameterized_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
 #[scenario(path = "tests/features/docstring_media_type.feature")]
 fn annotated_docstrings_match_bare_ones(journal: RefCell<Vec<String>>) {
     let expected = "\n{\n  \"id\": 7\n}\n";
-    assert_eq!(journal.into_inner(), [expected; 4]);
+    let received = journal.into_inner();
+    assert_eq!(
+        received, [expected; 4],
+        "the bare, json, backtick and parameterized docstrings must all equal \
+         {expected:?}, including the boundary newlines; received {received:?}"
+    );
 }

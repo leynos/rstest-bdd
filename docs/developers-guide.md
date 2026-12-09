@@ -3473,6 +3473,37 @@ the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
 
+## Docstring media-type normalization: `strip_media_type`
+
+`gherkin` 0.16 keeps a media type written after the opening docstring delimiter
+(`"""json`, ```` ```application/json ````) as the first content line, at column
+zero, so its dedent removes nothing.
+`parsing::feature::docstring::strip_media_type` removes that line and
+re-dedents the remainder, making an annotated docstring byte-identical to the
+same docstring with a bare delimiter.
+
+- **Ownership:** `strip_media_type` and its private helpers `is_media_type`
+  and `dedent` live in
+  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
+  private to `parsing::feature`.
+- **Permitted call-sites:** only `ParsedStep::try_from` in
+  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls
+  `strip_media_type`, once per step docstring. Every consumer of
+  `ParsedStep::docstring` therefore sees the normalized text; do not call the
+  helper from codegen or validation modules.
+- **Composition rules:** apply the normalization where `ParsedStep` is built,
+  not at each use site. `dedent` mirrors `gherkin`'s dedent for this single
+  purpose and must not be reused as a general text utility.
+- **Removal condition:** delete the module and its call site once the pinned
+  `gherkin` release parses media-type annotations itself. Do not extend the
+  token grammar without first checking whether upstream has adopted it.
+
+Behaviour is pinned by the parameterized cases and `proptest` properties in
+`docstring.rs`, by the behavioural test
+`crates/rstest-bdd/tests/docstring_media_type.rs`, and by the
+`docstring_media_type` trybuild fixture under
+`crates/rstest-bdd/tests/fixtures_macros/`.
+
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
 This workspace's test suites use three assertion tools, each for a distinct

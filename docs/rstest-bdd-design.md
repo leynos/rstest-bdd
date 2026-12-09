@@ -3952,6 +3952,27 @@ guide under "Registry lookup and usage-marking invariants", and the decision is
 recorded in
 [ADR-0024](adrs/adr-0024-structural-usage-tracking-in-registry-lookups.md).
 
+#### 3.9.2 Docstring media-type normalization
+
+`gherkin` 0.16 does not recognize a media type after the opening docstring
+delimiter. It keeps the token as the first content line and, because the token
+sits at column zero, its dedent removes nothing, so steps receive the
+annotation followed by the body with its source indentation.
+
+Rstest-bdd therefore normalizes the docstring while building `ParsedStep`:
+`parsing::feature::docstring::strip_media_type` removes a first line that is a
+single media-type token (ASCII alphanumerics plus `.+-_/`, optionally followed
+by `;` parameters) and re-dedents the remainder as `gherkin` does. The result
+is byte-identical to the bare-delimiter form, including the leading and
+trailing newlines.
+
+The alternative — fixing `gherkin` upstream — is preferable, but it cannot
+correct the parser version this workspace pins. The workaround is deliberately
+local: one private module, one call site, and no public API. Remove the module
+when the pinned `gherkin` release parses media-type annotations itself; until
+then, do not extend the token grammar beyond the forms documented in the users'
+guide.
+
 ### 3.10 Implicit fixture injection implementation
 
 To streamline step definitions, the macro system infers fixtures by analysing
