@@ -181,6 +181,11 @@ support module.
   `the evicted variant must refuse the stamp, got []`, so the old predicate
   admitted the sibling variant. The worktree was removed afterwards. This is
   the recorded pre-change failure the original-issue assessment asked for.
+- [x] (2026-12-09 08:40Z) Updated the developer guide's nextest override
+  inventory for the variant-admission default and local periods, corrected the
+  override count to eight, and recorded why the override lies outside the R-6
+  cold-build projection. This addresses the remaining Developer Documentation
+  pre-merge warning.
 
 ## Surprises & discoveries
 
