@@ -167,7 +167,8 @@ fn insert_value_overrides_a_unique_fixture() {
 ///
 /// Two fixtures of the returned type make the override ambiguous; the value
 /// is dropped and both fixtures stay untouched. `insert_value` is a pure
-/// command, so the ambiguity must be observable from the outcome alone.
+/// command, so the ambiguity must be observable from the outcome alone and
+/// must not emit the diagnostic that `insert_step_return` owns.
 #[test]
 fn insert_value_reports_an_ambiguous_fixture_type() {
     // Storage for fixtures must outlive the context
@@ -178,6 +179,7 @@ fn insert_value_reports_an_ambiguous_fixture_type() {
     ctx.insert("one", &fixture_one);
     ctx.insert("two", &fixture_two);
 
+    let (events, _guard) = scoped_subscriber(Level::WARN);
     let result = ctx.insert_value(Box::new(5u32));
     assert!(
         matches!(&result, InsertOutcome::AmbiguousIgnored),
@@ -190,6 +192,11 @@ fn insert_value_reports_an_ambiguous_fixture_type() {
     assert!(
         result.into_previous().is_none(),
         "a dropped value must not yield a previous override"
+    );
+    assert_eq!(
+        events.load(Ordering::Relaxed),
+        0,
+        "insert_value must not emit the ambiguity warning"
     );
     let Ok(one) = ctx.try_borrow::<u32>("one") else {
         panic!("first fixture should remain borrowable");
