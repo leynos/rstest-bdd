@@ -332,6 +332,12 @@ plus tests.
   guide and changelog, and added the `AbsoluteHomeEnv` paragraph to the
   developers' guide. The adapter doc comment now describes its process-state
   fallback accurately. Final file count: 34 (18 imports, 16 authored).
+- [x] (2026-12-09 07:20 CET) The resumed review of `982e60a5` passed the
+  User-Facing and Developer Documentation rows (13 of 14 pre-merge checks
+  passed). Its one advisory warning asked for property coverage of the path
+  resolution invariant; added `relative_home_values_are_always_anchored` to
+  `config/tests/discovery.rs`, sampling generated relative paths and asserting
+  absolute anchoring beneath the discovery directory.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
@@ -511,6 +517,13 @@ plus tests.
   nested keys" was wrong. The guide now says to keep the boolean scalar and
   remove the nested key, and that a nested key is never a valid way to set a
   boolean field; the checklist says the same. Date/Author: 2026-12-09, agent.
+- D16. Decision: add a property test for the path-resolution invariant after
+  the refreshed review's advisory Testing (Property/Proof) warning. Rationale:
+  `AbsoluteHomeEnv` anchors an open-ended class of relative path strings, so a
+  `proptest` over generated safe components is proportionate coverage; it
+  asserts every generated value resolves to an absolute path beneath the
+  discovery directory. The named example tests remain as regression cases.
+  Date/Author: 2026-12-09, agent.
 
 ### Imported-text review disposition
 
@@ -1423,3 +1436,6 @@ dependency is added, removed or re-scoped.
   remediation wrong: these settings are booleans with no nested schema, so the
   guide now keeps the boolean scalar and removes the nested key. The
   developer-documentation check now passes in the summary.
+- 2026-12-09: The resumed review of `982e60a5` passed both documentation rows.
+  Its advisory property/proof warning led to a `proptest` for the
+  path-resolution invariant, and its resolution is recorded in D16.
