@@ -20,6 +20,8 @@ feature_off_commands : The command-shape contract that shares ``script_lines``.
 import re
 import shlex
 
+#: A single- or double-quoted shell span, with no embedded matching quote.
+_QUOTED_SPAN = re.compile(r"'[^']*'|\"[^\"]*\"")
 #: Shell keywords that make a handler's failure path conditional.
 _CONTROL_FLOW_KEYWORDS = frozenset({
     "if",
@@ -92,7 +94,18 @@ def _failing_status(command: str) -> bool | None:
         # branch whose preceding command may have succeeded, that is zero,
         # so it is not evidence of a failure.
         return False
-    return words[1].rstrip(";") != "0"
+    try:
+        status = int(words[1].rstrip(";"), 10)
+    except ValueError:
+        # An unknown status is not evidence of a failure.
+        return False
+    # Bash reduces the requested status modulo 256, so `exit 256` succeeds.
+    return status % 256 != 0
+
+
+def _unquoted(text: str) -> str:
+    """Return *text* with single- and double-quoted spans removed."""
+    return _QUOTED_SPAN.sub(" ", text)
 
 
 def _has_compound_operator(text: str) -> bool:
@@ -100,13 +113,15 @@ def _has_compound_operator(text: str) -> bool:
 
     A compound handler such as ``false || true`` succeeds even though it names
     ``false``; this validator rejects the whole form rather than evaluate it.
+    Operators inside quoted arguments are data, not shell syntax.
 
     Returns
     -------
     bool
-        True when the text contains ``&&`` or ``||``.
+        True when the unquoted text contains ``&&`` or ``||``.
     """
-    return "&&" in text or "||" in text
+    syntax = _unquoted(text)
+    return "&&" in syntax or "||" in syntax
 
 
 def _has_control_flow(text: str) -> bool:
@@ -114,14 +129,15 @@ def _has_control_flow(text: str) -> bool:
 
     A nested ``if false; then exit 1; fi`` names a failure that is
     unreachable. The validator does not evaluate shell control flow, so it
-    rejects the form rather than trust a path it cannot establish.
+    rejects the form rather than trust a path it cannot establish. Keywords
+    inside quoted arguments are data, not shell syntax.
 
     Returns
     -------
     bool
-        True when the text contains a control-flow keyword.
+        True when the unquoted text contains a control-flow keyword.
     """
-    words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", _unquoted(text)))
     return bool(_CONTROL_FLOW_KEYWORDS & words)
 
 
@@ -156,6 +172,37 @@ def _lines_fail(lines: list[str], index: int, stop: str) -> bool:
     return False
 
 
+def _split_shell_commands(text: str) -> list[str]:
+    """Split *text* on semicolons outside single or double quotes.
+
+    Parameters
+    ----------
+    text : str
+        Shell text inside a brace block.
+
+    Returns
+    -------
+    list[str]
+        The commands, in order, with quoted semicolons preserved.
+    """
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    commands: list[str] = []
+    current: list[str] = []
+    try:
+        for part in lexer:
+            if part == ";":
+                commands.append(" ".join(current))
+                current = []
+            else:
+                current.append(part)
+    except ValueError:
+        return [text]
+    commands.append(" ".join(current))
+    return commands
+
+
 def block_text_fails(block: str) -> bool:
     """Report whether a one-line ``{ ... }`` block exits non-zero.
 
@@ -172,7 +219,7 @@ def block_text_fails(block: str) -> bool:
     inner = block.strip().removeprefix("{").removesuffix("}").strip()
     if _has_compound_operator(inner) or _has_control_flow(inner):
         return False
-    for command in inner.split(";"):
+    for command in _split_shell_commands(inner):
         failing = _failing_status(command)
         if failing is not None:
             return failing

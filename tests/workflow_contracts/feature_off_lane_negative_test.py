@@ -31,6 +31,7 @@ from feature_off_lane import (
     guard_violations,
     unexpected_direct_workspace_test_steps,
 )
+from feature_off_probes import probe_violations
 from workflow_queries import StepRef
 
 SUITE = "cargo test -p rstest-bdd --all-targets --no-default-features"
@@ -256,6 +257,32 @@ def test_a_nested_negative_assertion_is_refused() -> None:
         "  if false; then\n    exit 1\n  fi\nfi",
     )
     _assert_reported(script, "must reject")
+
+
+def test_an_exit_status_that_reduces_to_zero_is_refused() -> None:
+    """Bash reduces exit 256 modulo 256, so the handler succeeds."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} || exit 256")
+    _assert_reported(script, "fail the step")
+
+
+def test_a_quoted_diagnostic_does_not_count_as_control_flow() -> None:
+    """A quoted ``for`` is message text, not shell control flow."""
+    handler = """|| {
+  echo 'checking for diagnostics' >&2
+  exit 1
+}"""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    violations = probe_violations(lane_step(run=script))
+    assert not any("fail the step" in violation for violation in violations), (
+        f"a quoted diagnostic must not reject the handler, got {violations}"
+    )
+
+
+def test_a_quoted_semicolon_is_not_a_command() -> None:
+    """A semicolon inside a message must not expose a fake exit command."""
+    handler = "|| { echo 'missing diagnostics; exit 1;'; }"
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    _assert_reported(script, "fail the step")
 
 
 def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:

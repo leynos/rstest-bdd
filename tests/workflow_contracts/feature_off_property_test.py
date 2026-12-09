@@ -129,12 +129,15 @@ FAILING_HANDLERS = st.sampled_from([
     "",
     "|| exit 1",
     "|| exit 2",
+    "|| exit 257",
     "|| false",
     "|| { exit 1; }",
+    "|| {\n  echo 'checking for diagnostics' >&2\n  exit 1\n}",
 ])
 NON_FAILING_HANDLERS = st.sampled_from([
     "|| true",
     "|| exit 0",
+    "|| exit 256",
     "|| { exit 0; }",
     "|| { true; }",
     "|| echo ignored",
@@ -142,6 +145,7 @@ NON_FAILING_HANDLERS = st.sampled_from([
     "|| { false || true; }",
     "|| if false; then exit 1; fi",
     "|| {\n  if false; then\n    exit 1\n  fi\n}",
+    "|| { echo 'missing diagnostics; exit 1;'; }",
 ])
 
 
@@ -162,4 +166,16 @@ def test_a_non_failing_probe_handler_is_rejected(handler: str) -> None:
     violations = probe_violations(lane_step(run=script))
     assert any("fail the step" in violation for violation in violations), (
         f"handler {handler!r} must be rejected, got {violations}"
+    )
+
+
+@given(status=st.integers(min_value=-1000, max_value=1000))
+def test_exit_status_is_evaluated_modulo_256(status: int) -> None:
+    """Bash returns the requested status modulo 256."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} || exit {status}")
+    violations = probe_violations(lane_step(run=script))
+    rejected = any("fail the step" in violation for violation in violations)
+    assert rejected == (status % 256 == 0), (
+        f"exit {status} must be {'rejected' if status % 256 == 0 else 'accepted'}, "
+        f"got {violations}"
     )
