@@ -133,6 +133,33 @@ fn a_written_stamp_is_found_and_a_missing_one_is_not() {
     );
 }
 
+/// Writing a stamp creates the directory chain that will hold it.
+///
+/// A cold preparation stamps a directory that does not exist yet, and a
+/// capability cannot create the directory it is opened on. This case pins that
+/// the nested chain is created and the stamp lands at the requested path — the
+/// behaviour `write_stamp` had when it called `std::fs::create_dir_all`.
+#[test]
+fn writing_a_stamp_creates_its_missing_directory() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let stamp = directory.path().join("a/b/c/.unit.rstest-bdd-prepared");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+
+    write_stamp(&stamp, &render(&fingerprint, &[])).expect("write the stamp");
+
+    assert!(
+        stamp.is_file(),
+        "the stamp must be written at the nested path: {}",
+        stamp.display()
+    );
+    assert!(
+        matching_stamp(&stamp, &fingerprint)
+            .expect("the written stamp is readable")
+            .is_some(),
+        "the stamp created with its directory must read back as a match"
+    );
+}
+
 /// An unreadable stamp reports its cause rather than passing as absent.
 #[cfg(unix)]
 #[test]

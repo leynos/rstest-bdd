@@ -15,9 +15,9 @@
 //! says the preparation left there, which is why this module only reports and
 //! [`super::evicted`] decides.
 
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
-use super::super::layout;
+use super::super::{authority, layout};
 
 /// What one named artefact directory holds, as far as the gate may rely on.
 #[derive(Debug)]
@@ -97,12 +97,20 @@ pub(super) fn inspect(directory: &Path, vouched: bool) -> io::Result<State> {
     if !vouched {
         return Ok(State::Unvouched);
     }
-    match fs::metadata(directory) {
-        Ok(metadata) if metadata.is_dir() => Ok(State::Present(layout::discover(directory)?)),
+    // Opening the directory is the inspection: it follows a symbolic link as
+    // `std::fs::metadata` did, and refuses a regular file with
+    // `NotADirectory`, which is the state the reader needs named.
+    match authority::open_dir(directory) {
+        Ok(root) => Ok(State::Present(layout::discover_within(
+            root,
+            directory.to_path_buf(),
+        )?)),
         // Absent, or present as something that is not a directory: both are the
         // ordinary eviction, and neither has a layout to discover.
-        Ok(_) => Ok(State::Absent("not a directory")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(State::Absent("absent")),
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
+            Ok(State::Absent("not a directory"))
+        }
         // A permission or I/O fault must name itself. Folding it into an
         // eviction would report a tree that cannot be inspected as one that is
         // known to be empty, which is a diagnosis the reader cannot act on.
