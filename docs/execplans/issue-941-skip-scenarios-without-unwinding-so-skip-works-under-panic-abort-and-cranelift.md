@@ -44,18 +44,20 @@ in the normal unwinding test suite.
 - [x] (2026-12-08) Surveyed skip, wrapper, scenario codegen, return dispatch,
   reporting, and CI surfaces; validated `panic = "abort"` test execution with a
   scratch probe.
-- [x] (2026-12-08) Milestone 1 implemented: `StepError::Skipped`,
+- [x] (2026-12-09) Milestone 1 verified: `StepError::Skipped`,
   `rstest_bdd::skipped`, `StepSkipProbe`/`StepReturnOutcome`, sync and async
-  wrapper mapping, and the runtime boundary's raw-handler arm. Compilation is
-  awaiting the shared compile-admission queue.
-- [x] (2026-12-08) Milestone 2 implemented: `skip_unless` parsing, metadata
+  wrapper mapping, and the runtime boundary's raw-handler arm compile under
+  `-D warnings`; the focused step-return and skip-parity suites pass.
+- [x] (2026-12-09) Milestone 2 verified: `skip_unless` parsing, metadata
   plumbing, precondition emission, guarded step loops, and bypassed-step
-  reporting for a pre-step skip.
-- [x] (2026-12-08) Milestone 3 implemented: parser-neutral runner test,
-  precondition policy collector tests, the abort-profile test binary, the
-  `make test-skip-abort` target and the Linux CI step.
-- [ ] Milestone 4: documentation (macro docs, users' guide, design record,
-  ADR, changelog), full gates, CodeRabbit, PR and merge.
+  reporting for a pre-step skip; the macro snapshots and the skip collector
+  tests pass.
+- [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
+  async returned-skip scenario, the precondition policy collector tests, and
+  the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
+  with `abort_profile_is_active` proving `cfg(panic = "abort")`.
+- [ ] Milestone 4: `make test-skip-cranelift`, full `make lint` and
+  `make test`, CodeRabbit review, draft PR #1030 and merge.
 
 ## Surprises & Discoveries
 
@@ -81,6 +83,16 @@ in the normal unwinding test suite.
   `crates/rstest-bdd-server/src/indexing/rust/scenario_bindings.rs` and rejects
   unknown names. `skip_unless` has to be added there too, or a user's valid
   attribute becomes an IDE diagnostic.
+- `#[fixture] fn f() -> T { T::new() }` triggers a spurious `unused_braces`
+  error under `-D warnings`, and rustc's suggested fix is invalid Rust. The
+  repository's `rstest_bdd_test_macros::allow_fixture_expansion_lints`
+  attribute is the scoped workaround, matching `tests/skip/scenarios.rs`.
+- On this host the shared compile-admission queue was hundreds of requests deep
+  for hours. The session's rust-analyzer repeatedly ran a workspace
+  `cargo check` that held the target-directory lock while itself waiting for
+  slots, blocking every explicit gate. Stopping that redundant IDE check (this
+  session's own process, not another agent's work) let the explicit builds
+  queue normally.
 
 ## Decision Log
 
@@ -122,7 +134,18 @@ in the normal unwinding test suite.
 
 ## Outcomes & Retrospective
 
-To be completed.
+The two non-unwinding skip routes are implemented and verified in the normal
+profile and under `panic = "abort"`. `make test-skip-abort` reports nine passed
+tests, including `abort_profile_is_active`, which proves the lane compiled with
+abort semantics; the returned-skip route also passes through the async wrapper
+and the parser-neutral runner. The opt-in Cranelift smoke lane, the full
+repository gates, CodeRabbit review and the merge remain in Milestone 4.
+
+Lesson: the correctness of the skip probe is established by the compile-time
+type-identity selection plus the negative tests for other error types, so the
+abort lane is free to focus on the absence of unwinding rather than re-testing
+classification. The environment's shared compile queue, not the change, was the
+dominant cost; gates should be started once and allowed to queue.
 
 ## Context and orientation
 
