@@ -194,8 +194,20 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       split into a flat iterator over table lines plus a pipe-row predicate;
       `cs review` reports 10.0, and the server indexing suite (10) and scoped
       server Clippy pass again.
-- [ ] Re-request both hosted assessments against the updated head and clear
-      any remaining findings.
+- [x] (2026-12-09 08:30Z) Follow-up assessments found a valid scanner layout
+      defect: blank and comment lines between rows were dropped, and a
+      trailing comment pipe could extend a span. The scanner now skips those
+      lines and bounds each row by the parsed cell count, with parsed-fixture
+      tests for blank/comment lines, trailing comment pipes, escaped pipes,
+      and a header trailing comment. Added a rule-only `scenarios!` execution
+      case and a non-matching Examples block filtered by the combined rule and
+      Examples tag expression. Reconciled the plan's compatibility and
+      interface sections with D9. `cs review` reports 10.0 on the scanner and
+      its tests; the rule suite passes 17. Server tests and Clippy are rerunning
+      after a borrow fix.
+- [ ] Run the full `rstest-bdd --no-default-features` all-targets leg, or
+      record its host-bound outcome, then re-request both hosted assessments
+      against the next head.
 - [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,
       and merge after the final approval request.
 - [x] `EP-M1` Flatten rule-owned scenarios for `#[scenario]` and `scenarios!`.
@@ -224,8 +236,26 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   required by the coding plan was not used; behavioural, compile-fail, and
   server navigation/diagnostic coverage was incomplete. Reply:
   <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7533344229>.
-- Fixes are recorded in Progress at 22:50Z and in decisions D9-D11 and
-  escalations E1-E2. Re-assessment against the updated head is pending.
+- 2026-12-09: Follow-up ExecPlan assessment `issue-932-execplan-7ff80d03` at
+  base `d170154d`, head `7ff80d03`, plan revision blob
+  `20a3e2b8c0c499fd5730958e01e1d1b976693b3e`: **not clear**. Findings: the rows
+  scanner stopped at blank or comment lines the parser accepts and could extend
+  a row into a trailing comment; the full `--no-default-features` all-targets
+  leg was not verified locally; the plan's compatibility and interface sections
+  still described the superseded duplicated resolver. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7545525155>.
+- 2026-12-09: Follow-up original-issue assessment
+  `issue-932-issue-7ff80d03` at the same base/head: **not clear**. Findings:
+  the same Examples scanner defect; no end-to-end rule-only `scenarios!`
+  execution case; the tag fixtures lacked a non-matching Examples block; the
+  full no-default leg remained unverified. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7545626569>.
+- Fixes: the scanner now skips parser-accepted blank and comment lines and
+  bounds each row at the closing delimiter implied by the parsed cell count,
+  ignoring escaped pipes and trailing comments, with parsed-fixture span tests;
+  a rule-only `scenarios!` execution case and a non-matching Examples block are
+  added; the plan's compatibility and interface sections now match D9.
+  Re-assessment against the next head is pending.
 
 ## Surprises & discoveries
 
@@ -350,6 +380,13 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   resolver requirement (D9). Decision: implement it as an additive, documented
   helper with unit and doc tests; no existing signature changes. Date/Author:
   2026-12-08, agent.
+- D12. Decision: scan Examples data rows by skipping blank and comment lines
+  and by taking each row's closing delimiter from the parsed header cell count,
+  ignoring escaped pipes and trailing comments. Rationale: the pinned parser
+  accepts those layouts, so a line-based `take_while` drops rows and a
+  last-pipe heuristic extends a span into a trailing comment. Rejected:
+  reparsing table rows (the AST already provides cell values) and returning
+  only the whole Examples block span. Date/Author: 2026-12-09, agent.
 
 ## Outcomes & retrospective
 
@@ -703,11 +740,13 @@ and babysit to equilibrium.
 - `EP-M4` outcome: documentation updated, all gates green, draft PR open and
   merged after review equilibrium. Acceptance evidence: gate logs and merged PR.
 
-Compatibility decisions: no public API is added, removed, or changed.
+Compatibility decisions: no existing public item is removed or changed.
 `rstest-bdd-macros` is a published proc-macro crate and `rstest-bdd-patterns`
-is a published library crate, both pre-1.0. The patterns crate is untouched,
-and the macro crate's exported macros keep their signatures, so no unified
-workspace version bump is required.
+is a published library crate, both pre-1.0. The macro crate's exported macros
+keep their signatures. The patterns crate gains one additive, documented public
+function, `resolve_step_type`, with unit and doc tests (D9); the interface
+escalation E2 records that addition. No unified workspace version bump is
+required because nothing existing changes.
 
 ## Concrete steps
 
@@ -794,18 +833,25 @@ pub(crate) struct ScenarioEntry<'a> {
 
 pub(crate) fn iter_scenarios(feature: &gherkin::Feature)
     -> impl Iterator<Item = ScenarioEntry<'_>>;
+
+// crates/rstest-bdd-patterns/src/keyword.rs
+pub fn resolve_step_type(
+    raw_keyword: &str,
+    parsed: gherkin::StepType,
+    last_primary: &mut Option<gherkin::StepType>,
+) -> gherkin::StepType;
 ```
 
 Reuse policy: all rule flattening, background composition, and tag composition
-live in this one module and are consumed by `extract_scenario_steps`; callers
-must not re-derive ownership or reparse the feature text. The literal `*`
-spelling is checked at each Gherkin ingestion boundary (the macro's
-`parsing::feature` module and the server's `indexing::feature` module) with a
-narrow `keyword.trim() == "*"` test. A shared public helper on
-`rstest-bdd-patterns` was rejected to avoid expanding a published runtime
-crate's API for a one-line predicate; the duplication is confined to the two
-ingestion adapters. The `StepKeyword` conjunction helpers remain the single
-keyword-resolution point for `And`/`But`.
+live in the `scenario_view` module and are consumed by
+`extract_scenario_steps`; callers must not re-derive ownership or reparse the
+feature text. Wildcard and English-conjunction resolution live in the one shared
+`resolve_step_type` helper, called by both Gherkin ingestion adapters (the
+macro's `parsing::feature` module and the server's `indexing::feature` module).
+Neither adapter may re-derive that resolution. The macro keeps textual
+`And`/`But` for its existing look-ahead fold. The `StepKeyword` conjunction
+helpers remain the single keyword-resolution point for the macro's `And`/`But`
+fold.
 
 ## Revision note
 
@@ -819,3 +865,9 @@ keyword-resolution point for `And`/`But`.
   unchanged (D6). Recorded the `gherkin` step-less-scenario description quirk
   and split oversized test modules. Milestones, tolerances, and verification
   obligations otherwise stand.
+- 2026-12-09: Revised after the hosted assessments. D6 is superseded by D9:
+  the plan-mandated `resolve_step_type` helper now lives in
+  `rstest-bdd-patterns` and both ingestion adapters call it. Added
+  `data_row_spans` with parser-layout and rule-owned row tests (D10),
+  documented the localized-conjunction limitation (D11), and recorded the scope
+  and interface escalations (E1, E2) and the Examples scanner layout rules.
