@@ -16,7 +16,7 @@
 //! link back to an ancestor has to fail by hanging rather than by asserting,
 //! and that is not a shape a generated tree can be trusted to produce.
 
-use std::{collections::hash_map::DefaultHasher, fs, hash::Hasher};
+use std::{collections::hash_map::DefaultHasher, fs, hash::Hasher, io};
 
 use super::{hash_sorted, input_hash};
 
@@ -175,6 +175,32 @@ fn the_same_names_nested_differently_hash_differently() {
         input_hash(&[beside]).expect("beside hash again"),
         "the hash must stay reproducible for one tree"
     );
+}
+
+/// Relocating a named symlink root changes the hash.
+///
+/// The directory a Cargo configuration file lives in resolves its relative
+/// path-valued keys, so two links with the same name, target and bytes but
+/// different directories can select different tools. A named root records its
+/// own path as provenance, exactly as an ordinary named file does.
+#[test]
+#[cfg(unix)]
+fn relocating_a_named_symlink_root_changes_the_hash() -> io::Result<()> {
+    let first = tempfile::tempdir()?;
+    let second = tempfile::tempdir()?;
+    let target = first.path().join("shared-config.toml");
+    fs::write(&target, b"[profile.dev]\nincremental = false\n")?;
+    let first_link = first.path().join("config.toml");
+    let second_link = second.path().join("config.toml");
+    std::os::unix::fs::symlink(&target, &first_link)?;
+    std::os::unix::fs::symlink(&target, &second_link)?;
+
+    assert_ne!(
+        input_hash(&[first_link])?,
+        input_hash(&[second_link])?,
+        "a named symlink root's directory is part of its provenance"
+    );
+    Ok(())
 }
 
 /// A link back into a directory the walk is already inside terminates.
