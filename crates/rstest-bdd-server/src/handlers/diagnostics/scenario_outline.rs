@@ -15,7 +15,7 @@ use regex::Regex;
 
 use super::{CODE_EXAMPLE_COLUMN_MISSING, CODE_EXAMPLE_COLUMN_SURPLUS, DIAGNOSTIC_SOURCE};
 use crate::{
-    handlers::util::gherkin_span_to_lsp_range,
+    handlers::util::span_to_lsp_range,
     indexing::{FeatureFileIndex, IndexedExamplesTable, IndexedScenarioOutline, IndexedStep},
     lsp::{Diagnostic, DiagnosticSeverity},
 };
@@ -249,7 +249,7 @@ fn build_missing_column_diagnostic(
     // Look up the first step that uses this placeholder
     let &step_idx = placeholders.first_step_for.get(placeholder)?;
     let step = feature_index.steps.get(step_idx)?;
-    let range = gherkin_span_to_lsp_range(&feature_index.source, step.span);
+    let range = span_to_lsp_range(&feature_index.line_index, step.span);
 
     // Sort columns for deterministic output
     let mut sorted_columns: Vec<&str> = available_columns.to_vec();
@@ -285,7 +285,7 @@ fn build_surplus_column_diagnostic(
     feature_index: &FeatureFileIndex,
     column: &crate::indexing::IndexedExampleColumn,
 ) -> Diagnostic {
-    let range = gherkin_span_to_lsp_range(&feature_index.source, column.span);
+    let range = span_to_lsp_range(&feature_index.line_index, column.span);
 
     Diagnostic {
         range,

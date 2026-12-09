@@ -5,19 +5,21 @@
 //! the canonical [`has_extension`] predicate handlers use to distinguish `.rs`
 //! from `.feature` paths.
 //!
+//! Conversions use a cached [`LineIndex`] so request handling does not rescan
+//! the source on every lookup. The source-taking adapters build a temporary
+//! index for tests, doctests, and callers that have not cached one.
+//!
 //! Note: Fundamental UTF-16 conversion utilities are in [`crate::util`] to avoid
 //! circular dependencies between modules.
 
 use std::path::Path;
 
 use gherkin::Span;
+use line_index::{LineCol, LineIndex, TextRange, TextSize, WideEncoding, WideLineCol};
 
+use crate::lsp::{Position, Range};
 // Re-export for backwards compatibility
 pub use crate::util::byte_col_to_utf16_col;
-use crate::{
-    lsp::{Position, Range},
-    util::utf16_code_units,
-};
 
 /// Check whether `path` has the file extension `ext`, ignoring ASCII case.
 ///
@@ -50,11 +52,43 @@ pub fn has_extension(path: &Path, ext: &str) -> bool {
         .is_some_and(|actual| actual.eq_ignore_ascii_case(ext))
 }
 
-/// Convert a `gherkin::Span` (byte offsets) to an `lsp::Range` (0-based line/col).
+/// Convert a `gherkin::Span` (byte offsets) to an `lsp::Range` using a cached
+/// line index.
 ///
 /// The `gherkin` crate uses byte offsets for spans, while the LSP protocol uses
-/// 0-based line and character (column) positions. This function computes the
-/// line and column positions by scanning the source text.
+/// 0-based line and UTF-16 code unit character positions. Byte offsets past the
+/// end of the indexed text clamp to the end of the text, and offsets inside a
+/// multi-byte character snap forward to the next character boundary.
+///
+/// # Examples
+///
+/// ```
+/// use gherkin::Span;
+/// use line_index::LineIndex;
+/// use rstest_bdd_server::handlers::util::span_to_lsp_range;
+///
+/// let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
+/// let index = LineIndex::new(source);
+/// let span = Span { start: 32, end: 44 }; // "Given a step"
+///
+/// let range = span_to_lsp_range(&index, span);
+/// assert_eq!(range.start.line, 2);
+/// assert_eq!(range.start.character, 4);
+/// assert_eq!(range.end.line, 2);
+/// assert_eq!(range.end.character, 16);
+/// ```
+#[must_use]
+pub fn span_to_lsp_range(index: &LineIndex, span: Span) -> Range {
+    Range {
+        start: byte_offset_to_position(index, span.start),
+        end: byte_offset_to_position(index, span.end),
+    }
+}
+
+/// Convert a `gherkin::Span` (byte offsets) to an `lsp::Range` (0-based line/col).
+///
+/// This adapter builds a temporary [`LineIndex`] from `source`. Callers that
+/// already hold a cached index should call [`span_to_lsp_range`] instead.
 ///
 /// # Arguments
 ///
@@ -75,59 +109,78 @@ pub fn has_extension(path: &Path, ext: &str) -> bool {
 /// ```
 #[must_use]
 pub fn gherkin_span_to_lsp_range(source: &str, span: Span) -> Range {
-    let start = byte_offset_to_position(source, span.start);
-    let end = byte_offset_to_position(source, span.end);
-    Range { start, end }
+    span_to_lsp_range(&LineIndex::new(source), span)
 }
 
-/// A line and column position for internal tracking.
+/// Convert an LSP position to a byte offset using a cached line index.
 ///
-/// Used to reduce parameter count in helper functions by grouping related values.
-#[derive(Clone, Copy)]
-struct LineColPosition {
-    /// Zero-based line number.
-    line: u32,
-    /// UTF-16 column number within the line.
-    col: u32,
-}
-
-/// Return the clamped byte offset after exhausting the source.
+/// The LSP specification defines character positions as UTF-16 code unit
+/// offsets. Characters outside the BMP (code points > 0xFFFF) require two
+/// UTF-16 code units (a surrogate pair), so they contribute 2 to the column
+/// count, not 1. A column inside a surrogate pair snaps forward to the next
+/// character boundary. For example, character 6 in `"hello😀world"` is inside
+/// the emoji's surrogate pair and resolves to the start of `world`.
 ///
-/// If we've moved past the target line, or if we're on the target line but the
-/// column exceeded the line length, return the last byte position on the target
-/// line. Otherwise, return the current byte position.
-#[inline]
-fn clamp_final_offset(
-    current: LineColPosition,
-    target: LineColPosition,
-    last_byte_on_target_line: usize,
-    current_byte: usize,
-) -> usize {
-    if current.line > target.line {
-        last_byte_on_target_line
-    } else if current.line == target.line && current.col < target.col {
-        // Column exceeded line length, clamp to end of line
-        last_byte_on_target_line
-    } else {
-        current_byte
-    }
+/// A column past the end of the line clamps to the line's content end,
+/// excluding the newline. A line past the end of the text clamps to the end of
+/// the text.
+///
+/// # Examples
+///
+/// ```
+/// use line_index::LineIndex;
+/// use rstest_bdd_server::{handlers::util::position_to_byte_offset, lsp::Position};
+///
+/// let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
+/// let index = LineIndex::new(source);
+///
+/// // Line 2, column 4 is where "Given" starts.
+/// let offset = position_to_byte_offset(&index, Position::new(2, 4));
+/// assert_eq!(offset, 32);
+/// ```
+#[must_use]
+pub fn position_to_byte_offset(index: &LineIndex, position: Position) -> usize {
+    let line = position.line;
+    let Some(line_range) = index.line(line) else {
+        return usize::from(index.len());
+    };
+    let line_start = usize::from(line_range.start());
+    let content_end = line_content_end(index, line, line_range);
+    let content_col = u32::try_from(content_end.saturating_sub(line_start)).unwrap_or(u32::MAX);
+    let wide_content_col = index
+        .to_wide(
+            WideEncoding::Utf16,
+            LineCol {
+                line,
+                col: content_col,
+            },
+        )
+        .map_or(content_col, |wide| wide.col);
+    let clamped = WideLineCol {
+        line,
+        col: position.character.min(wide_content_col),
+    };
+    // The clamp above prevents the overflow that is `to_utf8`'s only failure
+    // mode; fall back to the content column so this function remains total.
+    let fallback_line_col = LineCol {
+        line,
+        col: wide_content_col,
+    };
+    let line_col = index
+        .to_utf8(WideEncoding::Utf16, clamped)
+        .unwrap_or(fallback_line_col);
+    let byte_offset =
+        line_start.saturating_add(usize::try_from(line_col.col).unwrap_or(usize::MAX));
+    usize::from(snap_to_char_boundary(index, byte_offset.min(content_end)))
 }
 
 /// Convert an LSP Position to a byte offset in the source text.
 ///
-/// This is the inverse of `byte_offset_to_position`. It scans the source text
-/// to find the byte offset corresponding to the given line and character position.
+/// This is the inverse of `byte_offset_to_position`. It builds a temporary
+/// [`LineIndex`] from `source`; callers that already hold a cached index should
+/// call [`position_to_byte_offset`] instead.
 ///
-/// The LSP specification defines character positions as UTF-16 code unit offsets.
-/// Characters outside the BMP (code points > 0xFFFF) require two UTF-16 code units
-/// (a surrogate pair), so they contribute 2 to the column count, not 1.
-/// If a UTF-16 position splits a surrogate pair, it snaps forward to the next
-/// character boundary. For example, character 6 in `"hello😀world"` is inside
-/// the emoji's surrogate pair and resolves to the start of `world`.
-///
-/// If the character position exceeds the line length, this function clamps to the
-/// end of the line (just before the newline character, or the end of file for the
-/// last line).
+/// The clamping and surrogate-pair behaviour matches [`position_to_byte_offset`].
 ///
 /// # Arguments
 ///
@@ -146,82 +199,56 @@ fn clamp_final_offset(
 /// ```
 #[must_use]
 pub fn lsp_position_to_byte_offset(source: &str, position: Position) -> usize {
-    let target_line = position.line;
-    let target_col = position.character;
+    position_to_byte_offset(&LineIndex::new(source), position)
+}
 
-    let mut current_line = 0u32;
-    let mut current_col = 0u32;
-    let mut current_byte = 0usize;
-    // Track the byte offset of the last character on the target line (for clamping)
-    let mut last_byte_on_target_line = 0usize;
-
-    for ch in source.chars() {
-        // Check if we've reached the target position
-        if current_line == target_line && current_col >= target_col {
-            break;
-        }
-        // If we've moved past the target line, clamp to the end of that line
-        if current_line > target_line {
-            return last_byte_on_target_line;
-        }
-
-        // Track the last byte position on the target line (before the newline)
-        if current_line == target_line {
-            last_byte_on_target_line = current_byte;
-        }
-
-        current_byte += ch.len_utf8();
-
-        if ch == '\n' {
-            current_line += 1;
-            current_col = 0;
-        } else {
-            current_col += utf16_code_units(ch);
-            // Update last byte position after processing non-newline character
-            if current_line == target_line {
-                last_byte_on_target_line = current_byte;
-            }
-        }
+/// Return the byte offset of the end of `line`, excluding its trailing newline.
+///
+/// A line ends with a newline exactly when a subsequent line exists in the
+/// index, so the line range can drop its final byte in that case.
+fn line_content_end(index: &LineIndex, line: u32, line_range: TextRange) -> usize {
+    let has_newline = line
+        .checked_add(1)
+        .is_some_and(|next| index.line(next).is_some());
+    let end = usize::from(line_range.end());
+    if has_newline {
+        end.saturating_sub(1)
+    } else {
+        end
     }
+}
 
-    clamp_final_offset(
-        LineColPosition {
-            line: current_line,
-            col: current_col,
-        },
-        LineColPosition {
-            line: target_line,
-            col: target_col,
-        },
-        last_byte_on_target_line,
-        current_byte,
-    )
+/// Snap `byte_offset` forward to the next character boundary.
+///
+/// Offsets past the end of the indexed text clamp to the end of the text.
+/// Offsets that fall inside a multi-byte character advance until the index
+/// accepts the position, preserving the forward-snapping behaviour of the
+/// linear scan this conversion replaced.
+fn snap_to_char_boundary(index: &LineIndex, byte_offset: usize) -> TextSize {
+    let mut offset =
+        TextSize::try_from(byte_offset).map_or(index.len(), |offset| offset.min(index.len()));
+    while offset < index.len() && index.try_line_col(offset).is_none() {
+        offset += TextSize::from(1u32);
+    }
+    offset
 }
 
 /// Convert a byte offset to an LSP Position (0-based line and character).
 ///
-/// The LSP specification defines character positions as UTF-16 code unit offsets.
-/// Characters outside the BMP (code points > 0xFFFF) require two UTF-16 code units
-/// (a surrogate pair), so they contribute 2 to the column count, not 1.
-fn byte_offset_to_position(source: &str, byte_offset: usize) -> Position {
-    let mut line = 0u32;
-    let mut col = 0u32;
-    let mut current_byte = 0usize;
-
-    for ch in source.chars() {
-        if current_byte >= byte_offset {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += utf16_code_units(ch);
-        }
-        current_byte += ch.len_utf8();
-    }
-
-    Position::new(line, col)
+/// The LSP specification defines character positions as UTF-16 code unit
+/// offsets, so characters outside the BMP contribute 2 to the column count.
+/// Offsets past the end of the text clamp to the end of the text, and offsets
+/// inside a multi-byte character snap forward to the next boundary.
+fn byte_offset_to_position(index: &LineIndex, byte_offset: usize) -> Position {
+    let offset = snap_to_char_boundary(index, byte_offset);
+    // Snapping guarantees a valid boundary, so these fallbacks are defensive.
+    let (line, col) = index
+        .try_line_col(offset)
+        .map_or((0, 0), |line_col| (line_col.line, line_col.col));
+    let wide_line_col = index
+        .to_wide(WideEncoding::Utf16, LineCol { line, col })
+        .unwrap_or(WideLineCol { line, col });
+    Position::new(wide_line_col.line, wide_line_col.col)
 }
 
 #[cfg(test)]

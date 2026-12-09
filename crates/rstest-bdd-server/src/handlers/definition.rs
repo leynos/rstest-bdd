@@ -12,7 +12,7 @@ use tracing::debug;
 
 use super::{
     navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
-    util::gherkin_span_to_lsp_range,
+    util::span_to_lsp_range,
 };
 use crate::{
     indexing::CompiledStepDefinition,
@@ -149,6 +149,7 @@ fn process_feature_index(
     if !selected {
         return Vec::new();
     }
+
     let Ok(uri) = Url::from_file_path(&feature_index.path) else {
         debug!(
             path = %feature_index.path.display(),
@@ -168,7 +169,7 @@ fn process_feature_index(
             // here would bypass the `WorkspaceRoot` capability boundary and
             // could observe text newer than the index, shifting the reported
             // ranges away from the indexed steps.
-            range: gherkin_span_to_lsp_range(&feature_index.source, step.span),
+            range: span_to_lsp_range(&feature_index.line_index, step.span),
         })
         .collect()
 }

@@ -3,6 +3,7 @@
 use std::{borrow::Cow, ops::Range, path::PathBuf};
 
 use gherkin::{GherkinEnv, StepType};
+use line_index::LineIndex;
 
 use super::{
     FeatureFileIndex,
@@ -147,9 +148,16 @@ fn index_feature_text(
 
     let example_columns = extract_example_columns(source, &feature);
 
+    // Retain the exact normalized text used for parsing and build the line
+    // index from that same buffer, so cached conversions cannot drift from the
+    // spans recorded during indexing.
+    let source_text = source.as_str().to_owned();
+    let line_index = LineIndex::new(&source_text);
+
     Ok(FeatureFileIndex {
         path,
-        source: source.as_str().to_owned(),
+        source: source_text,
+        line_index,
         steps,
         example_columns,
         scenario_outlines,
