@@ -188,6 +188,23 @@ content and revision, not by name or mtime.
 - Lint stage B,
   `RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc --workspace --no-deps` on
   `3c769871`: exit 0 after 39m25s. Log: `/tmp/lint-b-doc-978.out`.
+- Lint stage C, `make lint-whitaker` on `358bffbd`: the first attempt was
+  stopped by the two-hour cap while still queued, with no findings; the retry
+  reused the build artifacts and exited 0 after 21m17s. Logs:
+  `/tmp/lint-c-whitaker-978.out` and `/tmp/lint-c-whitaker-978-r2.out`.
+- Lint stage D, `make lint-python` on `358bffbd`: exit 0, covering
+  `interrogate`, Ruff, Pylint, the df12 Pylint plugin, and ambrleaks. Log:
+  `/tmp/lint-d-python-978.out`.
+- Lint stage E, the seven script checks on `358bffbd`: all passed, exit 0. Log:
+  `/tmp/lint-e-scripts-978.out`.
+- `make lint` verdict: all five recipe stages are green on the same code
+  revision (`ccf94c71` differs from `358bffbd` only in this ExecPlan), so the
+  lint gate is satisfied.
+- `make test`: for the same cap reason, run as the recipe's own stages,
+  sequentially and with its exact environment: prerequisites and prefetch, the
+  two binary builds, the first `prepare-nested-fixtures`, the workspace nextest
+  pass, the workspace doctests, the no-default-features preparation and nextest
+  pass, the fixture lockfile check, and `pytest scripts/tests`.
 - [x] `EP-M1` Callable parsing, validation, codegen, policy-diagnostic
   suppression, and LSP indexing with focused unit tests. Macro and server tests
   pass; Phase 1 is committed.
