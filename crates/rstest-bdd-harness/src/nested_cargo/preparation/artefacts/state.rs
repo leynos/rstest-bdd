@@ -101,10 +101,7 @@ pub(super) fn inspect(directory: &Path, vouched: bool) -> io::Result<State> {
     // `std::fs::metadata` did, and refuses a regular file with
     // `NotADirectory`, which is the state the reader needs named.
     match authority::open_dir(directory) {
-        Ok(root) => Ok(State::Present(layout::discover_within(
-            root,
-            directory.to_path_buf(),
-        )?)),
+        Ok(root) => Ok(State::Present(layout::discover_within(&root, directory)?)),
         // Absent, or present as something that is not a directory: both are the
         // ordinary eviction, and neither has a layout to discover.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(State::Absent("absent")),

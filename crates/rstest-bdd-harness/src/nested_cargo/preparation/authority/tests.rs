@@ -7,7 +7,11 @@
 //! including absolute link targets the `cap_std` resolver refuses, and a link
 //! loop that has to terminate.
 
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io,
+    path::{Path, PathBuf},
+};
 
 use super::{MAX_SYMLINK_TRAVERSALS, canonical_path, create_dir_all, open_dir, open_parent};
 
@@ -159,6 +163,47 @@ fn a_link_loop_is_reported_rather_than_followed() -> io::Result<()> {
             .to_string()
             .contains("too many levels of symbolic links"),
         "the error must name the loop: {error}"
+    );
+    Ok(())
+}
+
+/// A trailing separator still requires the final component to be a directory.
+///
+/// `Path::components` normalizes the separator away, so without recording the
+/// requirement first, `file/` and a link whose target is `file/` would resolve
+/// to a file where the operating system reports `NotADirectory`.
+#[cfg(unix)]
+#[test]
+fn a_trailing_separator_requires_a_directory() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("actual.json");
+    fs::write(&file, b"{}")?;
+    let spelled_as_directory = PathBuf::from(format!("{}/", file.display()));
+    let error = canonical_path(&spelled_as_directory)
+        .expect_err("a file spelled with a trailing separator is not a directory");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a trailing separator must keep requiring a directory: {error}"
+    );
+
+    let link = directory.path().join("alias.json");
+    std::os::unix::fs::symlink(format!("{}/", file.display()), &link)?;
+    let error = canonical_path(&link)
+        .expect_err("a link whose target ends in a separator requires a directory");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a link target's trailing separator must keep requiring a directory: {error}"
+    );
+
+    let nested = directory.path().join("nested");
+    fs::create_dir(&nested)?;
+    let spelled_as_directory = PathBuf::from(format!("{}/", nested.display()));
+    assert_eq!(
+        canonical_path(&spelled_as_directory)?,
+        canonical_path(&nested)?,
+        "a directory spelled with a trailing separator must still resolve"
     );
     Ok(())
 }

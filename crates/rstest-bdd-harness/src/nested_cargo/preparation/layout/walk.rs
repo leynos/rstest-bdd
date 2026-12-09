@@ -13,6 +13,7 @@
 //! points at, and the walk never leaves the tree it was opened on.
 
 use std::{
+    ffi::OsString,
     io,
     path::{Path, PathBuf},
 };
@@ -25,9 +26,12 @@ use super::{INCREMENTAL, Layout, MAX_DEPTH, dep_info_stem, is_fingerprint_store}
 struct Listing {
     /// Every entry name, sorted.
     names: Vec<String>,
-    /// The directories the walk may enter, with the logical path each was
-    /// named by.
-    subdirectories: Vec<(Dir, PathBuf)>,
+    /// The directories the walk may enter, with the name each was listed under
+    /// and the logical path it was reached by. The name is kept rather than an
+    /// open handle so a directory's width cannot exhaust the process's
+    /// descriptors: each child is opened when it is visited and dropped
+    /// afterwards.
+    subdirectories: Vec<(OsString, PathBuf)>,
 }
 
 /// Discover the unit and fingerprint directories below an open `profile`.
@@ -44,31 +48,44 @@ struct Listing {
 /// refuse the preparation rather than be read as an empty one, which is the
 /// unsafe direction.
 pub(in crate::nested_cargo::preparation) fn discover_within(
-    root: Dir,
-    profile: PathBuf,
+    root: &Dir,
+    profile: &Path,
 ) -> io::Result<Layout> {
     let mut layout = Layout::default();
-    let mut pending = vec![(root, profile, 0_usize)];
-    while let Some((directory, path, depth)) = pending.pop() {
-        // `depth == 0` is the profile itself, so its children are the level
-        // Cargo's incremental cache lives at.
-        let listing = listing_of(&directory, depth == 0, &path)?;
-        classify(&path, &listing, &mut layout);
-        if depth < MAX_DEPTH {
-            pending.extend(
-                listing
-                    .subdirectories
-                    .into_iter()
-                    .map(|(subdirectory, path)| (subdirectory, path, depth + 1)),
-            );
-        }
-    }
+    visit(root, profile, 0, &mut layout)?;
     // Sorted so the record built from these paths — and therefore the stamp
     // written from it — is stable across runs. `read_dir` order is the
     // filesystem's, and an unsorted list would rewrite the stamp every time.
     layout.units.sort();
     layout.fingerprints.sort();
     Ok(layout)
+}
+
+/// Record `directory` and walk the subdirectories below it, depth first.
+///
+/// The recursion holds one open handle per level rather than one per listed
+/// entry, so a profile whose `build/` tree is thousands of directories wide
+/// cannot exhaust the process's descriptors. The depth bound keeps the stack
+/// and the handles it holds bounded as well.
+///
+/// # Errors
+///
+/// As [`discover_within`].
+fn visit(directory: &Dir, path: &Path, depth: usize, layout: &mut Layout) -> io::Result<()> {
+    // `depth == 0` is the profile itself, so its children are the level Cargo's
+    // incremental cache lives at.
+    let listing = listing_of(directory, depth == 0, path)?;
+    classify(path, &listing, layout);
+    if depth >= MAX_DEPTH {
+        return Ok(());
+    }
+    for (name, child_path) in listing.subdirectories {
+        // Opened for exactly this subtree and dropped before the next sibling,
+        // so the live handle count is the depth, not the width.
+        let child = directory.open_dir(&name)?;
+        visit(&child, &child_path, depth + 1, layout)?;
+    }
+    Ok(())
 }
 
 /// Record what `directory` contributes to `layout`.
@@ -129,8 +146,7 @@ fn listing_of(directory: &Dir, prune_incremental: bool, logical: &Path) -> io::R
         let entry = entry?;
         if is_walkable(&entry, prune_incremental)? {
             let name = entry.file_name();
-            let subdirectory = entry.open_dir()?;
-            subdirectories.push((subdirectory, logical.join(&name)));
+            subdirectories.push((name.clone(), logical.join(&name)));
         }
         names.push(entry.file_name().to_string_lossy().into_owned());
     }

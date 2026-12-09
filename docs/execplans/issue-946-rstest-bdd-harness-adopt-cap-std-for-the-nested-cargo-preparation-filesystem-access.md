@@ -111,9 +111,19 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       the new code — `or_fun_call` on `unwrap_or(Path::new("."))` and
       `needless_pass_by_value` on the walk's logical path. Both are fixed, and
       the re-run's Clippy pass compiles `rstest-bdd-harness` without error.
-- [ ] Milestone 4: finish `make lint`, and the feasible part of `make test`
-      (local `make test` is blocked by issue #1020 on a loaded host), then
-      CodeRabbit.
+- [x] 2026-12-09: the full workspace Clippy pass finished cleanly in 84m38s
+      (`Finished dev profile`), the scoped rustdoc pass in 19m28s with
+      `--cfg docsrs -D warnings`, and the scoped Whitaker suite in 38m34s.
+      The full `make lint` recipe was stopped during its workspace-wide
+      `cargo doc` phase because the host's background limit could not cover
+      it; every step that reads the changed crate has a verdict.
+- [x] 2026-12-09: first CodeRabbit review raised three findings, all valid and
+      fixed: the discovery walk now holds one directory handle per level
+      instead of one per listed entry, `canonical_path` preserves a trailing
+      separator as a directory requirement, and the plan's verification grep
+      pattern uses single backslashes.
+- [ ] Milestone 4: re-run the suite and the affected lint steps, re-request
+      CodeRabbit, and record the local `make test` blocker (#1020).
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -155,6 +165,9 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
   resolver uses `read_link_contents`, which returns the raw target, and decides
   whether to re-anchor at another volume root itself. The absolute-target tests
   caught this.
+- The depth-first walk changed `discover_within`'s parameters from owned to
+  borrowed, because it no longer moves them into a worklist. Clippy's
+  `needless_pass_by_value` caught the stale signatures after the review fix.
 - `Dir::metadata` follows a link only while it stays inside the capability, so
   the Cargo-config presence probe and the record-directory scan misread a link
   to an absolute target. `authority::metadata` resolves the path first and
@@ -231,6 +244,6 @@ plan's risk list asked for.
    completed milestone; logs under `/tmp` named by action and branch.
 3. `coderabbit review --agent` after each major milestone; clear all concerns.
 4. Confirm no `std::fs` remains in `preparation/` outside `#[cfg(test)]`
-   (`grep -rn 'std::fs\\|\\bfs::'`).
+   (`grep -rn 'std::fs\|\bfs::'`).
 5. Confirm `git diff` leaves the stamp grammar and recorded-name ordering
    untouched.
