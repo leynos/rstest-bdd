@@ -201,9 +201,12 @@ where
 
 /// Render a localized message using a specific Fluent loader.
 ///
-/// This is the loader-explicit counterpart to [`message_with_args`]. The
-/// runtime uses it when it already holds the loader a caller supplied, so a
-/// formatted diagnostic and the loader that formatted it stay together.
+/// This is the loader-explicit counterpart to [`message_with_args`] and an
+/// implementation interface between the harness and the runtime, hidden from
+/// the generated documentation. The runtime uses it when it already holds the
+/// loader a caller supplied, so a formatted diagnostic and the loader that
+/// formatted it stay together. Use [`message_with_args`] instead unless you
+/// are implementing that cross-crate path.
 ///
 /// # Examples
 /// ```
@@ -218,6 +221,7 @@ where
 /// });
 /// assert!(rendered.contains("Example"));
 /// ```
+#[doc(hidden)]
 #[must_use]
 pub fn message_with_loader<F>(loader: &FluentLanguageLoader, id: &str, configure: F) -> String
 where
@@ -231,7 +235,10 @@ where
 /// Run a callback against the active thread-local or global loader.
 ///
 /// A thread-local scope installed by [`ScopedLocalization`] shadows the global
-/// loader for the current thread; otherwise the global loader is used.
+/// loader for the current thread; otherwise the global loader is used. This is
+/// an implementation interface between the harness and the runtime, hidden
+/// from the generated documentation; use [`message`] or [`message_with_args`]
+/// instead unless you are implementing that shared-loader path.
 ///
 /// # Examples
 /// ```
@@ -239,6 +246,7 @@ where
 /// let message = with_loader(|loader| loader.get("assert-step-err-success"));
 /// assert!(!message.is_empty());
 /// ```
+#[doc(hidden)]
 #[must_use]
 pub fn with_loader<R>(callback: impl FnOnce(&FluentLanguageLoader) -> R) -> R {
     OVERRIDE_LOADER.with(|cell| {

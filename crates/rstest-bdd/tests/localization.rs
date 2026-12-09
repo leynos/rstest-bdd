@@ -147,3 +147,35 @@ fn message_helpers_use_active_locale() {
     // Keep the scoped localization active for the lifetime of the assertion.
     let _ = &guard;
 }
+
+/// A payload with neither `Display` nor `Debug`, forcing the localized
+/// opaque-payload arm of [`rstest_bdd::panic_message`].
+struct Opaque;
+
+/// Captures the boxed payload produced by [`std::panic::panic_any`].
+fn opaque_payload() -> Box<dyn std::any::Any + Send> {
+    match std::panic::catch_unwind(|| std::panic::panic_any(Opaque)) {
+        Err(payload) => payload,
+        Ok(()) => panic!("panic_any must unwind with the opaque payload"),
+    }
+}
+
+#[test]
+fn runtime_reexports_render_the_scoped_opaque_payload() {
+    let payload = opaque_payload();
+    let guard = ScopedLocalization::new(&[langid!("fr")]).expect("failed to scope French locale");
+
+    let through_runtime = strip_directional_isolates(&rstest_bdd::panic_message(payload.as_ref()));
+    let through_harness =
+        strip_directional_isolates(&rstest_bdd_harness::panic_message(payload.as_ref()));
+
+    for rendered in [&through_runtime, &through_harness] {
+        assert!(
+            rendered.contains("charge utile de panique non affichable"),
+            "the scoped French catalogue must render the opaque payload through both \
+             re-exported paths, got: {rendered}",
+        );
+    }
+    // Keep the scoped localization active for the lifetime of the assertions.
+    let _ = &guard;
+}
