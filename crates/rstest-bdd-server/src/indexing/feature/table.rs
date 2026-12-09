@@ -143,28 +143,30 @@ impl IndexedExamplesTable {
 
 /// Scan contiguous pipe rows after the header within a table slice.
 fn data_row_spans_in(table_text: &str, base: usize) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let mut header_seen = false;
+    let mut lines = table_lines(table_text);
+    let Some(_header) = lines.find(|(line, _)| is_pipe_row(line)) else {
+        return Vec::new();
+    };
+    lines
+        .take_while(|(line, _)| is_pipe_row(line))
+        .filter_map(|(line, offset)| pipe_row_span(line, base.saturating_add(offset)))
+        .collect()
+}
+
+/// Yield each table line without its line ending and its byte offset.
+fn table_lines(table_text: &str) -> impl Iterator<Item = (&str, usize)> {
     let mut offset = 0usize;
-    for line in table_text.split_inclusive('\n') {
+    table_text.split_inclusive('\n').map(move |line| {
         let line_no_nl = line.strip_suffix('\n').unwrap_or(line);
         let line_no_cr = line_no_nl.strip_suffix('\r').unwrap_or(line_no_nl);
-        let is_pipe_row = LineContent::new(line_no_cr).trim_start().starts_with('|');
-        if is_pipe_row {
-            if header_seen {
-                if let Some(span) = pipe_row_span(line_no_cr, base.saturating_add(offset)) {
-                    spans.push(span);
-                }
-            } else {
-                header_seen = true;
-            }
-        } else if header_seen {
-            break;
-        }
+        let line_offset = offset;
         offset = offset.saturating_add(line.len());
-    }
-    spans
+        (line_no_cr, line_offset)
+    })
 }
+
+/// Whether a line is a pipe-delimited table row.
+fn is_pipe_row(line: &str) -> bool { LineContent::new(line).trim_start().starts_with('|') }
 
 /// Span from a row's first pipe through its last pipe, excluding indentation.
 fn pipe_row_span(line: &str, global_line_start: usize) -> Option<Span> {

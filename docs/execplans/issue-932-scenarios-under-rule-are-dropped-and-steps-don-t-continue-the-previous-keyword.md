@@ -189,6 +189,11 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       with `--cfg docsrs -D warnings`, pass; the full-workspace `make lint`
       Clippy stage exceeded the host's background-run cap, so CI remains the
       full workspace lint gate.
+- [x] (2026-12-09 06:30Z) CodeScene flagged Deep, Nested Complexity in
+      `data_row_spans_in` at head `057e2dd2` (10.00 to 9.39). The scanner was
+      split into a flat iterator over table lines plus a pipe-row predicate;
+      `cs review` reports 10.0, and the server indexing suite (10) and scoped
+      server Clippy pass again.
 - [ ] Re-request both hosted assessments against the updated head and clear
       any remaining findings.
 - [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,
