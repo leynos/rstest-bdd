@@ -82,7 +82,7 @@ def _failing_status(command: str) -> bool | None:
         whose inherited status is not established here; None when the command
         is not a status handler.
     """
-    words = command.split()
+    words = command.strip().rstrip(";").split()
     if not words:
         return None
     if words[0] == "false":
@@ -94,7 +94,7 @@ def _failing_status(command: str) -> bool | None:
         # branch whose preceding command may have succeeded, that is zero,
         # so it is not evidence of a failure.
         return False
-    return words[1] != "0"
+    return words[1].rstrip(";") != "0"
 
 
 def _has_failing_branch(lines: list[str], index: int) -> bool:
@@ -147,6 +147,27 @@ def _block_fails(lines: list[str], index: int) -> bool:
     return False
 
 
+def _block_text_fails(block: str) -> bool:
+    """Report whether a one-line ``{ ... }`` block exits non-zero.
+
+    Parameters
+    ----------
+    block : str
+        The brace block, including its braces.
+
+    Returns
+    -------
+    bool
+        True when a command inside the block exits non-zero.
+    """
+    inner = block.strip().removeprefix("{").removesuffix("}").strip()
+    for command in inner.split(";"):
+        failing = _failing_status(command)
+        if failing is not None:
+            return failing
+    return False
+
+
 def _assertion_fails(lines: list[str], index: int) -> bool:
     """Report whether the assertion at *index* propagates a failure.
 
@@ -175,6 +196,9 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
         return True
     tail = line.split("||", 1)[1].strip()
     if tail.startswith("{"):
+        closing = tail.find("}")
+        if closing != -1:
+            return _block_text_fails(tail[: closing + 1])
         return _block_fails(lines, index)
     return bool(_failing_status(tail))
 

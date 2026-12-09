@@ -261,6 +261,12 @@ cover the command, guard, budget, and detector. Like the Windows strict lane,
 it runs on pull requests only, so a semantic merge conflict that breaks the
 feature-off graph after the checks passed is not re-tested on the trunk; the PR
 check is the gate.
+[ADR-0013](adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step)
+and
+[ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md#2026-12-09-a-blocking-gate-builds-with-the-feature-off)
+carry dated addenda recording that this lane supersedes their earlier
+statements that no bespoke Linux test step exists and that no blocking gate
+builds with the feature off.
 
 | Lane                        | Platform | Executed set                                                                                                                                                                                     |
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
