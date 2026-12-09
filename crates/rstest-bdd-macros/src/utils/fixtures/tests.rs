@@ -93,59 +93,35 @@ fn parenthesized_references_are_treated_as_references(#[case] mut sig: syn::Sign
     );
 }
 
-#[test]
-fn result_fixture_extraction_generates_correct_bindings() {
-    let mut sig: syn::Signature = parse_quote! {
-        fn scenario(world: Result<MyWorld, String>)
-    };
-    let (_idents, code) = bind_and_extract(&mut sig).expect("fixture extraction should succeed");
-    let prelude_str: String = code.prelude.iter().map(ToString::to_string).collect();
-    assert!(
-        prelude_str.contains("__rstest_bdd_unwrapped_0"),
-        "prelude should contain unwrap binding, got: {prelude_str}"
-    );
-    assert!(
-        prelude_str.contains('?'),
-        "prelude should contain ? operator for Result unwrap, got: {prelude_str}"
-    );
-    let insert_str: String = code.ctx_inserts.iter().map(ToString::to_string).collect();
-    assert!(
-        insert_str.contains("MyWorld"),
-        "context insert should use inner type MyWorld, got: {insert_str}"
-    );
-    assert!(
-        !insert_str.contains("Result"),
-        "context insert should not reference Result wrapper, got: {insert_str}"
-    );
-}
-
-#[test]
-fn step_result_fixture_extraction_generates_correct_bindings() {
-    let mut sig: syn::Signature = parse_quote! {
-        fn scenario(world: StepResult<MyWorld, String>)
-    };
+#[rstest]
+#[case(parse_quote! { fn scenario(world: Result<MyWorld, String>) }, "Result")]
+#[case(parse_quote! { fn scenario(world: StepResult<MyWorld, String>) }, "StepResult")]
+fn result_like_fixture_extraction_generates_correct_bindings(
+    #[case] mut sig: syn::Signature,
+    #[case] wrapper: &str,
+) {
     let (_idents, code) = bind_and_extract(&mut sig).expect("fixture extraction should succeed");
     assert!(
         code.has_result_fixtures,
-        "StepResult fixture should set has_result_fixtures flag"
+        "{wrapper} fixture should set has_result_fixtures flag"
     );
     let prelude_str: String = code.prelude.iter().map(ToString::to_string).collect();
     assert!(
         prelude_str.contains("__rstest_bdd_unwrapped_0"),
-        "prelude should contain unwrap binding for StepResult, got: {prelude_str}"
+        "{wrapper} prelude should contain the unwrap binding, got: {prelude_str}"
     );
     assert!(
         prelude_str.contains('?'),
-        "prelude should contain ? operator for StepResult unwrap, got: {prelude_str}"
+        "{wrapper} prelude should contain ? for the unwrap, got: {prelude_str}"
     );
     let insert_str: String = code.ctx_inserts.iter().map(ToString::to_string).collect();
     assert!(
         insert_str.contains("MyWorld"),
-        "context insert should use inner type MyWorld, got: {insert_str}"
+        "{wrapper} context insert should use inner type MyWorld, got: {insert_str}"
     );
     assert!(
-        !insert_str.contains("StepResult"),
-        "context insert should not reference StepResult wrapper, got: {insert_str}"
+        !insert_str.contains(wrapper),
+        "{wrapper} context insert should not reference the wrapper, got: {insert_str}"
     );
 }
 
