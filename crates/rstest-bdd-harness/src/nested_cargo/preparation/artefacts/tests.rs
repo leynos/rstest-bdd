@@ -250,9 +250,13 @@ mod records;
 // The shared-profile cases are a third concern again — whose units a stamp may
 // speak about — and get a file of their own for the same reason.
 mod siblings;
-// The replacement cases are a fourth: what the *caller* must exclude from the
-// set the predicate is given, which no test of the predicate alone can reach.
-mod replacements;
-// And a fifth: the records a per-unit store holds directly, which the
+// The variant cases are a fourth: two feature selections of one crate in one
+// profile, with only one evicted. That is the shape the removed
+// hash-substitution rule admitted, and the case that keeps it removed.
+mod variants;
+// The exact-presence comparison is a set relation over arbitrary lists, so a
+// property test beside the examples checks membership, order and multiplicity.
+mod props;
+// And a sixth: the records a per-unit store holds directly, which the
 // directory-per-unit cases above cannot reach.
 mod per_unit_records;

@@ -64,4 +64,11 @@ excluded_crates = [
     # `cap_std::fs::Dir` through the harness would grant no capability and
     # the ambient filesystem is precisely the behaviour under test.
     "feature_rebuild_invalidation",
+    # Integration test crate (crates/rstest-bdd-harness/tests/
+    # variant_admission.rs): writes a throwaway fixture crate beneath Cargo's
+    # integration-test scratch root and drives nested `cargo` commands against
+    # it. The child resolves those paths ambiently, so there is no capability
+    # root to thread through, and the files Cargo leaves are the behaviour
+    # under test.
+    "variant_admission",
 ]
