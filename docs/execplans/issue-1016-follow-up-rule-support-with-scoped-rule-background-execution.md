@@ -137,7 +137,8 @@ only the follow-up commits against the #932 branch.
       isolation, outline freshness, edge cases, selection and tags.
   - [x] Added `tests/features/rule_background/{journal,edge,tagged}` fixtures
         and `tests/rule_background.rs`.
-  - [x] Focused suite passes: 27 behavioural tests.
+  - [x] Focused suite passes: 28 behavioural tests; the runtime reporting
+        suite passes 222 tests.
 - [x] Milestone 2: terminal step source line carried beside generated step
       invocations for sync and async paths; background failure/skip tests.
   - [x] `ScenarioData`/`ScenarioConfig` carry `step_lines`; the regular and
@@ -227,10 +228,11 @@ only the follow-up commits against the #932 branch.
 
 Implementation is complete and published as draft pull request #1029, stacked
 on #932's #1021 at `072cb9aa`. Local focused suites pass: 647 macro tests, 239
-server tests, and 27 behavioural scenarios, including every failure, skip,
-selection, tag, edge, and duplicate-name case. Targeted Clippy passes with
-`-D warnings`. Hosted CI passes every check on the prior code head
-(`8c1710fc`); the final documentation head is validated by its own run.
+server tests, 222 runtime reporting tests, and 28 behavioural scenarios,
+including every failure, skip, selection, tag, edge, and duplicate-name case.
+Targeted Clippy passes with `-D warnings`. Hosted CI passes every check on the
+prior code head (`8c1710fc`); the final documentation head is validated by its
+own run.
 
 CodeScene initially flagged the skip generator as a 70-line method and the
 executor-loop generators for five arguments. Extracting the forced-failure
