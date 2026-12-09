@@ -112,6 +112,21 @@ def test_the_preparation_must_come_before_the_suite() -> None:
     assert_reported("\n".join(lines), "prepare the fixtures before")
 
 
+def test_a_missing_errexit_declaration_is_refused() -> None:
+    """Without errexit a failed probe does not stop the step."""
+    script = VALID_SCRIPT.replace("set -euo pipefail\n", "")
+    assert_reported(script, "must declare 'set -euo pipefail'")
+
+
+def test_disabling_errexit_is_refused() -> None:
+    """A later ``set +e`` would make the probes advisory."""
+    script = VALID_SCRIPT.replace(
+        "set -euo pipefail\n",
+        "set -euo pipefail\nset +e\n",
+    )
+    assert_reported(script, "must not disable errexit")
+
+
 def test_a_suite_test_filter_is_refused() -> None:
     """A positional filter would run a subset while looking like the suite."""
     script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} runner_cancel\n")

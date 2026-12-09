@@ -17,7 +17,6 @@ feature_off_commands : The command-shape contract that shares ``script_lines``.
 """
 
 import re
-import shlex
 
 #: A quoted shell span or a backslash-escaped character. A double-quoted
 #: span may contain escaped quotes and backslashes; a single-quoted span may
@@ -27,7 +26,7 @@ _QUOTED_OR_ESCAPED = re.compile(_SHELL_LITERAL)
 _SHELL_SEGMENT = re.compile(rf"(?:{_SHELL_LITERAL})|;")
 _BLOCK_END = re.compile(rf"(?:{_SHELL_LITERAL})|\}}")
 #: Shell keywords that make a handler's failure path conditional.
-_CONTROL_FLOW_KEYWORDS = frozenset({
+_CONTROL_FLOW_KEYWORDS = frozenset((
     "if",
     "then",
     "else",
@@ -41,7 +40,7 @@ _CONTROL_FLOW_KEYWORDS = frozenset({
     "function",
     "do",
     "done",
-})
+))
 
 
 def script_lines(step: dict[str, object]) -> list[str]:
@@ -334,8 +333,14 @@ def assertion_fails(lines: list[str], index: int) -> bool:
         True when a failed assertion still fails the step.
     """
     line = lines[index]
-    context = lines[index - 1] if index else ""
-    checks = ("&&" in line, "!" in context, _has_control_flow(f"{context} {line}"))
+    context = " ".join(lines[:index])
+    checks = (
+        "&&" in line,
+        "!" in context,
+        "{" in _unquoted(context),
+        _has_background_operator(line),
+        _has_control_flow(f"{context} {line}"),
+    )
     if any(checks):
         return False
     if "||" not in line:
@@ -367,34 +372,3 @@ def has_failing_branch(lines: list[str], index: int) -> bool:
         True when a non-zero exit appears before the closing ``fi``.
     """
     return _lines_fail(lines, index, "fi")
-
-
-def _is_inverting_option(word: str) -> bool:
-    """Report whether one grep argument selects inverted matching."""
-    if not word.startswith("-") or word.startswith("--"):
-        return False
-    return "v" in word[1:]
-
-
-def grep_inverting(line: str) -> bool:
-    """Report whether a ``grep`` command inverts its match.
-
-    A positive assertion must fire when the marker is present, and the
-    negative assertion must fire when it is absent. ``-v``/``--invert-match``
-    swaps those meanings while leaving every substring the caller looks for in
-    place.
-
-    Parameters
-    ----------
-    line : str
-        The assertion line.
-
-    Returns
-    -------
-    bool
-        True when the grep is inverted.
-    """
-    for word in shlex.split(line):
-        if word == "--invert-match" or _is_inverting_option(word):
-            return True
-    return False

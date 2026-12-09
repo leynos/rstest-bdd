@@ -21,11 +21,11 @@ feature_off_lane : The lane identity, command shape, and guard contracts.
 
 import dataclasses
 import re
+import shlex
 import typing as typ
 
 from feature_off_shell import (
     assertion_fails,
-    grep_inverting,
     has_failing_branch,
     script_lines,
 )
@@ -119,6 +119,37 @@ def _negative_line(line: str) -> bool:
         and FEATURE_MARKER in line
         and "$without_default" in line
     )
+
+
+def _is_inverting_option(word: str) -> bool:
+    """Report whether one grep argument selects inverted matching."""
+    if not word.startswith("-") or word.startswith("--"):
+        return False
+    return "v" in word[1:]
+
+
+def grep_inverting(line: str) -> bool:
+    """Report whether a ``grep`` command inverts its match.
+
+    A positive assertion must fire when the marker is present, and the
+    negative assertion must fire when it is absent. ``-v``/``--invert-match``
+    swaps those meanings while leaving every substring the caller looks for in
+    place.
+
+    Parameters
+    ----------
+    line : str
+        The assertion line.
+
+    Returns
+    -------
+    bool
+        True when the grep is inverted.
+    """
+    for word in shlex.split(line):
+        if word == "--invert-match" or _is_inverting_option(word):
+            return True
+    return False
 
 
 class _Locator(typ.Protocol):

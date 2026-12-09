@@ -42,6 +42,8 @@ EXPECTED_TEST_COMMANDS = 2
 _VALUE_OPTIONS = ("-p", "--package")
 #: Options that print cargo's help instead of running the suite.
 HELP_OPTIONS = frozenset({"-h", "--help"})
+#: The errexit and pipefail options the probe assertions rely on.
+REQUIRED_SHELL_OPTIONS = "set -euo pipefail"
 
 
 def _is_test_command(line: str) -> bool:
@@ -253,6 +255,18 @@ def _preparation_violations(commands: list[str]) -> list[str]:
     return violations
 
 
+def _shell_option_violations(step: dict[str, object]) -> list[str]:
+    """Return a violation unless errexit and pipefail protect the script."""
+    lines = script_lines(step)
+    if any("+e" in line.split() for line in lines if line.startswith("set ")):
+        return ["must not disable errexit; the probe assertions rely on it"]
+    if REQUIRED_SHELL_OPTIONS not in lines:
+        return [
+            f"must declare {REQUIRED_SHELL_OPTIONS!r} so a failed probe stops the step"
+        ]
+    return []
+
+
 def feature_off_command_violations(step: dict[str, object]) -> list[str]:
     """Return every way the lane's script fails to select the intended graph.
 
@@ -276,6 +290,7 @@ def feature_off_command_violations(step: dict[str, object]) -> list[str]:
     """
     commands = [line for line in script_lines(step) if _is_test_command(line)]
     return [
+        *_shell_option_violations(step),
         *_selection_violations(commands),
         *_preparation_violations(commands),
         *probe_violations(step),

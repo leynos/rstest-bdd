@@ -189,6 +189,33 @@ def test_a_multiline_conditional_positive_assertion_is_refused() -> None:
     assert_reported(script, "must assert")
 
 
+def test_an_intervening_command_does_not_hide_the_condition() -> None:
+    """A command between ``if`` and ``grep`` leaves ``grep`` conditional."""
+    conditional = (
+        "if\n"
+        "  true\n"
+        "  grep -qF 'diagnostics' <<<\"$with_default\"\n"
+        "then\n"
+        "  echo marker-present\n"
+        "fi"
+    )
+    script = VALID_SCRIPT.replace(POSITIVE, conditional)
+    assert_reported(script, "must assert")
+
+
+def test_a_backgrounded_positive_assertion_is_refused() -> None:
+    """A backgrounded ``grep`` failure is not observable as the step's status."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} &")
+    assert_reported(script, "must assert")
+
+
+def test_a_function_bodied_positive_assertion_is_refused() -> None:
+    """A never-called function body would not execute the assertion."""
+    body = f"f() {{\n  {POSITIVE}\n}}"
+    script = VALID_SCRIPT.replace(POSITIVE, body)
+    assert_reported(script, "must assert")
+
+
 def test_a_negated_positive_assertion_is_refused() -> None:
     """A ``!`` prefix inverts the status and hides it from ``set -e``."""
     script = VALID_SCRIPT.replace(POSITIVE, f"! {POSITIVE}")
