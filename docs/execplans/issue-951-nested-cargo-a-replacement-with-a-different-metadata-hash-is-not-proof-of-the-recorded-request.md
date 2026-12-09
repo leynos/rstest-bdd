@@ -156,6 +156,10 @@ support module.
   progressively warm; resume `make prepare-nested-fixtures` followed by the
   filtered `make nextest-run` until both complete. This is shared-host
   queueing, not a gate failure.
+- [x] (2026-12-09 04:00Z) Split the long test and eviction loop into named
+  helpers to clear the hosted CodeScene findings and Clippy's line limit; local
+  `cs delta` reports no findings. Pushed as `47c9bdbd`; the new hosted CI run
+  is in progress.
 - [ ] `EP-M3` documentation, ExecPlan evidence, and repository gates are
   complete.
 
@@ -223,6 +227,13 @@ support module.
   queued build on this host, not a hang. The host guidance says to allow for
   queueing in timeouts; CI's queue is short, so its hang detector stays at 600
   seconds. Date/Author: 2026-12-09, implementing agent.
+- D7. Decision: split the long end-to-end test and the eviction loop into named
+  helpers. Rationale: the first pushed head failed the hosted CodeScene review
+  on a 110-line method and on `evict_recorded`'s nesting and cyclomatic
+  complexity, and the Linux lint step failed on the same over-long method.
+  After the split, local `cs delta` reports no findings and every helper has a
+  single named responsibility; the fixture and assertions are unchanged.
+  Date/Author: 2026-12-09, implementing agent.
 
 ## Outcomes & retrospective
 
