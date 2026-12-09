@@ -717,6 +717,7 @@ dependencies = [
 name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
+ "cap-std",
  "cargo_metadata",
  "fluent",
  "i18n-embed",
