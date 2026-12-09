@@ -203,9 +203,20 @@ mod tests {
 
     use async_lsp::ClientSocket;
     use metrics::with_local_recorder;
+    use tokio::sync::oneshot;
 
     use super::*;
     use crate::{config::ServerConfig, handlers::workspace_metrics::WorkspaceRecorder};
+
+    struct CancellationSignal(Option<oneshot::Sender<()>>);
+
+    impl Drop for CancellationSignal {
+        fn drop(&mut self) {
+            if let Some(sender) = self.0.take() {
+                let _ = sender.send(());
+            }
+        }
+    }
 
     #[test]
     fn deferred_replay_delivery_failure_records_a_bounded_outcome() {
@@ -226,8 +237,20 @@ mod tests {
         let mut state = ServerState::new(ServerConfig::default());
         let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
-        let task = tokio::spawn(pending::<()>());
+        let (cancelled_sender, cancelled) = oneshot::channel();
+        let (started_sender, started) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            let _signal = CancellationSignal(Some(cancelled_sender));
+            if started_sender.send(()).is_err() {
+                return;
+            }
+            pending::<()>().await;
+        });
         state.workspace_lifecycle_mut().replace_task(task);
+        assert!(
+            started.await.is_ok(),
+            "the workspace task should start before the stale replay"
+        );
         let path = PathBuf::from("stale.feature");
         let index = index_feature_source(path.clone(), "Feature: stale\n")
             .expect("feature source should index");
@@ -249,13 +272,12 @@ mod tests {
                 .is_current(current_initialization_id)
         );
         assert!(state.feature_index(&path).is_none());
-        let Some(task) = state.workspace_lifecycle_mut().take_task() else {
-            panic!("the current workspace task should remain retained");
-        };
-        task.abort();
-        let Err(error) = task.await else {
-            panic!("the pending workspace task should be cancelled");
-        };
-        assert!(error.is_cancelled());
+
+        state.begin_workspace_initialization(Vec::new(), true);
+
+        assert!(
+            cancelled.await.is_ok(),
+            "a retry should abort the task retained across the stale replay"
+        );
     }
 }

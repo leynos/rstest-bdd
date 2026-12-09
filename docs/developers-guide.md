@@ -5160,9 +5160,12 @@ abstraction, so this sub-struct is the single owner.
 The behaviour is pinned by the retry, deferred-save, and delivery-failure tests
 under `crates/rstest-bdd-server/src/handlers/lifecycle/tests/`, by the
 stale-replay test in `handlers/deferred_replay.rs`, by the task-cancellation
-test in `server/lifecycle.rs`, and by the `proptest` transition invariants in
-the same module (stale-finish rejection, clearing on `begin`, queue bounds, and
-identifier wrap-around).
+test in `server/lifecycle.rs`, and by the `proptest` transition invariants and
+the forced document-limit rejection test in the same module (stale-finish
+rejection, clearing on `begin`, bounded queue admission through
+`WorkspaceLifecycle`, and identifier wrap-around). The `pub(super)` boundary is
+pinned by the `lifecycle_transaction_private` trybuild compile-fail fixture
+under `crates/rstest-bdd-server/tests/fixtures_workspace_discovery/`.
 
 ### Bounded indexing metrics
 
