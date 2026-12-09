@@ -78,10 +78,13 @@ are kept without giving every caller ambient access.
   depth limit, rather than one per listed entry. A profile whose `build/` tree
   is thousands of directories wide therefore cannot exhaust the process's
   descriptors.
-- `canonical_path` records a trailing separator on the path or on a link's
-  target and requires the final component to be a directory, because
-  `Path::components` normalizes the separator away and the operating system
-  does not.
+- `canonical_path` records a trailing separator or a final `.` on the path or
+  on a link's target and requires the final component to be a directory, because
+  `Path::components` normalizes both away and the operating system does not.
+- A named symlink root records the same path provenance an ordinary named file
+  does: the directory holding the link resolves the relative path-valued keys
+  in a Cargo configuration, so relocating the link changes the build even when
+  its target and contents do not.
 - On Windows `canonical_path` returns the ordinary spelling from
   `std::path::absolute`, not the verbatim (`\\?\`) form `std::fs::canonicalize`
   produces. The identity is internal to the walk and consistent, so the

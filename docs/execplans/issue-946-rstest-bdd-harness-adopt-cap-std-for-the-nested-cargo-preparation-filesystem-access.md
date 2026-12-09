@@ -122,8 +122,15 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       instead of one per listed entry, `canonical_path` preserves a trailing
       separator as a directory requirement, and the plan's verification grep
       pattern uses single backslashes.
-- [ ] Milestone 4: re-run the suite and the affected lint steps, re-request
-      CodeRabbit, and record the local `make test` blocker (#1020).
+- [x] 2026-12-09: the second review raised two more, also valid and fixed: a
+      final `.` component (as in `file/.`) requires a directory just as a
+      trailing separator does, and a named symlink root now records the same
+      path provenance as a named file. Clippy then required
+      `Option::is_none_or` in place of the new match. Re-requested gates:
+      Clippy 6m21s, rustdoc 27m00s, Whitaker 37m31s, all clean.
+- [ ] Milestone 4: the final harness suite on the re-worked resolver, then
+      CodeRabbit to convergence, and record the local `make test` blocker
+      (#1020).
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

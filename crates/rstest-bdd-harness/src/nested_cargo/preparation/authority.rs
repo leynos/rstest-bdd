@@ -95,10 +95,10 @@ pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> {
 /// absolute target in the same way, so the raw contents are read with
 /// [`Dir::read_link_contents`] and resolved here. The components are resolved
 /// one at a time, holding a capability on the directory reached so far and
-/// re-anchoring only when a link's target leaves it. A trailing separator on
-/// the path or on a link's target is preserved as the requirement that the
-/// final component be a directory, which `Path::components` would otherwise
-/// normalize away.
+/// re-anchoring only when a link's target leaves it. A trailing separator or a
+/// final `.` on the path or on a link's target is preserved as the requirement
+/// that the final component be a directory, which `Path::components` would
+/// otherwise normalize away.
 ///
 /// # Errors
 ///
@@ -112,11 +112,12 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
     if path.as_os_str().is_empty() {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
-    // `Path::components` normalizes a trailing separator away, but the
-    // operating system treats one as a requirement that the final component be
-    // a directory. The requirement is recorded before the path is taken apart
-    // and re-applied to every link target that ends in one.
-    let mut wants_directory = has_trailing_separator(path);
+    // `Path::components` normalizes a trailing separator and a final `.`
+    // component away, but the operating system treats either as a requirement
+    // that the final component be a directory. The requirement is recorded
+    // before the path is taken apart and re-applied to every link target that
+    // ends in one.
+    let mut wants_directory = requires_directory(path);
     let absolute = std::path::absolute(path)?;
     let Some((root, mut pending)) = split_volume(&absolute) else {
         return Err(io::Error::new(
@@ -152,7 +153,7 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
                     // whether to re-anchor at another volume root.
                     let target = directory.read_link_contents(&component)?;
                     if pending.is_empty() {
-                        wants_directory |= has_trailing_separator(&target);
+                        wants_directory |= requires_directory(&target);
                     }
                     if target.is_absolute() {
                         let Some((target_root, target_rest)) = split_volume(&target) else {
@@ -192,16 +193,32 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
     Ok(resolved)
 }
 
-/// Whether `path` ends with a separator, which requires a directory.
+/// Whether `path` spells its final component in a way that requires a
+/// directory.
 ///
-/// [`Path::components`] normalizes a trailing separator away, so the resolver
-/// records the requirement before taking the path apart. On Windows both
-/// separators count.
-fn has_trailing_separator(path: &Path) -> bool {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .last()
-        .is_some_and(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
+/// A trailing separator and a final `.` component both ask the operating
+/// system for a directory, and [`Path::components`] normalizes both away, so
+/// the resolver records the requirement before taking the path apart. On
+/// Windows both separators count. A final `..` needs no record of its own: its
+/// preceding component is opened while other components remain, which refuses
+/// a file there with `NotADirectory` already.
+fn requires_directory(path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_separator = |byte: u8| byte == b'/' || (cfg!(windows) && byte == b'\\');
+    let Some(&last) = bytes.last() else {
+        return false;
+    };
+    if is_separator(last) {
+        return true;
+    }
+    if last != b'.' {
+        return false;
+    }
+    // `None` here means the path is exactly `.`.
+    bytes
+        .len()
+        .checked_sub(2)
+        .is_none_or(|index| bytes.get(index).is_some_and(|byte| is_separator(*byte)))
 }
 
 /// The metadata of `path`, following symbolic links with the operating

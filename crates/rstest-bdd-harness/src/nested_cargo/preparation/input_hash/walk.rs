@@ -165,6 +165,15 @@ fn hash_symlink(
     ancestors: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
     entry.name.to_string_lossy().hash(hasher);
+    // A named symlink root contributes the same provenance an ordinary named
+    // file does: the directory the link lives in is what resolves a relative
+    // path-valued key in a Cargo configuration, so relocating the link changes
+    // the build even when its target and contents do not. Walking a link found
+    // below a root is covered by the names above it, exactly as for a file.
+    if ancestors.is_empty() {
+        PROVENANCE_KIND.hash(hasher);
+        entry.path.to_string_lossy().hash(hasher);
+    }
     // The target may lie outside the directory holding the link, which that
     // directory's capability is not allowed to follow. Resolving it with the
     // operating system's own rules is the module's one deliberate expansion of

@@ -197,14 +197,46 @@ fn a_trailing_separator_requires_a_directory() -> io::Result<()> {
         "a link target's trailing separator must keep requiring a directory: {error}"
     );
 
+    let spelled_with_dot = PathBuf::from(format!("{}/.", file.display()));
+    let error = canonical_path(&spelled_with_dot)
+        .expect_err("a file spelled with a final `.` is not a directory");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a final `.` component must keep requiring a directory: {error}"
+    );
+
+    let link_with_dot = directory.path().join("alias-dot.json");
+    std::os::unix::fs::symlink(format!("{}/.", file.display()), &link_with_dot)?;
+    let error = canonical_path(&link_with_dot)
+        .expect_err("a link whose target ends in `/.` requires a directory");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a link target's final `.` must keep requiring a directory: {error}"
+    );
+
+    let spelled_parent = PathBuf::from(format!("{}/..", file.display()));
+    let error =
+        canonical_path(&spelled_parent).expect_err("a file cannot be traversed to its parent");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a `..` after a file must refuse it rather than pop lexically: {error}"
+    );
+
     let nested = directory.path().join("nested");
     fs::create_dir(&nested)?;
-    let spelled_as_directory = PathBuf::from(format!("{}/", nested.display()));
-    assert_eq!(
-        canonical_path(&spelled_as_directory)?,
-        canonical_path(&nested)?,
-        "a directory spelled with a trailing separator must still resolve"
-    );
+    for spelling in [
+        format!("{}/", nested.display()),
+        format!("{}/.", nested.display()),
+    ] {
+        assert_eq!(
+            canonical_path(Path::new(&spelling))?,
+            canonical_path(&nested)?,
+            "a directory spelled with `{spelling}` must still resolve"
+        );
+    }
     Ok(())
 }
 
