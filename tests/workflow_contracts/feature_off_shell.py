@@ -23,7 +23,7 @@ import shlex
 #: A quoted shell span or a backslash-escaped character. A double-quoted
 #: span may contain escaped quotes and backslashes; a single-quoted span may
 #: not, as in the shell.
-_SHELL_LITERAL = r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
+_SHELL_LITERAL = r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
 _QUOTED_OR_ESCAPED = re.compile(_SHELL_LITERAL)
 _SHELL_SEGMENT = re.compile(rf"(?:{_SHELL_LITERAL})|;")
 #: Shell keywords that make a handler's failure path conditional.
@@ -84,22 +84,28 @@ def _failing_status(command: str) -> bool | None:
         True for ``false`` or an ``exit``/``return`` with a non-zero status;
         False for ``exit 0``/``return 0`` and for a bare ``exit``/``return``,
         whose inherited status is not established here; None when the command
-        is not a status handler.
+        is not a status handler or carries an operator that could change when
+        it runs.
     """
+    if _has_unsafe_operator(command):
+        return None
     words = command.strip().rstrip(";").split()
-    if not words:
+    if not words or words[0] not in {"false", "exit", "return"}:
         return None
     if words[0] == "false":
         return True
-    if words[0] not in {"exit", "return"}:
-        return None
     if len(words) == 1:
         # A bare exit or return inherits the last command's status. In a
         # branch whose preceding command may have succeeded, that is zero,
         # so it is not evidence of a failure.
         return False
+    return _status_fails(words[1])
+
+
+def _status_fails(token: str) -> bool:
+    """Report whether an ``exit``/``return`` status token is non-zero modulo 256."""
     try:
-        status = int(words[1].rstrip(";"), 10)
+        status = int(token.rstrip(";"), 10)
     except ValueError:
         # An unknown status is not evidence of a failure.
         return False
@@ -145,6 +151,94 @@ def _has_control_flow(text: str) -> bool:
     return bool(_CONTROL_FLOW_KEYWORDS & words)
 
 
+def _has_background_operator(text: str) -> bool:
+    """Report whether *text* backgrounds a command with an unquoted ``&``.
+
+    ``>&2`` and ``&>file`` are redirections, not background operators. Any
+    other unquoted ``&`` makes the command's completion unobservable, so the
+    validator rejects the form.
+
+    Returns
+    -------
+    bool
+        True when an unquoted, non-redirection ``&`` is present.
+    """
+    syntax = _unquoted(text)
+    for index, char in enumerate(syntax):
+        if char != "&":
+            continue
+        before = syntax[index - 1] if index else ""
+        after = syntax[index + 1] if index + 1 < len(syntax) else ""
+        if before == ">" or after == ">":
+            continue
+        return True
+    return False
+
+
+def _has_unsafe_operator(text: str) -> bool:
+    """Report whether *text* carries an operator this validator cannot prove.
+
+    Returns
+    -------
+    bool
+        True when a background, compound, or control-flow operator is present.
+    """
+    checks = (
+        _has_background_operator,
+        _has_compound_operator,
+        _has_control_flow,
+    )
+    return any(check(text) for check in checks)
+
+
+def _is_permitted_echo(command: str) -> bool:
+    """Report whether *command* is a plain diagnostic ``echo``.
+
+    The failing handler may print a message before its unconditional status.
+    Only an ``echo`` with no shell operators, apart from a ``>&2`` or ``&>``
+    redirection, is accepted; everything else could change what runs.
+
+    Returns
+    -------
+    bool
+        True when the command is a plain ``echo`` with no unsafe operator.
+    """
+    if _has_unsafe_operator(command):
+        return False
+    syntax = _unquoted(command).replace(">&2", " ").replace("&>", " ")
+    if any(char in syntax for char in ";&|()<>"):
+        return False
+    words = syntax.split()
+    return bool(words) and words[0] == "echo"
+
+
+def _commands_fail(commands: list[str]) -> bool:
+    """Report whether a command sequence ends in an unconditional failure.
+
+    The sequence may contain plain diagnostic ``echo`` commands before one
+    status command, and nothing after it. An ``exit 0``/``return 0`` stops the
+    sequence successfully, so it is not a failure.
+
+    Returns
+    -------
+    bool
+        True when the sequence ends in exactly one unconditional failure.
+    """
+    failing = False
+    for command in (candidate for candidate in commands if candidate.strip()):
+        status = _failing_status(command)
+        if status is True:
+            if failing:
+                return False
+            failing = True
+            continue
+        if status is False:
+            return False
+        if failing or not _is_permitted_echo(command):
+            return False
+    return failing
+
+
 def _lines_fail(lines: list[str], index: int, stop: str) -> bool:
     """Report whether commands after *index* fail before the *stop* line.
 
@@ -164,15 +258,11 @@ def _lines_fail(lines: list[str], index: int, stop: str) -> bool:
         is absent, exits successfully, or uses a compound or control-flow
         construct.
     """
+    body: list[str] = []
     for following in lines[index + 1 :]:
-        stripped = following.strip()
-        if stripped == stop:
-            return False
-        if _has_compound_operator(stripped) or _has_control_flow(stripped):
-            return False
-        failing = _failing_status(stripped)
-        if failing is not None:
-            return failing
+        if following == stop:
+            return _commands_fail(_split_shell_commands("; ".join(body)))
+        body.append(following)
     return False
 
 
@@ -213,13 +303,7 @@ def block_text_fails(block: str) -> bool:
         True when a command inside the block exits non-zero.
     """
     inner = block.strip().removeprefix("{").removesuffix("}").strip()
-    if _has_compound_operator(inner) or _has_control_flow(inner):
-        return False
-    for command in _split_shell_commands(inner):
-        failing = _failing_status(command)
-        if failing is not None:
-            return failing
-    return False
+    return _commands_fail(_split_shell_commands(inner))
 
 
 def assertion_fails(lines: list[str], index: int) -> bool:
@@ -249,14 +333,14 @@ def assertion_fails(lines: list[str], index: int) -> bool:
     if "||" not in line:
         return True
     tail = line.split("||", 1)[1].strip()
-    if _has_compound_operator(tail) or _has_control_flow(tail):
+    if _has_unsafe_operator(tail):
         return False
     if tail.startswith("{"):
         closing = tail.find("}")
         if closing != -1:
             return block_text_fails(tail[: closing + 1])
         return _lines_fail(lines, index, "}")
-    return bool(_failing_status(tail))
+    return _commands_fail([tail])
 
 
 def has_failing_branch(lines: list[str], index: int) -> bool:

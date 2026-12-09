@@ -150,6 +150,9 @@ NON_FAILING_HANDLERS = st.sampled_from([
     "|| { echo ';' exit 1 ';'; }",
     '|| { echo ";" exit 1 ";"; }',
     r"|| { echo \; exit 1 \; ; }",
+    r"|| { echo $'missing diagnostics\'; exit 1; message' \'; }",
+    "|| false & wait",
+    "|| { false & wait; }",
 ])
 
 

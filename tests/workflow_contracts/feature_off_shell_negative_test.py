@@ -146,13 +146,31 @@ def test_a_quoted_semicolon_is_not_a_command() -> None:
         "|| { echo ';' exit 1 ';'; }",
         '|| { echo ";" exit 1 ";"; }',
         r"|| { echo \; exit 1 \; ; }",
+        r"|| { echo $'missing diagnostics\'; exit 1; message' \'; }",
     ],
-    ids=["single-quoted", "double-quoted", "escaped"],
+    ids=["single-quoted", "double-quoted", "escaped", "ansi-c-quoted"],
 )
 def test_quoted_and_escaped_semicolons_are_not_commands(handler: str) -> None:
     """Only an unquoted, unescaped semicolon separates commands."""
     script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
     assert_reported(script, "fail the step")
+
+
+@pytest.mark.parametrize(
+    "handler",
+    ["|| false & wait", "|| { false & wait; }"],
+    ids=["direct", "block"],
+)
+def test_a_backgrounded_failure_is_refused(handler: str) -> None:
+    """A backgrounded failure is not observable as the handler's status."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    assert_reported(script, "fail the step")
+
+
+def test_a_backgrounded_negative_assertion_is_refused() -> None:
+    """The rejecting branch must not background its failure."""
+    script = VALID_SCRIPT.replace("  exit 1\nfi", "  false & wait\nfi")
+    assert_reported(script, "must reject")
 
 
 def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
