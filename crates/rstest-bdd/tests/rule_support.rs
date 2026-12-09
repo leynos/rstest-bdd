@@ -62,10 +62,17 @@ fn rule_only_selection_case_ran(execution_log: &ExecutionLog) { execution_log.re
 
 #[when("the rule outline case ran with {value}")]
 fn rule_outline_case_ran_with_value(execution_log: &ExecutionLog, value: String) {
-    // The Examples row value only selects the case; the log records the
-    // outline's own marker.
-    let _ = value;
+    // Only rows matching the combined rule and Examples filter may execute.
+    assert!(
+        matches!(value.as_str(), "one" | "two"),
+        "a non-matching Examples row must be filtered out, got {value}",
+    );
     execution_log.record("outline");
+}
+
+#[when("the rule-only scenario case ran")]
+fn rule_only_scenario_case_ran(execution_log: &ExecutionLog) {
+    execution_log.record("rule-only-scenario");
 }
 
 #[when("the untagged feature case runs")]
@@ -95,7 +102,12 @@ scenarios!(
 
 scenarios!(
     "tests/features/rule_support/tagged_outline",
-    tags = "@rule-tag",
+    tags = "@rule-tag and @examples-tag",
+    fixtures = [execution_log: ExecutionLog]
+);
+
+scenarios!(
+    "tests/features/rule_support/scenarios_rule_only",
     fixtures = [execution_log: ExecutionLog]
 );
 

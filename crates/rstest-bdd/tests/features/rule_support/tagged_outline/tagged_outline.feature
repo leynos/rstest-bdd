@@ -14,3 +14,7 @@ Feature: Rule outline tag filtering
         | value |
         | one   |
         | two   |
+      @other-tag
+      Examples:
+        | value |
+        | three |
