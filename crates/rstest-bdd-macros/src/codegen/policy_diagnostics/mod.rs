@@ -346,10 +346,12 @@ impl SharedPolicyDiagnostics {
         Some(syn::Error::new(proc_macro2::Span::call_site(), message).into_compile_error())
     }
 
-    /// The policy errors alone, without the manifest failure.
+    /// The errors decided for the boundary's generated tests.
     ///
-    /// An API-only value diagnoses nothing: no boundary ran, so it owns no
-    /// user-facing error even when Cargo could not name `rstest`.
+    /// This is the missing-`rstest` error, when the expansion generates at
+    /// least one test, followed by the path findings. It is not the manifest
+    /// failure. An API-only value diagnoses nothing: no boundary ran, so it
+    /// owns no user-facing error even when Cargo could not name `rstest`.
     pub(crate) fn policy_errors(&self) -> Option<TokenStream2> {
         self.state.as_ref()?;
         render::rstest_error(&self.rstest).or_else(|| self.state.as_ref().and_then(render::errors))
@@ -357,10 +359,12 @@ impl SharedPolicyDiagnostics {
 
     /// The warning tokens this boundary owns. Pure.
     ///
-    /// A boundary that reports an error emits no warnings, so any error
-    /// suppresses both channels here rather than relying on call order.
+    /// Policy errors suppress warnings structurally: the boundary returns
+    /// before reaching either channel. Only a manifest failure is suppressed
+    /// defensively here, so an accepted empty `scenarios!` expansion keeps its
+    /// warnings even when `rstest` is missing and no E003 was reported.
     pub(crate) fn warning_tokens(&self) -> TokenStream2 {
-        if self.errors().is_some() {
+        if self.manifest_error().is_some() {
             return TokenStream2::new();
         }
         self.state.as_ref().map_or_else(TokenStream2::new, |state| {
@@ -370,11 +374,12 @@ impl SharedPolicyDiagnostics {
 
     /// Emit the native warnings this boundary owns.
     ///
-    /// This is the command half: call it at most once per boundary, and only
-    /// when [`Self::errors`] is `None`, because nightly emission is a side
-    /// effect.
+    /// This is the command half: call it at most once per boundary, after the
+    /// boundary's last fallible step succeeds, because nightly emission is a
+    /// side effect. A manifest failure suppresses it defensively; policy
+    /// errors never reach it.
     pub(crate) fn emit_native_warnings(&self) {
-        if self.errors().is_some() {
+        if self.manifest_error().is_some() {
             return;
         }
         if let Some(state) = self.state.as_ref() {
