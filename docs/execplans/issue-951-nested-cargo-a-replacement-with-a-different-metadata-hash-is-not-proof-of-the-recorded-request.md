@@ -149,6 +149,13 @@ support module.
 - [x] `EP-M1` focused gate regression passes and fails with the old predicate.
 - [ ] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
   reusable.
+- [ ] (2026-12-09 03:50Z) Downstream preparation attempted in two two-hour
+  windows; both ended while compiling the workspace's
+  `--all-targets --all-features` test binaries (queue depth around 450-500),
+  before the `nested_fixture_preparation` tests ran. The target is
+  progressively warm; resume `make prepare-nested-fixtures` followed by the
+  filtered `make nextest-run` until both complete. This is shared-host
+  queueing, not a gate failure.
 - [ ] `EP-M3` documentation, ExecPlan evidence, and repository gates are
   complete.
 
