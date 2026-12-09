@@ -10,11 +10,12 @@
   the type (`NoMatch`) or because multiple fixtures match (`AmbiguousIgnored`).
   The previous `None` conflated all three cases. Use `into_previous()` where
   the old `Option` behaviour is needed.
-- `StepContext::insert_value` is now a pure command: it reports ambiguity only
-  as `InsertOutcome::AmbiguousIgnored` and emits no diagnostic. The new
-  `StepContext::insert_step_return` wrapper performs the same insert and emits
-  the localized ambiguity warning. The generated scenario runner and the
-  parser-neutral runner call the wrapper, so runtime behaviour is unchanged.
+- `StepContext::insert_value` is now a pure command for the ambiguity decision:
+  it reports ambiguity only as `InsertOutcome::AmbiguousIgnored` and emits no
+  ambiguity diagnostic. The new `StepContext::insert_step_return` wrapper
+  performs the same insert and emits the localized ambiguity warning. The
+  generated scenario runner and the parser-neutral runner call the wrapper, so
+  runtime behaviour is unchanged.
 - Redesigned `StepContext` borrowing to be guard-based (ADR-0012): borrow
   methods take `&self`, so one step can hold mutable guards for distinct
   fixtures concurrently — including mutable harness context plus mutable world

@@ -166,9 +166,9 @@ fn insert_value_overrides_a_unique_fixture() {
 /// Assert an ambiguous fixture type drops the step return without warning.
 ///
 /// Two fixtures of the returned type make the override ambiguous; the value
-/// is dropped and both fixtures stay untouched. `insert_value` is a pure
-/// command, so the ambiguity must be observable from the outcome alone and
-/// must not emit the diagnostic that `insert_step_return` owns.
+/// is dropped and both fixtures stay untouched. `insert_value` decides the
+/// ambiguity purely from the outcome, so it must not emit the ambiguity
+/// diagnostic that `insert_step_return` owns.
 #[test]
 fn insert_value_reports_an_ambiguous_fixture_type() {
     // Storage for fixtures must outlive the context

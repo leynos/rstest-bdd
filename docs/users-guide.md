@@ -535,8 +535,8 @@ three results a bare `Option` previously conflated:
 - `InsertOutcome::AmbiguousIgnored` — more than one fixture matches the value's
   type, so the value was dropped to avoid an ambiguous override.
 
-`insert_value` is a pure command: ambiguity is reported only through the
-returned variant, so callers can test the decision without capturing output.
+`insert_value` reports ambiguity only through the returned variant and emits no
+ambiguity warning, so callers can test the decision without capturing output.
 The higher-level `StepContext::insert_step_return` performs the same insert and
 also warns on `AmbiguousIgnored`; the generated scenario runner and the
 parser-neutral runner call that wrapper.

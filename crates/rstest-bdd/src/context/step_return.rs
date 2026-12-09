@@ -38,10 +38,11 @@ impl StepContext<'_> {
     /// previously conflated: a recorded override (carrying any displaced
     /// value), no matching fixture type, and an ambiguous match.
     ///
-    /// This is a pure command: an ambiguous match is reported as
-    /// [`InsertOutcome::AmbiguousIgnored`] and emits no diagnostic, so callers
-    /// can test the decision without capturing output. Use
-    /// [`insert_step_return`](Self::insert_step_return) when an ambiguous
+    /// This is a pure command for the ambiguity decision: an ambiguous match is
+    /// reported as [`InsertOutcome::AmbiguousIgnored`] and emits no ambiguity
+    /// diagnostic, so callers can test the decision without capturing output.
+    /// A rejected value's destructor panic is still logged by `drop_guarded`.
+    /// Use [`insert_step_return`](Self::insert_step_return) when an ambiguous
     /// override should also warn at run time.
     ///
     /// # A rejected value is dropped here, under its own guard
