@@ -306,20 +306,21 @@ fn rule_background_skip_records_its_line() {
     rule_background_skip_stops_remaining_steps();
     drop(guard);
     let records = drain_reports();
+    // The report store is process-wide, and unrelated scenarios can finish
+    // between the two drains. Count only the case this test invoked.
+    let matching: Vec<_> = records
+        .iter()
+        .filter(|record| record.scenario_name() == "rule background skip")
+        .collect();
     assert_eq!(
-        records.len(),
+        matching.len(),
         1,
-        "the rule background skip must record exactly one scenario; got {}",
-        records.len(),
+        "the rule background skip must record exactly one scenario; got {} matching records",
+        matching.len(),
     );
-    let Some(record) = records.first() else {
+    let Some(record) = matching.first().copied() else {
         panic!("the recorded skip scenario should be present");
     };
-    assert_eq!(
-        record.scenario_name(),
-        "rule background skip",
-        "the recorded scenario must be the rule background case",
-    );
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!("the rule background case must be recorded as skipped");
     };
