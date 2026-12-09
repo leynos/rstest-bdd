@@ -128,6 +128,14 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       path provenance as a named file. Clippy then required
       `Option::is_none_or` in place of the new match. Re-requested gates:
       Clippy 6m21s, rustdoc 27m00s, Whitaker 37m31s, all clean.
+- [x] 2026-12-09: the third review raised three more, all valid and fixed: the
+      provenance test's setup now uses the two directories' `Dir` handles (with
+      the Unix-only `symlink_contents`, because `Dir::symlink` refuses an
+      absolute target and the test needs both links to keep one); `hash_symlink`
+      reads the link through the capability that listed it and joins a relative
+      target to that same directory's logical path; and `hash_names` is visible
+      to the test module, which now drives an unsorted `Vec<OsString>` through
+      it so removing the sort changes the digest.
 - [ ] Milestone 4: the final harness suite on the re-worked resolver, then
       CodeRabbit to convergence, and record the local `make test` blocker
       (#1020).
@@ -179,6 +187,20 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
   the Cargo-config presence probe and the record-directory scan misread a link
   to an absolute target. `authority::metadata` resolves the path first and
   stats the target's parent; the symlinked-configuration cases caught this.
+- `Dir::symlink` refuses an absolute target as an escape attempt, while the
+  Unix-only `Dir::symlink_contents` performs the same call without that check.
+  The provenance test needs both links to carry the same absolute target, so
+  its setup uses the latter through each directory's handle.
+- The existing sort cases drive `hash_sorted`, which sorts the paths a test
+  hands it before opening anything; removing `hash_names`'s own sort left them
+  green. The walk's sort is now tested by handing `hash_names` an unsorted
+  `Vec<OsString>` and one directory handle, which fails if the sort disappears.
+- The walk now reads a link's contents through the capability that listed it
+  and joins a relative target to that same directory's logical path. Resolving
+  the target itself still uses `authority::canonical_path`, because an absolute
+  or climbing target leaves every handle; the cycle identity likewise stays a
+  canonical path, because stable Windows exposes no file identity through a
+  capability.
 
 ## Decision log
 

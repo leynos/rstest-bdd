@@ -1,10 +1,10 @@
 //! Unit tests for the sorted walk, which the property tests cannot see.
 //!
-//! Exercises [`hash_sorted`] from the parent [`input_hash`](super) module
-//! against an entry sequence supplied by hand, and [`input_hash`] over small
-//! trees on disk. The sort is the reason this module exists: `read_dir`
-//! exposes no portable order, so no sequence of file creations can force the
-//! unsorted order a property test would need. That is true of every
+//! Exercises [`hash_sorted`] and [`hash_names`] from the parent
+//! [`input_hash`](super) module against sequences supplied by hand, and
+//! [`input_hash`] over small trees on disk. The sort is the reason this module
+//! exists: `read_dir` exposes no portable order, so no sequence of file
+//! creations can force the unsorted order a property test would need. That is true of every
 //! filesystem rather than of any one of them — a directory may be linear, may
 //! be hash-indexed, and is free to change between runs — and it is the actual
 //! reason the sequence here is supplied by hand.
@@ -16,9 +16,11 @@
 //! link back to an ancestor has to fail by hanging rather than by asserting,
 //! and that is not a shape a generated tree can be trusted to produce.
 
-use std::{collections::hash_map::DefaultHasher, fs, hash::Hasher, io};
+use std::{collections::hash_map::DefaultHasher, ffi::OsString, fs, hash::Hasher, io};
 
-use super::{hash_sorted, input_hash};
+use cap_std::{ambient_authority, fs::Dir};
+
+use super::{hash_names, hash_sorted, input_hash};
 
 /// The same entries hash the same whatever order the directory listed
 /// them in.
@@ -60,6 +62,45 @@ fn entries_hash_in_sorted_order_not_listing_order() {
         sorted.finish(),
         "the walk must sort: a directory listing is the filesystem's order"
     );
+}
+
+/// The production sort sees a listing's names, not paths a caller ordered.
+///
+/// [`hash_sorted`] sorts the paths a test hands it before opening anything, so
+/// it cannot fail if `hash_names` loses its own sort. This case passes the same
+/// directory's names in two different orders with one capability handle, which
+/// is the shape the walk itself supplies; removing `names.sort()` makes the two
+/// digests diverge.
+#[test]
+fn hash_names_sorts_a_listing_whatever_order_it_arrives_in() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("alpha"), b"first")?;
+    fs::write(directory.path().join("beta"), b"second")?;
+    let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
+
+    let mut listed = DefaultHasher::new();
+    hash_names(
+        &capability,
+        directory.path(),
+        vec![OsString::from("beta"), OsString::from("alpha")],
+        &mut listed,
+        &mut Vec::new(),
+    )?;
+    let mut sorted = DefaultHasher::new();
+    hash_names(
+        &capability,
+        directory.path(),
+        vec![OsString::from("alpha"), OsString::from("beta")],
+        &mut sorted,
+        &mut Vec::new(),
+    )?;
+
+    assert_eq!(
+        listed.finish(),
+        sorted.finish(),
+        "a listing must hash in sorted order whatever order it arrived in"
+    );
+    Ok(())
 }
 
 /// Build output is skipped wherever it appears in the sequence, including
@@ -183,21 +224,29 @@ fn the_same_names_nested_differently_hash_differently() {
 /// path-valued keys, so two links with the same name, target and bytes but
 /// different directories can select different tools. A named root records its
 /// own path as provenance, exactly as an ordinary named file does.
+///
+/// The links are created through the two directories' capabilities. Both carry
+/// the same absolute target, which `Dir::symlink_contents` permits and
+/// `Dir::symlink` refuses, so the only difference between them is the
+/// directory holding the link.
 #[test]
 #[cfg(unix)]
 fn relocating_a_named_symlink_root_changes_the_hash() -> io::Result<()> {
     let first = tempfile::tempdir()?;
     let second = tempfile::tempdir()?;
+    let first_dir = Dir::open_ambient_dir(first.path(), ambient_authority())?;
+    let second_dir = Dir::open_ambient_dir(second.path(), ambient_authority())?;
     let target = first.path().join("shared-config.toml");
-    fs::write(&target, b"[profile.dev]\nincremental = false\n")?;
-    let first_link = first.path().join("config.toml");
-    let second_link = second.path().join("config.toml");
-    std::os::unix::fs::symlink(&target, &first_link)?;
-    std::os::unix::fs::symlink(&target, &second_link)?;
+    first_dir.write(
+        "shared-config.toml",
+        b"[profile.dev]\nincremental = false\n",
+    )?;
+    first_dir.symlink_contents(&target, "config.toml")?;
+    second_dir.symlink_contents(&target, "config.toml")?;
 
     assert_ne!(
-        input_hash(&[first_link])?,
-        input_hash(&[second_link])?,
+        input_hash(&[first.path().join("config.toml")])?,
+        input_hash(&[second.path().join("config.toml")])?,
         "a named symlink root's directory is part of its provenance"
     );
     Ok(())

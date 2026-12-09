@@ -70,6 +70,20 @@ are kept without giving every caller ambient access.
   contents with `Dir::read_link_contents` and re-anchors deliberately. Both
   `read_link` and `canonicalize` are safe by refusal; the resolver is the one
   place that chooses to follow instead.
+- The input walk reads a symbolic link through the capability that listed it,
+  and joins a relative target to that same directory's logical path before
+  resolving it. Enumeration and link contents therefore come from one opened
+  directory even if the path is replaced mid-walk. Resolving the target itself
+  still names the logical directory, because an absolute or climbing target
+  leaves every handle by definition, and the identity used to cut cycles stays
+  a canonical path because stable Windows exposes no file identity through a
+  capability. A directory renamed during a walk could therefore still be hashed
+  as whatever now sits at its path, an exposure the previous `std::fs` walk had
+  in the same window.
+- `Dir::symlink` refuses an absolute target, while the Unix-only
+  `Dir::symlink_contents` permits one. The provenance test uses the latter so
+  its two links keep the same absolute target and differ only in the directory
+  holding them, as the behaviour under test requires.
 - `Dir::metadata` follows a link only while it stays inside the capability.
   `authority::metadata` resolves the path first, so the Cargo-configuration
   presence probe and the record-directory scan still read a link to another
