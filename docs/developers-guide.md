@@ -979,21 +979,36 @@ supported public surface of `rstest-bdd-harness`.
 
 `snapshot_refresh_is_enabled()` gates `macrotest::expand_without_refresh`, so
 snapshot comparisons are skipped in ordinary CI and local development and only
-exercised during deliberate snapshot-refresh workflows. It returns `true` only
-when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode already
-holds (`CARGO_NET_OFFLINE` is `true` or `1`), and `cargo expand` is available.
+exercised during deliberate snapshot-refresh workflows. It returns `Ok(true)`
+only when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode
+already holds (`CARGO_NET_OFFLINE` is `true` or `1`), and
+`cargo expand --version` succeeds. It returns `Ok(false)` when the route was
+not requested, and when the probe starts but exits non-zero (the subcommand is
+not installed). A failure to spawn the probe is returned as an `io::Error`, so
+a broken toolchain is not mistaken for an unavailable command.
 
 The offline condition is a refusal, not a skip. `macrotest` starts its own
 Cargo, which inherits this process's environment, so an opted-in run with
 `CARGO_NET_OFFLINE=false` would resolve against the network from a test body.
-That case panics with both remedies rather than returning `false`, because a
-silently skipped comparison looks exactly like a passing one.
+That case panics with both remedies rather than returning `Ok(false)`, because
+a silently skipped comparison looks exactly like a passing one.
 
 The decision itself is the pure `refresh_decision(opted_in, offline)`, which
 returns `NotRequested`, `Allowed` or `Refused`. The public function is the
-command half: it reads the environment, acts on the decision, and probes the
-tool. `macrotest_guard` exercises the refusal through the public function in a
-child process, and the pure decision's three outcomes are unit-tested.
+command half: it reads the environment and passes those values to the private
+`refresh_is_enabled_with(opted_in, offline, probe)` seam, which injects a
+one-shot probe returning the command's `io::Result<ExitStatus>`. Unit tests
+drive every outcome through that seam, including an original `io::Error` for a
+spawn failure and a synthetic exit status per platform, without mutating the
+process environment or starting a process. `macrotest_guard` still exercises
+the refusal through the public function in a child process.
+
+Callers previously received a `bool`; they now handle the `io::Result<bool>`
+with `?` from a fallible caller, or with a contextual `expect` that names
+`cargo expand --version` at a test boundary. The Tokio and GPUI `macro_compile`
+suites use the latter, so a spawn failure fails the test with the underlying
+error. Both callers were migrated with that change in
+[#965](https://github.com/leynos/rstest-bdd/issues/965).
 
 ### Snapshot substring assertions
 
