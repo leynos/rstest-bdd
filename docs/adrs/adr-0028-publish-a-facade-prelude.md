@@ -209,17 +209,6 @@ than against a second handwritten inventory.
 
 ## Amendments
 
-### 2026-12-09: a blocking gate builds with the feature off
-
-The Option C rejection above records, as one of four independent defects, that
-"No blocking gate ever builds with the feature off". Issue
-[#957](https://github.com/leynos/rstest-bdd/issues/957) adds a blocking
-`--no-default-features` step to the required Linux `build-test` job, so that
-premise no longer holds. The Option C rejection still stands on the other three
-defects: the stable `doc(cfg)` constraint, the misleading
-`cannot find attribute 'given'` failure for a `default-features = false`
-consumer, and the requirement that the prelude mean one thing in every build.
-
 ### 2026-11-16: the facade re-export is total
 
 The decision outcome requires a "total and flat" re-export, and the
@@ -244,3 +233,14 @@ The original decision is unchanged. `rstest` is still not re-exported and stays
 the consumer's direct dependency and version choice; the static
 `AttributePolicy` values remain canonical descriptions rather than resolved
 paths.
+
+### 2026-12-09: a blocking gate builds with the feature off
+
+The Option C rejection above records, as one of four independent defects, that
+"No blocking gate ever builds with the feature off". Issue
+[#957](https://github.com/leynos/rstest-bdd/issues/957) adds a blocking
+`--no-default-features` step to the required Linux `build-test` job, so that
+premise no longer holds. The Option C rejection still stands on the other three
+defects: the stable `doc(cfg)` constraint, the misleading
+`cannot find attribute 'given'` failure for a `default-features = false`
+consumer, and the requirement that the prelude mean one thing in every build.
