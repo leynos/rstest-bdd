@@ -215,7 +215,10 @@ mod tests {
             scenario_outlines: Vec::new(),
         };
         let position = Position::new(0, 0);
-        assert!(find_step_at_position(&index, position).is_none());
+        assert!(
+            find_step_at_position(&index, position).is_none(),
+            "an empty feature index must return no step"
+        );
     }
 
     #[test]
