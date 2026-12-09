@@ -182,6 +182,14 @@ pub enum FeatureIndexError {
     /// be located in the source text.
     #[error("failed to locate doc string span for step at {0:?}")]
     DocstringSpanNotFound(Span),
+    /// The normalized feature source is too large for the line index.
+    #[error("feature source is too large to index: {len} bytes (maximum {max})")]
+    SourceTooLarge {
+        /// Length of the normalized source in bytes.
+        len: usize,
+        /// Largest source length the line index accepts.
+        max: usize,
+    },
 }
 
 /// Parsed index for a single Rust source file containing step definitions.

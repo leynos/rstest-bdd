@@ -152,6 +152,7 @@ fn index_feature_text(
     // index from that same buffer, so cached conversions cannot drift from the
     // spans recorded during indexing.
     let source_text = source.as_str().to_owned();
+    check_source_len(source_text.len())?;
     let line_index = LineIndex::new(&source_text);
 
     Ok(FeatureFileIndex {
@@ -239,6 +240,19 @@ fn process_rule(
             last_primary,
         },
     )
+}
+
+/// Reject source lengths that the line index cannot represent.
+///
+/// `line-index` 0.1.2 asserts that the indexed text is shorter than
+/// `u32::MAX`; indexing a longer source would panic instead of returning a
+/// recoverable error.
+fn check_source_len(len: usize) -> Result<(), FeatureIndexError> {
+    let max = crate::util::MAX_LINE_INDEX_SOURCE_LEN;
+    if len >= max {
+        return Err(FeatureIndexError::SourceTooLarge { len, max });
+    }
+    Ok(())
 }
 
 /// Ensure feature source text ends with a newline for stable span scanning.

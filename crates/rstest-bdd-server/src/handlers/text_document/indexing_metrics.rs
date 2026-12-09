@@ -24,6 +24,7 @@ pub(super) fn feature_indexing_outcome(error: &FeatureIndexError) -> &'static st
         FeatureIndexError::Read(_) => "read-failure",
         FeatureIndexError::Parse(_) => "parse-failure",
         FeatureIndexError::DocstringSpanNotFound(_) => "docstring-span-failure",
+        FeatureIndexError::SourceTooLarge { .. } => "source-too-large",
     }
 }
 
