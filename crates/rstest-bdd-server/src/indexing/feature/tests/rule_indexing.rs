@@ -5,8 +5,6 @@
 //! and Examples row must be indexed exactly once, at its own source location,
 //! and only the rule-owned outline may reference the rule background.
 
-use gherkin::Span;
-
 use super::*;
 use crate::indexing::IndexedExamplesTable;
 
@@ -168,11 +166,10 @@ fn assert_rule_outline(index: &FeatureFileIndex, outline: &IndexedScenarioOutlin
     let row_spans = examples.data_row_spans(&index.source);
     // The feature outline contributes the first identical row; the rule
     // outline's rows are the next two occurrences.
-    let expected: Vec<Span> =
-        expected_row_spans(&index.source, &["| one   |", "| one   |", "| one   |"])
-            .into_iter()
-            .skip(1)
-            .collect();
+    let expected = expected_row_spans(&index.source, &["| one   |", "| one   |", "| one   |"])
+        .into_iter()
+        .skip(1)
+        .collect::<Vec<_>>();
     assert_eq!(
         row_spans, expected,
         "identical values on different rows must keep distinct locations",
@@ -242,23 +239,4 @@ fn indexes_a_rule_only_outline_exactly_once() {
         expected_row_spans(&index.source, &["| one   |", "| two   |"]),
         "every rule-only Examples data row must have its own exact span",
     );
-}
-
-/// Locate source spans for row texts in the order they appear.
-fn expected_row_spans(source: &str, rows: &[&str]) -> Vec<Span> {
-    let mut cursor = 0usize;
-    rows.iter()
-        .map(|row| {
-            let Some(remaining) = source.get(cursor..) else {
-                panic!("cursor {cursor} must split the source");
-            };
-            let Some(offset) = remaining.find(row) else {
-                panic!("row {row:?} not found after byte {cursor}");
-            };
-            let start = cursor.saturating_add(offset);
-            let end = start.saturating_add(row.len());
-            cursor = end;
-            Span { start, end }
-        })
-        .collect()
 }

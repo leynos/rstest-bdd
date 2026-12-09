@@ -81,10 +81,12 @@ fn extract_columns_for_table(
     table_span: Span,
     rows: &[Vec<String>],
 ) -> Vec<IndexedExampleColumn> {
-    let Some(header_spans) = extract_header_cell_spans(source, table_span) else {
+    let Some(header_row) = rows.first() else {
         return Vec::new();
     };
-    let Some(header_row) = rows.first() else {
+    let Some(header_spans) =
+        extract_header_cell_spans(source, table_span, header_row.len().saturating_add(1))
+    else {
         return Vec::new();
     };
     build_indexed_example_columns(header_row, header_spans)
@@ -135,10 +137,12 @@ fn collect_example_columns_for_scenario(
         let Some(table) = ex.table.as_ref() else {
             continue;
         };
-        let Some(header_spans) = extract_header_cell_spans(source, table.span) else {
+        let Some(header_row) = table.rows.first() else {
             continue;
         };
-        let Some(header_row) = table.rows.first() else {
+        let Some(header_spans) =
+            extract_header_cell_spans(source, table.span, header_row.len().saturating_add(1))
+        else {
             continue;
         };
         columns.extend(build_indexed_example_columns(header_row, header_spans));

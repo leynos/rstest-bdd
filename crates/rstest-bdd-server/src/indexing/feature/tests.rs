@@ -1,11 +1,12 @@
 //! Tests for feature file indexing.
 
-use gherkin::StepType;
+use gherkin::{Span, StepType};
 use tempfile::TempDir;
 
 use super::*;
 
 mod rule_indexing;
+mod table_rows;
 
 fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
     match index_feature_source(path.to_path_buf(), source) {
@@ -149,6 +150,25 @@ fn source_at(index: &FeatureFileIndex, span: gherkin::Span) -> &str {
         );
     };
     text
+}
+
+/// Locate source spans for row texts in the order they appear.
+fn expected_row_spans(source: &str, rows: &[&str]) -> Vec<Span> {
+    let mut cursor = 0usize;
+    rows.iter()
+        .map(|row| {
+            let Some(remaining) = source.get(cursor..) else {
+                panic!("cursor {cursor} must split the source");
+            };
+            let Some(offset) = remaining.find(row) else {
+                panic!("row {row:?} not found after byte {cursor}");
+            };
+            let start = cursor.saturating_add(offset);
+            let end = start.saturating_add(row.len());
+            cursor = end;
+            Span { start, end }
+        })
+        .collect()
 }
 
 #[test]
