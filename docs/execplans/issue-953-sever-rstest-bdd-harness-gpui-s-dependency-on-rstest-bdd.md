@@ -167,8 +167,39 @@ rename detection.
   `make lint-python` and the seven script checks passed. The Whitaker step was
   interrupted by the gate runner's time limit (SIGTERM, exit 143) while its
   build was queued, so it is being resumed separately.
-- [ ] `EP-M4` Update ADR-0027, the design and layout documents, run the gates,
-  and deliver the draft pull request.
+- [x] (2026-12-09) Rebased onto live `origin/main` `0e160c6d`, which added the
+  `missing_rstest` and `renamed_rstest` fixtures; both received the same
+  two-entry lock delta. Hosted CI's spelling step then exposed that the
+  catalogue exclusion is path-based: `typos.local.toml` pointed at the old
+  runtime path, so 57 translated tokens in the relocated catalogue failed. The
+  exclusion now names `crates/rstest-bdd-harness/i18n`, `typos.toml` was
+  regenerated with `make -B spelling`, and both `make -B spelling` and
+  `make check-fmt` passed on the rebased head. Commit `6c12a7ba`.
+- [x] (2026-12-09) Hosted CI on the pre-fix head failed the Linux fixture-lock
+  gate and both Windows coverage lanes on a single stale `rstest-bdd` entry in
+  the staged published-GPUI E2E lock's `rstest-bdd-harness-gpui` package.
+  `cargo metadata --offline` re-resolved the lock (a one-line removal), and
+  `cargo metadata --locked --offline` exits 0. Commit `e8690b23`.
+- [x] (2026-12-09) `make lint` at `e8690b23` (resumed) exited 0 in 1h15m51s:
+  Clippy passed in 4m59s, `cargo doc` in 18m52s, and the Whitaker Dylint suite
+  in 47m40s; all Python linters and the seven script checks passed.
+- [x] (2026-12-09) Hosted CI's Linux `build-test` job failed its coverage step
+  on the `message_with_loader` doctest: `language_loader()` returns a fresh
+  loader, so until a locale is selected the renderer yields the message ID and
+  the `contains("Example")` assertion fails. The doctest now selects `en-US`
+  from `Localizations` before rendering, and the focused run passed all 22
+  harness doctests.
+- [x] (2026-12-09) Addressed both CodeRabbit pre-merge documentation warnings:
+  the users' guide documents the `localization` feature, its public items, and
+  the no-`rstest-bdd`-normal-dependency rule; the developers' guide names the
+  items and the adapter rule; and the changelog and v0.7.0 migration guide
+  signpost the feature.
+- [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
+  §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
+  developers' guides, `CONTRIBUTING.md`, and the changelog and migration-guide
+  entries are updated, and the draft pull request is open.
+- [ ] `EP-M4` gate half: `make check-fmt`, `make test`, `make markdownlint`,
+  `make nixie`, and `make publish-check` at the final head.
 - [ ] `EP-M5` Shepherd CodeRabbit and CI to equilibrium and merge.
 
 ## Surprises & discoveries
@@ -211,6 +242,24 @@ rename detection.
   requests wait in the shared queue. Impact: a resumed Whitaker gate reuses the
   warmed target; the orphan is this worktree's own process and is left to
   finish rather than killed.
+- Observation: spelling exclusions are path-based, so moving a catalogue moves
+  the obligation to update the exclusion. Evidence: hosted CI's Linux `Lint`
+  step reported 57 unknown tokens in the relocated `.ftl` files while the local
+  spelling gate had not yet run at that head. Impact: `typos.local.toml` is
+  part of a catalogue move, not an optional cleanup.
+- Observation: a Cargo.lock entry lists each package's dependencies, so
+  removing a manifest edge also requires removing the edge from every package
+  entry that declared it. Evidence: the staged published-GPUI E2E lock still
+  listed `rstest-bdd` under `rstest-bdd-harness-gpui` after the runtime's and
+  harness's own lists were updated, and `cargo metadata --locked` refused the
+  lock. Impact: fixture-lock transforms must sweep all package entries that
+  name a removed edge, not only the edited crates' entries.
+- Observation: GitHub's REST core budget (5000 requests per hour) can be
+  exhausted by CI polling while the GraphQL budget remains ample. Evidence:
+  `gh api rate_limit` reported `core.remaining: 0` with
+  `graphql.remaining: 4889`. Impact: observe runs through GraphQL
+  `statusCheckRollup` queries and treat `gh api rate_limit` itself as exempt
+  from the exhausted budget.
 
 ## Decision log
 
@@ -262,8 +311,10 @@ rename detection.
 
 ## Outcomes & retrospective
 
-Delivered the harness-owned localization boundary and removed the GPUI
-adapter's production edge to the runtime.
+Implemented the harness-owned localization boundary and removed the GPUI
+adapter's production edge to the runtime. Delivery is in progress: the pull
+request is open, hosted CI is red pending the doctest fix, and the remaining
+local gates are still being cleared.
 
 - `rstest-bdd-harness` owns `localization`, `panic_message`, the shared Fluent
   catalogue (35 locale files plus `i18n.toml`), the loader state, and the
@@ -687,3 +738,11 @@ and enables `localization` on the harness. No new external crates.
   checks passed. The file tolerance was revised from 60 to 75 with the measured
   composition (D8 records the lockfile completion method). The Whitaker step,
   `make test`, the Markdown gates, and `make publish-check` remain.
+- 2026-12-09 (later): Rebased onto `origin/main` `0e160c6d` and refreshed the
+  two fixtures it added. Moved the spelling exclusion to
+  `crates/rstest-bdd-harness/i18n` and regenerated `typos.toml` after hosted CI
+  flagged the relocated catalogue. Removed the staged published-GPUI E2E lock's
+  stale adapter edge after hosted CI failed three jobs on it. `make lint` at
+  `e8690b23` exited 0 in 1h15m51s; hosted CI on that head then found the
+  `message_with_loader` doctest's missing locale selection, which is fixed on
+  the current head. The remaining local gates and hosted CI re-run follow.

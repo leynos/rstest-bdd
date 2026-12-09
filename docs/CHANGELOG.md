@@ -11,6 +11,13 @@
   `expect` that names `cargo expand --version`. An internal probe seam lets
   unit tests cover each outcome without spawning a process or changing the
   environment. No supported API changed.
+- `rstest-bdd-harness` gained an opt-in `localization` feature that owns the
+  shared Fluent catalogue, the `panic_message` renderer, and the `localization`
+  module (with the embedded `Localizations` assets and the `language_loader`
+  constructor). `rstest-bdd` re-exports both items at their existing paths, so
+  localized runtime diagnostics are unchanged. `rstest-bdd-harness-gpui` now
+  keeps `rstest-bdd` only as a development dependency; its normal and build
+  graphs no longer contain the facade or its procedural-macro edge.
 
 - Generated scenario tests now resolve the `rstest` attribute path from the
   consuming manifest through `proc_macro_crate`, so a renamed `rstest`

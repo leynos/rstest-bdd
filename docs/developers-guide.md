@@ -862,10 +862,16 @@ Use the existing dependency-load-bearing crates before introducing or widening
 edges. `rstest-bdd-patterns` owns shared pattern parsing, `rstest-bdd-policy`
 owns shared runtime and attribute-policy classification, and
 `rstest-bdd-harness` owns adapter contracts, test-staging helpers, and the
-shared Fluent catalogue behind its optional `localization` feature. The
-procedural macro crate may depend on those shared crates, but it must not
-depend on `rstest-bdd`; macro/runtime integration tests live under `rstest-bdd`
-instead.
+shared Fluent catalogue behind its optional `localization` feature. With that
+feature the harness exposes `rstest_bdd_harness::panic_message` and the
+`rstest_bdd_harness::localization` module; the runtime re-exports both at their
+existing paths. A harness adapter that reports panic diagnostics therefore
+enables `features = ["localization"]` on `rstest-bdd-harness` and must not add
+`rstest-bdd` to its normal dependencies. The catalogue and `i18n.toml` live
+under `crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui`
+adapter demonstrates the boundary. The procedural macro crate may depend on
+those shared crates, but it must not depend on `rstest-bdd`; macro/runtime
+integration tests live under `rstest-bdd` instead.
 
 The facade edge runs the other way, and only that way. `rstest-bdd` depends on
 `rstest-bdd-macros`, re-exports its step attributes and scenario macros at its
