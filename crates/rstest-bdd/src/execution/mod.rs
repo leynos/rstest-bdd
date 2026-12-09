@@ -79,12 +79,13 @@ fn handle_step_result(
     result: Result<StepExecution, crate::StepError>,
 ) -> Result<Option<Box<dyn Any>>, ExecutionError> {
     match result {
-        Ok(StepExecution::Skipped { message }) => Err(ExecutionError::Skip { message }),
+        // A returned skip is control flow, whether the generated wrapper
+        // converted it or a raw handler registered through `step!` returned
+        // the marker directly.
+        Ok(StepExecution::Skipped { message }) | Err(crate::StepError::Skipped { message }) => {
+            Err(ExecutionError::Skip { message })
+        }
         Ok(StepExecution::Continue { value }) => Ok(value),
-        // A raw handler registered through `step!` has no generated wrapper
-        // to interpret the returned marker, so the runtime boundary maps it
-        // too. Generated wrappers normally convert it before this point.
-        Err(crate::StepError::Skipped { message }) => Err(ExecutionError::Skip { message }),
         Err(err) => Err(ExecutionError::HandlerFailed {
             index: request.index,
             keyword: request.keyword,
