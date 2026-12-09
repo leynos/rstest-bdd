@@ -230,27 +230,39 @@ fn fallback_span_to_lsp_range(source: &str, span: Span) -> Range {
 /// The clamping matches the indexed path: columns past a line's content clamp
 /// to its content end, and positions beyond the text clamp to the text end.
 fn fallback_position_to_byte_offset(source: &str, target: Position) -> usize {
-    let mut line_start = 0usize;
-    let mut line = 0u32;
-    for (offset, ch) in source.char_indices() {
-        if line == target.line {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            line_start = offset + ch.len_utf8();
-        }
-    }
-    if line < target.line {
+    let Some((line_start, line_len)) = line_bounds(source, target.line) else {
         return source.len();
-    }
+    };
+    line_column_to_byte_offset(source, line_start, line_len, target.character)
+}
 
-    let content = source.get(line_start..).unwrap_or("");
-    let line_len = content.find('\n').unwrap_or(content.len());
+/// Return the start offset and content length of `line`, if it exists.
+fn line_bounds(source: &str, line: u32) -> Option<(usize, usize)> {
+    let target = usize::try_from(line).unwrap_or(usize::MAX);
+    let mut line_start = 0usize;
+    for (index, segment) in source.split_inclusive('\n').enumerate() {
+        if index == target {
+            let line_len = segment.strip_suffix('\n').map_or(segment.len(), str::len);
+            return Some((line_start, line_len));
+        }
+        line_start += segment.len();
+    }
+    None
+}
+
+/// Convert a UTF-16 column within one line to a byte offset.
+fn line_column_to_byte_offset(
+    source: &str,
+    line_start: usize,
+    line_len: usize,
+    character: u32,
+) -> usize {
+    let line_end = line_start.saturating_add(line_len);
+    let content = source.get(line_start..line_end).unwrap_or("");
     let mut byte_offset = line_start;
     let mut column = 0u32;
-    for ch in content.get(..line_len).unwrap_or("").chars() {
-        if column >= target.character {
+    for ch in content.chars() {
+        if column >= character {
             break;
         }
         column += utf16_code_units(ch);
