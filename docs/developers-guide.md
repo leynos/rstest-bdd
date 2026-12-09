@@ -1571,6 +1571,24 @@ former validates generated documentation and links under the docs.rs
 configuration, while the latter verifies that executable examples compile and
 behave as documented.
 
+`make test-skip-abort` proves that the non-unwinding skip routes work in a
+build that aborts on panic. Cargo cannot apply `panic = "abort"` to a test
+target on stable, so the target sets `CARGO_PROFILE_TEST_PANIC=abort` and runs
+the dedicated `skip_without_unwinding` test binary with nightly
+`-Z panic-abort-tests`. It reuses the pinned `FMT_TOOLCHAIN` nightly;
+`ABORT_TEST_TOOLCHAIN` overrides it. The Linux continuous-integration tools
+lane runs the target after installing that nightly for formatting. The lane is
+deliberately narrow: the workspace suite contains `#[should_panic]` and
+`catch_unwind` tests that require unwinding, so the whole suite must not move
+to abort semantics.
+
+`make test-skip-cranelift` runs the same binary through the opt-in Cranelift
+configuration (`DEV_FAST_TOOLCHAIN` and `DEV_FAST_CONFIG`). Continuous
+integration does not install the Cranelift component, so this is the local
+smoke proof for the other backend that cannot unwind. It runs without
+`--include-ignored`: the `panic = "abort"` guard is ignored in an unwinding
+build and must not run there.
+
 For documentation changes, run `make fmt`, `make markdownlint`,
 `make spellcheck`, and `make nixie`. `make markdownlint` also runs the spelling
 gate.

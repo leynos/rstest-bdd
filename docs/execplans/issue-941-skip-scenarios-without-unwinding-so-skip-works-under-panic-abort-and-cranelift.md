@@ -24,7 +24,7 @@ not unwind:
    `Err`.
 2. A step returning `StepResult<T>` that returns
    `rstest_bdd::skipped("reason")`, which constructs
-   `Err(StepError::Skipped { .. })`; the generated wrapper recognises that
+   `Err(StepError::Skipped { .. })`; the generated wrapper recognizes that
    variant and returns `StepExecution::Skipped` directly.
 
 Both routes reuse the existing skip reporting, `@allow_skipped` tag handling and
@@ -44,13 +44,18 @@ in the normal unwinding test suite.
 - [x] (2026-12-08) Surveyed skip, wrapper, scenario codegen, return dispatch,
   reporting, and CI surfaces; validated `panic = "abort"` test execution with a
   scratch probe.
-- [ ] Milestone 1: return-value skip (`StepError::Skipped`,
-  `rstest_bdd::skipped`, type-identity probe, wrapper mapping).
-- [ ] Milestone 2: `#[scenario(skip_unless = …)]` parsing, codegen and
-  pre-step skip recording.
-- [ ] Milestone 3: behavioural, abort-profile and parser-neutral tests.
-- [ ] Milestone 4: documentation (macro docs, users' guide, design record),
-  full gates, CodeRabbit, PR and merge.
+- [x] (2026-12-08) Milestone 1 implemented: `StepError::Skipped`,
+  `rstest_bdd::skipped`, `StepSkipProbe`/`StepReturnOutcome`, sync and async
+  wrapper mapping, and the runtime boundary's raw-handler arm. Compilation is
+  awaiting the shared compile-admission queue.
+- [x] (2026-12-08) Milestone 2 implemented: `skip_unless` parsing, metadata
+  plumbing, precondition emission, guarded step loops, and bypassed-step
+  reporting for a pre-step skip.
+- [x] (2026-12-08) Milestone 3 implemented: parser-neutral runner test,
+  precondition policy collector tests, the abort-profile test binary, the
+  `make test-skip-abort` target and the Linux CI step.
+- [ ] Milestone 4: documentation (macro docs, users' guide, design record,
+  ADR, changelog), full gates, CodeRabbit, PR and merge.
 
 ## Surprises & Discoveries
 
@@ -65,6 +70,17 @@ in the normal unwinding test suite.
 - `StepError` is formatted through one `step_error_message!` match; a new
   variant forces a decision about localization. `Skipped` carries a user
   message, so it is rendered directly rather than through Fluent.
+- `#[scenario]` emits `#[rstest::rstest]`, and rstest rewrites a fixture
+  parameter into a fixture lookup, so the callable test function takes no
+  arguments. Collector tests call a scenario with no arguments even when its
+  source signature declares a guard fixture.
+- Adding `skipped` to `src/skip.rs` pushed that file to 405 lines, over the
+  400-line budget. The helper moved to `src/skip_outcome.rs` instead of growing
+  the allowlist.
+- The language server indexes `#[scenario]` arguments in
+  `crates/rstest-bdd-server/src/indexing/rust/scenario_bindings.rs` and rejects
+  unknown names. `skip_unless` has to be added there too, or a user's valid
+  attribute becomes an IDE diagnostic.
 
 ## Decision Log
 
@@ -91,6 +107,18 @@ in the normal unwinding test suite.
   workspace-wide `panic = "abort"` test profile. Rationale: the workspace suite
   contains `#[should_panic]` and `catch_unwind` tests that legitimately require
   unwinding.
+- Decision: the abort lane runs with `--include-ignored`, and the profile
+  guard test is `ignore`d only when `cfg(panic = "abort")` is false. Rationale:
+  a guard compiled only under abort would vanish silently if the profile
+  override were dropped, leaving the lane vacuously green. With
+  `--include-ignored` the unwind build runs the guard and fails it, while the
+  normal suite leaves the ignored test alone.
+- Tolerance review: the code change measured 950 net lines against the 900-line
+  tolerance. The excess is acceptance-driven test coverage added after the
+  estimate: the async returned-skip scenario, the hinted-return coverage, the
+  collector parity rows, and the language-server argument seam. Production
+  changes remain limited to the two documented routes, so the tolerance is
+  recorded as exceeded with no scope reduction.
 
 ## Outcomes & Retrospective
 
@@ -100,7 +128,7 @@ To be completed.
 
 The runtime crate is `crates/rstest-bdd`. `src/skip.rs` owns `SkipRequest`, the
 `skip!` panic payload and thread-local scope tracking. `src/step_return.rs` is
-the hidden type-directed bridge that normalises a step's return value into
+the hidden type-directed bridge that normalizes a step's return value into
 `Result<Option<Box<dyn Any>>, String>`;
 `crates/rstest-bdd-macros/src/ codegen/wrapper/emit/assembly/` emits
 synchronous and asynchronous wrappers around it.
@@ -169,7 +197,7 @@ Invariants to establish:
 Verification methods:
 
 - Unit tests in `crates/rstest-bdd/src/step_return.rs` (or its tests) for the
-  probe selection and normalisation outcomes, plus `step_return_dispatch.rs`
+  probe selection and normalization outcomes, plus `step_return_dispatch.rs`
   structural tests.
 - Collector tests in `crates/rstest-bdd/tests/skip_without_unwinding.rs` that
   call generated scenario functions directly and drain `rstest_bdd::reporting`
@@ -191,7 +219,7 @@ observed on this host).
 
 1. Return-value skip. Add `StepError::Skipped`, `rstest_bdd::skipped`, the skip
    probe and `StepReturnOutcome`; update both wrappers and the parser-neutral
-   normalisation; tests. Acceptance: focused `cargo test` for `rstest-bdd` and
+   normalization; tests. Acceptance: focused `cargo test` for `rstest-bdd` and
    `rstest-bdd-macros` passes.
 2. Precondition. Parse `skip_unless`, thread it through `ScenarioConfig` and
    `ScenarioMetadata`, emit the predicate check and guard the step loop, record
@@ -199,5 +227,5 @@ observed on this host).
 3. Abort and regression coverage. Add the abort Make target and CI step; run
    the abort lane. Acceptance: `make test-skip-abort` passes.
 4. Documentation and delivery. Update `skip!` docs, `#[scenario]` reference and
-   skip section, add ADR-0031, run `make check-fmt`, `make lint`, `make test`,
+   skip section, add ADR-0036, run `make check-fmt`, `make lint`, `make test`,
    `make test-workflow-contracts`, CodeRabbit review, then push a draft PR.
