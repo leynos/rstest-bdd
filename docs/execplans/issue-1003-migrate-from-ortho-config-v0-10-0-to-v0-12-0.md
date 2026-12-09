@@ -338,6 +338,12 @@ plus tests.
   resolution invariant; added `relative_home_values_are_always_anchored` to
   `config/tests/discovery.rs`, sampling generated relative paths and asserting
   absolute anchoring beneath the discovery directory.
+- [x] (2026-12-09 09:20 CET) Rebased onto `main` at `936f9e95` after the PR
+  became `CONFLICTING` and GitHub stopped starting CI. All 29 commits replayed;
+  the only conflict was `docs/CHANGELOG.md`, resolved by keeping both `main`'s
+  ADR-0031 entry and the OrthoConfig entry. `cargo check` for
+  `rstest-bdd-harness` and `cargo-bdd` both pass on the rebased tree;
+  formatting is clean. Recovery refs preserve the pre-rebase boundary.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
@@ -524,6 +530,15 @@ plus tests.
   asserts every generated value resolves to an absolute path beneath the
   discovery directory. The named example tests remain as regression cases.
   Date/Author: 2026-12-09, agent.
+- D17. Decision: rebase the branch onto current `main` (`936f9e95`) and
+  force-push with a lease bound to the pre-rebase remote head (`16dcb620`).
+  Rationale: the PR became `CONFLICTING` because `main` advanced, and GitHub
+  did not start the `pull_request` CI workflow for a conflicting head. The
+  replay preserved all 29 commits; the only conflict was `docs/CHANGELOG.md`,
+  resolved by keeping both `main`'s ADR-0031 entry and the OrthoConfig entry.
+  Pre-rebase commit identifiers in this plan are historical; recovery refs
+  `refs/recovery/issue-1003-old-head-16dcb620`, `...-old-base-237f2493` and
+  `...-target-936f9e95` preserve the boundary. Date/Author: 2026-12-09, agent.
 
 ### Imported-text review disposition
 
@@ -1439,3 +1454,7 @@ dependency is added, removed or re-scoped.
 - 2026-12-09: The resumed review of `982e60a5` passed both documentation rows.
   Its advisory property/proof warning led to a `proptest` for the
   path-resolution invariant, and its resolution is recorded in D16.
+- 2026-12-09: Rebased onto `main` at `936f9e95` after the PR became
+  `CONFLICTING`; only `docs/CHANGELOG.md` conflicted, resolved by keeping both
+  `main`'s ADR-0031 entry and the OrthoConfig entry. Pre-rebase commit IDs in
+  this plan are historical; recovery refs record the replay boundary.
