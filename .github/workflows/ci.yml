@@ -587,6 +587,13 @@ jobs:
         if: ${{ matrix.tools }}
         run: make typecheck
 
+      # Prove that the skip routes added for panic=abort do not rely on
+      # `catch_unwind`. The target reuses the pinned nightly installed above
+      # for `-Z panic-abort-tests`, so no extra toolchain download is needed.
+      - name: Non-unwinding skip routes under panic=abort
+        if: ${{ matrix.tools }}
+        run: make test-skip-abort
+
       # Every standalone fixture lockfile must resolve against its manifest.
       # The gate runs after the Rust setup and workspace build have populated
       # the Cargo cache, and it never passes --offline: a lockfile that only

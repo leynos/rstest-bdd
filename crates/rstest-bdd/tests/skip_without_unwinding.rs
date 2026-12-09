@@ -1,0 +1,233 @@
+//! Behavioural coverage for the skip routes that do not unwind.
+//!
+//! `skip!` records a skip through a panic payload caught by `catch_unwind`;
+//! the precondition and returned-skip routes in this binary do not. The file
+//! is also the artefact run by `make test-skip-abort`, so it must contain no
+//! `#[should_panic]`, no `catch_unwind`, and no deliberate panic. The
+//! `abort_profile_is_active` guard runs in that lane via `--include-ignored`
+//! and fails it if the profile override is ever dropped, which would otherwise
+//! make the abort proof vacuous.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rstest::fixture;
+use rstest_bdd::{
+    StepResult,
+    reporting::{ScenarioRecord, ScenarioStatus, drain as drain_reports},
+    skipped,
+};
+use rstest_bdd_macros::{given, scenario};
+use serial_test::serial;
+
+/// Set when the passing-precondition scenario reaches its step.
+static STEP_RAN: AtomicBool = AtomicBool::new(false);
+
+/// Enable `fail_on_skipped` for one scenario and restore the ambient policy.
+#[derive(Debug)]
+struct FailOnSkippedEnabled;
+
+impl FailOnSkippedEnabled {
+    /// Enable the process-wide policy for the guard's lifetime.
+    fn new() -> Self {
+        rstest_bdd::config::set_fail_on_skipped(true);
+        Self
+    }
+}
+
+impl Drop for FailOnSkippedEnabled {
+    fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
+}
+
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn fail_on_skipped_enabled() -> FailOnSkippedEnabled { FailOnSkippedEnabled::new() }
+
+/// Model a credentials gate that is available only when requested.
+fn credentials_gate(is_available: bool) -> Result<(), String> {
+    if is_available {
+        Ok(())
+    } else {
+        Err("credentials are not configured".to_owned())
+    }
+}
+
+/// Precondition used by the skipping scenario.
+fn credentials_absent() -> Result<(), String> { credentials_gate(false) }
+
+/// Precondition used by the passing scenario.
+fn credentials_present() -> Result<(), String> { credentials_gate(true) }
+
+/// A step that panics if a skipped precondition lets execution reach it.
+#[given("a step that must never run")]
+fn step_that_must_never_run() {
+    unreachable!("a skipped precondition must stop the scenario before any step runs");
+}
+
+/// A step with an observable side effect, proving the passing path executes.
+#[given("a step that records execution")]
+fn step_that_records_execution() { STEP_RAN.store(true, Ordering::SeqCst); }
+
+/// A fallible step that requests a skip through its return value.
+#[given("a step returns a skip on demand")]
+fn step_returns_skip_on_demand() -> StepResult<()> { skipped("permissions denied") }
+
+/// The same request through the explicit `result` return hint.
+#[given("a hinted step returns a skip", result)]
+fn hinted_step_returns_a_skip() -> StepResult<()> { skipped("hinted step returned a skip") }
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "precondition skips the scenario",
+    skip_unless = credentials_absent
+)]
+#[serial(skip_without_unwinding)]
+fn precondition_skips(fail_on_skipped_enabled: FailOnSkippedEnabled) {
+    let _ = &fail_on_skipped_enabled;
+}
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "precondition passes",
+    skip_unless = credentials_present
+)]
+#[serial(skip_without_unwinding)]
+fn precondition_passes(fail_on_skipped_enabled: FailOnSkippedEnabled) {
+    let _ = &fail_on_skipped_enabled;
+}
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "a step returns a skip"
+)]
+#[serial(skip_without_unwinding)]
+fn step_returns_skip(fail_on_skipped_enabled: FailOnSkippedEnabled) {
+    let _ = &fail_on_skipped_enabled;
+}
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "a hinted step returns a skip"
+)]
+#[serial(skip_without_unwinding)]
+fn hinted_step_returns_skip(fail_on_skipped_enabled: FailOnSkippedEnabled) {
+    let _ = &fail_on_skipped_enabled;
+}
+
+/// Drain the collector and return its single record, or explain what arrived.
+fn only_record(context: &str) -> ScenarioRecord {
+    let records = drain_reports();
+    let [record] = records.as_slice() else {
+        panic!(
+            "{context}: expected exactly one scenario record, got {}",
+            records.len()
+        );
+    };
+    record.clone()
+}
+
+/// A failing precondition records a skip without entering a step.
+#[test]
+#[serial(skip_without_unwinding)]
+fn precondition_skip_is_recorded_without_running_a_step() {
+    let _ = drain_reports();
+    precondition_skips();
+    let record = only_record("precondition skip");
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "precondition skip: expected a skipped status, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.message(),
+        Some("credentials are not configured"),
+        "the predicate's Display text must become the skip reason",
+    );
+    assert!(
+        details.allow_skipped(),
+        "the @allow_skipped tag must be honoured",
+    );
+    assert!(
+        !details.forced_failure(),
+        "an @allow_skipped scenario must not fail even with fail_on_skipped enabled",
+    );
+}
+
+/// A passing precondition proceeds and executes the scenario's steps.
+#[test]
+#[serial(skip_without_unwinding)]
+fn passing_precondition_runs_the_step() {
+    STEP_RAN.store(false, Ordering::SeqCst);
+    let _ = drain_reports();
+    precondition_passes();
+    assert!(
+        STEP_RAN.load(Ordering::SeqCst),
+        "a passing precondition must let the step execute",
+    );
+    let record = only_record("passing precondition");
+    assert!(
+        matches!(record.status(), ScenarioStatus::Passed),
+        "passing precondition: expected a pass, got {:?}",
+        record.status(),
+    );
+}
+
+/// A returned skip is recorded with its message and permits the scenario.
+#[test]
+#[serial(skip_without_unwinding)]
+fn returned_skip_is_recorded_without_unwinding() {
+    let _ = drain_reports();
+    step_returns_skip();
+    let record = only_record("returned skip");
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "returned skip: expected a skipped status, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.message(),
+        Some("permissions denied"),
+        "the returned reason must survive into the report",
+    );
+    assert!(
+        details.allow_skipped(),
+        "the @allow_skipped tag must be honoured for a returned skip",
+    );
+}
+
+/// The explicit `result` hint shares the returned-skip mapping.
+#[test]
+#[serial(skip_without_unwinding)]
+fn hinted_returned_skip_is_recorded_without_unwinding() {
+    let _ = drain_reports();
+    hinted_step_returns_skip();
+    let record = only_record("hinted returned skip");
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "hinted returned skip: expected a skipped status, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.message(),
+        Some("hinted step returned a skip"),
+        "the hinted step's reason must survive into the report",
+    );
+}
+
+/// Proves the `make test-skip-abort` lane really compiled with `panic=abort`.
+///
+/// The test is ignored in unwinding builds so `make test` stays green. The
+/// abort lane passes `--include-ignored`, so a silently dropped profile
+/// override still runs this test and fails it instead of passing vacuously.
+#[test]
+#[cfg_attr(
+    not(panic = "abort"),
+    ignore = "the abort lane runs this test under --include-ignored"
+)]
+fn abort_profile_is_active() {
+    if !cfg!(panic = "abort") {
+        panic!("the abort lane must run this binary with panic=abort");
+    }
+}

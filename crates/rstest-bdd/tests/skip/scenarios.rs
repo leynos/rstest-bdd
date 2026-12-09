@@ -57,6 +57,16 @@ fn skip_scenario_without_message() {
 #[given("a scenario completes successfully")]
 fn scenario_completes_successfully() {}
 
+#[given("a precondition gate is closed")]
+fn precondition_gate_is_closed() -> Result<(), String> {
+    Err("precondition gate closed".to_owned())
+}
+
+#[given("a step returns a skip")]
+fn step_returns_a_skip() -> rstest_bdd::StepResult<()> {
+    rstest_bdd::skipped("step returned a skip")
+}
+
 #[then("a trailing step executes")]
 fn trailing_step_should_not_run() {
     panic!("trailing step should not execute after a skip request");
@@ -128,6 +138,37 @@ fn example_tag_does_not_allow_skip(fail_on_enabled: FailOnSkippedGuard, case: St
 #[scenario(path = "tests/features/reporting.feature", name = "scenario passes")]
 #[serial(skip_reporting)]
 pub fn scenario_passes_without_skip() {}
+
+#[scenario(
+    path = "tests/features/skip_precondition.feature",
+    name = "precondition skip fails when disallowed",
+    skip_unless = precondition_gate_is_closed
+)]
+#[serial(skip_reporting)]
+#[should_panic(expected = "Scenario skipped with fail_on_skipped enabled")]
+pub fn precondition_skip_disallowed(fail_on_enabled: FailOnSkippedGuard) {
+    let _ = &fail_on_enabled;
+    unreachable!("scenario body should not run after a precondition skip");
+}
+
+#[scenario(
+    path = "tests/features/skip_precondition.feature",
+    name = "precondition skip is allowed",
+    skip_unless = precondition_gate_is_closed
+)]
+#[serial(skip_reporting)]
+pub fn precondition_skip_allowed(fail_on_enabled: FailOnSkippedGuard) {
+    let _ = &fail_on_enabled;
+    panic!("scenario body should not run after a precondition skip");
+}
+
+#[scenario(
+    path = "tests/features/skip_precondition.feature",
+    name = "returned skip fails when disallowed"
+)]
+#[serial(skip_reporting)]
+#[should_panic(expected = "Scenario skipped with fail_on_skipped enabled")]
+pub fn returned_skip_disallowed(fail_on_enabled: FailOnSkippedGuard) { let _ = &fail_on_enabled; }
 
 #[path = "scenarios/collector.rs"]
 mod collector;
