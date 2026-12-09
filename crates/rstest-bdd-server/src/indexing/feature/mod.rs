@@ -110,6 +110,10 @@ fn index_feature_text(
     path: PathBuf,
     source: FeatureSource<'_>,
 ) -> Result<FeatureFileIndex, FeatureIndexError> {
+    // Reject unindexable sources before parsing or copying them, so an
+    // oversized invalid source reports the size limit rather than a parse
+    // failure.
+    check_source_len(source.as_str().len())?;
     let feature = gherkin::Feature::parse(source.as_str(), GherkinEnv::default())?;
 
     let mut steps = Vec::new();
@@ -152,7 +156,6 @@ fn index_feature_text(
     // index from that same buffer, so cached conversions cannot drift from the
     // spans recorded during indexing.
     let source_text = source.as_str().to_owned();
-    check_source_len(source_text.len())?;
     let line_index = LineIndex::new(&source_text);
 
     Ok(FeatureFileIndex {
