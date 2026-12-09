@@ -187,7 +187,17 @@ fn position_to_byte_offset_uses_cached_index(
 fn fallback_conversions_match_cached_index_conversions() {
     let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
     let index = LineIndex::new(source);
-    for (line, character) in [(0, 0), (0, 9), (1, 0), (1, 2), (2, 4), (2, 100)] {
+    for (line, character) in [
+        (0, 0),
+        (0, 9),
+        (1, 0),
+        (1, 2),
+        (2, 4),
+        (2, 100),
+        (3, 0),
+        (3, 5),
+        (9, 0),
+    ] {
         let position = Position::new(line, character);
         assert_eq!(
             fallback_position_to_byte_offset(source, position),

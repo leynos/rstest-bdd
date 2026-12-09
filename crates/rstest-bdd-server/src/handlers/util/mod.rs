@@ -226,41 +226,37 @@ fn fallback_span_to_lsp_range(source: &str, span: Span) -> Range {
 }
 
 /// Convert an LSP position with the linear scan used before the line index.
+///
+/// The clamping matches the indexed path: columns past a line's content clamp
+/// to its content end, and positions beyond the text clamp to the text end.
 fn fallback_position_to_byte_offset(source: &str, target: Position) -> usize {
-    let mut current_line = 0u32;
-    let mut current_col = 0u32;
-    let mut current_byte = 0usize;
-    let mut last_byte_on_target_line = 0usize;
-
-    for ch in source.chars() {
-        if current_line == target.line && current_col >= target.character {
+    let mut line_start = 0usize;
+    let mut line = 0u32;
+    for (offset, ch) in source.char_indices() {
+        if line == target.line {
             break;
         }
-        if current_line > target.line {
-            return last_byte_on_target_line;
-        }
-        if current_line == target.line {
-            last_byte_on_target_line = current_byte;
-        }
-        current_byte += ch.len_utf8();
         if ch == '\n' {
-            current_line += 1;
-            current_col = 0;
-        } else {
-            current_col += utf16_code_units(ch);
-            if current_line == target.line {
-                last_byte_on_target_line = current_byte;
-            }
+            line += 1;
+            line_start = offset + ch.len_utf8();
         }
+    }
+    if line < target.line {
+        return source.len();
     }
 
-    let clamped_column = current_line > target.line
-        || (current_line == target.line && current_col < target.character);
-    if clamped_column {
-        last_byte_on_target_line
-    } else {
-        current_byte
+    let content = source.get(line_start..).unwrap_or("");
+    let line_len = content.find('\n').unwrap_or(content.len());
+    let mut byte_offset = line_start;
+    let mut column = 0u32;
+    for ch in content.get(..line_len).unwrap_or("").chars() {
+        if column >= target.character {
+            break;
+        }
+        column += utf16_code_units(ch);
+        byte_offset += ch.len_utf8();
     }
+    byte_offset
 }
 
 /// Convert a byte offset with the linear scan used before the line index.
