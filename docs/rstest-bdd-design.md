@@ -2504,12 +2504,14 @@ representation, and its optional source uses the existing parser-neutral
 *Table: proposed DocString construction and access contracts.*
 
 The Gherkin frontend trims the opening suffix and records `None` when no
-annotation exists. It accepts custom labels and parameters, including
-`application/json; charset=utf-8`, without validating MIME syntax. An explicit
-annotation that becomes empty after outline interpolation remains present. An
-absent DocString remains `None`; an empty body is a present `DocString`. These
-distinctions must survive dispatch. Source ranges remain frontend byte offsets,
-separate from the normalized body and the runtime source identity.
+annotation exists. An inline argument that closes on its opening line, such as
+`"""hello"""`, has no annotation: `hello` is the body. It accepts custom labels
+and parameters, including `application/json; charset=utf-8`, without validating
+MIME syntax. An explicit annotation that becomes empty after outline
+interpolation remains present. An absent DocString remains `None`; an empty
+body is a present `DocString`. These distinctions must survive dispatch. Source
+ranges remain frontend byte offsets, separate from the normalized body and the
+runtime source identity.
 
 Keep `StepInvocation::with_docstring(text)` and
 `StepInvocation::docstring() -> Option<&str>` as body-only conveniences. Add
@@ -2549,7 +2551,10 @@ would not meet this contract. For each AST-confirmed DocString:
    is a source/AST disagreement, not permission to search a later step.
 3. Recognize triple quotes or backticks, retain the trimmed opening suffix,
    and locate the matching closing fence within the range. Keep separate
-   opening, body, and complete-argument byte ranges.
+   opening, body, and complete-argument byte ranges. When the opening line
+   carries its own matching closing fence, as in `"""hello"""`, the enclosed
+   text is the body and the annotation is absent; never classify that inline
+   text as an annotation.
 4. Reconstruct the body as the equivalent bare-fence payload before applying
    the existing normalization. Remove only the opening annotation; never remove
    a body line because it resembles `json` or a media type.
@@ -2565,6 +2570,14 @@ outline-substitution path and the single-pass contract of
 angle-bracket handling with
 [#1015](https://github.com/leynos/rstest-bdd/issues/1015). Do not create a
 second placeholder language inside DocStrings.
+
+Single-pass substitution deliberately differs from the cited Cucumber compiler,
+which replaces placeholders in sequence. With columns `x` and `y` valued `<y>`
+and `42`, Cucumber rewrites `<x>` to `<y>` and then substitutes that introduced
+placeholder again to reach `42`. This design leaves the result at `<y>`: a
+substituted value is never re-read as a placeholder. State that divergence
+wherever the Cucumber contract is cited, so a conformance test does not demand
+Cucumber's sequential result.
 
 Visit feature backgrounds, Rule backgrounds, ordinary scenarios, and outlines
 without losing ownership.
@@ -2696,13 +2709,15 @@ Four properties define completion:
   indentation, newline conventions, and repeated bodies; adjacent steps must
   never donate metadata to one another.
 - **Content preservation:** removing an annotation changes metadata, not the
-  equivalent bare body. Named fixtures cover both fences, blank and empty
-  bodies, first body lines resembling annotations, relative indentation, LF,
-  CRLF, and missing final newlines. Existing bare-body fixtures remain stable.
+  equivalent bare body. Named fixtures cover both fences, inline arguments
+  whose opening line also closes, blank and empty bodies, first body lines
+  resembling annotations, relative indentation, LF, CRLF, and missing final
+  newlines. Existing bare-body fixtures remain stable.
 - **Dispatch equivalence:** macros and directly constructed plans deliver the
   same content, annotation, and source in synchronous and asynchronous runs.
   Outline fixtures vary body and annotation independently, including an
-  annotation-only placeholder and values containing angle brackets.
+  annotation-only placeholder, values containing angle brackets, and values
+  that spell another column's placeholder.
 - **Conversion isolation:** successful executed steps call their decoder once;
   missing arguments, filtered cases, and bypassed steps call it zero times.
   Failed conversion calls no step body, preserves failure context, and stops
