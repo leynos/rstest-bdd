@@ -32,7 +32,8 @@ fn byte_offset_to_position_in_two_line_source(
 ) {
     assert_eq!(
         byte_offset_to_position_in(two_line_source, byte_offset),
-        Position::new(line, character)
+        Position::new(line, character),
+        "byte offset {byte_offset} should map to ({line}, {character})"
     );
 }
 
@@ -104,7 +105,8 @@ fn byte_offset_to_position_in_three_line_source(
 ) {
     assert_eq!(
         byte_offset_to_position_in(three_line_source, byte_offset),
-        Position::new(line, character)
+        Position::new(line, character),
+        "byte offset {byte_offset} should map to ({line}, {character})"
     );
 }
 
