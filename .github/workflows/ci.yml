@@ -29,8 +29,12 @@ jobs:
     name: build-test (${{ matrix.platform }}, ${{ matrix.feature-set }})
     runs-on: ${{ matrix.os }}
     # Ubicloud runners register as just-in-time self-hosted runners, so the
-    # six-hour hosted limit does not apply. Bound the job explicitly.
-    timeout-minutes: 240
+    # six-hour hosted limit does not apply. Bound the job explicitly. The
+    # ceiling is the former 240-minute coverage-lane budget (165 minutes of
+    # watchdog plus 75 minutes of work outside it) plus the 90-minute
+    # no-default-features step below. See "Test timeouts: four tiers,
+    # outermost last" in docs/developers-guide.md.
+    timeout-minutes: 330
     permissions:
       contents: read
     env:
@@ -620,7 +624,7 @@ jobs:
       - name: Prefetch fixture dependencies
         run: make prefetch-fixture-deps
 
-      # The single Linux execution. `--all-features` subsumes the former
+      # The single all-features Linux execution. `--all-features` subsumes the former
       # strict-validation lane, because `strict-compile-time-validation`
       # only implies `compile-time-validation` and conflicts with nothing.
       # `all-features`, `all-targets`, and `doctests` come from merged
@@ -763,6 +767,62 @@ jobs:
         run: |
           set -euo pipefail
           test -s coverage.xml
+
+      # `diagnostics` is a default feature of `rstest-bdd`, and every other
+      # test execution in this file turns it on: the Linux coverage step
+      # passes `--all-features`, and both Windows steps name
+      # `rstest-bdd/diagnostics` in their `features` list. Without this leg a
+      # consumer that sets `default-features = false` is the first to build
+      # that configuration, which is the failure this step exists to move into
+      # the merge gate.
+      #
+      # The package selection is load-bearing. A workspace-wide
+      # `--no-default-features` does not turn `diagnostics` off, because the
+      # other members depend on `rstest-bdd` with its defaults and Cargo
+      # unifies the feature back on; `-p rstest-bdd` is the selection that
+      # resolves the graph this leg is about.
+      #
+      # `cargo test`, not nextest: the step owns a 90-minute budget below,
+      # which is the bound it needs, and this is the same command `make test`
+      # uses when nextest is absent. The Makefile's preparation target selects
+      # the `local` nextest profile, whose 360-minute global timeout would
+      # outlast this job's ceiling, so the filter is run directly instead. The
+      # preparation filter still runs first, for the reason `make test` gives:
+      # a cold fixture compile is not paid inside the timed bodies.
+      #
+      # The two `cargo tree` probes make the leg self-checking. The positive
+      # probe proves the marker is visible with the feature on, so the
+      # negative probe cannot pass by matching nothing.
+      - name: Test without default features (Linux)
+        if: >-
+          ${{ runner.os == 'Linux' && github.event_name == 'pull_request' }}
+        shell: bash
+        timeout-minutes: 90
+        env:
+          # Match the coverage step so the preparation stamps and compiler
+          # cache entries the earlier run wrote are reused here. The job-level
+          # `RUSTFLAGS` still applies; this step does not restate it.
+          RUST_BACKTRACE: '0'
+        run: |
+          set -euo pipefail
+          with_default="$(
+            cargo tree -p rstest-bdd --depth 0 --format '{f}'
+          )"
+          grep -qF 'diagnostics' <<<"$with_default" || {
+            echo '::error title=feature-off-lane::the default graph lacks diagnostics; the negative probe would be vacuous' >&2
+            exit 1
+          }
+          without_default="$(
+            cargo tree -p rstest-bdd --no-default-features --depth 0 \
+              --format '{f}'
+          )"
+          if grep -qF 'diagnostics' <<<"$without_default"; then
+            echo '::error title=feature-off-lane::the no-default graph still resolves diagnostics' >&2
+            exit 1
+          fi
+          cargo test -p rstest-bdd --all-targets --no-default-features \
+            nested_fixture_preparation
+          cargo test -p rstest-bdd --all-targets --no-default-features
 
       # The filtered preparation workflow, run end to end across process
       # boundaries. `scripts/check_prepared_fixture_workflow.py` refuses to

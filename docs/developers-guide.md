@@ -229,9 +229,9 @@ cache, so the tests that start a nested `cargo` resolve nothing while holding
 the shared package-cache lock. A failed fetch fails the target before any test
 starts.
 
-### One test execution per platform
+### One all-features test execution per platform
 
-The coverage job is the only test execution on Linux. It runs
+The coverage job is the only all-features test execution on Linux. It runs
 `cargo llvm-cov nextest --workspace --all-targets --all-features` under
 `RUSTFLAGS=-D warnings`, followed by one cheap
 `cargo test --doc --workspace --all-features` step, because
@@ -239,11 +239,41 @@ The coverage job is the only test execution on Linux. It runs
 There is no uninstrumented workspace test run beside it, and a contract rejects
 one.
 
-| Lane                        | Platform | Executed set                                                                                                                     |
-| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; Python suite; workflow contracts; published-GPUI scenario |
-| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                            |
-| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                       |
+One deliberately narrower execution sits beside it. `diagnostics` is a default
+feature of `rstest-bdd`, and every coverage lane enables it: the Linux step
+passes `--all-features`, and both Windows steps name `rstest-bdd/diagnostics`
+in the action's `features` list. The Linux `build-test` job therefore runs
+`cargo test -p rstest-bdd --all-targets --no-default-features` on pull
+requests, first with the `nested_fixture_preparation` filter and then over the
+crate's whole suite. The package selection is load-bearing: a workspace-wide
+`--no-default-features` leaves `diagnostics` on, because the other members
+depend on `rstest-bdd` with its defaults and Cargo unifies the feature back on.
+Two `cargo tree` probes make the leg self-checking: the default graph must show
+the `diagnostics` marker before the no-default graph is asserted free of it.
+
+The leg is a step of the required `build-test (linux, default features)` check,
+so it can red a pull request. It is not a duplicate of the coverage run: it
+selects one crate and a feature graph no coverage lane builds.
+`runner_placement_test.py` permits this one direct runner and rejects any other.
+`feature_off_lane_test.py` holds the contracts over the real workflow,
+`feature_off_lane_negative_test.py` the lane, command, and guard negatives, and
+`feature_off_shell_negative_test.py` the probe and shell negatives; together
+they cover the command, guard, budget, and detector. Like the Windows strict
+lane, it runs on pull requests only, so a semantic merge conflict that breaks
+the feature-off graph after the checks passed is not re-tested on the trunk;
+the PR check is the gate.
+[ADR-0013](adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step)
+and
+[ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md#2026-12-09-a-blocking-gate-builds-with-the-feature-off)
+carry dated addenda recording that this lane supersedes their earlier
+statements that no bespoke Linux test step exists and that no blocking gate
+builds with the feature off.
+
+| Lane                        | Platform | Executed set                                                                                                                                                                                     |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; `cargo test -p rstest-bdd --all-targets --no-default-features`; Python suite; workflow contracts; published-GPUI scenario |
+| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                                                                                            |
+| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                                                                                       |
 
 *Table: what each surviving lane executes.*
 
@@ -1791,7 +1821,7 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under the `local` profile                                        |
 | nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under the `local` profile                                       |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
-| Job `timeout-minutes`    | the whole job                      | the coverage jobs in `ci.yml` and `coverage-main.yml`                                   | 240 m                                                                        |
+| Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
@@ -1854,9 +1884,16 @@ after on run 33971821695, against 37 m 34 s before and 30 m 59 s after on the
 cold run that carried this change, where the published-GPUI fixture check and
 end-to-end scenario took 8 m 19 s and 13 m 07 s rather than about three minutes
 each. Just over 68 minutes of that job lay outside the watchdog's window. The
-ceiling is therefore 165 m + 75 m = 240 m. A job ceiling merely above the
-watchdog would cancel the run before the watchdog could report it, and a
-cancellation discards the log that would have explained the overrun.
+coverage lane's ceiling is therefore 165 m + 75 m = 240 m.
+
+The blocking `--no-default-features` leg runs after coverage and outside the
+watchdog's window, so the job ceiling adds its own 90-minute `timeout-minutes`:
+240 m + 90 m = 330 m. That step budget is the outermost bound for the leg; the
+job timer stays above it, so an overrun is reported by the step rather than as
+a cancelled job whose log is discarded. The ceiling belongs to the shared
+`build-test` job, so the two Windows lanes inherit it; their own 165-minute
+coverage watchdog still bounds their runs, and neither carries the feature-off
+step.
 
 ### The cargo watchdog is the tier nobody expects
 
@@ -2468,11 +2505,34 @@ test files.
 The helper modules — `workflow_support`, `cache_step_support`,
 `workflow_queries`, `publish_report_support`, `lockfile_refresh_support`,
 `lading_pins`, `timeout_budgets`, `nextest_config`, `strict_workflow_loader`,
-`pull_request_reach`, `guard_conditions`, `coverage_support`,
-`coverage_lane_pairs`, `runner_label_support`, and `job_name_support` — are
-private to the directory. They are importable only because pytest puts the test
-directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
-them.
+`pull_request_reach`, `guard_conditions`, `feature_off_lane`,
+`feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
+`feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
+`runner_label_support`, and `job_name_support` — are private to the directory.
+They are importable only because pytest puts the test directory on `sys.path`,
+and nothing outside `tests/workflow_contracts` imports them.
+
+`feature_off_lane` owns the identity, the pull-request guard, and the one
+direct-runner exemption `runner_placement_test` consumes for the blocking
+`--no-default-features` lane in `ci.yml`; it locates the step by name rather
+than by its flags. `feature_off_commands` owns the command shape: exactly the
+runtime package, every target, no default features, the preparation filter
+before an unfiltered suite, no widening, explicit-feature, `--no-run`, or help
+flag, and the `set -euo pipefail` declaration the probes rely on.
+`feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'` probes,
+their exact command binding, the inversion check, and the separate positive and
+rejecting assertions they feed. `feature_off_shell` owns the shared script
+reading and the conservative shell assertion analysis: continuation-joined
+lines, exit-status handlers, and rejection of compound operators, nested
+control flow, backgrounded or piped assertions, and conditional or
+function-bodied contexts. `feature_off_fixtures` holds the synthetic script and
+step shared by the two test modules. `feature_off_lane_test` exercises the
+repository's real workflow; `feature_off_lane_negative_test` covers the
+lane-identity, command, and guard negatives, and
+`feature_off_shell_negative_test` covers the probe and shell assertion
+negatives, including missing, duplicated, flag-lost, widened, filtered,
+detached-probe, quoted, and assertion-lost cases, so the single correct
+instance cannot make a broken detector look green.
 
 `cache_step_support` owns the anatomy of a cache step: the approved action and
 its pinned ref, the predicates that recognize a restore or save step, the guard
@@ -5151,11 +5211,15 @@ control beside it so a harness that cancelled everything is caught too.
 `make test` runs the workspace under `--all-features` and then a
 `--no-default-features -p rstest-bdd` leg. The second leg is not redundant with
 the Windows job in `.github/workflows/ci.yml`, which passes
-`with-default-features: false` *and* `strict-compile-time-validation`: that is
-a different configuration, and `ci.yml` never invokes `make test` at all. The
-runner's `--no-default-features` obligation (INV-2) is that the bypassed step
-sequence is complete without the default features, so the leg runs the `runner`
-filter in that configuration rather than only compiling it.
+`with-default-features: false` *and* names `rstest-bdd/diagnostics` plus
+`strict-compile-time-validation` in its `features` list: that lane measures a
+different graph, with `diagnostics` still on. `ci.yml` never invokes
+`make test`, but since issue #957 the required Linux `build-test` job runs the
+same package and flags directly with `cargo test`, preparation filter first, so
+a pull request that breaks the feature-off build cannot merge. The runner's
+`--no-default-features` obligation (INV-2) is that the bypassed step sequence
+is complete without the default features, so the leg runs the `runner` filter
+in that configuration rather than only compiling it.
 
 For a focused run during development:
 

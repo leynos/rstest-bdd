@@ -12,6 +12,7 @@ Run with:
 import re
 
 import yaml
+from feature_off_lane import unexpected_direct_workspace_test_steps
 from runner_label_support import (
     FORK_FALLBACK_LINUX_LABEL,
 )
@@ -19,7 +20,6 @@ from runner_label_support import (
     collapse_label_whitespace as _collapse_label_whitespace,
 )
 from workflow_queries import coverage_calling_jobs as _coverage_calling_jobs
-from workflow_queries import direct_workspace_test_steps as _direct_workspace_test_steps
 from workflow_queries import workflow_names as _workflow_names
 from workflow_support import (
     GITHUB_HOSTED_LINUX,
@@ -131,9 +131,14 @@ def test_one_job_executes_the_workspace_suite() -> None:
     shared CV-005 pairings hold the inputs equal and the events apart; the
     set is named here so a further caller, which would be a genuine
     duplicate, fails.
+
+    One direct runner is permitted: the blocking ``--no-default-features``
+    leg in the Linux merge gate. It selects ``-p rstest-bdd`` with the default
+    features off, a feature graph no coverage caller selects, so it is a
+    disjoint execution rather than a duplicate of one.
     """
     coverage_callers = _coverage_calling_jobs()
-    direct_runners = _direct_workspace_test_steps()
+    unexpected = unexpected_direct_workspace_test_steps()
     assert coverage_callers == [
         "ci.yml:build-test",
         "coverage-main.yml:coverage-upload",
@@ -145,15 +150,21 @@ def test_one_job_executes_the_workspace_suite() -> None:
         "same platform and features would execute nothing new, got "
         f"{coverage_callers}"
     )
-    assert not direct_runners, (
-        "the coverage action is the only workspace test execution, doc tests "
-        "included, so no step may invoke cargo test, cargo nextest, or make "
-        f"test directly; found {direct_runners}"
+    assert not unexpected, (
+        "the coverage action is the only all-features workspace test "
+        "execution, and the one permitted direct runner is the "
+        f"--no-default-features leg; found {unexpected}"
     )
 
 
-def test_linux_coverage_is_the_only_linux_test_execution() -> None:
-    """One instrumented run covers the whole workspace and every feature."""
+def test_linux_coverage_is_the_only_all_features_linux_test_execution() -> None:
+    """One instrumented run covers the whole workspace and every feature.
+
+    The feature-off leg beside it is not a second execution of that set: it
+    selects one crate with the default features off, a graph the instrumented
+    run cannot reach. The placement contract still rejects any other direct
+    runner.
+    """
     steps = _steps(_job("ci.yml", "build-test"))
     generator = steps[_step_index(steps, "Test and Measure Coverage (Linux)")]
     assert generator.get("if") == (
@@ -164,7 +175,7 @@ def test_linux_coverage_is_the_only_linux_test_execution() -> None:
         "coverage-main.yml, which owns the baseline and the upload"
     )
     assert "continue-on-error" not in generator, (
-        "the sole Linux test execution must fail the build"
+        "the sole all-features Linux test execution must fail the build"
     )
     inputs = generator.get("with")
     assert isinstance(inputs, dict), "the coverage step must declare inputs"
@@ -188,11 +199,11 @@ def test_linux_coverage_is_the_only_linux_test_execution() -> None:
     assert "features" not in inputs, (
         "an explicit feature list would contradict all-features"
     )
-    direct_runners = _direct_workspace_test_steps()
-    assert not direct_runners, (
-        "the coverage action is the only workspace test execution, doc tests "
-        f"included, so no bespoke test step may sit beside it; found "
-        f"{direct_runners}"
+    unexpected = unexpected_direct_workspace_test_steps()
+    assert not unexpected, (
+        "the coverage action is the only all-features workspace test "
+        "execution, and the one permitted direct runner is the "
+        f"--no-default-features leg; found {unexpected}"
     )
 
 
