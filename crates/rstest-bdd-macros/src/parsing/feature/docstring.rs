@@ -16,6 +16,11 @@
 //! from `ParsedStep::try_from`, once per step docstring. `dedent` mirrors
 //! `gherkin`'s own dedent and is not a general-purpose text utility; remove
 //! this module rather than reuse it once `gherkin` parses media types itself.
+//!
+//! The tests below pin the token grammar from both sides: the parameterized
+//! cases name the accepted and rejected forms, and the `proptest` properties
+//! sweep generated media-type tokens, out-of-grammar first lines, and dedent
+//! indentation. [`is_media_type`] is the grammar the properties exercise.
 
 /// Return `docstring` without a leading media-type line, re-dedented.
 ///
@@ -99,6 +104,7 @@ mod tests {
     //! Unit tests for docstring media-type stripping.
 
     use gherkin::{Feature, GherkinEnv};
+    use proptest::prelude::*;
     use rstest::{fixture, rstest};
 
     use super::*;
@@ -106,12 +112,19 @@ mod tests {
     /// The body of the test docstring, as indented in the feature source.
     const BODY: &str = concat!("        {\n", "          \"a\": 1\n", "        }\n", "\n",);
 
+    /// Characters that cannot appear in a media-type token before `;`.
+    const INVALID_TOKEN_CHARS: &[char] = &[
+        ' ', '!', '@', '#', '$', '%', '&', '*', '(', ')', ':', ',', '?', '=', '[', ']', '{', '}',
+        '|', '~', 'é',
+    ];
+
     /// Parse a one-step feature and return the step's raw `gherkin` docstring.
-    #[fixture]
-    fn parsed_docstring(
-        #[default("\"\"\"")] delimiter_line: &str,
-        #[default(BODY)] body: &str,
-    ) -> String {
+    ///
+    /// # Errors
+    ///
+    /// Returns a diagnostic string when the generated feature does not parse
+    /// or the step carries no docstring.
+    fn parse_docstring(delimiter_line: &str, body: &str) -> Result<String, String> {
         let source = format!(
             concat!(
                 "Feature: f\n",
@@ -124,13 +137,22 @@ mod tests {
             delimiter_line = delimiter_line,
             body = body,
         );
-        let feature = Feature::parse(&source, GherkinEnv::default()).expect("feature should parse");
+        let feature = Feature::parse(&source, GherkinEnv::default())
+            .map_err(|error| format!("feature should parse: {error}"))?;
         feature
             .scenarios
             .first()
             .and_then(|scenario| scenario.steps.first())
             .and_then(|step| step.docstring.clone())
-            .expect("step should carry a docstring")
+            .ok_or_else(|| "the step should carry a docstring".to_owned())
+    }
+
+    #[fixture]
+    fn parsed_docstring(
+        #[default("\"\"\"")] delimiter_line: &str,
+        #[default(BODY)] body: &str,
+    ) -> Result<String, String> {
+        parse_docstring(delimiter_line, body)
     }
 
     #[rstest]
@@ -138,16 +160,36 @@ mod tests {
     #[case::mime("\"\"\"application/vnd.api+json", BODY)]
     #[case::json_without_body("\"\"\"json", "")]
     #[case::parameterized("\"\"\"application/json; charset=utf-8", BODY)]
-    fn annotated_docstrings_match_bare_ones(#[case] delimiter_line: &str, #[case] body: &str) {
-        let bare = parsed_docstring::get("\"\"\"", body);
-        let annotated = parsed_docstring::get(delimiter_line, body);
-        assert!(bare.starts_with('\n') && bare.ends_with('\n'), "{bare:?}");
-        assert_eq!(strip_media_type(&annotated), bare);
+    fn annotated_docstrings_match_bare_ones(
+        #[case] delimiter_line: &str,
+        #[case] body: &str,
+    ) -> Result<(), String> {
+        let bare = parsed_docstring::get("\"\"\"", body)?;
+        let annotated = parsed_docstring::get(delimiter_line, body)?;
+        assert!(
+            bare.starts_with('\n') && bare.ends_with('\n'),
+            "the bare form must start and end with a newline: {bare:?}"
+        );
+        let stripped = strip_media_type(&annotated);
+        assert_eq!(
+            stripped, bare,
+            "the {delimiter_line} form must strip to the bare form: \
+             stripped={stripped:?}, bare={bare:?}"
+        );
+        Ok(())
     }
 
     #[rstest]
-    fn bare_docstrings_are_unchanged(parsed_docstring: String) {
-        assert_eq!(strip_media_type(&parsed_docstring), parsed_docstring);
+    fn bare_docstrings_are_unchanged(
+        parsed_docstring: Result<String, String>,
+    ) -> Result<(), String> {
+        let parsed = parsed_docstring?;
+        assert_eq!(
+            strip_media_type(&parsed),
+            parsed,
+            "a bare docstring must be returned unchanged: {parsed:?}"
+        );
+        Ok(())
     }
 
     #[rstest]
@@ -155,16 +197,112 @@ mod tests {
     #[case::punctuated("{\"inline\": true}\n")]
     #[case::parameters_without_media_type("; charset=utf-8\n  body\n")]
     fn other_first_lines_are_kept(#[case] docstring: &str) {
-        assert_eq!(strip_media_type(docstring), docstring);
+        assert_eq!(
+            strip_media_type(docstring),
+            docstring,
+            "a non-media-type first line must be preserved: {docstring:?}"
+        );
     }
 
     #[test]
     fn annotation_without_newline_matches_an_empty_bare_docstring() {
-        assert_eq!(strip_media_type("json"), "\n");
+        assert_eq!(
+            strip_media_type("json"),
+            "\n",
+            "a token-only annotation must match an empty bare docstring"
+        );
     }
 
     #[test]
     fn dedent_keeps_relative_indentation() {
-        assert_eq!(dedent("    a\n      b\n  \n    c"), "a\n  b\n\nc");
+        assert_eq!(
+            dedent("    a\n      b\n  \n    c"),
+            "a\n  b\n\nc",
+            "dedent must remove the shared prefix and empty whitespace-only lines"
+        );
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// A generated media-type annotation strips to the bare-delimiter form.
+        #[test]
+        fn generated_annotations_match_the_bare_form(
+            token in "[A-Za-z0-9][A-Za-z0-9.+/_-]{0,16}",
+            parameters in "[A-Za-z0-9=._-]{0,12}",
+        ) {
+            let delimiter_line = if parameters.is_empty() {
+                format!("\"\"\"{token}")
+            } else {
+                format!("\"\"\"{token}; {parameters}")
+            };
+            let bare = parse_docstring("\"\"\"", BODY)
+                .expect("the bare form must parse");
+            let annotated = parse_docstring(&delimiter_line, BODY)
+                .expect("the annotated form must parse");
+            let stripped = strip_media_type(&annotated);
+            prop_assert_eq!(
+                stripped,
+                bare,
+                "the {} form must strip to the bare form",
+                delimiter_line
+            );
+        }
+
+        /// A first line outside the token grammar is returned unchanged.
+        #[test]
+        fn out_of_grammar_first_lines_are_unchanged(
+            first in "[A-Za-z0-9]",
+            middle in "[A-Za-z0-9.+/_-]{0,8}",
+            invalid in prop::sample::select(INVALID_TOKEN_CHARS.to_vec()),
+            at_start in any::<bool>(),
+        ) {
+            let token = if at_start {
+                format!("{invalid}{middle}")
+            } else {
+                format!("{first}{middle}{invalid}tail")
+            };
+            let docstring = format!("{token}\n  body\n");
+            prop_assert_eq!(
+                strip_media_type(&docstring),
+                docstring.clone(),
+                "a line outside the media-type grammar must be preserved"
+            );
+        }
+
+        /// `dedent` keeps relative indentation and empties whitespace lines.
+        #[test]
+        fn generated_indentation_is_dedented_relatively(
+            lines in prop::collection::vec((0usize..4, "[A-Za-z0-9]{0,6}"), 1..6),
+        ) {
+            let shared = lines
+                .iter()
+                .filter(|(_, text)| !text.is_empty())
+                .map(|(indent, _)| *indent)
+                .min()
+                .unwrap_or(0);
+            let input = lines
+                .iter()
+                .map(|(indent, text)| format!("    {}{text}", " ".repeat(*indent)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let expected = lines
+                .iter()
+                .map(|(indent, text)| {
+                    if text.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}{text}", " ".repeat(indent - shared))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            prop_assert_eq!(
+                dedent(&input),
+                expected,
+                "dedent must keep relative indentation for {:?}",
+                lines
+            );
+        }
     }
 }
