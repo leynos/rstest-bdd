@@ -3,6 +3,7 @@
 use gherkin::Span;
 
 use super::{FeatureSource, docstring::LineContent};
+use crate::indexing::IndexedExamplesTable;
 
 /// Extract byte spans for each header cell in a Gherkin Examples table.
 ///
@@ -99,3 +100,79 @@ fn trim_ascii_whitespace(bytes: &[u8], mut start: usize, mut end: usize) -> (usi
 
 /// Return whether a byte is an ASCII table-cell whitespace character.
 fn is_ascii_space(b: u8) -> bool { matches!(b, b' ' | b'\t') }
+
+impl IndexedExamplesTable {
+    /// Byte spans for each data row in this Examples table.
+    ///
+    /// The `gherkin` AST exposes the Examples block span and parsed row
+    /// values, but no per-row spans. This scans the indexed source for the
+    /// contiguous pipe rows that follow the header row inside [`Self::span`],
+    /// returning one span per data row from its first pipe through its last
+    /// pipe. Indentation and line endings are excluded.
+    ///
+    /// Returns an empty vector when the span falls outside `source` or when no
+    /// header row is followed by contiguous data rows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use gherkin::Span;
+    /// use rstest_bdd_server::indexing::IndexedExamplesTable;
+    ///
+    /// let source = "Examples:\n  | value |\n  | one   |\n";
+    /// let table = IndexedExamplesTable {
+    ///     span: Span {
+    ///         start: 0,
+    ///         end: source.len(),
+    ///     },
+    ///     columns: Vec::new(),
+    /// };
+    ///
+    /// let rows = table.data_row_spans(source);
+    /// assert_eq!(rows.len(), 1);
+    /// assert_eq!(&source[rows[0].start..rows[0].end], "| one   |");
+    /// ```
+    #[must_use]
+    pub fn data_row_spans(&self, source: &str) -> Vec<Span> {
+        let Some(table_text) = source.get(self.span.start..self.span.end) else {
+            return Vec::new();
+        };
+        data_row_spans_in(table_text, self.span.start)
+    }
+}
+
+/// Scan contiguous pipe rows after the header within a table slice.
+fn data_row_spans_in(table_text: &str, base: usize) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let mut header_seen = false;
+    let mut offset = 0usize;
+    for line in table_text.split_inclusive('\n') {
+        let line_no_nl = line.strip_suffix('\n').unwrap_or(line);
+        let line_no_cr = line_no_nl.strip_suffix('\r').unwrap_or(line_no_nl);
+        let is_pipe_row = LineContent::new(line_no_cr).trim_start().starts_with('|');
+        if is_pipe_row {
+            if header_seen {
+                if let Some(span) = pipe_row_span(line_no_cr, base.saturating_add(offset)) {
+                    spans.push(span);
+                }
+            } else {
+                header_seen = true;
+            }
+        } else if header_seen {
+            break;
+        }
+        offset = offset.saturating_add(line.len());
+    }
+    spans
+}
+
+/// Span from a row's first pipe through its last pipe, excluding indentation.
+fn pipe_row_span(line: &str, global_line_start: usize) -> Option<Span> {
+    let bytes = line.as_bytes();
+    let first = bytes.iter().position(|byte| *byte == b'|')?;
+    let last = bytes.iter().rposition(|byte| *byte == b'|')?;
+    (last > first).then_some(Span {
+        start: global_line_start.saturating_add(first),
+        end: global_line_start.saturating_add(last.saturating_add(1)),
+    })
+}

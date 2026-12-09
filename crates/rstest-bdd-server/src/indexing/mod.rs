@@ -115,7 +115,8 @@ pub struct IndexedExampleColumn {
 ///
 /// Captures the byte span and column headers for a single Examples block,
 /// enabling diagnostics to pinpoint specific tables when multiple Examples
-/// blocks exist within a single scenario outline.
+/// blocks exist within a single scenario outline. Data-row locations are
+/// derived on demand through [`IndexedExamplesTable::data_row_spans`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexedExamplesTable {
     /// Byte span covering the Examples block in the source.
