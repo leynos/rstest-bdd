@@ -75,10 +75,16 @@ pub fn has_extension(path: &Path, ext: &str) -> bool {
 /// let span = Span { start: 32, end: 44 }; // "Given a step"
 ///
 /// let range = span_to_lsp_range(&index, span);
-/// assert_eq!(range.start.line, 2);
-/// assert_eq!(range.start.character, 4);
-/// assert_eq!(range.end.line, 2);
-/// assert_eq!(range.end.character, 16);
+/// assert_eq!(range.start.line, 2, "the span starts on line 2");
+/// assert_eq!(
+///     range.start.character, 4,
+///     "the step keyword starts at column 4"
+/// );
+/// assert_eq!(range.end.line, 2, "the span ends on line 2");
+/// assert_eq!(
+///     range.end.character, 16,
+///     "the span ends after \"Given a step\""
+/// );
 /// ```
 #[must_use]
 pub fn span_to_lsp_range(index: &LineIndex, span: Span) -> Range {
@@ -142,7 +148,7 @@ pub fn gherkin_span_to_lsp_range(source: &str, span: Span) -> Range {
 ///
 /// // Line 2, column 4 is where "Given" starts.
 /// let offset = position_to_byte_offset(&index, Position::new(2, 4));
-/// assert_eq!(offset, 32);
+/// assert_eq!(offset, 32, "\"Given\" starts at byte 32");
 /// ```
 #[must_use]
 pub fn position_to_byte_offset(index: &LineIndex, position: Position) -> usize {
