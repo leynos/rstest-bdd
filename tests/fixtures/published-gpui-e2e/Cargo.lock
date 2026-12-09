@@ -4953,7 +4953,6 @@ name = "rstest-bdd-harness-gpui"
 version = "0.7.0"
 dependencies = [
  "gpui",
- "rstest-bdd",
  "rstest-bdd-harness",
  "rstest-bdd-patterns",
  "tracing",
