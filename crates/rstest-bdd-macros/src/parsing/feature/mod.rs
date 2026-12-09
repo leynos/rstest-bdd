@@ -256,38 +256,35 @@ fn iter_parsed_steps_with_background(
     entry
         .background_steps()
         .chain(entry.scenario().steps.iter())
-        .map(move |step| parsed_step_with_wildcard(step, &mut last_primary))
+        .map(move |step| parsed_step_with_resolved_keyword(step, &mut last_primary))
 }
 
-/// Convert one Gherkin step, resolving a `*` wildcard from preceding context.
+/// Convert one Gherkin step, resolving its effective primary keyword.
 ///
-/// The `gherkin` parser types every `*` as `Given` because `*` appears in
-/// every keyword class and the `given` alternative matches first, so the raw
-/// keyword is the only reliable signal. A bullet continues the last primary
-/// keyword seen in execution order and stays `Given` before any primary
-/// keyword. `And` and `But` are left to the shared fold, which preserves their
-/// existing look-ahead seeding.
-fn parsed_step_with_wildcard(
+/// The shared resolver in `rstest-bdd-patterns` recognizes `*` from the raw
+/// keyword and carries the preceding primary type through the composed
+/// backgrounds and steps. Textual English `And` and `But` keep their
+/// conjunction variant for the existing look-ahead fold; every other step
+/// takes the resolved primary type.
+fn parsed_step_with_resolved_keyword(
     step: &Step,
-    last_primary: &mut Option<crate::StepKeyword>,
+    last_primary: &mut Option<gherkin::StepType>,
 ) -> Result<ParsedStep, syn::Error> {
     let mut parsed = ParsedStep::try_from(step)?;
-    if is_wildcard_keyword(&step.keyword) {
-        parsed.keyword = last_primary.unwrap_or(crate::StepKeyword::Given);
-    } else if !matches!(
+    let effective = rstest_bdd_patterns::resolve_step_type(&step.keyword, step.ty, last_primary);
+    if !matches!(
         parsed.keyword,
         crate::StepKeyword::And | crate::StepKeyword::But
     ) {
-        *last_primary = Some(parsed.keyword);
+        parsed.keyword = crate::StepKeyword::try_from(effective).map_err(|err| {
+            syn::Error::new(
+                proc_macro2::Span::call_site(),
+                format!("unsupported step keyword in feature file: {err}"),
+            )
+        })?;
     }
     Ok(parsed)
 }
-
-/// Whether a Gherkin step uses the language-neutral wildcard keyword.
-///
-/// The check is intentionally local to Gherkin ingestion rather than a new
-/// `StepKeyword` variant or a public patterns-crate helper.
-fn is_wildcard_keyword(keyword: &str) -> bool { keyword.trim() == "*" }
 
 impl ScenarioData {
     /// Provides the internal `filter_by_tags` operation.

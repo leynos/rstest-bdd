@@ -111,6 +111,64 @@ impl StepKeyword {
     }
 }
 
+/// Resolve a step's effective primary type while walking one Gherkin
+/// sequence.
+///
+/// `gherkin` types every `*` wildcard as [`StepType::Given`] and folds every
+/// conjunction into a concrete step type, so the raw keyword text is the only
+/// reliable signal for both. A wildcard continues the last primary type
+/// observed by this resolver and defaults to `Given` before any primary. An
+/// English conjunction inherits the same context, but keeps `parsed` when it
+/// starts the sequence. Every other keyword updates the context and is
+/// returned unchanged.
+///
+/// Macro ingestion and language-server indexing both call this resolver, so
+/// compile-time validation, runtime lookup, diagnostics, and navigation agree
+/// on the effective keyword.
+///
+/// The raw keyword check is limited to English conjunctions. A localized
+/// conjunction is not exposed as a conjunction by the pinned parser, so it is
+/// treated as a primary keyword here; see the users' guide for the resulting
+/// wildcard limitation.
+///
+/// # Examples
+///
+/// ```
+/// use gherkin::StepType;
+/// use rstest_bdd_patterns::resolve_step_type;
+///
+/// let mut last_primary = None;
+/// assert_eq!(
+///     resolve_step_type("When", StepType::When, &mut last_primary),
+///     StepType::When,
+/// );
+/// assert_eq!(
+///     resolve_step_type("*", StepType::Given, &mut last_primary),
+///     StepType::When,
+/// );
+/// assert_eq!(
+///     resolve_step_type("And", StepType::Given, &mut last_primary),
+///     StepType::When,
+/// );
+/// ```
+#[must_use]
+pub fn resolve_step_type(
+    raw_keyword: &str,
+    parsed: StepType,
+    last_primary: &mut Option<StepType>,
+) -> StepType {
+    let trimmed = raw_keyword.trim();
+    if trimmed == "*" {
+        return last_primary.unwrap_or(StepType::Given);
+    }
+    let is_conjunction = trimmed.eq_ignore_ascii_case("and") || trimmed.eq_ignore_ascii_case("but");
+    if is_conjunction {
+        return last_primary.unwrap_or(parsed);
+    }
+    *last_primary = Some(parsed);
+    parsed
+}
+
 /// Error returned when parsing a [`StepKeyword`] from a string fails.
 ///
 /// Contains the unrecognized keyword text for diagnostic purposes.
@@ -265,5 +323,76 @@ mod tests {
         let mut prev = None;
         assert_eq!(StepKeyword::And.resolve(&mut prev), StepKeyword::Given);
         assert_eq!(prev, None); // conjunctions don't update prev
+    }
+
+    #[rstest]
+    #[case::leading_wildcard("*", None, StepType::Given)]
+    #[case::wildcard_after_primary("*", Some(StepType::Then), StepType::Then)]
+    #[case::conjunction_after_reset("And", Some(StepType::When), StepType::When)]
+    #[case::leading_conjunction("And", None, StepType::Given)]
+    fn resolve_step_type_continues_the_primary_context(
+        #[case] raw_keyword: &str,
+        #[case] seeded: Option<StepType>,
+        #[case] expected: StepType,
+    ) {
+        let mut last_primary = seeded;
+        let resolved = resolve_step_type(raw_keyword, StepType::Given, &mut last_primary);
+        assert_eq!(
+            resolved, expected,
+            "resolved type for {raw_keyword:?} with seed {seeded:?}",
+        );
+        assert_eq!(
+            last_primary, seeded,
+            "wildcards and conjunctions must not replace the recorded primary",
+        );
+    }
+
+    #[test]
+    fn resolve_step_type_records_primary_keywords() {
+        let mut last_primary = None;
+        assert_eq!(
+            resolve_step_type("When", StepType::When, &mut last_primary),
+            StepType::When,
+            "a primary keyword resolves to its parsed type",
+        );
+        assert_eq!(
+            last_primary,
+            Some(StepType::When),
+            "a primary keyword becomes the context for later steps",
+        );
+    }
+
+    #[test]
+    fn localized_conjunctions_are_treated_as_primary_keywords() {
+        // The pinned parser types a localized conjunction as the preceding
+        // step's type, and reports `Given` after a bullet reset. The resolver
+        // only recognizes English conjunctions, so the localized keyword
+        // becomes the recorded primary. This pins the documented limitation.
+        let mut last_primary = None;
+        assert_eq!(
+            resolve_step_type("Alors", StepType::Then, &mut last_primary),
+            StepType::Then,
+            "a localized primary keyword resolves to its parsed type",
+        );
+        assert_eq!(
+            resolve_step_type("*", StepType::Given, &mut last_primary),
+            StepType::Then,
+            "a bullet after a localized primary continues it",
+        );
+        assert_eq!(
+            resolve_step_type("Et", StepType::Given, &mut last_primary),
+            StepType::Given,
+            "the parser's reset type is kept for a localized conjunction",
+        );
+        assert_eq!(
+            last_primary,
+            Some(StepType::Given),
+            "the localized conjunction becomes the recorded primary",
+        );
+        assert_eq!(
+            resolve_step_type("*", StepType::Given, &mut last_primary),
+            StepType::Given,
+            "a later bullet inherits the localized conjunction's reset type",
+        );
     }
 }

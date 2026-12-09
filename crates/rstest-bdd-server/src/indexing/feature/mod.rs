@@ -245,8 +245,10 @@ fn normalize_source_text(source: &str) -> Cow<'_, str> {
 ///
 /// `last_primary` carries the primary keyword from preceding containers and
 /// receives the last primary keyword indexed here. Indexed steps keep the raw
-/// textual keyword for display, while `step_type` is the resolved keyword
-/// used for matching.
+/// textual keyword for display, while `step_type` is the resolved keyword used
+/// for matching. Resolution goes through the shared
+/// [`rstest_bdd_patterns::resolve_step_type`] helper, so the language server
+/// and the macros agree on wildcard and conjunction semantics.
 fn index_steps_for_container(
     source: FeatureSource<'_>,
     steps: &[gherkin::Step],
@@ -274,7 +276,7 @@ fn index_steps_for_container(
 
         indexed.push(IndexedStep {
             keyword: step.keyword.clone(),
-            step_type: resolve_indexed_step_type(step, last_primary),
+            step_type: rstest_bdd_patterns::resolve_step_type(&step.keyword, step.ty, last_primary),
             text: step.value.clone(),
             span: step.span,
             docstring,
@@ -282,32 +284,6 @@ fn index_steps_for_container(
         });
     }
     Ok(indexed)
-}
-
-/// Resolve the keyword a step contributes, continuing `*` from context.
-///
-/// The `gherkin` parser types every `*` as `Given`, so the raw keyword is the
-/// only reliable signal. A `*` continues the last primary keyword and defaults
-/// to `Given` before any primary keyword, matching the macro resolver.
-fn resolve_indexed_step_type(
-    step: &gherkin::Step,
-    last_primary: &mut Option<StepType>,
-) -> StepType {
-    let keyword = step.keyword.trim();
-    if keyword == "*" {
-        return last_primary.unwrap_or(StepType::Given);
-    }
-    // English conjunctions inherit the effective previous primary keyword.
-    // The parser's `step.ty` cannot be trusted here: after a `*` it types the
-    // conjunction `Given`, even when the wildcard continued a `Then`. A
-    // leading conjunction has no primary to inherit, so it keeps the parser's
-    // type.
-    let is_conjunction = keyword.eq_ignore_ascii_case("and") || keyword.eq_ignore_ascii_case("but");
-    if is_conjunction {
-        return last_primary.unwrap_or(step.ty);
-    }
-    *last_primary = Some(step.ty);
-    step.ty
 }
 
 #[cfg(test)]
