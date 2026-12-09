@@ -1664,25 +1664,39 @@ The file sets the timeout policy for the test suite:
   `step_macros_compile` was measured compiling steadily when 20 m expired. The
   `local` profile below gives the Makefile's passes 120 m instead. The strict
   60 s default remains in force elsewhere.
-- A fourth override raises the `slow-timeout` to 600 s for
+- A further override raises the `slow-timeout` to 600 s for
   `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
   `cargo` commands for dependency tracking, rebuilding, and file addition.
-- All seven overrides also place matching tests in a `cargo-spawning` test
-  group (`max-threads = 1`), so nested Cargo builds do not contend with each
-  other. The 140 m `global-timeout` is an operational ceiling sized for the
-  nested-fixture lane. R-6 takes the one cold compile from the preparation
-  override, where it is now paid, rather than from the compile tests' 20 m
-  hang-detector periods: `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for
-  preparation, one cold CLI invocation, the `binary_test_support_cargo` example
-  build, the rebuild lane's three scenarios and the prelude fixtures. The
-  projected cold-cache increase is about 19 s for each of twelve nested
-  invocations, or 7,788 s total. The configured 140 m ceiling is 8,400 s, which
-  leaves 612 s above that projection, exceeding the required 600 s reserve.
+- Another override raises the `slow-timeout` to 600 s for
+  `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
+  variants into one shared profile, evict one selectively, and rebuild the
+  first request in a disposable target. Each nested `cargo` command carries the
+  harness's 30-minute queue-aware bound; the 600 s period is a hang detector
+  for the whole test on CI, whose compile queue is short, not a budget for a
+  cold build.
+- All eight overrides also place matching tests, including
+  `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
+  nested Cargo builds do not contend with each other. The 140 m
+  `global-timeout` is an operational ceiling sized for the nested-fixture lane.
+  R-6 takes the one cold compile from the preparation override, where it is now
+  paid, rather than from the compile tests' 20 m hang-detector periods:
+  `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for preparation, one cold CLI
+  invocation, the `binary_test_support_cargo` example build, the rebuild lane's
+  three scenarios and the prelude fixtures. The projected cold-cache increase
+  is about 19 s for each of twelve nested invocations, or 7,788 s total. The
+  configured 140 m ceiling is 8,400 s, which leaves 612 s above that
+  projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it
   enforces. It does not rewrite this paragraph: the figures above are a
   snapshot that must be recalculated by hand when a period changes. A smaller
   raise can therefore pass the test while leaving the prose stale.
+
+  The `variant_admission` override is outside that projection: it is a harness
+  self-test that builds its own disposable target rather than one of the
+  prepared downstream families, so R-6 does not include it. Its 600 s default
+  period is a hang detector, and the `local` profile's 150 m period exists only
+  for the shared development queue.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -1724,12 +1738,15 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   `make prepare-nested-fixtures` and `make nextest-run`. Neither coverage
   workflow runs those recipes. The profile raises the run's `global-timeout` to
   360 m and, through its own `[[profile.local.overrides]]` entries, the
-  preparation tests' `slow-timeout` to 240 m and the four compile-test
-  binaries' to 120 m. nextest checks a profile's own overrides before
-  `profile.default.overrides`, so those entries win over the default ones for
-  the tests they match; everything else, including the 60 s hang detector, the
-  other per-binary periods and the `cargo-spawning` group, is inherited from
-  the default profile.
+  preparation tests' `slow-timeout` to 240 m, the
+  `rstest-bdd-harness::variant_admission` test's to 150 m, and the four
+  compile-test binaries' to 120 m. The variant-admission period covers up to
+  four nested commands, each with the harness's 30-minute queue-aware bound, on
+  a development host whose compile queue is deep. nextest checks a profile's
+  own overrides before `profile.default.overrides`, so those entries win over
+  the default ones for the tests they match; everything else, including the 60
+  s hang detector, the other per-binary periods and the `cargo-spawning` group,
+  is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,
