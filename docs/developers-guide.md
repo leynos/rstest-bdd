@@ -2517,19 +2517,22 @@ direct-runner exemption `runner_placement_test` consumes for the blocking
 `--no-default-features` lane in `ci.yml`; it locates the step by name rather
 than by its flags. `feature_off_commands` owns the command shape: exactly the
 runtime package, every target, no default features, the preparation filter
-before an unfiltered suite, and no widening, explicit-feature, or `--no-run`
-flag. `feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'`
-probes and the separate positive and rejecting assertions they feed.
-`feature_off_shell` owns the shared script reading and the conservative shell
-assertion analysis: continuation-joined lines, exit-status handlers, rejection
-of compound operators and nested control flow, and grep inversion.
-`feature_off_fixtures` holds the synthetic script and step shared by the two
-test modules. `feature_off_lane_test` exercises the repository's real workflow;
-`feature_off_lane_negative_test` covers the lane-identity, command, and guard
-negatives, and `feature_off_shell_negative_test` covers the probe and shell
-assertion negatives, including missing, duplicated, flag-lost, widened,
-filtered, detached-probe, quoted, and assertion-lost cases, so the single
-correct instance cannot make a broken detector look green.
+before an unfiltered suite, no widening, explicit-feature, `--no-run`, or help
+flag, and the `set -euo pipefail` declaration the probes rely on.
+`feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'` probes,
+their exact command binding, the inversion check, and the separate positive and
+rejecting assertions they feed. `feature_off_shell` owns the shared script
+reading and the conservative shell assertion analysis: continuation-joined
+lines, exit-status handlers, and rejection of compound operators, nested
+control flow, backgrounded or piped assertions, and conditional or
+function-bodied contexts. `feature_off_fixtures` holds the synthetic script and
+step shared by the two test modules. `feature_off_lane_test` exercises the
+repository's real workflow; `feature_off_lane_negative_test` covers the
+lane-identity, command, and guard negatives, and
+`feature_off_shell_negative_test` covers the probe and shell assertion
+negatives, including missing, duplicated, flag-lost, widened, filtered,
+detached-probe, quoted, and assertion-lost cases, so the single correct
+instance cannot make a broken detector look green.
 
 `cache_step_support` owns the anatomy of a cache step: the approved action and
 its pinned ref, the predicates that recognize a restore or save step, the guard
