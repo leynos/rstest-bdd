@@ -20,7 +20,7 @@ Feature: Docstring media types
         "id": 7
       }
       ```
-    And the parameterised docstring is journalled
+    And the parameterized docstring is journalled
       """application/json; charset=utf-8
       {
         "id": 7

@@ -24,8 +24,8 @@ fn backtick_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
     journal.borrow_mut().push(docstring);
 }
 
-#[given("the parameterised docstring is journalled")]
-fn parameterised_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
+#[given("the parameterized docstring is journalled")]
+fn parameterized_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
     journal.borrow_mut().push(docstring);
 }
 
