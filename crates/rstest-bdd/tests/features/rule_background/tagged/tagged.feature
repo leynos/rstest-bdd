@@ -20,4 +20,5 @@ Feature: Rule tag filtering
       Given I append "early-rule" to the journal
 
     Scenario: Early rule case
+      Given the excluded case must not run
       Then the journal contains exactly "feature,early-rule"

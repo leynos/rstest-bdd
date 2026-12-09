@@ -284,7 +284,10 @@ Derived requirements:
   display names and outline rows, is indexed once at its own source location.
 - `REQ-EDGE`: rule-only features, rules without backgrounds, absent Feature
   backgrounds, and empty background blocks behave as composition with zero
-  steps.
+  steps. An empty feature background immediately before `Rule:` is a `gherkin`
+  parser limitation rather than a zero-step composition: the parser consumes
+  the rule headers as description text. The fixture uses a parser-compatible
+  layout and the users' guide documents the restriction.
 - `REQ-STAR-INDEPENDENT`: the background fixture uses no `*` steps.
 
 ## Verification plan
