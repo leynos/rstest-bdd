@@ -184,6 +184,60 @@ fn position_to_byte_offset_uses_cached_index(
 }
 
 #[test]
+fn fallback_conversions_match_cached_index_conversions() {
+    let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
+    let index = LineIndex::new(source);
+    for (line, character) in [(0, 0), (0, 9), (1, 0), (1, 2), (2, 4), (2, 100)] {
+        let position = Position::new(line, character);
+        assert_eq!(
+            fallback_position_to_byte_offset(source, position),
+            position_to_byte_offset(&index, position),
+            "position fallback mismatch for ({line}, {character})"
+        );
+    }
+    for span in [Span { start: 0, end: 0 }, Span { start: 32, end: 44 }] {
+        assert_eq!(
+            fallback_span_to_lsp_range(source, span),
+            span_to_lsp_range(&index, span),
+            "span fallback mismatch"
+        );
+    }
+}
+
+#[test]
+fn fallback_handles_non_bmp_and_clamping() {
+    let source = "hello😀world\nabc\n";
+    let index = LineIndex::new(source);
+    for position in [
+        Position::new(0, 6),
+        Position::new(0, 7),
+        Position::new(1, 100),
+    ] {
+        assert_eq!(
+            fallback_position_to_byte_offset(source, position),
+            position_to_byte_offset(&index, position),
+            "fallback mismatch for {position:?}"
+        );
+    }
+}
+
+#[test]
+fn source_length_guard_uses_the_line_index_limit() {
+    assert!(
+        !needs_linear_fallback(MAX_LINE_INDEX_SOURCE_LEN - 1),
+        "the largest supported source should use the cached index"
+    );
+    assert!(
+        needs_linear_fallback(MAX_LINE_INDEX_SOURCE_LEN),
+        "the line index limit should select the fallback"
+    );
+    assert!(
+        needs_linear_fallback(usize::MAX),
+        "every larger length should select the fallback"
+    );
+}
+
+#[test]
 fn span_to_lsp_range_uses_cached_index() {
     let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
     let index = LineIndex::new(source);

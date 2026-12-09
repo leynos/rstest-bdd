@@ -17,9 +17,12 @@ use std::path::Path;
 use gherkin::Span;
 use line_index::{LineCol, LineIndex, TextRange, TextSize, WideEncoding, WideLineCol};
 
-use crate::lsp::{Position, Range};
 // Re-export for backwards compatibility
 pub use crate::util::byte_col_to_utf16_col;
+use crate::{
+    lsp::{Position, Range},
+    util::{MAX_LINE_INDEX_SOURCE_LEN, utf16_code_units},
+};
 
 /// Check whether `path` has the file extension `ext`, ignoring ASCII case.
 ///
@@ -109,6 +112,9 @@ pub fn span_to_lsp_range(index: &LineIndex, span: Span) -> Range {
 /// ```
 #[must_use]
 pub fn gherkin_span_to_lsp_range(source: &str, span: Span) -> Range {
+    if needs_linear_fallback(source.len()) {
+        return fallback_span_to_lsp_range(source, span);
+    }
     span_to_lsp_range(&LineIndex::new(source), span)
 }
 
@@ -199,7 +205,84 @@ pub fn position_to_byte_offset(index: &LineIndex, position: Position) -> usize {
 /// ```
 #[must_use]
 pub fn lsp_position_to_byte_offset(source: &str, position: Position) -> usize {
+    if needs_linear_fallback(source.len()) {
+        return fallback_position_to_byte_offset(source, position);
+    }
     position_to_byte_offset(&LineIndex::new(source), position)
+}
+
+/// Return whether `source_len` exceeds the line index's supported length.
+fn needs_linear_fallback(source_len: usize) -> bool { source_len >= MAX_LINE_INDEX_SOURCE_LEN }
+
+/// Convert a span with the linear scan used before the line index.
+///
+/// The source-taking adapters use this for sources that `line-index` 0.1.2
+/// cannot index without panicking.
+fn fallback_span_to_lsp_range(source: &str, span: Span) -> Range {
+    Range {
+        start: fallback_byte_offset_to_position(source, span.start),
+        end: fallback_byte_offset_to_position(source, span.end),
+    }
+}
+
+/// Convert an LSP position with the linear scan used before the line index.
+fn fallback_position_to_byte_offset(source: &str, target: Position) -> usize {
+    let mut current_line = 0u32;
+    let mut current_col = 0u32;
+    let mut current_byte = 0usize;
+    let mut last_byte_on_target_line = 0usize;
+
+    for ch in source.chars() {
+        if current_line == target.line && current_col >= target.character {
+            break;
+        }
+        if current_line > target.line {
+            return last_byte_on_target_line;
+        }
+        if current_line == target.line {
+            last_byte_on_target_line = current_byte;
+        }
+        current_byte += ch.len_utf8();
+        if ch == '\n' {
+            current_line += 1;
+            current_col = 0;
+        } else {
+            current_col += utf16_code_units(ch);
+            if current_line == target.line {
+                last_byte_on_target_line = current_byte;
+            }
+        }
+    }
+
+    let clamped_column = current_line > target.line
+        || (current_line == target.line && current_col < target.character);
+    if clamped_column {
+        last_byte_on_target_line
+    } else {
+        current_byte
+    }
+}
+
+/// Convert a byte offset with the linear scan used before the line index.
+fn fallback_byte_offset_to_position(source: &str, byte_offset: usize) -> Position {
+    let mut line = 0u32;
+    let mut col = 0u32;
+    let mut current_byte = 0usize;
+
+    for ch in source.chars() {
+        if current_byte >= byte_offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            col = 0;
+        } else {
+            col += utf16_code_units(ch);
+        }
+        current_byte += ch.len_utf8();
+    }
+
+    Position::new(line, col)
 }
 
 /// Return the byte offset of the end of `line`, excluding its trailing newline.

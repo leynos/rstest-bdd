@@ -16,6 +16,24 @@ fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
 }
 
 #[test]
+fn source_length_guard_rejects_oversized_text() {
+    let max = crate::util::MAX_LINE_INDEX_SOURCE_LEN;
+    assert!(
+        check_source_len(0).is_ok(),
+        "an empty source should be indexable"
+    );
+    assert!(
+        check_source_len(max - 1).is_ok(),
+        "the largest supported source should be indexable"
+    );
+    let error = check_source_len(max);
+    assert!(
+        matches!(error, Err(FeatureIndexError::SourceTooLarge { .. })),
+        "an oversized source should return SourceTooLarge, got {error:?}"
+    );
+}
+
+#[test]
 fn indexes_steps_tables_docstrings_and_example_columns() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("demo.feature");
