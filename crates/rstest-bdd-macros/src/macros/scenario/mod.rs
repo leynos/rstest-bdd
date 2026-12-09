@@ -48,7 +48,7 @@ use self::{
 };
 use crate::{
     parsing::tags::TagExpression,
-    utils::fixtures::{FixtureBindingCode, extract_function_fixtures},
+    utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
     validation::{
         parameters::process_scenario_outline_examples,
         placeholder::{ExampleHeaders, validate_step_placeholders},
@@ -186,6 +186,10 @@ fn resolve_fixture_setup(
     sig: &mut syn::Signature,
     return_kind: crate::codegen::scenario::ScenarioReturnKind,
 ) -> std::result::Result<FixtureBindingCode, TokenStream> {
+    // The two phases are explicit: binding rewrites wildcard patterns to
+    // generated identifiers, and extraction only reads the bound signature.
+    bind_wildcard_fixtures(sig)
+        .map_err(|err| proc_macro::TokenStream::from(err.into_compile_error()))?;
     let (_args, fixture_setup) = extract_function_fixtures(sig)
         .map_err(|err| proc_macro::TokenStream::from(err.into_compile_error()))?;
 

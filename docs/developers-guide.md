@@ -3018,6 +3018,17 @@ otherwise differs from the Rust parameter name. When the classifier must build
 a new identifier for a normalized implicit fixture name, preserve the original
 parameter span so diagnostics still point at the user-written parameter.
 
+### Scenario fixture binding
+
+Scenario signatures bind fixture arguments in two phases.
+`bind_wildcard_fixtures()` first rewrites a `_` pattern to the synthetic
+identifier `__rstest_bdd_fixture_{n}` when `#[from(...)]` supplies the fixture
+source, and rejects a wildcard without `#[from(...)]` or a pattern that is
+neither an identifier nor a wildcard. `extract_function_fixtures()` then reads
+the bound signature without mutating it and derives the fixture names, prelude,
+inserts, and postlude. Both `#[scenario]` and `scenarios!` call the functions
+in that order; never call the extractor on an unbound signature.
+
 ### Wrapper argument model
 
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
