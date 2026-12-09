@@ -136,9 +136,10 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       target to that same directory's logical path; and `hash_names` is visible
       to the test module, which now drives an unsorted `Vec<OsString>` through
       it so removing the sort changes the digest.
-- [ ] Milestone 4: the final harness suite on the re-worked resolver, then
-      CodeRabbit to convergence, and record the local `make test` blocker
-      (#1020).
+- [x] Milestone 4: the final harness suite passes 304 of 304 on the re-worked
+      resolver, `coderabbit review --agent` reports no findings at
+      `101b2e87`, and the local `make test` blocker (#1020) is recorded in the
+      outcomes below.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -232,16 +233,22 @@ operations the operating system defines: canonical resolution and following a
 link out of its directory. Public APIs, the stamp grammar, the fingerprint
 digest and the admission and eviction decisions are unchanged.
 
-Evidence at revision `a3a17a10`:
+Evidence at revision `101b2e87`:
 
 - `cargo nextest run -p rstest-bdd-harness --lib --all-features --no-fail-fast`:
-  301 of 301 tests passed.
-- `cargo clippy --workspace --all-targets --all-features -- -D warnings` (the
-  first `make lint` step): finished cleanly in 84m38s.
-- `RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo doc -p rstest-bdd-harness --no-deps`:
-  passed.
-- `make check-fmt`, `make markdownlint` (spelling included),
-  `make lint-python`, and the repository's script checks: passed.
+  304 of 304 tests passed.
+- Clippy: the full workspace pass finished cleanly in 84m38s at `a3a17a10`,
+  and the crate-scoped pass with warnings denied succeeded on the final
+  revision.
+- Rustdoc: the harness crate passed on the final revision with
+  `RUSTDOCFLAGS="--cfg docsrs -D warnings"`, after the earlier pass at
+  `a3a17a10`.
+- Whitaker: the scoped suite for `rstest-bdd-harness` passed on the final
+  revision.
+- `make check-fmt` and `make markdownlint` (spelling included): passed on the
+  final revision. `make lint-python` and the repository's script checks passed
+  earlier, and no Python or script input changed afterwards.
+- `coderabbit review --agent`: no findings at `101b2e87`.
 - The standalone fixture lockfiles pass the nextest setup scripts'
   `cargo fetch --locked` and `fixture_lockfile_alignment.check_alignment`.
 
