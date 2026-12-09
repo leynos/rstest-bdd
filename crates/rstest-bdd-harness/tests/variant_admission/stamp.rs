@@ -148,9 +148,9 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 /// The classic `.fingerprint/<unit>-<hash>` directory a path is filed in.
 fn fingerprint_unit_directory(profile: &Path, name: &str) -> Option<PathBuf> {
     let components: Vec<&str> = name.split('/').collect();
-    if !components
+    if components
         .first()
-        .is_some_and(|part| *part == ".fingerprint")
+        .is_none_or(|part| *part != ".fingerprint")
     {
         return None;
     }
@@ -162,7 +162,7 @@ fn fingerprint_unit_directory(profile: &Path, name: &str) -> Option<PathBuf> {
 /// The `.d` record path paired with a classic `deps` output, if it has one.
 fn dep_record_path(profile: &Path, name: &str) -> Option<PathBuf> {
     let components: Vec<&str> = name.split('/').collect();
-    if !components.first().is_some_and(|part| *part == "deps") {
+    if components.first().is_none_or(|part| *part != "deps") {
         return None;
     }
     let file = components.last()?;

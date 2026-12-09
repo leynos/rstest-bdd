@@ -161,7 +161,7 @@ fn assert_survivor_files(profile: &Path, second_recorded: &[String], second_hash
 /// this refusal came from the recorded-name layer rather than a structural
 /// fault that would refuse any profile.
 fn assert_nextest_refusal_names(first: &Preparation, missing: &[String]) -> io::Result<()> {
-    let error = nextest_refusal(first)?;
+    let error = nextest_refusal(first);
     assert_eq!(
         error.kind(),
         io::ErrorKind::NotFound,

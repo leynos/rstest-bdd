@@ -182,7 +182,7 @@ pub(super) fn admission(preparation: &Preparation) -> io::Result<Admission> {
 }
 
 /// Require the Nextest gate to refuse without invoking its build callback.
-pub(super) fn nextest_refusal(preparation: &Preparation) -> io::Result<io::Error> {
+pub(super) fn nextest_refusal(preparation: &Preparation) -> io::Error {
     let outcome = ensure_prepared_building_reported(
         preparation,
         true,
@@ -191,6 +191,6 @@ pub(super) fn nextest_refusal(preparation: &Preparation) -> io::Result<io::Error
     );
     match outcome {
         Ok(outcome) => panic!("the gate must refuse an evicted stamp, got {outcome:?}"),
-        Err(error) => Ok(error),
+        Err(error) => error,
     }
 }
