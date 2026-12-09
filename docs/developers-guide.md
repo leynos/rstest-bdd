@@ -1376,7 +1376,9 @@ the target runs the same selection under `cargo test`.
 to 480 m and the run ceiling to 1,440 m. A command-line setting reaches both
 preparation calls that `make test` makes. The opt-in applies to the warm-up
 only: the timed passes keep `profile.local`, so no assertion inherits a
-preparation ceiling. See
+preparation ceiling. It also applies only to the `cargo-nextest` branch; the
+`cargo test` fallback has no profile selection and ignores
+`DEEP_QUEUE_PREPARE`. See
 [nextest configuration](#nextest-configuration-confignextesttoml) for the
 profile's limits and when to use it.
 

@@ -281,11 +281,13 @@ test-group = "cargo-spawning"
 [profile.local-deep-queue]
 # Opt-in profile for `make test DEEP_QUEUE_PREPARE=1`, selected only by
 # `prepare-nested-fixtures`. A custom profile inherits `profile.default`'s
-# setup scripts, hang detectors and per-test overrides, so this profile
-# declares only the two preparation ceilings it changes plus the preparation
-# override's scheduling. Everything else, including `profile.local`'s
-# compile-test period, is not used here because the preparation pass runs no
-# timed assertions.
+# setup scripts and hang detectors, so this profile declares only the two
+# preparation ceilings it changes plus the preparation override's scheduling.
+# It is not a superset of `profile.local`: the local 240 m preparation, 150 m
+# variant-admission and 120 m compile-test overrides do not apply here, and
+# any non-preparation test that joined this pass would receive the default
+# profile's periods. The preparation pass runs no timed assertions, so only
+# the default-profile script setup is relied on.
 #
 # `profile.local`'s 240 m period is sized for a preparation pass behind a few
 # hundred compile requests. On a host with a deeper, longer-lived queue the

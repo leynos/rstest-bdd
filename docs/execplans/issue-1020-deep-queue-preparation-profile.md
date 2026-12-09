@@ -183,6 +183,11 @@ every size budget.
   (`issue-1020-20261209-1`) found no correctness defect. Their evidence gaps
   are addressed by D7 and the `show-config` transcript; the host acceptance
   remains the plan-permitted outstanding evidence.
+- [x] (2026-12-09) Renewed both assessments for head `46300d22` after the
+  third rebase; both returned clear. CodeRabbit's formal review then requested
+  two documentation corrections: say that `local-deep-queue` is not a superset
+  of `profile.local`, and state that `DEEP_QUEUE_PREPARE` applies only to the
+  `cargo-nextest` branch. Both are fixed in this revision.
 
 ## Surprises & discoveries
 
