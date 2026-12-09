@@ -121,6 +121,47 @@ _Table 4: Checksums of the mirrored relative-link targets._
 | `examples/hello_world/README.md`                                            | `72fc4514afc322e3ebbe3c5094596df782209da2cc125e8c7e0757ea86fb94d9` |
 | `ortho_l10n/README.md`                                                      | `9807ced6bbcd496cda3d008c57bdbb8c5ab464af49468054ca4239e545588535` |
 
+### Bounded mirror scope
+
+The mirror is one hop deep. It contains the direct relative-link targets of the
+three imported guides, listed in Table 3, and not the transitive closure of
+those targets. A link inside a mirrored target to a file outside Table 3
+therefore does not resolve locally. Examples include
+`docs/adrs/adr-0003-define-schema-ownership-for-agent-native-contracts.md` and
+`docs/agent-native-cli-design.md`, which the API and design guides cite as the
+canonical field-ownership and compatibility references.
+
+Read such a target at the immutable source commit, for example:
+
+<https://github.com/leynos/ortho-config/blob/00d273c3bf3fa0b8009195c67be354df907c4a41/docs/agent-native-cli-design.md>
+
+Mirroring the whole upstream documentation tree would duplicate 117 maintained
+files (about 4.9 MB at this commit) in this repository. The bounded set is
+deliberate: it makes the imported guides' own links resolve while keeping the
+import small enough to audit.
+
+## Corrections recorded outside the imported text
+
+The imported files are not edited. Where an upstream cross-reference points at
+the wrong section, the correction is recorded here instead.
+
+### Profile-name instructions in the v0.12.0 migration guide
+
+The imported v0.12.0 migration guide links the "profile metadata example" to
+`users-guide.md#keep-profile-values-out-of-generated-documentation`. That
+section describes field redaction, not how to attach a public list of profile
+names. The `with_available_names` builder is documented in
+`vendor/ortho-config-v0-12-0/docs/developers-guide.md` under "Agent context".
+Read the vendored developers' guide for that step; the upstream text remains
+unchanged.
+
+### Example source for `hello_world`
+
+The mirror contains the upstream example README only. The example's source is
+not part of this workspace, so `cargo run -p hello_world` cannot run in this
+checkout. `vendor/ortho-config-v0-12-0/examples/hello_world/SOURCE.md` records
+the pinned upstream location; the README itself is unedited.
+
 ## Version boundary
 
 The imported guides describe OrthoConfig v0.12.0 and nothing later. Statements

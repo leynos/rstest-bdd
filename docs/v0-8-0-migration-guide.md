@@ -33,14 +33,16 @@ both value types.
 
 The four `cargo-bdd` settings are boolean fields, so they have no nested
 schema. A `__`-nested key under one of them is never a valid way to set the
-field. To migrate, keep the boolean scalar and remove the nested key:
+field, and removing the scalar alone leaves an object where a boolean is
+required. To migrate, remove the nested key and keep the boolean scalar only
+when its value is intended:
 
-- Remove `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` and keep
-  `CARGO_BDD_CMDS_STEPS_SKIPPED`.
-- If the scalar was unintended, set the intended boolean field directly, for
-  example `CARGO_BDD_CMDS_STEPS_JSON=true`; do not replace it with a nested key.
-  `steps` JSON also requires skipped steps, so pair it with
-  `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or pass `--skipped`.
+- Remove `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED`. Keep
+  `CARGO_BDD_CMDS_STEPS_SKIPPED` only when `skipped = true` is intended.
+- If the scalar was unintended, remove it as well and set the intended flat
+  boolean field directly, for example `CARGO_BDD_CMDS_STEPS_JSON=true`; do not
+  replace it with a nested key. `steps` JSON also requires skipped steps, so
+  pair it with `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or pass `--skipped`.
 - Apply the same rule to any `CARGO_BDD_CMDS_` boolean parent and `__`-nested
   child pair.
 
@@ -58,7 +60,9 @@ field. To migrate, keep the boolean scalar and remove the nested key:
 
 - [ ] Search configuration files and CI for a `CARGO_BDD_CMDS_` boolean key and
       a `__`-nested key under the same path.
-- [ ] Keep the boolean scalar and remove the nested key.
+- [ ] Remove the nested key. Keep the boolean scalar only if its value is
+      intended; otherwise remove the scalar as well and set the intended flat
+      boolean field.
 - [ ] Re-run the command that previously failed with the same environment.
 
 See the [users' guide](users-guide.md) for the

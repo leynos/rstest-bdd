@@ -349,6 +349,12 @@ plus tests.
   `CARGO_BDD_CMDS_STEPS_JSON=true` without the `skipped` requirement. The guide
   now pairs it with `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or `--skipped` (D18);
   both documentation rows passed in the same review.
+- [x] (2026-12-09 13:42 CET) Inline review dispositions: the users' guide and
+  the v0.8.0 checklist now say to remove the nested key and to keep the scalar
+  only when its value is intended; the ExecPlan recovery covers the whole
+  migration series and its acceptance command carries `-D warnings`; the
+  v0.12.0 provenance records the bounded one-hop mirror, the profile-name link
+  erratum and the example-source pointer.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
@@ -1005,8 +1011,10 @@ CodeRabbit and merge.
   no feature change; no new dependency. Recovery: restore the workspace
   requirement to `ortho_config = "0.10.0"` before running
   `cargo update -p ortho_config --precise 0.10.0` (a 0.12.0 requirement cannot
-  resolve 0.10.0), revert the bound, and revert the new conflict test that is
-  expected to fail against 0.10.0. Remaining gaps: guidance and changelog.
+  resolve 0.10.0), then revert the bound and every migration test and adapter
+  added after it: the conflict test, the discovery adapter and its tests, and
+  the end-to-end configuration tests. Reverting only the conflict test leaves
+  the later tests in place. Remaining gaps: guidance and changelog.
   Compatibility: none; pre-1.0 dependency and a binary-only crate.
 - `EP-M3` outcome: the guidance and changelog name v0.12.0 and the new
   diagnostic. Requirements: `REQ-CONTRACT-012`, `REQ-DOC-012`. Acceptance:
@@ -1056,10 +1064,15 @@ cargo update -p ortho_l10n --precise 0.12.0
 cargo metadata --format-version 1 --locked \
   | jq -r '.packages[] | [.name, (.rust_version // "none")] | @tsv'
 cargo tree -i ortho_config
-cargo check -p cargo-bdd --all-targets --all-features
+RUSTFLAGS="-D warnings -Clink-arg=-fuse-ld=mold" \
+  cargo check -p cargo-bdd --all-targets --all-features
 cargo test -p cargo-bdd --bin cargo-bdd config::
 cargo test -p cargo-bdd --test invocation -- configuration
 ```
+
+The `-Clink-arg=-fuse-ld=mold` flag matches `STANDARD_RUSTFLAGS` in the
+`Makefile` on Linux; omit it on a host without `mold`. `make typecheck` runs the
+same check over the workspace with `RUST_FLAGS`.
 
 EP-M3:
 
@@ -1131,8 +1144,11 @@ checksums. The lockfile update is idempotent; re-running the targeted
 read-only. If a gate fails, fix the cause and re-run that gate. Before
 reporting acceptance, re-run the full acceptance list on the final tree,
 including every gate whose inputs changed since its last verdict. Reverting the
-dependency commit and the test commit restores the pre-migration tree without
-touching the imported documentation.
+whole migration series restores the pre-migration tree: the dependency commit,
+the conflict, discovery and end-to-end test commits, and the guidance and
+provenance commits. Reverting only the dependency commit leaves the later tests
+and the discovery adapter in place. The imported documentation commits can be
+reverted separately because no migration code depends on them.
 
 ## Artefacts and notes
 
