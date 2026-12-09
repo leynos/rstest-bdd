@@ -113,6 +113,8 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) harness: Option<&'a syn::Path>,
     /// Optional attribute policy type path for compile-time trait assertion.
     pub(crate) attributes: Option<&'a syn::Path>,
+    /// Optional `fn() -> Result<(), E>` precondition evaluated before any step.
+    pub(crate) skip_unless: Option<&'a syn::Path>,
     /// Boundary resolution; direct code-generation tests may use the pure local resolver.
     pub(crate) resolutions: Option<&'a crate::codegen::SharedPolicyDiagnostics>,
     /// Boundary tokens for `#[scenario]`; `scenarios!` emits around its module.

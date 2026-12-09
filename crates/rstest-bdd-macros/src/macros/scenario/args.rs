@@ -1,7 +1,7 @@
 //! Argument parsing for `#[scenario]` covering required `path`, mutually
-//! exclusive `index`/`name` selectors, optional tag filters, and optional
-//! harness adapter and attribute policy paths. Reports duplicates and
-//! conflicts with combined `syn::Error`s.
+//! exclusive `index`/`name` selectors, optional tag filters, optional harness
+//! adapter and attribute policy paths, and an optional `skip_unless`
+//! precondition. Reports duplicates and conflicts with combined `syn::Error`s.
 use proc_macro2::Span;
 use quote::{format_ident, quote};
 use syn::{
@@ -28,6 +28,8 @@ pub(super) struct ScenarioArgs {
     pub(super) attributes: Option<syn::Path>,
     /// Explicitly selected step libraries.
     pub(super) libraries: Option<Vec<syn::Path>>,
+    /// Optional `fn() -> Result<(), E>` guard evaluated before the first step.
+    pub(super) skip_unless: Option<syn::Path>,
 }
 
 /// Documents the internal `ScenarioSelector` item.
@@ -64,6 +66,8 @@ enum ScenarioArg {
     Attributes(syn::Path),
     /// Closed list of selected step libraries.
     Libraries(Vec<syn::Path>),
+    /// Precondition evaluated before the first step.
+    SkipUnless(syn::Path),
 }
 impl Parse for ScenarioArg {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
@@ -87,9 +91,11 @@ impl ScenarioArg {
             "harness" => Ok(Self::Harness(input.parse()?)),
             "attributes" => Ok(Self::Attributes(input.parse()?)),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
-            _ => Err(input.error(
-                "expected `path`, `index`, `name`, `tags`, `harness`, `attributes`, or `libraries`",
-            )),
+            "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
+            _ => Err(input.error(concat!(
+                "expected `path`, `index`, `name`, `tags`, `harness`, `attributes`, ",
+                "`libraries`, or `skip_unless`",
+            ))),
         }
     }
 }
@@ -110,6 +116,7 @@ impl Parse for ScenarioArgs {
         let mut harness = None;
         let mut attributes = None;
         let mut libraries = None;
+        let mut skip_unless = None;
 
         for arg in args {
             match arg {
@@ -127,6 +134,9 @@ impl Parse for ScenarioArgs {
                     validate_unique_libraries(&paths)?;
                     set_once_arg(&mut libraries, paths, "libraries", input)?;
                 }
+                ScenarioArg::SkipUnless(path) => {
+                    set_once_arg(&mut skip_unless, path, "skip_unless", input)?;
+                }
             }
         }
 
@@ -139,6 +149,7 @@ impl Parse for ScenarioArgs {
             harness,
             attributes,
             libraries,
+            skip_unless,
         })
     }
 }

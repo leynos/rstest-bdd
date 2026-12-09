@@ -327,6 +327,7 @@ pub(super) fn generate_scenario_test(
         attribute_runtime: ctx.runtime,
         harness: harness_ref,
         attributes: ctx.attributes,
+        skip_unless: None,
         resolutions: Some(ctx.resolutions),
         fallback_diagnostics: None,
         scope: ctx.scope.clone(),

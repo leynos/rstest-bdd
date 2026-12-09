@@ -15,6 +15,7 @@ use generators::{
     generate_scenario_guard,
     generate_skip_extractor,
     generate_skip_handler,
+    generate_skip_precondition,
     generate_step_executor_loop,
     generate_step_executor_loop_outline,
 };
@@ -66,6 +67,7 @@ impl ScenarioTestConfig for TestTokensConfig<'_> {
             StepDriver::for_scenario(&self.metadata),
             self.metadata.return_kind,
             &self.metadata.scope,
+            self.metadata.skip_unless,
         )
     }
 
@@ -79,6 +81,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
             StepDriver::for_scenario(&self.metadata),
             self.metadata.return_kind,
             &self.metadata.scope,
+            self.metadata.skip_unless,
         )
     }
 
@@ -151,12 +154,20 @@ fn generate_common_components(
     driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
-) -> (TokenStream2, TokenStream2, TokenStream2, TokenStream2) {
+    skip_unless: Option<&syn::Path>,
+) -> (
+    TokenStream2,
+    TokenStream2,
+    TokenStream2,
+    TokenStream2,
+    TokenStream2,
+) {
     (
         driver.step_executor(scope),
         generate_skip_extractor(),
         generate_scenario_guard(driver.pass_recording()),
         generate_skip_handler(return_kind),
+        generate_skip_precondition(skip_unless),
     )
 }
 
@@ -166,15 +177,17 @@ fn generate_code_components(
     driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
+    skip_unless: Option<&syn::Path>,
 ) -> CodeComponents {
-    let (step_executor, skip_extractor, scenario_guard, skip_handler) =
-        generate_common_components(driver, return_kind, scope);
+    let (step_executor, skip_extractor, scenario_guard, skip_handler, skip_precondition) =
+        generate_common_components(driver, return_kind, scope, skip_unless);
     let ProcessedSteps {
         keyword_tokens,
         values,
         docstrings,
         tables,
     } = processed_steps;
+    let guard_with_skip = skip_unless.is_some();
 
     let step_executor_loop = generate_step_executor_loop(
         &driver.step_call(),
@@ -184,6 +197,7 @@ fn generate_code_components(
             docstrings,
             tables,
         },
+        guard_with_skip,
     );
 
     CodeComponents {
@@ -192,6 +206,7 @@ fn generate_code_components(
         scenario_guard,
         step_executor_loop,
         skip_handler,
+        skip_precondition,
     }
 }
 
@@ -221,6 +236,7 @@ fn assemble_test_tokens(
         scenario_guard,
         step_executor_loop,
         skip_handler,
+        skip_precondition,
     } = components;
 
     let path = crate::codegen::rstest_bdd_path();
@@ -253,6 +269,7 @@ fn assemble_test_tokens(
         );
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
+        #skip_precondition
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*
@@ -337,11 +354,16 @@ fn generate_code_components_outline(
     driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
+    skip_unless: Option<&syn::Path>,
 ) -> CodeComponents {
-    let (step_executor, skip_extractor, scenario_guard, skip_handler) =
-        generate_common_components(driver, return_kind, scope);
-    let step_executor_loop =
-        generate_step_executor_loop_outline(&driver.step_call(), all_rows_steps);
+    let (step_executor, skip_extractor, scenario_guard, skip_handler, skip_precondition) =
+        generate_common_components(driver, return_kind, scope, skip_unless);
+    let guard_with_skip = skip_unless.is_some();
+    let step_executor_loop = generate_step_executor_loop_outline(
+        &driver.step_call(),
+        all_rows_steps,
+        guard_with_skip,
+    );
 
     CodeComponents {
         step_executor,
@@ -349,5 +371,6 @@ fn generate_code_components_outline(
         scenario_guard,
         step_executor_loop,
         skip_handler,
+        skip_precondition,
     }
 }

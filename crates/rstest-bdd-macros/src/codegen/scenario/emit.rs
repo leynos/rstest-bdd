@@ -33,6 +33,7 @@ pub(super) fn scenario_metadata<'a>(
         is_async: config.runtime.is_async(),
         return_kind: config.return_kind,
         harness: config.harness,
+        skip_unless: config.skip_unless,
         harness_api_path,
         scope: config.scope.clone(),
     }

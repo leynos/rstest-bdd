@@ -47,6 +47,7 @@ use crate::codegen::scenario::helpers::ProcessedStepTokens;
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     step_call: &StepCall,
     all_rows_steps: &[ProcessedStepTokens],
+    guard_with_skip: bool,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
 
@@ -59,6 +60,21 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
         })
         .collect();
     let result_handler = generate_step_result_handler(step_call);
+    let step_loop = quote! {
+        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
+            #result_handler
+        }
+    };
+    // A scenario precondition seeds `__rstest_bdd_skipped` before this loop.
+    let step_loop = if guard_with_skip {
+        quote! {
+            if __rstest_bdd_skipped.is_none() {
+                #step_loop
+            }
+        }
+    } else {
+        step_loop
+    };
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
@@ -66,9 +82,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
             #(#row_arrays),*
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_ALL_STEPS[__rstest_bdd_case_idx];
-        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
-            #result_handler
-        }
+        #step_loop
         if let Some(error_msg) = __rstest_bdd_failed {
             panic!("{}", error_msg);
         }
