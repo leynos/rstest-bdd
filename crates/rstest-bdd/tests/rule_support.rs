@@ -60,6 +60,14 @@ fn rule_selection_case_ran(execution_log: &ExecutionLog) { execution_log.record(
 #[when("the rule-only selection case ran")]
 fn rule_only_selection_case_ran(execution_log: &ExecutionLog) { execution_log.record("rule-only"); }
 
+#[when("the rule outline case ran with {value}")]
+fn rule_outline_case_ran_with_value(execution_log: &ExecutionLog, value: String) {
+    // The Examples row value only selects the case; the log records the
+    // outline's own marker.
+    let _ = value;
+    execution_log.record("outline");
+}
+
 #[when("the untagged feature case runs")]
 fn untagged_feature_case_runs() {
     panic!("the untagged feature case must be excluded by the rule-tag filter");
@@ -84,6 +92,41 @@ scenarios!(
     tags = "@rule-tag",
     fixtures = [execution_log: ExecutionLog]
 );
+
+scenarios!(
+    "tests/features/rule_support/tagged_outline",
+    tags = "@rule-tag",
+    fixtures = [execution_log: ExecutionLog]
+);
+
+#[scenario(
+    path = "tests/features/rule_support/tagged/tagged.feature",
+    name = "Tagged rule case",
+    tags = "@rule-tag"
+)]
+fn selects_tagged_rule_case(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "scenario",
+        "a rule tag must satisfy an attribute-level filter",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/tagged_outline/tagged_outline.feature",
+    name = "Tagged outline",
+    tags = "@rule-tag and @examples-tag"
+)]
+fn selects_rule_outline_rows_by_tag(execution_log: ExecutionLog, value: String) {
+    // The Examples row value selects the case; the log records the outline's
+    // own marker.
+    let _ = value;
+    assert_eq!(
+        execution_log.joined(),
+        "outline",
+        "rule and Examples tags must both participate in row filtering",
+    );
+}
 
 #[scenario(
     path = "tests/features/rule_support/selection/selection.feature",

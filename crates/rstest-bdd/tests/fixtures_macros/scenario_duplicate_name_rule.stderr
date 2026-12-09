@@ -1,0 +1,5 @@
+error: found multiple scenarios named "Shared title"; use the `index` selector to disambiguate (matching indexes: 0, 1; lines: 3, 9)
+  --> tests/fixtures_macros/scenario_duplicate_name_rule.rs:14:59
+   |
+14 | #[scenario(path = "duplicate_titles_rule.feature", name = "Shared title")]
+   |                                                           ^^^^^^^^^^^^^^

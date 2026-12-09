@@ -237,6 +237,43 @@ fn definition_respects_keyword_matching() {
 }
 
 #[test]
+fn definition_resolves_a_bullet_and_ignores_a_given_decoy() {
+    let (_dir, rust_path, state) = DefinitionTestScenario::new()
+        .with_feature(
+            "test.feature",
+            concat!(
+                "Feature: test\n",
+                "  Scenario: decoy\n",
+                "    Given a wildcard step\n",
+                "  Scenario: wildcard\n",
+                "    When an action occurs\n",
+                "    * a wildcard step\n",
+            ),
+        )
+        .with_rust_steps(concat!(
+            "use rstest_bdd_macros::when;\n",
+            "\n",
+            "#[when(\"a wildcard step\")]\n",
+            "fn a_wildcard_step() {}\n",
+        ))
+        .build();
+
+    let locations =
+        get_definition_locations(&state, &rust_path, 3, 0).expect("response should have locations");
+
+    assert_eq!(
+        locations.len(),
+        1,
+        "only the bullet continued from When should match the When definition",
+    );
+    let loc = locations.first().expect("at least one location");
+    assert_eq!(
+        loc.range.start.line, 5,
+        "the bullet at line 5 must be found, not the Given decoy at line 2",
+    );
+}
+
+#[test]
 fn definition_matches_parameterized_patterns() {
     let (_dir, rust_path, state) = DefinitionTestScenario::new()
         .with_feature(

@@ -166,6 +166,67 @@ fn unimplemented_feature_step_reports_diagnostic(scenario_builder: ScenarioBuild
     assert_feature_has_diagnostic(&state, &dir, "test.feature", "an unimplemented step");
 }
 
+/// Feature whose bullet shares its text with a `Given` decoy definition.
+const WILDCARD_DECOY_FEATURE: &str = concat!(
+    "Feature: test\n",
+    "  Scenario: decoy\n",
+    "    Given a wildcard step\n",
+    "  Scenario: wildcard\n",
+    "    When an action occurs\n",
+    "    * a wildcard step\n",
+);
+
+#[rstest]
+fn wildcard_step_after_when_requires_a_when_definition(scenario_builder: ScenarioBuilder) {
+    let TestScenario { dir, state } = scenario_builder
+        .with_feature("test.feature", WILDCARD_DECOY_FEATURE)
+        .with_rust_steps(
+            "steps.rs",
+            concat!(
+                "use rstest_bdd_macros::{given, when};\n\n",
+                "#[given(\"a wildcard step\")]\n",
+                "fn decoy() {}\n\n",
+                "#[when(\"an action occurs\")]\n",
+                "fn action() {}\n",
+            ),
+        )
+        .build();
+
+    let diagnostics = compute_feature_diagnostics(&state, &dir, "test.feature");
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "the bullet must not be satisfied by the same-text Given definition",
+    );
+    let diagnostic = diagnostics.first().expect("one diagnostic");
+    assert!(
+        diagnostic.message.contains("a wildcard step"),
+        "the missing When implementation must name the bullet text: {}",
+        diagnostic.message,
+    );
+}
+
+#[rstest]
+fn wildcard_step_after_when_matches_a_when_definition(scenario_builder: ScenarioBuilder) {
+    let TestScenario { dir, state } = scenario_builder
+        .with_feature("test.feature", WILDCARD_DECOY_FEATURE)
+        .with_rust_steps(
+            "steps.rs",
+            concat!(
+                "use rstest_bdd_macros::{given, when};\n\n",
+                "#[given(\"a wildcard step\")]\n",
+                "fn decoy() {}\n\n",
+                "#[when(\"a wildcard step\")]\n",
+                "fn bullet() {}\n\n",
+                "#[when(\"an action occurs\")]\n",
+                "fn action() {}\n",
+            ),
+        )
+        .build();
+
+    assert_feature_has_no_diagnostics(&state, &dir, "test.feature");
+}
+
 #[rstest]
 fn unused_rust_step_reports_diagnostic(scenario_builder: ScenarioBuilder) {
     let TestScenario { dir, state } = scenario_builder
