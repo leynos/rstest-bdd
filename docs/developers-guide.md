@@ -2931,7 +2931,9 @@ own path resolution is used instead of one directory's:
   trees. The input walk uses the result for the identity it compares its
   ancestor stack against, and for the target of a link whose destination lies
   outside the directory holding it — which a capability deliberately refuses to
-  follow.
+  follow. The link's own contents are read through the capability that listed
+  it, so the target hashed belongs to the directory that was enumerated; only
+  the target's resolution, which may leave that directory, names a path.
 
 Every other module names its work below a capability: the stamp is read,
 written and removed relative to `Preparation::directory`, the discovery walk
