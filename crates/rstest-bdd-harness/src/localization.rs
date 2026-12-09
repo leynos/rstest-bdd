@@ -207,8 +207,12 @@ where
 ///
 /// # Examples
 /// ```
-/// # use rstest_bdd_harness::localization::{language_loader, message_with_loader};
+/// # use rstest_bdd_harness::localization::{
+/// #     Localizations, language_loader, message_with_loader,
+/// # };
+/// # use unic_langid::langid;
 /// let loader = language_loader();
+/// i18n_embed::select(&loader, &Localizations, &[langid!("en-US")]).unwrap();
 /// let rendered = message_with_loader(&loader, "panic-message-opaque-payload", |args| {
 ///     args.set("type", "Example".to_owned());
 /// });
