@@ -20,8 +20,12 @@ feature_off_commands : The command-shape contract that shares ``script_lines``.
 import re
 import shlex
 
-#: A single- or double-quoted shell span, with no embedded matching quote.
-_QUOTED_SPAN = re.compile(r"'[^']*'|\"[^\"]*\"")
+#: A quoted shell span or a backslash-escaped character. A double-quoted
+#: span may contain escaped quotes and backslashes; a single-quoted span may
+#: not, as in the shell.
+_SHELL_LITERAL = r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
+_QUOTED_OR_ESCAPED = re.compile(_SHELL_LITERAL)
+_SHELL_SEGMENT = re.compile(rf"(?:{_SHELL_LITERAL})|;")
 #: Shell keywords that make a handler's failure path conditional.
 _CONTROL_FLOW_KEYWORDS = frozenset({
     "if",
@@ -104,8 +108,8 @@ def _failing_status(command: str) -> bool | None:
 
 
 def _unquoted(text: str) -> str:
-    """Return *text* with single- and double-quoted spans removed."""
-    return _QUOTED_SPAN.sub(" ", text)
+    """Return *text* with quoted spans and escaped characters removed."""
+    return _QUOTED_OR_ESCAPED.sub(" ", text)
 
 
 def _has_compound_operator(text: str) -> bool:
@@ -185,21 +189,13 @@ def _split_shell_commands(text: str) -> list[str]:
     list[str]
         The commands, in order, with quoted semicolons preserved.
     """
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";")
-    lexer.whitespace_split = True
-    lexer.commenters = ""
     commands: list[str] = []
-    current: list[str] = []
-    try:
-        for part in lexer:
-            if part == ";":
-                commands.append(" ".join(current))
-                current = []
-            else:
-                current.append(part)
-    except ValueError:
-        return [text]
-    commands.append(" ".join(current))
+    start = 0
+    for match in _SHELL_SEGMENT.finditer(text):
+        if match.group() == ";":
+            commands.append(text[start : match.start()])
+            start = match.end()
+    commands.append(text[start:])
     return commands
 
 

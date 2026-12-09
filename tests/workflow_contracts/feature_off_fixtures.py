@@ -99,3 +99,67 @@ def violations_for(script: str) -> list[str]:
     return feature_off_command_violations(
         feature_off_step(job_steps_with(lane_step(run=script)))
     )
+
+
+def without_block(script: str, start_prefix: str, end_marker: str) -> str:
+    """Return *script* with the block from *start_prefix* through *end_marker*.
+
+    Parameters
+    ----------
+    script : str
+        The lane's ``run`` script.
+    start_prefix : str
+        The prefix of the block's first line.
+    end_marker : str
+        The block's closing line.
+
+    Returns
+    -------
+    str
+        The script with that block removed.
+    """
+    lines = script.splitlines()
+    start = next(
+        index for index, line in enumerate(lines) if line.startswith(start_prefix)
+    )
+    end = next(
+        index for index in range(start, len(lines)) if lines[index] == end_marker
+    )
+    del lines[start : end + 1]
+    return "\n".join(lines)
+
+
+class ReportedViolationError(AssertionError):
+    """A script did not produce the expected violation.
+
+    Parameters
+    ----------
+    marker : str
+        The substring the expected violation had to contain.
+    violations : list[str]
+        The violations the contract reported instead.
+    """
+
+    def __init__(self, marker: str, violations: list[str]) -> None:
+        """Build the message from the parameters documented on the class."""
+        super().__init__(f"{marker!r} must be reported, got {violations}")
+
+
+def assert_reported(script: str, marker: str) -> None:
+    """Assert that the command contract reports *marker* for *script*.
+
+    Parameters
+    ----------
+    script : str
+        The lane's ``run`` script.
+    marker : str
+        The substring the expected violation must contain.
+
+    Raises
+    ------
+    ReportedViolationError
+        If no reported violation contains *marker*.
+    """
+    violations = violations_for(script)
+    if not any(marker in violation for violation in violations):
+        raise ReportedViolationError(marker, violations)

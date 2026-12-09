@@ -133,6 +133,7 @@ FAILING_HANDLERS = st.sampled_from([
     "|| false",
     "|| { exit 1; }",
     "|| {\n  echo 'checking for diagnostics' >&2\n  exit 1\n}",
+    '|| {\n  echo "checking \\" for diagnostics" >&2\n  exit 1\n}',
 ])
 NON_FAILING_HANDLERS = st.sampled_from([
     "|| true",
@@ -146,6 +147,9 @@ NON_FAILING_HANDLERS = st.sampled_from([
     "|| if false; then exit 1; fi",
     "|| {\n  if false; then\n    exit 1\n  fi\n}",
     "|| { echo 'missing diagnostics; exit 1;'; }",
+    "|| { echo ';' exit 1 ';'; }",
+    '|| { echo ";" exit 1 ";"; }',
+    r"|| { echo \; exit 1 \; ; }",
 ])
 
 

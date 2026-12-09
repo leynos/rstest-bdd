@@ -255,12 +255,13 @@ The leg is a step of the required `build-test (linux, default features)` check,
 so it can red a pull request. It is not a duplicate of the coverage run: it
 selects one crate and a feature graph no coverage lane builds.
 `runner_placement_test.py` permits this one direct runner and rejects any other.
-`feature_off_lane_test.py` holds the contracts over the real workflow, and
-`feature_off_lane_negative_test.py` the synthetic negative cases; together they
-cover the command, guard, budget, and detector. Like the Windows strict lane,
-it runs on pull requests only, so a semantic merge conflict that breaks the
-feature-off graph after the checks passed is not re-tested on the trunk; the PR
-check is the gate.
+`feature_off_lane_test.py` holds the contracts over the real workflow,
+`feature_off_lane_negative_test.py` the lane, command, and guard negatives, and
+`feature_off_shell_negative_test.py` the probe and shell negatives; together
+they cover the command, guard, budget, and detector. Like the Windows strict
+lane, it runs on pull requests only, so a semantic merge conflict that breaks
+the feature-off graph after the checks passed is not re-tested on the trunk;
+the PR check is the gate.
 [ADR-0013](adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step)
 and
 [ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md#2026-12-09-a-blocking-gate-builds-with-the-feature-off)
@@ -2524,9 +2525,11 @@ assertion analysis: continuation-joined lines, exit-status handlers, rejection
 of compound operators and nested control flow, and grep inversion.
 `feature_off_fixtures` holds the synthetic script and step shared by the two
 test modules. `feature_off_lane_test` exercises the repository's real workflow;
-`feature_off_lane_negative_test` drives the detections over the missing,
-duplicated, flag-lost, widened, filtered, detached-probe, and assertion-lost
-cases, so the single correct instance cannot make a broken detector look green.
+`feature_off_lane_negative_test` covers the lane-identity, command, and guard
+negatives, and `feature_off_shell_negative_test` covers the probe and shell
+assertion negatives, including missing, duplicated, flag-lost, widened,
+filtered, detached-probe, quoted, and assertion-lost cases, so the single
+correct instance cannot make a broken detector look green.
 
 `cache_step_support` owns the anatomy of a cache step: the approved action and
 its pinned ref, the predicates that recognize a restore or save step, the guard
