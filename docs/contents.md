@@ -199,6 +199,10 @@
 - [ADR 0039: callable scenario emission for doctests][adr-0039] records
   the `attributes = []` opt-in, its synchronous parameterless row-free
   contract, and the diagnostic suppression that keeps the claim honest.
+- [ADR 0040: capability-scoped filesystem access in the nested-Cargo
+  preparation][adr-0040] records the `cap_std::fs::Dir` boundary, the canonical
+  resolver that keeps cycle detection and outward links working, and the
+  recorded relative-outward-link exception.
 
 ## Execution plans
 
@@ -238,6 +242,7 @@
 [adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
 [adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
 [adr-0039]: adrs/adr-0039-callable-scenario-emission.md
+[adr-0040]: adrs/adr-0039-capability-scoped-preparation-filesystem-access.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
