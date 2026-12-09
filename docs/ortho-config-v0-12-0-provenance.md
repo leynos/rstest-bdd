@@ -123,10 +123,12 @@ _Table 4: Checksums of the mirrored relative-link targets._
 
 ### Bounded mirror scope
 
-The mirror is one hop deep. It contains the direct relative-link targets of the
-three imported guides, listed in Table 3, and not the transitive closure of
-those targets. A link inside a mirrored target to a file outside Table 3
-therefore does not resolve locally. Examples include
+The mirror is one hop deep. It contains the three imported guides themselves
+(Table 2) and their direct relative-link targets (Table 3), but not the
+transitive closure of those targets. A link inside a mirrored target to one of
+the three guides, such as the developers' guide's `users-guide.md` links,
+therefore resolves locally. A link to a file outside that set does not.
+Examples include
 `docs/adrs/adr-0003-define-schema-ownership-for-agent-native-contracts.md` and
 `docs/agent-native-cli-design.md`, which the API and design guides cite as the
 canonical field-ownership and compatibility references.

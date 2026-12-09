@@ -361,6 +361,11 @@ plus tests.
   `mdtablefix` and `make check-fmt`. CodeRabbit also noted that the mirrored
   `hello_world` README's `LANG=ja_JP.UTF-8` commands are overridden by an
   inherited `LC_ALL`; `SOURCE.md` now sets `LC_ALL=ja_JP.UTF-8`.
+- [x] (2026-12-09 16:45 CET) The resumed review of `153f06e8` found three valid
+  wording gaps: an intended `false` environment value must be kept rather than
+  treated as unintended, the mirror boundary must name the three guides as
+  local link targets as well as Table 3, and the example command must select
+  `--bin hello_world`. All three are fixed.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries

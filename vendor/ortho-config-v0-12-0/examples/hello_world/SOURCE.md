@@ -16,7 +16,7 @@ inherited `LC_ALL` that selects English overrides the README's
 output, for example:
 
 ```sh
-LC_ALL=ja_JP.UTF-8 cargo run -p hello_world -- --help
+LC_ALL=ja_JP.UTF-8 cargo run -p hello_world --bin hello_world -- --help
 ```
 
 The README beside this note is an unedited copy from the same revision.
