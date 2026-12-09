@@ -1,8 +1,8 @@
 //! Test-attribute policy resolution for generated scenario tests.
 //!
 //! This module implements the ADR-0008 precedence chain that selects which
-//! framework test attributes are emitted alongside `#[rstest::rstest]` for
-//! each generated test function:
+//! framework test attributes are emitted alongside the resolved `rstest`
+//! attribute for each generated test function:
 //!
 //! 1. An explicit `attributes = …` path supplied to the `#[scenario]` or `#[scenarios]` macro takes
 //!    highest precedence.
@@ -21,6 +21,7 @@ use quote::quote;
 
 use super::{RuntimeMode, TestAttributeHint};
 use crate::codegen::{
+    RstestResolution,
     SlotClass,
     classify_harness_path,
     classify_policy_path,
@@ -135,9 +136,14 @@ pub(super) struct GeneratedTestAttrs {
 }
 
 /// Provides the internal `render_policy_attribute` operation.
-fn render_policy_attribute(attribute: PolicyAttribute) -> TokenStream2 {
+///
+/// The `rstest` path comes from the consuming manifest, so a renamed
+/// dependency is addressed by the name the consumer gave it. The framework
+/// attributes that follow stay canonical: they belong to the first-party
+/// adapter crates whose policy selected them.
+fn render_policy_attribute(attribute: PolicyAttribute, rstest: &RstestResolution) -> TokenStream2 {
     match attribute {
-        PolicyAttribute::Rstest => quote! { #[rstest::rstest] },
+        PolicyAttribute::Rstest => rstest.attribute(),
         PolicyAttribute::TokioCurrentThread => quote! {
             #[tokio::test(flavor = "current_thread")]
         },
@@ -147,8 +153,8 @@ fn render_policy_attribute(attribute: PolicyAttribute) -> TokenStream2 {
 
 /// Generates framework test attributes for focused policy unit tests.
 ///
-/// The emitted `TokenStream2` always includes `#[rstest::rstest]`, then layers
-/// any Tokio or GPUI test attribute selected by explicit `attributes`,
+/// The emitted `TokenStream2` always includes the resolved `rstest` attribute,
+/// then layers any Tokio or GPUI test attribute selected by explicit `attributes`,
 /// first-party `harness`, or `RuntimeMode` fallback precedence. Existing user
 /// attributes are inspected so generated output does not duplicate
 /// `#[tokio::test]` or `#[gpui::test]`, and Tokio attributes are omitted for
@@ -175,7 +181,11 @@ pub(super) fn generate_test_attrs(
     policy: &TestAttrPolicy<'_>,
     is_async: bool,
 ) -> TokenStream2 {
-    generate_test_attrs_with_boundary(attrs, policy, is_async).tokens
+    // These tests render attributes for inspection and never compile the
+    // result against a consumer, so the test resolver's canonical answer is
+    // what they describe; production always passes the boundary's read.
+    let rstest = RstestResolution::read(default_resolver());
+    generate_test_attrs_with_boundary(attrs, policy, is_async, &rstest).tokens
 }
 
 /// Generates test attributes and reports whether GPUI owns the test boundary.
@@ -186,6 +196,7 @@ pub(super) fn generate_test_attrs_with_boundary(
     attrs: &[syn::Attribute],
     policy: &TestAttrPolicy<'_>,
     is_async: bool,
+    rstest: &RstestResolution,
 ) -> GeneratedTestAttrs {
     // Match only tokio::test to avoid false positives like #[test] or #[test_case].
     let has_tokio_test = attrs.iter().any(is_tokio_test_attr);
@@ -200,12 +211,12 @@ pub(super) fn generate_test_attrs_with_boundary(
             // Tokio test attributes require async test signatures.
             PolicyAttribute::TokioCurrentThread if !is_async || has_tokio_test => None,
             PolicyAttribute::GpuiTest if has_gpui_test => None,
-            _ => Some(render_policy_attribute(attribute)),
+            _ => Some(render_policy_attribute(attribute, rstest)),
         })
         .collect();
 
     let tokens = if generated_attrs.is_empty() {
-        quote! { #[rstest::rstest] }
+        rstest.attribute()
     } else {
         quote! {
             #(#generated_attrs)*

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Generated scenario tests now resolve the `rstest` attribute path from the
+  consuming manifest through `proc_macro_crate`, so a renamed `rstest`
+  dependency is addressed by its alias instead of failing with
+  `unresolved import rstest` in code the consumer never wrote. A consumer that
+  omits `rstest` now receives `rstest-bdd[E003]`, which names the missing
+  direct dependency and shows the manifest fix. `AttributePolicy`,
+  `TestAttribute`, and their canonical values are unchanged: adapters still
+  describe `rstest::rstest`, and the macro substitutes the consumer's resolved
+  root when it emits the attribute. See ADR-0031.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a

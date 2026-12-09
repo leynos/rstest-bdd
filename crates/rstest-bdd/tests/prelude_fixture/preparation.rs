@@ -1,12 +1,12 @@
-//! Cold-graph preparation for the two consumer fixtures.
+//! Cold-graph preparation for the consumer fixtures.
 //!
-//! Both fixtures resolve the framework through a lockfile of their own, so
-//! their first build after a cache eviction compiles a full dependency graph.
-//! That work belongs to the `nested_fixture_preparation` test that
+//! Every fixture resolves the framework through a lockfile of its own, so its
+//! first build after a cache eviction compiles a full dependency graph. That
+//! work belongs to the `nested_fixture_preparation` test that
 //! `.config/nextest.toml` schedules first with a budget of its own, not to the
 //! timed test whose deadline would otherwise pay for it.
 //!
-//! Both fixtures share one family, one stamp and one target directory: their
+//! The fixtures share one family, one stamp and one target directory: their
 //! graphs overlap almost entirely, and a second stamp over the same units would
 //! only mean two chances to disagree about whether the tree is current.
 
@@ -28,16 +28,32 @@ use rstest_bdd_harness::nested_cargo::{
 
 use super::support;
 
-/// Preparation family covering both fixtures.
+/// Preparation family covering every fixture.
 const FAMILY: &str = "prelude-fixture";
 
-/// The two fixture packages the preparation compiles.
-const FIXTURE_PACKAGES: [&str; 2] = [
+/// The fixture packages the preparation compiles.
+///
+/// The compile-fail fixture is absent: its dependency graph is a subset of the
+/// renamed fixture's, so that build warms everything except the fixture's own
+/// tiny test crate, which the timed assertion compiles before it fails.
+const PREPARED_FIXTURE_PACKAGES: [&str; 3] = [
     "rstest-bdd-prelude-only-fixture",
     "rstest-bdd-macros-direct-fixture",
+    "rstest-bdd-renamed-rstest-fixture",
 ];
 
-/// Path-dependency crates both fixtures build.
+/// Every fixture package in the family, prepared or not.
+///
+/// The compile-fail fixture's own package is never a registry package, so it
+/// must not leak into `owned_if_built` merely because its lockfile names it.
+const ALL_FIXTURE_PACKAGES: [&str; 4] = [
+    "rstest-bdd-prelude-only-fixture",
+    "rstest-bdd-macros-direct-fixture",
+    "rstest-bdd-renamed-rstest-fixture",
+    "rstest-bdd-missing-rstest-fixture",
+];
+
+/// Path-dependency crates every fixture builds.
 const WORKSPACE_PACKAGES: [&str; 5] = [
     "rstest-bdd",
     "rstest-bdd-harness",
@@ -48,9 +64,9 @@ const WORKSPACE_PACKAGES: [&str; 5] = [
 
 /// The build this family prepares.
 ///
-/// Both fixtures pin the same feature set, so the label describes their
+/// Every fixture pins the same feature set, so the label describes their
 /// manifests rather than this binary's features.
-const VARIANT: &str = "prelude,macros-direct,diagnostics,test-support";
+const VARIANT: &str = "prelude,macros-direct,renamed-rstest,diagnostics,test-support";
 
 /// The workspace root, two levels above this crate's manifest directory.
 fn workspace_root() -> PathBuf {
@@ -65,9 +81,9 @@ fn workspace_root() -> PathBuf {
 
 /// The inputs whose change invalidates a prepared build.
 ///
-/// Both fixtures depend on workspace crates by path, so a change to any crate
-/// source or manifest can alter what they compile, and a lockfile change can
-/// alter the versions they resolve. The fixtures themselves live under
+/// The prepared fixtures depend on workspace crates by path, so a change to any
+/// crate source or manifest can alter what they compile, and a lockfile change
+/// can alter the versions they resolve. The fixtures themselves live under
 /// `crates/`, so the same walk covers them. `nested_cargo::input_hash` skips
 /// every `target` directory, so build output never invalidates its own stamp.
 ///
@@ -114,7 +130,7 @@ pub(crate) fn describe() -> io::Result<Preparation> {
         Directories::new(&root, support::fixtures_root()),
         environment,
     )?;
-    // Both fixtures build into the workspace profile, which other families
+    // Every fixture builds into the workspace profile, which other families
     // also stamp. Claiming the whole profile would vouch for their units too:
     // the rebuild experiment runs `cargo clean -p
     // rstest-bdd-rebuild-invalidation-fixture` before every baseline by
@@ -124,9 +140,10 @@ pub(crate) fn describe() -> io::Result<Preparation> {
     Ok(preparation)
 }
 
-/// Packages the preparation always builds: both fixtures and their path deps.
+/// Packages the preparation always builds: the runnable fixtures and their
+/// path dependencies.
 fn owned_packages() -> Vec<String> {
-    FIXTURE_PACKAGES
+    PREPARED_FIXTURE_PACKAGES
         .iter()
         .chain(WORKSPACE_PACKAGES.iter())
         .map(|name| (*name).to_owned())
@@ -144,27 +161,32 @@ fn registry_packages() -> io::Result<Vec<String>> {
     for fixture in support::FIXTURES {
         names.extend(support::lockfile_package_names(fixture)?);
     }
-    for name in WORKSPACE_PACKAGES.iter().chain(FIXTURE_PACKAGES.iter()) {
+    for name in WORKSPACE_PACKAGES.iter().chain(ALL_FIXTURE_PACKAGES.iter()) {
         names.remove(*name);
     }
     Ok(names.into_iter().collect())
 }
 
-/// Compile both fixtures without running their tests.
+/// Compile every runnable fixture without running its tests.
 ///
-/// This is the same command line the timed run uses, stopped before execution,
-/// so a preparation cannot warm a graph the assertion does not need.
+/// Each uses the same command line the timed run uses, stopped before
+/// execution, so a preparation cannot warm a graph the assertion does not
+/// need. The compile-fail fixture is skipped: its dependency graph is a subset
+/// of the renamed fixture's, and its own test crate is compiled by the timed
+/// assertion that expects the failure.
 ///
 /// # Errors
 ///
-/// Returns the nested build's error when either fixture fails to compile,
-/// including the captured output, and the timeout error when a command
-/// outlives its bound.
+/// Returns the nested build's error when a fixture fails to compile, including
+/// the captured output, and the timeout error when a command outlives its
+/// bound.
 pub(crate) fn prepare() -> io::Result<PreparationSummary> {
     let environment = support::child_environment()?;
     let mut compiled_units = 0;
     for fixture in support::FIXTURES {
-        compiled_units += build_fixture(&environment, fixture)?;
+        if !fixture.is_compile_fail() {
+            compiled_units += build_fixture(&environment, fixture)?;
+        }
     }
     Ok(PreparationSummary { compiled_units })
 }

@@ -26,6 +26,9 @@ use super::super::{
     render,
 };
 
+#[cfg(not(rstest_bdd_nightly))]
+mod empty_expansion;
+
 /// A resolver whose chosen read fails.
 struct FailingResolver {
     /// Whether `resolved_root` fails.
@@ -72,6 +75,55 @@ static UNREADABLE: FailingResolver = FailingResolver::new(true, false);
 
 /// A resolver that reads roots but fails the dependency question.
 static UNREADABLE_DEPENDENCY: FailingResolver = FailingResolver::new(false, true);
+
+/// How a test resolver answers for the consumer's `rstest` package.
+#[derive(Clone, Copy)]
+enum RstestAnswer {
+    /// The dependency resolves to this root.
+    Resolved(&'static str),
+    /// The manifest does not declare the dependency.
+    Missing,
+    /// The manifest cannot be read.
+    Unreadable,
+}
+
+/// A resolver that answers every adapter package and a chosen `rstest` answer.
+struct RstestResolver {
+    /// Cargo's answer for the `rstest` package.
+    answer: RstestAnswer,
+}
+
+impl CrateResolver for RstestResolver {
+    fn resolved_root(&self, package: &str) -> Result<Option<Ident>, ResolveError> {
+        if package != crate::codegen::rstest::RSTEST_PACKAGE {
+            return Ok(Some(Ident::new("tok", Span::call_site())));
+        }
+        match self.answer {
+            RstestAnswer::Resolved(root) => Ok(Some(Ident::new(root, Span::call_site()))),
+            RstestAnswer::Missing => Ok(None),
+            RstestAnswer::Unreadable => {
+                Err(ResolveError::new(package, "the manifest could not be read"))
+            }
+        }
+    }
+
+    fn is_direct_dependency(&self, _: &str) -> Result<bool, ResolveError> { Ok(true) }
+}
+
+/// A resolver whose manifest omits `rstest`.
+static MISSING_RSTEST: RstestResolver = RstestResolver {
+    answer: RstestAnswer::Missing,
+};
+
+/// A resolver whose `rstest` read alone fails.
+static UNREADABLE_RSTEST: RstestResolver = RstestResolver {
+    answer: RstestAnswer::Unreadable,
+};
+
+/// A resolver that renames the consumer's `rstest` dependency.
+static RENAMED_RSTEST: RstestResolver = RstestResolver {
+    answer: RstestAnswer::Resolved("my_rstest"),
+};
 
 /// The facts of a plain synchronous scenario.
 fn facts() -> ScenarioFacts {
@@ -140,6 +192,97 @@ fn an_unreadable_manifest_is_reported_at_every_boundary(#[case] kind: Boundary) 
     );
 }
 
+#[rstest]
+#[case::scenario(Boundary::Scenario)]
+#[case::scenarios(Boundary::Scenarios)]
+fn a_missing_rstest_is_an_actionable_error(#[case] kind: Boundary) {
+    let diagnostics = boundary(kind, &MISSING_RSTEST);
+    let error = diagnostics.errors().map_or_else(
+        || panic!("an omitted `rstest` dependency must be reported"),
+        |tokens| text(&tokens),
+    );
+
+    assert!(
+        error.contains("rstest-bdd[E003]"),
+        "the error must carry the stable code: {error}"
+    );
+    assert!(
+        error.contains("not a direct dependency"),
+        "the error must name the missing dependency: {error}"
+    );
+    assert!(
+        error.contains("Add it to `[dev-dependencies]`"),
+        "the error must name the fix: {error}"
+    );
+    assert!(
+        !error.contains("unresolved import"),
+        "the diagnostic must replace the bare compiler error, not repeat it: {error}"
+    );
+    assert!(
+        diagnostics.manifest_error().is_none(),
+        "a missing dependency is not an unreadable manifest"
+    );
+    assert!(
+        diagnostics.warning_tokens().is_empty(),
+        "an erroring boundary must emit no warning tokens"
+    );
+}
+
+#[rstest]
+#[case::scenario(Boundary::Scenario)]
+#[case::scenarios(Boundary::Scenarios)]
+fn an_unreadable_rstest_read_preserves_the_manifest_cause(#[case] kind: Boundary) {
+    let diagnostics = boundary(kind, &UNREADABLE_RSTEST);
+    let error = diagnostics.errors().map_or_else(
+        || panic!("an unreadable manifest must be reported"),
+        |tokens| text(&tokens),
+    );
+
+    assert!(
+        error.contains("cannot read the Cargo manifest"),
+        "the error must preserve the Cargo cause: {error}"
+    );
+    assert!(
+        !error.contains("rstest-bdd[E003]"),
+        "an unreadable manifest must not be reported as a missing dependency: {error}"
+    );
+}
+
+#[test]
+fn a_renamed_rstest_is_addressed_by_its_resolved_root() {
+    let diagnostics = boundary(Boundary::Scenario, &RENAMED_RSTEST);
+
+    assert!(
+        diagnostics.errors().is_none(),
+        "a declared dependency must not produce an error: {:?}",
+        diagnostics.errors().map(|tokens| text(&tokens))
+    );
+    assert_eq!(
+        diagnostics.rstest().root_or_canonical().to_string(),
+        "my_rstest",
+        "generated attributes must address the consumer's rename"
+    );
+    assert_eq!(
+        text(&diagnostics.rstest().attribute()),
+        "# [my_rstest :: rstest]",
+        "the resolved attribute must use the renamed root"
+    );
+}
+
+#[test]
+fn a_crate_itself_answer_uses_the_canonical_root() {
+    let answer = map_crate_answer("rstest", Ok(proc_macro_crate::FoundCrate::Itself));
+    let root = answer
+        .expect("an Itself answer is a successful read")
+        .map(|ident| ident.to_string());
+
+    assert_eq!(
+        root,
+        Some("rstest".to_owned()),
+        "FoundCrate::Itself must follow the existing canonical-root convention"
+    );
+}
+
 #[test]
 fn a_failed_dependency_read_is_not_absence() {
     let path: syn::Path = syn::parse_quote!(alias::rstest_bdd_harness_tokio::TokioHarness);
@@ -177,6 +320,7 @@ fn a_manifest_failure_suppresses_a_would_be_warning() {
     let diagnostics = SharedPolicyDiagnostics {
         harness: None,
         attributes: None,
+        rstest: crate::codegen::RstestResolution::read(default_resolver()),
         state: Some(state),
     };
     assert!(

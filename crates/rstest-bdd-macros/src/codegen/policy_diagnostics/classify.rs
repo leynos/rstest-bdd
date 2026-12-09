@@ -104,12 +104,20 @@ impl CrateResolver for ProcMacroCrateResolver {
 /// syntactic case unresolvable and change the meaning of the existing tests;
 /// this stub keeps the pre-existing split, where a syntactic candidate carries
 /// evidence but no renamed root matches.
+///
+/// `rstest` is the exception because the unit-test package genuinely declares
+/// it as a dev-dependency, so the canonical root is the answer a real resolver
+/// gives. Every test that renders generated attributes therefore exercises the
+/// production path, and a renamed or missing answer is injected explicitly.
 #[cfg(test)]
 pub(crate) struct SyntacticCrateResolver;
 
 #[cfg(test)]
 impl CrateResolver for SyntacticCrateResolver {
-    fn resolved_root(&self, _: &str) -> Result<Option<Ident>, ResolveError> { Ok(None) }
+    fn resolved_root(&self, package_name: &str) -> Result<Option<Ident>, ResolveError> {
+        let is_rstest = package_name == crate::codegen::rstest::RSTEST_PACKAGE;
+        Ok(is_rstest.then(|| Ident::new(package_name, proc_macro2::Span::call_site())))
+    }
 
     fn is_direct_dependency(&self, _: &str) -> Result<bool, ResolveError> { Ok(true) }
 }

@@ -7,6 +7,29 @@
 //! attached to (decision D5): a workaround such as adding a direct
 //! `rstest-bdd-harness` dependency belongs in the guide, not in the message.
 
+/// The text for a consumer that does not declare the `rstest` package.
+///
+/// The generated scenario test always carries an `rstest` attribute, and the
+/// attribute path is resolved from the consuming manifest, so omitting the
+/// dependency would otherwise surface as a bare `unresolved import rstest`
+/// inside code the consumer never wrote. The version is an example rather than
+/// a requirement: `rstest` stays the consumer's choice, as the users' guide
+/// states.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// assert!(missing_rstest_dependency().starts_with("rstest-bdd[E003]: "));
+/// ```
+pub(crate) fn missing_rstest_dependency() -> String {
+    concat!(
+        "rstest-bdd[E003]: generated scenario tests are decorated with `rstest`, but `rstest` is ",
+        "not a direct dependency of this crate. Add it to `[dev-dependencies]`, for example ",
+        "`rstest = \"0.26.1\"`."
+    )
+    .to_owned()
+}
+
 /// The text for a harness or attribute-policy path that fell back to the base
 /// harness crate.
 ///

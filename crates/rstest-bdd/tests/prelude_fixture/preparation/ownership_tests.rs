@@ -28,7 +28,7 @@ use super::describe;
 /// A package the rebuild experiment builds and cleans; the prelude never owns it.
 const SIBLING_PACKAGE: &str = "rstest-bdd-rebuild-invalidation-fixture";
 
-/// A registry package both fixtures resolve, so the family owns it if built.
+/// A registry package the fixtures resolve, so the family owns it if built.
 const OWNED_REGISTRY_PACKAGE: &str = "inventory";
 
 /// Build a prelude-family preparation over a temporary target directory.

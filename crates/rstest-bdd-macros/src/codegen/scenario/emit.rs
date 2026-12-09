@@ -12,6 +12,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
 use super::{ScenarioConfig, boundary::finalize_scenario_signature, runtime::ScenarioMetadata};
+use crate::codegen::SharedPolicyDiagnostics;
 
 /// Project the per-scenario metadata both generators feed to the runtime.
 ///
@@ -44,10 +45,12 @@ pub(super) fn scenario_metadata<'a>(
 /// parameter list about the item it builds rather than about the shape that
 /// produced it.
 pub(super) struct ScenarioEmit<'a> {
-    /// Harness adapter decision, when the scenario declares a harness.
-    pub(super) harness_resolution: Option<&'a crate::codegen::HarnessApiResolution>,
-    /// Attribute-policy decision, when the scenario declares one.
-    pub(super) attributes_resolution: Option<&'a crate::codegen::HarnessApiResolution>,
+    /// The boundary's resolved adapter and `rstest` decisions.
+    ///
+    /// One reference, rather than one per resolved path, so the generated item
+    /// consumes exactly the decisions the enclosing boundary made and no
+    /// second Cargo read can disagree with them.
+    pub(super) resolutions: &'a SharedPolicyDiagnostics,
     /// Attributes generated once per Examples row.
     pub(super) case_attrs: &'a [TokenStream2],
     /// The generated scenario body.
@@ -61,18 +64,12 @@ pub(super) fn emit_scenario_test(
     emit: ScenarioEmit<'_>,
 ) -> TokenStream2 {
     let ScenarioEmit {
-        harness_resolution,
-        attributes_resolution,
+        resolutions,
         case_attrs,
         body,
     } = emit;
-    let (trait_assertions, test_attrs, underscore_expect, body) = finalize_scenario_signature(
-        config,
-        harness_resolution,
-        attributes_resolution,
-        signature,
-        body,
-    );
+    let (trait_assertions, test_attrs, underscore_expect, body) =
+        finalize_scenario_signature(config, resolutions, signature, body);
     let fallback_diagnostics = config.fallback_diagnostics;
     let attrs = config.attrs;
     let vis = config.vis;

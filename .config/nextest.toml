@@ -16,11 +16,11 @@ slow-timeout = { period = "60s", terminate-after = 1, grace-period = "5s" }
 # takes the one cold compile from the preparation override (80 m), where it is
 # now paid, rather than from the compile tests' 20 m hang-detector periods:
 # preparation 4800 + CLI 180 + binary_test_support example build 180 + rebuild
-# 3 x 600 + prelude 600 = 7560 s. Adding 19 s across ten cold invocations gives
-# 7750 s. A 140 m (8400 s) ceiling leaves 650 s for that scenario, exceeding
-# the required ten-minute reserve. The `nested_cargo_env` lane is serialized
-# with its siblings but spawns shell stubs rather than a fixture build, so it
-# adds no cold-build cost and is not part of the projection.
+# 3 x 600 + prelude 600 = 7560 s. Adding 19 s across twelve cold invocations
+# gives 7788 s. A 140 m (8400 s) ceiling leaves 612 s for that scenario,
+# exceeding the required ten-minute reserve. The `nested_cargo_env` lane is
+# serialized with its siblings but spawns shell stubs rather than a fixture
+# build, so it adds no cold-build cost and is not part of the projection.
 # This is an operational ceiling, NOT a sum of every per-test maximum: nextest
 # applies overrides per test, not per binary. Tests still terminate at their
 # own limits; increasing this ceiling adds no passing-run latency. The 165 m CI
@@ -42,6 +42,8 @@ setup = [
     "ui-lints",
     "macros-direct",
     "prelude-only",
+    "renamed-rstest",
+    "missing-rstest",
 ]
 
 [test-groups.cargo-spawning]
@@ -198,13 +200,14 @@ slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.default.overrides]]
-# The prelude fixtures compile and run two standalone consumer crates through
-# the shared nested-Cargo helper: one naming only `rstest-bdd` and `rstest`,
-# one naming the macro crate directly. Each command carries its own wall-clock
-# bound in the harness (300 s for a run, with a named failure), so this
-# override only guards the test against the combined worst case. The cold
-# dependency graph belongs to the family's `nested_fixture_preparation` test,
-# which the first override schedules ahead of these assertions.
+# The prelude fixtures compile and run standalone consumer crates through the
+# shared nested-Cargo helper: one naming only `rstest-bdd` and `rstest`, one
+# naming the macro crate directly, one renaming `rstest`, and one omitting it
+# so its test fails with the actionable diagnostic. Each command carries its
+# own wall-clock bound in the harness (300 s for a run, with a named failure),
+# so this override only guards the test against the combined worst case. The
+# cold dependency graph belongs to the family's `nested_fixture_preparation`
+# test, which the first override schedules ahead of these assertions.
 filter = "binary_id(rstest-bdd::prelude_fixture)"
 slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
@@ -356,4 +359,24 @@ command = [
     "--offline",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/prelude_only/Cargo.toml",
+]
+
+[scripts.setup.renamed-rstest]
+command = [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    "crates/rstest-bdd/tests/fixtures/renamed_rstest/Cargo.toml",
+]
+
+[scripts.setup.missing-rstest]
+command = [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    "crates/rstest-bdd/tests/fixtures/missing_rstest/Cargo.toml",
 ]

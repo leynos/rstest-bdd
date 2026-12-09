@@ -17,9 +17,10 @@ edition = "2024"
 # to a version or source the workspace did not pick.
 #
 # `rstest` stays because `rstest_macros` panics during expansion when the
-# consuming manifest omits it, and because `#[scenario]` emits `#[rstest::rstest]`
-# as a bare path. It is the one remaining entry the prelude cannot hide, so the
-# fixture's point is that it is the *only* one.
+# consuming manifest omits it, and because the generated scenario test is
+# decorated with an `rstest` attribute resolved from this manifest. It is the
+# one remaining entry the prelude cannot hide, so the fixture's point is that
+# it is the *only* one.
 #
 # This standalone workspace cannot inherit `[workspace.dependencies]`, so the
 # literal below is the workspace's requirement rather than a second opinion:

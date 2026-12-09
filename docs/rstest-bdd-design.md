@@ -1627,7 +1627,10 @@ assert_eq!(attrs[0].render(), "#[rstest::rstest]");
 
 The default policy intentionally emits only `#[rstest::rstest]`, preserving a
 framework-agnostic baseline while Tokio and GPUI policies move to opt-in
-adapter crates.
+adapter crates. That value is the policy API's canonical description; the macro
+layer substitutes the consuming manifest's resolved `rstest` root when it
+generates the attribute, so a renamed dependency is addressed by its alias
+(ADR-0031).
 
 #### 2.7.3 Macro integration (Phase 9.2)
 
@@ -1820,6 +1823,11 @@ searchable code:
 - `rstest-bdd[E002]`: `scenarios!` combines
   `runtime = "tokio-current-thread"` with `harness = ...`, although the harness
   already selects the runtime.
+- `rstest-bdd[E003]`: the consuming manifest does not declare `rstest` as a
+  direct dependency, so no path can be resolved for the attribute every
+  generated test carries. The message names the missing dependency and shows
+  the manifest fix. An unreadable manifest is reported as its own cause, and an
+  empty `scenarios!` expansion is not rejected.
 
 Evidence is three conditions together: the terminal path segment is a
 first-party adapter type name, the adapter crate's identifier appears anywhere
@@ -1833,13 +1841,13 @@ For the three warnings, stable arrives through a generated deprecated item, and
 native warning. The documented stable opt-out is a module-level
 `#[allow(deprecated)]`, because the marker is a sibling item of the generated
 test that a function-level allow cannot reach; nightly native warnings cannot
-be suppressed, and the two errors cannot be suppressed at all.
+be suppressed, and the three errors cannot be suppressed at all.
 
-Errors suppress warnings at the same expansion boundary. `E001` and `E002` fire
-only on configurations that already fail to compile, so a clearer error rejects
-nothing new. When either fires, the boundary emits no warnings: rustc's
-handling of lints beside a `compile_error!` varies, and both messages already
-carry the fix where one applies.
+Errors suppress warnings at the same expansion boundary. `E001`, `E002`, and
+`E003` fire only on configurations that already fail to compile, so a clearer
+error rejects nothing new. When one fires, the boundary emits no warnings:
+rustc's handling of lints beside a `compile_error!` varies, and each message
+already carries the fix where one applies.
 
 Every diagnostic names a fix that removes the finding it is attached to.
 Workarounds belong in the user-facing guide, not in the message: adding a direct
@@ -1862,9 +1870,18 @@ override and third-party escape hatch. The deprecated
 `runtime = "tokio-current-thread"` form remains compatibility syntax for
 `scenarios!`, not the primary configuration surface.
 
-**`rstest::rstest` is always emitted.** The `#[rstest::rstest]` attribute is
-unconditional because the framework fundamentally relies on rstest for fixture
-injection, regardless of the harness or attribute policy in use.
+**The `rstest` attribute is always emitted.** Every generated scenario test is
+decorated with an `rstest` attribute because the framework fundamentally relies
+on rstest for fixture injection, regardless of the harness or attribute policy
+in use. The path is resolved from the consuming manifest through
+`proc_macro_crate`, once per expansion boundary, so a renamed `rstest`
+dependency is addressed by its alias. `FoundCrate::Itself` maps to the
+canonical root, matching the existing crate-path convention. A consumer that
+omits the dependency receives one actionable `rstest-bdd[E003]` error instead
+of a bare `unresolved import rstest` in generated code. An unreadable manifest
+retains its own error, and an empty `scenarios!` expansion does not report the
+missing dependency because it emits no attribute; an unreadable manifest is
+still reported even when no test is generated.
 
 **Dependency addition.** The macro crate (`rstest-bdd-macros`) gains a
 compile-time dependency on `rstest-bdd-harness` so it can emit fully-qualified

@@ -27,16 +27,16 @@ pub(crate) struct CrateSpec {
     hint_path: Option<&'static [&'static str]>,
 }
 mod policy_diagnostics;
+pub(crate) mod rstest;
 pub(crate) mod scenario;
 pub(crate) mod tracking;
 pub(crate) mod wrapper;
 #[cfg(test)]
 pub(crate) use policy_diagnostics::Framework;
-#[cfg(test)]
-pub(crate) use policy_diagnostics::ResolveError;
 pub(crate) use policy_diagnostics::{
     AdapterRoots,
     CrateResolver,
+    ResolveError,
     ScenarioFacts,
     ScenarioRequest,
     ScenariosRequest,
@@ -48,6 +48,7 @@ pub(crate) use policy_diagnostics::{
     default_resolver,
     selected_hint,
 };
+pub(crate) use rstest::RstestResolution;
 /// Specification for the core `rstest-bdd` runtime crate.
 const RSTEST_BDD: CrateSpec = CrateSpec {
     package_name: "rstest-bdd",
