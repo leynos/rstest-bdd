@@ -194,9 +194,11 @@ fn fallback_conversions_match_cached_index_conversions() {
         (1, 2),
         (2, 4),
         (2, 100),
+        (0, u32::MAX),
         (3, 0),
         (3, 5),
         (9, 0),
+        (u32::MAX, u32::MAX),
     ] {
         let position = Position::new(line, character);
         assert_eq!(
@@ -229,6 +231,42 @@ fn fallback_handles_non_bmp_and_clamping() {
             "fallback mismatch for {position:?}"
         );
     }
+}
+
+#[test]
+fn fallback_byte_offset_clamps_unrepresentable_offsets() {
+    let source = "abc\ndef";
+    let index = LineIndex::new(source);
+    assert_eq!(
+        fallback_byte_offset_to_position(source, usize::MAX),
+        byte_offset_to_position(&index, usize::MAX),
+        "fallback should clamp an unrepresentable offset"
+    );
+}
+
+#[test]
+fn saturating_u32_clamps_wide_components() {
+    assert_eq!(saturating_u32(0), 0, "zero should be representable");
+    assert_eq!(
+        saturating_u32(u64::from(u32::MAX) - 1),
+        u32::MAX - 1,
+        "the largest representable value should be preserved"
+    );
+    assert_eq!(
+        saturating_u32(u64::from(u32::MAX)),
+        u32::MAX,
+        "u32::MAX should be preserved"
+    );
+    assert_eq!(
+        saturating_u32(u64::from(u32::MAX) + 1),
+        u32::MAX,
+        "values above u32::MAX should clamp"
+    );
+    assert_eq!(
+        saturating_u32(u64::MAX),
+        u32::MAX,
+        "the widest value should clamp"
+    );
 }
 
 #[test]

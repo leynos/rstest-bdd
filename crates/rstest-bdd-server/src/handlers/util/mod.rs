@@ -260,21 +260,24 @@ fn line_column_to_byte_offset(
     let line_end = line_start.saturating_add(line_len);
     let content = source.get(line_start..line_end).unwrap_or("");
     let mut byte_offset = line_start;
-    let mut column = 0u32;
+    let mut column = 0u64;
     for ch in content.chars() {
-        if column >= character {
+        if column >= u64::from(character) {
             break;
         }
-        column += utf16_code_units(ch);
+        column += u64::from(utf16_code_units(ch));
         byte_offset += ch.len_utf8();
     }
     byte_offset
 }
 
+/// Clamp a wide counter to the LSP's `u32` position components.
+fn saturating_u32(value: u64) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+
 /// Convert a byte offset with the linear scan used before the line index.
 fn fallback_byte_offset_to_position(source: &str, byte_offset: usize) -> Position {
-    let mut line = 0u32;
-    let mut col = 0u32;
+    let mut line = 0u64;
+    let mut col = 0u64;
     let mut current_byte = 0usize;
 
     for ch in source.chars() {
@@ -285,12 +288,12 @@ fn fallback_byte_offset_to_position(source: &str, byte_offset: usize) -> Positio
             line += 1;
             col = 0;
         } else {
-            col += utf16_code_units(ch);
+            col += u64::from(utf16_code_units(ch));
         }
         current_byte += ch.len_utf8();
     }
 
-    Position::new(line, col)
+    Position::new(saturating_u32(line), saturating_u32(col))
 }
 
 /// Return the byte offset of the end of `line`, excluding its trailing newline.
