@@ -148,9 +148,23 @@ budget.
 - [x] (2026-12-09) `make lint` passed at `19dca60b` with
   `REV_START = REV_END`: Clippy, rustdoc, the Whitaker Dylint suite, all Python
   linters and every `scripts/check_*.py` gate.
-- [ ] `EP-M3` Rerun the full pytest suite sequentially, then run
-  `make test DEEP_QUEUE_PREPARE=1`; record host acceptance (or outstanding
-  evidence).
+- [x] (2026-12-09) Host acceptance attempted at `467b5220`. The first
+  `make test DEEP_QUEUE_PREPARE=1` failed in `cargo-bdd::cli` preparation at
+  1500.608 s: the harness's unchanged 25 m `PREPARATION_COMMAND_TIMEOUT` fired
+  while the nested fixture build was still queued.
+- [x] (2026-12-09) Retried `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1`.
+  `cargo-bdd::cli` passed in 944.584 s once its fixture was warm;
+  `rstest-bdd::feature_rebuild_invalidation` then failed at 1500.464 s on the
+  same per-command bound with about 480 compile requests still queued.
+- [ ] Host acceptance remains outstanding: the deep queue profile raises the
+  runner ceilings as designed, but commands the harness owns are still bounded
+  at 25 m, which this change deliberately does not alter.
+- [x] (2026-12-09) Rebased again onto `origin/main` `936f9e95` (save and
+  navigation scaffolding, and rstest path resolution).
+  `cs delta origin/main HEAD` is clear, `make check-fmt` passes, and the
+  focused Rust (14/14) and Python (24/24) contracts pass. The pre-rebase
+  `make lint` result at `19dca60b` remains historical evidence; the final head
+  is covered by hosted CI.
 
 ## Surprises & discoveries
 
@@ -235,12 +249,25 @@ budget.
   or CI tier changes. Date/Author: 2026-12-08, implementation agent. This is
   the first revision of this budget.
 
+- D6. Decision: do not extend `PREPARATION_COMMAND_TIMEOUT` (25 m) in this
+  change, and record the host acceptance as outstanding. Rationale: the
+  approved plan explicitly preserves that bound and says the opt-in cannot
+  extend it; on the acceptance host a single harness-owned command exceeded 25
+  m while the queue was hundreds deep. Extending it would move a documented
+  invariant and needs its own design and evidence. Date/Author: 2026-12-09,
+  implementation agent.
+
 ## Outcomes & retrospective
 
-To be completed after the gates and host acceptance. The expected outcome is
-that `make test DEEP_QUEUE_PREPARE=1` routes both warm-ups to
-`local-deep-queue`, the timed passes still run under `local`, and the standard
-`make test` is unchanged.
+The opt-in profile and routing are implemented and validated by CI, `make lint`
+and both contract suites. The host acceptance is outstanding rather than green:
+on the acceptance host the queue was deep enough that a single harness-bounded
+fixture command exceeded its unchanged 25 m bound, so the run failed before the
+480 m runner period could matter. The first preparation test passed at 944.584
+s on a warm retry, which shows the deep queue profile, setup-script inheritance
+and serialized scheduling all work. Extending the 25 m command bound was
+outside this plan's constraints; it remains the next step for a host with this
+queue depth.
 
 ## Context and orientation
 
@@ -561,6 +588,34 @@ AssertionError: prepare-nested-fixtures with DEEP_QUEUE_PREPARE=1 must run
 
 Both files were restored byte-for-byte after the controls.
 
+Host acceptance at `467b5220` (`build-limits-status` healthy, capacity 4, queue
+depth 300 to 750 throughout):
+
+```plaintext
+$ make test DEEP_QUEUE_PREPARE=1
+Starting 7 tests across 142 binaries (2681 tests skipped)
+SETUP PASS ... (all seven setup scripts, 0.2 s to 293.9 s each)
+FAIL [1500.608s] (1/7) cargo-bdd::cli preparation::nested_fixture_preparation
+Error: running `cargo bdd steps` for fixture preparation: nested cargo
+exceeded its 1500 s wall-clock bound; the child was killed
+```
+
+The retry, after the first fixture's build was warm, advanced one family:
+
+```plaintext
+$ make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1
+PASS [ 944.584s] (1/7) cargo-bdd::cli preparation::nested_fixture_preparation
+FAIL [1500.464s] (2/7) rstest-bdd::feature_rebuild_invalidation
+     nested_fixture_preparation
+nested rebuild fixtures should be prepared: Custom { kind: TimedOut,
+error: "nested cargo exceeded its 1500 s wall-clock bound; ... " }
+```
+
+The failures name the unchanged harness command bound, not the 480 m runner
+period. The deep queue profile and setup-script inheritance are exercised by
+the passing first family; the remaining families need a host where one nested
+command fits in 25 m. This is the outstanding evidence permitted by the plan.
+
 ## Interfaces and dependencies
 
 No Rust interfaces change. The new nextest profile is selected by the literal
@@ -572,3 +627,7 @@ is authorized.
 
 - 2026-12-08: Initial plan created from issue 1020 and the CodeRabbit
   implementation plan. No implementation had been made at the time of writing.
+- 2026-12-09: Recorded the rebased base, the passing `make lint` gate, and the
+  host acceptance attempt. The host run is outstanding because the unchanged 25
+  m per-command bound fires before the 480 m runner period on a host whose
+  queue is hundreds of requests deep. See D6.
