@@ -9,7 +9,10 @@ use crate::return_classifier::StepReturnStrategy;
 ///
 /// This helper emits the token stream that invokes the user's step function,
 /// then either applies an explicit hint or asks the compiler to classify its
-/// concrete return type.
+/// concrete return type. The expression evaluates to a
+/// `rstest_bdd::step_return::StepReturnOutcome`, so a returned
+/// `StepError::Skipped` is distinguished from an ordinary failure before any
+/// panic handling runs.
 ///
 /// When `is_async` is `true`, the generated call expression includes `.await`.
 pub(super) fn generate_call_expression(
@@ -27,32 +30,58 @@ pub(super) fn generate_call_expression(
     match strategy {
         StepReturnStrategy::Unit => quote! {{
             #call;
-            Ok(None)
+            #path::step_return::StepReturnOutcome::Continue(::core::option::Option::None)
         }},
         StepReturnStrategy::Never => quote! {{
             #call;
             unreachable!()
         }},
         StepReturnStrategy::ForcedValue => quote! {
-            Ok(#path::__rstest_bdd_payload_from_value(#call))
+            #path::step_return::StepReturnOutcome::Continue(
+                #path::__rstest_bdd_payload_from_value(#call)
+            )
         },
         StepReturnStrategy::ForcedResult => quote! {{
-            match #call {
-                ::core::result::Result::Ok(value) => Ok(#path::__rstest_bdd_payload_from_value(value)),
-                ::core::result::Result::Err(error) => Err(error.to_string()),
+            use #path::step_return::StepSkipPayload as _;
+            let __rstest_bdd_step_return_value = #call;
+            let __rstest_bdd_skip =
+                #path::step_return::StepSkipProbe(&__rstest_bdd_step_return_value)
+                    .__rstest_bdd_skip_payload();
+            match __rstest_bdd_step_return_value {
+                ::core::result::Result::Ok(value) => {
+                    #path::step_return::StepReturnOutcome::Continue(
+                        #path::__rstest_bdd_payload_from_value(value)
+                    )
+                }
+                ::core::result::Result::Err(error) => match __rstest_bdd_skip {
+                    ::core::option::Option::Some(message) => {
+                        #path::step_return::StepReturnOutcome::Skip(message)
+                    }
+                    ::core::option::Option::None => {
+                        #path::step_return::StepReturnOutcome::Failure(error.to_string())
+                    }
+                },
             }
         }},
         StepReturnStrategy::Dispatch => quote! {{
             use #path::step_return::StepReturnValueKind as _;
+            use #path::step_return::StepSkipPayload as _;
             let __rstest_bdd_step_return_value = #call;
-            let __rstest_bdd_step_return_tag = #path::step_return::StepReturnProbe(
-                &__rstest_bdd_step_return_value,
-            )
-            .__rstest_bdd_step_return_kind();
-            #path::step_return::StepReturnNormalize::normalize(
-                __rstest_bdd_step_return_tag,
-                __rstest_bdd_step_return_value,
-            )
+            let __rstest_bdd_skip =
+                #path::step_return::StepSkipProbe(&__rstest_bdd_step_return_value)
+                    .__rstest_bdd_skip_payload();
+            if let ::core::option::Option::Some(__rstest_bdd_message) = __rstest_bdd_skip {
+                #path::step_return::StepReturnOutcome::Skip(__rstest_bdd_message)
+            } else {
+                let __rstest_bdd_step_return_tag = #path::step_return::StepReturnProbe(
+                    &__rstest_bdd_step_return_value,
+                )
+                .__rstest_bdd_step_return_kind();
+                #path::step_return::StepReturnNormalize::normalize(
+                    __rstest_bdd_step_return_tag,
+                    __rstest_bdd_step_return_value,
+                )
+            }
         }},
     }
 }

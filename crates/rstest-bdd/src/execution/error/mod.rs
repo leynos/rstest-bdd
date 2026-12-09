@@ -15,7 +15,7 @@
 //! | [`Skip`][ExecutionError::Skip] | Step handler calls `rstest_bdd::skip!()` | Incomplete implementation, conditional logic |
 //! | [`StepNotFound`][ExecutionError::StepNotFound] | Registry lookup failure | Missing step definition (direct API use only) |
 //! | [`MissingFixtures`][ExecutionError::MissingFixtures] | Fixture validation | Required fixture not in context |
-//! | [`HandlerFailed`][ExecutionError::HandlerFailed] | Step handler returns `Err` | Assertion failure, runtime error |
+//! | [`HandlerFailed`][ExecutionError::HandlerFailed] | Step handler returns a non-skip `Err` | Assertion failure, runtime error |
 //!
 //! # Relationship to `StepKeyword`
 //!

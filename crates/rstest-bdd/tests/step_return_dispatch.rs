@@ -4,13 +4,18 @@ use std::{any::type_name_of_val, ops::Deref};
 
 use rstest::rstest;
 use rstest_bdd::{
+    StepError,
     StepResult,
+    skipped,
     step_return::{
         StepReturnNormalize,
+        StepReturnOutcome,
         StepReturnProbe,
         StepReturnResultTag,
         StepReturnValueKind,
         StepReturnValueTag,
+        StepSkipPayload,
+        StepSkipProbe,
     },
 };
 
@@ -143,7 +148,81 @@ fn result_normalization_preserves_display_message() {
 
     let normalized = StepReturnNormalize::normalize(StepReturnResultTag, Err::<(), _>(Error));
     match normalized {
-        Err(message) => assert_eq!(message, "display message"),
-        Ok(_) => panic!("an Err return must remain a scenario failure"),
+        StepReturnOutcome::Failure(message) => assert_eq!(message, "display message"),
+        StepReturnOutcome::Continue(_) | StepReturnOutcome::Skip(_) => {
+            panic!("an Err return must remain a scenario failure")
+        }
+    }
+}
+
+/// A wrapper-level skip is recognized, and its message survives.
+#[test]
+fn skip_probe_recognizes_a_returned_step_error_skip() {
+    let value: StepResult<()> = skipped("permissions denied");
+    assert_eq!(
+        StepSkipProbe(&value).__rstest_bdd_skip_payload(),
+        Some(Some("permissions denied".to_owned())),
+        "a StepError::Skipped result must select the skip payload",
+    );
+}
+
+/// A skip without a message stays a skip with no message.
+#[test]
+fn skip_probe_preserves_a_missing_skip_message() {
+    let value: StepResult<()> = Err(StepError::Skipped { message: None });
+    assert_eq!(
+        StepSkipProbe(&value).__rstest_bdd_skip_payload(),
+        Some(None),
+        "a message-less StepError::Skipped must still select a skip",
+    );
+}
+
+/// Every other `StepError` variant remains an ordinary failure.
+#[test]
+fn skip_probe_ignores_other_step_errors() {
+    let value: StepResult<()> = Err(StepError::ExecutionError {
+        pattern: "a step".to_owned(),
+        function: "step".to_owned(),
+        message: "assertion failed".to_owned(),
+    });
+    assert_eq!(
+        StepSkipProbe(&value).__rstest_bdd_skip_payload(),
+        None,
+        "only StepError::Skipped may select a skip",
+    );
+}
+
+/// Results with a different error type use their own `Display` failure mapping.
+#[test]
+fn skip_probe_ignores_other_result_error_types() {
+    let value: Result<(), &'static str> = Err("boom");
+    assert_eq!(
+        StepSkipProbe(&value).__rstest_bdd_skip_payload(),
+        None,
+        "an unrelated error type must not be treated as a skip",
+    );
+}
+
+/// Non-`Result` values never select a skip.
+#[test]
+fn skip_probe_ignores_plain_values() {
+    let value = 7_u8;
+    assert_eq!(
+        StepSkipProbe(&value).__rstest_bdd_skip_payload(),
+        None,
+        "a value return must not be treated as a skip",
+    );
+}
+
+/// A successful `StepResult` normalizes to a payload rather than a failure.
+#[test]
+fn result_normalization_continues_on_success() {
+    let normalized = StepReturnNormalize::normalize(StepReturnResultTag, Ok::<_, StepError>(7_u8));
+    match normalized {
+        StepReturnOutcome::Continue(Some(payload)) => {
+            let value = payload.downcast::<u8>().expect("payload should be a u8");
+            assert_eq!(*value, 7, "the payload must survive normalization");
+        }
+        other => panic!("a successful Result must continue with a payload: {other:?}"),
     }
 }

@@ -71,6 +71,11 @@ impl FailureKind {
                 StepError::MissingFixture { .. } => Self::MissingFixture,
                 StepError::ExecutionError { .. } => Self::Assertion,
                 StepError::PanicError { .. } => Self::Panic,
+                // Generated wrappers and the execution boundary both map
+                // this variant to `ExecutionError::Skip` before it can reach
+                // this arm, so a `HandlerFailed` carrying one is unclassified
+                // rather than a failure mode of its own.
+                StepError::Skipped { .. } => Self::Other,
             },
             _ => Self::Other,
         }

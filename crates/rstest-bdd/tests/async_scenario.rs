@@ -33,6 +33,16 @@ fn async_step_skip() {
     skip!("Skipping from async context");
 }
 
+/// An async step that asks for a skip through its return value.
+///
+/// The async wrapper has its own future-aware unwind handling; returning the
+/// marker exercises the skip probe on that path rather than the sync one.
+#[when("the async step returns a skip")]
+async fn async_step_returns_skip() -> rstest_bdd::StepResult<()> {
+    tokio::task::yield_now().await;
+    rstest_bdd::skipped("async returned a skip")
+}
+
 #[when("the async counter is incremented after skip")]
 fn async_counter_increment_after_skip() {
     panic!("async counter increment after skip should not run when scenario is skipped");
@@ -59,3 +69,10 @@ async fn async_steps_execute_sequentially() {}
 )]
 #[tokio::test(flavor = "current_thread")]
 async fn skip_works_in_async_context() {}
+
+#[scenario(
+    path = "tests/features/async_scenario.feature",
+    name = "Returned skip works in async context"
+)]
+#[tokio::test(flavor = "current_thread")]
+async fn returned_skip_works_in_async_context() {}
