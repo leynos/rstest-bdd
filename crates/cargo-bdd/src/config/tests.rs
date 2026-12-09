@@ -5,11 +5,35 @@
 //! loader produces. Keeping the fixture separate leaves this file to state the
 //! precedence and failure contracts themselves.
 
+use clap::{CommandFactory, FromArgMatches, Parser};
 use ortho_config::MapEnv;
 use rstest::rstest;
 use support::{BooleanOptions, ConfigFixture, fixture};
 
-use super::{StepsSettings, validate_steps};
+use super::{StepsConfig, StepsSettings, merge_steps, validate_steps};
+
+/// A test-only parser that can express an explicit `--flag=false`.
+///
+/// The shipped parser uses Clap's presence-only `SetTrue` action and rejects
+/// the value form; adding the value form there would change its help text. This
+/// parser reproduces the production argument ids so the resolver's
+/// `ArgMatches::value_source` rule can be exercised with a default-valued
+/// explicit `false` without changing the command-line contract.
+#[derive(Debug, Parser)]
+#[command(name = "steps")]
+struct OptionalValueSteps {
+    /// Bypass steps enabled by scenarios that were skipped.
+    #[arg(
+        long,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true"
+    )]
+    skipped: Option<bool>,
+    /// Emit JSON instead of human-readable text.
+    #[arg(long)]
+    json: Option<bool>,
+}
 
 // The fixture's module is named `support` so the `#[fixture]` function it
 // exports can keep the `fixture` name that the `#[rstest]` parameters look up.
@@ -21,6 +45,9 @@ mod observability;
 
 #[path = "tests/property.rs"]
 mod property;
+
+#[path = "tests/discovery.rs"]
+mod discovery;
 
 /// Defaults yield false, a file enables the setting, an environment value
 /// overrides the file, and an explicit flag overrides the environment.
@@ -72,6 +99,91 @@ fn subcommand_configuration_uses_defaults_file_environment_then_cli(
         .merge(&fixture, &cli_args, environment)
         .expect("explicit flags should override lower precedence tiers");
     assert_eq!(cli, options.expected_values(is_json, true));
+}
+
+/// A command-line-sourced `false` equal to the default still wins.
+///
+/// The shipped parser cannot express this case (see [`OptionalValueSteps`]),
+/// so the test supplies the same argument ids through the test-only command.
+#[rstest]
+fn explicit_default_valued_cli_false_overrides_the_environment(
+    fixture: eyre::Result<ConfigFixture>,
+) {
+    let fixture = fixture.expect("test setup should create the isolated fixture");
+    fixture
+        .write_local_config("")
+        .expect("test setup should write the local configuration file");
+    let matches = OptionalValueSteps::command()
+        .try_get_matches_from(["steps", "--skipped=false"])
+        .expect("the optional-value parser should accept an explicit false");
+    let parsed = OptionalValueSteps::from_arg_matches(&matches)
+        .expect("the optional-value parser should decode its matches");
+    assert_eq!(
+        parsed.skipped,
+        Some(false),
+        "the explicit value should reach the parser as false"
+    );
+
+    let environment = MapEnv::new().with_var("CARGO_BDD_CMDS_STEPS_SKIPPED", "true");
+    let merged = merge_steps(
+        &StepsConfig::default(),
+        &matches,
+        &fixture.sources(environment),
+    )
+    .expect("the explicit false and environment true should merge");
+    assert!(
+        !merged.skipped,
+        "an explicit command-line false should defeat a lower-layer true"
+    );
+}
+
+/// Two sibling environment variables for one subcommand coexist.
+#[rstest]
+fn sibling_environment_variables_for_one_subcommand_coexist(fixture: eyre::Result<ConfigFixture>) {
+    let fixture = fixture.expect("test setup should create the isolated fixture");
+    fixture
+        .write_local_config("")
+        .expect("test setup should write the local configuration file");
+    let environment = MapEnv::new()
+        .with_var("CARGO_BDD_CMDS_STEPS_SKIPPED", "true")
+        .with_var("CARGO_BDD_CMDS_STEPS_JSON", "true");
+    let merged = fixture
+        .merge_steps(&["steps"], environment)
+        .expect("both sibling environment variables should merge");
+    assert!(
+        merged.skipped && merged.json,
+        "both sibling variables should take effect: {merged:?}"
+    );
+}
+
+/// A nested key beneath a boolean field is rejected as a conflict.
+#[rstest]
+fn a_nested_environment_key_beneath_a_boolean_field_is_rejected(
+    fixture: eyre::Result<ConfigFixture>,
+) {
+    let fixture = fixture.expect("test setup should create the isolated fixture");
+    fixture
+        .write_local_config("")
+        .expect("test setup should write the local configuration file");
+    let environment = MapEnv::new()
+        .with_var("CARGO_BDD_CMDS_STEPS_SKIPPED", "true")
+        .with_var("CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED", "true");
+    let error = fixture
+        .merge_steps(&["steps"], environment)
+        .expect_err("a scalar and object at the same key should be rejected");
+    let message = error
+        .chain()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ");
+    assert!(
+        message.contains("conflicts"),
+        "the diagnostic should name the conflict: {message}"
+    );
+    assert!(
+        message.contains("skipped"),
+        "the diagnostic should name the conflicting key: {message}"
+    );
 }
 
 /// A subcommand ignores settings addressed to a different subcommand.

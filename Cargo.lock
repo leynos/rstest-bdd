@@ -1467,9 +1467,9 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "ortho_config"
-version = "0.10.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a99e8507095fe15801a01a374e9b981883c98d0a0027c0eaed1f3bd5715590bf"
+checksum = "9bcc5c13540e5fb4a505900a4ec100ab90bab22e014ddf9430ac62770124c434"
 dependencies = [
  "camino",
  "cap-std",
@@ -1492,9 +1492,9 @@ dependencies = [
 
 [[package]]
 name = "ortho_config_macros"
-version = "0.10.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42c7a590f77273774f7e1079a02a53acfe5b1252d5be43402cb5a6f0e57b58a6"
+checksum = "b5e0862ada610b73db490b8b5cc76ae8cd6b33527a0b174a723c679c736f0b80"
 dependencies = [
  "heck",
  "ortho_l10n",
@@ -1507,9 +1507,9 @@ dependencies = [
 
 [[package]]
 name = "ortho_l10n"
-version = "0.10.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "134e64af4a8dce3de521b273fa87f6cdef8a3b9a07a918a78b4df19b2ab6e3d8"
+checksum = "703022936d14171abe703734016f052b9401f32f4b5a1b89baf468b8e49c2860"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",

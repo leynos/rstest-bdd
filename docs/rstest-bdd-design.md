@@ -2914,11 +2914,37 @@ never learn where a setting came from. This section records the shape of that
 boundary; [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md)
 records why OrthoConfig was chosen over the alternatives.
 
-The adopted dependency is `ortho_config` v0.10.0, taken with default features
-enabled. Default features matter: v0.10.0 does not build with
-`default-features = false` (leynos/ortho-config#627), and the `json`, `json5`
-and `yaml` configuration extensions are feature-gated anyway, so only TOML
-files are discovered. No other member gains the dependency.
+The adopted dependency is `ortho_config` v0.12.0, taken with default features
+enabled. Default features matter: the matches-aware subcommand loaders used
+here are gated on `serde_json`, and TOML file discovery is gated on `toml`. The
+`json5`, `yaml` and `metrics` features remain off, so only TOML files are
+discovered. No other member gains the dependency.
+
+The v0.12.0 typed subcommand loaders require `RequiredConfigSchema` alongside
+their existing bounds; the `OrthoConfig` derive supplies it, so
+`merge_from_sources` only names the additional bound. The upgrade changes one
+observable behaviour. A field key overlapped by a nested environment key, for
+example `CARGO_BDD_CMDS_STEPS_SKIPPED=true` beside
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED=true`, now fails with
+``environment key `skipped` conflicts: found object and string``. v0.10.0
+silently ignored the nested key.
+
+The release's subcommand path discovery treats a relative or drive-less rooted
+`HOME` or `USERPROFILE` as unusable, because that resolver has no working
+directory to anchor it to; v0.10.0 probed such a value relative to the process
+directory. `AbsoluteHomeEnv` wraps the process discovery source and resolves
+those variables against the source's working directory before the loader sees
+them, so the application's documented discovery locations are unchanged. Unit
+tests pin relative `HOME` and `USERPROFILE` resolution, unchanged absolute
+values, and the Windows drive-less shape.
+
+The release also preserves an explicit command-line value equal to the
+configured default. That rule is not expressible through this application's
+CLI: each configurable flag uses Clap's presence-only `SetTrue` action, rejects
+`--flag=false`, and defaults to `false`, so an explicit value can never equal
+the default. Adding the optional `=<BOOL>` form would change the frozen help
+text, so the resolver rule is pinned by a test-only command instead and the
+shipped parser stays byte-for-byte unchanged.
 
 The lockfile resolves `cargo-platform` to v0.3.2 so library crates that depend
 on `cargo_metadata` can retain the workspace's Rust 1.88 MSRV. The previously
@@ -3010,7 +3036,7 @@ the same example still consults `HOME`/`USERPROFILE` or the platform home
 fallback, and `EnvSource::config_dir_fallback` when available, so a reader who
 copies it on Windows does not get the isolation the comment promises. The
 repository imports the guide verbatim and does not correct it in place; see
-[the provenance record](ortho-config-v0-10-0-provenance.md). Supplying a home
+[the provenance record](ortho-config-v0-12-0-provenance.md). Supplying a home
 alongside the XDG variables is what closes that part of the gap, and
 `empty_configuration_home_variables` does it for the CLI tests described below.
 
@@ -3071,7 +3097,7 @@ command-line contract already freezes.
 #### Profiles
 
 There are no configuration profiles and no `--profile` flag. OrthoConfig
-v0.10.0's subcommand path does not load profiles; adding a repository-side
+v0.12.0's subcommand path does not load profiles; adding a repository-side
 profile tier would mean hand-writing a layer upstream does not provide, for a
 tool with four booleans.
 

@@ -12,7 +12,11 @@
 //! when `CARGO_BDD_LOG` is set, so the default command output and exit
 //! statuses are unchanged.
 
-use std::sync::Arc;
+use std::{
+    ffi::{OsStr, OsString},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use camino::Utf8PathBuf;
 use clap::{ArgMatches, CommandFactory, Parser};
@@ -23,6 +27,7 @@ use ortho_config::{
     OrthoConfig,
     OrthoResult,
     ProcessEnv,
+    RequiredConfigSchema,
     SharedScanEnvSource,
     SubcommandCliMatches,
     SubcommandFileContext,
@@ -79,6 +84,62 @@ pub(crate) struct SkippedSettings {
     pub(crate) json: bool,
 }
 
+/// Discovery source that restores the pre-v0.12 handling of relative homes.
+///
+/// `OrthoConfig` v0.12's subcommand path discovery treats a relative or
+/// drive-less rooted `HOME` or `USERPROFILE` as unusable, because the resolver
+/// has no working directory to anchor it to. v0.10 probed such a value relative
+/// to the process's directory. Resolving the value before v0.12 sees it keeps
+/// the application's discovery contract without changing the loader.
+#[derive(Debug)]
+struct AbsoluteHomeEnv<S> {
+    /// The source whose home variables are resolved.
+    inner: S,
+}
+
+impl<S> AbsoluteHomeEnv<S> {
+    /// Wrap `inner` so home variables are resolved before discovery reads them.
+    const fn new(inner: S) -> Self { Self { inner } }
+}
+
+impl<S: EnvSource> EnvSource for AbsoluteHomeEnv<S> {
+    fn get(&self, key: &str) -> Option<OsString> {
+        let value = self.inner.get(key)?;
+        if matches!(key, "HOME" | "USERPROFILE") {
+            resolve_home(&value, &self.inner)
+        } else {
+            Some(value)
+        }
+    }
+
+    fn home_fallback(&self) -> Option<PathBuf> { self.inner.home_fallback() }
+
+    fn current_dir(&self) -> std::io::Result<PathBuf> { self.inner.current_dir() }
+
+    fn config_dir_fallback(&self) -> Option<PathBuf> { self.inner.config_dir_fallback() }
+}
+
+/// Resolve a home variable against the source's working directory.
+///
+/// A relative value is joined to the working directory the source reports; a
+/// drive-less rooted Windows path keeps that directory's drive. A value that is
+/// already absolute is returned unchanged. If the source cannot report a
+/// working directory, the value is left to [`std::path::absolute`], which may
+/// consult process state, matching v0.10's behaviour; a value that still cannot
+/// be resolved leaves the variable unset.
+fn resolve_home(value: &OsStr, source: &dyn EnvSource) -> Option<OsString> {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        return Some(value.to_os_string());
+    }
+    let anchored = source
+        .current_dir()
+        .map_or_else(|_| path.to_path_buf(), |directory| directory.join(path));
+    std::path::absolute(&anchored)
+        .ok()
+        .map(PathBuf::into_os_string)
+}
+
 /// Discovery roots and environment values one configuration load reads.
 ///
 /// The application edge builds these from the live process with
@@ -104,7 +165,7 @@ impl ConfigSources {
     pub(crate) fn process() -> Self {
         Self {
             base: Utf8PathBuf::from("."),
-            discovery: Box::new(ProcessEnv),
+            discovery: Box::new(AbsoluteHomeEnv::new(ProcessEnv)),
             environment: process_scan_env_source(),
         }
     }
@@ -170,6 +231,7 @@ fn merge_from_sources<T>(
 ) -> OrthoResult<T>
 where
     T: OrthoConfig
+        + RequiredConfigSchema
         + Serialize
         + serde::de::DeserializeOwned
         + Default

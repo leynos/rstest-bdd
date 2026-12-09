@@ -12,6 +12,16 @@
   describe `rstest::rstest`, and the macro substitutes the consumer's resolved
   root when it emits the attribute. See ADR-0031.
 
+- `cargo-bdd` now uses OrthoConfig v0.12.0. The four settings keep their file,
+  environment and command-line spellings and precedence. A field key overlapped
+  by a nested environment key, for example
+  `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED`, now fails with a conflict diagnostic
+  instead of being silently ignored, and the typed subcommand loader derives
+  `RequiredConfigSchema`. The imported v0.11.0 and v0.12.0 guides and their
+  provenance are recorded in `docs/ortho-config-v0-12-0-provenance.md`; the
+  [v0.8.0 migration guide](v0-8-0-migration-guide.md) covers the conflict and
+  its fix.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a
