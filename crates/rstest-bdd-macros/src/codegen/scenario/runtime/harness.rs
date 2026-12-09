@@ -10,10 +10,7 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{
-    case_policy::{CasePolicyTokens, generate_case_policy},
-    types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
-};
+use super::types::{CodeComponents, ScenarioLiterals, ScenarioTokenInputs, TokenAssemblyContext};
 
 /// Generates the const/static metadata declarations and item definitions
 /// (step executor, skip extractor, scenario guard) that live outside the
@@ -137,11 +134,12 @@ pub(super) struct HarnessAssemblyPaths<'a> {
 }
 /// Assembles test tokens with harness delegation.
 pub(super) fn assemble_test_tokens_with_harness(
-    literals: &ScenarioLiterals,
+    inputs: ScenarioTokenInputs<'_>,
     components: &CodeComponents,
     context: TokenAssemblyContext<'_>,
     harness: HarnessAssemblyPaths<'_>,
 ) -> TokenStream2 {
+    let ScenarioTokenInputs { literals, policy } = inputs;
     let HarnessAssemblyPaths {
         harness_path,
         harness_crate,
@@ -151,7 +149,6 @@ pub(super) fn assemble_test_tokens_with_harness(
         <#harness_path as #harness_crate::HarnessAdapter>::Context
     };
 
-    let policy: CasePolicyTokens = generate_case_policy(&literals.case_policy, &path);
     let constants = generate_metadata_constants(literals, components, &policy.items);
     let closure_body = generate_runner_closure_body(RunnerClosureParams {
         case_bindings: &policy.bindings,

@@ -27,3 +27,22 @@ Feature: Scenarios macro row tags
     Examples: Required providers
       | provider |
       | stable   |
+
+  @scenario_scope
+  Scenario Outline: Pass <provider>
+    Given the <provider> integration is available
+
+    @available
+    Examples: Available providers
+      | provider |
+      | healthy  |
+
+  @scenario_scope
+  Scenario Outline: Bypass <provider>
+    Given the <provider> integration is unavailable
+    Then a trailing step executes
+
+    @bypass
+    Examples: Bypassed providers
+      | provider |
+      | preview  |

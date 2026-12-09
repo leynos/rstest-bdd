@@ -34,6 +34,7 @@ pub(super) enum CasePolicyLiterals {
 }
 
 /// Tokens that apply a [`CasePolicyLiterals`] to one generated test.
+#[derive(Debug)]
 pub(super) struct CasePolicyTokens {
     /// Item declarations emitted before the test body.
     pub(super) items: TokenStream2,

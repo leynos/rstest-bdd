@@ -2,6 +2,7 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 
+use super::case_policy::CasePolicyTokens;
 use crate::codegen::scenario::{
     FeaturePath,
     ScenarioName,
@@ -145,6 +146,20 @@ pub(crate) struct CodeComponents {
     pub(super) step_executor_loop: TokenStream2,
     /// Stores the internal `skip_handler` value.
     pub(super) skip_handler: TokenStream2,
+}
+
+/// Compile-time token inputs shared by plain and harness-delegated assembly.
+///
+/// The literals and the generated case policy are resolved once per expansion
+/// and travel together: the policy's tag expressions refer to the metadata the
+/// literals embed, so assembling one without the other cannot produce a valid
+/// test.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScenarioTokenInputs<'a> {
+    /// Feature path, scenario name, line, and case-policy literals.
+    pub(super) literals: &'a ScenarioLiterals,
+    /// Generated declarations, bindings, and tag expressions.
+    pub(super) policy: &'a CasePolicyTokens,
 }
 
 #[derive(Debug, Clone, Copy)]

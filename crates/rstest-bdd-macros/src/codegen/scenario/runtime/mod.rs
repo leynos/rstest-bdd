@@ -31,7 +31,13 @@ pub(crate) use types::{
     ScenarioMetadata,
     TestTokensConfig,
 };
-use types::{CodeComponents, ScenarioLiterals, ScenarioLiteralsInput, TokenAssemblyContext};
+use types::{
+    CodeComponents,
+    ScenarioLiterals,
+    ScenarioLiteralsInput,
+    ScenarioTokenInputs,
+    TokenAssemblyContext,
+};
 
 use super::helpers::ProcessedStepTokens;
 use crate::codegen::scenario::ScenarioReturnKind;
@@ -219,10 +225,11 @@ fn generate_code_components(
 
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
-    literals: ScenarioLiterals,
+    inputs: ScenarioTokenInputs<'_>,
     components: CodeComponents,
     context: TokenAssemblyContext<'_>,
 ) -> TokenStream2 {
+    let ScenarioTokenInputs { literals, policy } = inputs;
     let TokenAssemblyContext {
         ctx_prelude,
         ctx_inserts,
@@ -230,7 +237,7 @@ fn assemble_test_tokens(
         block,
     } = context;
     let ScenarioLiterals {
-        case_policy,
+        case_policy: _case_policy,
         feature_literal,
         scenario_literal,
         scenario_line_literal,
@@ -245,7 +252,6 @@ fn assemble_test_tokens(
     } = components;
 
     let path = crate::codegen::rstest_bdd_path();
-    let policy = generate_case_policy(&case_policy, &path);
     let policy_items = &policy.items;
     let policy_bindings = &policy.bindings;
     let tags_expr = &policy.tags_expr;
@@ -307,19 +313,27 @@ where
     let ctx_postlude: Vec<_> = ctx_iterators.postlude.collect();
 
     let literals = create_scenario_literals(literals_input);
+    let path = crate::codegen::rstest_bdd_path();
+    // Resolve the tag and skip-policy tokens once, before the plain/harness
+    // branch, so both runtime assemblies consume the same values.
+    let policy = generate_case_policy(&literals.case_policy, &path);
 
     let block_tokens = wrap_scenario_block(block, return_kind, is_async);
     let context =
         TokenAssemblyContext::new(&ctx_prelude, &ctx_inserts, &ctx_postlude, &block_tokens);
+    let inputs = ScenarioTokenInputs {
+        literals: &literals,
+        policy: &policy,
+    };
 
     if let Some((harness_path, harness_crate)) = harness {
         let harness = HarnessAssemblyPaths {
             harness_path,
             harness_crate,
         };
-        assemble_test_tokens_with_harness(&literals, &components, context, harness)
+        assemble_test_tokens_with_harness(inputs, &components, context, harness)
     } else {
-        assemble_test_tokens(literals, components, context)
+        assemble_test_tokens(inputs, components, context)
     }
 }
 
