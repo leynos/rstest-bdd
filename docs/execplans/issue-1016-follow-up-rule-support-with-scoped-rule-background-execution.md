@@ -34,7 +34,8 @@ outline, executes
 The same composition applies to a direct `#[scenario]` selection and to
 `scenarios!` discovery. Rule ownership is retained; steps are not hoisted into
 a flattened list and deduplicated later. Rule backgrounds must not leak into
-feature-level scenarios, sibling rules, or subsequent cases.
+feature-level scenarios or cases in another rule; every case in the owning rule
+runs that rule's background again.
 
 Observable outcome: the journal fixture below distinguishes every wrong
 composition (missing, duplicated, reordered, or leaked background steps) with a
@@ -240,8 +241,9 @@ Derived requirements:
 
 - `REQ-COMPOSE`: every selected rule-owned case runs the Feature background
   once, the owning Rule background once, then its own steps.
-- `REQ-ISOLATE`: rule backgrounds never run for feature-level cases, sibling
-  rules, or later cases; each outline row starts with a fresh case fixture.
+- `REQ-ISOLATE`: rule backgrounds never run for feature-level cases or cases in
+  another rule; every case in the owning rule runs it again, and each outline
+  row starts with a fresh case fixture.
 - `REQ-SELECT`: feature-level numeric selections are unchanged; rule-owned
   cases are selectable by index and by unambiguous name; tag filters select
   cases without changing background scope or order.

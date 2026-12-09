@@ -143,10 +143,11 @@ own feature file.
 
 Background composition happens independently for each selected case. Every
 `Scenario Outline` row is a separate case, so it starts again from the feature
-and rule backgrounds and receives its own fixtures; a value recorded by one row
-is not visible to the next. Rule backgrounds are scoped to the rule that
-declares them: they do not run for feature-level cases, sibling rules, or later
-cases.
+and rule backgrounds with a fresh fixture instance. State that a step stores
+outside those fixtures, such as in a database or a static, can still be visible
+to later rows. Rule backgrounds are scoped to the rule that declares them: they
+do not run for feature-level cases or for cases in another rule, but every case
+in the owning rule runs that rule's background again.
 
 If a step in either background fails or requests a skip, the remaining steps do
 not run. A failure reported by the generated step loop (an unresolved step, a
