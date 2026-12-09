@@ -5148,18 +5148,21 @@ abstraction, so this sub-struct is the single owner.
 - **Composition rules.** `ServerState::begin_workspace_initialization` remains
   the single orchestration transaction: it clears `workspace_info` and
   `workspace_root` on the composition root, then delegates folders, identifier,
-  task, pending flag, and deferred saves to `WorkspaceLifecycle::begin`. Do not
-  call `WorkspaceLifecycle::begin` directly, because that would leave
-  `workspace_info` and `workspace_root` stale across an initialization retry.
-  Those two fields stay on `ServerState` and are not lifecycle fields. Read the
-  lifecycle through `workspace_lifecycle()` and mutate it through
-  `workspace_lifecycle_mut()`; do not add per-operation forwarding wrappers on
-  `ServerState`.
+  task, pending flag, and deferred saves to `WorkspaceLifecycle::begin`.
+  `begin` and `set_folders` are `pub(super)`, so only the composition root in
+  `server.rs` can start a transaction; visibility, not documentation alone,
+  prevents a handler from bypassing the clearing of `workspace_info` and
+  `workspace_root` across a retry. Those two fields stay on `ServerState` and
+  are not lifecycle fields. Read the lifecycle through `workspace_lifecycle()`
+  and mutate it through `workspace_lifecycle_mut()`; do not add per-operation
+  forwarding wrappers on `ServerState`.
 
 The behaviour is pinned by the retry, deferred-save, and delivery-failure tests
 under `crates/rstest-bdd-server/src/handlers/lifecycle/tests/`, by the
-stale-replay test in `handlers/deferred_replay.rs`, and by the
-task-cancellation test in `server/lifecycle.rs`.
+stale-replay test in `handlers/deferred_replay.rs`, by the task-cancellation
+test in `server/lifecycle.rs`, and by the `proptest` transition invariants in
+the same module (stale-finish rejection, clearing on `begin`, queue bounds, and
+identifier wrap-around).
 
 ### Bounded indexing metrics
 
