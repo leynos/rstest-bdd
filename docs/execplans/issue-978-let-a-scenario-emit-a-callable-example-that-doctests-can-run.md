@@ -211,11 +211,24 @@ content and revision, not by name or mtime.
 - [x] (2026-12-08 19:30Z) `cargo +nightly-2026-08-07 fmt --all -- --check`
   identified formatting-only differences in the new files. The write-mode
   formatting and a focused re-run are pending completion of the current build.
-- [ ] `EP-M2` Rustdoc-executed Markdown example, manifest-relative feature
-  fixture, fallible-return regression, and trybuild outline diagnostic. Assets
-  and regressions are written; validation awaits the compile queue.
-- [ ] `EP-M3` Users' guide, scenario API docs, design note, ADR-0039,
-  changelog, and full repository gates. Drafts are written.
+- Test stage T0, `make build-python prefetch-fixture-deps`: exit 0; all seven
+  fixture graphs were prefetched in about 19 minutes. Log:
+  `/tmp/test-t0-prefetch-978.out`.
+- Test stage T1, the two-binary build: the first attempt was stopped by the
+  one-hour stage cap while actively compiling; the retry exited 0 after 33m14s.
+  Logs: `/tmp/test-t1-build-978.out` and `/tmp/test-t1-build-978-r2.out`.
+- Test stage T2, first `make prepare-nested-fixtures`: the
+  `cargo-bdd::cli preparation::nested_fixture_preparation` test failed when its
+  nested `cargo bdd steps` hit the fixed 1500-second per-command bound while
+  queued for compile slots; the other six fixture setups passed. This is the
+  documented environmental bound, not an assertion failure, and the retry
+  reuses the 25 minutes of nested build already cached. Logs:
+  `/tmp/test-t2-prepare-978.out` and `/tmp/test-t2-prepare-978-r2.out`.
+- [x] `EP-M2` Rustdoc-executed Markdown example, manifest-relative feature
+  fixture, fallible-return regression, and trybuild outline diagnostic. Both
+  focused runs pass; the phase is committed.
+- [x] `EP-M3` Users' guide, scenario API docs, design note, ADR-0039, and
+  changelog are committed; the full repository gates are tracked above.
 - [ ] Ready pull request with CodeRabbit review cleared and CI green.
 
 Current execution state at 2026-12-08 23:00Z: Phase 1 is committed as
