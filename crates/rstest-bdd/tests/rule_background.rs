@@ -9,6 +9,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use rstest::fixture;
+use rstest_bdd::reporting::{ScenarioStatus, drain as drain_reports};
 use rstest_bdd_macros::{given, scenario, scenarios, then, when};
 use serial_test::serial;
 
@@ -295,4 +296,36 @@ fn feature_background_skip_reports_its_line(fail_on_enabled: FailOnSkippedGuard)
 #[should_panic(expected = "rule_skip.feature:5")]
 fn rule_background_skip_reports_its_line(fail_on_enabled: FailOnSkippedGuard) {
     let _ = &fail_on_enabled;
+}
+
+#[test]
+#[serial(skip_reporting)]
+fn rule_background_skip_records_its_line() {
+    let _ = drain_reports();
+    let guard = FailOnSkippedGuard::disable();
+    rule_background_skip_stops_remaining_steps();
+    drop(guard);
+    let records = drain_reports();
+    assert_eq!(
+        records.len(),
+        1,
+        "the rule background skip must record exactly one scenario; got {}",
+        records.len(),
+    );
+    let Some(record) = records.first() else {
+        panic!("the recorded skip scenario should be present");
+    };
+    assert_eq!(
+        record.scenario_name(),
+        "rule background skip",
+        "the recorded scenario must be the rule background case",
+    );
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!("the rule background case must be recorded as skipped");
+    };
+    assert_eq!(
+        details.terminal_line(),
+        Some(5),
+        "a permitted skip must report the rule background step's own line",
+    );
 }

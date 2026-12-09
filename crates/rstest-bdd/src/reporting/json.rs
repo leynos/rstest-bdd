@@ -46,6 +46,9 @@ struct JsonSkip<'a> {
     allow_skipped: bool,
     /// Whether skipping forced a failure.
     forced_failure: bool,
+    /// One-based line of the skipping step, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_line: Option<u32>,
 }
 
 impl<'a> From<&'a [ScenarioRecord]> for JsonReport<'a> {
@@ -63,6 +66,7 @@ impl<'a> From<&'a ScenarioRecord> for JsonScenario<'a> {
                 message: details.message(),
                 allow_skipped: details.allow_skipped(),
                 forced_failure: details.forced_failure(),
+                terminal_line: details.terminal_line(),
             }),
         };
         Self {

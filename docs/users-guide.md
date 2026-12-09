@@ -154,7 +154,8 @@ If a step in either background fails or requests a skip, the remaining steps do
 not run. A failure reported by the generated step loop (an unresolved step, a
 missing fixture, or a handler that returns an error) and the `fail_on_skipped`
 panic append `at <feature path>:<line>` naming the failing or skipping step's
-own source line, including when that step belongs to a background.
+own source line, including when that step belongs to a background. A permitted
+skip records the skipping step's line in the scenario record and JSON report.
 
 ### Example feature file
 

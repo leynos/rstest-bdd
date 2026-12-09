@@ -172,11 +172,14 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             }
             __rstest_bdd_scenario_guard.mark_recorded();
             let __rstest_bdd_scenario_tags_owned = __rstest_bdd_scenario_guard.take_tags();
+            let __rstest_bdd_terminal_line = __rstest_bdd_skipped_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten());
             let __rstest_bdd_skip_details = #path::reporting::SkippedScenario::new(
                 __rstest_bdd_message.clone(),
                 __rstest_bdd_allow_skipped,
                 __rstest_bdd_forced_failure,
-            );
+            )
+            .with_terminal_line(__rstest_bdd_terminal_line);
             let __rstest_bdd_metadata = #path::reporting::ScenarioMetadata::new(
                 __RSTEST_BDD_FEATURE_PATH,
                 __RSTEST_BDD_SCENARIO_NAME,

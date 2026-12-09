@@ -43,3 +43,19 @@ fn skipped_records_store_metadata() {
         ScenarioStatus::Passed => panic!("expected skipped record"),
     }
 }
+
+#[test]
+fn skipped_records_keep_the_terminal_step_line() {
+    let details =
+        SkippedScenario::new(Some("pending".into()), true, false).with_terminal_line(Some(7));
+    assert_eq!(
+        details.terminal_line(),
+        Some(7),
+        "a skip must retain the line of the step that requested it",
+    );
+    assert_eq!(
+        SkippedScenario::new(None, true, false).terminal_line(),
+        None,
+        "a frontend without a step line must leave it unset",
+    );
+}

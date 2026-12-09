@@ -562,9 +562,10 @@ Each composed step retains its own source line. The macros emit that line
 beside the generated step invocation, and the generated loop appends
 `at <feature path>:<line>` to the failure it reports (an unresolved step, a
 missing fixture, or a returned handler error) and to the `fail_on_skipped`
-panic. The line is deliberately not added to `ExecutionError`: the runtime
-error stays frontend-neutral, and the fuller step-failure context remains the
-concern of [#934](https://github.com/leynos/rstest-bdd/issues/934).
+panic. A permitted skip records the terminal step's line on `SkippedScenario`
+and in the JSON report. The line is deliberately not added to `ExecutionError`:
+the runtime error stays frontend-neutral, and the fuller step-failure context
+remains the concern of [#934](https://github.com/leynos/rstest-bdd/issues/934).
 
 Gherkin's `*` step keyword is a wildcard that continues the previous primary
 keyword. The parser lists `*` in its keyword classes and matches the `given`

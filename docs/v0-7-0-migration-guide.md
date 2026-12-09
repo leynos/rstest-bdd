@@ -129,8 +129,9 @@ its own per-test fixtures; a `#[once]` fixture keeps one shared value. If a
 step in either background fails or requests a skip, the remaining steps do not
 run, and the failure reported by the generated step loop or the
 `fail_on_skipped` panic ends with `at <feature path>:<line>` naming the step
-that terminated the case. A test that asserts a complete panic message should
-expect the new suffix; substring assertions keep working.
+that terminated the case. A permitted skip records the skipping step's line in
+the scenario record and JSON report. A test that asserts a complete panic
+message should expect the new suffix; substring assertions keep working.
 
 ### Wildcard steps follow the previous keyword
 
