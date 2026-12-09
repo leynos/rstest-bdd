@@ -97,6 +97,50 @@ def _failing_status(command: str) -> bool | None:
     return words[1].rstrip(";") != "0"
 
 
+def _has_compound_operator(text: str) -> bool:
+    """Report whether *text* contains a shell boolean operator.
+
+    A compound handler such as ``false || true`` succeeds even though it names
+    ``false``; this validator rejects the whole form rather than evaluate it.
+
+    Returns
+    -------
+    bool
+        True when the text contains ``&&`` or ``||``.
+    """
+    return "&&" in text or "||" in text
+
+
+def _lines_fail(lines: list[str], index: int, stop: str) -> bool:
+    """Report whether commands after *index* fail before the *stop* line.
+
+    Parameters
+    ----------
+    lines : list[str]
+        The script's non-comment lines.
+    index : int
+        The position of the block's opening line.
+    stop : str
+        The line that closes the block, such as ``fi`` or ``}``.
+
+    Returns
+    -------
+    bool
+        True when a non-zero exit appears before *stop*; False when the block
+        is absent, exits successfully, or uses a compound handler.
+    """
+    for following in lines[index + 1 :]:
+        stripped = following.strip()
+        if stripped == stop:
+            return False
+        if _has_compound_operator(stripped):
+            return False
+        failing = _failing_status(stripped)
+        if failing is not None:
+            return failing
+    return False
+
+
 def _has_failing_branch(lines: list[str], index: int) -> bool:
     """Report whether an ``if`` at *index* exits non-zero before ``fi``.
 
@@ -110,41 +154,9 @@ def _has_failing_branch(lines: list[str], index: int) -> bool:
     Returns
     -------
     bool
-        True when a non-zero exit appears before the closing ``fi``; False
-        when the branch is absent or exits successfully.
+        True when a non-zero exit appears before the closing ``fi``.
     """
-    for following in lines[index + 1 :]:
-        if following == "fi":
-            return False
-        failing = _failing_status(following)
-        if failing is not None:
-            return failing
-    return False
-
-
-def _block_fails(lines: list[str], index: int) -> bool:
-    """Report whether a ``{`` block opened at *index* exits non-zero.
-
-    Parameters
-    ----------
-    lines : list[str]
-        The script's non-comment lines.
-    index : int
-        The position of the line that opens the block.
-
-    Returns
-    -------
-    bool
-        True when a non-zero exit appears before the block's closing brace.
-    """
-    for following in lines[index + 1 :]:
-        stripped = following.strip()
-        if stripped == "}":
-            return False
-        failing = _failing_status(stripped)
-        if failing is not None:
-            return failing
-    return False
+    return _lines_fail(lines, index, "fi")
 
 
 def _block_text_fails(block: str) -> bool:
@@ -161,6 +173,8 @@ def _block_text_fails(block: str) -> bool:
         True when a command inside the block exits non-zero.
     """
     inner = block.strip().removeprefix("{").removesuffix("}").strip()
+    if _has_compound_operator(inner):
+        return False
     for command in inner.split(";"):
         failing = _failing_status(command)
         if failing is not None:
@@ -195,11 +209,13 @@ def _assertion_fails(lines: list[str], index: int) -> bool:
     if "||" not in line:
         return True
     tail = line.split("||", 1)[1].strip()
+    if _has_compound_operator(tail):
+        return False
     if tail.startswith("{"):
         closing = tail.find("}")
         if closing != -1:
             return _block_text_fails(tail[: closing + 1])
-        return _block_fails(lines, index)
+        return _lines_fail(lines, index, "}")
     return bool(_failing_status(tail))
 
 

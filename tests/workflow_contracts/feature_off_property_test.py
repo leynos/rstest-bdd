@@ -138,6 +138,8 @@ NON_FAILING_HANDLERS = st.sampled_from([
     "|| { exit 0; }",
     "|| { true; }",
     "|| echo ignored",
+    "|| false || true",
+    "|| { false || true; }",
 ])
 
 

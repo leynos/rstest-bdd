@@ -227,6 +227,17 @@ def test_a_positive_assertion_with_an_and_list_is_refused() -> None:
     _assert_reported(script, "fail the step")
 
 
+@pytest.mark.parametrize(
+    "handler",
+    ["|| false || true", "|| { false || true; }"],
+    ids=["direct", "block"],
+)
+def test_a_compound_probe_handler_is_refused(handler: str) -> None:
+    """A compound handler can succeed even when it names a failing command."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    _assert_reported(script, "fail the step")
+
+
 def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
     """A bare exit inherits grep's success when the marker is present."""
     script = VALID_SCRIPT.replace("  exit 1", "  exit")
