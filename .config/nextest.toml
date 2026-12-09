@@ -224,11 +224,12 @@ slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [profile.local]
-# The profile every nextest invocation in the Makefile selects: `make test`'s
-# two passes, `make prepare-nested-fixtures` and `make nextest-run`. It exists
-# for development hosts whose shared compile-admission queue is hundreds of
-# requests deep, where every nested `rustc` waits for a slot and the waiting
-# counts against nextest's clocks. Measured on such a host with up to 359
+# The profile every timed nextest invocation in the Makefile selects:
+# `make test`'s two passes and `make nextest-run`. `make
+# prepare-nested-fixtures` also selects it unless the deep queue opt-in below
+# is set. It exists for development hosts whose shared compile-admission queue
+# is hundreds of requests deep, where every nested `rustc` waits for a slot and
+# the waiting counts against nextest's clocks. Measured on such a host with up to 359
 # requests queued ahead: the preparation pass took 8,807 s, the
 # `rstest-bdd::trybuild_macros` preparation alone 3,292 s, and the warm, timed
 # `step_macros_compile` was still compiling fixtures, steadily, when the default
@@ -276,6 +277,44 @@ test-group = "cargo-spawning"
 filter = "binary_id(rstest-bdd-harness::variant_admission)"
 slow-timeout = { period = "150m", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
+
+[profile.local-deep-queue]
+# Opt-in profile for `make test DEEP_QUEUE_PREPARE=1`, selected only by
+# `prepare-nested-fixtures`. A custom profile inherits `profile.default`'s
+# setup scripts and hang detectors, so this profile declares only the two
+# preparation ceilings it changes plus the preparation override's scheduling.
+# It is not a superset of `profile.local`: the local 240 m preparation, 150 m
+# variant-admission and 120 m compile-test overrides do not apply here, and
+# any non-preparation test that joined this pass would receive the default
+# profile's periods. The preparation pass runs no timed assertions, so only
+# the default-profile script setup is relied on.
+#
+# `profile.local`'s 240 m period is sized for a preparation pass behind a few
+# hundred compile requests. On a host with a deeper, longer-lived queue the
+# trybuild family's nested `cargo` can still be issuing fresh `rustc` requests
+# when that period expires: issue 1020 records a run killed at 240 m with
+# 400-555 requests queued and the admission supervisor healthy. The per-test
+# period below doubles that budget, and the run ceiling leaves room for the
+# preparation tests that follow it in the serialized lane. Both are operating
+# ceilings, not predictions for a particular queue depth, and both still count
+# admission wait. The harness's 25 m `PREPARATION_COMMAND_TIMEOUT` is
+# unchanged and still fires first for every command the harness owns; the
+# trybuild families spawn their own nested `cargo`, so this period remains
+# their only bound.
+#
+# A failed warm-up is still a failed gate: these longer ceilings delay the
+# failure report, they do not suppress it. The default, local, long and
+# offline-proof profiles keep their existing values.
+global-timeout = "1440m"
+
+[[profile.local-deep-queue.overrides]]
+# Must stay first, for the same reason as the other preparation overrides: a
+# preparation test lives in the same binary as the compile tests, and nextest
+# applies the first override that matches a test and configures a setting.
+filter = "test(/nested_fixture_preparation$/)"
+slow-timeout = { period = "480m", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+priority = 100
 
 [profile.long]
 slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }

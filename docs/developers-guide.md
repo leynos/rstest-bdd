@@ -1401,6 +1401,17 @@ trybuild-driven preparation, which spawns its own nested `cargo`, is bounded
 only by the preparation test's nextest `slow-timeout`. Without `cargo-nextest`
 the target runs the same selection under `cargo test`.
 
+`make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` selects
+`profile.local-deep-queue` for that pass, which raises the preparation period
+to 480 m and the run ceiling to 1,440 m. A command-line setting reaches both
+preparation calls that `make test` makes. The opt-in applies to the warm-up
+only: the timed passes keep `profile.local`, so no assertion inherits a
+preparation ceiling. It also applies only to the `cargo-nextest` branch; the
+`cargo test` fallback has no profile selection and ignores
+`DEEP_QUEUE_PREPARE`. See
+[nextest configuration](#nextest-configuration-confignextesttoml) for the
+profile's limits and when to use it.
+
 `make nextest-run EXPR=...` runs a filtered selection in that same environment
 — the one the stamp records. **Filtered runs must use this target.** A
 hand-typed `cargo nextest run` inherits the ambient `RUSTFLAGS`, which is
@@ -1661,9 +1672,10 @@ The file sets the timeout policy for the test suite:
 
   One preparation path is not bounded this way. `trybuild` spawns its own nested
   `cargo`, and its API offers no hook to bound or capture that child, so for
-  the trybuild families the preparation period (80 m, or 240 m under the
-  `local` profile) is the only bound and a wedged build is reported as a runner
-  slow-timeout without captured output.
+  the trybuild families the preparation period (80 m, 240 m under the `local`
+  profile, or 480 m under the opt-in `local-deep-queue` profile) is the only
+  bound and a wedged build is reported as a runner slow-timeout without
+  captured output.
 - The second override raises the `slow-timeout` to 180 s
   for `cargo-bdd::cli` and `cargo-bdd::invocation`. The smoke tests spawn
   `cargo` to build fixture crates and can legitimately exceed 60 s on cold
@@ -1763,20 +1775,20 @@ Windows; use a TOML serializer for any broader configuration-writing need.
 
 - A `long` profile (`--profile long`) relaxes the limits further (180 s
   `slow-timeout`, 30 m `global-timeout`) for deliberately slow local runs.
-- A `local` profile (`--profile local`) is the one every nextest invocation
-  in the Makefile selects: both passes of `make test`,
-  `make prepare-nested-fixtures` and `make nextest-run`. Neither coverage
-  workflow runs those recipes. The profile raises the run's `global-timeout` to
-  360 m and, through its own `[[profile.local.overrides]]` entries, the
-  preparation tests' `slow-timeout` to 240 m, the
-  `rstest-bdd-harness::variant_admission` test's to 150 m, and the four
-  compile-test binaries' to 120 m. The variant-admission period covers up to
-  four nested commands, each with the harness's 30-minute queue-aware bound, on
-  a development host whose compile queue is deep. nextest checks a profile's
-  own overrides before `profile.default.overrides`, so those entries win over
-  the default ones for the tests they match; everything else, including the 60
-  s hang detector, the other per-binary periods and the `cargo-spawning` group,
-  is inherited from the default profile.
+- A `local` profile (`--profile local`) is the one every timed nextest
+  invocation in the Makefile selects: both passes of `make test` and
+  `make nextest-run`. `make prepare-nested-fixtures` also selects it unless the
+  deep queue opt-in below is set. Neither coverage workflow runs those recipes.
+  The profile raises the run's `global-timeout` to 360 m and, through its own
+  `[[profile.local.overrides]]` entries, the preparation tests' `slow-timeout`
+  to 240 m, the `rstest-bdd-harness::variant_admission` test's to 150 m, and
+  the four compile-test binaries' to 120 m. The variant-admission period covers
+  up to four nested commands, each with the harness's 30-minute queue-aware
+  bound, on a development host whose compile queue is deep. nextest checks a
+  profile's own overrides before `profile.default.overrides`, so those entries
+  win over the default ones for the tests they match; everything else,
+  including the 60 s hang detector, the other per-binary periods and the
+  `cargo-spawning` group, is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,
@@ -1793,12 +1805,31 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   `local_profile_outlasts_the_default_compile_test_budget` pin the values and
   require each to exceed the default profile's.
 
+  When even 240 m is not enough, an operator can opt the preparation pass into
+  `profile.local-deep-queue` with `make test DEEP_QUEUE_PREPARE=1` (or
+  `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1`). That profile inherits
+  the default profile's setup scripts and unrelated settings, and sets only two
+  ceilings: a 480 m `slow-timeout` for the preparation tests and a 1,440 m
+  `global-timeout`. The opt-in is exact — only `1` selects it — and it applies
+  to `prepare-nested-fixtures` alone; both timed passes and `make nextest-run`
+  keep `profile.local`. Both deeper ceilings still count admission wait, and
+  the run ceiling is shared by the preparation tests that the `cargo-spawning`
+  group serializes. The opt-in cannot extend the 25 m
+  `PREPARATION_COMMAND_TIMEOUT`, the three-command limit it is sized against,
+  or any timed test's period. If the warm-up still fails under the deeper
+  ceilings, retry when the host is less busy and record the queue depth and
+  per-family timings rather than raising the limits again; no supported queue
+  depth is claimed.
+  `deep_queue_profile_outlasts_both_standard_preparation_budgets` and
+  `deep_queue_preparation_period_keeps_the_command_bound_below_it` pin the
+  values and the ordering.
+
 The `nextest_config` integration contract reads profiles through one generalized
 `profile_global_timeout` reader in its support module, which serves the
-default, long and local profiles and builds the dotted-path error a missing or
-mistyped key needs. `profile_overrides` reads a named profile's override list
-the same way. Keep those readers within the test module rather than reusing
-them for unrelated configuration or production code.
+default, long, local and local-deep-queue profiles and builds the dotted-path
+error a missing or mistyped key needs. `profile_overrides` reads a named
+profile's override list the same way. Keep those readers within the test module
+rather than reusing them for unrelated configuration or production code.
 
 When adding a test binary that shells out to `cargo`, extend the relevant
 override's `filter` expression rather than raising the default `slow-timeout`:
@@ -1818,14 +1849,15 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Tier                     | What it bounds                     | Where it is set                                                                         | Current value                                                                |
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
-| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under the `local` profile                                        |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under the `local` profile                                       |
+| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                    |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
-default-profile values alone.
+default-profile values alone. The `local-deep-queue` values apply only to the
+opt-in preparation pass and are not part of the CI ladder.
 
 Each tier must sit above the one before it. If the watchdog sits below the
 nextest global timeout, as it did until this was written, the run is killed

@@ -91,6 +91,9 @@ extend-ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/tests/test_*.py" = ["assert", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison", "no-self-use"]
+# Test support beside the tests it serves: assertion failures are its chosen
+# diagnostic channel, as they are in the test modules themselves.
+"scripts/tests/makefile_contract_support.py" = ["assert"]
 "tests/workflow_contracts/*_test.py" = [
     "assert",
     "too-many-arguments",
