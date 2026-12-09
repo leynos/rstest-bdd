@@ -67,8 +67,9 @@ is shared by the preparation tests that the `cargo-spawning` group serializes.
 
 ## Tolerances (exception triggers)
 
-Comparison base is `d170154d` (`main` at the time of writing). ExecPlan files
-are excluded from every size budget.
+Comparison base is `d9511505` (`main` after the rebase described in `Progress`;
+the work began from `d170154d`). ExecPlan files are excluded from every size
+budget.
 
 - Files: more than 8 non-ExecPlan files changed — stop and escalate.
 - Code (Rust tests, Python tests, Makefile recipe logic): more than 650 net
@@ -139,8 +140,16 @@ are excluded from every size budget.
 - [x] (2026-12-08) `EP-M3` Developer guide, users' guide and configuration
   comments updated. `make check-fmt`, `make markdownlint`, `make lint-python`
   and `make test-workflow-contracts` (with `FORCE_COLOR` unset) pass.
-- [ ] `EP-M3` Rerun the full pytest suite sequentially, then run `make lint`
-  and `make test DEEP_QUEUE_PREPARE=1`; record host acceptance (or outstanding
+- [x] (2026-12-08) Rebased onto `origin/main` `d9511505` (two new commits:
+  goto-definition spans and the Pylint worker pool). `make check-fmt`, the
+  focused Rust contract (14/14) and the focused Python contracts (24/24) were
+  re-run on the new base; `make lint` was restarted, detached and anchored to
+  revision `19dca60b`.
+- [x] (2026-12-09) `make lint` passed at `19dca60b` with
+  `REV_START = REV_END`: Clippy, rustdoc, the Whitaker Dylint suite, all Python
+  linters and every `scripts/check_*.py` gate.
+- [ ] `EP-M3` Rerun the full pytest suite sequentially, then run
+  `make test DEEP_QUEUE_PREPARE=1`; record host acceptance (or outstanding
   evidence).
 
 ## Surprises & discoveries
