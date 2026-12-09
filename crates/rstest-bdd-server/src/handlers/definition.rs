@@ -11,7 +11,7 @@ use async_lsp::ResponseError;
 use tracing::debug;
 
 use super::{
-    navigation::{NavigationRequest, run_navigation_handler},
+    navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
     util::gherkin_span_to_lsp_range,
 };
 use crate::{
@@ -41,12 +41,16 @@ pub fn handle_definition(
             state,
             uri,
             position,
-            request_kind: "definition",
-            file_kind: "Rust",
             extension: "rs",
-            missing_item_message: "no step definition at cursor position",
+            report_guard: report_definition_guard,
         },
-        find_step_at_position,
+        |state, path, position| {
+            let step = find_step_at_position(state, path, position);
+            if step.is_none() {
+                debug!(?position, "no step definition at cursor position");
+            }
+            step
+        },
         |state, step_def| {
             // Only feature steps matching the cursor step's keyword and
             // pattern are locations the user can navigate to.
@@ -64,6 +68,21 @@ pub fn handle_definition(
         },
         GotoDefinitionResponse::Array,
     ))
+}
+
+/// Emit a definition-navigation guard under this module's tracing target.
+///
+/// The event is logged here rather than in the template so target-specific
+/// subscribers keep seeing `handlers::definition` as the event target.
+fn report_definition_guard(guard: NavigationGuard<'_>) {
+    match guard {
+        NavigationGuard::NonFileUri { uri } => {
+            debug!(%uri, "ignoring definition request for non-file URI");
+        }
+        NavigationGuard::WrongFileKind { path } => {
+            debug!(?path, "ignoring definition request for non-Rust file");
+        }
+    }
 }
 
 /// Check if a position falls within an attribute span.

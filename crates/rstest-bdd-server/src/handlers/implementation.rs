@@ -11,7 +11,7 @@ use async_lsp::ResponseError;
 use tracing::debug;
 
 use super::{
-    navigation::{NavigationRequest, run_navigation_handler},
+    navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
     util::lsp_position_to_byte_offset,
 };
 use crate::{
@@ -47,18 +47,19 @@ pub fn handle_implementation(
             state,
             uri,
             position,
-            request_kind: "implementation",
-            file_kind: "feature",
             extension: "feature",
-            missing_item_message: "no step at cursor position",
+            report_guard: report_implementation_guard,
         },
         |state, path, position| {
             let Some(feature_index) = state.feature_index(path) else {
                 debug!(?path, "no feature index found for file");
                 return None;
             };
-            let step = find_step_at_position(feature_index, &feature_index.source, position)?;
-            Some(CursorStep {
+            let step = find_step_at_position(feature_index, &feature_index.source, position);
+            if step.is_none() {
+                debug!(?position, "no step at cursor position");
+            }
+            step.map(|step| CursorStep {
                 feature_index,
                 step,
             })
@@ -81,6 +82,24 @@ pub fn handle_implementation(
         },
         GotoImplementationResponse::Array,
     ))
+}
+
+/// Emit an implementation-navigation guard under this module's tracing target.
+///
+/// The event is logged here rather than in the template so target-specific
+/// subscribers keep seeing `handlers::implementation` as the event target.
+fn report_implementation_guard(guard: NavigationGuard<'_>) {
+    match guard {
+        NavigationGuard::NonFileUri { uri } => {
+            debug!(%uri, "ignoring implementation request for non-file URI");
+        }
+        NavigationGuard::WrongFileKind { path } => {
+            debug!(
+                ?path,
+                "ignoring implementation request for non-feature file"
+            );
+        }
+    }
 }
 
 /// A feature step located at the cursor together with its owning index.

@@ -3970,7 +3970,9 @@ mutation, logging, and diagnostic publication.
 
 The metric taxonomy — operation and outcome label values, the Rust
 `recoverable-diagnostic` count, and the registered counter shape — is pinned by
-`crates/rstest-bdd-server/src/handlers/text_document/tests/metrics.rs`.
+`crates/rstest-bdd-server/src/handlers/text_document/tests/metrics.rs`. The
+helper's one-outcome, one-dispatch invariant is pinned by a `proptest` in
+`handlers/save_pipeline.rs`.
 
 ## Smoke LSP definition indexing sequence
 
@@ -4515,27 +4517,36 @@ template for LSP navigation requests. It owns the URI-to-path guard, the
 response wrapping. The definition and implementation handlers supply the domain
 seams as closures.
 
-- **Ownership:** the template and its `NavigationRequest` (client inputs,
-  server state, and guard labels) live in `handlers/navigation.rs` and are
-  owned by the language-server handler layer. The module stays private to
-  `handlers`; neither item is re-exported.
+- **Ownership:** the template, its `NavigationRequest` (client inputs, server
+  state, accepted extension, and guard reporter), and the `NavigationGuard`
+  decision enum live in `handlers/navigation.rs` and are owned by the
+  language-server handler layer. The module stays private to `handlers`; none
+  of these items is re-exported.
 - **Permitted call-sites:** `handle_definition` and `handle_implementation`. A
   new navigation handler must reuse the template rather than copy the guard
   sequence.
-- **Composition rules:** the caller supplies the request labels, a lookup
-  closure that turns a path and cursor position into a domain item, a collect
-  closure that returns matching locations, and a wrap closure that selects the
-  response variant. The lookup and collect closures keep the domain matching
-  logic, the implementation-side feature-index fetch, and the debug fields
-  (`pattern`, `step_text`, and `count`); the template must not absorb them.
-  Guard message text is assembled from the `request_kind` and `file_kind`
-  labels, so callers pass the nouns that keep the existing messages unchanged.
+- **Composition rules:** the caller supplies the accepted extension, a
+  `report_guard` function, a lookup closure that turns a path and cursor
+  position into a domain item, a collect closure that returns matching
+  locations, and a wrap closure that selects the response variant. The lookup
+  and collect closures keep the domain matching logic, the implementation-side
+  feature-index fetch, the cursor-miss logging, and the debug fields (`pattern`,
+  `step_text`, and `count`); the template must not absorb them. `report_guard`
+  is written in the handler's own module, so guard events keep the original
+  `handlers::definition` and `handlers::implementation` tracing targets instead
+  of taking the template's module; the template never logs a guard itself.
+  Keeping the lookup miss in the caller is what lets an unindexed feature file
+  report only its missing index instead of an additional cursor miss.
 
 The contract is pinned by the behavioural suites in
 `crates/rstest-bdd-server/tests/definition_navigation.rs` and
 `crates/rstest-bdd-server/tests/implementation_navigation.rs`, which cover
 empty, single-match, multi-match, keyword-filtered, parameterized, `And`/`But`
-resolution, and unindexed-file cases.
+resolution, and unindexed-file cases. The guard tracing targets, the non-file
+and wrong-kind guard messages, and the unindexed-file log sequence are pinned
+by the `navigation_logging.rs` suite in `crates/rstest-bdd-server/tests/`. The
+template's guard and dispatch invariant is pinned by a `proptest` in
+`handlers/navigation.rs`.
 
 ## Feature-file rebuild invalidation conventions (roadmap 10.3.3)
 
