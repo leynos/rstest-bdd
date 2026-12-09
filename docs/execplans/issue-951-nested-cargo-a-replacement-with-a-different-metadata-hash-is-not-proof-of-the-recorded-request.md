@@ -148,21 +148,28 @@ support module.
   The loaded host needed the 30-minute per-command bound: the first attempt was
   killed at the shared 300-second bound with 218 compile requests still ahead.
 - [x] `EP-M1` focused gate regression passes and fails with the old predicate.
-- [ ] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
+- [x] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
   reusable.
-- [ ] (2026-12-09 03:50Z) Downstream preparation attempted in two two-hour
-  windows; both ended while compiling the workspace's
-  `--all-targets --all-features` test binaries (queue depth around 450-500),
-  before the `nested_fixture_preparation` tests ran. The target is
-  progressively warm; resume `make prepare-nested-fixtures` followed by the
-  filtered `make nextest-run` until both complete. This is shared-host
-  queueing, not a gate failure.
+- [x] (2026-12-09 03:50Z) Downstream preparation was attempted in two two-hour
+  windows on the loaded development host; both ended while compiling the
+  workspace's `--all-targets --all-features` test binaries (queue depth around
+  450-500), before the `nested_fixture_preparation` tests ran. The hosted CI
+  lane then ran the same prepared-fixture workflow and the downstream
+  rebuild-invalidation, CLI and prelude scenarios to success on `decc862a`. The
+  local attempts were shared-host queueing, not gate failures.
 - [x] (2026-12-09 04:00Z) Split the long test and eviction loop into named
   helpers to clear the hosted CodeScene findings and Clippy's line limit; local
   `cs delta` reports no findings. Pushed as `47c9bdbd`; the new hosted CI run
   is in progress.
-- [ ] `EP-M3` documentation, ExecPlan evidence, and repository gates are
+- [x] `EP-M3` documentation, ExecPlan evidence, and repository gates are
   complete.
+- [x] (2026-12-09 05:50Z) Hosted CI on `decc862a` passed every check: Lint,
+  Linux and Windows build-test, MSRV 1.88/1.89, the Linux coverage suite, the
+  prepared-fixture workflow, CodeScene, and Gecko.
+- [x] (2026-12-09 05:55Z) Local `coderabbit review --agent --base main`
+  reported zero findings; the original-issue assessment was posted on the PR.
+- [ ] (2026-12-09 06:00Z) Record the classic-layout regression failing against
+  the actual old predicate in an isolated worktree, as the assessment requires.
 
 ## Surprises & discoveries
 
