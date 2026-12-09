@@ -168,6 +168,12 @@ support module.
   prepared-fixture workflow, CodeScene, and Gecko.
 - [x] (2026-12-09 05:55Z) Local `coderabbit review --agent --base main`
   reported zero findings; the original-issue assessment was posted on the PR.
+- [x] (2026-12-09 08:05Z) Hosted CI on `db471397` passed every check: Lint,
+  Linux and Windows build-test, MSRV 1.88/1.89, the Linux coverage suite, the
+  prepared-fixture workflow, CodeScene, and Gecko. This head carries the
+  exact-presence property test and the delivered plan state. A final follow-up
+  adds the hash-only-difference property and this revision; the same hosted
+  gates re-run on that head.
 - [x] (2026-12-09 06:10Z) Ran the classic-layout regression against the actual
   old predicate in an isolated worktree at `d170154d`, with only the new
   `artefacts/tests/variants.rs` and its module declaration applied over the
@@ -274,11 +280,12 @@ refuses without building, and then restores the recorded paths with an
 unchanged rebuild. A disposable-target control reproduces the same paths after
 `cargo clean -p`.
 
-Hosted CI on `decc862a` passed every check: Lint, Linux and Windows build-test,
-MSRV 1.88 and 1.89, the Linux coverage suite, the prepared-fixture workflow,
-CodeScene Code Health, and Gecko Security. The local CodeRabbit agent review
-reported zero findings; the original-issue assessment was posted on the PR. Two
-hosted pre-merge warnings (the plan's status and the property obligation) are
+Hosted CI passed every check on the reviewed code head `decc862a` and on the
+evidence head `db471397`: Lint, Linux and Windows build-test, MSRV 1.88 and
+1.89, the Linux coverage suite, the prepared-fixture workflow, CodeScene Code
+Health, and Gecko Security. The local CodeRabbit agent review reported zero
+findings; the original-issue assessment was posted on the PR. Two hosted
+pre-merge warnings (the plan's status and the property obligation) are
 addressed by this revision and the new property test.
 
 Lessons: Cargo 1.100's per-unit layout repeats the hash in the owning
@@ -446,23 +453,24 @@ review.
 
 - `EP-M1`: exact recorded-name rule with the classic regression.
   Requirements: `REQ-exact`, `REQ-refuse-variant` (classic shape). Acceptance:
-  focused gate test passes; the old predicate mirror admits the sibling names.
-  Conformance: no public API or stamp-format change; ownership and structural
-  checks unchanged. Recovery: revert the removal commit and restore
-  `replacement.rs`. Remaining: real Cargo. Compatibility: none; the stamp
-  format is unchanged and existing stamps remain readable.
+  focused gate test passes; the actual old predicate fails it in an isolated
+  worktree. Conformance: no public API or stamp-format change; ownership and
+  structural checks unchanged. Recovery: revert the removal commit and restore
+  `replacement.rs`. Remaining: none. Compatibility: none; the stamp format is
+  unchanged and existing stamps remain readable.
 - `EP-M2`: real-Cargo two-family admission and restoration.
   Requirements: `REQ-refuse-variant`, `REQ-restore`, `REQ-no-build`. Acceptance:
   `variant_admission` passes with both hashes distinct and the sibling's files
   surviving. Conformance: offline bounded children, temporary target under
   `CARGO_TARGET_TMPDIR`, no workspace artefacts touched. Recovery: rerun the
-  focused test; the temporary tree is dropped automatically. Remaining: gates
-  and delivery. Compatibility: the nextest override is additive policy for a
-  new test binary.
+  focused test; the temporary tree is dropped automatically. Remaining: none;
+  the real-Cargo regression, hosted coverage, and prepared-fixture workflow
+  pass. Compatibility: the nextest override is additive policy for a new test
+  binary.
 - `EP-M3`: documentation and delivery.
   Requirements: all. Acceptance: the gate sequence below passes and the PR is
   ready. Conformance: no historical ExecPlan edited; docs agree with code.
-  Remaining: review convergence.
+  Remaining: the formal CodeRabbit review of this head and the merge.
 
 ## Concrete steps
 
@@ -550,3 +558,7 @@ private to `artefacts.rs`.
 
 - 2026-12-08: Initial plan recording the removal of hash substitution, the two
   regressions, and the gate sequence. Implementation is in progress.
+- 2026-12-09: Reconciled the plan with the delivered state: status COMPLETE,
+  every milestone checked, the hosted gate results and final heads recorded,
+  the CodeScene/lint refactor and exact-presence property tests captured, and
+  the remaining work narrowed to the formal review and merge.

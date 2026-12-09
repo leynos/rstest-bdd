@@ -68,4 +68,23 @@ proptest! {
             );
         }
     }
+
+    /// A name differing only in its metadata hash never satisfies a recorded
+    /// name.
+    ///
+    /// This is the issue's central case: the old predicate accepted the
+    /// sibling variant's name as the recorded one's rebuild. Both generated
+    /// hashes are sixteen hexadecimal characters, so the names agree on every
+    /// part a naming rule could use except the hash.
+    #[test]
+    fn a_hash_only_difference_never_satisfies_a_recorded_name(
+        recorded_hash in "[0-9a-f]{16}",
+        present_hash in "[0-9a-f]{16}",
+    ) {
+        prop_assume!(recorded_hash != present_hash);
+        let recorded = vec![format!("deps/libunit-{recorded_hash}.rlib")];
+        let present = vec![format!("deps/libunit-{present_hash}.rlib")];
+        let missing = missing_names(&recorded, &present);
+        prop_assert_eq!(&missing, &recorded);
+    }
 }
