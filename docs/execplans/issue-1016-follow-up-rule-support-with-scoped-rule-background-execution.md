@@ -244,7 +244,13 @@ CodeRabbit found one real documentation gap: the users' guide did not describe
 an empty feature `Background:` immediately before `Rule:` swallowing the rule
 header. The later review pass then asked for two precision fixes: a rule
 background does run again for later cases in the same rule, and state stored
-outside a fixture can outlive an outline row. All three findings are corrected.
+outside a fixture can outlive an outline row. A final pass showed that
+permitted skips did not report the terminal step's line at all. The generated
+skip handler now carries it on `SkippedScenario::terminal_line` and in the JSON
+report, and a collector test asserts the rule background step's line. The
+remaining findings were also corrected: the step's own source line, the
+`#[once]` qualification for fixture freshness, the empty-background
+requirement, and the excluded sibling-rule fixture.
 
 Merge remains gated on #932's pull request landing on `main`; this branch is
 then replayed onto `main`, revalidated, retargeted, and merged.
@@ -279,7 +285,9 @@ Derived requirements:
   cases they describe; a case with a rule tag is selected, and a case without
   it is not.
 - `REQ-TERMINAL`: a failure or skip in either background stops the remaining
-  steps and reports the original background step's source line.
+  steps and reports the original background step's source line. Failures and
+  `fail_on_skipped` panics carry it as `at <feature path>:<line>`; a permitted
+  skip carries it on `SkippedScenario::terminal_line` and in the JSON report.
 - `REQ-LSP`: every background step and nested case, including duplicate
   display names and outline rows, is indexed once at its own source location.
 - `REQ-EDGE`: rule-only features, rules without backgrounds, absent Feature
@@ -313,7 +321,8 @@ Examples block's tags to that base.
 - `INV-ISOLATE`: a feature-level case's list is `F ++ S(c)`; no rule step
   appears in another rule's case.
 - `INV-FRESH`: each generated test invocation, including each outline row,
-  constructs its own fixture instance.
+  constructs its own per-test fixture instance. A `#[once]` fixture is shared
+  across rows by design and is outside this invariant.
 - `INV-TERMINAL`: the position of the first failing or skipping step in
   `F ++ R(c) ++ S(c)` is the position rendered in the panic; no later step
   executes.
@@ -338,7 +347,9 @@ Examples block's tags to that base.
 - `REQ-TERMINAL`: step handlers that fail or skip in the feature background and
   in a rule background, with trailing steps that would panic with a different
   message. `#[should_panic(expected = "<fixture>:<background-line>")]` fails if
-  the wrong step terminates the case or if the remaining steps run.
+  the wrong step terminates the case or if the remaining steps run. A collector
+  test calls the permitted-skip case and asserts
+  `SkippedScenario::terminal_line()` names the rule background step.
 - `REQ-LSP`: unit tests over `index_feature_source` with mixed, rule-only,
   empty-background, and duplicate-name sources; assert step/outline/Examples
   counts, ordering, background index lists, and spans against the source.
@@ -352,7 +363,8 @@ REQ-COMPOSE   -> tests/rule_background.rs journal scenarios
 REQ-ISOLATE   -> journal feature control, sibling control, outline rows
 REQ-SELECT    -> selects_*_by_index/name in tests/rule_background.rs
 REQ-TAGS      -> scenarios!(tags = "@late") and parsing::examples row-tag test
-REQ-TERMINAL  -> failure/skip cases with should_panic(expected = "file:line")
+REQ-TERMINAL  -> should_panic(file:line) cases plus the skip collector's
+                 terminal_line assertion
 REQ-LSP       -> indexing/feature/background_tests.rs
 REQ-EDGE      -> tests/features/rule_background/edge/*.feature
 REQ-STAR-INDEPENDENT -> every new fixture avoids `*` steps
