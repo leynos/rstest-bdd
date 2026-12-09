@@ -567,3 +567,6 @@ private to `artefacts.rs`.
   every milestone checked, the hosted gate results and final heads recorded,
   the CodeScene/lint refactor and exact-presence property tests captured, and
   the remaining work narrowed to the formal review and merge.
+- 2026-12-09 (later): Documented the variant-admission nextest overrides in the
+  developer guide after the hosted pre-merge review. This final documentation
+  commit re-runs the hosted gates on the delivered head.
