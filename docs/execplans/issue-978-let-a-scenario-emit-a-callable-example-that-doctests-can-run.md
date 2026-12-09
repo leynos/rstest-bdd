@@ -224,6 +224,13 @@ content and revision, not by name or mtime.
   documented environmental bound, not an assertion failure, and the retry
   reuses the 25 minutes of nested build already cached. Logs:
   `/tmp/test-t2-prepare-978.out` and `/tmp/test-t2-prepare-978-r2.out`.
+- Test stage T2 retry 2: `cargo-bdd::cli` passed in 165s,
+  `feature_rebuild_invalidation` in 754s, and `prelude_fixture` in 596s; the
+  two-hour command cap then interrupted `trybuild_macros` after 4,677s while it
+  was still inside its 240-minute preparation period. Three families are
+  stamped, and the interrupted family's nested build is cached. Log:
+  `/tmp/test-t2-prepare-978-r3.out`. Retry 3 is running as
+  `/tmp/test-t2-prepare-978-r4.out`.
 - [x] `EP-M2` Rustdoc-executed Markdown example, manifest-relative feature
   fixture, fallible-return regression, and trybuild outline diagnostic. Both
   focused runs pass; the phase is committed.
