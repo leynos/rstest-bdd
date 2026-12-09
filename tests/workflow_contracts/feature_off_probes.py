@@ -122,7 +122,7 @@ def _negative_line(line: str) -> bool:
 
 
 class _Locator(typ.Protocol):
-    """A predicate that recognises one assertion line."""
+    """A predicate that recognizes one assertion line."""
 
     def __call__(self, line: str) -> bool:
         """Report whether *line* is the assertion."""

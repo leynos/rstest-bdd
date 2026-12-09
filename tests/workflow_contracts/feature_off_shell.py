@@ -3,10 +3,9 @@
 The lane's two ``grep`` probes depend on shell control flow: a bare ``grep``
 fails under ``set -e``, a ``||`` handler must itself fail, and an ``if`` branch
 must reject the marker. These helpers answer those questions from the script
-text without executing it. They are deliberately conservative. A compound
-handler such as ``false || true``, a nested ``if false; then exit 1; fi``, or
-any other construct whose failure path cannot be established statically is
-rejected rather than trusted.
+text without executing it. A compound handler such as ``false || true``, a
+nested ``if false; then exit 1; fi``, or any other construct whose failure
+path cannot be established statically is rejected rather than trusted.
 
 ``script_lines`` also serves :mod:`feature_off_commands`, which needs the same
 continuation-joined view of a step's script.
@@ -335,7 +334,9 @@ def assertion_fails(lines: list[str], index: int) -> bool:
         True when a failed assertion still fails the step.
     """
     line = lines[index]
-    if "&&" in line or _has_control_flow(line):
+    context = lines[index - 1] if index else ""
+    checks = ("&&" in line, "!" in context, _has_control_flow(f"{context} {line}"))
+    if any(checks):
         return False
     if "||" not in line:
         return True

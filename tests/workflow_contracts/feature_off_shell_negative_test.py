@@ -176,6 +176,19 @@ def test_a_conditional_positive_assertion_is_refused() -> None:
     assert_reported(script, "must assert")
 
 
+def test_a_multiline_conditional_positive_assertion_is_refused() -> None:
+    """A condition opened on the previous line still hides ``grep``'s failure."""
+    conditional = (
+        "if\n"
+        "  grep -qF 'diagnostics' <<<\"$with_default\"\n"
+        "then\n"
+        "  echo marker-present\n"
+        "fi"
+    )
+    script = VALID_SCRIPT.replace(POSITIVE, conditional)
+    assert_reported(script, "must assert")
+
+
 def test_a_negated_positive_assertion_is_refused() -> None:
     """A ``!`` prefix inverts the status and hides it from ``set -e``."""
     script = VALID_SCRIPT.replace(POSITIVE, f"! {POSITIVE}")
