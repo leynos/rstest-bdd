@@ -160,7 +160,7 @@ fn assert_survivor_files(profile: &Path, second_recorded: &[String], second_hash
 /// panics if the callback runs. Naming a missing path is what tells the reader
 /// this refusal came from the recorded-name layer rather than a structural
 /// fault that would refuse any profile.
-fn assert_nextest_refusal_names(first: &Preparation, missing: &[String]) -> io::Result<()> {
+fn assert_nextest_refusal_names(first: &Preparation, missing: &[String]) {
     let error = nextest_refusal(first);
     assert_eq!(
         error.kind(),
@@ -175,7 +175,6 @@ fn assert_nextest_refusal_names(first: &Preparation, missing: &[String]) -> io::
         message.contains(first_missing.as_str()),
         "the refusal must name the missing path {first_missing}: {message}"
     );
-    Ok(())
 }
 
 /// Rebuild the first request directly and assert every recorded path returns.
@@ -237,7 +236,7 @@ fn two_feature_variants_in_one_profile_admit_only_the_recorded_request() -> io::
     let profile = profile_of(&first);
     let missing = evict_first_variant(&profile, &first, &first_recorded)?;
     assert_survivor_files(&profile, &second_recorded, &second_hash);
-    assert_nextest_refusal_names(&first, &missing)?;
+    assert_nextest_refusal_names(&first, &missing);
     assert_unchanged_rebuild_restores(&first, &profile, &first_recorded)
 }
 
