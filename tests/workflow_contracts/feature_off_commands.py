@@ -255,11 +255,17 @@ def _preparation_violations(commands: list[str]) -> list[str]:
     return violations
 
 
+def _is_disabling_set_option(word: str) -> bool:
+    """Report whether one ``set`` argument disables errexit or pipefail."""
+    return word == "+o" or (word.startswith("+") and "e" in word[1:])
+
+
 def _shell_option_violations(step: dict[str, object]) -> list[str]:
     """Return a violation unless errexit and pipefail protect the script."""
     lines = script_lines(step)
     disabling = any(
-        line.startswith("set ") and any(word in {"+e", "+o"} for word in line.split())
+        line.startswith("set ")
+        and any(_is_disabling_set_option(word) for word in line.split())
         for line in lines
     )
     if disabling:

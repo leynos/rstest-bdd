@@ -120,7 +120,7 @@ def test_a_missing_errexit_declaration_is_refused() -> None:
 
 @pytest.mark.parametrize(
     "disabler",
-    ["set +e", "set +o errexit", "set +o pipefail"],
+    ["set +e", "set +eu", "set +o errexit", "set +o pipefail"],
 )
 def test_disabling_shell_options_is_refused(disabler: str) -> None:
     """A later ``set +e`` or ``set +o`` would make the probes advisory."""
