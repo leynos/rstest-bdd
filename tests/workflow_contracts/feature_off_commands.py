@@ -21,7 +21,8 @@ feature_off_lane : The step identity, guard, and placement contracts.
 
 import shlex
 
-from feature_off_probes import probe_violations, script_lines
+from feature_off_probes import probe_violations
+from feature_off_shell import script_lines
 
 #: The package that actually turns ``diagnostics`` off. A workspace-wide
 #: ``--no-default-features`` does not: the other members depend on

@@ -238,6 +238,26 @@ def test_a_compound_probe_handler_is_refused(handler: str) -> None:
     _assert_reported(script, "fail the step")
 
 
+def test_a_nested_positive_handler_is_refused() -> None:
+    """A nested condition can make the apparent exit unreachable."""
+    handler = """|| {
+  if false; then
+    exit 1
+  fi
+}"""
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    _assert_reported(script, "fail the step")
+
+
+def test_a_nested_negative_assertion_is_refused() -> None:
+    """The rejecting branch must not hide its exit behind a nested condition."""
+    script = VALID_SCRIPT.replace(
+        "  exit 1\nfi",
+        "  if false; then\n    exit 1\n  fi\nfi",
+    )
+    _assert_reported(script, "must reject")
+
+
 def test_a_bare_exit_in_the_negative_branch_is_refused() -> None:
     """A bare exit inherits grep's success when the marker is present."""
     script = VALID_SCRIPT.replace("  exit 1", "  exit")
