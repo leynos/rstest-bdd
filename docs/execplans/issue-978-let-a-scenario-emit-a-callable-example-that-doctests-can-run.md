@@ -229,8 +229,16 @@ content and revision, not by name or mtime.
   two-hour command cap then interrupted `trybuild_macros` after 4,677s while it
   was still inside its 240-minute preparation period. Three families are
   stamped, and the interrupted family's nested build is cached. Log:
-  `/tmp/test-t2-prepare-978-r3.out`. Retry 3 is running as
-  `/tmp/test-t2-prepare-978-r4.out`.
+  `/tmp/test-t2-prepare-978-r3.out`.
+- Test stage T2, trybuild and UI-lint families: run directly from
+  `crates/rstest-bdd` with `CARGO_MANIFEST_DIR` set and the recipe's
+  `RUSTFLAGS`, to avoid paying the nextest setup fetches inside the two-hour
+  cap. `trybuild-macros` prepared in 1009s and stamped; `trybuild-ui-clippy`
+  then hit its 1500-second bound twice, and the third attempt prepared in
+  1417s. The test exits 0 with both stamps written. Logs:
+  `/tmp/test-t2-trybuild-direct-978-r3.out` through `-r5.out`.
+- Test stage T2 retry 4 is running as `/tmp/test-t2-prepare-978-r5.out` to
+  prepare the remaining families through the Makefile target.
 - [x] `EP-M2` Rustdoc-executed Markdown example, manifest-relative feature
   fixture, fallible-return regression, and trybuild outline diagnostic. Both
   focused runs pass; the phase is committed.
@@ -298,6 +306,17 @@ gates, open the draft pull request, and babysit it to merge.
   `pub(super) use attributes::AttributeSelection` in `args.rs`. Impact: the
   enum is now `pub(crate)` and the re-export remains `pub(super)`; the rerun
   passed all 651 macro unit tests.
+- Observation: the trybuild preparation test cannot be run by invoking its
+  test binary directly unless the caller reproduces the runner's working
+  directory and `CARGO_MANIFEST_DIR`. Evidence: `strace -f -e execve` showed
+  trybuild invoking `cargo build ... --bin -tests --features ""` because it
+  walked up from the worktree root to the workspace manifest, which has no
+  `[package]`, and derived an empty crate name; with only `CARGO_MANIFEST_DIR`
+  fixed, the fixture paths were still resolved against the worktree root, and
+  `tests/fixtures_macros/step_macros.rs` was not found. Nextest and
+  `cargo test` run each test from the package root with `CARGO_MANIFEST_DIR`
+  naming it. Impact: the direct invocation now `cd`s to `crates/rstest-bdd` and
+  sets `CARGO_MANIFEST_DIR` to the same path.
 
 ## Decision log
 
