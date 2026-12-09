@@ -133,32 +133,38 @@ only the follow-up commits against the #932 branch.
 - [x] (2026-12-08) Stacked this branch on the #932 head and recorded the
       decision (D1). Rebasing onto the current #932 head followed its draft pull
       request #1021.
-- [ ] Milestone 1: journal fixture and behavioural coverage for composition,
+- [x] Milestone 1: journal fixture and behavioural coverage for composition,
       isolation, outline freshness, edge cases, selection and tags.
   - [x] Added `tests/features/rule_background/{journal,edge,tagged}` fixtures
         and `tests/rule_background.rs`.
-  - [ ] Focused test run pending (cold target; compile admission queue).
-- [ ] Milestone 2: terminal step source line carried beside generated step
+  - [x] Focused suite passes: 27 behavioural tests.
+- [x] Milestone 2: terminal step source line carried beside generated step
       invocations for sync and async paths; background failure/skip tests.
   - [x] `ScenarioData`/`ScenarioConfig` carry `step_lines`; the regular and
         outline loops emit `__RSTEST_BDD_STEP_LINES` and append
         `at path:line` to failure and `fail_on_skipped` panics.
   - [x] Added failure and skip fixtures with trailing steps whose distinctive
         panics prove termination.
-  - [ ] Compile and focused test run pending (admission queue).
-- [ ] Milestone 3: language-server indexing regressions for backgrounds,
+  - [x] Macro suite passes: 647 tests, including the accepted snapshots.
+- [x] Milestone 3: language-server indexing regressions for backgrounds,
       duplicate names, mixed and rule-only features.
   - [x] Added `background_tests.rs` covering mixed, rule-only, empty
         backgrounds, duplicate display names, and Examples column spans.
-  - [ ] Compile and test run pending.
-- [ ] Milestone 4: documentation, migration note, full gates, review, PR.
-  - [x] Updated the users' guide, design document, and CHANGELOG.
+  - [x] Server suite passes: 239 tests.
+- [x] Milestone 4: documentation, migration note, full gates, review, PR.
+  - [x] Updated the users' guide, design document, migration guide, and
+        CHANGELOG.
   - [x] `make check-fmt`, `make markdownlint`, `make -B spelling`, and the
         `scripts/check_*.py` gates pass.
-  - [x] `cargo check -p rstest-bdd-macros --all-features` passes; the cold
-        dependency build took 49m58s under compile admission.
-  - [ ] Focused macro, server, and behavioural tests; then CodeRabbit, draft
-        pull request, merge.
+  - [x] `cargo check -p rstest-bdd-macros --all-features` and targeted
+        `cargo clippy -p rstest-bdd-macros --all-targets --all-features`
+        pass; the cold dependency build took about 50 minutes under compile
+        admission.
+  - [x] Draft pull request #1029 published, stacked on #932's #1021.
+  - [x] CodeScene findings (large method, argument count) corrected; the
+        hosted CodeScene check passes. CodeRabbit documentation findings
+        corrected.
+  - [ ] Merge awaits #932's #1021 landing on `main`.
 
 ## Surprises & discoveries
 
@@ -219,7 +225,29 @@ only the follow-up commits against the #932 branch.
 
 ## Outcomes & retrospective
 
-To be completed at close.
+Implementation is complete and published as draft pull request #1029, stacked
+on #932's #1021 at `072cb9aa`. Local focused suites pass: 647 macro tests, 239
+server tests, and 27 behavioural scenarios, including every failure, skip,
+selection, tag, edge, and duplicate-name case. Targeted Clippy passes with
+`-D warnings`. Hosted CI passes every check on the prior code head
+(`8c1710fc`); the final documentation head is validated by its own run.
+
+CodeScene initially flagged the skip generator as a 70-line method and the
+executor-loop generators for five arguments. Extracting the forced-failure
+panic and passing the grouped `ProcessedSteps`/outline config restored both
+generator files to 10.0; `runtime/mod.rs` keeps only its pre-existing
+seven-argument finding, which the base already carried. Clippy found a
+`single_match_else`/`option_if_let_else` pair in `process_step_lines`, fixed
+with `Option::map_or_else`.
+
+CodeRabbit found one real documentation gap: the users' guide did not describe
+an empty feature `Background:` immediately before `Rule:` swallowing the rule
+header. The later review pass then asked for two precision fixes: a rule
+background does run again for later cases in the same rule, and state stored
+outside a fixture can outlive an outline row. All three findings are corrected.
+
+Merge remains gated on #932's pull request landing on `main`; this branch is
+then replayed onto `main`, revalidated, retargeted, and merged.
 
 ## Conformance basis
 
