@@ -137,6 +137,10 @@ support module.
   focused regressions are queued behind an IDE workspace check holding the
   Cargo target lock. `make check-fmt`, `make markdownlint`, the file-length
   check, and the unsafe-code check pass on the committed tree.
+- [x] (2026-12-09 00:05Z) The classic-layout gate regression passed:
+  `nested_cargo::preparation::artefacts::tests::variants::a_surviving_feature_variant_does_not_answer_for_an_evicted_one`.
+  The removed predicate mirror accepts the sibling names, so the case is
+  non-vacuous.
 - [ ] `EP-M1` focused gate regression passes and fails with the old predicate.
 - [ ] `EP-M2` real-Cargo regression passes and the downstream sibling suite is
   reusable.
@@ -194,6 +198,14 @@ support module.
   the nextest contract is separate from the configuration. The accepted scope
   and every other budget are unchanged. Date/Author: 2026-12-08, implementing
   agent.
+- D6. Decision: give the end-to-end test a 30-minute per-command bound through
+  `run_bounded_with_timeout` and a 150-minute `profile.local` test period,
+  while leaving the default profile's 600-second period and every production
+  deadline unchanged. Rationale: the first real run failed at the shared
+  300-second bound with 218 compile requests still ahead, which is a healthy
+  queued build on this host, not a hang. The host guidance says to allow for
+  queueing in timeouts; CI's queue is short, so its hang detector stays at 600
+  seconds. Date/Author: 2026-12-09, implementing agent.
 
 ## Outcomes & retrospective
 

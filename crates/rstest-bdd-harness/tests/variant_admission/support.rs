@@ -9,6 +9,7 @@ use std::{
     fs,
     io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use rstest_bdd_harness::nested_cargo::{
@@ -26,7 +27,7 @@ use rstest_bdd_harness::nested_cargo::{
     ensure_prepared_building_reported,
     env_for_directory,
     prepare_now_reported,
-    run_bounded,
+    run_bounded_with_timeout,
 };
 
 /// The compiler identity both stamps are composed against.
@@ -43,6 +44,14 @@ pub(super) const FEATURE: &str = "variant-b";
 
 /// The caller-supplied input hash shared by both families.
 const INPUTS: &str = "inputs";
+
+/// Wall-clock bound for one nested fixture build.
+///
+/// A development host's shared compile-admission queue can hold a cold unit
+/// for many minutes; the shared 300 s default is a hang detector for a
+/// prepared workspace, not a budget for a build that still has to wait for a
+/// slot. This bound is a hang detector sized for that queue, not a target.
+const NESTED_BUILD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// A scratch fixture crate and the target directory its variants build into.
 pub(super) struct Fixture {
@@ -130,7 +139,10 @@ fn source_text() -> &'static str {
 pub(super) fn cargo(preparation: &Preparation, args: &[&str]) -> io::Result<CapturedOutput> {
     let mut command = cargo_command(&preparation.environment, &preparation.working_directory);
     command.args(args);
-    let captured = CapturedOutput::from(run_bounded(&mut command)?);
+    let captured = CapturedOutput::from(run_bounded_with_timeout(
+        &mut command,
+        NESTED_BUILD_TIMEOUT,
+    )?);
     if captured.status {
         return Ok(captured);
     }

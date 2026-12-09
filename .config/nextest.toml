@@ -266,6 +266,17 @@ filter = "binary_id(rstest-bdd-harness-tokio::macro_compile) | binary_id(rstest-
 slow-timeout = { period = "120m", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
+[[profile.local.overrides]]
+# The variant-admission test's nested fixture builds queue behind the shared
+# compile-admission pool on a loaded development host. Its harness gives each
+# command a 30-minute hang bound and the test runs up to four, so this local
+# period keeps a healthy queued build inside the test's budget. The default
+# profile keeps its 600 s period for CI, where the queue is short; no CI limit
+# moves here.
+filter = "binary_id(rstest-bdd-harness::variant_admission)"
+slow-timeout = { period = "150m", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
 [profile.long]
 slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 global-timeout = "30m"
