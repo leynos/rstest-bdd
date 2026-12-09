@@ -95,7 +95,10 @@ pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> {
 /// absolute target in the same way, so the raw contents are read with
 /// [`Dir::read_link_contents`] and resolved here. The components are resolved
 /// one at a time, holding a capability on the directory reached so far and
-/// re-anchoring only when a link's target leaves it.
+/// re-anchoring only when a link's target leaves it. A trailing separator on
+/// the path or on a link's target is preserved as the requirement that the
+/// final component be a directory, which `Path::components` would otherwise
+/// normalize away.
 ///
 /// # Errors
 ///
@@ -109,6 +112,11 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
     if path.as_os_str().is_empty() {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
+    // `Path::components` normalizes a trailing separator away, but the
+    // operating system treats one as a requirement that the final component be
+    // a directory. The requirement is recorded before the path is taken apart
+    // and re-applied to every link target that ends in one.
+    let mut wants_directory = has_trailing_separator(path);
     let absolute = std::path::absolute(path)?;
     let Some((root, mut pending)) = split_volume(&absolute) else {
         return Err(io::Error::new(
@@ -143,6 +151,9 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
                     // contents accessor returns it so the resolver can decide
                     // whether to re-anchor at another volume root.
                     let target = directory.read_link_contents(&component)?;
+                    if pending.is_empty() {
+                        wants_directory |= has_trailing_separator(&target);
+                    }
                     if target.is_absolute() {
                         let Some((target_root, target_rest)) = split_volume(&target) else {
                             return Err(io::Error::new(
@@ -172,7 +183,25 @@ pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
             }
         }
     }
+    if wants_directory {
+        // Opening the final component as a directory is what enforces the
+        // trailing separator: a file here is `NotADirectory`, exactly as the
+        // operating system reports `stat("file/")`.
+        drop(open_dir(&resolved)?);
+    }
     Ok(resolved)
+}
+
+/// Whether `path` ends with a separator, which requires a directory.
+///
+/// [`Path::components`] normalizes a trailing separator away, so the resolver
+/// records the requirement before taking the path apart. On Windows both
+/// separators count.
+fn has_trailing_separator(path: &Path) -> bool {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .last()
+        .is_some_and(|byte| *byte == b'/' || (cfg!(windows) && *byte == b'\\'))
 }
 
 /// The metadata of `path`, following symbolic links with the operating

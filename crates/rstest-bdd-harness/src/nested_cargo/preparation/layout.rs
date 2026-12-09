@@ -102,7 +102,7 @@ pub(super) fn discover(profile: &Path) -> io::Result<Layout> {
     // a missing subdirectory mid-walk is a read fault, because a tree that
     // changed under the walk cannot be vouched for.
     match authority::open_dir(profile) {
-        Ok(root) => discover_within(root, profile.to_path_buf()),
+        Ok(root) => discover_within(&root, profile),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Layout::default()),
         Err(error) => Err(error),
     }

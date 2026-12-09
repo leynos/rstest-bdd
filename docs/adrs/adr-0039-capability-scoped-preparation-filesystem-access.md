@@ -74,6 +74,14 @@ are kept without giving every caller ambient access.
   `authority::metadata` resolves the path first, so the Cargo-configuration
   presence probe and the record-directory scan still read a link to another
   tree, as `std::fs::metadata` and `Path::is_dir` did.
+- The discovery walk holds one open directory handle per level, bounded by its
+  depth limit, rather than one per listed entry. A profile whose `build/` tree
+  is thousands of directories wide therefore cannot exhaust the process's
+  descriptors.
+- `canonical_path` records a trailing separator on the path or on a link's
+  target and requires the final component to be a directory, because
+  `Path::components` normalizes the separator away and the operating system
+  does not.
 - On Windows `canonical_path` returns the ordinary spelling from
   `std::path::absolute`, not the verbatim (`\\?\`) form `std::fs::canonicalize`
   produces. The identity is internal to the walk and consistent, so the
