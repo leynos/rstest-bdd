@@ -108,6 +108,8 @@ WIDENING_FLAGS = st.sampled_from([
     ("--features", "diagnostics"),
     ("-Fdiagnostics",),
     ("--no-run",),
+    ("--help",),
+    ("-h",),
 ])
 
 
@@ -117,7 +119,10 @@ def test_a_widening_flag_is_reported_wherever_it_appears(
 ) -> None:
     """Every widening or non-running flag is a violation at any position."""
     base = ["-p", PACKAGE_NAME, "--all-targets", "--no-default-features"]
-    insert_at = position % (len(base) + 1)
+    # Option groups are `-p rstest-bdd`, `--all-targets`, and the feature
+    # flag; a flag inserted inside a group would change what `-p` consumes.
+    boundaries = (0, 2, 3, 4)
+    insert_at = boundaries[position % len(boundaries)]
     suite = " ".join(["cargo", "test", *base[:insert_at], *flag, *base[insert_at:]])
     violations = violations_for(VALID_SCRIPT.replace(SUITE, suite))
     assert any("carries" in violation for violation in violations), (

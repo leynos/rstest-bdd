@@ -7,7 +7,8 @@ and disable default features. The first must run only the
 ``nested_fixture_preparation`` filter; the second must carry no positional
 filter at all, because a filter would run a subset while looking like the full
 suite. Flags that widen the selection (``--all-features``, ``--workspace``,
-explicit ``--features``/``-F``) or stop execution (``--no-run``) are rejected.
+explicit ``--features``/``-F``) or stop execution (``--no-run``, ``--help``,
+``-h``) are rejected.
 
 The feature-graph assertions live in :mod:`feature_off_probes`; this module
 composes them with the command checks. It reads a step the caller has already
@@ -39,6 +40,8 @@ PREPARATION_FILTER = "nested_fixture_preparation"
 EXPECTED_TEST_COMMANDS = 2
 #: Options whose value is not a positional test filter.
 _VALUE_OPTIONS = ("-p", "--package")
+#: Options that print cargo's help instead of running the suite.
+HELP_OPTIONS = frozenset({"-h", "--help"})
 
 
 def _is_test_command(line: str) -> bool:
@@ -135,6 +138,20 @@ def _positional_arguments(line: str) -> list[str]:
     return positionals
 
 
+def _is_help_option(word: str) -> bool:
+    """Report whether one token asks cargo for help."""
+    if word in HELP_OPTIONS:
+        return True
+    if not word.startswith("-") or word.startswith("--"):
+        return False
+    return "h" in word[1:]
+
+
+def _carries_help(line: str) -> bool:
+    """Report whether a token asks cargo for help instead of running tests."""
+    return any(_is_help_option(word) for word in shlex.split(line))
+
+
 def _command_violations(line: str) -> list[str]:
     """Return every way one test command fails the feature-off selection."""
     violations = _package_violations(line)
@@ -154,6 +171,8 @@ def _command_violations(line: str) -> list[str]:
         )
         if forbidden in line
     )
+    if _carries_help(line):
+        violations.append("carries a help option, which cancels the leg")
     return violations
 
 

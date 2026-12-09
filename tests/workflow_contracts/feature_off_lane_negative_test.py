@@ -140,6 +140,13 @@ def test_a_no_run_command_is_refused() -> None:
     assert_reported(script, "carries '--no-run'")
 
 
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_a_help_option_is_refused(flag: str) -> None:
+    """Help output would replace the test run the leg exists to perform."""
+    script = VALID_SCRIPT.replace(f"{SUITE}\n", f"{SUITE} {flag}\n")
+    assert_reported(script, "cancels the leg")
+
+
 @pytest.mark.parametrize(
     "guard",
     [

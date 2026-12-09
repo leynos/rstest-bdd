@@ -26,6 +26,7 @@ import shlex
 _SHELL_LITERAL = r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
 _QUOTED_OR_ESCAPED = re.compile(_SHELL_LITERAL)
 _SHELL_SEGMENT = re.compile(rf"(?:{_SHELL_LITERAL})|;")
+_BLOCK_END = re.compile(rf"(?:{_SHELL_LITERAL})|\}}")
 #: Shell keywords that make a handler's failure path conditional.
 _CONTROL_FLOW_KEYWORDS = frozenset({
     "if",
@@ -289,6 +290,11 @@ def _split_shell_commands(text: str) -> list[str]:
     return commands
 
 
+def _closing_brace(text: str) -> int:
+    """Return the first ``}`` outside quotes or escapes, or -1."""
+    return next((m.start() for m in _BLOCK_END.finditer(text) if m.group() == "}"), -1)
+
+
 def block_text_fails(block: str) -> bool:
     """Report whether a one-line ``{ ... }`` block exits non-zero.
 
@@ -311,9 +317,10 @@ def assertion_fails(lines: list[str], index: int) -> bool:
 
     A bare ``grep`` fails the script under ``set -e``. An ``&&`` list is
     rejected because ``set -e`` does not stop on a failure in the list's
-    left-hand command, so a missing marker could continue to the tests. A
-    ``||`` continuation must itself fail: ``|| { ... exit 1; }`` does,
-    ``|| true`` and ``|| exit 0`` do not.
+    left-hand command, and a control-flow context is rejected because
+    ``set -e`` does not stop on a failed condition either, so a missing marker
+    could continue to the tests. A ``||`` continuation must itself fail:
+    ``|| { ... exit 1; }`` does, ``|| true`` and ``|| exit 0`` do not.
 
     Parameters
     ----------
@@ -328,7 +335,7 @@ def assertion_fails(lines: list[str], index: int) -> bool:
         True when a failed assertion still fails the step.
     """
     line = lines[index]
-    if "&&" in line:
+    if "&&" in line or _has_control_flow(line):
         return False
     if "||" not in line:
         return True
@@ -336,7 +343,7 @@ def assertion_fails(lines: list[str], index: int) -> bool:
     if _has_unsafe_operator(tail):
         return False
     if tail.startswith("{"):
-        closing = tail.find("}")
+        closing = _closing_brace(tail)
         if closing != -1:
             return block_text_fails(tail[: closing + 1])
         return _lines_fail(lines, index, "}")

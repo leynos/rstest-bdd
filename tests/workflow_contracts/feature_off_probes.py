@@ -47,10 +47,10 @@ _NEGATIVE_MESSAGE = (
 
 
 def _is_single_bound_probe(matches: list[str], probe: str, writes: int) -> bool:
-    """Report whether one substitution binds *probe* and nothing rewrites it."""
+    """Report whether one substitution binds *probe* exactly and once."""
     if len(matches) != 1:
         return False
-    return probe in matches[0] and writes == 1
+    return matches[0] == probe and writes == 1
 
 
 def _assignment_violations(
@@ -93,25 +93,54 @@ def _assignment_violations(
 
 
 def _positive_line(line: str) -> bool:
-    """Report whether a line is the default-graph assertion."""
-    return "grep" in line and FEATURE_MARKER in line and "$with_default" in line
+    """Report whether a line is the unconditional default-graph assertion.
+
+    A negated or conditional ``grep`` cannot fail the step under ``set -e``,
+    so only a line that starts with the command itself is the assertion.
+
+    Returns
+    -------
+    bool
+        True when the line is an unconditional ``grep`` assertion.
+    """
+    return (
+        line.startswith("grep ") and FEATURE_MARKER in line and "$with_default" in line
+    )
 
 
 def _negative_line(line: str) -> bool:
-    """Report whether a line is the feature-off-graph assertion."""
+    """Report whether a line is the canonical feature-off-graph assertion."""
     return (
-        line.startswith("if grep")
+        line.startswith("if grep ")
+        and line.endswith("; then")
+        and "&&" not in line
+        and "||" not in line
+        and "!" not in line
         and FEATURE_MARKER in line
         and "$without_default" in line
     )
+
+
+class _Locator(typ.Protocol):
+    """A predicate that recognises one assertion line."""
+
+    def __call__(self, line: str) -> bool:
+        """Report whether *line* is the assertion."""
+
+
+class _Judge(typ.Protocol):
+    """A predicate that judges the located assertion."""
+
+    def __call__(self, lines: list[str], index: int) -> bool:
+        """Report whether the assertion at *index* fails the step."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Assertion:
     """One feature-graph assertion and the messages it can produce."""
 
-    matches: typ.Any
-    fails: typ.Any
+    matches: _Locator
+    fails: _Judge
     message: str
     inversion_message: str
 

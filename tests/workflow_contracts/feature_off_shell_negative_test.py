@@ -14,7 +14,11 @@ from feature_off_fixtures import (
     lane_step,
     without_block,
 )
-from feature_off_probes import probe_violations
+from feature_off_probes import (
+    DEFAULT_PROBE,
+    FEATURE_OFF_PROBE,
+    probe_violations,
+)
 
 POSITIVE = "grep -qF 'diagnostics' <<<\"$with_default\""
 PROBE_MISSING = "must probe the feature graph"
@@ -154,6 +158,51 @@ def test_quoted_and_escaped_semicolons_are_not_commands(handler: str) -> None:
     """Only an unquoted, unescaped semicolon separates commands."""
     script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
     assert_reported(script, "fail the step")
+
+
+def test_a_quoted_brace_does_not_close_the_block() -> None:
+    """A brace inside a message must not select a truncated block."""
+    handler = "|| { echo 'missing diagnostics; exit 1; }'; }"
+    script = VALID_SCRIPT.replace(POSITIVE, f"{POSITIVE} {handler}")
+    assert_reported(script, "fail the step")
+
+
+def test_a_conditional_positive_assertion_is_refused() -> None:
+    """``set -e`` does not stop on a failure in an ``if`` condition."""
+    conditional = (
+        "if grep -qF 'diagnostics' <<<\"$with_default\"; then echo marker-present; fi"
+    )
+    script = VALID_SCRIPT.replace(POSITIVE, conditional)
+    assert_reported(script, "must assert")
+
+
+def test_a_negated_positive_assertion_is_refused() -> None:
+    """A ``!`` prefix inverts the status and hides it from ``set -e``."""
+    script = VALID_SCRIPT.replace(POSITIVE, f"! {POSITIVE}")
+    assert_reported(script, "must assert")
+
+
+def test_a_conditional_negative_assertion_is_refused() -> None:
+    """An ``&&`` in the condition can make the rejecting branch unreachable."""
+    script = VALID_SCRIPT.replace(
+        "if grep -qF 'diagnostics' <<<\"$without_default\"; then",
+        "if grep -qF 'diagnostics' <<<\"$without_default\" && false; then",
+    )
+    assert_reported(script, "must reject")
+
+
+def test_a_probe_with_a_masking_suffix_is_refused() -> None:
+    """``|| true`` would hide a failed probe and leave the assertion vacuous."""
+    script = VALID_SCRIPT.replace(FEATURE_OFF_PROBE, f"{FEATURE_OFF_PROBE} || true")
+    assert_reported(script, PROBE_MISSING)
+
+
+def test_a_default_probe_with_extra_flags_is_refused() -> None:
+    """A prefixed match must not accept a probe reading a different graph."""
+    script = VALID_SCRIPT.replace(
+        DEFAULT_PROBE, f"{DEFAULT_PROBE} --no-default-features"
+    )
+    assert_reported(script, PROBE_MISSING)
 
 
 @pytest.mark.parametrize(
