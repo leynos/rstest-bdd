@@ -1,5 +1,6 @@
 //! Unit tests for handler utility helpers.
 
+use line_index::LineIndex;
 use proptest::prelude::*;
 use rstest::{fixture, rstest};
 
@@ -13,6 +14,11 @@ fn two_line_source() -> &'static str { "Feature: demo\n  Scenario: s\n" }
 #[fixture]
 fn three_line_source() -> &'static str { "Feature: demo\n  Scenario: s\n    Given a step\n" }
 
+/// Convert a byte offset using a fresh index over `source`.
+fn byte_offset_to_position_in(source: &str, byte_offset: usize) -> Position {
+    byte_offset_to_position(&LineIndex::new(source), byte_offset)
+}
+
 #[rstest]
 #[case(0, 0, 0)]
 #[case(9, 0, 9)]
@@ -25,7 +31,7 @@ fn byte_offset_to_position_in_two_line_source(
     #[case] character: u32,
 ) {
     assert_eq!(
-        byte_offset_to_position(two_line_source, byte_offset),
+        byte_offset_to_position_in(two_line_source, byte_offset),
         Position::new(line, character)
     );
 }
@@ -57,7 +63,7 @@ fn handles_empty_source() {
 fn byte_offset_to_position_counts_utf16_code_units() {
     // Emoji U+1F600 (😀) is outside the BMP and requires 2 UTF-16 code units
     let source = "hello😀";
-    let pos = byte_offset_to_position(source, source.len());
+    let pos = byte_offset_to_position_in(source, source.len());
     // 5 ASCII chars (1 UTF-16 code unit each) + 1 emoji (2 UTF-16 code units) = 7
     assert_eq!(pos.character, 7);
 }
@@ -66,7 +72,7 @@ fn byte_offset_to_position_counts_utf16_code_units() {
 fn byte_offset_to_position_handles_mixed_characters() {
     // Mix of ASCII, BMP (é = U+00E9), and non-BMP (🎉 = U+1F389)
     let source = "café🎉";
-    let pos = byte_offset_to_position(source, source.len());
+    let pos = byte_offset_to_position_in(source, source.len());
     // 'c' (1) + 'a' (1) + 'f' (1) + 'é' (1, BMP) + '🎉' (2, non-BMP) = 6
     assert_eq!(pos.character, 6);
 }
@@ -97,7 +103,7 @@ fn byte_offset_to_position_in_three_line_source(
     #[case] character: u32,
 ) {
     assert_eq!(
-        byte_offset_to_position(three_line_source, byte_offset),
+        byte_offset_to_position_in(three_line_source, byte_offset),
         Position::new(line, character)
     );
 }
@@ -139,7 +145,7 @@ fn lsp_position_to_byte_offset_roundtrip() {
     let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
     // Test roundtrip: byte -> position -> byte
     for byte_offset in [0, 9, 14, 16, 32, 44] {
-        let pos = byte_offset_to_position(source, byte_offset);
+        let pos = byte_offset_to_position_in(source, byte_offset);
         let recovered = lsp_position_to_byte_offset(source, pos);
         assert_eq!(
             recovered, byte_offset,
@@ -152,10 +158,47 @@ proptest! {
     #[test]
     fn character_boundaries_roundtrip(source in "[a-zA-Z0-9😀é\\n]{0,40}") {
         for byte_offset in source.char_indices().map(|(offset, _)| offset).chain(std::iter::once(source.len())) {
-            let position = byte_offset_to_position(&source, byte_offset);
+            let position = byte_offset_to_position_in(&source, byte_offset);
             prop_assert_eq!(lsp_position_to_byte_offset(&source, position), byte_offset);
         }
     }
+}
+
+#[rstest]
+#[case(0, 0, 0)]
+#[case(0, 9, 9)]
+#[case(1, 0, 14)]
+#[case(1, 2, 16)]
+fn position_to_byte_offset_uses_cached_index(
+    two_line_source: &str,
+    #[case] line: u32,
+    #[case] character: u32,
+    #[case] expected_offset: usize,
+) {
+    let index = LineIndex::new(two_line_source);
+    assert_eq!(
+        position_to_byte_offset(&index, Position::new(line, character)),
+        expected_offset,
+        "cached index conversion failed for ({line}, {character})"
+    );
+}
+
+#[test]
+fn span_to_lsp_range_uses_cached_index() {
+    let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
+    let index = LineIndex::new(source);
+    let span = Span { start: 32, end: 44 };
+    let range = span_to_lsp_range(&index, span);
+    assert_eq!(
+        range.start,
+        Position::new(2, 4),
+        "cached index should locate the span start on line 2"
+    );
+    assert_eq!(
+        range.end,
+        Position::new(2, 16),
+        "cached index should locate the span end on line 2"
+    );
 }
 
 #[test]
@@ -176,4 +219,21 @@ fn lsp_position_to_byte_offset_clamps_to_eof_on_final_line() {
     // Request column 100 on line 1 - should clamp to end of file (byte 7)
     let offset = lsp_position_to_byte_offset(source, Position::new(1, 100));
     assert_eq!(offset, 7, "should clamp to end of file");
+}
+
+#[test]
+fn lsp_position_to_byte_offset_clamps_past_final_empty_line() {
+    let source = "abc\n"; // The normalized index retains a final empty line
+    // Request column 100 on the empty line after the trailing newline - should
+    // clamp to end of file (byte 4) rather than the start of the text.
+    let offset = lsp_position_to_byte_offset(source, Position::new(1, 100));
+    assert_eq!(offset, 4, "should clamp to end of file");
+}
+
+#[test]
+fn lsp_position_to_byte_offset_clamps_line_past_eof() {
+    let source = "abc\n";
+    // A line beyond even the final empty line clamps to the end of the text.
+    let offset = lsp_position_to_byte_offset(source, Position::new(5, 0));
+    assert_eq!(offset, 4, "should clamp to end of file");
 }

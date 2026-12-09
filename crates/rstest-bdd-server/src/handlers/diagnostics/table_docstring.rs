@@ -16,7 +16,7 @@ use super::{
     compute::{DiagnosticSpec, FeatureStepDiagnosticKind, build_step_diagnostic},
 };
 use crate::{
-    handlers::util::gherkin_span_to_lsp_range,
+    handlers::util::span_to_lsp_range,
     indexing::{CompiledStepDefinition, FeatureFileIndex, IndexedStep},
     lsp::Diagnostic,
     server::ServerState,
@@ -157,7 +157,7 @@ impl FeatureStepDiagnosticKind {
                 custom_range: step
                     .table
                     .as_ref()
-                    .map(|t| gherkin_span_to_lsp_range(&feature_index.source, t.span)),
+                    .map(|t| span_to_lsp_range(&feature_index.line_index, t.span)),
             },
             Self::TableExpected => DiagnosticSpec {
                 code: CODE_TABLE_EXPECTED,
@@ -171,7 +171,7 @@ impl FeatureStepDiagnosticKind {
                 custom_range: step
                     .docstring
                     .as_ref()
-                    .map(|d| gherkin_span_to_lsp_range(&feature_index.source, d.span)),
+                    .map(|d| span_to_lsp_range(&feature_index.line_index, d.span)),
             },
             Self::DocstringExpected => DiagnosticSpec {
                 code: CODE_DOCSTRING_EXPECTED,
