@@ -174,12 +174,23 @@ fn hash_symlink(
         PROVENANCE_KIND.hash(hasher);
         entry.path.to_string_lossy().hash(hasher);
     }
+    // Read the link through the capability that listed it, so the target is
+    // the one that directory contained rather than whatever the logical path
+    // names after a replacement. A relative target is resolved against the
+    // same logical directory, which is how the operating system reads it.
+    let link = entry.parent.read_link_contents(&entry.name)?;
+    let logical_target = match entry.path.parent() {
+        Some(parent) => parent.join(&link),
+        None => link,
+    };
     // The target may lie outside the directory holding the link, which that
     // directory's capability is not allowed to follow. Resolving it with the
     // operating system's own rules is the module's one deliberate expansion of
     // authority, and it is also what makes a dangling link a read error rather
-    // than a silent absence.
-    let target = authority::canonical_path(entry.path)?;
+    // than a silent absence. The identity the cycle check compares stays a
+    // canonical path: a capability exposes no portable file identity on stable
+    // Windows, so an opened directory cannot name itself.
+    let target = authority::canonical_path(&logical_target)?;
     match authority::open_dir(&target) {
         Ok(directory) => {
             return hash_directory(&directory, entry.path, hasher, ancestors);
@@ -237,8 +248,9 @@ fn hash_directory(
 /// produce. Feeding that order to the hasher would make the stamp depend on
 /// where the fixture was built. Separating the sort from the traversal lets a
 /// test supply a known-unsorted sequence, which no sequence of file creations
-/// on a real filesystem can force.
-fn hash_names(
+/// on a real filesystem can force; the child test module is the only caller
+/// that does so, reaching it through the `#[cfg(test)]` re-export.
+pub(in crate::nested_cargo::preparation) fn hash_names(
     directory: &Dir,
     logical: &Path,
     mut names: Vec<OsString>,
