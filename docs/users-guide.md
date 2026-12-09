@@ -143,7 +143,8 @@ own feature file.
 
 Background composition happens independently for each selected case. Every
 `Scenario Outline` row is a separate case, so it starts again from the feature
-and rule backgrounds with a fresh fixture instance. State that a step stores
+and rule backgrounds with a fresh per-test fixture instance; a fixture declared
+with `#[once]` keeps one value shared across rows. State that a step stores
 outside those fixtures, such as in a database or a static, can still be visible
 to later rows. Rule backgrounds are scoped to the rule that declares them: they
 do not run for feature-level cases or for cases in another rule, but every case
