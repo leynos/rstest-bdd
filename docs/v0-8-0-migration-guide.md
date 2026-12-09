@@ -39,6 +39,8 @@ field. To migrate, keep the boolean scalar and remove the nested key:
   `CARGO_BDD_CMDS_STEPS_SKIPPED`.
 - If the scalar was unintended, set the intended boolean field directly, for
   example `CARGO_BDD_CMDS_STEPS_JSON=true`; do not replace it with a nested key.
+  `steps` JSON also requires skipped steps, so pair it with
+  `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or pass `--skipped`.
 - Apply the same rule to any `CARGO_BDD_CMDS_` boolean parent and `__`-nested
   child pair.
 

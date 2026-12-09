@@ -344,6 +344,11 @@ plus tests.
   ADR-0031 entry and the OrthoConfig entry. `cargo check` for
   `rstest-bdd-harness` and `cargo-bdd` both pass on the rebased tree;
   formatting is clean. Recovery refs preserve the pre-rebase boundary.
+- [x] (2026-12-09 13:35 CET) The approval review found one remaining
+  documentation issue: the migration guide's alternative example set
+  `CARGO_BDD_CMDS_STEPS_JSON=true` without the `skipped` requirement. The guide
+  now pairs it with `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or `--skipped` (D18);
+  both documentation rows passed in the same review.
 - [ ] `EP-M4` rerun gates, mark ready, obtain formal review and merge.
 
 ## Surprises & discoveries
@@ -539,6 +544,11 @@ plus tests.
   Pre-rebase commit identifiers in this plan are historical; recovery refs
   `refs/recovery/issue-1003-old-head-16dcb620`, `...-old-base-237f2493` and
   `...-target-936f9e95` preserve the boundary. Date/Author: 2026-12-09, agent.
+- D18. Decision: qualify the migration guide's alternative example with the
+  `steps` cross-field rule. Rationale: setting `CARGO_BDD_CMDS_STEPS_JSON=true`
+  alone fails `validate_steps` unless skipped steps are enabled, so the guide
+  now pairs it with `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or `--skipped`.
+  Date/Author: 2026-12-09, agent.
 
 ### Imported-text review disposition
 
@@ -1458,3 +1468,6 @@ dependency is added, removed or re-scoped.
   `CONFLICTING`; only `docs/CHANGELOG.md` conflicted, resolved by keeping both
   `main`'s ADR-0031 entry and the OrthoConfig entry. Pre-rebase commit IDs in
   this plan are historical; recovery refs record the replay boundary.
+- 2026-12-09: The approval review found the migration guide's JSON alternative
+  omitted the `steps` cross-field rule; it now pairs `JSON=true` with
+  `SKIPPED=true` or `--skipped` (D18).
