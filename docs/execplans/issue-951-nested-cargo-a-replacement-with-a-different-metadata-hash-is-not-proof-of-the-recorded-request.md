@@ -168,8 +168,13 @@ support module.
   prepared-fixture workflow, CodeScene, and Gecko.
 - [x] (2026-12-09 05:55Z) Local `coderabbit review --agent --base main`
   reported zero findings; the original-issue assessment was posted on the PR.
-- [ ] (2026-12-09 06:00Z) Record the classic-layout regression failing against
-  the actual old predicate in an isolated worktree, as the assessment requires.
+- [x] (2026-12-09 06:10Z) Ran the classic-layout regression against the actual
+  old predicate in an isolated worktree at `d170154d`, with only the new
+  `artefacts/tests/variants.rs` and its module declaration applied over the
+  base. The test failed as expected:
+  `the evicted variant must refuse the stamp, got []`, so the old predicate
+  admitted the sibling variant. The worktree was removed afterwards. This is
+  the recorded pre-change failure the original-issue assessment asked for.
 
 ## Surprises & discoveries
 
@@ -384,8 +389,10 @@ same-stem, same-suffix, same-surroundings candidate in `P \ R` with a different
   reachable, and checks the independent set-difference oracle, the absent
   count, and recorded order/multiplicity. Evidence: the variant case reports
   exactly the evicted names and the gate refuses; the existing and property
-  cases pass. Non-vacuity: the old predicate mirror accepts the sibling names,
-  so the case fails with the substitution restored.
+  cases pass. Non-vacuity: the classic regression was run against the actual
+  old predicate in an isolated worktree at `d170154d` and failed with
+  `the evicted variant must refuse the stamp, got []`, so the case is a
+  recorded failure with the substitution restored.
 - `INV-variant`: real-Cargo test with two feature selections, both hashes
   derived from the stamps, selective eviction, and a Nextest refusal asserting
   the missing path. Artefact: `tests/variant_admission.rs`. Non-vacuity: the
@@ -518,6 +525,16 @@ restores the previous predicate.
   feature selections, no profile-level `deps` or `.fingerprint`.
 - Old-predicate mirror: `deps/libunit-<old>.rlib`, `.fingerprint/unit-<old>/...`
   are each accepted by the sibling names under another hash.
+- Old-predicate reproduction, isolated worktree at `d170154d` with only the new
+  test applied over the base:
+
+  ```plaintext
+  cargo nextest run --profile local -p rstest-bdd-harness --lib \
+    -E 'test(a_surviving_feature_variant_does_not_answer_for_an_evicted_one)'
+  FAIL: the evicted variant must refuse the stamp, got []
+  Summary: 1 test run: 0 passed, 1 failed
+  ```
+
 - Focused and gate transcripts are recorded in `Progress` and the pull request.
 
 ## Interfaces and dependencies
