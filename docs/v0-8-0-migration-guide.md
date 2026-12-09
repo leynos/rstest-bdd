@@ -1,9 +1,11 @@
 # v0.8.0 migration guide
 
 This guide covers user-facing changes made after the `v0.7.0` tag and before
-`v0.8.0`. It groups the changes by the migration work they require: one
-breaking change, the behaviour that needs no action, and a checklist. Read the
-[users' guide](users-guide.md) for routine use.
+`v0.8.0`. It groups the changes by the migration work they require: the
+breaking changes, the behaviour that needs no action, and a checklist. Read the
+[users' guide](users-guide.md)
+for routine use and the [developers' guide](developers-guide.md) for the
+internal ownership model.
 
 ## Breaking changes
 
@@ -48,6 +50,27 @@ whenever its value is intended, whether `true` or `false`:
 - Apply the same rule to any `CARGO_BDD_CMDS_` boolean parent and `__`-nested
   child pair.
 
+### `ServerState` workspace-lifecycle accessors
+
+`rstest-bdd-server` now keeps in-flight workspace-lifecycle state in
+`WorkspaceLifecycle`, a `#[doc(hidden)]` sub-struct owned by `ServerState`. The
+language server's runtime behaviour is unchanged, but four public `ServerState`
+methods are removed:
+
+| Removed method                        | Replacement                                                 |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `ServerState::workspace_folders`      | `ServerState::workspace_lifecycle().folders()`              |
+| `ServerState::replace_workspace_task` | `ServerState::workspace_lifecycle_mut().replace_task(task)` |
+| `ServerState::take_workspace_task`    | `ServerState::workspace_lifecycle_mut().take_task()`        |
+| `ServerState::set_workspace_folders`  | No direct replacement; see the note below.                  |
+
+`WorkspaceLifecycle` is `#[doc(hidden)]`: it is reachable only because the
+server binary is a separate crate from the library, and it is not part of the
+supported embedding API. Code that used `set_workspace_folders` should treat
+workspace-folder selection as language-server startup state rather than an
+embedding hook; folder changes remain part of the internal
+`begin_workspace_initialization` transaction.
+
 ## No action required
 
 - `cargo-bdd` resolves a relative or drive-less rooted `HOME` or `USERPROFILE`
@@ -57,6 +80,8 @@ whenever its value is intended, whether `true` or `false`:
   no-configuration output are unchanged.
 - The dependency floor stays Rust 1.89 for `cargo-bdd`; the library crates stay
   at Rust 1.88.
+- The language server's command-line behaviour, diagnostics, navigation,
+  and deferred-save replay are unchanged.
 
 ## Checklist
 
