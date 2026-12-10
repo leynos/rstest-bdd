@@ -134,4 +134,6 @@ pub(super) fn read_to_string(path: &Path) -> io::Result<String> {
 }
 
 #[cfg(test)]
+mod prop_tests;
+#[cfg(test)]
 mod tests;

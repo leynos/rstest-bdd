@@ -189,3 +189,26 @@ fn invalidating_reports_the_stamp_it_removed_and_says_nothing_about_an_absent_on
         "an already-absent stamp is not news: {quiet:?}"
     );
 }
+
+/// An absent stamp directory is as quiet as an absent stamp file.
+///
+/// `invalidate_reported` opens the containing directory before naming the
+/// stamp. A preparation whose directory was never created therefore reaches
+/// the `NotFound` branch for the directory itself; the caller is still
+/// refuting a claim, so the answer must be `Ok` and silent.
+#[test]
+fn invalidating_with_an_absent_directory_is_quiet() {
+    let (directory, preparation, _environment) =
+        scratch_preparation().expect("the scratch preparation fixture");
+    fs::remove_dir_all(&preparation.directory).expect("remove the preparation directory");
+    let mut messages = Vec::new();
+
+    invalidate_reported(&preparation, collecting(&mut messages))
+        .expect("an absent directory is not a removal failure");
+
+    assert!(
+        messages.is_empty(),
+        "a directory that was never created is not news: {messages:?}"
+    );
+    drop(directory);
+}
