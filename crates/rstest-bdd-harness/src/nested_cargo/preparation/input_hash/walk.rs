@@ -106,7 +106,13 @@ struct Entry<'a> {
 /// an entry named `.` below itself, which lets the same walk classify and
 /// descend it without a special path type.
 fn open_entry(path: &Path) -> io::Result<(Dir, OsString)> {
-    if path.file_name().is_some() {
+    // Splitting a root into its parent and final name would forget that the
+    // caller spelled it as a directory. The operating system refuses `file/`
+    // and `file/.` before the walk classifies anything, and it follows a link
+    // spelled that way to the directory it names; resolving the whole path
+    // keeps both answers. The no-final-component case (a root ending in `..`)
+    // needs the same treatment.
+    if path.file_name().is_some() && !authority::requires_directory(path) {
         return authority::open_parent(path);
     }
     let resolved = authority::canonical_path(path)?;
@@ -184,15 +190,11 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
 /// entry that exists but cannot be read.
 fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
     entry.name.to_string_lossy().hash(walk.hasher);
-    // A named symlink root contributes the same provenance an ordinary named
-    // file does: the directory the link lives in is what resolves a relative
-    // path-valued key in a Cargo configuration, so relocating the link changes
-    // the build even when its target and contents do not. Walking a link found
-    // below a root is covered by the names above it, exactly as for a file.
-    if walk.ancestors.is_empty() {
-        PROVENANCE_KIND.hash(walk.hasher);
-        entry.path.to_string_lossy().hash(walk.hasher);
-    }
+    // A named symlink root contributes its name and its target, exactly as it
+    // did before the capability conversion. Recording the link's own path as
+    // provenance would change the digest for the same tree — a regression the
+    // plan forbids — so the relocation safeguard stays limited to ordinary
+    // named files, whose base behaviour included it.
     // Read the link through the capability that listed it, so the target is
     // the one that directory contained rather than whatever the logical path
     // names after a replacement. A relative target is resolved against the

@@ -133,6 +133,39 @@ fn a_written_stamp_is_found_and_a_missing_one_is_not() {
     );
 }
 
+/// A stamp reached through an outward link still matches.
+///
+/// The preparation directory can hold the stamp as a symbolic link to another
+/// tree, and `fs::read_to_string` followed it before the capability
+/// conversion. A capability refuses to follow a link out of its root, so the
+/// read must fall back to the authority boundary; otherwise a matching stamp
+/// becomes unreadable and changes the admission outcome.
+#[cfg(unix)]
+#[test]
+fn a_stamp_reached_through_an_outward_link_matches() {
+    let preparation = tempfile::tempdir().expect("preparation directory");
+    let shared = tempfile::tempdir().expect("shared directory");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let target = shared.path().join("stamp");
+    write_stamp(
+        &target,
+        &render(&fingerprint, &[vec!["liba.rlib".to_owned()]]),
+    )
+    .expect("write the shared stamp");
+    let link = preparation.path().join(".unit.rstest-bdd-prepared");
+    std::os::unix::fs::symlink(&target, &link).expect("link the stamp");
+
+    let found = matching_stamp(&link, &fingerprint)
+        .expect("a readable stamp is not a read failure")
+        .expect("the linked stamp must match");
+
+    assert_eq!(
+        found.recorded,
+        vec![vec!["liba.rlib".to_owned()]],
+        "the linked stamp must contribute its recorded names"
+    );
+}
+
 /// Writing a stamp creates the directory chain that will hold it.
 ///
 /// A cold preparation stamps a directory that does not exist yet, and a
