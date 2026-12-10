@@ -9,6 +9,7 @@ pub mod execution;
 mod macros;
 mod skip;
 mod skip_outcome;
+mod step_failure;
 #[doc(hidden)]
 pub mod step_return;
 
@@ -290,29 +291,7 @@ pub enum StepError {
     },
 }
 
-/// Context interpolated into a localized step failure message.
-struct StepFailureContext<'a> {
-    /// Fluent identifier for the diagnostic.
-    id: &'a str,
-    /// Pattern text used when invoking the step.
-    pattern: &'a str,
-    /// Name of the step function.
-    function: &'a str,
-    /// Detail rendered for the failure.
-    message: &'a str,
-}
-
-/// Render a Fluent message interpolating a step's pattern, function and detail.
-fn rendered_step_context(
-    loader: &FluentLanguageLoader,
-    context: &StepFailureContext<'_>,
-) -> String {
-    localization::message_with_loader(loader, context.id, |args| {
-        args.set("pattern", context.pattern.to_owned());
-        args.set("function", context.function.to_owned());
-        args.set("message", context.message.to_owned());
-    })
-}
+use step_failure::{StepFailureContext, rendered_step_context};
 
 impl StepError {
     /// Render the error message using the provided Fluent loader.
