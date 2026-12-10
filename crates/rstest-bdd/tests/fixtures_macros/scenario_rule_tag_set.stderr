@@ -1,0 +1,5 @@
+error: scenario named "Rule case" does not match tag expression `@direct-tag`; available tags: @feature-tag, @rule-tag, @rule-case-tag
+ --> tests/fixtures_macros/scenario_rule_tag_set.rs:8:80
+  |
+8 | #[scenario(path = "rule_tag_not_inherited.feature", name = "Rule case", tags = "@direct-tag")]
+  |                                                                                ^^^^^^^^^^^^^

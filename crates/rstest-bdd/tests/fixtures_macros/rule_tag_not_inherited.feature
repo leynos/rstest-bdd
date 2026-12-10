@@ -7,5 +7,6 @@ Feature: Rule tags
 
   @rule-tag
   Rule: Nested
+    @rule-case-tag
     Scenario: Rule case
       Given a precondition

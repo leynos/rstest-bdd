@@ -117,6 +117,7 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_duplicate_name_rule.rs"),
         MacroFixtureCase::from("scenario_tags_no_match.rs"),
         MacroFixtureCase::from("scenario_direct_rule_tag_mismatch.rs"),
+        MacroFixtureCase::from("scenario_rule_tag_set.rs"),
         MacroFixtureCase::from("step_macros_invalid_identifier.rs"),
         MacroFixtureCase::from("step_tuple_pattern.rs"),
         MacroFixtureCase::from("step_struct_pattern.rs"),
