@@ -17,6 +17,7 @@ const CASES: &[ChildCase] = &[
             "test scenarios::row_tags_all::case_1 ... ok",
             "test scenarios::row_tags_all::case_2 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -27,6 +28,7 @@ const CASES: &[ChildCase] = &[
             "test scenarios::row_tags_all::case_1 ... ok",
             "test scenarios::row_tags_all::case_2 ... FAILED",
         ],
+        expected_assertions: &[],
         should_fail: true,
     },
     ChildCase {
@@ -34,6 +36,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_optional::",
         fail_on_skipped: false,
         expected_results: &["test scenarios::row_tags_optional::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -41,6 +44,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_optional::",
         fail_on_skipped: true,
         expected_results: &["test scenarios::row_tags_optional::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -48,6 +52,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_required::",
         fail_on_skipped: false,
         expected_results: &["test scenarios::row_tags_required::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -55,6 +60,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_required::",
         fail_on_skipped: true,
         expected_results: &["test scenarios::row_tags_required::case_1 ... FAILED"],
+        expected_assertions: &[],
         should_fail: true,
     },
     ChildCase {
@@ -65,6 +71,7 @@ const CASES: &[ChildCase] = &[
             "test scenarios::row_tags_no_placeholders::case_1 ... ok",
             "test scenarios::row_tags_no_placeholders::case_2 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -75,6 +82,7 @@ const CASES: &[ChildCase] = &[
             "test scenarios::row_tags_no_placeholders::case_1 ... ok",
             "test scenarios::row_tags_no_placeholders::case_2 ... FAILED",
         ],
+        expected_assertions: &[],
         should_fail: true,
     },
     ChildCase {
@@ -82,6 +90,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_no_placeholders_optional::",
         fail_on_skipped: false,
         expected_results: &["test scenarios::row_tags_no_placeholders_optional::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -89,6 +98,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_no_placeholders_optional::",
         fail_on_skipped: true,
         expected_results: &["test scenarios::row_tags_no_placeholders_optional::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -96,6 +106,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_no_placeholders_required::",
         fail_on_skipped: false,
         expected_results: &["test scenarios::row_tags_no_placeholders_required::case_1 ... ok"],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -103,6 +114,7 @@ const CASES: &[ChildCase] = &[
         filter: "scenarios::row_tags_no_placeholders_required::",
         fail_on_skipped: true,
         expected_results: &["test scenarios::row_tags_no_placeholders_required::case_1 ... FAILED"],
+        expected_assertions: &[],
         should_fail: true,
     },
 ];

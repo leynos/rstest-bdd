@@ -186,6 +186,16 @@ impl HarnessAdapter for RowTagHarness {
                 assert_trailing_step_bypassed(&case);
             }
         }
+        if forced_failure {
+            // The resumed panic below and an assertion panic would both make
+            // libtest report FAILED. This marker, printed only after every
+            // assertion passed, is what the parent matrix requires.
+            println!(
+                "{}: {}",
+                super::row_tag_child_matrix::ASSERTION_MARKER,
+                case.name
+            );
+        }
         drop(guard);
 
         match outcome {

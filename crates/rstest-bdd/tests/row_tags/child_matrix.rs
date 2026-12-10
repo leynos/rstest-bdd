@@ -15,6 +15,7 @@ const CASES: &[ChildCase] = &[
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... ok",
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_2 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -25,6 +26,7 @@ const CASES: &[ChildCase] = &[
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... ok",
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_2 ... FAILED",
         ],
+        expected_assertions: &["Check <provider>"],
         should_fail: true,
     },
     ChildCase {
@@ -34,6 +36,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test optional_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -43,6 +46,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test optional_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -52,6 +56,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test required_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -61,6 +66,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test required_rows::row_tags_scenarios::row_tags_check_provider::case_1 ... FAILED",
         ],
+        expected_assertions: &["Check <provider>"],
         should_fail: true,
     },
     ChildCase {
@@ -71,6 +77,7 @@ const CASES: &[ChildCase] = &[
             "test all_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... ok",
             "test all_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_2 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -81,6 +88,7 @@ const CASES: &[ChildCase] = &[
             "test all_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... ok",
             "test all_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_2 ... FAILED",
         ],
+        expected_assertions: &["Rows without placeholders"],
         should_fail: true,
     },
     ChildCase {
@@ -90,6 +98,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test optional_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -99,6 +108,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test optional_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -108,6 +118,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test required_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -117,6 +128,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test required_rows::row_tags_scenarios::row_tags_rows_without_placeholders::case_1 ... FAILED",
         ],
+        expected_assertions: &["Rows without placeholders"],
         should_fail: true,
     },
     ChildCase {
@@ -126,6 +138,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test all_rows::row_tags_scenarios::row_tags_pass_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -135,6 +148,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test all_rows::row_tags_scenarios::row_tags_pass_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -144,6 +158,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test all_rows::row_tags_scenarios::row_tags_bypass_provider::case_1 ... ok",
         ],
+        expected_assertions: &[],
         should_fail: false,
     },
     ChildCase {
@@ -153,6 +168,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test all_rows::row_tags_scenarios::row_tags_bypass_provider::case_1 ... FAILED",
         ],
+        expected_assertions: &["Bypass <provider>"],
         should_fail: true,
     },
 ];
