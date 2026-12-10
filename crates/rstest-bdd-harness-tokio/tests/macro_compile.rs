@@ -7,6 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 use rstest_bdd_harness::{
@@ -265,36 +266,49 @@ fn awaits_inside_a_synchronous_scenario_body() {
 }
 "#;
 
+/// Wall-clock bound for one timed test-mode check.
+///
+/// A check over a graph the preparation warmed finishes in seconds; this
+/// turns a hang, or a cold build that still escaped preparation, into a named
+/// failure with the captured output rather than a runner timeout.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// Compile *source* as an integration test target of the prepared crate.
 fn run_generated_test(
     root: &Path,
     name: &str,
     source: &str,
+    timeout: Duration,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
     let tests_dir = root.join("tests");
     fs::create_dir_all(&tests_dir)?;
     let path = tests_dir.join(format!("{name}.rs"));
     fs::write(&path, source)?;
-    // Build into the workspace target, not the shared trybuild target: a
-    // preparation family stamps the whole trybuild tree, so writing build
-    // directories there would invalidate a sibling family's stamp.
-    let Some(target_dir) = root.parent().and_then(Path::parent).and_then(Path::parent) else {
+    // Build into a target of this check's own, not the shared trybuild target:
+    // a preparation family stamps the whole trybuild tree, so writing build
+    // directories there would invalidate a sibling family's stamp. A dedicated
+    // target also keeps the nested-rebuild suite's `cargo clean -p` in the
+    // workspace target from evicting this graph mid-check. The preparation
+    // compiles both sources here, so the timed assertions start from a warm
+    // graph rather than rebuilding it inside their deadline.
+    let Some(workspace_target) = root.parent().and_then(Path::parent).and_then(Path::parent) else {
         return Err(std::io::Error::other("the generated crate has no workspace target").into());
     };
+    let target_dir = workspace_target.join("tests").join("generated-check");
     let mut command = Command::new(env!("CARGO"));
     // The filtered environment drops `CARGO_MAKEFLAGS`, whose jobserver a
     // nested process cannot open, and the outer crate's `CARGO_PKG_*` values.
     let environment =
-        nested_cargo::env_for_directory(target_dir, nested_cargo::ProfileDestination::Caller)?;
+        nested_cargo::env_for_directory(&target_dir, nested_cargo::ProfileDestination::Caller)?;
     environment.apply_to(&mut command);
     command
         .current_dir(root)
-        .env("CARGO_TARGET_DIR", target_dir)
+        .env("CARGO_TARGET_DIR", &target_dir)
         .env("CARGO_NET_OFFLINE", "true")
         // `check --test` type-checks the generated `#[test]` bodies without
         // building the package's compile-fail fixture bins.
         .args(["check", "--offline", "--locked", "--test", name]);
-    let result = nested_cargo::run_bounded(&mut command);
+    let result = nested_cargo::run_bounded_with_timeout(&mut command, timeout);
     let cleanup = fs::remove_file(&path);
     match result {
         Ok(output) => {
@@ -310,33 +324,65 @@ fn run_generated_test(
     }
 }
 
+/// Compile both generated scenarios in test mode and check the outcomes.
+///
+/// The preparation calls this to warm the check's target, which is separate
+/// from the shared trybuild and workspace targets, and to fail early when the
+/// generated crate's test-mode graph is unusable; it passes its own longer
+/// command bound because that build may be cold. The timed test calls it
+/// again for the same assertions with [`CHECK_TIMEOUT`], which a warm graph
+/// meets comfortably.
+fn compile_generated_test_mode(
+    root: &Path,
+    timeout: Duration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let positive = run_generated_test(
+        root,
+        "generated_harness_blocks",
+        TEST_MODE_POSITIVE,
+        timeout,
+    )?;
+    let positive_stderr = String::from_utf8_lossy(&positive.stderr);
+    if !positive.status.success() {
+        return Err(std::io::Error::other(format!(
+            "the positive harness scenarios must compile in test mode: {positive_stderr}"
+        ))
+        .into());
+    }
+
+    let negative = run_generated_test(
+        root,
+        "generated_harness_await",
+        TEST_MODE_AWAIT_REJECTED,
+        timeout,
+    )?;
+    let negative_stderr = String::from_utf8_lossy(&negative.stderr);
+    if negative.status.success() {
+        return Err(std::io::Error::other(format!(
+            "a synchronous harness body must reject `.await` in test mode: {negative_stderr}"
+        ))
+        .into());
+    }
+    if !negative_stderr.contains("E0728") {
+        return Err(std::io::Error::other(format!(
+            "the rejection must be E0728: {negative_stderr}"
+        ))
+        .into());
+    }
+    if !negative_stderr.contains("await` is only allowed inside `async` functions and blocks") {
+        return Err(std::io::Error::other(format!(
+            "the rejection must name the async requirement: {negative_stderr}"
+        ))
+        .into());
+    }
+    Ok(())
+}
+
 #[test]
 #[serial]
 fn generated_harness_scenarios_type_check_in_test_mode() -> Result<(), Box<dyn std::error::Error>> {
     preparation::tree().ensure_prepared(preparation::prepare)?;
     stage_trybuild_support_files()?;
     let root = preparation::generated_crate_root()?;
-
-    let positive = run_generated_test(&root, "generated_harness_blocks", TEST_MODE_POSITIVE)?;
-    let positive_stderr = String::from_utf8_lossy(&positive.stderr);
-    assert!(
-        positive.status.success(),
-        "the positive harness scenarios must compile in test mode: {positive_stderr}"
-    );
-
-    let negative = run_generated_test(&root, "generated_harness_await", TEST_MODE_AWAIT_REJECTED)?;
-    let negative_stderr = String::from_utf8_lossy(&negative.stderr);
-    assert!(
-        !negative.status.success(),
-        "a synchronous harness body must reject `.await` in test mode: {negative_stderr}"
-    );
-    assert!(
-        negative_stderr.contains("E0728"),
-        "the rejection must be E0728: {negative_stderr}"
-    );
-    assert!(
-        negative_stderr.contains("await` is only allowed inside `async` functions and blocks"),
-        "the rejection must name the async requirement: {negative_stderr}"
-    );
-    Ok(())
+    compile_generated_test_mode(&root, CHECK_TIMEOUT)
 }

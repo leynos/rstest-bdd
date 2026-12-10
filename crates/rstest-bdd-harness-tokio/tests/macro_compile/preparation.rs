@@ -12,12 +12,18 @@
 //! The timed test gates on the stamp this writes, so a run that skipped the
 //! preparation fails immediately naming the preparation command rather than
 //! spending its deadline on a cold build.
+//!
+//! The same preparation compiles the two test-mode sources into the dedicated
+//! target the test-mode assertion uses. That target is neither the shared
+//! trybuild tree nor the workspace target, so warming it here cannot disturb a
+//! sibling family's stamp or be disturbed by the nested-rebuild suite's
+//! `cargo clean -p`.
 
 use std::io;
 
 use rstest_bdd_harness::{
     macrotest_support::{TrybuildTree, reject_trybuild_filter},
-    nested_cargo::PreparationSummary,
+    nested_cargo::{self, PreparationSummary},
 };
 
 use super::stage_trybuild_support_files;
@@ -75,7 +81,7 @@ pub(super) fn generated_crate_root() -> Result<std::path::PathBuf, Box<dyn std::
 /// stamp honest if one is ever added.
 fn variant() -> String { "no-features".to_owned() }
 
-/// Stage support files and compile the probe into the generated crate.
+/// Stage support files, compile the probes, and warm the test-mode target.
 ///
 /// Staging runs first because the probe's `#[scenario(path = "...")]` resolves
 /// its feature file against the generated crate's manifest directory, exactly
@@ -104,6 +110,14 @@ pub(super) fn prepare() -> io::Result<PreparationSummary> {
     let compile_fail_probe = trybuild::TestCases::new();
     compile_fail_probe.compile_fail(COMPILE_FAIL_PROBE);
     drop(compile_fail_probe);
+    // Warm the target the test-mode assertion compiles into, so that assertion
+    // never folds a cold build of the generated crate's graph into its own
+    // deadline. Running the same checks here also proves the graph usable
+    // before the timed test is admitted.
+    let generated_root =
+        generated_crate_root().map_err(|error| io::Error::other(error.to_string()))?;
+    super::compile_generated_test_mode(&generated_root, nested_cargo::PREPARATION_COMMAND_TIMEOUT)
+        .map_err(|error| io::Error::other(error.to_string()))?;
     // `trybuild` streams its nested Cargo's output to this process's own
     // streams, so the unit count cannot be captured here. The preparation log
     // still records the elapsed time, which is the figure the timeout budget is
@@ -115,7 +129,8 @@ pub(super) fn prepare() -> io::Result<PreparationSummary> {
 #[test]
 #[serial_test::serial]
 fn nested_fixture_preparation() {
-    tree().prepare_now(prepare).expect(
-        "the Tokio harness trybuild tree should prepare; the probe is a compile-pass fixture",
-    );
+    tree().prepare_now(prepare).expect(concat!(
+        "the Tokio harness trybuild tree and its test-mode graph should prepare; ",
+        "the probes are a compile-pass and a compile-fail fixture",
+    ));
 }
