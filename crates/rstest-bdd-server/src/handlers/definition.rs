@@ -169,7 +169,7 @@ fn process_feature_index(
             // here would bypass the `WorkspaceRoot` capability boundary and
             // could observe text newer than the index, shifting the reported
             // ranges away from the indexed steps.
-            range: span_to_lsp_range(&feature_index.line_index, step.span),
+            range: span_to_lsp_range(feature_index.line_index(), step.span),
         })
         .collect()
 }

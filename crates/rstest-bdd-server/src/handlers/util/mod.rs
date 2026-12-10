@@ -20,6 +20,7 @@ use line_index::{LineCol, LineIndex, TextRange, TextSize, WideEncoding, WideLine
 // Re-export for backwards compatibility
 pub use crate::util::byte_col_to_utf16_col;
 use crate::{
+    indexing::FeatureFileIndex,
     lsp::{Position, Range},
     util::{MAX_LINE_INDEX_SOURCE_LEN, utf16_code_units},
 };
@@ -97,7 +98,7 @@ pub fn span_to_lsp_range(index: &LineIndex, span: Span) -> Range {
 /// Convert a `gherkin::Span` (byte offsets) to an `lsp::Range` (0-based line/col).
 ///
 /// This adapter builds a temporary [`LineIndex`] from `source`. Callers that
-/// already hold a cached index should call [`span_to_lsp_range`] instead.
+/// already hold a feature index should call [`span_to_lsp_range`] instead.
 ///
 /// # Arguments
 ///
@@ -124,7 +125,10 @@ pub fn gherkin_span_to_lsp_range(source: &str, span: Span) -> Range {
     span_to_lsp_range(&LineIndex::new(source), span)
 }
 
-/// Convert an LSP position to a byte offset using a cached line index.
+/// Convert an LSP position to a byte offset in an indexed feature file.
+///
+/// The conversion uses the index's cached [`LineIndex`] and the exact source
+/// text it was built from, so the two cannot be supplied inconsistently.
 ///
 /// The LSP specification defines character positions as UTF-16 code unit
 /// offsets. Characters outside the BMP (code points > 0xFFFF) require two
@@ -140,24 +144,34 @@ pub fn gherkin_span_to_lsp_range(source: &str, span: Span) -> Range {
 /// # Examples
 ///
 /// ```
-/// use line_index::LineIndex;
-/// use rstest_bdd_server::{handlers::util::position_to_byte_offset, lsp::Position};
+/// use std::path::PathBuf;
+///
+/// use rstest_bdd_server::{
+///     handlers::util::position_to_byte_offset,
+///     indexing::index_feature_source,
+///     lsp::Position,
+/// };
 ///
 /// let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
-/// let index = LineIndex::new(source);
+/// let index = index_feature_source(PathBuf::from("demo.feature"), source).expect("valid feature");
 ///
 /// // Line 2, column 4 is where "Given" starts.
 /// let offset = position_to_byte_offset(&index, Position::new(2, 4));
 /// assert_eq!(offset, 32, "\"Given\" starts at byte 32");
 /// ```
 #[must_use]
-pub fn position_to_byte_offset(index: &LineIndex, position: Position) -> usize {
+pub fn position_to_byte_offset(index: &FeatureFileIndex, position: Position) -> usize {
+    position_to_byte_offset_in(index.line_index(), index.source(), position)
+}
+
+/// Convert an LSP position using a line index and the source it covers.
+fn position_to_byte_offset_in(index: &LineIndex, source: &str, position: Position) -> usize {
     let line = position.line;
     let Some(line_range) = index.line(line) else {
         return usize::from(index.len());
     };
     let line_start = usize::from(line_range.start());
-    let content_end = line_content_end(index, line, line_range);
+    let content_end = line_content_end(index, line, line_range, source);
     let content_col = u32::try_from(content_end.saturating_sub(line_start)).unwrap_or(u32::MAX);
     let wide_content_col = index
         .to_wide(
@@ -189,8 +203,8 @@ pub fn position_to_byte_offset(index: &LineIndex, position: Position) -> usize {
 /// Convert an LSP Position to a byte offset in the source text.
 ///
 /// This is the inverse of `byte_offset_to_position`. It builds a temporary
-/// [`LineIndex`] from `source`; callers that already hold a cached index should
-/// call [`position_to_byte_offset`] instead.
+/// [`LineIndex`] from `source`; callers that already hold a feature index
+/// should call [`position_to_byte_offset`] instead.
 ///
 /// The clamping and surrogate-pair behaviour matches [`position_to_byte_offset`].
 ///
@@ -214,7 +228,7 @@ pub fn lsp_position_to_byte_offset(source: &str, position: Position) -> usize {
     if needs_linear_fallback(source.len()) {
         return fallback_position_to_byte_offset(source, position);
     }
-    position_to_byte_offset(&LineIndex::new(source), position)
+    position_to_byte_offset_in(&LineIndex::new(source), source, position)
 }
 
 /// Return whether `source_len` exceeds the line index's supported length.
@@ -248,7 +262,10 @@ fn line_bounds(source: &str, line: u32) -> Option<(usize, usize)> {
     let mut line_start = 0usize;
     for (index, segment) in source.split_inclusive('\n').enumerate() {
         if index == target {
-            let line_len = segment.strip_suffix('\n').map_or(segment.len(), str::len);
+            let line_len = segment
+                .strip_suffix("\r\n")
+                .or_else(|| segment.strip_suffix('\n'))
+                .map_or(segment.len(), str::len);
             return Some((line_start, line_len));
         }
         line_start += segment.len();
@@ -302,19 +319,25 @@ fn fallback_byte_offset_to_position(source: &str, byte_offset: usize) -> Positio
     Position::new(saturating_u32(line), saturating_u32(col))
 }
 
-/// Return the byte offset of the end of `line`, excluding its trailing newline.
+/// Return the byte offset of the end of `line`, excluding its line terminator.
 ///
-/// A line ends with a newline exactly when a subsequent line exists in the
-/// index, so the line range can drop its final byte in that case.
-fn line_content_end(index: &LineIndex, line: u32, line_range: TextRange) -> usize {
-    let has_newline = line
+/// A line ends with a terminator exactly when a subsequent line exists in the
+/// index, so the line range can drop its final byte in that case. A `\n`
+/// preceded by `\r` drops both bytes, matching how LSP clients count CRLF
+/// line endings.
+fn line_content_end(index: &LineIndex, line: u32, line_range: TextRange, source: &str) -> usize {
+    let has_terminator = line
         .checked_add(1)
         .is_some_and(|next| index.line(next).is_some());
     let end = usize::from(line_range.end());
-    if has_newline {
-        end.saturating_sub(1)
+    if !has_terminator {
+        return end;
+    }
+    let before_newline = end.saturating_sub(1);
+    if source.as_bytes().get(before_newline.saturating_sub(1)) == Some(&b'\r') {
+        before_newline.saturating_sub(1)
     } else {
-        end
+        before_newline
     }
 }
 

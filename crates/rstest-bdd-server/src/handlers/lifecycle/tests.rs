@@ -280,7 +280,7 @@ async fn initialize_async_installs_workspace_capability_through_router_event() {
             handle_deferred_document_saves_indexed(state, event);
             let indexed_source = state
                 .feature_index(&feature_path_for_router)
-                .map(|index| index.source.clone());
+                .map(|index| index.source().to_owned());
             assert!(
                 installed_sender.send(indexed_source).is_ok(),
                 "test must receive workspace replay status"

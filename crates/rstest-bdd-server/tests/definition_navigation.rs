@@ -22,6 +22,9 @@ use rstest_bdd_server::{
 };
 use tempfile::TempDir;
 
+#[path = "definition_navigation/utf16_ranges.rs"]
+mod utf16_ranges;
+
 /// Helper to create `GotoDefinitionParams` for a given URI and position.
 fn make_params(uri: Url, line: u32, character: u32) -> GotoDefinitionParams {
     GotoDefinitionParams {

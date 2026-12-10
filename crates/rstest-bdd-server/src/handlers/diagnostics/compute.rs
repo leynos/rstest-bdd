@@ -71,7 +71,7 @@ pub(super) fn build_step_diagnostic(
 ) -> Diagnostic {
     let range = spec
         .custom_range
-        .unwrap_or_else(|| span_to_lsp_range(&feature_index.line_index, step.span));
+        .unwrap_or_else(|| span_to_lsp_range(feature_index.line_index(), step.span));
 
     Diagnostic {
         range,

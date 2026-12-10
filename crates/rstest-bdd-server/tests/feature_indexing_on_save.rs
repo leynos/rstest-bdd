@@ -88,7 +88,10 @@ fn did_save_normalizes_disk_feature_source(
     let index = state_for_workspace
         .feature_index(&path)
         .expect("feature index cached");
-    assert!(index.source.ends_with('\n'));
+    assert!(
+        index.source().ends_with('\n'),
+        "the saved source must retain its trailing newline"
+    );
 }
 
 #[rstest]
