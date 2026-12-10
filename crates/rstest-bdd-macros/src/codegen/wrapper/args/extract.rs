@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use proc_macro2::TokenTree;
 use quote::ToTokens;
+use syn::spanned::Spanned;
 
 use super::{
     ExtractedArgs,
@@ -20,7 +21,9 @@ use super::{
         classify_harness_context,
         classify_step_struct,
         extract_step_struct_attribute,
+        harness_extractor::{self, ParamLabel},
     },
+    harness_borrow,
 };
 
 /// Compute a best-effort span for a parameter pattern.
@@ -62,30 +65,50 @@ fn span_for_token_tree(token: &TokenTree) -> proc_macro2::Span {
     }
 }
 
-/// Provides the internal `next_typed_argument` operation.
+/// The admitted shape of one typed parameter's pattern.
+///
+/// `Debug` is derived so tests can call `expect_err` on the parser result; the
+/// value only matters for its span or identifier, never for its formatting.
+#[derive(Debug)]
+enum ArgPattern {
+    /// A simple identifier, with or without `mut` or `ref`.
+    Ident(syn::Ident),
+    /// A wildcard, which only the extractor stage may claim.
+    Wildcard(proc_macro2::Span),
+}
+
+/// Reject a pattern the pipeline cannot classify.
+fn unsupported_pattern(pattern: &syn::Pat) -> syn::Error {
+    let rendered = pattern.to_token_stream().to_string();
+    syn::Error::new(
+        span_for_pattern(pattern),
+        format!(
+            "unsupported parameter pattern `{rendered}`; use a simple identifier (e.g., `arg: T`)"
+        ),
+    )
+}
+
+/// Split one parameter into its type, span information, and admitted pattern.
+///
+/// Receivers are rejected here. Identifiers are admitted as before. A wildcard
+/// is admitted tentatively and rejected by the caller unless the extractor
+/// stage claims it (D17); every other pattern keeps today's diagnostic.
 fn next_typed_argument(
     input: &mut syn::FnArg,
-) -> syn::Result<(&mut syn::PatType, syn::Ident, syn::Type)> {
+) -> syn::Result<(&mut syn::PatType, ArgPattern, syn::Type)> {
     let syn::FnArg::Typed(arg) = input else {
         return Err(syn::Error::new_spanned(
             input,
             "methods are not supported; remove `self` from step functions",
         ));
     };
-    let pat = match &*arg.pat {
-        syn::Pat::Ident(pat_ident) => pat_ident.ident.clone(),
-        other => {
-            let pattern = other.to_token_stream().to_string();
-            return Err(syn::Error::new(
-                span_for_pattern(other),
-                format!(
-                    "unsupported parameter pattern `{pattern}`; use a simple identifier (e.g., `arg: T`)"
-                ),
-            ));
-        }
+    let pattern = match &*arg.pat {
+        syn::Pat::Ident(pat_ident) => ArgPattern::Ident(pat_ident.ident.clone()),
+        syn::Pat::Wild(wild) => ArgPattern::Wildcard(wild.span()),
+        other => return Err(unsupported_pattern(other)),
     };
     let ty = (*arg.ty).clone();
-    Ok((arg, pat, ty))
+    Ok((arg, pattern, ty))
 }
 
 /// Classifies an argument as a special argument (datatable or docstring) before
@@ -121,7 +144,34 @@ fn classify_argument(
     input: &mut syn::FnArg,
     placeholders: &mut HashSet<String>,
 ) -> syn::Result<()> {
-    let (arg, pat, ty) = next_typed_argument(input)?;
+    let (arg, pattern, ty) = next_typed_argument(input)?;
+    if !harness_extractor::reads_opt_out(arg)
+        && let Some(request) = harness_extractor::extractor_shape(&ty)
+    {
+        let label = match pattern {
+            ArgPattern::Ident(ident) => ParamLabel::Named(ident),
+            ArgPattern::Wildcard(span) => ParamLabel::Wildcard {
+                position: state.args.len() + 1,
+                span,
+            },
+        };
+        return harness_extractor::classify_harness_extractor(
+            state,
+            arg,
+            label,
+            placeholders,
+            request,
+        );
+    }
+    let pat = match pattern {
+        ArgPattern::Ident(ident) => ident,
+        ArgPattern::Wildcard(span) => {
+            return Err(syn::Error::new(
+                span,
+                "unsupported parameter pattern `_`; use a simple identifier (e.g., `arg: T`)",
+            ));
+        }
+    };
     if extract_step_struct_attribute(arg)? {
         return classify_step_struct(state, arg, placeholders);
     }
@@ -199,6 +249,7 @@ pub fn extract_args(
     for input in &mut func.sig.inputs {
         classify_argument(&mut state, input, placeholders)?;
     }
+    harness_borrow::check_harness_borrows(&state.args)?;
     if !placeholders.is_empty() {
         let mut missing: Vec<_> = placeholders.iter().cloned().collect();
         missing.sort();

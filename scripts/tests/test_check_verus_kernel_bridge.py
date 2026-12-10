@@ -1,0 +1,138 @@
+"""Failure-driven coverage for the Verus kernel bridge check."""
+
+import os
+from pathlib import Path
+
+import pytest
+from check_verus_kernel_bridge import BridgeError, check_bridge
+
+KERNEL = Path(
+    "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+)
+
+GATED_TYPES = """\
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HarnessAccess {
+    Shared,
+    Exclusive,
+}
+
+#[derive(Clone, Copy)]
+pub struct BorrowConflict {
+    pub request: usize,
+    pub earlier: usize,
+}
+
+}
+"""
+
+SHIPPED_TYPES = """\
+#[cfg(not(verus_keep_ghost))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HarnessAccess {
+    Shared,
+    Exclusive,
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[derive(Clone, Copy)]
+pub struct BorrowConflict {
+    pub request: usize,
+    pub earlier: usize,
+}
+"""
+
+KERNEL_BODY = """\
+/// Decide the first harness-borrow conflict in a signature.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    result => ensures crate::spec::kernel_contract(requests@, result),
+))]
+pub fn first_harness_conflict(
+    requests: &[Option<HarnessAccess>],
+) -> Option<BorrowConflict> {
+    let _ = requests;
+    None
+}
+"""
+
+
+def write_tree(
+    root: Path, *, preamble: str | None = None, kernel: str | None = None
+) -> Path:
+    """Write a minimal proof tree and return the kernel path."""
+    kernel_path = root / KERNEL
+    kernel_path.parent.mkdir(parents=True)
+    types = GATED_TYPES + "\n" + SHIPPED_TYPES if preamble is None else preamble
+    content = KERNEL_BODY if kernel is None else kernel
+    kernel_path.write_text(types + "\n" + content)
+    proof_root = root / "verus/harness_borrow/main.rs"
+    proof_root.parent.mkdir(parents=True)
+    relative = os.path.relpath(kernel_path, proof_root.parent)
+    proof_root.write_text(
+        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+    return kernel_path
+
+
+def test_matching_tree_passes(tmp_path: Path) -> None:
+    """The fixture that mirrors the real declarations is accepted."""
+    write_tree(tmp_path)
+
+    check_bridge(tmp_path)
+
+
+def test_missing_path_attribute_is_refused(tmp_path: Path) -> None:
+    """A proof root that imports the kernel without `#[path]` is refused."""
+    write_tree(tmp_path)
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    proof_root.write_text("mod kernel;\n\nfn main() {}\n", encoding="utf-8")
+
+    with pytest.raises(BridgeError, match="does not import a module named kernel"):
+        check_bridge(tmp_path)
+
+
+def test_renamed_path_is_refused(tmp_path: Path) -> None:
+    """A `#[path]` naming a copy outside the production location is refused."""
+    write_tree(tmp_path)
+    copy = tmp_path / "elsewhere/kernel.rs"
+    copy.parent.mkdir()
+    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    relative = os.path.relpath(copy, proof_root.parent)
+    proof_root.write_text(
+        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="expected"):
+        check_bridge(tmp_path)
+
+
+def test_missing_symbol_is_refused(tmp_path: Path) -> None:
+    """A kernel without the decided function is refused."""
+    write_tree(tmp_path, kernel="/// Nothing to see here.\npub fn other() {}\n")
+
+    with pytest.raises(BridgeError, match="does not declare first_harness_conflict"):
+        check_bridge(tmp_path)
+
+
+def test_one_token_divergence_is_refused(tmp_path: Path) -> None:
+    """A one-variant divergence between the branches is refused."""
+    diverged = GATED_TYPES.replace("Shared,", "SharedBorrow,")
+    write_tree(tmp_path, preamble=diverged + "\n" + SHIPPED_TYPES)
+
+    with pytest.raises(BridgeError, match="HarnessAccess declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def test_missing_contract_attribute_is_refused(tmp_path: Path) -> None:
+    """A kernel without the verified contract attribute is refused."""
+    body = KERNEL_BODY.replace("kernel_contract", "unverified_contract")
+    write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified kernel contract"):
+        check_bridge(tmp_path)
