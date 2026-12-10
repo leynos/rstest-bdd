@@ -29,7 +29,7 @@ pub(crate) use config::{cargo_config_inputs_with, resolve_cargo_home};
 // The sorted-walk seam its cases drive directly. It has no production caller
 // outside the walk, so a release build does not carry the re-export.
 #[cfg(test)]
-pub(super) use walk::{hash_names, hash_sorted};
+pub(super) use walk::{Walk, hash_names, hash_sorted};
 
 /// Hash the inputs a preparation family's artefacts derive from.
 ///

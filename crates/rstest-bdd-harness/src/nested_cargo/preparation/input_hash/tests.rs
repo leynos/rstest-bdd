@@ -20,7 +20,7 @@ use std::{collections::hash_map::DefaultHasher, ffi::OsString, fs, hash::Hasher,
 
 use cap_std::{ambient_authority, fs::Dir};
 
-use super::{hash_names, hash_sorted, input_hash};
+use super::{Walk, hash_names, hash_sorted, input_hash};
 
 /// The same entries hash the same whatever order the directory listed
 /// them in.
@@ -79,21 +79,27 @@ fn hash_names_sorts_a_listing_whatever_order_it_arrives_in() -> io::Result<()> {
     let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
 
     let mut listed = DefaultHasher::new();
-    hash_names(
-        &capability,
-        directory.path(),
-        vec![OsString::from("beta"), OsString::from("alpha")],
-        &mut listed,
-        &mut Vec::new(),
-    )?;
+    {
+        let mut ancestors = Vec::new();
+        let mut walk = Walk::new(&mut listed, &mut ancestors);
+        hash_names(
+            &capability,
+            directory.path(),
+            vec![OsString::from("beta"), OsString::from("alpha")],
+            &mut walk,
+        )?;
+    }
     let mut sorted = DefaultHasher::new();
-    hash_names(
-        &capability,
-        directory.path(),
-        vec![OsString::from("alpha"), OsString::from("beta")],
-        &mut sorted,
-        &mut Vec::new(),
-    )?;
+    {
+        let mut ancestors = Vec::new();
+        let mut walk = Walk::new(&mut sorted, &mut ancestors);
+        hash_names(
+            &capability,
+            directory.path(),
+            vec![OsString::from("alpha"), OsString::from("beta")],
+            &mut walk,
+        )?;
+    }
 
     assert_eq!(
         listed.finish(),

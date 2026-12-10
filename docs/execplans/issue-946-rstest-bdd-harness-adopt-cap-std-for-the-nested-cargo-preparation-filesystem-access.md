@@ -140,6 +140,17 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       resolver, `coderabbit review --agent` reports no findings at
       `101b2e87`, and the local `make test` blocker (#1020) is recorded in the
       outcomes below.
+- [x] 2026-12-09: rebased onto `3d6f7f80` after #951 and #959 landed. Main's
+      ADR 0031 took the number this branch used, so the capability ADR is now
+      ADR 0032; main's new `renamed_rstest` and `missing_rstest` fixture
+      lockfiles gained the same `cap-std` edge as the seven older fixtures. The
+      rebased harness suite runs 294 tests rather than 304, because main's #951
+      removed the `replacement` module's cases; all 294 pass. The `cs delta`
+      review of the rebased candidate raised three issues in the new code — two
+      five-argument walk functions, `canonical_path`'s complexity and nesting,
+      and a duplicated absence assertion — repaired by grouping the walk's
+      digest state, splitting the resolver into one method per step, and sharing
+      the test assertion.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -202,6 +213,15 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
   or climbing target leaves every handle; the cycle identity likewise stays a
   canonical path, because stable Windows exposes no file identity through a
   capability.
+- Main's #951 rewrote the `artefacts` module while this branch converted
+  `artefacts/state.rs`; the two changes met at the module boundary but not in
+  the same lines, so the rebase kept both. Main's #959 added the
+  `renamed_rstest` fixture after the seven lockfiles this branch updated, so
+  its lockfile needed the same `cap-std` edge before `cargo fetch --locked`
+  accepted it.
+- Both main and this branch claimed ADR number 0031. The rebase renumbered
+  this branch's record to ADR 0032 and updated the contents index and the
+  plan's reference; main's attribute-path ADR keeps 0031.
 
 ## Decision log
 
