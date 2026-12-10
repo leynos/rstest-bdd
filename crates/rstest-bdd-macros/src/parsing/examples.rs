@@ -136,8 +136,20 @@ mod tests {
     /// One generated outline case: its row cells and effective tags.
     type OutlineCase = (Vec<String>, Vec<String>);
 
+    /// A fixture feature together with the base tags applied to it.
+    struct OutlineFixture<'a> {
+        /// The feature text to parse.
+        feature_text: &'a str,
+        /// Feature and scenario tags that every row inherits.
+        base_tags: &'a [&'a str],
+    }
+
     /// Parse a feature and return each generated case's row and tags.
-    fn outline_cases(feature_text: &str, base_tags: &[&str]) -> Result<Vec<OutlineCase>, String> {
+    fn outline_cases(fixture: OutlineFixture<'_>) -> Result<Vec<OutlineCase>, String> {
+        let OutlineFixture {
+            feature_text,
+            base_tags,
+        } = fixture;
         let feature = Feature::parse(feature_text, GherkinEnv::default())
             .map_err(|err| format!("fixture feature should parse: {err}"))?;
         let scenario = feature
@@ -156,8 +168,8 @@ mod tests {
 
     #[test]
     fn cases_pair_each_row_with_its_own_examples_tags() {
-        let cases = outline_cases(
-            concat!(
+        let cases = outline_cases(OutlineFixture {
+            feature_text: concat!(
                 "Feature: tags\n",
                 "  Scenario Outline: check <provider>\n",
                 "    Given the <provider> integration\n",
@@ -170,8 +182,8 @@ mod tests {
                 "      | provider |\n",
                 "      | stable   |\n",
             ),
-            &["@feature_scope", "@scenario_scope"],
-        )
+            base_tags: &["@feature_scope", "@scenario_scope"],
+        })
         .expect("fixture outline should yield cases");
 
         assert_eq!(
@@ -201,8 +213,8 @@ mod tests {
 
     #[test]
     fn cases_skip_blank_separator_rows_without_shifting_indices() {
-        let cases = outline_cases(
-            concat!(
+        let cases = outline_cases(OutlineFixture {
+            feature_text: concat!(
                 "Feature: blank rows\n",
                 "  Scenario Outline: check <provider>\n",
                 "    Given the <provider> integration\n",
@@ -213,8 +225,8 @@ mod tests {
                 "      |          |\n",
                 "      | stable   |\n",
             ),
-            &[],
-        )
+            base_tags: &[],
+        })
         .expect("fixture outline should yield cases");
 
         assert_eq!(
@@ -248,8 +260,28 @@ mod tests {
         })
     }
 
+    /// Which generated tag family a mask belongs to.
+    #[derive(Clone, Copy)]
+    enum TagFamily {
+        /// The base tags shared by every row.
+        Base,
+        /// The tags of the block at the given index.
+        Block(usize),
+    }
+
+    impl TagFamily {
+        /// The prefix used for this family's generated tags.
+        fn prefix(self) -> String {
+            match self {
+                Self::Base => "@base".to_owned(),
+                Self::Block(index) => format!("@block{index}tag"),
+            }
+        }
+    }
+
     /// The tags selected by a bit mask, in bit order.
-    fn tags_for(mask: u8, prefix: &str) -> Vec<String> {
+    fn tags_for(mask: u8, family: TagFamily) -> Vec<String> {
+        let prefix = family.prefix();
         (0..3)
             .filter(|bit| mask & (1 << bit) != 0)
             .map(|bit| format!("{prefix}{bit}"))
@@ -257,23 +289,26 @@ mod tests {
     }
 
     /// The tag line for one Examples block, empty when it has no tags.
-    fn block_tags_line(tags: &[String]) -> String {
+    fn block_tags_line(block: BlockSpec, index: usize) -> String {
+        let tags = tags_for(block.tags_mask, TagFamily::Block(index));
         if tags.is_empty() {
             return String::new();
         }
         format!("    {}\n", tags.join(" "))
     }
 
-    /// Append one Examples block's data rows, keeping blank separators blank.
-    fn push_block_rows(text: &mut String, index: usize, block: BlockSpec) {
+    /// One Examples block's data rows, keeping blank separators blank.
+    fn block_rows(index: usize, block: BlockSpec) -> String {
+        let mut rows = String::new();
         for row in 0..block.rows {
             if block.blank_mask & (1 << row) != 0 {
-                text.push_str("      |       |\n");
+                rows.push_str("      |       |\n");
             } else {
                 use std::fmt::Write as _;
-                let _ = writeln!(text, "      | b{index}r{row} |");
+                let _ = writeln!(rows, "      | b{index}r{row} |");
             }
         }
+        rows
     }
 
     /// Build a feature with one outline whose blocks carry generated tags.
@@ -284,21 +319,21 @@ mod tests {
             "    Given the <value> integration is available\n",
         ));
         for (index, block) in blocks.iter().enumerate() {
-            let tags = tags_for(block.tags_mask, &format!("@block{index}tag"));
-            text.push_str(&block_tags_line(&tags));
+            text.push_str(&block_tags_line(*block, index));
             text.push_str("    Examples:\n");
             text.push_str("      | value |\n");
-            push_block_rows(&mut text, index, *block);
+            text.push_str(&block_rows(index, *block));
         }
         text
     }
 
     /// The cases the generated feature must produce.
-    fn expected_cases(base_tags: &[String], blocks: &[BlockSpec]) -> Vec<OutlineCase> {
+    fn expected_cases(base_mask: u8, blocks: &[BlockSpec]) -> Vec<OutlineCase> {
+        let base_tags = tags_for(base_mask, TagFamily::Base);
         let mut expected = Vec::new();
         for (index, block) in blocks.iter().enumerate() {
-            let mut tags = base_tags.to_vec();
-            tags.extend(tags_for(block.tags_mask, &format!("@block{index}tag")));
+            let mut tags = base_tags.clone();
+            tags.extend(tags_for(block.tags_mask, TagFamily::Block(index)));
             for row in 0..block.rows {
                 if block.blank_mask & (1 << row) == 0 {
                     expected.push((vec![format!("b{index}r{row}")], tags.clone()));
@@ -315,11 +350,14 @@ mod tests {
             base_mask in 0u8..8,
             blocks in prop::collection::vec(block_strategy(), 1..4),
         ) {
-            let base_tags = tags_for(base_mask, "@base");
+            let base_tags = tags_for(base_mask, TagFamily::Base);
             let base_refs: Vec<&str> = base_tags.iter().map(String::as_str).collect();
-            let cases = outline_cases(&feature_text(&blocks), &base_refs)
-                .expect("generated feature should parse and yield cases");
-            prop_assert_eq!(cases, expected_cases(&base_tags, &blocks));
+            let cases = outline_cases(OutlineFixture {
+                feature_text: &feature_text(&blocks),
+                base_tags: &base_refs,
+            })
+            .expect("generated feature should parse and yield cases");
+            prop_assert_eq!(cases, expected_cases(base_mask, &blocks));
         }
     }
 
@@ -336,17 +374,17 @@ mod tests {
         }
     }
 
-    fn scenario_outline_without_examples(name: &str) -> Scenario {
+    fn scenario_outline_without_examples() -> Scenario {
         Scenario {
             keyword: "Scenario Outline".into(),
-            name: name.to_owned(),
+            name: "outline without examples".to_owned(),
             ..empty_scenario()
         }
     }
 
     #[test]
     fn missing_examples_error_includes_scenario_name() {
-        let scenario = scenario_outline_without_examples("outline without examples");
+        let scenario = scenario_outline_without_examples();
 
         let tokens =
             get_first_examples_table(&scenario).expect_err("expected missing examples error");
