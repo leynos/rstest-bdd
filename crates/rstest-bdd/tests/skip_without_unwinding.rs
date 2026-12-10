@@ -4,9 +4,8 @@
 //! the precondition and returned-skip routes in this binary do not. The file
 //! is also the artefact run by `make test-skip-abort`, so it must contain no
 //! `#[should_panic]`, no `catch_unwind`, and no deliberate panic. The
-//! `abort_profile_is_active` guard runs in that lane via `--include-ignored`
-//! and fails it if the profile override is ever dropped, which would otherwise
-//! make the abort proof vacuous.
+//! `abort_profile_is_active` runs in that lane via `--include-ignored` and
+//! fails if the override is dropped, so the proof cannot pass vacuously.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
