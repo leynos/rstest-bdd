@@ -7,9 +7,14 @@ against, every Cargo process it starts carries offline evidence, Cargo's
 `[env]` table supplies a default for the processes it does not start, and the
 Linux coverage lanes run the suite inside a private network namespace.
 
+Amended (2026-12-07): the Whitaker lint-gate exception recorded below is
+withdrawn; the profile now has no documented exception. Whitaker's own UI tests
+already cover the lint's behaviour, so no test run under the proof profile
+starts a Dylint driver. The amendment below records the withdrawal.
+
 ## Date
 
-2026-11-28.
+2026-11-28 (amended 2026-12-07).
 
 ## Context and problem statement
 
@@ -177,6 +182,9 @@ cannot resolve `dylint_driver` offline, and fails on every other outcome, so a
 missing driver is never reported as a lint verdict and a real lint failure is
 never skipped.
 
+The exception this section describes was withdrawn on 2026-12-07; see the
+amendment below.
+
 ### Refusing rather than skipping
 
 Two opt-in test routes can start Cargo of their own, outside the builders that
@@ -274,3 +282,17 @@ that it cannot obtain `dylint_driver` offline, and fails on every other
 outcome. The original decision is unchanged for every other test; this records
 the one documented exception rather than leaving it to be inferred from a green
 run.
+
+### 2026-12-07: the Whitaker fixture exception is withdrawn
+
+The exception above described tests that drove `make lint-whitaker` over
+generated fixture crates. Those tests checked Whitaker's behaviour, not this
+repository's, and Whitaker owns pass/fail UI fixtures for the lint
+(`crates/no_unwrap_or_else_panic/ui`). The Rust and Python forms, their skip
+logic, and the Dylint provisioning in the trunk coverage workflow are removed.
+
+`make lint-whitaker` still runs the aggregated suite over the actual workspace
+with warnings denied, so this repository's integration with the lint remains
+gated. What no longer exists is a consumer fixture that a network namespace
+could starve of a driver. The proof profile therefore needs no exception: every
+test run under it is expected to pass with no network.

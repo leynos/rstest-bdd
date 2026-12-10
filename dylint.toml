@@ -53,9 +53,12 @@ excluded_crates = [
     # trybuild fixture trees in the ambient cargo target directory, matching
     # where the trybuild runner expects them.
     "macro_compile",
-    # Integration test crate (crates/rstest-bdd/tests): writes throwaway
-    # fixture crates into ambient temp directories and drives `make
-    # lint-whitaker` against them, so ambient paths are the point.
+    # Integration test crate (crates/rstest-bdd/tests): reads Cargo's own
+    # dep-info artefacts under the shared target directory, resolves the
+    # workspace root through `std::fs::canonicalize`, and (on Windows) stages a
+    # feature file on a fixed `C:` root. Those paths are chosen by Cargo,
+    # trybuild, or the runner rather than by this crate, so there is no
+    # capability root to thread through.
     "trybuild_macros",
     # Integration test crate (crates/rstest-bdd/tests): the 10.3.3
     # rebuild-invalidation harness copies a fixture crate to the ambient

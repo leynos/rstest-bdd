@@ -103,6 +103,64 @@ def test_whitaker_route_takes_no_development_flags() -> None:
     )
 
 
+#: The exact command `make lint-whitaker` must run: warnings denied, the
+#: aggregated suite named, and the workspace selection taken from CARGO_FLAGS.
+LINT_WHITAKER_RECIPE = (
+    'RUSTFLAGS="$(RUST_FLAGS)" $(WHITAKER) --lib whitaker_suite -- $(CARGO_FLAGS)'
+)
+
+
+def test_whitaker_route_lints_the_workspace_by_suite_name() -> None:
+    """The gate checks this repository, with warnings denied, by suite name.
+
+    ``--all`` loads every library the installed tree happens to hold, which
+    ties the lint set to installer bookkeeping rather than this repository's
+    intent; naming the aggregated suite keeps it fixed (ADR-0013). The
+    workspace selection and warning policy still come from the gate's own
+    variables, so the route checks this repository rather than a fixture.
+    """
+    makefile = (ROOT / "Makefile").read_text("utf-8")
+    recipe = _recipe(makefile, "lint-whitaker")
+
+    assert recipe.strip() == LINT_WHITAKER_RECIPE, (
+        "the Whitaker route must deny warnings, name the aggregated suite, and "
+        "lint the selection CARGO_FLAGS names"
+    )
+    assert "CARGO_FLAGS ?= --workspace --all-targets --all-features" in makefile, (
+        "the Whitaker route's default selection must cover the workspace"
+    )
+    assert "RUST_FLAGS ?= -D warnings" in makefile, (
+        "the Whitaker route must keep warnings denied by default"
+    )
+
+
+def test_make_lint_runs_the_whitaker_route() -> None:
+    """Dropping this call would remove the suite from the merge gate."""
+    recipe = _recipe((ROOT / "Makefile").read_text("utf-8"), "lint")
+
+    assert "$(MAKE) lint-whitaker" in recipe, "make lint must run the Whitaker route"
+
+
+def test_recipe_reader_stops_at_the_next_target() -> None:
+    """An emptied rule must not borrow a later target's recipe.
+
+    The reader must end at the first line that is not tab-indented. Otherwise
+    a ``lint-whitaker`` rule someone emptied would appear to name the suite
+    because a later target does.
+    """
+    makefile = "\n".join([
+        "lint-whitaker: ## A rule someone emptied by mistake",
+        "",
+        "lint-python: ## A later target that does invoke the suite",
+        "\t$(WHITAKER) --lib whitaker_suite -- $(CARGO_FLAGS)",
+        "",
+    ])
+
+    recipe = _recipe(makefile, "lint-whitaker")
+
+    assert not recipe.strip(), recipe
+
+
 def _dry_run(target: str, host_os: str) -> str:
     """Return what ``make -n`` prints for a gate target on a controlled host."""
     return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - a fixed Make invocation.

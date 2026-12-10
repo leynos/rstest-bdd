@@ -669,10 +669,10 @@ jobs:
           all-targets: 'true'
           doctests: 'true'
           use-cargo-nextest: 'true'
-          # Run the Python coverage suite serially: the whitaker lint-gate
-          # integration test shells out to `cargo dylint`, so parallel
-          # xdist workers race on the cargo package-cache lock. This is an
-          # explicit worker count, never `-n auto`.
+          # Run the Python coverage suite serially: its lockfile and Makefile
+          # contracts invoke Cargo, so parallel xdist workers race on the
+          # cargo package-cache lock. This is an explicit worker count, never
+          # `-n auto`.
           pytest-workers: ''
           # Compare changed-line coverage against the baseline that
           # `coverage-main.yml` writes on the trunk.

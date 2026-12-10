@@ -783,10 +783,11 @@ The workflow declares named vCPU constants for both shapes,
 `UBICLOUD_LINUX_VCPUS` and `GITHUB_WINDOWS_VCPUS`, and derives
 `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` from the constant matching the
 current runner. Nothing uses an unconstrained `-j auto`. The Python coverage
-suite remains serial because its Whitaker integration invokes Cargo and would
-otherwise contend on Cargo's package-cache lock. Ubicloud jobs declare
-`timeout-minutes` because they register as just-in-time self-hosted runners, to
-which GitHub's six-hour hosted limit does not apply.
+suite remains serial because its lockfile and Makefile contracts invoke Cargo,
+and parallel xdist workers would otherwise contend on Cargo's package-cache
+lock. Ubicloud jobs declare `timeout-minutes` because they register as
+just-in-time self-hosted runners, to which GitHub's six-hour hosted limit does
+not apply.
 
 Both runner images derive from GitHub's `actions/runner-images` templates, so
 the tool inventory is close to identical, but neither ships `uv`, `sccache`,
@@ -4667,14 +4668,16 @@ and shared helpers should still return `Result` rather than panic. Shared
 assertion shapes belong in macros so panic line numbers point at the calling
 test.
 
-The `whitaker_lint_gate_accepts_clean_and_rejects_panicking_fixtures` test runs
-`make lint-whitaker` over a generated fixture crate. It removes the variables
-`cargo llvm-cov` exports (`LLVM_PROFILE_FILE`, `CARGO_ENCODED_RUSTFLAGS` and the
-`CARGO_LLVM_COV*` family) from that command, because Whitaker builds the
-fixture with its pinned nightly: an instrumented nightly build writes raw
-profiles in the nightly's format, which the stable toolchain's `llvm-profdata`
-rejects, and `Coverage (main)` then fails with `no profile can be merged`. The
-fixture needs no coverage, so it inherits none.
+The lint's own behaviour — which code it accepts and which it rejects — is
+tested upstream in Whitaker's
+[`no_unwrap_or_else_panic` UI fixtures][whitaker-ui-fixtures]. This repository
+does not duplicate them: `make lint-whitaker` runs the suite over the real
+workspace, and a missing lint-behaviour regression belongs upstream rather than
+in a consumer fixture. The recipe contract in
+`tests/workflow_contracts/build_standard_test.py` keeps the gate naming the
+aggregated suite and linting the workspace with warnings denied.
+
+[whitaker-ui-fixtures]: https://github.com/leynos/whitaker/tree/main/crates/no_unwrap_or_else_panic/ui
 
 ## Canonical poison-recovery lock helper
 
