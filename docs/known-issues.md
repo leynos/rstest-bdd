@@ -54,3 +54,29 @@
   async-only step runs under a synchronous scenario, `rstest-bdd` falls back to
   a per-step Tokio runtime and will refuse to do so if a Tokio runtime is
   already running on the current thread.
+
+## Missing-harness diagnostics still name the reserved fixture key
+
+- **Status:** Open; tracked by roadmap 12.2.8.
+- **Affected usage:** A step that requests the harness context through
+  `Harness<T>`/`HarnessMut<T>` when its scenario did not run through a
+  context-providing harness.
+- **Symptom:** The run-time error still names `rstest_bdd_harness_context`,
+  even though the step asked through an extractor, and it reads as a generic
+  missing-fixture failure rather than a harness-specific diagnostic. The
+  wrapper reports
+  `Missing fixture 'rstest_bdd_harness_context' of type
+  'Harness < '_ , CountingContext >' for step function '…'`.
+  Pre-validation reports the same key in its missing list and suggests
+  `Select a harness-backed scenario so rstest_bdd_harness_context is inserted`.
+  Both messages name the extractor type recorded for the parameter, so the
+  failure still points back to the step's own signature.
+- **Workaround:** Bind the scenario to a harness whose context is not `()` and
+  whose `run` calls `request.run(context)`. The reserved key is an
+  implementation detail of that injection, not a fixture a suite should add
+  itself.
+- **Next steps:** Roadmap 12.2.8 replaces the wording with a harness-aware
+  diagnostic that names the extractor request and the scenario's missing
+  harness, without requiring every locale to keep the reserved key. The
+  `StepError` enum and the `.ftl` catalogues change together, so the work is
+  scheduled separately from the typed extractor delivery.

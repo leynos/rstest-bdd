@@ -65,6 +65,8 @@ ITEM_KINDS = {
     (MACROS_CRATE, "when"): "attribute macro",
     (RUNTIME_CRATE, "DataTableError"): "enum",
     (RUNTIME_CRATE, "DataTableRow"): "trait",
+    (RUNTIME_CRATE, "Harness"): "struct",
+    (RUNTIME_CRATE, "HarnessMut"): "struct",
     (RUNTIME_CRATE, "Rows"): "struct",
     (RUNTIME_CRATE, "ScenarioState"): "trait",
     (RUNTIME_CRATE, "StepArgs"): "trait",
