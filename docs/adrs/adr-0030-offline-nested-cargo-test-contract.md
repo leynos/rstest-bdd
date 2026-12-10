@@ -17,7 +17,7 @@ Amended by [ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md)
 
 ## Date
 
-2026-11-28 (amended 2026-12-07).
+2026-11-28 (amended 2026-12-10).
 
 ## Context and problem statement
 
