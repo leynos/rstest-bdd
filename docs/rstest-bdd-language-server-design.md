@@ -878,8 +878,9 @@ implemented.
 - Unit tests cover configuration parsing, error formatting, workspace
   discovery, and lifecycle handlers
 - Unit tests cover the `.feature` indexing pipeline, ensuring steps,
-  DocString, data tables, and Examples table header cell offsets are captured
-  as byte offsets
+  DocString, data tables, Examples table header cell offsets, and Examples
+  data-row offsets are captured as byte offsets. Mixed and rule-only fixtures
+  pin exactly-once indexing for rule-owned cases, outlines, and rows.
 - Behavioural tests cover the `textDocument/didSave` workflow, validating that
   saving a `.feature` file updates the in-memory index
 - Tests use temporary directories and fixture workspaces to validate discovery
@@ -898,6 +899,11 @@ text:
 - Examples table header cells: the server parses the first table-row line
   inside the Examples block and computes spans for each header cell from the
   text between pipe separators.
+- Examples table data rows: `IndexedExamplesTable::data_row_spans` scans the
+  contiguous pipe rows after the header within the Examples block span and
+  returns one span per data row, from its first pipe through its last pipe.
+  Identical row values at different locations therefore keep distinct spans,
+  and rule-owned outlines are indexed exactly once like feature-level ones.
 
 **Step pattern compilation and registry:**
 
@@ -931,8 +937,16 @@ feature step locations.
 - The `CompiledStepDefinition` in the registry also stores this line number for
   position matching.
 - Matching is keyword-aware: a `#[given]` step only matches `Given` steps in
-  feature files (the `gherkin` parser resolves `And`/`But` to their contextual
-  step type).
+  feature files. Feature indexing resolves `And`, `But`, and `*` through the
+  shared `rstest_bdd_patterns::resolve_step_type` helper, which the macros also
+  call during Gherkin ingestion. A `*` bullet continues the primary keyword
+  carried from the preceding backgrounds and steps, so navigation and
+  diagnostics agree with the macro for steps that follow a primary keyword. A
+  leading English conjunction is the exception: the macro's look-ahead fold
+  seeds from the first primary keyword later in the sequence, while the server
+  keeps the parser's fallback (`Given`) because no primary precedes it. The
+  helper recognizes English conjunctions only; a localized conjunction is
+  treated as a primary keyword, matching the documented users' guide limitation.
 - Pattern matching uses the compiled regex from `rstest-bdd-patterns`, ensuring
   consistency with the runtime.
 

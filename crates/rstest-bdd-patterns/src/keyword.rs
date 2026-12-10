@@ -111,6 +111,67 @@ impl StepKeyword {
     }
 }
 
+/// Resolve a step's effective primary type while walking one Gherkin
+/// sequence.
+///
+/// `gherkin` types every `*` wildcard as [`StepType::Given`] and folds every
+/// conjunction into a concrete step type, so the raw keyword text is the only
+/// reliable signal for both. A wildcard continues the last primary type
+/// observed by this resolver and defaults to `Given` before any primary. An
+/// English conjunction inherits the same context, but keeps `parsed` when it
+/// starts the sequence. Every other keyword updates the context and is
+/// returned unchanged.
+///
+/// Macro ingestion and language-server indexing both call this resolver, so
+/// compile-time validation, runtime lookup, diagnostics, and navigation agree
+/// on the effective keyword.
+///
+/// The raw keyword check is limited to English conjunctions. A localized
+/// conjunction is not exposed as a conjunction by the pinned parser, so it is
+/// treated as a primary keyword here; see the users' guide for the resulting
+/// wildcard limitation.
+///
+/// # Examples
+///
+/// ```
+/// use gherkin::StepType;
+/// use rstest_bdd_patterns::resolve_step_type;
+///
+/// let mut last_primary = None;
+/// assert_eq!(
+///     resolve_step_type("When", StepType::When, &mut last_primary),
+///     StepType::When,
+///     "a primary keyword resolves to itself",
+/// );
+/// assert_eq!(
+///     resolve_step_type("*", StepType::Given, &mut last_primary),
+///     StepType::When,
+///     "a wildcard inherits the preceding primary",
+/// );
+/// assert_eq!(
+///     resolve_step_type("And", StepType::Given, &mut last_primary),
+///     StepType::When,
+///     "an English conjunction inherits the preceding primary",
+/// );
+/// ```
+#[must_use]
+pub fn resolve_step_type(
+    raw_keyword: &str,
+    parsed: StepType,
+    last_primary: &mut Option<StepType>,
+) -> StepType {
+    let trimmed = raw_keyword.trim();
+    if trimmed == "*" {
+        return last_primary.unwrap_or(StepType::Given);
+    }
+    let is_conjunction = trimmed.eq_ignore_ascii_case("and") || trimmed.eq_ignore_ascii_case("but");
+    if is_conjunction {
+        return last_primary.unwrap_or(parsed);
+    }
+    *last_primary = Some(parsed);
+    parsed
+}
+
 /// Error returned when parsing a [`StepKeyword`] from a string fails.
 ///
 /// Contains the unrecognized keyword text for diagnostic purposes.
@@ -193,77 +254,4 @@ impl TryFrom<StepType> for StepKeyword {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for step keyword parsing and conversion.
-
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    #[case("Given", StepKeyword::Given)]
-    #[case("given", StepKeyword::Given)]
-    #[case(" WhEn ", StepKeyword::When)]
-    #[case("THEN", StepKeyword::Then)]
-    #[case("AND", StepKeyword::And)]
-    #[case(" but ", StepKeyword::But)]
-    fn parses_case_insensitively(#[case] input: &str, #[case] expected: StepKeyword) {
-        let Ok(parsed) = input.parse::<StepKeyword>() else {
-            panic!("test input should parse to a valid keyword: {input}");
-        };
-        assert_eq!(parsed, expected);
-    }
-
-    #[test]
-    fn rejects_invalid_keyword() {
-        let result = "invalid".parse::<StepKeyword>();
-        assert!(result.is_err());
-        let err = result.expect_err("expected parse error for invalid keyword");
-        assert_eq!(err.0, "invalid");
-    }
-
-    #[rstest]
-    #[case(StepType::Given, StepKeyword::Given)]
-    #[case(StepType::When, StepKeyword::When)]
-    #[case(StepType::Then, StepKeyword::Then)]
-    fn maps_step_type(#[case] ty: StepType, #[case] expected: StepKeyword) {
-        let Ok(keyword) = StepKeyword::try_from(ty) else {
-            panic!("test StepType should convert to StepKeyword: {ty:?}");
-        };
-        assert_eq!(keyword, expected);
-    }
-
-    #[test]
-    fn as_str_returns_canonical_name() {
-        assert_eq!(StepKeyword::Given.as_str(), "Given");
-        assert_eq!(StepKeyword::When.as_str(), "When");
-        assert_eq!(StepKeyword::Then.as_str(), "Then");
-        assert_eq!(StepKeyword::And.as_str(), "And");
-        assert_eq!(StepKeyword::But.as_str(), "But");
-    }
-
-    #[test]
-    fn resolve_returns_previous_for_conjunctions() {
-        let mut prev = Some(StepKeyword::When);
-        assert_eq!(StepKeyword::And.resolve(&mut prev), StepKeyword::When);
-        assert_eq!(StepKeyword::But.resolve(&mut prev), StepKeyword::When);
-        // prev unchanged for conjunctions
-        assert_eq!(prev, Some(StepKeyword::When));
-    }
-
-    #[test]
-    fn resolve_updates_previous_for_primary_keywords() {
-        let mut prev = Some(StepKeyword::Given);
-        assert_eq!(StepKeyword::When.resolve(&mut prev), StepKeyword::When);
-        assert_eq!(prev, Some(StepKeyword::When));
-        assert_eq!(StepKeyword::Then.resolve(&mut prev), StepKeyword::Then);
-        assert_eq!(prev, Some(StepKeyword::Then));
-    }
-
-    #[test]
-    fn resolve_defaults_to_given_when_unseeded() {
-        let mut prev = None;
-        assert_eq!(StepKeyword::And.resolve(&mut prev), StepKeyword::Given);
-        assert_eq!(prev, None); // conjunctions don't update prev
-    }
-}
+mod tests;

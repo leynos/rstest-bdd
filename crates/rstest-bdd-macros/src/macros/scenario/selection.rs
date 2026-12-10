@@ -8,14 +8,18 @@ use proc_macro::TokenStream;
 use proc_macro2::Span;
 
 use super::{ScenarioLookup, args::ScenarioSelector};
-use crate::parsing::feature::{ScenarioData, extract_scenario_steps};
+use crate::parsing::feature::{
+    ScenarioData,
+    extract_scenario_steps,
+    scenario_view::{iter_scenarios, scenario_count},
+};
 
 /// Provides the internal `ensure_feature_not_empty` operation.
 pub(super) fn ensure_feature_not_empty(
     path_lit: &syn::LitStr,
     feature: &gherkin::Feature,
 ) -> Result<(), TokenStream> {
-    if feature.scenarios.is_empty() {
+    if scenario_count(feature) == 0 {
         let msg = format!("feature `{}` contains no scenarios", path_lit.value());
         let err = syn::Error::new(path_lit.span(), msg);
         Err(proc_macro::TokenStream::from(err.into_compile_error()))
@@ -39,18 +43,18 @@ pub(super) fn resolve_candidate_indices(
                 .map_err(|err| proc_macro::TokenStream::from(err.into_compile_error()))?;
             Ok(vec![idx])
         }
-        None => Ok((0..feature.scenarios.len()).collect()),
+        None => Ok((0..scenario_count(feature)).collect()),
     }
 }
 
-/// Validate an explicit `index` selector against the feature's scenario count.
+/// Validate an explicit `index` selector against the flattened case count.
 fn resolve_index_selector(
     value: usize,
     span: Span,
     feature: &gherkin::Feature,
 ) -> Result<Vec<usize>, TokenStream> {
-    if value >= feature.scenarios.len() {
-        let count = feature.scenarios.len();
+    if value >= scenario_count(feature) {
+        let count = scenario_count(feature);
         let message = format!("scenario index out of range: {value} (available: {count})");
         let err = syn::Error::new(span, message);
         Err(proc_macro::TokenStream::from(err.into_compile_error()))
@@ -152,10 +156,9 @@ fn find_scenario_by_name(
     name: &str,
     span: Span,
 ) -> Result<usize, syn::Error> {
-    let mut matches = feature
-        .scenarios
-        .iter()
+    let mut matches = iter_scenarios(feature)
         .enumerate()
+        .map(|(idx, entry)| (idx, entry.scenario()))
         .filter(|(_, scenario)| scenario.name == name);
 
     match matches.next() {
@@ -176,10 +179,8 @@ fn find_scenario_by_name(
 
 /// Build the diagnostic for a scenario name that matched nothing.
 fn scenario_not_found_error(feature: &gherkin::Feature, name: &str, span: Span) -> syn::Error {
-    let available: Vec<String> = feature
-        .scenarios
-        .iter()
-        .map(|scenario| format!("\"{}\"", scenario.name))
+    let available: Vec<String> = iter_scenarios(feature)
+        .map(|entry| format!("\"{}\"", entry.scenario().name))
         .collect();
     let message = if available.is_empty() {
         format!("scenario named \"{name}\" not found; feature contains no scenarios")
@@ -220,7 +221,12 @@ mod tests {
     use proc_macro2::Span;
     use rstest::rstest;
 
-    use super::{find_scenario_by_name, format_available_tags, scenario_not_found_error};
+    use super::{
+        ensure_feature_not_empty,
+        find_scenario_by_name,
+        format_available_tags,
+        scenario_not_found_error,
+    };
 
     const TWO_SCENARIOS: &str = concat!(
         "Feature: demo\n",
@@ -238,6 +244,22 @@ mod tests {
         "   Given a step\n",
     );
 
+    const WITH_RULE: &str = concat!(
+        "Feature: demo\n",
+        " Scenario: feature case\n",
+        "   Given a step\n",
+        " Rule: late fees\n",
+        "   Scenario: rule case\n",
+        "     Given a step\n",
+    );
+
+    const RULE_ONLY: &str = concat!(
+        "Feature: demo\n",
+        " Rule: late fees\n",
+        "   Scenario: rule case\n",
+        "     Given a step\n",
+    );
+
     fn parse_feature(source: &str) -> Result<Feature, gherkin::ParseError> {
         Feature::parse(source, GherkinEnv::default())
     }
@@ -248,6 +270,27 @@ mod tests {
         let index = find_scenario_by_name(&feature, "second", Span::call_site())
             .expect("uniquely named scenario should resolve");
         assert_eq!(index, 1);
+    }
+
+    #[test]
+    fn finds_a_rule_owned_scenario_by_name_after_feature_cases() {
+        let feature = parse_feature(WITH_RULE).expect("test setup should succeed");
+        let index = find_scenario_by_name(&feature, "rule case", Span::call_site())
+            .expect("rule-owned scenario should resolve by name");
+        assert_eq!(
+            index, 1,
+            "rule-owned cases must follow feature-level cases in the flattened order",
+        );
+    }
+
+    #[test]
+    fn rule_only_features_are_not_empty() {
+        let feature = parse_feature(RULE_ONLY).expect("test setup should succeed");
+        let path = syn::LitStr::new("rule_only.feature", Span::call_site());
+        assert!(
+            ensure_feature_not_empty(&path, &feature).is_ok(),
+            "a feature whose only scenario is rule-owned must not be rejected as empty",
+        );
     }
 
     #[rstest]

@@ -242,6 +242,9 @@ fn try_scenario(
     let path = PathBuf::from(path_lit.value());
     let ScenarioData {
         name: scenario_name,
+        // `#[scenario]` names the test from the annotated function, so rule
+        // ownership is not needed for identifier generation here.
+        rule_name: _,
         steps,
         examples,
         tags,

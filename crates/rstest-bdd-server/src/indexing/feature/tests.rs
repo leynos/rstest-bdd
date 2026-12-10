@@ -1,8 +1,12 @@
 //! Tests for feature file indexing.
 
+use gherkin::{Span, StepType};
 use tempfile::TempDir;
 
 use super::*;
+
+mod rule_indexing;
+mod table_rows;
 
 fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
     match index_feature_source(path.to_path_buf(), source) {
@@ -133,6 +137,159 @@ fn regular_scenario_not_indexed_as_outline() {
     assert!(
         index.scenario_outlines.is_empty(),
         "regular scenarios should not be indexed as outlines"
+    );
+}
+
+/// Slice the indexed normalized source at a span for span assertions.
+fn source_at(index: &FeatureFileIndex, span: gherkin::Span) -> &str {
+    let Some(text) = index.source.get(span.start..span.end) else {
+        panic!(
+            "span {:?} is outside the indexed source (length {})",
+            span,
+            index.source.len(),
+        );
+    };
+    text
+}
+
+/// Locate source spans for row texts in the order they appear.
+fn expected_row_spans(source: &str, rows: &[&str]) -> Vec<Span> {
+    let mut cursor = 0usize;
+    rows.iter()
+        .map(|row| {
+            let Some(remaining) = source.get(cursor..) else {
+                panic!("cursor {cursor} must split the source");
+            };
+            let Some(offset) = remaining.find(row) else {
+                panic!("row {row:?} not found after byte {cursor}");
+            };
+            let start = cursor.saturating_add(offset);
+            let end = start.saturating_add(row.len());
+            cursor = end;
+            Span { start, end }
+        })
+        .collect()
+}
+
+#[test]
+fn indexes_rule_only_outline_once() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("rule_only.feature");
+    let feature = concat!(
+        "Feature: rule only\n",
+        "  Rule: only rule\n",
+        "    Scenario Outline: only outline\n",
+        "      Given a value <value>\n",
+        "      Examples:\n",
+        "        | value |\n",
+        "        | one   |\n",
+    );
+
+    let index = index_feature(&path, feature);
+    assert_eq!(
+        index.steps.len(),
+        1,
+        "a rule-only feature must index its scenario steps exactly once",
+    );
+    assert_eq!(
+        index.scenario_outlines.len(),
+        1,
+        "a rule-only feature must index its outline exactly once",
+    );
+    let outline = index
+        .scenario_outlines
+        .first()
+        .expect("rule-only outline should be indexed");
+    assert!(
+        source_at(&index, outline.span).contains("Scenario Outline: only outline"),
+        "the rule-only outline span must start at its own declaration",
+    );
+    assert_eq!(
+        index.example_columns.len(),
+        1,
+        "a rule-only feature must index its Examples column exactly once",
+    );
+}
+
+#[test]
+fn wildcard_step_continues_previous_primary_keyword() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star.feature");
+    let feature = concat!(
+        "Feature: star\n",
+        "  Scenario: bullet after then\n",
+        "    Given a ledger\n",
+        "    When a payment\n",
+        "    Then a fee\n",
+        "    * the ledger balances\n",
+        "    And a final check\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let step_types: Vec<StepType> = index.steps.iter().map(|step| step.step_type).collect();
+    assert_eq!(
+        step_types,
+        vec![
+            StepType::Given,
+            StepType::When,
+            StepType::Then,
+            StepType::Then,
+            StepType::Then,
+        ],
+        "a `*` step and a following conjunction must continue the previous primary keyword",
+    );
+    let wildcard = index
+        .steps
+        .iter()
+        .find(|step| step.text == "the ledger balances")
+        .expect("wildcard step should be indexed");
+    assert_eq!(
+        wildcard.keyword.trim(),
+        "*",
+        "the raw keyword stays visible for diagnostics",
+    );
+}
+
+#[test]
+fn wildcard_after_background_continues_the_background_keyword() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star_background.feature");
+    let feature = concat!(
+        "Feature: star background\n",
+        "  Background:\n",
+        "    Then a shared precondition\n",
+        "  Scenario: reported\n",
+        "    * the outcome\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let wildcard = index.steps.last().expect("scenario step should be indexed");
+    assert_eq!(
+        wildcard.step_type,
+        StepType::Then,
+        "a leading `*` must continue the background's last primary keyword",
+    );
+}
+
+#[test]
+fn leading_wildcard_without_context_defaults_to_given() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("star_leading.feature");
+    let feature = concat!(
+        "Feature: star leading\n",
+        "  Scenario: bullet first\n",
+        "    * a precondition\n",
+    );
+
+    let index = index_feature(&path, feature);
+    let wildcard = index
+        .steps
+        .first()
+        .expect("wildcard step should be indexed");
+    assert_eq!(
+        wildcard.step_type,
+        StepType::Given,
+        "a `*` before any primary keyword must default to Given",
     );
 }
 

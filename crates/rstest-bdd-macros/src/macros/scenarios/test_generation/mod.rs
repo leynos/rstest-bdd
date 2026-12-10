@@ -4,17 +4,15 @@
 //! fixture parameters and scenario outline example parameters, as well as
 //! lint suppression for fixtures consumed via `StepContext`.
 
+mod signature;
+
 use std::{collections::HashSet, path::Path};
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::macro_args::{
-    FixtureSpec,
-    RuntimeCompatibilityAlias,
-    RuntimeMode,
-    runtime_compatibility_alias,
-};
+use self::signature::{ScenarioSignature, build_scenario_signature, resolve_test_ident};
+use super::macro_args::{FixtureSpec, RuntimeCompatibilityAlias, RuntimeMode};
 use crate::{
     codegen::{
         rstest_bdd_harness_tokio_path,
@@ -29,11 +27,7 @@ use crate::{
     macros::scenario::paths::render_feature_path,
     parsing::{examples::ExampleTable, feature::ScenarioData, tags::TagExpression},
     return_classifier::{ReturnKind, classify_return_type},
-    utils::{
-        fixtures::{bind_wildcard_fixtures, extract_function_fixtures},
-        ident::sanitize_ident,
-        result_type::try_extract_result_error_type,
-    },
+    utils::{ident::sanitize_ident, result_type::try_extract_result_error_type},
 };
 
 /// Context for generating a scenario test, capturing the feature file stem,
@@ -126,18 +120,6 @@ fn resolve_effective_runtime(
     } else {
         runtime
     }
-}
-
-/// Provides the internal `dedupe_name` operation.
-pub(super) fn dedupe_name(base: &str, used: &mut HashSet<String>) -> String {
-    let mut name = base.to_owned();
-    let mut counter = 1usize;
-    while used.contains(&name) {
-        name = format!("{base}_{counter}");
-        counter += 1;
-    }
-    used.insert(name.clone());
-    name
 }
 
 /// Builds lint suppression attributes when fixtures are present.
@@ -290,44 +272,30 @@ pub(super) fn generate_scenario_test(
     ctx: &ScenarioTestContext<'_>,
     used_names: &mut HashSet<String>,
     data: ScenarioData,
+    reserved_name: Option<&str>,
 ) -> TokenStream2 {
+    let fn_ident = resolve_test_ident(ctx, &data, used_names, reserved_name);
     let ScenarioData {
         name,
+        rule_name: _,
         steps,
         examples,
         tags,
         line,
     } = data;
     let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&tags);
-    let base_name = format!("{}_{}", ctx.feature_stem, sanitize_ident(&name));
-    let fn_name = dedupe_name(&base_name, used_names);
-    let fn_ident = format_ident!("{}", fn_name);
 
     let attrs = build_lint_attributes(ctx.fixtures);
-    let fixture_params = build_fixture_params(ctx.fixtures);
-    let example_params = build_example_params(examples.as_ref());
-
-    let alias = runtime_compatibility_alias(ctx.runtime);
-    // The effective harness is constant across the expansion, so it is
-    // resolved once at the `scenarios!` boundary alongside its diagnostic.
-    let harness_ref = ctx.effective_harness;
-    let effective_runtime = resolve_effective_runtime(ctx.runtime, alias, ctx.harness);
-
-    let is_async = effective_runtime.is_async();
-    let mut sig = build_test_signature(&fn_ident, &fixture_params, &example_params, is_async);
-
-    if let Err(err) = bind_wildcard_fixtures(&mut sig) {
-        return err.to_compile_error();
-    }
-    // Extraction is a pure read of the signature bound above; the later
-    // return-kind pass is the only remaining mutation.
-    let (_args, fixture_setup) = match extract_function_fixtures(&sig) {
-        Ok(result) => result,
-        Err(err) => return err.to_compile_error(),
+    let ScenarioSignature {
+        sig,
+        return_kind,
+        fixture_setup,
+        effective_runtime,
+    } = match build_scenario_signature(ctx, &fn_ident, examples.as_ref()) {
+        Ok(signature) => signature,
+        Err(error) => return error,
     };
-
-    let return_kind =
-        resolve_scenario_return_kind(&mut sig, fixture_setup.has_result_fixtures, ctx.fixtures);
+    let harness_ref = ctx.effective_harness;
 
     // Decision D3: the embedded feature path is manifest-relative within the
     // crate and absolute otherwise. `rel_path` already has exactly that shape

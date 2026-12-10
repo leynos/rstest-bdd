@@ -450,6 +450,7 @@ entire directory of feature files.
 Tag scope:
 
 - Scenario tags inherit all tags declared at the `Feature:` level.
+- A rule-owned scenario also inherits tags declared on its `Rule:`.
 - For `Scenario Outline`, tags on the outline and on each `Examples:` block
   apply to the expanded cases produced from that block.
 - Tag composition uses set union; duplicates are ignored. There is no implicit
@@ -523,6 +524,48 @@ scenarios!("tests/features/", tags = "not @slow");
 // Operator keywords are case-insensitive:
 scenarios!("tests/features/", tags = "@SMOKE Or Not @Wip");
 ```
+
+#### 1.3.5 Rule grouping and wildcard steps
+
+The `gherkin` parser stores scenarios declared under a `Rule:` in
+`Feature::rules`, separately from feature-level `Feature::scenarios`. Both
+macros therefore select cases through a borrowed flattened view rather than
+enumerating `Feature::scenarios` alone. The view preserves AST ownership and
+orders cases deterministically:
+
+1. Every feature-level scenario, in source order.
+2. Every rule's scenarios, in rule and source order.
+
+Appending rule-owned cases keeps every existing zero-based `index = N`
+selection pointing at the same feature-level scenario. Name selection searches
+the same flattened sequence, so a rule-owned case resolves by title and a
+duplicate title across feature and rule remains an ambiguity reported by index
+and line.
+
+A rule-owned case composes its execution context from its containers: the
+feature background runs first, then the owning rule's background, then the
+case's own steps. Its effective tags are the feature tags, then the rule tags,
+then the scenario tags, deduplicated in first-seen order. Feature-level cases
+never inherit rule background steps or rule tags. `scenarios!` qualifies a
+rule-owned test identifier with the rule name, producing
+`{feature_stem}_{rule}_{scenario}`; feature-level identifiers stay
+`{feature_stem}_{scenario}`, and the existing numeric-suffix deduplication
+still applies.
+
+Gherkin's `*` step keyword is a wildcard that continues the previous primary
+keyword. The parser lists `*` in its keyword classes and matches the `given`
+alternative first, so it types every `*` step as `Given` and consumers cannot
+rely on `StepType` alone. During Gherkin ingestion the raw textual keyword is
+inspected through the shared `rstest_bdd_patterns::resolve_step_type` helper,
+which both the macros and the language server call: a trimmed `*` is resolved
+to the last primary keyword seen in execution order, or to `Given` when no
+primary keyword precedes it. `And` and `But` keep their existing fold in the
+macro path, including its look-ahead seeding. The helper recognizes English
+conjunctions only; a localized conjunction is treated as a primary keyword, so
+a bullet after one continues the parser's reset type. That limitation is
+documented in the users' guide. No `Star` keyword variant, wildcard registry
+lookup, or new step attribute is introduced, and the registry's keyword
+matching stays unchanged.
 
 ## Part 2: Architectural and API specification
 
@@ -3182,8 +3225,10 @@ Binding scenarios by zero-based index is brittle in active feature files,
 because inserting a new scenario silently retargets existing tests. The macro
 therefore accepts an alternative `name` argument, so call sites can reference a
 scenario by its title. The string literal is matched case-sensitively against
-every `Scenario` and `Scenario Outline` heading in the parsed feature. Phase 3
-tightens the supporting diagnostics so title-based bindings stay deterministic.
+every `Scenario` and `Scenario Outline` heading in the parsed feature,
+including scenarios declared under a `Rule:`; indices are positions in the
+flattened order described in §1.3.5. Phase 3 tightens the supporting
+diagnostics so title-based bindings stay deterministic.
 
 - The argument parser enforces mutual exclusion between `name` and `index`.
   When both are present the macro emits paired spans explaining that callers

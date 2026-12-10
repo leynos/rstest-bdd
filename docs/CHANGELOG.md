@@ -81,6 +81,26 @@
   invocation whose `tags` filter matches no scenario still fails with the
   existing no-match error, which predates this change.
 
+- `#[scenario]` and `scenarios!` now support scenarios declared under a
+  Gherkin `Rule:`. Rule-owned cases are appended after feature-level cases, so
+  existing `index = N` selections and feature-level generated names are
+  unchanged. A rule-owned case runs the feature background, then its rule
+  background, then its own steps, and its effective tags are the feature, rule,
+  and scenario tags in that order. `scenarios!` names rule-owned tests
+  `{feature_stem}_{rule}_{scenario}`. This is a behaviour change for suites
+  that use rules: scenarios that previously never ran now generate tests and
+  may fail. See the users' guide's "Rules, backgrounds, and tags" section.
+
+- `*` steps now continue the previous primary keyword, as the Cucumber
+  specification requires and as `And` and `But` do when a primary keyword
+  precedes them. A `*` after `When` or `Then` finds the corresponding `#[when]`
+  or `#[then]` definition instead of a `#[given]` one; a leading `*` resolves to
+  `Given` and, unlike a leading `And` or `But`, never looks ahead.
+  Continuation recognizes English `And` and `But`; a bullet after a localized
+  conjunction keeps the parser's reset type. The language server also reports
+  the continued step type. Suites that previously avoided `*` steps because
+  lookup failed can now use them.
+
 - `rstest-bdd-harness::binary_test_support`, a `#[doc(hidden)]` test-support
   module, gained `target_directory_of`. It returns the target root of a test
   executable by finding Cargo's `CACHEDIR.TAG`, or `None` when no ancestor

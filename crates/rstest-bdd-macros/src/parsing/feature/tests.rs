@@ -6,6 +6,8 @@ mod missing_examples_tests;
 mod step_extraction_tests;
 #[path = "support.rs"]
 mod support;
+#[path = "wildcard_tests.rs"]
+mod wildcard_tests;
 
 use gherkin::StepType;
 use rstest::rstest;

@@ -68,7 +68,11 @@ pub struct FeatureFileIndex {
 pub struct IndexedStep {
     /// The raw step keyword used in the source (includes `And` and `But`).
     pub keyword: String,
-    /// The contextual step type resolved by the parser (Given/When/Then).
+    /// The effective step type (Given/When/Then).
+    ///
+    /// `And`, `But`, and `*` inherit the preceding primary keyword; the indexer
+    /// resolves `*` because the `gherkin` parser types every wildcard as
+    /// `Given`.
     pub step_type: StepType,
     /// The step text following the keyword.
     pub text: String,
@@ -111,7 +115,8 @@ pub struct IndexedExampleColumn {
 ///
 /// Captures the byte span and column headers for a single Examples block,
 /// enabling diagnostics to pinpoint specific tables when multiple Examples
-/// blocks exist within a single scenario outline.
+/// blocks exist within a single scenario outline. Data-row locations are
+/// derived on demand through [`IndexedExamplesTable::data_row_spans`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexedExamplesTable {
     /// Byte span covering the Examples block in the source.

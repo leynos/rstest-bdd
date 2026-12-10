@@ -3194,6 +3194,33 @@ the bound signature without mutating it and derives the fixture names, prelude,
 inserts, and postlude. Both `#[scenario]` and `scenarios!` call the functions
 in that order; never call the extractor on an unbound signature.
 
+`scenarios!` assembles signatures in
+`crates/rstest-bdd-macros/src/macros/scenarios/test_generation/signature.rs`.
+`ScenarioSignature` carries the signature, return kind, fixture setup, and
+effective runtime. `build_scenario_signature` applies `bind_wildcard_fixtures`
+first and then extracts fixtures from the immutable signature;
+`resolve_test_ident` returns a reserved identifier when the reservation pass
+supplied one, and otherwise derives and deduplicates the name. Do not reorder
+those stages or extract fixtures from an unbound signature.
+
+### Rule-owned scenario selection and naming
+
+`crates/rstest-bdd-macros/src/parsing/feature/scenario_view.rs` is the single
+flattened selection source. `iter_scenarios` yields feature-level cases first
+in source order, then each rule's cases in rule and source order, pairing each
+scenario with its owning rule. `scenario_at` and `scenario_count` index the
+same sequence. `#[scenario]` `index` and `name` selection and `scenarios!`
+iteration must go through this view; do not read `Feature::scenarios` or
+`Feature::rules` directly.
+
+`crates/rstest-bdd-macros/src/macros/scenarios/naming.rs` derives generated
+identifiers. Rule-owned names are `{feature_stem}_{rule}_{scenario}`;
+feature-level names keep their existing form. Because one `used_names` set
+spans the whole expansion, the reservation pass runs before any rule-owned name
+is assigned: every tag-eligible feature-level name across all discovered files
+is reserved first, so a rule-owned name can only take a numeric suffix and
+cannot rename an existing feature-level test.
+
 ### Wrapper argument model
 
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
@@ -4358,6 +4385,23 @@ the `KEYWORDS` const table consumed by `StepKeyword::from_str`
 - Entries store the canonical title-case rendering used in generated output
   and diagnostics.
 
+### Shared Gherkin step-type resolution
+
+`rstest_bdd_patterns::resolve_step_type(raw_keyword, parsed, last_primary)` is
+the single resolver for steps whose parser type is not their effective type:
+
+- `*` continues the last primary type recorded in `last_primary`, or `Given`
+  when no primary precedes it.
+- English `And` and `But` inherit the same context, falling back to `parsed`
+  when they start a sequence.
+- Every other keyword updates `last_primary` and is returned unchanged.
+
+Macro Gherkin ingestion and language-server feature indexing both call it. The
+macro keeps textual `And`/`But` for its look-ahead fold, which can resolve a
+leading conjunction from a later primary; the server keeps the parser's
+fallback for a leading conjunction. Localized conjunctions are treated as
+primary keywords because the pinned parser does not expose them as conjunctions.
+
 ## Registry lookup and usage-marking invariants
 
 `ResolvedStep` owns usage marking for a resolved `Step`: its constructor records
@@ -4696,6 +4740,15 @@ not the runtime policy for unmatched or ambiguous types. Caller-facing upgrade
 steps are in the [v0.6.0 migration guide](v0-6-0-migration-guide.md).
 
 ## Language-server handler conventions
+
+### Indexed Examples data-row spans
+
+`IndexedExamplesTable::data_row_spans(&self, source)` returns one span per data
+row in source order, from the row's first pipe through its last unescaped pipe.
+It scans the Examples block span, skips blank and comment lines between rows,
+and ignores escaped pipes. The pinned parser truncates extra cells to the
+header width, so the span is derived from the source row rather than the parsed
+cell count. Identical values on different rows keep distinct spans.
 
 ### Canonical extension predicate: `has_extension`
 
