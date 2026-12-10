@@ -238,18 +238,18 @@ mod tests {
         let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let (started_sender, started) = oneshot::channel();
-        let (ping_sender, ping) = oneshot::channel::<()>();
-        let (pong_sender, pong) = oneshot::channel::<()>();
+        let (liveness_sender, liveness) = oneshot::channel::<()>();
+        let (ack_sender, ack) = oneshot::channel::<()>();
         let (cancelled_sender, cancelled) = oneshot::channel();
         let task = tokio::spawn(async move {
             let _guard = CancellationSignal(Some(cancelled_sender));
             if started_sender.send(()).is_err() {
                 return;
             }
-            if ping.await.is_err() {
+            if liveness.await.is_err() {
                 return;
             }
-            if pong_sender.send(()).is_err() {
+            if ack_sender.send(()).is_err() {
                 return;
             }
             pending::<()>().await;
@@ -281,11 +281,11 @@ mod tests {
         );
         assert!(state.feature_index(&path).is_none());
 
-        ping_sender
+        liveness_sender
             .send(())
             .expect("the current task should still await its liveness ping");
         assert!(
-            pong.await.is_ok(),
+            ack.await.is_ok(),
             "the stale replay must leave the current task running"
         );
 
