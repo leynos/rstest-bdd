@@ -3157,6 +3157,17 @@ otherwise differs from the Rust parameter name. When the classifier must build
 a new identifier for a normalized implicit fixture name, preserve the original
 parameter span so diagnostics still point at the user-written parameter.
 
+### Scenario fixture binding
+
+Scenario signatures bind fixture arguments in two phases.
+`bind_wildcard_fixtures()` first rewrites a `_` pattern to the synthetic
+identifier `__rstest_bdd_fixture_{n}` when `#[from(...)]` supplies the fixture
+source, and rejects a wildcard without `#[from(...)]` or a pattern that is
+neither an identifier nor a wildcard. `extract_function_fixtures()` then reads
+the bound signature without mutating it and derives the fixture names, prelude,
+inserts, and postlude. Both `#[scenario]` and `scenarios!` call the functions
+in that order; never call the extractor on an unbound signature.
+
 ### Wrapper argument model
 
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
@@ -4637,12 +4648,17 @@ The old `Option` return collapsed the last two into the same `None` as a
 successful insert that displaced nothing, which is why a silently discarded
 step return was invisible at the call site.
 
-Two points matter when touching this code:
+Three points matter when touching this code:
 
+- `insert_value` is a pure command for the ambiguity decision: it reports
+  `AmbiguousIgnored` without emitting an ambiguity diagnostic, so the ambiguity
+  path is testable from the outcome alone. `insert_step_return` wraps it and
+  owns the localized ambiguity warning. The generated scenario runner and the
+  parser-neutral runner call the wrapper.
 - `InsertOutcome` is `#[must_use]`. The generated scenario runner is the one
   place where dropping the outcome is correct, and it says so explicitly with
-  `let _ = ctx.insert_value(…)` rather than relying on an implicit discard.
-  Suppressing the warning anywhere else should be justified in review.
+  `let _ = ctx.insert_step_return(…)` rather than relying on an implicit
+  discard. Suppressing the warning anywhere else should be justified in review.
 - Prefer the accessors over matching where the distinction does not matter.
   `into_previous()` consumes the outcome and yields the displaced override —
   the old `Option` result exactly — and `is_inserted()` answers the boolean

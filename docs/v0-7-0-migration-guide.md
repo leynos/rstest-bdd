@@ -105,6 +105,27 @@ encoded `String`, while `skip_message()` reads an `ExecutionError` and returns
 to tell a skip apart from a non-skip error; `skip_message()` returns `None` for
 a skip that carries no message.
 
+### Step-return ambiguity warnings move to `insert_step_return`
+
+`StepContext::insert_value` is now a pure command for the ambiguity decision:
+it still returns `InsertOutcome` and records or drops the value as before, but
+it no longer emits the ambiguity warning. The new
+`StepContext::insert_step_return` wrapper performs the same insert and emits
+the warning for `InsertOutcome::AmbiguousIgnored`:
+
+```rust
+use rstest_bdd::StepContext;
+
+let fixture = 1_u32;
+let mut ctx = StepContext::default();
+ctx.insert("number", &fixture);
+let _ = ctx.insert_step_return(Box::new(5_u32));
+```
+
+The generated scenario runner and the parser-neutral runner already call the
+wrapper; only direct callers that relied on the warning need to switch. A
+rejected value's destructor panic is still logged.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in
@@ -438,6 +459,9 @@ cannot be suppressed.
   `StepExecution::Skipped` in the producer and `ExecutionError::skip_message()`
   in the consumer.
   [Details](#replace-encode_skip_message-and-decode_skip_message).
+- [ ] Replace direct `StepContext::insert_value` calls that relied on the
+  ambiguity warning with `StepContext::insert_step_return`.
+  [Details](#step-return-ambiguity-warnings-move-to-insert_step_return).
 
 ## Common errors
 
