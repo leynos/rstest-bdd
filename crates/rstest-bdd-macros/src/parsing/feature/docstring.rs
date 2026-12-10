@@ -44,44 +44,90 @@ pub(crate) fn strip_media_type_from_source(source: &str) -> String {
     let mut output = String::with_capacity(source.len());
     let mut open: Option<Delimiter> = None;
     for line in source.split_inclusive('\n') {
-        if let Some(delimiter) = open {
-            if line.contains(delimiter.text()) {
-                open = None;
-            }
+        if close_docstring(line, &mut open) {
             output.push_str(line);
             continue;
         }
-        let (body, ending) = split_line_ending(line);
-        let indent_length = body.len() - body.trim_start_matches([' ', '\t']).len();
-        let indent = body.get(..indent_length).unwrap_or("");
-        let Some(delimiter) = Delimiter::opening(body.get(indent_length..).unwrap_or("")) else {
-            output.push_str(line);
-            continue;
-        };
-        let after = body
-            .get(indent_length + delimiter.text().len()..)
-            .unwrap_or("");
-        if let Some(content) = same_line_content(after, delimiter) {
-            if is_media_type(content) {
-                output.push_str(indent);
-                output.push_str(delimiter.text());
-                output.push_str(delimiter.text());
-                output.push_str(ending);
-            } else {
-                output.push_str(line);
-            }
-            continue;
-        }
-        if is_media_type(after) {
-            output.push_str(indent);
-            output.push_str(delimiter.text());
-            output.push_str(ending);
-        } else {
-            output.push_str(line);
-        }
-        open = Some(delimiter);
+        push_opening_line(&mut output, line, &mut open);
     }
     output
+}
+
+/// Close an open docstring when `line` contains its delimiter.
+///
+/// Returns `true` while a docstring is, or was, open, so the caller leaves the
+/// line untouched.
+fn close_docstring(line: &str, open: &mut Option<Delimiter>) -> bool {
+    let Some(delimiter) = *open else {
+        return false;
+    };
+    if line.contains(delimiter.text()) {
+        *open = None;
+    }
+    true
+}
+
+/// Rewrite `line` when it opens a docstring, recording the new state.
+fn push_opening_line(output: &mut String, line: &str, open: &mut Option<Delimiter>) {
+    let Some(opening) = opening_line(line) else {
+        output.push_str(line);
+        return;
+    };
+    output.push_str(&opening.text);
+    if !opening.closes_on_line {
+        *open = Some(opening.delimiter);
+    }
+}
+
+/// A docstring opener, rewritten with any annotation removed.
+struct Opening {
+    /// The line to emit.
+    text: String,
+    /// The delimiter that opened the docstring.
+    delimiter: Delimiter,
+    /// Whether the docstring also closes on this line.
+    closes_on_line: bool,
+}
+
+/// Rewrite `line` when it opens a docstring.
+///
+/// Returns `None` for a line that is not a docstring opener, and for a
+/// same-line docstring whose content is not a media type. Both are emitted
+/// unchanged and leave no docstring open.
+fn opening_line(line: &str) -> Option<Opening> {
+    let (body, ending) = split_line_ending(line);
+    let indent_length = body.len() - body.trim_start_matches([' ', '\t']).len();
+    let indent = body.get(..indent_length)?;
+    let delimiter = Delimiter::opening(body.get(indent_length..)?)?;
+    let after = body.get(indent_length + delimiter.text().len()..)?;
+    match same_line_content(after, delimiter) {
+        Some(content) if is_media_type(content) => Some(Opening {
+            text: format!("{indent}{}{}{ending}", delimiter.text(), delimiter.text()),
+            delimiter,
+            closes_on_line: true,
+        }),
+        Some(_) => None,
+        None => Some(Opening {
+            text: without_annotation(indent, delimiter, after, ending, line),
+            delimiter,
+            closes_on_line: false,
+        }),
+    }
+}
+
+/// Remove an annotation from an opening delimiter line, when present.
+fn without_annotation(
+    indent: &str,
+    delimiter: Delimiter,
+    after: &str,
+    ending: &str,
+    line: &str,
+) -> String {
+    if is_media_type(after) {
+        format!("{indent}{}{ending}", delimiter.text())
+    } else {
+        line.to_owned()
+    }
 }
 
 /// One of the delimiter runs Gherkin accepts for a docstring.
@@ -158,225 +204,5 @@ fn trim_ascii_whitespace(text: &str) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for source-level docstring normalization.
-
-    use gherkin::{Feature, GherkinEnv};
-    use proptest::prelude::*;
-    use rstest::rstest;
-
-    use super::*;
-
-    /// The body of the test docstring, as indented in the feature source.
-    const BODY: &str = concat!("        {\n", "          \"a\": 1\n", "        }\n", "\n",);
-
-    /// A body whose whitespace-only line contains a tab.
-    ///
-    /// `textwrap::dedent` lets this line shorten the prefix to nothing, then
-    /// empties it. Stripping the parsed value would lose that information;
-    /// rewriting the source keeps it for the parser.
-    const TAB_ONLY_BODY: &str = concat!("        a\n", "\t\n", "        b\n",);
-
-    /// Characters that cannot appear in a media-type token before `;`.
-    ///
-    /// Whitespace is deliberately absent: the token is trimmed, so padding
-    /// spaces around an annotation are valid and stripping is correct.
-    const INVALID_TOKEN_CHARS: &[char] = &[
-        '!', '@', '#', '$', '%', '&', '*', '(', ')', ':', ',', '?', '=', '[', ']', '{', '}', '|',
-        '~', 'é',
-    ];
-
-    /// Parse a one-step feature and return the step's raw `gherkin` docstring.
-    ///
-    /// # Errors
-    ///
-    /// Returns a diagnostic string when the generated feature does not parse
-    /// or the step carries no docstring.
-    fn parse_docstring(delimiter_line: &str, body: &str) -> Result<String, String> {
-        let source = format!(
-            concat!(
-                "Feature: f\n",
-                "  Scenario: s\n",
-                "    Given a step\n",
-                "      {delimiter_line}\n",
-                "{body}",
-                "      \"\"\"\n",
-            ),
-            delimiter_line = delimiter_line,
-            body = body,
-        );
-        first_docstring(&parse_feature(&source)?)
-    }
-
-    /// Parse a one-step feature whose docstring opens and closes on one line.
-    ///
-    /// # Errors
-    ///
-    /// Returns a diagnostic string when the generated feature does not parse
-    /// or the step carries no docstring.
-    fn parse_same_line_docstring(delimiter_line: &str) -> Result<String, String> {
-        let source = format!(
-            concat!(
-                "Feature: f\n",
-                "  Scenario: s\n",
-                "    Given a step\n",
-                "      {delimiter_line}\n",
-            ),
-            delimiter_line = delimiter_line,
-        );
-        first_docstring(&parse_feature(&source)?)
-    }
-
-    /// Rewrite the source and parse it.
-    fn parse_feature(source: &str) -> Result<Feature, String> {
-        let rewritten = strip_media_type_from_source(source);
-        Feature::parse(&rewritten, GherkinEnv::default())
-            .map_err(|error| format!("feature should parse: {error}"))
-    }
-
-    /// Return the first step's docstring or a diagnostic.
-    fn first_docstring(feature: &Feature) -> Result<String, String> {
-        feature
-            .scenarios
-            .first()
-            .and_then(|scenario| scenario.steps.first())
-            .and_then(|step| step.docstring.clone())
-            .ok_or_else(|| "the step should carry a docstring".to_owned())
-    }
-
-    #[rstest]
-    #[case::json("\"\"\"json", BODY)]
-    #[case::mime("\"\"\"application/vnd.api+json", BODY)]
-    #[case::json_without_body("\"\"\"json", "")]
-    #[case::parameterized("\"\"\"application/json; charset=utf-8", BODY)]
-    #[case::tab_only_whitespace_line("\"\"\"json", TAB_ONLY_BODY)]
-    fn annotated_docstrings_match_bare_ones(
-        #[case] delimiter_line: &str,
-        #[case] body: &str,
-    ) -> Result<(), String> {
-        let bare = parse_docstring("\"\"\"", body)?;
-        let annotated = parse_docstring(delimiter_line, body)?;
-        assert!(
-            bare.starts_with('\n') && bare.ends_with('\n'),
-            "the bare form must start and end with a newline: {bare:?}"
-        );
-        assert_eq!(
-            annotated, bare,
-            concat!(
-                "the {} form must parse to the bare form: ",
-                "annotated={:?}, bare={:?}"
-            ),
-            delimiter_line, annotated, bare
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn bare_docstrings_are_unchanged() {
-        let source = concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "      \"\"\"\n",
-            "      body\n",
-            "      \"\"\"\n",
-        );
-        assert_eq!(
-            strip_media_type_from_source(source),
-            source,
-            "a bare docstring source must be returned unchanged"
-        );
-    }
-
-    #[rstest]
-    #[case::prose("not a token\n")]
-    #[case::punctuated("{\"inline\": true}\n")]
-    #[case::parameters_without_media_type("; charset=utf-8\n")]
-    fn other_first_lines_are_kept(#[case] first_line: &str) {
-        let source = format!(
-            concat!(
-                "Feature: f\n",
-                "  Scenario: s\n",
-                "    Given a step\n",
-                "      \"\"\"{first_line}",
-                "      body\n",
-                "      \"\"\"\n",
-            ),
-            first_line = first_line,
-        );
-        assert_eq!(
-            strip_media_type_from_source(&source),
-            source,
-            "a non-media-type first line must be preserved: {first_line:?}"
-        );
-    }
-
-    #[test]
-    fn same_line_annotation_matches_the_same_line_bare_form() -> Result<(), String> {
-        let bare = parse_same_line_docstring("\"\"\"\"\"\"")?;
-        let annotated = parse_same_line_docstring("\"\"\"json\"\"\"")?;
-        assert_eq!(
-            bare, "",
-            "the same-line bare docstring must be empty: {bare:?}"
-        );
-        assert_eq!(
-            annotated, bare,
-            concat!(
-                "a same-line annotation must parse to the same-line bare form: ",
-                "annotated={:?}, bare={:?}"
-            ),
-            annotated, bare
-        );
-        Ok(())
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(64))]
-
-        /// A generated media-type annotation parses to the bare form.
-        #[test]
-        fn generated_annotations_match_the_bare_form(
-            token in "[A-Za-z0-9][A-Za-z0-9.+/_-]{0,16}",
-            parameters in "[A-Za-z0-9=._-]{0,12}",
-        ) {
-            let delimiter_line = if parameters.is_empty() {
-                format!("\"\"\"{token}")
-            } else {
-                format!("\"\"\"{token}; {parameters}")
-            };
-            let bare = parse_docstring("\"\"\"", BODY)
-                .expect("the bare form must parse");
-            let annotated = parse_docstring(&delimiter_line, BODY)
-                .expect("the annotated form must parse");
-            prop_assert_eq!(
-                annotated,
-                bare,
-                "the {} form must parse to the bare form",
-                delimiter_line
-            );
-        }
-
-        /// A suffix outside the token grammar is left in the source.
-        #[test]
-        fn out_of_grammar_first_lines_are_unchanged(
-            first in "[A-Za-z0-9]",
-            middle in "[A-Za-z0-9.+/_-]{0,8}",
-            invalid in prop::sample::select(INVALID_TOKEN_CHARS.to_vec()),
-            at_start in any::<bool>(),
-        ) {
-            let token = if at_start {
-                format!("{invalid}{middle}")
-            } else {
-                format!("{first}{middle}{invalid}tail")
-            };
-            let source = format!(
-                "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"{token}\n      body\n      \"\"\"\n"
-            );
-            prop_assert_eq!(
-                strip_media_type_from_source(&source),
-                source.clone(),
-                "a suffix outside the media-type grammar must be preserved"
-            );
-        }
-    }
-}
+#[path = "docstring/tests.rs"]
+mod tests;
