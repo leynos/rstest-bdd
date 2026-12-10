@@ -19,7 +19,7 @@ use super::canonical_path;
 /// The set is small on purpose: the properties are about resolution, not about
 /// name variety, and every combination must stay cheap enough for the default
 /// case count.
-const SEGMENTS: &[&str] = &["a", "b", "c", "file", ".", ".."];
+const SEGMENTS: &[&str] = &["a", "b", "c", "file", "link", ".", ".."];
 
 /// Turn a fallible fixture step into a property failure.
 fn setup<T>(result: io::Result<T>) -> Result<T, TestCaseError> {
