@@ -86,7 +86,9 @@ pub(crate) fn process_scenario_outline_examples(
     sig: &mut syn::Signature,
     examples: Option<&crate::parsing::examples::ExampleTable>,
 ) -> Result<(), TokenStream> {
-    let Some(ex) = examples else {
+    // A table with no surviving rows generates no cases, so the regular
+    // single-test shape must not require a parameter for each header.
+    let Some(ex) = examples.filter(|ex| ex.cases().next().is_some()) else {
         return Ok(());
     };
 
@@ -106,4 +108,33 @@ pub(crate) fn process_scenario_outline_examples(
         add_case_attribute_if_missing(matching_param);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for scenario-outline parameter validation.
+
+    use super::process_scenario_outline_examples;
+    use crate::parsing::examples::ExampleTable;
+
+    #[test]
+    fn an_empty_table_requires_no_parameters() {
+        let mut sig: syn::Signature = syn::parse_quote!(fn empty_examples());
+        let examples = ExampleTable {
+            headers: vec!["num".to_owned()],
+            rows: Vec::new(),
+            row_tags: Vec::new(),
+        };
+
+        let result = process_scenario_outline_examples(&mut sig, Some(&examples));
+
+        assert!(
+            result.is_ok(),
+            "a table with no surviving rows must not require case parameters",
+        );
+        assert!(
+            sig.inputs.is_empty(),
+            "no case parameter should be added for an empty table",
+        );
+    }
 }
