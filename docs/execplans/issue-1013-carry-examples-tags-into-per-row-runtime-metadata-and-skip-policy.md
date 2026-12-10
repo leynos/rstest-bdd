@@ -98,6 +98,13 @@ permission from them.
   both are identical for each case.
 - Generated `rstest` cases could bind the wrong row. A child-process matrix runs
   the generated cases with fail-on-skipped enabled and disabled.
+- A capture cap can truncate output that an existing caller parses, turning a
+  successful command into an apparently missing record. The cap is therefore
+  opt-in, and the existing helpers keep capturing the whole stream.
+- A capped reader sends nothing once the cap is reached, so it cannot learn
+  that its receiver was dropped and can drain a surviving descendant forever.
+  Dropping the handle sets a shared stop flag, and a regression test keeps a
+  writer alive past the cap.
 
 ## Progress
 
@@ -154,6 +161,16 @@ permission from them.
     `TokenStream::to_string` produces.
   Focused Clippy on the fixed tree passes, and CI run 48450509250 observes the
   final head `d89fba1b`.
+- [x] (2026-12-10) Address the third assessment round:
+  - Added child cases for the `Pass <provider>` and `Bypass <provider>`
+    scenarios, so the passing-report and bypassed-step assertions execute in a
+    marked child instead of only compiling.
+  - Made the per-stream output cap opt-in. The existing bounded helpers keep
+    capturing the whole stream, so callers that parse structured output are
+    unaffected; only the row-tag matrix asks for the 32 KiB cap.
+  - Stopped an abandoned capped drainer with a shared drop flag, and added a
+    regression where a surviving writer outlives the collected output.
+  - Added the assertion diagnostic the cap test was missing.
 
 ## Surprises & discoveries
 
@@ -181,6 +198,10 @@ permission from them.
   those steps inert outside the matrix.
 - A size check after capture does not bound memory: the unbounded drain
   channel can grow while the child runs. The cap must apply in the reader.
+- A capped reader also has to be stoppable. Once it stops sending, the channel
+  can no longer report that the receiver was dropped, so a descendant that
+  keeps writing would keep it draining forever. Dropping the handle sets a flag
+  the reader checks at its next read.
 - The base moved twice during review. The second rebase (`936f9e95` to
   `21657c46`) renamed the generated step-value insertion to
   `insert_step_return`, so the outline snapshot conflicted in exactly the one
@@ -218,9 +239,13 @@ permission from them.
   leaves the skipping steps inert, while the matrix children apply the policy;
   the serialized collector and fail-on-skipped fixtures enable a thread-local
   marker on their own thread instead of mutating process state for others.
-- D9: Cap retained child output in the pipe reader, not after collection. The
-  reader keeps draining after the cap so the child never blocks on a full pipe;
-  a post-capture check alone cannot bound memory.
+- D9: Cap retained child output in the pipe reader, not after collection, and
+  only when the caller opts in. The reader keeps draining after the cap so the
+  child never blocks on a full pipe; a post-capture check alone cannot bound
+  memory. Because a capped reader sends nothing after the cap, it would not
+  notice a dropped receiver, so dropping the handle sets a shared stop flag
+  that ends the reader at its next read. Callers that parse structured output
+  keep the unbounded helper and are not silently truncated.
 
 ## Outcomes & retrospective
 
@@ -228,8 +253,9 @@ Every generated Examples case now carries its own effective tags. The same set
 selects the case at compile time, is recorded in reports, is presented to
 harness adapters, and decides `@allow_skipped`. Feature- and scenario-level
 tags keep their previous behaviour. The child-process matrix proves that the
-optional row survives fail-on-skipped while the required row fails, and that
-the same holds for filtered and placeholder-free outlines.
+optional row survives fail-on-skipped while the required row fails, that the
+same holds for filtered and placeholder-free outlines, and that the passing and
+bypassed rows record their own outcomes with their own tags.
 
 The main lesson is to keep the dense case order in one place. Three consumers
 previously numbered rows independently; centralizing them in
@@ -274,15 +300,18 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
     substituted steps, and metadata together.
   - The collector matrix covers exact report tags, status, and forced failure
     for both blocks under both policies.
-  - Both macro entry points run twelve child-process cases covering the
-    unfiltered, optional-filtered, required-filtered, and placeholder-free
-    shapes under both policies. Each child is bounded at 120 s with a 32 KiB
-    per-stream capture cap, and the matrix asserts full libtest case names and
+  - The `scenarios!` matrix runs sixteen child-process cases: the twelve
+    filtered, placeholder-free, and policy shapes, plus the passing and
+    bypassed-trailing-step scenarios under both policies. The `#[scenario]`
+    matrix runs twelve. Each child is bounded at 120 s with an opt-in 32 KiB
+    per-stream capture cap, and every case asserts full libtest case names and
     the selected case count.
   - The `scenarios!` harness catches a forced-failure panic, asserts the exact
     tag set, skip reason, skip policy, and provider before resuming the panic,
-    and checks the bypass record's row-specific tags. Ordinary discovery stays
-    inert behind a child marker.
+    and checks the bypass record's row-specific tags. The bypass case the
+    matrix selects is what executes the bypass assertion; without it the
+    assertion would compile but never run. Ordinary discovery stays inert
+    behind a child marker.
   - `RSTEST_BDD_FAIL_ON_SKIPPED` is set only for matrix children; the
     serialized collector and fail-on-skipped fixtures use a thread-local
     marker instead of changing process-wide behaviour for other tests.
@@ -330,5 +359,10 @@ no-default leg and hosted CI.
 Revision 3, 2026-12-10: recorded the second rebase onto `main` (`21657c46`),
 the outline-snapshot and documentation conflict resolutions, and the
 re-verification now pending on head `98ee287d` (CI run 48441060610).
+
+Revision 4, 2026-12-10: recorded the third assessment round — marked child
+cases for the passing and bypassed scenarios, an opt-in capture cap that leaves
+structured-output callers unbounded, the drop flag that stops an abandoned
+capped drainer, and the missing assertion diagnostics.
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648
