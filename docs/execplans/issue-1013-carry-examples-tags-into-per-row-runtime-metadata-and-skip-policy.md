@@ -145,8 +145,15 @@ permission from them.
   `StepContext::insert_step_return`, and the changelog and v0.7.0 migration
   guide keep both the new base entries and the per-row Examples entries.
 - [ ] (2026-12-10) Re-run the deterministic gates and hosted CI on the rebased
-  head (`98ee287d`). CI run 48441060610 is queued; the local compile check is
-  in the shared admission queue.
+  head. CI published two rounds of findings, both fixed:
+  - Run 48441789336 failed the Lint job because the per-stream output cap was
+    derived with integer division, which this workspace denies.
+  - Run 48447276651 failed every build-test job at the outline snapshot: the
+    rebase conflict resolution had taken the intermediate commit's `> >`
+    rendering instead of the later commit's `>>`, which is what
+    `TokenStream::to_string` produces.
+  Focused Clippy on the fixed tree passes, and CI run 48450509250 observes the
+  final head `d89fba1b`.
 
 ## Surprises & discoveries
 
@@ -179,6 +186,12 @@ permission from them.
   `insert_step_return`, so the outline snapshot conflicted in exactly the one
   token that both changes touched. Resolving it needs the per-row tag arrays
   from this branch and the renamed call from `main`.
+- A snapshot produced by `TokenStream::to_string` has spacing in its contract.
+  The first conflict resolution replayed an intermediate commit's rendering
+  that still separated the nested generic closes as `> >`; a later commit on
+  the branch had already corrected it to `>>`, and that correction was lost
+  when the later conflict was resolved as "ours". The repaired line matches the
+  generated output byte for byte.
 
 ## Decision log
 
