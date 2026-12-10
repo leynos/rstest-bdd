@@ -119,6 +119,42 @@ const CASES: &[ChildCase] = &[
         ],
         should_fail: true,
     },
+    ChildCase {
+        label: "passing row, policy disabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_pass_provider::",
+        fail_on_skipped: false,
+        expected_results: &[
+            "test all_rows::row_tags_scenarios::row_tags_pass_provider::case_1 ... ok",
+        ],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "passing row, policy enabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_pass_provider::",
+        fail_on_skipped: true,
+        expected_results: &[
+            "test all_rows::row_tags_scenarios::row_tags_pass_provider::case_1 ... ok",
+        ],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "bypassed trailing step, policy disabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_bypass_provider::",
+        fail_on_skipped: false,
+        expected_results: &[
+            "test all_rows::row_tags_scenarios::row_tags_bypass_provider::case_1 ... ok",
+        ],
+        should_fail: false,
+    },
+    ChildCase {
+        label: "bypassed trailing step, policy enabled",
+        filter: "all_rows::row_tags_scenarios::row_tags_bypass_provider::",
+        fail_on_skipped: true,
+        expected_results: &[
+            "test all_rows::row_tags_scenarios::row_tags_bypass_provider::case_1 ... FAILED",
+        ],
+        should_fail: true,
+    },
 ];
 
 /// Generated cases bind the matching row to its own skip policy.
