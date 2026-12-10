@@ -123,6 +123,11 @@ in the normal unwinding test suite.
 - The precondition additions pushed `runtime/mod.rs` past the 400-line budget.
   Component assembly moved to `runtime/components.rs`; `runtime/mod.rs` is now
   253 lines and `components.rs` is 197 lines.
+- A caller trait with a by-value method of the same name can intercept a probe
+  whose inherent method takes `&self`, because method resolution reaches the
+  by-value trait candidate before the autoref inherent candidate. Both probes
+  now take `self` by value, and a regression test keeps a conflicting caller
+  trait in scope.
 - An outline fixture whose steps contain no placeholder does not take the
   outline code-generation path: the generated callable took only the Examples
   columns. Putting `<row>` into the step made the outline declaration real, and
@@ -179,17 +184,17 @@ in the normal unwinding test suite.
 ## Outcomes & Retrospective
 
 The two non-unwinding skip routes are implemented and verified in the normal
-profile and under `panic = "abort"`. The focused skip binary reports 15 passed
-tests in the normal profile, including harness-construction and outline-row
-coverage; `make test-skip-abort` exercises the same binary under abort
-semantics and includes the `abort_profile_is_active` guard. The returned-skip
-route also passes through the async wrapper and the parser-neutral runner. The
-opt-in Cranelift smoke lane passes, and local CodeRabbit reviews of the rebased
-candidate raised only assertion diagnostics and documentation-accuracy
-findings, all repaired. Hosted CI found two delivery defects, both fixed: the
-new `skip_unless` snapshot still carried `insert_value` after the rebase, and
-mdtablefix wanted to reflow the ExecPlan. Hosted CI on the final head and the
-merge remain in Milestone 4.
+profile and under `panic = "abort"`. The focused skip binary reports 16 passed
+tests in the normal profile, including harness-construction, outline-row and
+bypassed-diagnostics coverage; `make test-skip-abort` reports 17 passed under
+abort semantics and includes the `abort_profile_is_active` guard. The
+returned-skip route also passes through the async wrapper and the
+parser-neutral runner. The opt-in Cranelift smoke lane passes, and local
+CodeRabbit reviews of the rebased candidate raised only assertion diagnostics
+and documentation-accuracy findings, all repaired. Hosted CI found two delivery
+defects, both fixed: the new `skip_unless` snapshot still carried
+`insert_value` after the rebase, and mdtablefix wanted to reflow the ExecPlan.
+Hosted CI on the final head and the merge remain in Milestone 4.
 
 Lesson: the correctness of the skip probe is established by the compile-time
 type-identity selection plus the negative tests for other error types, so the
@@ -277,7 +282,9 @@ Verification methods:
   call generated scenario functions directly and drain `rstest_bdd::reporting`
   records, asserting status, message and flags. The same binary covers a
   harness adapter that must not initialize after rejection and an outline row
-  whose skip must bypass every step.
+  whose skip must bypass every step. The registry dump proves the precondition
+  skip records every step as bypassed, and a caller-trait regression test
+  proves the skip probe cannot be intercepted.
 - A parser-neutral runner test that runs a plan whose step returns
   `rstest_bdd::skipped(...)` and asserts `ScenarioStatus::Skipped`.
 - `make test-skip-abort`, which runs the same binary under
