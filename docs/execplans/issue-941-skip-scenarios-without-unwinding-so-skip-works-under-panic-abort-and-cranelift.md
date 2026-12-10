@@ -171,7 +171,7 @@ The runtime crate is `crates/rstest-bdd`. `src/skip.rs` owns `SkipRequest`, the
 the hidden type-directed bridge that normalizes a step's return value into a
 `StepReturnOutcome` (a continuation with an optional payload, a failure
 message, or a skip message);
-`crates/rstest-bdd-macros/src/ codegen/wrapper/emit/assembly/` emits
+`crates/rstest-bdd-macros/src/codegen/wrapper/emit/assembly/` emits
 synchronous and asynchronous wrappers around it.
 `crates/rstest-bdd/src/execution/mod.rs` maps `Ok(StepExecution::Skipped)` to
 `ExecutionError::Skip`, which both the generated scenario loop and the
