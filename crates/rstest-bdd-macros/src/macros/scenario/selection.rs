@@ -4,8 +4,7 @@
 //! parsed feature, producing the scenario to bind or a compile-time
 //! diagnostic explaining why nothing matched.
 
-use proc_macro::TokenStream;
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
 
 use super::{ScenarioLookup, args::ScenarioSelector};
 use crate::parsing::feature::{
@@ -18,11 +17,10 @@ use crate::parsing::feature::{
 pub(super) fn ensure_feature_not_empty(
     path_lit: &syn::LitStr,
     feature: &gherkin::Feature,
-) -> Result<(), TokenStream> {
+) -> Result<(), syn::Error> {
     if scenario_count(feature) == 0 {
         let msg = format!("feature `{}` contains no scenarios", path_lit.value());
-        let err = syn::Error::new(path_lit.span(), msg);
-        Err(proc_macro::TokenStream::from(err.into_compile_error()))
+        Err(syn::Error::new(path_lit.span(), msg))
     } else {
         Ok(())
     }
@@ -33,14 +31,13 @@ pub(super) fn resolve_candidate_indices(
     selector: Option<&ScenarioSelector>,
     feature: &gherkin::Feature,
     _path_lit: &syn::LitStr,
-) -> Result<Vec<usize>, TokenStream> {
+) -> Result<Vec<usize>, syn::Error> {
     match selector {
         Some(ScenarioSelector::Index { value, span }) => {
             resolve_index_selector(*value, *span, feature)
         }
         Some(ScenarioSelector::Name { value, span }) => {
-            let idx = find_scenario_by_name(feature, value, *span)
-                .map_err(|err| proc_macro::TokenStream::from(err.into_compile_error()))?;
+            let idx = find_scenario_by_name(feature, value, *span)?;
             Ok(vec![idx])
         }
         None => Ok((0..scenario_count(feature)).collect()),
@@ -52,12 +49,11 @@ fn resolve_index_selector(
     value: usize,
     span: Span,
     feature: &gherkin::Feature,
-) -> Result<Vec<usize>, TokenStream> {
+) -> Result<Vec<usize>, syn::Error> {
     if value >= scenario_count(feature) {
         let count = scenario_count(feature);
         let message = format!("scenario index out of range: {value} (available: {count})");
-        let err = syn::Error::new(span, message);
-        Err(proc_macro::TokenStream::from(err.into_compile_error()))
+        Err(syn::Error::new(span, message))
     } else {
         Ok(vec![value])
     }
@@ -72,8 +68,7 @@ pub(super) fn select_scenario(
     let mut examined_tag_sets: Vec<Vec<String>> = Vec::new();
 
     for &idx in lookup.candidate_indices {
-        let mut data = extract_scenario_steps(lookup.feature, Some(idx))
-            .map_err(proc_macro::TokenStream::from)?;
+        let mut data = extract_scenario_steps(lookup.feature, Some(idx))?;
         let matches = lookup
             .tag_filter
             .is_none_or(|filter| data.filter_by_tags(&filter.expr));
@@ -98,8 +93,7 @@ pub(super) fn select_scenario(
             // diagnostic if it ever triggers so consumers know the macro input
             // lacked scenarios.
             let message = format!("feature `{}` contains no scenarios", path_lit.value());
-            let err = syn::Error::new(path_lit.span(), message);
-            Err(proc_macro::TokenStream::from(err.into_compile_error()))
+            Err(syn::Error::new(path_lit.span(), message).into_compile_error())
         },
         |filter| {
             let available_clause = format_available_tags(&examined_tag_sets);
@@ -121,8 +115,7 @@ pub(super) fn select_scenario(
                     filter.raw, available_clause
                 ),
             };
-            let err = syn::Error::new(filter.span, message);
-            Err(proc_macro::TokenStream::from(err.into_compile_error()))
+            Err(syn::Error::new(filter.span, message).into_compile_error())
         },
     )
 }
