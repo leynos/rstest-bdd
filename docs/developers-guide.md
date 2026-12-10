@@ -944,13 +944,17 @@ the drift gate parses is the same code the compiled-example suite runs.
 ### Example imports (`scripts/check_example_imports.py`)
 
 The examples are the code users copy, so an import the facade makes unnecessary
-teaches the wrong shape. The check makes two claims. No example manifest may
-declare `rstest-bdd-macros`, because declaring it is what lets a downstream
-crate reach past the facade. Every example source that writes a scenario or
-step attribute must import the facade and name no macro crate; sources that
-write no such attribute, including the CLI driver, are out of scope for that
-half. An example that declares the macros crate is reported even when it never
-uses an attribute.
+teaches the wrong shape, and a dependency that is not published leaves the copy
+unresolvable. The check makes four claims. No example manifest may declare
+`rstest-bdd-macros`, because declaring it is what lets a downstream crate reach
+past the facade, or `rstest-bdd-test-macros`, which is unpublished. Every
+example source that writes a scenario or step attribute must import the facade
+and name no macro crate; sources that write no such attribute, including the
+CLI driver, are out of scope for that half. Separately, no example source may
+name `rstest_bdd_test_macros` at all: a copied file cannot resolve an
+unpublished crate, so the fixture lint allowance is spelled out with built-in
+attributes instead. An example that declares either forbidden crate is reported
+even when it never uses an attribute.
 
 ## Staging fixtures for trybuild tests
 
@@ -4688,12 +4692,41 @@ a literal.
 
 #### Fixture-expansion lint allowance
 
-`crates/rstest-bdd-test-macros` owns the narrow `unused_braces` allowance
-needed for `rstest` fixture expansion. Apply its
+`rstest` wraps a fixture body in a nested block. A single-expression body then
+trips `unused_braces` under denied warnings, while the workspace formatter
+collapses a multi-line workaround back into that shape.
+
+`crates/rstest-bdd-test-macros` owns the narrow allowance that silences this in
+workspace test code. Apply its
 `#[rstest_bdd_test_macros::allow_fixture_expansion_lints]` attribute
-immediately above `#[fixture]` in workspace test code. It emits the allowance
-only for that fixture and pairs it with Clippy's conditional `allow_attributes`
-expectation.
+immediately above `#[fixture]`. It emits the allowance only for that fixture
+and pairs it with Clippy's conditional `allow_attributes` expectation.
+
+The example crates are the exception: they are source that users copy, and the
+helper crate is unpublished, so a copy would fail with
+`E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
+Examples write the expansion out with built-in attributes immediately above
+`#[fixture]`. The expectation is unconditional: Clippy's
+`unnecessary_clippy_cfg` rejects the `cfg_attr(clippy, ...)` form in
+first-party source, and plain `rustc` ignores an expectation for an inactive
+tool lint.
+
+```rust
+#[allow(
+    unused_braces,
+    reason = "fixture macro expansion adds a redundant block around expression bodies"
+)]
+#[expect(
+    clippy::allow_attributes,
+    reason = "the fixture expansion needs a scoped unused-braces allowance"
+)]
+#[fixture]
+fn counter() -> Counter { Counter::default() }
+```
+
+`scripts/check_example_imports.py` enforces both boundaries: no example
+manifest may declare the helper crate, and no example source may name
+`rstest_bdd_test_macros`.
 
 The crate is a test-only development dependency: production crates and
 non-fixture test helpers must not depend on it. Do not extend the attribute to

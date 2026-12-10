@@ -120,7 +120,14 @@ mod tests {
 
     use super::CounterApp;
 
-    #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+    #[allow(
+        unused_braces,
+        reason = "fixture macro expansion adds a redundant block around expression bodies"
+    )]
+    #[expect(
+        clippy::allow_attributes,
+        reason = "the fixture expansion needs a scoped unused-braces allowance"
+    )]
     #[fixture]
     fn counter() -> CounterApp {
         let app = CounterApp::new(0);

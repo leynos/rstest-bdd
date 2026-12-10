@@ -1,0 +1,201 @@
+"""Source-side tests for the example import policy."""
+
+import typing as typ
+
+import pytest
+from check_example_imports import check_example_imports
+from example_import_cases import (
+    BRACED_PRELUDE_SOURCE,
+    CRATE_ROOT_SOURCE,
+    DRIVER_SOURCE,
+    FACADE_ALIAS_SOURCE,
+    FACADE_MANIFEST,
+    INLINE_ALLOWANCE_SOURCE,
+    MACROS_ONLY_SOURCE,
+    MACROS_SOURCE,
+    NO_FACADE_SOURCE,
+    PRELUDE_SOURCE,
+    PRIVATE_ATTRIBUTE_SOURCE,
+    QUALIFIED_ATTRIBUTE_SOURCE,
+    RAW_MACROS_PATH_SOURCE,
+    write_example,
+)
+from example_sources import TEST_MACROS_CRATE
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_reports_macros_import(tmp_path: Path) -> None:
+    """A step source importing from the macro crate should be reported."""
+    write_example(
+        tmp_path, "violating", FACADE_MANIFEST, {"tests/steps.rs": MACROS_SOURCE}
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("macro crate directly" in violation for violation in violations), (
+        "the direct import should be reported"
+    )
+
+
+def test_reports_step_source_without_facade_import(tmp_path: Path) -> None:
+    """A step source that reaches neither facade form should be reported."""
+    write_example(
+        tmp_path, "rogue", FACADE_MANIFEST, {"tests/steps.rs": NO_FACADE_SOURCE}
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "a missing facade import should be reported"
+    )
+
+
+def test_ignores_source_without_step_attributes(tmp_path: Path) -> None:
+    """A driver source adds no violation beside a compliant step source."""
+    write_example(
+        tmp_path,
+        "driver",
+        FACADE_MANIFEST,
+        {"tests/cli.rs": DRIVER_SOURCE, "tests/steps.rs": PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "a source with no step attributes should not be checked"
+    )
+
+
+def test_reports_crate_root_import(tmp_path: Path) -> None:
+    """A step source that imports the crate root should be reported."""
+    write_example(
+        tmp_path,
+        "root-import",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": CRATE_ROOT_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the finish line asks for the prelude, so the root import should fail"
+    )
+
+
+def test_accepts_a_braced_prelude_import(tmp_path: Path) -> None:
+    """A braced import from the prelude is the same claim as the glob."""
+    write_example(
+        tmp_path,
+        "braced-prelude",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": BRACED_PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "any import from the prelude satisfies the source rule"
+    )
+
+
+def test_reports_macro_crate_named_without_attributes(tmp_path: Path) -> None:
+    """A file naming the macro crate is in scope even with no attributes."""
+    write_example(
+        tmp_path,
+        "bare-macros-import",
+        FACADE_MANIFEST,
+        {"tests/support.rs": MACROS_ONLY_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("macro crate directly" in violation for violation in violations), (
+        "naming the macro crate alone should bring the file into scope"
+    )
+
+
+@pytest.mark.parametrize(
+    ("example", "source", "expected"),
+    [
+        ("qualified-attribute", QUALIFIED_ATTRIBUTE_SOURCE, "crate root"),
+        ("raw-macros-path", RAW_MACROS_PATH_SOURCE, "macro crate directly"),
+    ],
+)
+def test_reports_reach_written_as_a_path_rather_than_a_use(
+    tmp_path: Path, example: str, source: str, expected: str
+) -> None:
+    """A qualified attribute or raw macro path breaks the rule too.
+
+    Both forms reach the same items as the `use` statements the rule was
+    written for, and both would otherwise pass while the prelude import that
+    satisfies the other half of the check is present.
+    """
+    write_example(tmp_path, example, FACADE_MANIFEST, {"tests/steps.rs": source})
+
+    violations = check_example_imports(tmp_path)
+
+    assert any(expected in violation for violation in violations), (
+        f"a reach written as a path should be reported as {expected!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["facade as `bdd`", "through the alias `bdd`"],
+    ids=["alias-import", "alias-use"],
+)
+def test_reports_a_facade_alias(tmp_path: Path, expected: str) -> None:
+    """An alias import, and an attribute written through it, both reach past.
+
+    The second row is the form the path rule cannot see: `#[bdd::when(...)]`
+    reaches the crate root without spelling `rstest_bdd::`.
+    """
+    write_example(
+        tmp_path,
+        "facade-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": FACADE_ALIAS_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any(expected in violation for violation in violations), (
+        f"a facade alias should be reported as {expected!r}"
+    )
+
+
+def test_reports_private_attribute_without_step_attributes(tmp_path: Path) -> None:
+    """A source naming the unpublished crate is in scope without step attributes."""
+    write_example(
+        tmp_path,
+        "private-attribute",
+        FACADE_MANIFEST,
+        {"tests/support.rs": PRIVATE_ATTRIBUTE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any(
+        f"unpublished {TEST_MACROS_CRATE}" in violation for violation in violations
+    ), "a private attribute in a non-scenario source should be reported"
+
+
+def test_accepts_an_inline_fixture_lint_allowance(tmp_path: Path) -> None:
+    """The built-in allowance form is what a copyable example should use."""
+    write_example(
+        tmp_path,
+        "inline-allowance",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": INLINE_ALLOWANCE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "spelling the fixture allowance out should satisfy the gate"
+    )
+
+
+def test_reports_a_source_scan_that_found_nothing(tmp_path: Path) -> None:
+    """An empty tree must fail rather than pass vacuously."""
+    violations = check_example_imports(tmp_path)
+
+    assert any(
+        "the source rule checked nothing" in violation for violation in violations
+    ), "the source half should report an empty scan"
