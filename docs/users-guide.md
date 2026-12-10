@@ -2341,10 +2341,11 @@ Pass an optional string to describe the reason, and use the standard `format!`
 syntax to interpolate values when needed. Set the `RSTEST_BDD_FAIL_ON_SKIPPED`
 environment variable to `1`, or call
 `rstest_bdd::config::set_fail_on_skipped(true)`, to escalate skipped scenarios
-into test failures unless the feature, the scenario, or the `Examples:` block
-that produced the row carries an `@allow_skipped` tag. Tags recorded for an
-outline row are the union of the feature, scenario, and that row's `Examples:`
-block; sibling blocks contribute nothing to each other's rows.
+into test failures unless the feature, the owning `Rule:` (for a rule-owned
+scenario), the scenario, or the `Examples:` block that produced the row carries
+an `@allow_skipped` tag. Tags recorded for an outline row are the union of the
+feature, owning rule, scenario, and that row's `Examples:` block; sibling rules
+and blocks contribute nothing to each other's rows.
 
 The macro captures the current execution scope internally, so helper functions
 may freely call `skip!` as long as they eventually run within a step or hook.

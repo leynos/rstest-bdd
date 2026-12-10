@@ -29,8 +29,9 @@ collapsed them into the feature/scenario union. The relevant modules are:
 - `crates/rstest-bdd/src/reporting/` records reports.
 - `crates/rstest-bdd-harness/` defines harness metadata.
 
-After the change a row's effective tags are the union of the feature, scenario,
-and owning `Examples:` block tags, in that order, without duplicates. Sibling
+After the change a row's effective tags are the union of the feature, the owning
+`Rule:` (when the scenario is rule-owned), the scenario, and the owning
+`Examples:` block tags, in that order, without duplicates. Sibling rules and
 blocks never contribute tags to one another's rows.
 
 ## Behaviour specification
@@ -66,8 +67,9 @@ permission from them.
 
 - Preserve the public macro syntax, report schema, and harness schema.
 - Use the existing reporting tag type and do not merge tag sets at runtime.
-- Keep Rule inheritance upstream: when issue #932 lands, feature, owning Rule,
-  and scenario tags form the base for each Examples block.
+- Keep Rule inheritance upstream. Issue #932 has landed: the parser's
+  `ScenarioEntry::base_tags()` yields feature, owning Rule, and scenario tags,
+  and each Examples block adds only its own tags on top of that base.
 - Leave case naming (#933), source identity (#934), hooks, and the runner
   migration out of this change.
 - Keep every code file within the repository's 400-line limit.
@@ -176,6 +178,9 @@ permission from them.
   after every assertion passes, the matrix requires one marker per expected
   failure, and a negative control rejects a transcript that looks like the
   intended failure but lacks the marker.
+- [x] (2026-12-10) Rebase onto `eec8a919`, which brings issue #932's
+  rule-owned scenarios, and prove that each Examples row inherits its own
+  rule's tags without a sibling leak.
 - [x] (2026-12-10) Add the coverage the pre-merge checks require: proptest for
   `ExampleTable::cases()` and the capped drain prefix, a trybuild pass fixture
   for tagged outlines through both macros, and a snapshot of the tagged per-row
@@ -362,8 +367,10 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
   the enabled child run must fail on the required case while the optional case
   passes.
 - Residual gaps:
-  1. Rule inheritance is conditional on issue #932; the base-tag collection
-     point is documented for that change.
+  1. Rule inheritance arrived with issue #932 after this plan was written. The
+     rebased branch consumes `ScenarioEntry::base_tags()`, and
+     `examples_rows_inherit_only_their_own_rule_tags` proves that sibling
+     rules do not leak tags; the gap is closed.
   2. The local `make test` gate is blocked by shared compile-admission
      starvation: `prepare-nested-fixtures` kills its nested `cargo bdd steps`
      child at the harness's own 1500 s wall-clock bound with empty child
@@ -429,3 +436,7 @@ review response: proptests, a tagged-outline trybuild fixture, a tagged policy
 snapshot, the developer and users' guide records, the empty-Examples fallback,
 the truncation-detecting child checks, and the CodeScene refactors. Hosted CI
 run 48566766787 is green on `3d963185`.
+
+Revision 8, 2026-12-10: recorded the rebase onto `eec8a919` (which brought
+issue #932's rule-owned scenarios) and the new rule-inheritance coverage. The
+per-row tag union now starts from `ScenarioEntry::base_tags()`.
