@@ -17,9 +17,9 @@
 //!    remaining arm.
 //! 2. The `Result` arm must remain an inherent implementation on `StepReturnProbe<'_, Result<T,
 //!    E>>`; a trait implementation is ambiguous with the blanket fallback.
-//! 3. The `StepReturnProbe` selector methods must take `self` by value. An `&self` receiver reopens
-//!    the autoref probe position that caller traits can capture. `StepSkipProbe` borrows its value
-//!    explicitly, so its method may take `&self`.
+//! 3. Both `StepReturnProbe` and `StepSkipProbe` selector methods must take `self` by value. An
+//!    `&self` receiver reopens the autoref probe position that a caller's by-value trait method can
+//!    capture before the inherent method.
 //! 4. The fallback trait must be implemented for `StepReturnProbe<..>`, not a reference to it.
 //! 5. Tags remain zero-sized and unborrowed so the probe borrow ends before normalization moves the
 //!    returned value.
@@ -70,7 +70,7 @@ impl<T> StepSkipProbe<'_, Result<T, StepError>> {
     /// Only `StepError::Skipped` selects a skip; every other error variant
     /// keeps the ordinary failure mapping.
     #[must_use]
-    pub fn __rstest_bdd_skip_payload(&self) -> Option<Option<String>> {
+    pub fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> {
         match self.0 {
             Err(StepError::Skipped { message }) => Some(message.clone()),
             _ => None,
@@ -85,7 +85,12 @@ impl<T> StepSkipProbe<'_, Result<T, StepError>> {
 pub trait StepSkipPayload {
     /// Report that this return value does not request a skip.
     #[must_use]
-    fn __rstest_bdd_skip_payload(&self) -> Option<Option<String>> { None }
+    fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>
+    where
+        Self: Sized,
+    {
+        None
+    }
 }
 
 impl<T: ?Sized> StepSkipPayload for StepSkipProbe<'_, T> {}

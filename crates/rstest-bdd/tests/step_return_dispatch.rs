@@ -217,6 +217,47 @@ fn skip_probe_ignores_plain_values() {
     );
 }
 
+/// A visible caller trait cannot intercept the inherent skip probe.
+#[test]
+fn caller_trait_cannot_intercept_the_skip_probe() {
+    trait OverrideSkip {
+        #[expect(
+            clippy::option_option,
+            reason = "mirrors the probe API whose method resolution is under test"
+        )]
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>;
+    }
+
+    impl<T: ?Sized> OverrideSkip for StepSkipProbe<'_, T> {
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> {
+            Some(Some("intercepted".to_owned()))
+        }
+    }
+
+    let skip: StepResult<()> = skipped("permissions denied");
+    assert_eq!(
+        OverrideSkip::__rstest_bdd_skip_payload(StepSkipProbe(&skip)),
+        Some(Some("intercepted".to_owned())),
+        "the caller trait must remain explicitly callable",
+    );
+    assert_eq!(
+        StepSkipProbe(&skip).__rstest_bdd_skip_payload(),
+        Some(Some("permissions denied".to_owned())),
+        "the inherent skip probe must win over a caller's by-value trait method",
+    );
+
+    let ordinary: StepResult<()> = Err(StepError::ExecutionError {
+        pattern: "a step".to_owned(),
+        function: "step".to_owned(),
+        message: "assertion failed".to_owned(),
+    });
+    assert_eq!(
+        StepSkipProbe(&ordinary).__rstest_bdd_skip_payload(),
+        None,
+        "a caller trait must not turn an ordinary error into a skip",
+    );
+}
+
 /// A successful `StepResult` normalizes to a payload rather than a failure.
 #[test]
 fn result_normalization_continues_on_success() {

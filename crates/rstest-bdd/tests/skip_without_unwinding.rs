@@ -212,6 +212,41 @@ fn precondition_skip_is_recorded_without_running_a_step() {
     );
 }
 
+/// A precondition skip records every step as bypassed in diagnostics.
+#[test]
+#[serial(skip_without_unwinding)]
+fn precondition_skip_records_every_step_as_bypassed() {
+    let _ = drain_reports();
+    precondition_skips();
+    let dump = rstest_bdd::dump_registry().expect("the registry dump must serialize");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&dump).expect("the registry dump must be valid JSON");
+    let bypassed = parsed
+        .get("bypassed_steps")
+        .and_then(serde_json::Value::as_array)
+        .expect("bypassed_steps must be an array");
+    let entry = bypassed
+        .iter()
+        .find(|entry| {
+            entry
+                .get("scenario_name")
+                .and_then(serde_json::Value::as_str)
+                == Some("precondition skips the scenario")
+                && entry
+                    .get("feature_path")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("tests/features/skip_without_unwinding.feature")
+                && entry.get("pattern").and_then(serde_json::Value::as_str)
+                    == Some("a step that must never run")
+        })
+        .expect("the precondition skip must record its step as bypassed");
+    assert_eq!(
+        entry.get("reason").and_then(serde_json::Value::as_str),
+        Some("credentials are not configured"),
+        "the bypass record must carry the predicate's Display text",
+    );
+}
+
 /// A passing precondition proceeds and executes the scenario's steps.
 #[test]
 #[serial(skip_without_unwinding)]
