@@ -76,7 +76,7 @@ pub(super) fn build_scenario_signature(
     );
     bind_wildcard_fixtures(&mut sig).map_err(|err| err.to_compile_error())?;
     let (_args, fixture_setup) =
-        extract_function_fixtures(&mut sig).map_err(|err| err.to_compile_error())?;
+        extract_function_fixtures(&sig).map_err(|err| err.to_compile_error())?;
     let return_kind =
         resolve_scenario_return_kind(&mut sig, fixture_setup.has_result_fixtures, ctx.fixtures);
 
