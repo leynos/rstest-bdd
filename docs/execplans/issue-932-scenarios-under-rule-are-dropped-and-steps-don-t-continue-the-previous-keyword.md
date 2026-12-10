@@ -5,8 +5,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation complete; hosted gates, readiness, and
-merge pending)
+Status: IN PROGRESS
+
+Implementation is complete. The hosted assessments and formal review are
+addressed; the remaining work is the final approval and merge. The literal local
+`make test` wrapper remains host-bound, and its exception is recorded below.
 
 Branch:
 `issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`
@@ -234,6 +237,16 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       scenario view, name reservation, and Examples row spans. All are applied
       in the next commit. `EP-M4` remains pending until the hosted gates and
       merge complete.
+- [x] (2026-12-10 17:10Z) Hosted assessments are clear at `53f76c77`: the
+      ExecPlan and issue assessments confirm the implementation and the
+      exact-head CI checkout. CI run `48576719300` is fully green with `main`
+      (`664bd861`) an ancestor, so the synthetic merge tree equals the head
+      tree. The literal local `make test` wrapper remains host-bound: its
+      deep-queue preparation was stopped by the host process cap after
+      reaching the `cargo-bdd` family. CI runs the same Linux gate set
+      (`make check-fmt`, `make lint`, the all-features suite and doctests, and
+      the separate no-default all-targets step); no maintainer-approved
+      exception has been obtained.
 - [ ] Re-request both hosted assessments against the updated head and clear
       any remaining findings.
 - [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,
