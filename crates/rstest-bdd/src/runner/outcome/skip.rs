@@ -67,7 +67,8 @@ pub struct SkipRecord {
 ///
 /// A skip is not itself a failure: whether the suite treats it as one is
 /// [`forced_failure`](Self::forced_failure)'s job, and
-/// [`ScenarioOutcome::into_harness_result`] is the one place that fold happens.
+/// [`ScenarioOutcome::into_harness_result`](crate::runner::ScenarioOutcome::into_harness_result)
+/// is the one place that fold happens.
 ///
 /// Nothing later in the run can upgrade the status to
 /// [`Failed`](crate::runner::ScenarioStatus::Failed). A value destructor that

@@ -224,10 +224,10 @@ impl ScenarioOutcome {
 
 /// Render the outcome.
 ///
-/// A failure delegates to [`ScenarioFailure::render_with`], so the two
-/// renderings cannot drift. The failure renders against its own step location
-/// when it has one and the scenario path otherwise; neither reads a path back
-/// out of a runtime error.
+/// A failed outcome delegates to the failure's own rendering, so the two
+/// cannot drift. The failure renders against its own step location when it has
+/// one and the scenario path otherwise; neither reads a path back out of a
+/// runtime error.
 impl std::fmt::Display for ScenarioOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.status {
