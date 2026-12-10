@@ -17,6 +17,8 @@
 
 use std::{io, path::Path};
 
+use cap_std::fs::Dir;
+
 use super::super::{authority, layout};
 
 /// What one named artefact directory holds, as far as the gate may rely on.
@@ -24,8 +26,9 @@ use super::super::{authority, layout};
 pub(super) enum State {
     /// A stamp was found and records no artefacts for this directory.
     Unvouched,
-    /// The directory is there, holding this layout.
-    Present(layout::Layout),
+    /// The directory is there, holding this layout, reached through the
+    /// capability discovery used.
+    Present(Dir, layout::Layout),
     /// The directory is not there as a directory, described by the reason.
     Absent(&'static str),
 }
@@ -36,7 +39,7 @@ impl State {
     /// False for an absent directory and for one that holds only half of what
     /// Cargo reads, which are the states a `cargo clean` leaves.
     pub(super) fn is_usable(&self) -> bool {
-        matches!(self, Self::Present(layout) if layout.is_usable())
+        matches!(self, Self::Present(_, layout) if layout.is_usable())
     }
 
     /// Why this directory is not there to be inspected, when it is not.
@@ -49,7 +52,7 @@ impl State {
         match *self {
             Self::Unvouched => Some("the stamp records no artefacts for this profile"),
             Self::Absent(reason) => Some(reason),
-            Self::Present(_) => None,
+            Self::Present(..) => None,
         }
     }
 
@@ -64,18 +67,20 @@ impl State {
     /// through [`State::absence_reason`] instead.
     pub(super) fn empty_layout_reason(&self) -> Option<&'static str> {
         match *self {
-            Self::Present(ref layout) if layout.units.is_empty() => Some("holds no compiled units"),
-            Self::Present(ref layout) if layout.fingerprints.is_empty() => {
+            Self::Present(_, ref layout) if layout.units.is_empty() => {
+                Some("holds no compiled units")
+            }
+            Self::Present(_, ref layout) if layout.fingerprints.is_empty() => {
                 Some("holds no fingerprint records")
             }
-            Self::Present(_) | Self::Unvouched | Self::Absent(_) => None,
+            Self::Present(..) | Self::Unvouched | Self::Absent(_) => None,
         }
     }
 
     /// This directory's layout, when it has one to inspect.
     pub(super) fn layout(&self) -> Option<&layout::Layout> {
         match self {
-            Self::Present(layout) => Some(layout),
+            Self::Present(_, layout) => Some(layout),
             Self::Unvouched | Self::Absent(_) => None,
         }
     }
@@ -101,7 +106,10 @@ pub(super) fn inspect(directory: &Path, vouched: bool) -> io::Result<State> {
     // `std::fs::metadata` did, and refuses a regular file with
     // `NotADirectory`, which is the state the reader needs named.
     match authority::open_dir(directory) {
-        Ok(root) => Ok(State::Present(layout::discover_within(&root, directory)?)),
+        Ok(root) => {
+            let layout = layout::discover_within(&root, directory)?;
+            Ok(State::Present(root, layout))
+        }
         // Absent, or present as something that is not a directory: both are the
         // ordinary eviction, and neither has a layout to discover.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(State::Absent("absent")),

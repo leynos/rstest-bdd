@@ -13,6 +13,8 @@ use std::{
 
 use cap_std::fs::Dir;
 
+#[cfg(windows)]
+use super::open_parent;
 use super::{MAX_SYMLINK_TRAVERSALS, open_dir};
 
 /// Resolve `path` into the identity the operating system gives it.
@@ -120,7 +122,27 @@ impl Resolver {
             // the operating system reports `stat("file/")`.
             drop(open_dir(&self.resolved)?);
         }
-        Ok(canonical_spelling(self.resolved))
+        // Windows owns two spellings component arithmetic cannot reproduce —
+        // the on-disk case and the long form of an 8.3 name — so the resolved
+        // handle is handed to the operating system. Every other platform's
+        // canonicalize returns the component spelling already computed.
+        #[cfg(windows)]
+        {
+            // The walk's handle is the parent of an entered final component,
+            // but a final `..` leaves it on the resolved directory itself.
+            // Reopening the parent makes the handle the API receives always
+            // name the entry's containing directory; a root has no parent and
+            // is reported from its own handle by the fallback.
+            let spelling = match open_parent(&self.resolved) {
+                Ok((parent, _)) => windows::normalized_spelling(&parent, &self.resolved),
+                Err(_) => windows::normalized_spelling(&self.directory, &self.resolved),
+            };
+            Ok(spelling)
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(self.resolved)
+        }
     }
 
     /// Advance over one component.
@@ -269,25 +291,6 @@ pub(in crate::nested_cargo::preparation) fn requires_directory(path: &Path) -> b
         .is_none_or(|index| bytes.get(index).is_some_and(|byte| is_separator(*byte)))
 }
 
-/// Give an absolute path the spelling [`std::fs::canonicalize`] returns.
-///
-/// Windows reports canonical paths in the verbatim (extended-length) form,
-/// `\\?\C:\...` or `\\?\UNC\server\share\...`, and the configuration roots
-/// that reach the digest were produced by that function before the capability
-/// conversion. Returning the same spelling keeps those roots — and therefore
-/// stamps written on Windows — byte-for-byte compatible. Other platforms use
-/// the ordinary spelling, which is already what their canonicalize returns.
-fn canonical_spelling(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        verbatim_spelling(path)
-    }
-    #[cfg(not(windows))]
-    {
-        path
-    }
-}
-
 /// Prefix `path` with the Windows verbatim marker when it carries a root.
 ///
 /// A path that is already verbatim, or whose prefix is a device namespace, is
@@ -354,3 +357,8 @@ fn split_volume(absolute: &Path) -> Option<(PathBuf, Vec<OsString>)> {
 /// stable `Other` kind. Callers distinguish a loop from absence by kind only
 /// where absence is `NotFound`, which this is not.
 fn loop_error() -> io::Error { io::Error::other("too many levels of symbolic links") }
+
+#[cfg(windows)]
+mod windows;
+#[cfg(all(test, windows))]
+mod windows_tests;

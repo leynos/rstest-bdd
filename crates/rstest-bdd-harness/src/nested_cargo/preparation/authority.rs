@@ -16,7 +16,11 @@
 //! why. Everything else in the module can only act on names below a handle it
 //! was given.
 
-use std::{ffi::OsString, io, path::Path};
+use std::{
+    ffi::{OsStr, OsString},
+    io,
+    path::{Path, PathBuf},
+};
 
 use cap_std::{
     ambient_authority,
@@ -82,9 +86,95 @@ pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
 ///
 /// Returns the operating system's error when the directory cannot be created
 /// or opened.
-pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> {
-    Dir::create_ambient_dir_all(path, ambient_authority())?;
-    open_dir(path)
+pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> { create_below_ancestor(path) }
+
+/// Create `path` and every missing component beneath the nearest open handle.
+///
+/// The search climbs from `path` until a directory opens, then creates each
+/// missing component relative to the handle it reached and descends into it.
+/// No step names an ambient path: the only ambient moment is opening the
+/// nearest existing ancestor, which is the boundary's whole purpose.
+///
+/// # Errors
+///
+/// As [`create_dir_all`]. A path that cannot be made absolute, or a component
+/// that exists as a file, is reported rather than skipped.
+fn create_below_ancestor(path: &Path) -> io::Result<Dir> {
+    let (mut directory, mut missing) = nearest_existing_ancestor(path)?;
+    for name in missing.drain(..) {
+        directory = create_and_enter(&directory, &name)?;
+    }
+    Ok(directory)
+}
+
+/// Open the nearest existing ancestor of `path`, with the names to create.
+///
+/// The names are returned outermost first, the order they must be created in.
+///
+/// # Errors
+///
+/// As [`create_dir_all`]: a path with no root to climb to, or a fault other
+/// than absence, is reported rather than skipped.
+fn nearest_existing_ancestor(path: &Path) -> io::Result<(Dir, Vec<OsString>)> {
+    let mut missing = Vec::new();
+    let mut current = path.to_path_buf();
+    loop {
+        match open_dir(&current) {
+            Ok(directory) => {
+                missing.reverse();
+                return Ok((directory, missing));
+            }
+            Err(error) => {
+                let (parent, name) = climb_step(&current, error)?;
+                missing.push(name);
+                current = parent;
+            }
+        }
+    }
+}
+
+/// The parent spelling and missing name for one step of the ancestor climb.
+///
+/// A fault other than absence, a path with no final name, or a path with no
+/// parent is returned unchanged: the climb has nothing left to try.
+///
+/// # Errors
+///
+/// Returns `error` when the step cannot be taken.
+fn climb_step(current: &Path, error: io::Error) -> io::Result<(PathBuf, OsString)> {
+    if error.kind() != io::ErrorKind::NotFound {
+        return Err(error);
+    }
+    let Some(name) = current.file_name().map(OsStr::to_os_string) else {
+        return Err(error);
+    };
+    let Some(parent) = current.parent() else {
+        return Err(error);
+    };
+    // A one-component relative path has an empty parent, which names this
+    // process's directory; the operating system cannot open "".
+    let parent = if parent.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        parent.to_path_buf()
+    };
+    Ok((parent, name))
+}
+
+/// Create `name` below `directory` and open what it created.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the name cannot be created (for
+/// instance because a file is in the way) or reopened.
+fn create_and_enter(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
+    match directory.create_dir(name) {
+        Ok(()) => (),
+        // Another creator won the race; the directory is what was wanted.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(error),
+    }
+    directory.open_dir(name)
 }
 
 /// The metadata of `path`, following symbolic links with the operating

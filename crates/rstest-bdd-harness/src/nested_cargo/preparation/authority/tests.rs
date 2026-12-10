@@ -337,6 +337,42 @@ fn read_to_string_follows_an_outward_link() -> io::Result<()> {
     Ok(())
 }
 
+/// Creation builds below the nearest directory that already opens.
+///
+/// A partially existing chain is the case the ancestor walk exists for: the
+/// handle is opened once above the missing components and every later step is
+/// relative to it.
+#[test]
+fn create_dir_all_builds_below_the_nearest_existing_ancestor() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::create_dir(directory.path().join("a"))?;
+    let capability = create_dir_all(&directory.path().join("a/b/c"))?;
+    capability.write("probe", b"written")?;
+
+    assert_eq!(
+        fs::read(directory.path().join("a/b/c/probe"))?,
+        b"written",
+        "the chain below the existing ancestor must be created"
+    );
+    Ok(())
+}
+
+/// A file in the way is a refusal, not a silently skipped component.
+#[test]
+fn create_dir_all_refuses_a_file_in_the_way() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("blocked"), b"x")?;
+    let error = create_dir_all(&directory.path().join("blocked/sub"))
+        .expect_err("a file cannot hold a directory");
+
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a blocking file must keep the operating system's refusal: {error}"
+    );
+    Ok(())
+}
+
 /// Opening a directory link follows it, as every caller's path does.
 #[cfg(unix)]
 #[test]
