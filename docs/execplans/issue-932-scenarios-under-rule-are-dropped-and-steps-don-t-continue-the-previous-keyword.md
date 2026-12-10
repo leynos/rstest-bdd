@@ -227,6 +227,13 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       `build_scenario_signature`, and fixture extraction now takes the
       immutable signature borrow. CI at `cd943ac7` is fully green. A
       `DEEP_QUEUE_PREPARE=1` no-default leg is running detached at that head.
+- [x] (2026-12-10 12:30Z) The formal CodeRabbit review at `16b4791f`
+      requested changes: keep `keyword.rs` within the 400-line cap, document
+      newly ambiguous `#[scenario(name = ...)]` bindings, and add the
+      developer-guide sections for the shared resolver, signature assembly,
+      scenario view, name reservation, and Examples row spans. All are applied
+      in the next commit. `EP-M4` remains pending until the hosted gates and
+      merge complete.
 - [ ] Re-request both hosted assessments against the updated head and clear
       any remaining findings.
 - [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,

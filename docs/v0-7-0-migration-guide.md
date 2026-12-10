@@ -123,6 +123,14 @@ or filter them out with `tags =` until they are ready. `#[scenario]` does not
 add tests by itself: an existing binding still selects only its scenario, and
 each rule-owned case you want to run needs its own binding.
 
+Adding rule-owned cases can also make a title ambiguous. If a feature-level
+scenario and a rule-owned scenario share a title, an existing
+`#[scenario(name = "...")]` binding for that title now fails to compile and
+reports the matching indexes and source lines instead of selecting the
+feature-level scenario. Replace the `name` selector with the matching `index`:
+the feature-level case keeps its existing index, and rule-owned cases use the
+indices after it.
+
 ### Wildcard steps follow the previous keyword
 
 A `*` step now continues the previous primary keyword. A `*` after `When` or
