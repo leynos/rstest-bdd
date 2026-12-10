@@ -10,7 +10,11 @@
 
 use std::{
     io::Read,
-    sync::mpsc::{Receiver, RecvTimeoutError, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, channel},
+    },
     thread,
     time::Instant,
 };
@@ -22,6 +26,8 @@ const CHUNK: usize = 8 * 1024;
 pub(super) struct Drain {
     /// Chunks as they arrive; the sender drops when the pipe reaches EOF.
     chunks: Receiver<Vec<u8>>,
+    /// Set when this handle is dropped; the reader stops at its next read.
+    stop: Arc<AtomicBool>,
 }
 
 impl Drain {
@@ -32,13 +38,24 @@ impl Drain {
     /// after the cap would otherwise block on a full pipe and never reach its
     /// own exit. The retained output is what a caller can report; the bound
     /// applies while the child runs, not only after collection returns.
+    ///
+    /// After the cap no chunk is sent, so the channel can no longer reveal that
+    /// the receiver was dropped. A shared flag, set by [`Drop`], stops the
+    /// reader instead; without it an abandoned drain would keep consuming a
+    /// descendant's output for as long as the descendant wrote, even though
+    /// nobody could read it.
     pub(super) fn spawn_with_limit(pipe: impl Read + Send + 'static, limit: usize) -> Self {
         let (sender, chunks) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader_stop = Arc::clone(&stop);
         let _ = thread::spawn(move || {
             let mut pipe = pipe;
             let mut buffer = [0_u8; CHUNK];
             let mut remaining = limit;
             loop {
+                if reader_stop.load(Ordering::Relaxed) {
+                    break;
+                }
                 match pipe.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
                     Ok(read) => {
@@ -59,7 +76,7 @@ impl Drain {
                 }
             }
         });
-        Self { chunks }
+        Self { chunks, stop }
     }
 
     /// Collect what the pipe has produced, stopping at EOF or at `stop`.
@@ -77,6 +94,11 @@ impl Drain {
         }
         collected
     }
+}
+
+impl Drop for Drain {
+    /// Stop the reader at its next read once the receiver is abandoned.
+    fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); }
 }
 
 #[cfg(test)]
@@ -116,7 +138,41 @@ mod tests {
         writer.write_all(b"hello world").expect("write");
         drop(writer);
         let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
-        assert_eq!(collected, b"hello");
+        assert_eq!(
+            collected, b"hello",
+            "the reader must retain only the configured prefix",
+        );
+    }
+
+    #[test]
+    fn dropping_an_abandoned_drain_stops_reading_a_surviving_writer() {
+        // The writer stays alive after the cap is reached, which is the state
+        // left by a descendant that outlives the direct child. Once the drain
+        // is abandoned, the reader must stop; writing past the pipe buffer
+        // then fails because no read end remains.
+        let (reader, mut writer) = std::io::pipe().expect("pipe");
+        let mut drain = Drain::spawn_with_limit(reader, 4);
+        writer.write_all(b"0123456789").expect("write");
+
+        let collected = drain.collect_until(Instant::now() + Duration::from_secs(5));
+        assert_eq!(
+            collected, b"0123",
+            "the reader must retain only the configured prefix",
+        );
+        drop(drain);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut closed = false;
+        while Instant::now() < deadline {
+            if writer.write_all(&[0_u8; 4096]).is_err() {
+                closed = true;
+                break;
+            }
+        }
+        assert!(
+            closed,
+            "an abandoned drain must close the read end so writes fail",
+        );
     }
 
     #[test]

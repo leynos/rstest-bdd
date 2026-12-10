@@ -69,29 +69,28 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
     run_bounded_with_timeout(cmd, CHILD_TIMEOUT)
 }
 
-/// Default per-stream cap on retained child output.
-///
-/// Nested Cargo can be verbose, but a caller that only reports a failure needs
-/// far less. The cap applies while the child runs, so a noisy child cannot
-/// grow memory without bound; the reader keeps draining the pipe after the cap
-/// so the child never blocks on a full pipe.
-pub const DEFAULT_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
-
 /// [`run_bounded`] with an explicit timeout, for callers that size their own
 /// bound.
+///
+/// Capture is not capped, so callers that parse the child's structured output
+/// still see the whole stream. Use
+/// [`run_bounded_with_timeout_and_output_limit`] when the output is only
+/// reported and the caller wants a memory bound instead.
 ///
 /// # Errors
 ///
 /// As [`run_bounded`].
 pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
-    run_bounded_with_timeout_and_output_limit(cmd, timeout, DEFAULT_OUTPUT_LIMIT)
+    run_bounded_with_timeout_and_output_limit(cmd, timeout, usize::MAX)
 }
 
 /// [`run_bounded_with_timeout`] with an explicit per-stream output cap.
 ///
 /// The cap bounds retained output while the child runs; bytes beyond it are
 /// read and discarded. The returned [`Output`] never exceeds `output_limit`
-/// bytes per stream, including the output attached to a timeout error.
+/// bytes per stream, including the output attached to a timeout error. The cap
+/// is opt-in because a caller that parses the child's output cannot recover a
+/// record that was discarded.
 ///
 /// # Errors
 ///
