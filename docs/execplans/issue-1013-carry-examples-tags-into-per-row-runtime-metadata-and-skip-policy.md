@@ -140,6 +140,13 @@ permission from them.
   CI run 48334365326 is green (including the all-features suite and doctests),
   and the no-default leg passes 750/750 tests locally with only the three
   host-bound nested-cargo binaries excluded.
+- [x] (2026-12-10) Rebase onto the moved `main` (`21657c46`) and resolve the
+  two code seams: the outline snapshot now combines the per-row tag arrays with
+  `StepContext::insert_step_return`, and the changelog and v0.7.0 migration
+  guide keep both the new base entries and the per-row Examples entries.
+- [ ] (2026-12-10) Re-run the deterministic gates and hosted CI on the rebased
+  head (`98ee287d`). CI run 48441060610 is queued; the local compile check is
+  in the shared admission queue.
 
 ## Surprises & discoveries
 
@@ -167,6 +174,11 @@ permission from them.
   those steps inert outside the matrix.
 - A size check after capture does not bound memory: the unbounded drain
   channel can grow while the child runs. The cap must apply in the reader.
+- The base moved twice during review. The second rebase (`936f9e95` to
+  `21657c46`) renamed the generated step-value insertion to
+  `insert_step_return`, so the outline snapshot conflicted in exactly the one
+  token that both changes touched. Resolving it needs the per-row tag arrays
+  from this branch and the renamed call from `main`.
 
 ## Decision log
 
@@ -301,5 +313,9 @@ Revision 2, 2026-12-09: recorded the rebase onto the moved `main`, the
 both-entry-point child matrices, the child-marker isolation, the in-reader
 output cap, the migration guidance, and the equivalent evidence for the
 no-default leg and hosted CI.
+
+Revision 3, 2026-12-10: recorded the second rebase onto `main` (`21657c46`),
+the outline-snapshot and documentation conflict resolutions, and the
+re-verification now pending on head `98ee287d` (CI run 48441060610).
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648
