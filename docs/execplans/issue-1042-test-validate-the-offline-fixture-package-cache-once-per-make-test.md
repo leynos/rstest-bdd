@@ -129,8 +129,14 @@ excluded from every size budget.
 - [x] (2026-12-10) `make check-fmt` and `make test-workflow-contracts` pass
       (the latter with `FORCE_COLOR` unset; the colour variable makes Pylint
       emit ANSI codes the gate reads as text).
+- [x] (2026-12-10) M2 optimisation: a setup command checks only its own
+      manifest's entry, and discovery prunes `.uv-cache`/`.uv-tools`. The
+      full workflow contract gate still passes (457).
 - [ ] M3 (measurement): record the validation duration from a loaded
-      `make test` run, separate from nested compilation and admission.
+      `make test` run, separate from nested compilation and admission. The
+      record covers the nine offline fetches, their package-cache lock waits,
+      and the rustc probe admission that Cargo's own startup may incur; it
+      excludes the nested fixture compilation and the timed test runs.
 - [ ] M4: `make lint`, `make test`, CodeRabbit review, draft PR, babysit to
       merge.
 
