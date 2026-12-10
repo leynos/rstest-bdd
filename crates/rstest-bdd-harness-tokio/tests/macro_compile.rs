@@ -278,6 +278,11 @@ fn run_generated_test(
         return Err(std::io::Error::other("the generated crate has no workspace target").into());
     };
     let mut command = Command::new(env!("CARGO"));
+    // The filtered environment drops `CARGO_MAKEFLAGS`, whose jobserver a
+    // nested process cannot open, and the outer crate's `CARGO_PKG_*` values.
+    let environment =
+        nested_cargo::env_for_directory(target_dir, nested_cargo::ProfileDestination::Caller)?;
+    environment.apply_to(&mut command);
     command
         .current_dir(root)
         .env("CARGO_TARGET_DIR", target_dir)
@@ -285,9 +290,20 @@ fn run_generated_test(
         // `check --test` type-checks the generated `#[test]` bodies without
         // building the package's compile-fail fixture bins.
         .args(["check", "--offline", "--locked", "--test", name]);
-    let output = nested_cargo::run_bounded(&mut command)?;
-    fs::remove_file(&path)?;
-    Ok(output)
+    let result = nested_cargo::run_bounded(&mut command);
+    let cleanup = fs::remove_file(&path);
+    match result {
+        Ok(output) => {
+            cleanup?;
+            Ok(output)
+        }
+        Err(error) => {
+            // Keep the build error as the reported failure; the copied source
+            // is best-effort cleanup in this path.
+            let _ = cleanup;
+            Err(error.into())
+        }
+    }
 }
 
 #[test]
