@@ -53,32 +53,32 @@ fn dot_and_dot_dot_are_collapsed() -> io::Result<()> {
     Ok(())
 }
 
-/// A missing final component is a read fault, as canonicalization reports it.
-#[test]
-fn a_missing_component_is_not_found() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let error = canonical_path(&directory.path().join("absent"))
-        .expect_err("a missing path must not canonicalize");
-
+/// Assert that `operation` refuses because the path it names is absent.
+///
+/// The resolver and the parent lookup must both report absence rather than a
+/// read fault. Their queries differ only in which operation resolves the path,
+/// so the assertion is shared rather than repeated in each case.
+fn assert_absent<T>(operation: impl FnOnce() -> io::Result<T>) {
+    let Err(error) = operation() else {
+        panic!("an absent path must not resolve");
+    };
     assert_eq!(
         error.kind(),
         io::ErrorKind::NotFound,
         "absence must stay distinguishable from a permission fault: {error}"
     );
-    Ok(())
+}
+
+/// A missing final component is a read fault, as canonicalization reports it.
+#[test]
+fn a_missing_component_is_not_found() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    assert_absent(|| canonical_path(&directory.path().join("absent")));
 }
 
 /// An empty path is absent, as canonicalization has always reported it.
 #[test]
-fn an_empty_path_is_not_found() {
-    let error = canonical_path(Path::new("")).expect_err("an empty path cannot canonicalize");
-
-    assert_eq!(
-        error.kind(),
-        io::ErrorKind::NotFound,
-        "an empty path must not resolve to the process directory: {error}"
-    );
-}
+fn an_empty_path_is_not_found() { assert_absent(|| canonical_path(Path::new(""))); }
 
 /// A relative link target is resolved against the directory holding the link.
 #[cfg(unix)]
@@ -267,17 +267,9 @@ fn an_open_parent_reports_the_directory_and_name() -> io::Result<()> {
 
 /// A missing parent is reported as absence, not opened as some other root.
 #[test]
-fn a_missing_parent_is_not_found() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let error = open_parent(&directory.path().join("absent/stamp"))
-        .expect_err("a missing directory must not open");
-
-    assert_eq!(
-        error.kind(),
-        io::ErrorKind::NotFound,
-        "the stamp query depends on telling absence from a read fault: {error}"
-    );
-    Ok(())
+fn a_missing_parent_is_not_found() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    assert_absent(|| open_parent(&directory.path().join("absent/stamp")));
 }
 
 /// A regular file is not a directory capability.
