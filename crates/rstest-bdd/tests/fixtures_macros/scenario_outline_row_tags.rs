@@ -25,10 +25,15 @@ fn check(provider: String) {
 
 mod autodiscovered {
     //! `scenarios!` over the same tagged outlines.
+    //!
+    //! Trybuild stages the workspace's `tests/features` tree beside the
+    //! fixture crate, so the sibling `features` directory is the reachable
+    //! path from this crate's root. Only the dedicated `auto` directory is
+    //! staged inside the crate itself.
 
     use super::*;
 
-    scenarios!("tests/features/macro_row_tags");
+    scenarios!("../features/macro_row_tags");
 }
 
 /// Binary entry point required by the trybuild compile-pass fixture.
