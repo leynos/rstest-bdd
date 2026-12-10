@@ -94,7 +94,7 @@ pub(crate) fn generate_table_tokens(table: Option<&[Vec<String>]>) -> TokenStrea
 /// This is the single place step literals are built, so a regular scenario and
 /// a scenario outline cannot disagree about their shape. The value is always a
 /// string literal; the docstring is `None` or `Some("…")`; the table is `None`,
-/// `Some(&[])`, or `Some(&[&[…]][..])`.
+/// `Some(&[])`, or `Some(&[&[…] as &[&str]] as &[&[&str]])`.
 ///
 /// # Examples
 ///
