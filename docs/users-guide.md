@@ -2972,7 +2972,10 @@ A harness that owns an async runtime should await `request.run_async(context)`
 on that runtime instead of calling `request.run(context)`. The scenario body
 then runs each `async fn` step through its native async handler, and a step
 that suspends is resumed by the harness's executor. The future is not `Send`,
-so it must be awaited on the thread that received the request:
+so it must be awaited on the thread that received the request. Await it inside a
+`LocalSet`, as `TokioHarness` does: a step may call
+`tokio::task::spawn_local`, and `block_on` alone does not establish the local
+task set that call needs:
 
 ```rust,no_run
 use rstest_bdd_harness::{HarnessAdapter, HarnessError, HarnessResult, ScenarioRunRequest};
@@ -2991,7 +2994,8 @@ impl HarnessAdapter for MyAsyncHarness {
             .enable_all()
             .build()
             .map_err(HarnessError::RuntimeBuildFailed)?;
-        Ok(runtime.block_on(request.run_async(())))
+        let local_set = tokio::task::LocalSet::new();
+        Ok(local_set.block_on(&runtime, request.run_async(())))
     }
 }
 ```
