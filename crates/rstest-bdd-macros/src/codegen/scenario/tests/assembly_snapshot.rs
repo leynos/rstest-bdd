@@ -154,6 +154,37 @@ fn outline_scenario_item_is_stable() {
 }
 
 #[test]
+fn tagged_outline_scenario_item_is_stable() {
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let sig: syn::Signature = syn::parse_quote!(fn tagged_outline(count: usize));
+    let block: syn::Block = syn::parse_quote!({});
+    let tags = Vec::new();
+    let config = SnapshotScenario {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: "tests/features/snapshot.feature",
+        scenario_name: "tagged outline snapshot",
+        steps: vec![step(crate::StepKeyword::Given, "I have <count> items")],
+        examples: Some(ExampleTable {
+            headers: vec!["count".to_owned()],
+            rows: vec![vec!["1".to_owned()], vec!["2".to_owned()]],
+            row_tags: vec![
+                vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
+                vec!["@required".to_owned()],
+            ],
+        }),
+        line: 15,
+        tags: &tags,
+    }
+    .config();
+
+    insta::assert_snapshot!("tagged_outline_scenario_item", render(&config));
+}
+
+#[test]
 fn outline_without_placeholders_selects_per_row_metadata() {
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
