@@ -25,6 +25,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
+    from fixture_cache_reporting import Runner
+
 
 class RecordingRunner:
     """A stand-in for the locked, offline fixture fetch.
@@ -86,7 +88,7 @@ TEST_TAG = "test-invocation-token"
 def context_for(
     root: Path,
     env: cabc.Mapping[str, str],
-    runner: RecordingRunner,
+    runner: Runner,
     clock: SteppingClock | None = None,
 ) -> ValidationContext:
     """Return a validation context wired to the test's effects."""
