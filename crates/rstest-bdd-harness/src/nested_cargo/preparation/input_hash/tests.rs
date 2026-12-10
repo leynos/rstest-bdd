@@ -231,12 +231,15 @@ fn the_same_names_nested_differently_hash_differently() {
     );
 }
 
-/// Relocating a named symlink root changes the hash.
+/// Relocating a named symlink root keeps the hash.
 ///
-/// The directory a Cargo configuration file lives in resolves its relative
-/// path-valued keys, so two links with the same name, target and bytes but
-/// different directories can select different tools. A named root records its
-/// own path as provenance, exactly as an ordinary named file does.
+/// The digest predates the capability conversion and is required to stay
+/// byte-for-byte the same, so a link contributes its name and target contents
+/// only. The directory a Cargo configuration file lives in does resolve its
+/// relative path-valued keys, so this is a known limitation rather than a
+/// safeguard: two links with the same name, target and bytes in different
+/// directories can select different tools and still hash the same. Only an
+/// ordinary named file records its own path as provenance.
 ///
 /// The links are created through the two directories' capabilities. Both carry
 /// the same absolute target, which `Dir::symlink_contents` permits and
