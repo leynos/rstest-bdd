@@ -6,8 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: COMPLETE. The implementation and its acceptance evidence are recorded
-below. The plan was authored alongside the implementation from the accepted
+Status: COMPLETE, except the exact local `make test` gate. This host cannot run
+that target to completion; the equivalent evidence and the residual gap are
+recorded below. The implementation and its acceptance evidence are otherwise
+complete. The plan was authored alongside the implementation from the accepted
 issue text and coding plan, so the usual pre-implementation approval gate was
 already satisfied by the issue's accepted scope.
 
@@ -153,21 +155,27 @@ permission from them.
   two code seams: the outline snapshot now combines the per-row tag arrays with
   `StepContext::insert_step_return`, and the changelog and v0.7.0 migration
   guide keep both the new base entries and the per-row Examples entries.
-- [ ] (2026-12-10) Re-run the deterministic gates and hosted CI on the rebased
-  head. CI published two rounds of findings, both fixed:
+- [x] (2026-12-10) Re-run the deterministic gates and hosted CI on the rebased
+  head. CI published three rounds of findings, all fixed:
   - Run 48441789336 failed the Lint job because the per-stream output cap was
     derived with integer division, which this workspace denies.
   - Run 48447276651 failed every build-test job at the outline snapshot: the
     rebase conflict resolution had taken the intermediate commit's `> >`
     rendering instead of the later commit's `>>`, which is what
     `TokenStream::to_string` produces.
-  Focused Clippy on the fixed tree passes, and CI run 48450509250 observes the
-  final head `d89fba1b`.
+  - Runs 48473492263 missed assertion markers for forced failures, and
+    48513775824's Lint job rejected `eprintln!` (`print_stderr`) and a manual
+    char comparison in the marker code.
+  CI run 48515942856 is green on `9c65c8e0`, the head this plan accompanies.
 - [x] (2026-12-10) Distinguish a completed harness assertion from an expected
   forced failure: the harness prints a case-specific assertion-success marker
   after every assertion passes, the matrix requires one marker per expected
   failure, and a negative control rejects a transcript that looks like the
   intended failure but lacks the marker.
+- [x] (2026-12-10) Add the coverage the pre-merge checks require: proptest for
+  `ExampleTable::cases()` and the capped drain prefix, a trybuild pass fixture
+  for tagged outlines through both macros, and a snapshot of the tagged per-row
+  policy expansion.
 - [x] (2026-12-10) Address the third assessment round:
   - Added child cases for the `Pass <provider>` and `Bypass <provider>`
     scenarios, so the passing-report and bypassed-step assertions execute in a
@@ -314,6 +322,14 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
 - Methods and evidence:
   - Parser tables (`crates/rstest-bdd-macros/src/parsing/examples.rs`) cover
     row/tag alignment and blank-row compaction.
+  - A property test generates arbitrary Examples layouts — several blocks,
+    per-block tags, blank separator rows — and asserts that `cases()` yields
+    exactly the surviving rows in order, each with its own block's tags. A
+    second property generates arbitrary write chunking and limits for the
+    capped drain and asserts the retained bytes are always the written prefix.
+  - A trybuild pass fixture compiles tagged outlines through both macros,
+    including a placeholder-free outline, and the tagged per-row policy
+    expansion has its own insta snapshot.
   - The codegen snapshot and dense-index regression cover case arguments,
     substituted steps, and metadata together.
   - The collector matrix covers exact report tags, status, and forced failure
