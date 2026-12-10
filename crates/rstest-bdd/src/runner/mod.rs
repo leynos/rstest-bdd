@@ -39,6 +39,7 @@ mod tests;
 
 mod scope;
 
+pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
 pub(crate) use outcome::test_invocation;
 pub use outcome::{

@@ -14,6 +14,7 @@ use crate::{
         ScenarioFailure,
         ScenarioIdentity,
         ScenarioOutcome,
+        ScenarioOutcomeParts,
         ScenarioPlan,
         ScenarioPlanBuilder,
         ScenarioSkip,
@@ -69,9 +70,9 @@ fn not_found() -> ExecutionError {
 #[test]
 fn a_passing_run_converts() {
     let plan = plan();
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Passed,
-        vec![
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Passed,
+        steps: vec![
             first_step(),
             StepOutcome::passed(
                 1,
@@ -79,10 +80,10 @@ fn a_passing_run_converts() {
                 None,
             ),
         ],
-        None,
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     assert_eq!(
         outcome.scenario_path(),
@@ -131,9 +132,9 @@ fn a_skipped_run_converts_with_its_policy() {
             forced_failure: true,
         },
     );
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Skipped,
-        vec![
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Skipped,
+        steps: vec![
             first_step(),
             StepOutcome::skipped(
                 1,
@@ -141,10 +142,10 @@ fn a_skipped_run_converts_with_its_policy() {
                 Some("pending".into()),
             ),
         ],
-        Some(skip),
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+        skip: Some(skip),
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     let record = record_from(&plan, &outcome).expect("a skipped run has a representation");
 
@@ -179,13 +180,13 @@ fn a_skipped_run_converts_with_its_policy() {
 #[test]
 fn an_empty_pass_reports_the_gap() {
     let plan = plan();
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Passed,
-        Vec::new(),
-        None,
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Passed,
+        steps: Vec::new(),
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     assert_eq!(
         record_from(&plan, &outcome),
@@ -216,13 +217,13 @@ fn a_stepless_skip_still_converts() {
             forced_failure: true,
         },
     );
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Skipped,
-        Vec::new(),
-        Some(skip),
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Skipped,
+        steps: Vec::new(),
+        skip: Some(skip),
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     let record = record_from(&plan, &outcome).expect("a stepless skip still has a record");
     let ScenarioStatus::Skipped(stored) = record.status() else {
@@ -260,9 +261,9 @@ fn a_stepless_skip_still_converts() {
 #[test]
 fn a_failed_run_reports_the_missing_failure_case() {
     let plan = plan();
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Failed,
-        vec![
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Failed,
+        steps: vec![
             first_step(),
             StepOutcome::failed(
                 1,
@@ -270,15 +271,15 @@ fn a_failed_run_reports_the_missing_failure_case() {
                 not_found(),
             ),
         ],
-        None,
-        Some(ScenarioFailure::step(
+        skip: None,
+        failure: Some(ScenarioFailure::step(
             ScenarioIdentity::of(&plan),
             1,
             not_found(),
             None,
         )),
-        ScenarioIdentity::of(&plan),
-    );
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     assert_eq!(
         record_from(&plan, &outcome),
@@ -304,13 +305,13 @@ fn a_plan_without_a_line_reports_the_gap() {
         None,
         "the builder must not invent a line"
     );
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Passed,
-        vec![first_step()],
-        None,
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Passed,
+        steps: vec![first_step()],
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     assert_eq!(record_from(&plan, &outcome), Err(Gap::MissingLine));
 }
@@ -325,17 +326,17 @@ fn a_plan_without_a_line_reports_the_gap() {
 #[test]
 fn a_skip_without_a_record_reports_the_gap() {
     let plan = plan();
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Skipped,
-        vec![StepOutcome::skipped(
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Skipped,
+        steps: vec![StepOutcome::skipped(
             0,
             &test_invocation(StepKeyword::Given, "a calculator", None),
             None,
         )],
-        None,
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     assert_eq!(
         record_from(&plan, &outcome),
@@ -355,17 +356,17 @@ fn a_skip_without_a_record_reports_the_gap() {
 #[test]
 fn a_value_fate_does_not_reach_the_record() {
     let plan = plan();
-    let outcome = ScenarioOutcome::new(
-        RunnerStatus::Passed,
-        vec![StepOutcome::passed(
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: RunnerStatus::Passed,
+        steps: vec![StepOutcome::passed(
             0,
             &test_invocation(StepKeyword::Given, "a calculator", None),
             Some(ValueFate::AmbiguousIgnored),
         )],
-        None,
-        None,
-        ScenarioIdentity::of(&plan),
-    );
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::of(&plan),
+    });
 
     let record = record_from(&plan, &outcome).expect("a passing run has a representation");
     assert_eq!(

@@ -97,6 +97,10 @@ mod sequence;
 mod source_controls;
 #[path = "runner_sequence_props/sources.rs"]
 mod sources;
+#[path = "runner_sequence_props/sources_checks.rs"]
+mod sources_checks;
+#[path = "runner_sequence_props/sources_witnesses.rs"]
+mod sources_witnesses;
 
 /// Drive `body` over the generator with the pinned case budget.
 ///

@@ -20,7 +20,7 @@ use super::{
         Step,
         located::{LocatedCase, LocatedStep, SCENARIO_LINE, SOURCE, Shape, run_case_located},
     },
-    sources::{identity_mismatch, location_mismatch},
+    sources_checks::{identity_mismatch, location_mismatch},
 };
 
 /// A location the plan supplied, used as the uncorrupted basis.

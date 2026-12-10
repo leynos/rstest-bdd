@@ -250,42 +250,38 @@ fn both_outcomes_report(bench: &RefCell<Bench>, path: String, line: u32, column:
     }
 }
 
-/// Assert the folded failure's scenario identity includes the line.
-#[then("the failure names {path:string} at scenario line {line:u32}")]
-fn the_failure_names_at_line(folded: &RefCell<Option<ScenarioFailure>>, path: String, line: u32) {
+/// Assert the folded failure names `path` and carries `line`.
+///
+/// Shared by the two Gherkin steps below: their patterns differ only in whether
+/// a line is supplied, and two copies of the assertions would let the line and
+/// no-line cases drift apart.
+fn assert_names(folded: &RefCell<Option<ScenarioFailure>>, path: &str, line: Option<u32>) {
     let folded = folded.borrow();
     let Some(failure) = folded.as_ref() else {
         panic!("the scenario must fold an outcome before reading its failure");
     };
     assert_eq!(
         failure.scenario_path(),
-        path.as_str(),
-        "the failure names the document",
+        path,
+        "the failure names the document"
     );
     assert_eq!(
         failure.scenario_line(),
-        Some(line),
-        "and the scenario's declared line",
+        line,
+        "and carries exactly the scenario line the plan recorded",
     );
+}
+
+/// Assert the folded failure's scenario identity includes the line.
+#[then("the failure names {path:string} at scenario line {line:u32}")]
+fn the_failure_names_at_line(folded: &RefCell<Option<ScenarioFailure>>, path: String, line: u32) {
+    assert_names(folded, path.as_str(), Some(line));
 }
 
 /// Assert the folded failure's scenario identity has no line.
 #[then("the failure names {path:string} with no scenario line")]
 fn the_failure_names_without_line(folded: &RefCell<Option<ScenarioFailure>>, path: String) {
-    let folded = folded.borrow();
-    let Some(failure) = folded.as_ref() else {
-        panic!("the scenario must fold an outcome before reading its failure");
-    };
-    assert_eq!(
-        failure.scenario_path(),
-        path.as_str(),
-        "the failure names the document",
-    );
-    assert_eq!(
-        failure.scenario_line(),
-        None,
-        "a plan that recorded no scenario line must not invent one",
-    );
+    assert_names(folded, path.as_str(), None);
 }
 
 /// Assert the folded failure carries no step-level location.

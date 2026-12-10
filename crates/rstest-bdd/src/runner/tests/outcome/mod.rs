@@ -25,6 +25,7 @@ use crate::{
         ScenarioFailure,
         ScenarioIdentity,
         ScenarioOutcome,
+        ScenarioOutcomeParts,
         ScenarioSkip,
         ScenarioStatus,
         SkipPolicyRecord,
@@ -70,18 +71,18 @@ fn failing_outcome(index: usize, error: ExecutionError) -> ScenarioOutcome {
         &test_invocation(StepKeyword::Given, "an undefined step", Some(&location(12))),
         error.clone(),
     );
-    ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![step],
-        None,
-        Some(ScenarioFailure::step(
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![step],
+        skip: None,
+        failure: Some(ScenarioFailure::step(
             identity(),
             index,
             error,
             Some(location(12)),
         )),
-        identity(),
-    )
+        scenario: identity(),
+    })
 }
 
 /// A one-step passing outcome, used as the non-vacuity control: the cases that
@@ -92,7 +93,13 @@ fn passing_outcome() -> ScenarioOutcome {
         &test_invocation(StepKeyword::Given, "a calculator", Some(&location(12))),
         None,
     );
-    ScenarioOutcome::new(ScenarioStatus::Passed, vec![step], None, None, identity())
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: vec![step],
+        skip: None,
+        failure: None,
+        scenario: identity(),
+    })
 }
 
 /// A skipped outcome whose `forced_failure` is the supplied value.
@@ -113,13 +120,13 @@ fn skipping_outcome(forced_failure: bool) -> ScenarioOutcome {
             forced_failure,
         },
     );
-    ScenarioOutcome::new(
-        ScenarioStatus::Skipped,
-        vec![step],
-        Some(skip),
-        None,
-        identity(),
-    )
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Skipped,
+        steps: vec![step],
+        skip: Some(skip),
+        failure: None,
+        scenario: identity(),
+    })
 }
 
 #[test]
@@ -159,7 +166,13 @@ fn canonical_fold_accepts_an_unforced_skip() {
 /// to `Ok(())`, because a malformed document would then pass the suite.
 #[test]
 fn canonical_fold_rejects_an_empty_plan() {
-    let outcome = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None, identity());
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: Vec::new(),
+        skip: None,
+        failure: None,
+        scenario: identity(),
+    });
 
     let result = outcome.into_harness_result();
     let Err(failure) = result else {
@@ -209,13 +222,13 @@ fn canonical_fold_prefers_the_failure_over_a_skip() {
         error.clone(),
     );
 
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![step],
-        Some(skip),
-        Some(ScenarioFailure::step(identity(), 0, error, None)),
-        identity(),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![step],
+        skip: Some(skip),
+        failure: Some(ScenarioFailure::step(identity(), 0, error, None)),
+        scenario: identity(),
+    });
 
     let Err(failure) = outcome.into_harness_result() else {
         panic!("a failed step must outrank any skip record");
@@ -353,13 +366,13 @@ fn terminal_source_prefers_the_skip_then_the_failure() {
             forced_failure: false,
         },
     );
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Skipped,
-        Vec::new(),
-        Some(skipped),
-        None,
-        identity(),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Skipped,
+        steps: Vec::new(),
+        skip: Some(skipped),
+        failure: None,
+        scenario: identity(),
+    });
     let source = outcome.terminal_source();
     assert_eq!(source.map(SourceLocation::path), Some("spec/cases.toml"));
     assert_eq!(source.map(SourceLocation::line), Some(7));
@@ -370,6 +383,12 @@ fn terminal_source_prefers_the_skip_then_the_failure() {
     let failed = failing_outcome(0, not_found(0));
     assert_eq!(failed.terminal_source().map(SourceLocation::line), Some(12));
 
-    let empty = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None, identity());
+    let empty = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: Vec::new(),
+        skip: None,
+        failure: None,
+        scenario: identity(),
+    });
     assert!(empty.terminal_source().is_none());
 }

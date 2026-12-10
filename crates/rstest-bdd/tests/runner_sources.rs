@@ -44,6 +44,7 @@ use rstest_bdd::{
         FailureKind,
         FailureSite,
         ScenarioFailure,
+        ScenarioOutcome,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus,
@@ -81,8 +82,30 @@ fn every_terminal_keeps_the_plans_locations(
     let case = Case::new(terminal, runner, shape);
     let outcome = case.run();
 
-    // Status and classification first: a row must not pass a location
-    // assertion it never reached, or one reached by a different terminal.
+    assert_classification(&outcome, terminal, case);
+    assert_records_keep_their_locations(&outcome, case);
+
+    if terminal == Terminal::None {
+        assert_clean_pass(&outcome, case);
+        return;
+    }
+
+    let expected = case.expected_location(1);
+    assert_eq!(
+        outcome.terminal_source(),
+        expected.as_ref(),
+        "the terminal source is the terminal invocation's location ({case:?})",
+    );
+    if terminal.is_skip() {
+        assert_skip_record(&outcome, expected.as_ref(), case);
+    } else {
+        assert_failure_record(&outcome, expected.as_ref(), case);
+    }
+    assert_bypassed(&outcome, case);
+}
+
+/// Assert the status and classification before any location is read.
+fn assert_classification(outcome: &ScenarioOutcome, terminal: Terminal, case: Case) {
     assert_that!(outcome.status(), eq(terminal.expected_status()));
     assert_eq!(
         outcome.steps().len(),
@@ -98,7 +121,10 @@ fn every_terminal_keeps_the_plans_locations(
             eq(Some(kind))
         );
     }
+}
 
+/// Assert every record keeps the coordinate its own invocation supplied.
+fn assert_records_keep_their_locations(outcome: &ScenarioOutcome, case: Case) {
     for (index, record) in outcome.steps().iter().enumerate() {
         assert_eq!(
             record.source(),
@@ -106,63 +132,68 @@ fn every_terminal_keeps_the_plans_locations(
             "step {index} must keep the location the plan supplied ({case:?})",
         );
     }
+}
 
-    if terminal == Terminal::None {
-        assert!(
-            outcome.skip().is_none(),
-            "a clean pass has no skip record ({case:?})",
-        );
-        assert!(
-            outcome.failure().is_none(),
-            "a clean pass has no failure ({case:?})",
-        );
-        assert!(
-            outcome.terminal_source().is_none(),
-            "a run that exhausted its steps has no terminal event to locate ({case:?})",
-        );
-        return;
-    }
-
-    let expected = case.expected_location(1);
-    assert_eq!(
-        outcome.terminal_source(),
-        expected.as_ref(),
-        "the terminal source is the terminal invocation's location ({case:?})",
+/// Assert a run that exhausted its steps has no terminal records.
+fn assert_clean_pass(outcome: &ScenarioOutcome, case: Case) {
+    assert!(
+        outcome.skip().is_none(),
+        "a clean pass has no skip record ({case:?})",
     );
+    assert!(
+        outcome.failure().is_none(),
+        "a clean pass has no failure ({case:?})",
+    );
+    assert!(
+        outcome.terminal_source().is_none(),
+        "a run that exhausted its steps has no terminal event to locate ({case:?})",
+    );
+}
 
-    if terminal.is_skip() {
-        let Some(skip) = outcome.skip() else {
-            panic!("a skipped run carries a skip record ({case:?})");
-        };
-        assert_eq!(
-            skip.at(),
-            1,
-            "the skip names the invocation that raised it ({case:?})",
-        );
-        assert_eq!(
-            skip.source(),
-            expected.as_ref(),
-            "the skip carries the plan's location, not a re-derived one ({case:?})",
-        );
-        assert!(
-            outcome.failure().is_none(),
-            "a skip stores no failure; the fold derives one ({case:?})",
-        );
-    } else {
-        let Some(failure) = outcome.failure() else {
-            panic!("a failed run carries a failure ({case:?})");
-        };
-        assert_eq!(
-            failure.site(),
-            FailureSite::Step(1),
-            "the failure is sited at the terminal invocation ({case:?})",
-        );
-        assert!(
-            outcome.skip().is_none(),
-            "a failed run stores no skip ({case:?})",
-        );
-    }
+/// Assert the terminal skip carries the plan's own coordinate.
+fn assert_skip_record(outcome: &ScenarioOutcome, expected: Option<&SourceLocation>, case: Case) {
+    let Some(skip) = outcome.skip() else {
+        panic!("a skipped run carries a skip record ({case:?})");
+    };
+    assert_eq!(
+        skip.at(),
+        1,
+        "the skip names the invocation that raised it ({case:?})",
+    );
+    assert_eq!(
+        skip.source(),
+        expected,
+        "the skip carries the plan's location, not a re-derived one ({case:?})",
+    );
+    assert!(
+        outcome.failure().is_none(),
+        "a skip stores no failure; the fold derives one ({case:?})",
+    );
+}
 
+/// Assert the terminal failure is sited at the invocation that failed.
+fn assert_failure_record(outcome: &ScenarioOutcome, expected: Option<&SourceLocation>, case: Case) {
+    let Some(failure) = outcome.failure() else {
+        panic!("a failed run carries a failure ({case:?})");
+    };
+    assert_eq!(
+        failure.site(),
+        FailureSite::Step(1),
+        "the failure is sited at the terminal invocation ({case:?})",
+    );
+    assert_eq!(
+        failure.step_source(),
+        expected,
+        "the failure carries the plan's own coordinate ({case:?})",
+    );
+    assert!(
+        outcome.skip().is_none(),
+        "a failed run stores no skip ({case:?})",
+    );
+}
+
+/// Assert the invocation after the terminal is recorded as bypassed.
+fn assert_bypassed(outcome: &ScenarioOutcome, case: Case) {
     assert_eq!(
         outcome.steps().get(2).map(StepOutcome::status),
         Some(StepStatus::Bypassed),

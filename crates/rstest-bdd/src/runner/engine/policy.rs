@@ -20,6 +20,7 @@ use crate::runner::{
     ScenarioFailure,
     ScenarioIdentity,
     ScenarioOutcome,
+    ScenarioOutcomeParts,
     ScenarioSkip,
     ScenarioStatus,
     SkipPolicyRecord,
@@ -225,7 +226,13 @@ pub(crate) fn assemble(
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
     match terminal {
-        None => ScenarioOutcome::new(ScenarioStatus::Passed, details, None, None, scenario),
+        None => ScenarioOutcome::new(ScenarioOutcomeParts {
+            status: ScenarioStatus::Passed,
+            steps: details,
+            skip: None,
+            failure: None,
+            scenario,
+        }),
         Some(Terminal::Skip {
             index,
             message,
@@ -240,7 +247,13 @@ pub(crate) fn assemble(
                     forced_failure,
                 },
             );
-            ScenarioOutcome::new(ScenarioStatus::Skipped, details, Some(skip), None, scenario)
+            ScenarioOutcome::new(ScenarioOutcomeParts {
+                status: ScenarioStatus::Skipped,
+                steps: details,
+                skip: Some(skip),
+                failure: None,
+                scenario,
+            })
         }
         Some(Terminal::Fail {
             index,
@@ -248,13 +261,13 @@ pub(crate) fn assemble(
             source,
         }) => {
             let failure = ScenarioFailure::step(scenario.clone(), index, error, source);
-            ScenarioOutcome::new(
-                ScenarioStatus::Failed,
-                details,
-                None,
-                Some(failure),
+            ScenarioOutcome::new(ScenarioOutcomeParts {
+                status: ScenarioStatus::Failed,
+                steps: details,
+                skip: None,
+                failure: Some(failure),
                 scenario,
-            )
+            })
         }
     }
 }

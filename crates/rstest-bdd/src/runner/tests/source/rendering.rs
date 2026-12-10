@@ -23,6 +23,7 @@ use crate::{
         ScenarioFailure,
         ScenarioIdentity,
         ScenarioOutcome,
+        ScenarioOutcomeParts,
         ScenarioSkip,
         ScenarioStatus,
         SkipPolicyRecord,
@@ -94,9 +95,9 @@ fn projections() -> Vec<(&'static str, ScenarioOutcome)> {
 
 /// A clean pass over one step.
 fn passed_case() -> ScenarioOutcome {
-    ScenarioOutcome::new(
-        ScenarioStatus::Passed,
-        vec![StepOutcome::passed(
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: vec![StepOutcome::passed(
             0,
             &test_invocation(
                 StepKeyword::Given,
@@ -105,10 +106,10 @@ fn passed_case() -> ScenarioOutcome {
             ),
             None,
         )],
-        None,
-        None,
-        identity(),
-    )
+        skip: None,
+        failure: None,
+        scenario: identity(),
+    })
 }
 
 /// The two skip renderings, over one skip record each.
@@ -144,13 +145,13 @@ fn skip_cases() -> Vec<(&'static str, ScenarioOutcome)> {
                 );
                 (
                     label,
-                    ScenarioOutcome::new(
-                        ScenarioStatus::Skipped,
-                        Vec::new(),
-                        Some(skip),
-                        None,
-                        identity(),
-                    ),
+                    ScenarioOutcome::new(ScenarioOutcomeParts {
+                        status: ScenarioStatus::Skipped,
+                        steps: Vec::new(),
+                        skip: Some(skip),
+                        failure: None,
+                        scenario: identity(),
+                    }),
                 )
             },
         )
@@ -159,9 +160,9 @@ fn skip_cases() -> Vec<(&'static str, ScenarioOutcome)> {
 
 /// A failure at a step, sited by the plan rather than by the error.
 fn failed_step_case() -> ScenarioOutcome {
-    ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![StepOutcome::failed(
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![StepOutcome::failed(
             0,
             &test_invocation(
                 StepKeyword::Given,
@@ -170,26 +171,26 @@ fn failed_step_case() -> ScenarioOutcome {
             ),
             honest_error(0, SPEC_PATH),
         )],
-        None,
-        Some(ScenarioFailure::step(
+        skip: None,
+        failure: Some(ScenarioFailure::step(
             identity(),
             0,
             honest_error(0, SPEC_PATH),
             Some(at(SPEC_PATH, 7)),
         )),
-        identity(),
-    )
+        scenario: identity(),
+    })
 }
 
 /// A failure with no step at all, which the fold rejects as an empty plan.
 fn empty_plan_case() -> ScenarioOutcome {
-    ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        Vec::new(),
-        None,
-        Some(ScenarioFailure::empty_plan(identity())),
-        identity(),
-    )
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: Vec::new(),
+        skip: None,
+        failure: Some(ScenarioFailure::empty_plan(identity())),
+        scenario: identity(),
+    })
 }
 
 /// A skip the policy forces to fail: the one variant carrying two records.
@@ -198,10 +199,10 @@ fn empty_plan_case() -> ScenarioOutcome {
 /// the state a caller can be handed — nothing in the type system ties the
 /// forced-skip failure to the skip beside it.
 fn forced_skip_case() -> ScenarioOutcome {
-    ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        Vec::new(),
-        Some(ScenarioSkip::new(
+    ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: Vec::new(),
+        skip: Some(ScenarioSkip::new(
             1,
             SkipRecord {
                 message: None,
@@ -212,7 +213,7 @@ fn forced_skip_case() -> ScenarioOutcome {
                 forced_failure: true,
             },
         )),
-        Some(ScenarioFailure::forced_skip(
+        failure: Some(ScenarioFailure::forced_skip(
             identity(),
             ScenarioSkip::new(
                 1,
@@ -226,8 +227,8 @@ fn forced_skip_case() -> ScenarioOutcome {
                 },
             ),
         )),
-        identity(),
-    )
+        scenario: identity(),
+    })
 }
 
 /// A failed outcome's **rendering** takes its path from the plan, not the error.
@@ -274,18 +275,18 @@ fn the_rendered_failure_takes_its_path_from_the_plan_not_the_error() {
         ),
         decoy_error(0),
     );
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![record],
-        None,
-        Some(ScenarioFailure::step(
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![record],
+        skip: None,
+        failure: Some(ScenarioFailure::step(
             identity(),
             0,
             decoy_error(0),
             Some(at(SPEC_PATH, 7)),
         )),
-        identity(),
-    );
+        scenario: identity(),
+    });
 
     assert_eq!(
         outcome.failure().map(ScenarioFailure::site),

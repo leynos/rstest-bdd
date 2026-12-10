@@ -14,8 +14,6 @@ use rstest_bdd::{
     runner::{
         FailureKind,
         FailureSite,
-        ScenarioFailure,
-        ScenarioOutcome,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus,
@@ -27,31 +25,20 @@ use rstest_bdd::{
 
 use super::cases::{Case, Runner, Shape, Terminal};
 
-/// Assert the scenario identity a case's plan built.
-fn assert_case_identity(outcome: &ScenarioOutcome, case: Case) {
+/// Assert a value names the case's document and scenario line.
+///
+/// One helper for the outcome and the folded failure, so the two assertions
+/// cannot drift and the module has no duplicated bodies.
+fn assert_identity(path: &str, line: Option<u32>, case: Case, subject: &str) {
     assert_eq!(
-        outcome.scenario_path(),
+        path,
         case.terminal.source().path(),
-        "the outcome names the plan's document ({case:?})",
+        "{subject} names the plan's document ({case:?})",
     );
     assert_eq!(
-        outcome.scenario_line(),
+        line,
         Some(41),
-        "and the scenario line the plan recorded ({case:?})",
-    );
-}
-
-/// Assert a failure names the case's document and scenario line.
-fn assert_failure_identity(failure: &ScenarioFailure, case: Case) {
-    assert_eq!(
-        failure.scenario_path(),
-        case.terminal.source().path(),
-        "the folded failure names the plan's document ({case:?})",
-    );
-    assert_eq!(
-        failure.scenario_line(),
-        Some(41),
-        "and the scenario line the plan recorded ({case:?})",
+        "{subject} carries the scenario line the plan recorded ({case:?})",
     );
 }
 
@@ -72,7 +59,12 @@ fn a_folded_step_failure_keeps_the_supplied_location(
     let outcome = case.run();
     let expected = case.expected_location(1);
 
-    assert_case_identity(&outcome, case);
+    assert_identity(
+        outcome.scenario_path(),
+        outcome.scenario_line(),
+        case,
+        "the outcome",
+    );
 
     let Some(failure) = outcome.failure() else {
         panic!("a failing terminal stores a failure ({case:?})");
@@ -82,7 +74,12 @@ fn a_folded_step_failure_keeps_the_supplied_location(
         expected.as_ref(),
         "the unfolded failure carries the failing step's location ({case:?})",
     );
-    assert_failure_identity(failure, case);
+    assert_identity(
+        failure.scenario_path(),
+        failure.scenario_line(),
+        case,
+        "the folded failure",
+    );
 
     let Err(folded) = outcome.into_harness_result() else {
         panic!("a failed run must fold to a failure ({case:?})");
@@ -97,7 +94,12 @@ fn a_folded_step_failure_keeps_the_supplied_location(
         panic!("a failing terminal names a classification ({case:?})");
     };
     assert_that!(folded.error().map(FailureKind::of), eq(Some(kind)));
-    assert_failure_identity(&folded, case);
+    assert_identity(
+        folded.scenario_path(),
+        folded.scenario_line(),
+        case,
+        "the folded failure",
+    );
 }
 
 /// A folded forced skip keeps its location and its skip record (S6, SRC-4).
@@ -110,7 +112,12 @@ fn a_folded_forced_skip_keeps_its_location_and_skip(
     let expected = case.expected_location(1);
 
     assert_that!(outcome.status(), eq(ScenarioStatus::Skipped));
-    assert_case_identity(&outcome, case);
+    assert_identity(
+        outcome.scenario_path(),
+        outcome.scenario_line(),
+        case,
+        "the outcome",
+    );
     assert_eq!(
         outcome.terminal_source(),
         expected.as_ref(),
@@ -131,7 +138,12 @@ fn a_folded_forced_skip_keeps_its_location_and_skip(
     };
     assert_eq!(skip.at(), 1);
     assert_eq!(skip.source(), expected.as_ref());
-    assert_failure_identity(&folded, case);
+    assert_identity(
+        folded.scenario_path(),
+        folded.scenario_line(),
+        case,
+        "the folded failure",
+    );
 }
 
 /// A permitted skip folds to `Ok` while its outcome still reports the location.
@@ -143,7 +155,12 @@ fn a_permitted_skip_folds_to_ok_with_its_location(
     let outcome = case.run();
     let expected = case.expected_location(1);
 
-    assert_case_identity(&outcome, case);
+    assert_identity(
+        outcome.scenario_path(),
+        outcome.scenario_line(),
+        case,
+        "the outcome",
+    );
     assert_eq!(outcome.terminal_source(), expected.as_ref());
     assert_eq!(outcome.into_harness_result(), Ok(()));
 }
@@ -193,7 +210,13 @@ fn every_status_reports_the_scenario_identity(
     terminal: Terminal,
 ) {
     let case = Case::new(terminal, Runner::Sync, Shape::LineAndColumn);
-    assert_case_identity(&case.run(), case);
+    let outcome = case.run();
+    assert_identity(
+        outcome.scenario_path(),
+        outcome.scenario_line(),
+        case,
+        "the outcome",
+    );
 }
 
 /// The step index joins a frontend's own side table (SRC-9, D11).

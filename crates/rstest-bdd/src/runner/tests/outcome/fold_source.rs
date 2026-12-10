@@ -12,6 +12,7 @@ use crate::runner::{
     ScenarioFailure,
     ScenarioIdentity,
     ScenarioOutcome,
+    ScenarioOutcomeParts,
     ScenarioSkip,
     ScenarioStatus,
     SkipPolicyRecord,
@@ -82,13 +83,13 @@ fn a_folded_step_failure_keeps_its_location_and_identity() {
         scenario_name: "fold".to_owned(),
     };
     let failure = ScenarioFailure::step(identity(), 0, error.clone(), Some(source.clone()));
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![failed_step(Some(&source))],
-        None,
-        Some(failure),
-        identity(),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![failed_step(Some(&source))],
+        skip: None,
+        failure: Some(failure),
+        scenario: identity(),
+    });
 
     let Err(folded) = outcome.into_harness_result() else {
         panic!("a failing step must fold to a failure");
@@ -113,13 +114,13 @@ fn a_folded_step_failure_keeps_its_location_and_identity() {
 fn a_folded_forced_skip_keeps_its_location_and_skip() {
     let source = at(9);
     let skip = skip_record(Some(source.clone()));
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Skipped,
-        vec![skipped_step(Some(&source))],
-        Some(skip),
-        None,
-        identity(),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Skipped,
+        steps: vec![skipped_step(Some(&source))],
+        skip: Some(skip),
+        failure: None,
+        scenario: identity(),
+    });
 
     let Err(folded) = outcome.into_harness_result() else {
         panic!("a forced skip must fold to a failure");
@@ -142,13 +143,13 @@ fn a_folded_forced_skip_keeps_its_location_and_skip() {
 /// A folded empty plan names its document and has no step location (SRC-4).
 #[test]
 fn a_folded_empty_plan_names_its_document() {
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Passed,
-        Vec::new(),
-        None,
-        None,
-        ScenarioIdentity::new(SourcePath::Static(PATH), Some(30)),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: Vec::new(),
+        skip: None,
+        failure: None,
+        scenario: ScenarioIdentity::new(SourcePath::Static(PATH), Some(30)),
+    });
 
     let Err(folded) = outcome.into_harness_result() else {
         panic!("an empty plan must fold to a failure");
@@ -178,13 +179,13 @@ fn a_permitted_skip_folds_to_ok() {
             forced_failure: false,
         },
     );
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Skipped,
-        vec![skipped_step(Some(&source))],
-        Some(skip),
-        None,
-        identity(),
-    );
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Skipped,
+        steps: vec![skipped_step(Some(&source))],
+        skip: Some(skip),
+        failure: None,
+        scenario: identity(),
+    });
 
     assert_eq!(outcome.terminal_source(), Some(&source));
     assert_eq!(outcome.into_harness_result(), Ok(()));
@@ -207,18 +208,18 @@ fn the_terminal_source_reads_the_failures_copy() {
         feature_path: PATH.to_owned(),
         scenario_name: "fold".to_owned(),
     };
-    let outcome = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![failed_step(Some(&record_source))],
-        None,
-        Some(ScenarioFailure::step(
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![failed_step(Some(&record_source))],
+        skip: None,
+        failure: Some(ScenarioFailure::step(
             identity(),
             0,
             error,
             Some(failure_source.clone()),
         )),
-        identity(),
-    );
+        scenario: identity(),
+    });
 
     assert_eq!(
         outcome.terminal_source(),
@@ -240,7 +241,13 @@ fn every_status_reports_the_scenario_identity() {
         ScenarioStatus::Skipped,
         ScenarioStatus::Failed,
     ] {
-        let outcome = ScenarioOutcome::new(status, Vec::new(), None, None, identity());
+        let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+            status,
+            steps: Vec::new(),
+            skip: None,
+            failure: None,
+            scenario: identity(),
+        });
         assert_eq!(outcome.scenario_path(), PATH, "for status {status:?}");
         assert_eq!(outcome.scenario_line(), Some(41), "for status {status:?}");
     }

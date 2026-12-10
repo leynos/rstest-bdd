@@ -8,177 +8,37 @@
 //! coordinate shape per invocation, and checks the source invariants a run at a
 //! time.
 //!
+//! The predicates and the one-run check live in `sources_checks`; the
+//! non-vacuity accumulator and its measured floors live in `sources_witnesses`.
+//! The split keeps each module inside the repository's line budget along a
+//! seam the two obligations already provide.
+//!
 //! # Fixed seed and exact floors
 //!
-//! The case budget is the suite's [`CASES`](super::sequence::CASES) and the
-//! seed is fixed, so the classification counts are deterministic. The floors in
-//! [`the_generator_reaches_every_source_class_often_enough`] were measured under
-//! that seed rather than guessed; a class below its floor is a generator defect
-//! to fix, not a floor to lower.
-//!
-//! # Negative controls
-//!
-//! Every assertion here goes through one of the predicate helpers below, and
-//! `source_controls` feeds each a corrupted value and requires it to object. A
-//! helper changed to return `None` unconditionally would pass these properties
-//! and fail the controls.
+//! The case budget is the suite's `CASES` and the seed is fixed, so the
+//! classification counts in `sources_witnesses` are deterministic. A class
+//! below its floor is a generator defect to fix, not a floor to lower.
 
-use std::cell::RefCell;
-
-use proptest::{
-    prelude::*,
-    test_runner::{Config, RngSeed, TestRunner},
-};
+use proptest::prelude::*;
 use rstest_bdd::runner::{
     FailureKind,
     FailureSite,
-    ScenarioFailure,
     ScenarioOutcome,
-    ScenarioSkip,
     ScenarioStatus,
-    SourceLocation,
     StepStatus,
     ValueFate,
 };
 
-use super::sequence::{
-    CASES,
-    Run,
-    located::{
+use super::{
+    sequence::located::{
         LocatedCase,
         LocatedStep,
-        SOURCE,
         Shape,
-        TerminalClass,
-        located_case,
         run_case_located,
         run_case_located_async,
-        terminal_class,
     },
+    sources_checks::{check_located, check_sourced},
 };
-
-/// The fixed seed every source property runs under.
-///
-/// Chosen by the plan's item number, and fixed so the floors below are exact.
-const SEED: u64 = 0x13_01_02;
-
-/// Drive `body` over the located strategy with the pinned budget and seed.
-fn check_located(body: impl FnMut(&LocatedCase) -> Result<(), TestCaseError>) {
-    let mut runner = TestRunner::new(Config {
-        cases: CASES,
-        rng_seed: RngSeed::Fixed(SEED),
-        ..Config::default()
-    });
-    let body = RefCell::new(body);
-    let result = runner.run(&located_case(), |case| body.borrow_mut()(&case));
-    assert!(result.is_ok(), "the property failed: {result:?}");
-}
-
-/// A mismatch between the location a plan supplied and the one reported, if any.
-#[must_use]
-pub(crate) fn location_mismatch(
-    expected: Option<&SourceLocation>,
-    actual: Option<&SourceLocation>,
-) -> Option<String> {
-    (expected != actual)
-        .then(|| format!("expected the supplied location {expected:?}, got {actual:?}"))
-}
-
-/// A mismatch between the plan's scenario identity and the one reported, if any.
-#[must_use]
-pub(crate) fn identity_mismatch(
-    expected_path: &str,
-    expected_line: Option<u32>,
-    actual_path: &str,
-    actual_line: Option<u32>,
-) -> Option<String> {
-    (expected_path != actual_path || expected_line != actual_line).then(|| {
-        format!(
-            "expected the scenario identity {expected_path}:{expected_line:?}, got {actual_path}:{actual_line:?}"
-        )
-    })
-}
-
-/// Check every source claim one run makes (SRC-1..SRC-5, SRC-9).
-pub(crate) fn check_sourced(case: &LocatedCase, run: &Run) -> Result<(), TestCaseError> {
-    let outcome = &run.outcome;
-    let expected = case.expected_locations();
-
-    for (index, record) in outcome.steps().iter().enumerate() {
-        let supplied = expected.get(index).and_then(Option::as_ref);
-        if let Some(violation) = location_mismatch(supplied, record.source()) {
-            prop_assert!(false, "record {index} lost its location: {violation}");
-        }
-    }
-
-    if outcome.status() != ScenarioStatus::Passed {
-        prop_assert!(
-            outcome.skip().is_some() != outcome.failure().is_some(),
-            "exactly one of skip and failure must be present when the status is {:?}",
-            outcome.status(),
-        );
-    }
-
-    if let Some(terminal) = run.terminal_index() {
-        let supplied = expected.get(terminal).and_then(Option::as_ref);
-        if let Some(violation) = location_mismatch(supplied, outcome.terminal_source()) {
-            prop_assert!(false, "the terminal source is wrong: {violation}");
-        }
-        let side = outcome
-            .skip()
-            .and_then(ScenarioSkip::source)
-            .or_else(|| outcome.failure().and_then(ScenarioFailure::step_source));
-        if let Some(violation) = location_mismatch(supplied, side) {
-            prop_assert!(
-                false,
-                "the terminal record disagrees with the record list: {violation}"
-            );
-        }
-    }
-
-    // SRC-9: a failure's step index joins the frontend's own table to the
-    // coordinates the plan supplied.
-    if let Some(failure) = outcome.failure() {
-        let site = failure.site();
-        if let FailureSite::Step(index) = site {
-            let from_table = expected.get(index).and_then(Option::as_ref);
-            if let Some(violation) = location_mismatch(from_table, failure.step_source()) {
-                prop_assert!(
-                    false,
-                    "the failure's index does not join the table: {violation}"
-                );
-            }
-        }
-    }
-
-    if let Some(violation) = identity_mismatch(
-        SOURCE,
-        case.scenario_line,
-        outcome.scenario_path(),
-        outcome.scenario_line(),
-    ) {
-        prop_assert!(false, "the outcome lost its scenario identity: {violation}");
-    }
-
-    // SRC-4: the fold moves the terminal location and the identity onto the
-    // failure it produces.
-    if let Err(failure) = outcome.clone().into_harness_result() {
-        if let Some(violation) = location_mismatch(outcome.terminal_source(), failure.step_source())
-        {
-            prop_assert!(false, "the fold changed the terminal location: {violation}");
-        }
-        if let Some(violation) = identity_mismatch(
-            SOURCE,
-            case.scenario_line,
-            failure.scenario_path(),
-            failure.scenario_line(),
-        ) {
-            prop_assert!(false, "the fold changed the scenario identity: {violation}");
-        }
-    }
-
-    Ok(())
-}
 
 /// The source claims hold over every generated run (SRC-1..SRC-5, SRC-9).
 #[test]
@@ -287,133 +147,3 @@ fn projection(outcome: &ScenarioOutcome) -> Projection {
             .map(|failure| (failure.site(), failure.error().map(FailureKind::of))),
     }
 }
-
-/// The classes the source generator's non-vacuity claim names.
-#[derive(Debug, Default)]
-struct LocatedWitnesses {
-    /// How many cases were classified.
-    cases: usize,
-    /// The terminal class of every run, with [`TerminalClass::None`] for a
-    /// run that exhausted its steps.
-    terminals: Vec<TerminalClass>,
-    /// The coordinate shape of the terminal invocation, where one exists.
-    terminal_shapes: Vec<Shape>,
-    /// How many runs recorded a permitted skip.
-    permitted_skips: usize,
-    /// How many runs recorded a forced skip.
-    forced_skips: usize,
-    /// How many generated plans were empty.
-    empty_plans: usize,
-    /// How many terminals fell at index zero.
-    first: usize,
-    /// How many terminals fell strictly between the first and last index.
-    middle: usize,
-    /// How many terminals fell at the last index.
-    last: usize,
-    /// How many plans recorded a scenario line.
-    with_line: usize,
-    /// How many plans recorded none.
-    without_line: usize,
-}
-
-impl LocatedWitnesses {
-    /// Fold one case and its run in.
-    fn record(&mut self, case: &LocatedCase, run: &Run) {
-        self.cases += 1;
-        self.empty_plans += usize::from(case.steps.is_empty());
-        match case.scenario_line {
-            Some(_) => self.with_line += 1,
-            None => self.without_line += 1,
-        }
-        if let Some(skip) = run.outcome.skip() {
-            if skip.forced_failure() {
-                self.forced_skips += 1;
-            } else {
-                self.permitted_skips += 1;
-            }
-        }
-        let Some(terminal) = run.terminal_index() else {
-            self.terminals.push(TerminalClass::None);
-            return;
-        };
-        self.terminals.push(terminal_class(&run.outcome));
-        if let Some(located) = case.steps.get(terminal) {
-            self.terminal_shapes.push(located.shape);
-        }
-        if terminal == 0 {
-            self.first += 1;
-        }
-        if terminal + 1 == case.steps.len() {
-            self.last += 1;
-        }
-        if terminal > 0 && terminal + 1 < case.steps.len() {
-            self.middle += 1;
-        }
-    }
-
-    /// Assert every named class was reached at least `floor` times.
-    fn assert_floors(&self, floor: usize) {
-        for class in [
-            TerminalClass::None,
-            TerminalClass::Skip,
-            TerminalClass::HandlerError,
-            TerminalClass::Undefined,
-            TerminalClass::MissingFixture,
-            TerminalClass::Panic,
-        ] {
-            let seen = self
-                .terminals
-                .iter()
-                .filter(|terminal| **terminal == class)
-                .count();
-            assert!(
-                seen >= floor,
-                "the generator produced {seen} runs ending {class:?}, below the floor of {floor}; it classified {cases} cases",
-                cases = self.cases,
-            );
-        }
-        for shape in Shape::ALL {
-            let seen = self
-                .terminal_shapes
-                .iter()
-                .filter(|candidate| **candidate == shape)
-                .count();
-            assert!(
-                seen >= floor,
-                "the generator produced {seen} terminals with shape {shape:?}, below the floor of {floor}",
-            );
-        }
-        for (label, seen) in [
-            ("permitted skip", self.permitted_skips),
-            ("forced skip", self.forced_skips),
-            ("empty plan", self.empty_plans),
-            ("terminal at the first index", self.first),
-            ("terminal in the middle", self.middle),
-            ("terminal at the last index", self.last),
-            ("scenario line present", self.with_line),
-            ("scenario line absent", self.without_line),
-        ] {
-            assert!(
-                seen >= floor,
-                "the generator produced {seen} cases with a {label}, below the floor of {floor}",
-            );
-        }
-    }
-}
-
-/// The generator reaches every source class often enough to be a property.
-#[test]
-fn the_generator_reaches_every_source_class_often_enough() {
-    let mut witnesses = LocatedWitnesses::default();
-    check_located(|case| {
-        let run = run_case_located(case);
-        witnesses.record(case, &run);
-        Ok(())
-    });
-    witnesses.assert_floors(FLOOR);
-}
-
-/// The minimum occurrences each source class must reach.
-///
-/// Measured under [`SEED`] and the pinned case budget; see the module note.
-const FLOOR: usize = 3;

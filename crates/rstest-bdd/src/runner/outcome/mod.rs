@@ -73,6 +73,26 @@ pub struct ScenarioOutcome {
     scenario: ScenarioIdentity,
 }
 
+/// The fields an outcome is assembled from.
+///
+/// A struct rather than five positional arguments: the positional form is easy
+/// to transpose — a skip passed where a failure belongs has the same type as
+/// nothing else in the list — and grouping the parts keeps the constructor
+/// small enough for the repository's code-health gate.
+#[derive(Debug)]
+pub(crate) struct ScenarioOutcomeParts {
+    /// What the run ended as.
+    pub(crate) status: ScenarioStatus,
+    /// One entry per planned invocation, in plan order.
+    pub(crate) steps: Vec<StepOutcome>,
+    /// The terminal skip, when the run skipped.
+    pub(crate) skip: Option<ScenarioSkip>,
+    /// The failure that ended the run, when one did.
+    pub(crate) failure: Option<ScenarioFailure>,
+    /// The document the plan came from.
+    pub(crate) scenario: ScenarioIdentity,
+}
+
 impl ScenarioOutcome {
     /// Assemble an outcome from its parts.
     ///
@@ -80,19 +100,13 @@ impl ScenarioOutcome {
     /// terminal outcome once the step sequence has been driven to its end.
     /// The unit tests construct outcomes directly instead, which is why this
     /// is `pub(crate)` rather than private.
-    pub(crate) fn new(
-        status: ScenarioStatus,
-        steps: Vec<StepOutcome>,
-        skip: Option<ScenarioSkip>,
-        failure: Option<ScenarioFailure>,
-        scenario: ScenarioIdentity,
-    ) -> Self {
+    pub(crate) fn new(parts: ScenarioOutcomeParts) -> Self {
         Self {
-            status,
-            steps,
-            skip,
-            failure,
-            scenario,
+            status: parts.status,
+            steps: parts.steps,
+            skip: parts.skip,
+            failure: parts.failure,
+            scenario: parts.scenario,
         }
     }
 
