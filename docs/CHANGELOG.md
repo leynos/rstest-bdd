@@ -26,6 +26,23 @@
   recommended `runtime = "tokio-current-thread"`, which was the configuration
   that produced it.
 
+- `rstest-bdd-harness::macrotest_support::snapshot_refresh_is_enabled`, a
+  `#[doc(hidden)]` test-support function, now returns `io::Result<bool>`. A
+  failure to spawn `cargo expand --version` is returned as an error instead of
+  being reported as an unavailable command; a completed non-zero exit and a
+  disabled route both remain `Ok(false)`, and a successful probe is `Ok(true)`.
+  The Tokio and GPUI `macro_compile` suites handle the result with a contextual
+  `expect` that names `cargo expand --version`. An internal probe seam lets
+  unit tests cover each outcome without spawning a process or changing the
+  environment. No supported API changed.
+- `rstest-bdd-harness` gained an opt-in `localization` feature that owns the
+  shared Fluent catalogue, the `panic_message` renderer, and the `localization`
+  module (with the embedded `Localizations` assets and the `language_loader`
+  constructor). `rstest-bdd` re-exports both items at their existing paths, so
+  localized runtime diagnostics are unchanged. `rstest-bdd-harness-gpui` now
+  keeps `rstest-bdd` only as a development dependency; its normal and build
+  graphs no longer contain the facade or its procedural-macro edge.
+
 - Generated scenario tests now resolve the `rstest` attribute path from the
   consuming manifest through `proc_macro_crate`, so a renamed `rstest`
   dependency is addressed by its alias instead of failing with

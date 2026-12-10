@@ -1909,7 +1909,6 @@ dependencies = [
  "ctor",
  "derive_more",
  "eyre",
- "fluent",
  "gherkin",
  "googletest",
  "hashbrown",
@@ -1927,7 +1926,6 @@ dependencies = [
  "rstest-bdd-patterns",
  "rstest-bdd-policy",
  "rstest-bdd-test-macros",
- "rust-embed",
  "rustversion",
  "serde",
  "serde_json",
@@ -1949,6 +1947,8 @@ dependencies = [
  "camino",
  "cap-std",
  "cargo_metadata",
+ "fluent",
+ "i18n-embed",
  "insta",
  "process-wrap",
  "proptest",
@@ -1956,16 +1956,20 @@ dependencies = [
  "rstest-bdd-harness",
  "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
+ "rust-embed",
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
+ "unic-langid",
 ]
 
 [[package]]
 name = "rstest-bdd-harness-gpui"
 version = "0.7.0"
 dependencies = [
+ "camino",
+ "cap-std",
  "cargo_metadata",
  "gpui",
  "insta",
@@ -1980,6 +1984,7 @@ dependencies = [
  "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
  "rustversion",
+ "serde_json",
  "serial_test",
  "tokio",
  "tracing",

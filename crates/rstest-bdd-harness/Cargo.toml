@@ -23,19 +23,32 @@ test-support = []
 # those tests build (which depend on this crate) do not compile `process-wrap`
 # and its platform crates inside a timed test.
 nested-cargo-process-tree = ["dep:process-wrap"]
+# Shares the runtime's Fluent catalogue and panic rendering with harness
+# adapters. Off by default so adapters that never render a panic do not pay for
+# `i18n-embed` and its assets.
+localization = [
+    "dep:fluent",
+    "dep:i18n-embed",
+    "dep:rust-embed",
+    "dep:unic-langid",
+]
 
 [dependencies]
 cargo_metadata.workspace = true
+fluent = { workspace = true, optional = true }
+i18n-embed = { workspace = true, optional = true }
 process-wrap = { workspace = true, optional = true }
 rstest-bdd-patterns.workspace = true
+rust-embed = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
+unic-langid = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Self dev-dependency so this crate's own test targets always see the
 # `testing`-gated helpers (notably `FailingHarness`) without relying on the
 # caller passing `--all-features`.
-rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree"] }
+rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree", "localization"] }
 camino.workspace = true
 cap-std.workspace = true
 insta.workspace = true

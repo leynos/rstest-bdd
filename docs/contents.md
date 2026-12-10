@@ -49,7 +49,8 @@
 - [v0.7.0 migration guide](v0-7-0-migration-guide.md) helps users adopt the
   v0.7.0 scoped-vocabulary and named-capture contracts.
 - [v0.8.0 migration guide](v0-8-0-migration-guide.md) helps users migrate the
-  `cargo-bdd` configuration conflict introduced by OrthoConfig v0.12.0.
+  `cargo-bdd` configuration conflict introduced by OrthoConfig v0.12.0 and
+  lists the removed `ServerState` workspace-lifecycle accessors.
 - [OrthoConfig user's guide](../vendor/ortho-config-v0-12-0/docs/users-guide.md)
   is the link-preserving mirror of the imported upstream guide to configuring a
   command-line application with OrthoConfig v0.12.0.

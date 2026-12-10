@@ -24,8 +24,7 @@ native-gpui-tests = []
 
 [dependencies]
 gpui.workspace = true
-rstest-bdd.workspace = true
-rstest-bdd-harness.workspace = true
+rstest-bdd-harness = { workspace = true, features = ["localization"] }
 rstest-bdd-patterns.workspace = true
 tracing.workspace = true
 
@@ -33,11 +32,14 @@ tracing.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
 rstest-bdd.workspace = true
-rstest-bdd-harness = { workspace = true, features = ["testing"] }
+rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree"] }
 rstest-bdd-macros.workspace = true
 rstest-bdd-harness-tokio.workspace = true
 rustversion.workspace = true
 cargo_metadata.workspace = true
+serde_json.workspace = true
+camino.workspace = true
+cap-std.workspace = true
 insta = { workspace = true, features = ["filters"] }
 macrotest.workspace = true
 prettyplease.workspace = true

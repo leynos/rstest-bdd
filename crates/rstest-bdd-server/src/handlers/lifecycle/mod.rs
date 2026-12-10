@@ -88,7 +88,7 @@ pub fn handle_initialise(
         .workspace_root
         .clone()
         .or_else(|| extract_workspace_path(&workspace_folders, root_uri.as_ref()));
-    let deferred_save_count = state.deferred_document_save_count();
+    let deferred_save_count = state.workspace_lifecycle().deferred_count();
     let workspace_initialization_id =
         state.begin_workspace_initialization(workspace_folders, workspace_path.is_some());
     record_deferred_save_depth(0);
@@ -188,8 +188,9 @@ pub fn prepare_workspace(path: &Path) -> WorkspacePreparation {
 /// This runs on the router task and only installs capabilities that were
 /// already opened off the executor, so it never blocks.
 pub fn handle_workspace_ready(state: &mut ServerState, event: WorkspaceReadyEvent) {
-    let Some(deferred_document_saves) =
-        state.finish_workspace_initialization(event.initialization_id)
+    let Some(deferred_document_saves) = state
+        .workspace_lifecycle_mut()
+        .finish(event.initialization_id)
     else {
         debug!(
             initialization_id = event.initialization_id,
@@ -197,7 +198,7 @@ pub fn handle_workspace_ready(state: &mut ServerState, event: WorkspaceReadyEven
         );
         return;
     };
-    state.clear_workspace_task();
+    state.workspace_lifecycle_mut().clear_task();
     match event.preparation {
         WorkspacePreparation::Discovered(info, root) => {
             info!(

@@ -37,13 +37,13 @@ use std::{
 };
 
 use gpui::TestAppContext;
-use rstest_bdd::panic_message;
 use rstest_bdd_harness::{
     HarnessAdapter,
     HarnessResult,
     ScenarioMetadata,
     ScenarioRunRequest,
     ScenarioRunner,
+    panic_message,
 };
 use rstest_bdd_patterns::{MutexExt, recover_poison};
 

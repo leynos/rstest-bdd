@@ -24,16 +24,20 @@ use crate::{
 };
 
 mod deferred_saves;
+// The binary target is a separate crate, so the task-handle accessors must be
+// reachable across the crate boundary. The module is hidden from rustdoc and
+// is not part of the library's supported API.
+#[doc(hidden)]
+pub mod lifecycle;
 mod scenario_scopes;
 mod scope_alerts;
 mod server_capabilities;
 mod workspace_task;
 
-use deferred_saves::{DeferredDocumentSaves, DeferredSaveDropReason};
+use lifecycle::WorkspaceLifecycle;
 use scenario_scopes::ScenarioScopeRegistry;
 use scope_alerts::ScopeAlerts;
 pub use server_capabilities::build_server_capabilities;
-use workspace_task::WorkspaceTask;
 
 /// Central state shared across all LSP handlers.
 ///
@@ -50,16 +54,8 @@ pub struct ServerState {
     workspace_info: Option<WorkspaceInfo>,
     /// Capability-scoped workspace root for disk-backed feature-file reads.
     workspace_root: Option<WorkspaceRoot>,
-    /// Workspace folders from the client.
-    workspace_folders: Vec<WorkspaceFolder>,
-    /// Monotonic identifier for the workspace initialization in progress.
-    workspace_initialization_id: u64,
-    /// Whether a workspace capability is still being prepared.
-    workspace_preparation_pending: bool,
-    /// Background preparation or replay task owned by this server instance.
-    workspace_task: WorkspaceTask,
-    /// Saves received before the workspace capability became available.
-    deferred_document_saves: DeferredDocumentSaves,
+    /// In-flight workspace lifecycle: folders, preparation, task, and saves.
+    workspace_lifecycle: WorkspaceLifecycle,
     /// Whether the server has been initialized.
     initialized: bool,
     /// Configuration loaded from environment and client.
@@ -87,20 +83,7 @@ impl std::fmt::Debug for ServerState {
                 "workspace_root",
                 &self.workspace_root.as_ref().map(WorkspaceRoot::path),
             )
-            .field("workspace_folders", &self.workspace_folders)
-            .field(
-                "workspace_initialization_id",
-                &self.workspace_initialization_id,
-            )
-            .field(
-                "workspace_preparation_pending",
-                &self.workspace_preparation_pending,
-            )
-            .field("workspace_task", &self.workspace_task.has_retained_task())
-            .field(
-                "deferred_document_saves",
-                &self.deferred_document_saves.len(),
-            )
+            .field("workspace_lifecycle", &self.workspace_lifecycle)
             .field("initialised", &self.initialized)
             .field("config", &self.config)
             .field("feature_indices", &self.feature_indices)
@@ -131,11 +114,7 @@ impl ServerState {
             client_capabilities: None,
             workspace_info: None,
             workspace_root: None,
-            workspace_folders: Vec::new(),
-            workspace_initialization_id: 0,
-            workspace_preparation_pending: false,
-            workspace_task: WorkspaceTask::default(),
-            deferred_document_saves: DeferredDocumentSaves::default(),
+            workspace_lifecycle: WorkspaceLifecycle::default(),
             initialized: false,
             config,
             feature_indices: HashMap::new(),
@@ -165,62 +144,31 @@ impl ServerState {
         self.client_capabilities.as_ref()
     }
 
-    /// Store workspace folders provided by the client.
-    pub fn set_workspace_folders(&mut self, folders: Vec<WorkspaceFolder>) {
-        self.workspace_folders = folders;
+    /// Access the in-flight workspace lifecycle state.
+    #[must_use]
+    pub fn workspace_lifecycle(&self) -> &WorkspaceLifecycle { &self.workspace_lifecycle }
+
+    /// Mutably access the in-flight workspace lifecycle state.
+    pub fn workspace_lifecycle_mut(&mut self) -> &mut WorkspaceLifecycle {
+        &mut self.workspace_lifecycle
     }
+
     /// Start a workspace initialization transaction for `folders`.
     ///
     /// Clearing retained workspace state prevents a cancelled initialization
-    /// from leaking its folders or capability into a later retry.
+    /// from leaking its folders or capability into a later retry. The
+    /// lifecycle sub-struct owns the folders, identifier, task, and deferred
+    /// saves; this composition root also clears the discovered workspace
+    /// information and its capability.
     pub(crate) fn begin_workspace_initialization(
         &mut self,
         folders: Vec<WorkspaceFolder>,
         workspace_preparation_pending: bool,
     ) -> u64 {
-        self.workspace_task.abort();
-        self.workspace_initialization_id = self.workspace_initialization_id.wrapping_add(1);
-        self.workspace_folders = folders;
         self.workspace_info = None;
         self.workspace_root = None;
-        self.workspace_preparation_pending = workspace_preparation_pending;
-        self.deferred_document_saves.clear();
-        self.workspace_initialization_id
-    }
-
-    /// Return whether `initialization_id` may install workspace state.
-    #[must_use]
-    pub(crate) fn is_current_workspace_initialization(&self, initialization_id: u64) -> bool {
-        self.workspace_initialization_id == initialization_id
-    }
-    /// Return whether did-save work must wait for the workspace capability.
-    #[must_use]
-    pub(crate) fn workspace_preparation_pending(&self) -> bool {
-        self.workspace_preparation_pending
-    }
-    /// Retain a did-save notification until workspace preparation completes.
-    pub(crate) fn defer_document_save(
-        &mut self,
-        params: crate::lsp::DidSaveTextDocumentParams,
-    ) -> Result<usize, DeferredSaveDropReason> {
-        self.deferred_document_saves.push(params)
-    }
-    /// Finish the current workspace preparation and return deferred saves.
-    pub(crate) fn finish_workspace_initialization(
-        &mut self,
-        initialization_id: u64,
-    ) -> Option<Vec<crate::lsp::DidSaveTextDocumentParams>> {
-        if !self.is_current_workspace_initialization(initialization_id) {
-            return None;
-        }
-        self.workspace_preparation_pending = false;
-        Some(self.deferred_document_saves.take())
-    }
-
-    /// Return the number of did-save notifications awaiting workspace readiness.
-    #[must_use]
-    pub(crate) fn deferred_document_save_count(&self) -> usize {
-        self.deferred_document_saves.len()
+        self.workspace_lifecycle
+            .begin(folders, workspace_preparation_pending)
     }
 
     /// Duplicate the workspace capability for a background indexing worker.
@@ -235,10 +183,6 @@ impl ServerState {
                 }
             })
     }
-
-    /// Access the workspace folders provided by the client.
-    #[must_use]
-    pub fn workspace_folders(&self) -> &[WorkspaceFolder] { &self.workspace_folders }
 
     /// Store discovered workspace information and its read capability.
     ///

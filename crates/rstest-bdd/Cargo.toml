@@ -16,6 +16,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+rstest-bdd-harness = { workspace = true, features = ["localization"] }
 rstest-bdd-patterns.workspace = true
 rstest-bdd-policy.workspace = true
 gherkin.workspace = true
@@ -32,8 +33,6 @@ log.workspace = true
 tracing = { workspace = true, features = ["log"] }
 derive_more.workspace = true
 i18n-embed.workspace = true
-rust-embed.workspace = true
-fluent.workspace = true
 unic-langid.workspace = true
 tokio.workspace = true
 rstest-bdd-macros.workspace = true

@@ -73,7 +73,7 @@ ignore = [
 exclude = [
   # Fluent catalogues and localized Gherkin fixtures are foreign-language
   # machine inputs, not English prose.
-  "crates/rstest-bdd/i18n",
+  "crates/rstest-bdd-harness/i18n",
   "crates/rstest-bdd/tests/features/i18n/addition_de.feature",
   "crates/rstest-bdd/tests/features/i18n/addition_es.feature",
 ]

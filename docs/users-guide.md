@@ -1134,6 +1134,25 @@ that the root does not already have. Adapters are selected per scenario rather
 than imported for step writing, so import these traits from
 `rstest-bdd-harness` or from a first-party adapter crate.
 
+A custom harness that renders panic diagnostics can enable the
+`rstest-bdd-harness` crate's opt-in `localization` feature. It exposes the
+shared Fluent catalogue and two public items: the
+`rstest_bdd_harness::panic_message` renderer and the
+`rstest_bdd_harness::localization` module, which provides the embedded
+`Localizations` assets, the `language_loader()` constructor, and the
+`ScopedLocalization` guard. The `rstest-bdd` runtime re-exports both items at
+their existing paths (`rstest_bdd::panic_message` and
+`rstest_bdd::localization`), so a harness adapter must not add `rstest-bdd` as
+a normal dependency merely to render a panic. Enable the feature in the
+adapter's manifest:
+
+```toml
+rstest-bdd-harness = { version = "0.7.0", features = ["localization"] }
+```
+
+Ordinary harness consumers pay nothing for it: without the feature the harness
+builds without the Fluent dependencies and without the embedded catalogue.
+
 Use them in this order of preference:
 
 - Omit both when the default synchronous `StdHarness` path is sufficient.

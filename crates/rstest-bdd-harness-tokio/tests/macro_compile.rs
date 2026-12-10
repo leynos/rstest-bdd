@@ -113,7 +113,11 @@ fn nightly_fallback_emits_one_proc_macro_warning() -> Result<(), Box<dyn std::er
 }
 #[test]
 fn tokio_macro_expansions_match_snapshots() {
-    if !snapshot_refresh_is_enabled() {
+    // A spawn failure is reported rather than read as an unavailable command,
+    // so an opt-in refresh run cannot silently skip its comparisons.
+    let enabled =
+        snapshot_refresh_is_enabled().expect("probe whether `cargo expand --version` is available");
+    if !enabled {
         return;
     }
     for fixture in [

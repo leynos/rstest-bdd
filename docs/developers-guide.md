@@ -861,10 +861,20 @@ dev-dependency to a lower-level crate to host integration coverage.
 Use the existing dependency-load-bearing crates before introducing or widening
 edges. `rstest-bdd-patterns` owns shared pattern parsing, `rstest-bdd-policy`
 owns shared runtime and attribute-policy classification, and
-`rstest-bdd-harness` owns adapter contracts and test-staging helpers. The
-procedural macro crate may depend on those shared crates, but it must not
-depend on `rstest-bdd`; macro/runtime integration tests live under `rstest-bdd`
-instead.
+`rstest-bdd-harness` owns adapter contracts, test-staging helpers, and the
+shared Fluent catalogue behind its optional `localization` feature. With that
+feature the harness exposes `rstest_bdd_harness::panic_message` and the
+`rstest_bdd_harness::localization` module; the runtime re-exports both at their
+existing paths. The module's documented `language_loader()` constructor builds
+a loader from the embedded `i18n.toml`, and the runtime's tests and doctests
+use it instead of keeping a duplicate runtime configuration. A harness adapter
+that reports panic diagnostics therefore enables `features = ["localization"]`
+on `rstest-bdd-harness` and must not add `rstest-bdd` to its normal
+dependencies. The catalogue and `i18n.toml` live under
+`crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui` adapter
+demonstrates the boundary. The procedural macro crate may depend on those
+shared crates, but it must not depend on `rstest-bdd`; macro/runtime
+integration tests live under `rstest-bdd` instead.
 
 The facade edge runs the other way, and only that way. `rstest-bdd` depends on
 `rstest-bdd-macros`, re-exports its step attributes and scenario macros at its
@@ -979,21 +989,37 @@ supported public surface of `rstest-bdd-harness`.
 
 `snapshot_refresh_is_enabled()` gates `macrotest::expand_without_refresh`, so
 snapshot comparisons are skipped in ordinary CI and local development and only
-exercised during deliberate snapshot-refresh workflows. It returns `true` only
-when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode already
-holds (`CARGO_NET_OFFLINE` is `true` or `1`), and `cargo expand` is available.
+exercised during deliberate snapshot-refresh workflows. It returns `Ok(true)`
+only when three things hold: `RSTEST_BDD_RUN_MACROTEST` is set, offline mode
+already holds (`CARGO_NET_OFFLINE` is `true` or `1`), and
+`cargo expand --version` succeeds. It returns `Ok(false)` when the route was
+not requested, and when the probe starts but exits non-zero (for example,
+because the subcommand is not installed). A failure to spawn the probe is
+returned as an `io::Error`, so a broken toolchain is not mistaken for an
+unavailable command.
 
 The offline condition is a refusal, not a skip. `macrotest` starts its own
 Cargo, which inherits this process's environment, so an opted-in run with
 `CARGO_NET_OFFLINE=false` would resolve against the network from a test body.
-That case panics with both remedies rather than returning `false`, because a
-silently skipped comparison looks exactly like a passing one.
+That case panics with both remedies rather than returning `Ok(false)`, because
+a silently skipped comparison looks exactly like a passing one.
 
 The decision itself is the pure `refresh_decision(opted_in, offline)`, which
 returns `NotRequested`, `Allowed` or `Refused`. The public function is the
-command half: it reads the environment, acts on the decision, and probes the
-tool. `macrotest_guard` exercises the refusal through the public function in a
-child process, and the pure decision's three outcomes are unit-tested.
+command half: it reads the environment and passes those values to the private
+`refresh_is_enabled_with(opted_in, offline, probe)` seam, which injects a
+one-shot probe returning the command's `io::Result<ExitStatus>`. Unit tests
+drive every outcome through that seam, including an original `io::Error` for a
+spawn failure and a synthetic exit status per platform, without mutating the
+process environment or starting a process. `macrotest_guard` still exercises
+the refusal through the public function in a child process.
+
+Callers previously received a `bool`; they now handle the `io::Result<bool>`
+with `?` from a fallible caller, or with a contextual `expect` that names
+`cargo expand --version` at a test boundary. The Tokio and GPUI `macro_compile`
+suites use the latter, so a spawn failure fails the test with the underlying
+error. Both callers were migrated with that change in
+[#965](https://github.com/leynos/rstest-bdd/issues/965).
 
 ### Snapshot substring assertions
 
@@ -4060,10 +4086,11 @@ understanding when modifying the harness:
   `forbid_parking` on the executor, and quits the context, so parked timers or
   background work cannot leak into the next scenario.
 - `augmented_panic_message` renders the boxed `Any + Send` payload via
-  the workspace-shared `rstest_bdd::panic_message` downcast ladder (handles
-  `&str`, `String`, common scalars, and falls back to an opaque
-  `TypeId`-bearing description), then prepends the feature path, scenario name,
-  and line drawn from `ScenarioMetadata`.
+  `rstest_bdd_harness::panic_message`, the feature-gated renderer in
+  `rstest-bdd-harness` that the runtime re-exports. Its downcast ladder handles
+  `&str`, `String`, and common scalars, and falls back to an opaque
+  `TypeId`-bearing description; it then prepends the feature path, scenario
+  name, and line drawn from `ScenarioMetadata`.
 - `record_and_write_panic_diagnostic` calls `record_panic_event` to
   emit a `tracing::error!` record (with the harness, feature path, scenario
   name, scenario line, and rendered error as structured fields) and then writes
@@ -5174,6 +5201,55 @@ so every handler that maps an indexed span back to an LSP range — including
 would step outside the `WorkspaceRoot` boundary and could observe text newer
 than the indexed steps, shifting the reported ranges away from the spans they
 describe.
+
+### Workspace lifecycle composition root: `WorkspaceLifecycle`
+
+`crates/rstest-bdd-server/src/server/lifecycle.rs` owns `WorkspaceLifecycle`,
+the in-flight workspace-lifecycle state for one server instance. It groups the
+client workspace folders, the monotonic initialization identifier, the
+preparation-pending flag, the owned background `WorkspaceTask`, and the bounded
+`DeferredDocumentSaves` queue. `ServerState` remains the composition root: it
+owns the discovered `WorkspaceInfo`, the `WorkspaceRoot` capability, and one
+`workspace_lifecycle` field, which it exposes through `workspace_lifecycle` and
+`workspace_lifecycle_mut`. A repository-wide sweep found no other lifecycle
+abstraction, so this sub-struct is the single owner.
+
+- **Ownership boundary.** `WorkspaceLifecycle` lives in the server crate's
+  `server` module. It is not part of the library's supported API: the module is
+  `#[doc(hidden)]`, and `server.rs` imports the type privately rather than
+  re-exporting it. It is reachable outside the library only because the binary
+  target is a separate crate; that target may use exactly the task-handle
+  methods it needs to wire the router.
+- **Permitted call-sites.** The composition root and its four production
+  callers own the lifecycle: `handlers/lifecycle/mod.rs` finishes preparation,
+  clears the task, and reads the deferred count; `handlers/deferred_replay.rs`
+  checks initialization currency and replaces or clears the task;
+  `handlers/text_document.rs` reads the preparation flag, defers a save, and
+  reads the deferred count; and `main.rs::configure_router` replaces and takes
+  the task. Tests reach the same accessors. Everything else must go through
+  `ServerState`.
+- **Composition rules.** `ServerState::begin_workspace_initialization` remains
+  the single orchestration transaction: it clears `workspace_info` and
+  `workspace_root` on the composition root, then delegates folders, identifier,
+  task, pending flag, and deferred saves to `WorkspaceLifecycle::begin`.
+  `begin` and `set_folders` are `pub(super)`, so only the composition root in
+  `server.rs` can start a transaction; visibility, not documentation alone,
+  prevents a handler from bypassing the clearing of `workspace_info` and
+  `workspace_root` across a retry. Those two fields stay on `ServerState` and
+  are not lifecycle fields. Read the lifecycle through `workspace_lifecycle()`
+  and mutate it through `workspace_lifecycle_mut()`; do not add per-operation
+  forwarding wrappers on `ServerState`.
+
+The behaviour is pinned by the retry, deferred-save, and delivery-failure tests
+under `crates/rstest-bdd-server/src/handlers/lifecycle/tests/`, by the
+stale-replay test in `handlers/deferred_replay.rs`, by the task-cancellation
+and forced document-limit rejection tests in `server/lifecycle/tests.rs`, and
+by the `proptest` transition invariants in
+`server/lifecycle/tests/properties.rs` (stale-finish rejection, clearing on
+`begin`, bounded queue admission through `WorkspaceLifecycle`, and identifier
+wrap-around). The `pub(super)` boundary is pinned by the
+`lifecycle_transaction_private` trybuild compile-fail fixture under
+`crates/rstest-bdd-server/tests/fixtures_workspace_discovery/`.
 
 ### Bounded indexing metrics
 

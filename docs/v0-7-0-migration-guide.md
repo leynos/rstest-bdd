@@ -514,6 +514,11 @@ run synchronously while a runtime was active.
 - [ ] Replace direct `StepContext::insert_value` calls that relied on the
   ambiguity warning with `StepContext::insert_step_return`.
   [Details](#step-return-ambiguity-warnings-move-to-insert_step_return).
+- [ ] Harness adapters that render panic diagnostics: enable the opt-in
+  `localization` feature on `rstest-bdd-harness` and call
+  `rstest_bdd_harness::panic_message` (or use the
+  `rstest_bdd_harness::localization` module) instead of adding `rstest-bdd` as
+  a normal dependency. The runtime paths and localized output are unchanged.
 
 ## Common errors
 
