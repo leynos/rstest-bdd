@@ -2921,9 +2921,11 @@ stays opt-in so fixture crates that depend on this crate do not compile
 ### Capability-scoped filesystem access in the nested-Cargo preparation
 
 `nested_cargo::preparation` opens and traverses prepared trees only through
-`cap_std::fs::Dir` capabilities. `preparation/authority.rs` is the single place
-that opens one from an ambient path, and the only place the operating system's
-own path resolution is used instead of one directory's:
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module:
 
 - `canonical_path` resolves `.`, `..` and symbolic links component by
   component. `Dir::canonicalize` cannot answer this: it refuses an absolute

@@ -89,6 +89,19 @@ fn read_stamp_file(stamp: &Path) -> io::Result<StampFile> {
     match directory.read_to_string(&name) {
         Ok(text) => Ok(StampFile::Read(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+        // The capability refuses a link whose target leaves the directory.
+        // `fs::read_to_string` followed such a link, so admission must keep
+        // the answer a stamp reached that way produced. `authority` resolves
+        // the link first, which is the boundary's documented expansion; a
+        // genuine permission fault fails again there rather than becoming a
+        // missing stamp.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            match authority::read_to_string(stamp) {
+                Ok(text) => Ok(StampFile::Read(text)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+                Err(error) => Err(error),
+            }
+        }
         Err(error) => Err(error),
     }
 }

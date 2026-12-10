@@ -7,21 +7,22 @@
 //! including absolute link targets the `cap_std` resolver refuses, and a link
 //! loop that has to terminate.
 
-use std::{
-    fs,
-    io,
-    path::{Path, PathBuf},
-};
+// The loop bound and `PathBuf` are consumed only by the Unix-only cases; a
+// Windows build with `-D warnings` refuses an import nothing there uses.
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::{fs, io, path::Path};
 
-use super::{MAX_SYMLINK_TRAVERSALS, canonical_path, create_dir_all, open_dir, open_parent};
+#[cfg(unix)]
+use super::MAX_SYMLINK_TRAVERSALS;
+use super::{canonical_path, create_dir_all, metadata, open_dir, open_parent, read_to_string};
 
 /// A plain tree canonicalizes to what the operating system reports.
 ///
-/// Unix only: Windows canonicalization returns a verbatim (`\\?\`) path while
-/// this helper keeps the ordinary spelling from `std::path::absolute`. The
-/// identity only has to be stable within this module, and the Unix comparison
-/// is what pins the spelling to the operating system's.
-#[cfg(unix)]
+/// Both platforms are compared. Unix returns the ordinary spelling; Windows
+/// returns the verbatim (`\\?\`) form, which the helper reproduces. A
+/// difference would change the configuration-root spelling that reaches the
+/// digest and break stamps written before the capability conversion.
 #[test]
 fn a_canonical_path_matches_the_operating_system() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -300,6 +301,38 @@ fn create_dir_all_opens_what_it_created() -> io::Result<()> {
         fs::read(nested.join("probe"))?,
         b"written",
         "the returned capability must name the created directory"
+    );
+    Ok(())
+}
+
+/// A filesystem root is metadata of a directory, as `Path::is_dir` reported.
+#[cfg(unix)]
+#[test]
+fn a_filesystem_root_has_directory_metadata() -> io::Result<()> {
+    let root = metadata(Path::new("/"))?;
+
+    assert!(
+        root.is_dir(),
+        "the filesystem root must answer as a directory: {root:?}"
+    );
+    Ok(())
+}
+
+/// Reading an outward link follows it, as `std::fs::read_to_string` did.
+#[cfg(unix)]
+#[test]
+fn read_to_string_follows_an_outward_link() -> io::Result<()> {
+    let outside = tempfile::tempdir()?;
+    let target = outside.path().join("shared");
+    fs::write(&target, b"contents")?;
+    let inside = tempfile::tempdir()?;
+    let link = inside.path().join("stamp");
+    std::os::unix::fs::symlink(&target, &link)?;
+
+    assert_eq!(
+        read_to_string(&link)?,
+        "contents",
+        "a link to another directory must still be readable through the boundary"
     );
     Ok(())
 }

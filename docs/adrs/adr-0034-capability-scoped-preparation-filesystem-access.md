@@ -58,8 +58,12 @@ are kept without giving every caller ambient access.
   resolved target (a directory) or through the resolved target's parent (a
   file). A `Dir` deliberately refuses to follow a link that leaves it, and the
   walk has always followed such links.
-- `preparation/authority.rs` is the only module that opens a capability from an
-  ambient path. Everything else names work below a handle it was given.
+- The `preparation/authority` module is the only one that opens a capability
+  from an ambient path. Everything else names work below a handle it was given.
+  The component resolver lives in its `resolver` child, split out when the
+  boundary file outgrew the line budget; the two files remain one auditable
+  boundary and `authority.rs` re-exports `canonical_path` and
+  `requires_directory` for callers.
 
 ## Known risks and limitations
 
@@ -95,15 +99,33 @@ are kept without giving every caller ambient access.
 - `canonical_path` records a trailing separator or a final `.` on the path or
   on a link's target and requires the final component to be a directory, because
   `Path::components` normalizes both away and the operating system does not.
-- A named symlink root records the same path provenance an ordinary named file
-  does: the directory holding the link resolves the relative path-valued keys
-  in a Cargo configuration, so relocating the link changes the build even when
-  its target and contents do not.
-- On Windows `canonical_path` returns the ordinary spelling from
-  `std::path::absolute`, not the verbatim (`\\?\`) form `std::fs::canonicalize`
-  produces. The identity is internal to the walk and consistent, so the
-  difference is not observable; the test that compares against
-  `std::fs::canonicalize` is Unix-only.
+- A named symlink root does *not* record the directory holding it. Only an
+  ordinary named file contributes path provenance, exactly as before the
+  conversion: adding it to links changed the digest for the same tree, and the
+  fingerprint is required to stay byte-for-byte compatible. Relocating a link
+  to one file therefore hashes the same as before; the safeguard applies to
+  plain files only.
+- On Windows `canonical_path` reproduces the verbatim (`\\?\`) spelling that
+  `std::fs::canonicalize` returns, converting a disk (`\\?\C:\`) or UNC
+  (`\\?\UNC\server\share`) prefix itself. The configuration roots that reach
+  the digest were produced by `std::fs::canonicalize` before the conversion, so
+  matching the spelling keeps Windows stamps compatible, and the
+  operating-system comparison case runs on both platforms. A path whose case or
+  8.3 spelling the operating system would normalize may still differ from
+  `std::fs::canonicalize`; the resolver does not query the volume for a
+  normalized name.
+- A root spelled `file/` or `file/.` keeps the operating system's refusal: the
+  walk resolves such a root as a whole instead of splitting off a final name,
+  which would have hashed the file. A directory spelled that way hashes the
+  same as its plain spelling.
+- The stamp read falls back to resolving the link at the authority boundary
+  when the stamp directory's capability refuses an outward target. The previous
+  `std::fs::read_to_string` followed such a link, and admission has to keep the
+  same answer; a genuine permission fault fails again at the fallback rather
+  than becoming a missing stamp.
+- `authority::metadata` answers for a filesystem root, which has no final
+  component, by opening the root and asking it for `.`. The record-directory
+  scan previously accepted such a path through `Path::is_dir`.
 - `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
   path past the traversal bound reports `io::Error::other` with the ELOOP
   message; the stable kinds callers distinguish are `NotFound` and
