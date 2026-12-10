@@ -48,32 +48,22 @@ def test_expected_receipt_records_the_root_and_every_spawned_fixture(
     ], "the receipt must cover the root manifest then each spawned fixture"
 
 
-def test_a_changed_manifest_invalidates_the_receipt(
-    synthetic_repo: Path, cargo_home: str
+@pytest.mark.parametrize(
+    ("relative", "reason"),
+    [("fixtures/alpha/Cargo.toml", "manifest"), ("Cargo.lock", "lockfile")],
+)
+def test_a_changed_input_invalidates_the_receipt(
+    synthetic_repo: Path, cargo_home: str, relative: str, reason: str
 ) -> None:
-    """Editing a manifest changes the resolution, so the receipt must fail."""
+    """A manifest or lockfile edit changes what `--locked` may resolve."""
     recorded = receipt_for(synthetic_repo, cargo_home)
-    manifest = synthetic_repo / "fixtures/alpha/Cargo.toml"
-    manifest.write_text(manifest.read_text() + "\n# edit\n", encoding="utf-8")
+    edited = synthetic_repo / relative
+    edited.write_text(edited.read_text() + "\n# edit\n", encoding="utf-8")
 
-    reason = receipt_mismatch(recorded, receipt_for(synthetic_repo, cargo_home))
+    mismatch = receipt_mismatch(recorded, receipt_for(synthetic_repo, cargo_home))
 
-    assert reason is not None, "a changed manifest must invalidate the receipt"
-    assert "manifest" in reason, "the diagnostic must name the changed input"
-
-
-def test_a_changed_lockfile_invalidates_the_receipt(
-    synthetic_repo: Path, cargo_home: str
-) -> None:
-    """A lockfile edit changes what `--locked` may resolve."""
-    recorded = receipt_for(synthetic_repo, cargo_home)
-    lockfile = synthetic_repo / "Cargo.lock"
-    lockfile.write_text("version = 4\n# edit\n", encoding="utf-8")
-
-    reason = receipt_mismatch(recorded, receipt_for(synthetic_repo, cargo_home))
-
-    assert reason is not None, "a changed lockfile must invalidate the receipt"
-    assert "lockfile" in reason, "the diagnostic must name the changed input"
+    assert mismatch is not None, f"a changed {reason} must invalidate the receipt"
+    assert reason in mismatch, "the diagnostic must name the changed input"
 
 
 def test_a_changed_cargo_home_invalidates_the_receipt(
@@ -241,37 +231,25 @@ def test_a_receipt_without_a_cargo_home_is_reported(tmp_path: Path) -> None:
         load_receipt(path)
 
 
-def test_a_receipt_with_a_non_table_manifest_entry_is_reported(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("manifests", "match"),
+    [(["Cargo.toml"], "not a table"), ("Cargo.toml", "no manifest list")],
+)
+def test_a_malformed_manifests_field_is_reported(
+    tmp_path: Path, manifests: object, match: str
 ) -> None:
-    """A manifest entry must be a table, not a string."""
+    """The manifests field must be a list of tables."""
     path = tmp_path / "receipt.json"
     path.write_text(
         json.dumps({
             "schema_version": RECEIPT_SCHEMA_VERSION,
             "cargo_home": str(tmp_path / "cargo-home"),
-            "manifests": ["Cargo.toml"],
+            "manifests": manifests,
         }),
         encoding="utf-8",
     )
 
-    with pytest.raises(ReceiptError, match="not a table"):
-        load_receipt(path)
-
-
-def test_a_receipt_without_a_manifest_list_is_reported(tmp_path: Path) -> None:
-    """A document whose manifests field is not a list is refused."""
-    path = tmp_path / "receipt.json"
-    path.write_text(
-        json.dumps({
-            "schema_version": RECEIPT_SCHEMA_VERSION,
-            "cargo_home": str(tmp_path / "cargo-home"),
-            "manifests": "Cargo.toml",
-        }),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ReceiptError, match="no manifest list"):
+    with pytest.raises(ReceiptError, match=match):
         load_receipt(path)
 
 

@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Run and report the fixture-cache validation's effects.
+
+The validation has two kinds of work: deciding what evidence to record and
+whether a receipt covers a manifest, which lives in
+``fixture_cache_receipt.py`` and ``validate_fixture_cache.py``, and spawning
+Cargo and rendering the outcome, which lives here. Keeping the effect boundary
+in one module lets the commands stay inside the repository's 400-line budget
+and makes the exact argv, report wording, and success/failure streams testable
+without a Cargo run.
+"""
+
+import collections.abc as cabc
+import json
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - the failure path reports Cargo's captured result.
+import sys
+import typing as typ
+from pathlib import Path
+
+from fixture_cache_receipt import (
+    RECEIPT_SCHEMA_VERSION,
+    CacheReceipt,
+    write_receipt,
+)
+from fixture_lockfile_cargo import cargo_offline_fetch_command
+from fixture_lockfile_reporting import FixtureLockfileError
+
+#: Prefix of the one machine-readable validation record a run emits.
+METRICS_PREFIX = "fixture-cache-validation-metrics: "
+
+#: One locked, offline validation, returning Cargo's captured result.
+type Runner = cabc.Callable[[Path], subprocess.CompletedProcess[str]]
+
+#: The monotonic clock a validation run's duration is measured with.
+type Clock = cabc.Callable[[], float]
+
+
+def display_path(root: Path, manifest: Path) -> str:
+    """Return *manifest* relative to *root* when possible, for reports."""
+    try:
+        return manifest.relative_to(root).as_posix()
+    except ValueError:
+        return str(manifest)
+
+
+def report(stream: typ.TextIO, message: str) -> None:
+    """Write one progress or failure line to *stream*."""
+    print(message, file=stream, flush=True)
+
+
+def run_validation(runner: Runner, manifest: Path) -> subprocess.CompletedProcess[str]:
+    """Run *runner* for *manifest*, turning an unstartable Cargo into failure.
+
+    The validation loop visits every manifest, so one Cargo that cannot start
+    is that manifest's failure rather than an aborted run. The synthetic result
+    carries no argv, and the report falls back to the command the manifest
+    would have run.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The runner's result, or a failed synthetic result.
+    """
+    try:
+        return runner(manifest)
+    except FixtureLockfileError as error:
+        return _failed_result(error)
+
+
+def _failed_result(error: FixtureLockfileError) -> subprocess.CompletedProcess[str]:
+    """Return a failed invocation carrying *error*'s message."""
+    return subprocess.CompletedProcess(
+        args=[], returncode=1, stdout="", stderr=f"{error}\n"
+    )
+
+
+def _is_string_argv(argv: object) -> bool:
+    """Return whether *argv* is a non-empty command whose parts are strings."""
+    if not isinstance(argv, list) or not argv:
+        return False
+    return all(isinstance(item, str) for item in argv)
+
+
+def failing_command(
+    result: subprocess.CompletedProcess[str], manifest: Path
+) -> list[str]:
+    """Return the argv that produced *result*, or the manifest's fetch argv."""
+    argv = result.args
+    if _is_string_argv(argv):
+        return argv
+    return cargo_offline_fetch_command(manifest)
+
+
+def report_failure(
+    stream: typ.TextIO,
+    root: Path,
+    manifest: Path,
+    result: subprocess.CompletedProcess[str],
+) -> None:
+    """Report one failed manifest with the command and Cargo's output."""
+    report(
+        stream,
+        f"failed to validate fixture package cache: {display_path(root, manifest)}",
+    )
+    report(stream, f"command: {' '.join(failing_command(result, manifest))}")
+    output = (result.stderr or result.stdout).strip()
+    report(stream, "cargo output:")
+    report(stream, output or "(no output)")
+
+
+def print_metrics(stream: typ.TextIO, total: int, failed: int, elapsed_ms: int) -> None:
+    """Print the one machine-readable record for one validation run."""
+    record = {
+        "schema_version": RECEIPT_SCHEMA_VERSION,
+        "total": total,
+        "failed": failed,
+        "elapsed_ms": elapsed_ms,
+        "outcome": "failure" if failed else "success",
+    }
+    report(stream, METRICS_PREFIX + json.dumps(record, separators=(",", ":")))
+
+
+def report_failed_validation(
+    root: Path,
+    failures: cabc.Sequence[tuple[Path, subprocess.CompletedProcess[str]]],
+    evidence: CacheReceipt,
+    elapsed_ms: int,
+) -> int:
+    """Report every failed manifest and return the failure exit code.
+
+    Returns
+    -------
+    int
+        One.
+    """
+    for manifest, result in failures:
+        report_failure(sys.stderr, root, manifest, result)
+    total = len(evidence.manifests)
+    report(
+        sys.stderr,
+        f"{len(failures)} of {total} fixture cache validation(s) failed",
+    )
+    print_metrics(sys.stderr, total, len(failures), elapsed_ms)
+    return 1
+
+
+def write_validated_receipt(
+    evidence: CacheReceipt, receipt_path: Path, elapsed_ms: int
+) -> int:
+    """Write the receipt and report success, or report the write failure.
+
+    Returns
+    -------
+    int
+        Zero on success, one when the write failed.
+    """
+    try:
+        write_receipt(evidence, receipt_path)
+    except OSError as error:
+        report(sys.stderr, f"fixture cache receipt could not be written: {error}")
+        return 1
+    total = len(evidence.manifests)
+    report(sys.stdout, f"validated fixture package cache for {total} manifest(s)")
+    print_metrics(sys.stdout, total, 0, elapsed_ms)
+    return 0

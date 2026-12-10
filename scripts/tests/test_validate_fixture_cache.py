@@ -23,17 +23,14 @@ from fixture_cache_receipt import (
     load_receipt,
     write_receipt,
 )
+from fixture_cache_reporting import METRICS_PREFIX
 from fixture_cache_test_support import (
     RecordingRunner,
     context_for,
     receipt_for,
 )
 from fixture_lockfile_cargo import cargo_offline_fetch_command
-from validate_fixture_cache import (
-    METRICS_PREFIX,
-    setup_command,
-    validate_all,
-)
+from validate_fixture_cache import setup_command, validate_all
 
 
 def test_a_valid_receipt_skips_the_setup_fetch(
