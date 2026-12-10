@@ -163,6 +163,11 @@ permission from them.
     `TokenStream::to_string` produces.
   Focused Clippy on the fixed tree passes, and CI run 48450509250 observes the
   final head `d89fba1b`.
+- [x] (2026-12-10) Distinguish a completed harness assertion from an expected
+  forced failure: the harness prints a case-specific assertion-success marker
+  after every assertion passes, the matrix requires one marker per expected
+  failure, and a negative control rejects a transcript that looks like the
+  intended failure but lacks the marker.
 - [x] (2026-12-10) Address the third assessment round:
   - Added child cases for the `Pass <provider>` and `Bypass <provider>`
     scenarios, so the passing-report and bypassed-step assertions execute in a
@@ -323,8 +328,11 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
     tag set, skip reason, skip policy, and provider before resuming the panic,
     and checks the bypass record's row-specific tags. The bypass case the
     matrix selects is what executes the bypass assertion; without it the
-    assertion would compile but never run. Ordinary discovery stays inert
-    behind a child marker.
+    assertion would compile but never run. After every assertion passes, the
+    harness prints a case-specific success marker; the matrix requires one
+    marker per expected forced failure, and a negative control shows that an
+    assertion panic (which looks identical to the intended failure) is
+    rejected. Ordinary discovery stays inert behind a child marker.
   - `RSTEST_BDD_FAIL_ON_SKIPPED` is set only for matrix children; the
     serialized collector and fail-on-skipped fixtures use a thread-local
     marker instead of changing process-wide behaviour for other tests.
@@ -386,5 +394,11 @@ Revision 5, 2026-12-10: recorded the maintainer decision for the additive
 public helper (D10), marked the earlier 8 MiB default as superseded, and
 documented the blocked-read limitation. Hosted CI run 48473492263 is green on
 `a3d66312`.
+
+Revision 6, 2026-12-10: recorded the assertion-success marker contract: the
+harness prints the scenario-named marker only after every assertion passes, the
+matrix requires one marker per expected failure, and a negative control rejects
+an unmarked transcript. Hosted CI run 48488866731 is green on `919e362b`, which
+this change follows.
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648
