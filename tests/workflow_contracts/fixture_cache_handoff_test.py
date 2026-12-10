@@ -336,5 +336,5 @@ def _apply_tamper(
         case "lockfile_digest":
             document["manifests"][0]["lockfile_sha256"] = "0" * 64
         case _:
-            document["manifests"].pop()
+            document["manifests"].pop(0)
     receipt_path.write_text(json.dumps(document), encoding="utf-8")

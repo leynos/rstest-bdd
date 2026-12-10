@@ -189,6 +189,18 @@ def expected_receipt(root: Path, env: cabc.Mapping[str, str]) -> CacheReceipt:
     return receipt_for_manifests(root, env, discover_prefetched_manifests(root))
 
 
+def _schema_and_home_mismatch(recorded: CacheReceipt, cargo_home: str) -> str | None:
+    """Return why the receipt's global fields differ, or None."""
+    if recorded.schema_version != RECEIPT_SCHEMA_VERSION:
+        return (
+            f"receipt schema version {recorded.schema_version} is not "
+            f"{RECEIPT_SCHEMA_VERSION}"
+        )
+    if recorded.cargo_home != cargo_home:
+        return f"Cargo home changed from {recorded.cargo_home} to {cargo_home}"
+    return None
+
+
 def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | None:
     """Return why *recorded* cannot vouch for *expected*, or None.
 
@@ -202,16 +214,46 @@ def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | No
     str | None
         None when the receipt is reusable, otherwise the mismatch reason.
     """
-    if recorded.schema_version != expected.schema_version:
-        return (
-            f"receipt schema version {recorded.schema_version} is not "
-            f"{expected.schema_version}"
-        )
-    if recorded.cargo_home != expected.cargo_home:
-        return f"Cargo home changed from {recorded.cargo_home} to {expected.cargo_home}"
+    reason = _schema_and_home_mismatch(recorded, expected.cargo_home)
+    if reason is not None:
+        return reason
     return _manifest_set_mismatch(recorded, expected) or _content_mismatch(
         recorded, expected
     )
+
+
+def manifest_receipt_mismatch(
+    recorded: CacheReceipt, cargo_home: Path, wanted: ManifestDigest
+) -> str | None:
+    """Return why *recorded* cannot vouch for *wanted*, or None.
+
+    This is the per-command check. A Nextest setup command is responsible for
+    one manifest, so it compares the receipt's entry for exactly that manifest,
+    its sibling lockfile, and the resolved Cargo home. A changed entry for
+    another manifest is that manifest's own command's concern, and does not
+    make this command's evidence insufficient.
+
+    Returns
+    -------
+    str | None
+        None when the receipt covers *wanted*, otherwise the reason.
+    """
+    reason = _schema_and_home_mismatch(recorded, str(cargo_home))
+    if reason is not None:
+        return reason
+    found = next(
+        (entry for entry in recorded.manifests if entry.manifest == wanted.manifest),
+        None,
+    )
+    if found is None:
+        return f"manifest {wanted.manifest} is not covered by the receipt"
+    if found.manifest_sha256 != wanted.manifest_sha256:
+        return f"manifest {wanted.manifest} changed"
+    if found.lockfile != wanted.lockfile:
+        return f"lockfile path for {wanted.manifest} changed"
+    if found.lockfile_sha256 != wanted.lockfile_sha256:
+        return f"lockfile {wanted.lockfile} changed"
+    return None
 
 
 def _manifest_set_mismatch(
@@ -342,6 +384,7 @@ __all__ = [
     "expected_receipt",
     "load_receipt",
     "manifest_digest",
+    "manifest_receipt_mismatch",
     "receipt_for_manifests",
     "receipt_mismatch",
     "resolve_cargo_home",

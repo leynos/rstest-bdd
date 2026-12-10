@@ -118,8 +118,21 @@ excluded from every size budget.
       validates once, and removes the receipt; all nine Nextest setup commands
       now call the helper. Offline contract updated; command-trace and
       Makefile contract tests pass.
-- [ ] M3: ADR amendment, developer guide, repository layout, measurement.
-- [ ] M4: deterministic gates, CodeRabbit review, draft PR, babysit to merge.
+- [x] (2026-12-10) M2 refinements: the receipt path is attached to the `test`
+      target as an exported variable (a global export made standalone
+      preparation runs report a missing receipt); the recipe contract reader
+      now skips target-specific assignments; a failed receipt write fails the
+      owner.
+- [x] (2026-12-10) M3 (documents): ADR-0032, ADR-0030 amendment, developer
+      guide, design document, repository layout, and contents index written.
+      Markdown lint and spelling pass.
+- [x] (2026-12-10) `make check-fmt` and `make test-workflow-contracts` pass
+      (the latter with `FORCE_COLOR` unset; the colour variable makes Pylint
+      emit ANSI codes the gate reads as text).
+- [ ] M3 (measurement): record the validation duration from a loaded
+      `make test` run, separate from nested compilation and admission.
+- [ ] M4: `make lint`, `make test`, CodeRabbit review, draft PR, babysit to
+      merge.
 
 ## Surprises & discoveries
 
@@ -140,6 +153,22 @@ excluded from every size budget.
   first, fixtures sorted) while the setup scripts execute in configuration
   order. Both cover the same set; the standalone assertion compares the two
   lists as multisets rather than by position.
+- A target-specific variable assignment shares the `target:` prefix with the
+  rule, so two Makefile readers needed to skip it: the shared recipe helper in
+  `scripts/tests`, and `build_standard_test.py`'s regex. Without that, the
+  build-standard contract reported the `test` recipe as missing the linker flag.
+- `make test-workflow-contracts` fails under `FORCE_COLOR=1` because the
+  Pylint gate reads ANSI escape sequences as part of the diagnostic text. The
+  gate must run with the variable unset; this is environmental, not a change
+  failure.
+- The `uv run --no-project --offline` setup command starts in about 90 ms per
+  invocation on this host, so a receipt hit costs roughly 3.2 s across the 36
+  setup commands; a quiet host's nine fetches cost 1.8 s, so the saving is only
+  material under contention.
+- A whole-repository discovery pass cost 628 ms because it walked the
+  gitignored `.uv-cache` and `.uv-tools` trees. Excluding both drops it to 48
+  ms, which matters because the owner scans once per `make test` and the
+  lockfile gate scans on its own runs.
 
 ## Decision log
 
@@ -161,7 +190,11 @@ excluded from every size budget.
 - **D3: evidence is a SHA-256 over each manifest and lockfile plus the
   resolved Cargo home.** These are the inputs that decide whether a cache
   warmed earlier still answers the same `--locked` resolution. The receipt
-  records repository-relative POSIX paths so it is stable across platforms.
+  records repository-relative POSIX paths so it is stable across platforms. A
+  setup command checks only the entry for its own manifest: it is responsible
+  for that manifest, and each other manifest has its own command. A full-set
+  check in every command would repeat repository discovery 36 times and turned
+  a 10 ms check into a 760 ms one on this host.
 - **D4: the owner covers exactly the manifests the setup scripts cover.** A
   new `discover_prefetched_manifests` in `fixture_lockfile_discovery.py`
   returns the workspace root plus every spawned fixture; the offline contract
@@ -203,11 +236,13 @@ Invariants and obligations:
    command launches `cargo fetch --locked --offline --manifest-path <m>`, once
    per manifest. Verified by executing the configured command against a
    recording Cargo stand-in, which also proves the argv carries `--offline`.
-3. **Input-sensitive evidence.** A valid receipt is reused only when the Cargo
-   home and every manifest and lockfile digest match. Verified with synthetic
-   evidence (temporary manifests and lockfiles) for each differing input and
-   with a tampered receipt through the process boundary; each case must
-   revalidate offline, not skip and not fetch online.
+3. **Input-sensitive evidence.** The owner records the Cargo home and every
+   manifest and lockfile digest, and writes nothing unless all of them
+   validated. A setup command reuses the receipt only when the Cargo home and
+   its own manifest and lockfile still match. Verified with synthetic evidence
+   (temporary manifests and lockfiles) for each differing input and with a
+   tampered receipt through the process boundary; each case must revalidate
+   offline, not skip and not fetch online.
 4. **Failure is visible.** A failing offline fetch makes the setup command
    exit non-zero with the manifest and Cargo output, so Nextest aborts before
    tests. Verified against a Cargo stand-in that fails for a chosen manifest.
@@ -231,6 +266,15 @@ a Cargo stand-in that records argv, so a helper that skipped validation would
 produce an empty record and fail the assertion. The tamper cases start from a
 receipt that was accepted unchanged, so each test would fail if the matching
 logic ignored that field.
+
+Evidence collected so far:
+
+- `scripts/tests/test_fixture_cache_receipt.py`,
+  `test_validate_fixture_cache.py`, and the Makefile contract module: 32 passed.
+- `tests/workflow_contracts/fixture_cache_handoff_test.py` and the updated
+  offline contract: 16 passed.
+- Full workflow contract gate: 457 passed.
+- `make check-fmt`, `make markdownlint`, and `make spelling`: pass.
 
 Milestones:
 

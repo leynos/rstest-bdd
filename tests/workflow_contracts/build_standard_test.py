@@ -79,6 +79,11 @@ def _recipe(makefile: str, target: str) -> str:
     A target-specific variable assignment shares the ``target:`` prefix with
     the rule it configures, so the pattern skips one before matching the rule
     line. The receipt path ``test`` exports is such an assignment.
+
+    Returns
+    -------
+    str
+        The recipe text that follows the rule line.
     """
     not_a_variable = (
         r"(?!\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*(?::=|\?=|\+=|=))"

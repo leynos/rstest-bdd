@@ -14,9 +14,9 @@ a warm cache on the machine executing the suite.
 """
 
 import json
-import typing as typ
 from pathlib import Path
 
+import pytest
 from fixture_cache_receipt import (
     RECEIPT_ENV_VAR,
     RECEIPT_SCHEMA_VERSION,
@@ -34,9 +34,6 @@ from validate_fixture_cache import (
     setup_command,
     validate_all,
 )
-
-if typ.TYPE_CHECKING:
-    import pytest
 
 
 def test_a_valid_receipt_skips_the_setup_fetch(
@@ -127,6 +124,35 @@ def test_a_mismatched_receipt_revalidates(
     assert runner.calls == [manifest], "mismatched evidence must not skip validation"
     assert "Cargo home" in capsys.readouterr().err, (
         "the fallback must name the mismatched input"
+    )
+
+
+@pytest.mark.parametrize("changed", ["manifest", "lockfile"])
+def test_a_changed_input_revalidates_through_the_setup_command(
+    synthetic_repo: Path,
+    cargo_home: str,
+    capsys: pytest.CaptureFixture[str],
+    changed: str,
+) -> None:
+    """A real edit to the manifest or lockfile invalidates the entry."""
+    receipt_path = synthetic_repo.parent / "receipt.json"
+    write_receipt(receipt_for(synthetic_repo, cargo_home), receipt_path)
+    edited = synthetic_repo / ("Cargo.toml" if changed == "manifest" else "Cargo.lock")
+    edited.write_text(edited.read_text() + "\n# edit\n", encoding="utf-8")
+    runner = RecordingRunner()
+    manifest = synthetic_repo / "Cargo.toml"
+    context = context_for(
+        synthetic_repo,
+        {RECEIPT_ENV_VAR: str(receipt_path), "CARGO_HOME": cargo_home},
+        runner,
+    )
+
+    status = setup_command(context, manifest)
+
+    assert status == 0, "the fallback must revalidate rather than fail the run"
+    assert runner.calls == [manifest], "changed evidence must not skip validation"
+    assert changed in capsys.readouterr().err, (
+        "the fallback must name the changed input"
     )
 
 

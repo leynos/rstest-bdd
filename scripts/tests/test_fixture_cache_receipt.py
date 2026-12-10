@@ -18,7 +18,10 @@ from fixture_cache_receipt import (
     RECEIPT_SCHEMA_VERSION,
     ReceiptError,
     load_receipt,
+    manifest_digest,
+    manifest_receipt_mismatch,
     receipt_mismatch,
+    resolve_cargo_home,
     write_receipt,
 )
 from fixture_cache_test_support import receipt_for
@@ -110,6 +113,64 @@ def test_a_matching_receipt_is_reusable(synthetic_repo: Path, cargo_home: str) -
     reason = receipt_mismatch(recorded, receipt_for(synthetic_repo, cargo_home))
 
     assert reason is None, "unchanged inputs must leave the receipt reusable"
+
+
+def test_per_manifest_evidence_accepts_a_covering_receipt(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A setup command reuses the entry for exactly its own manifest."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(synthetic_repo, synthetic_repo / "Cargo.toml")
+
+    reason = manifest_receipt_mismatch(
+        recorded,
+        resolve_cargo_home({"CARGO_HOME": cargo_home}),
+        wanted,
+    )
+
+    assert reason is None, "a covering entry must be reusable"
+
+
+def test_per_manifest_evidence_rejects_an_uncovered_manifest(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A receipt without this manifest's entry must not satisfy its command."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(synthetic_repo, synthetic_repo / "Cargo.toml")
+    without_root = dataclasses.replace(recorded, manifests=recorded.manifests[1:])
+
+    reason = manifest_receipt_mismatch(
+        without_root, resolve_cargo_home({"CARGO_HOME": cargo_home}), wanted
+    )
+
+    assert reason is not None, "an uncovered manifest must revalidate"
+    assert "not covered" in reason, "the reason must name the missing coverage"
+
+
+def test_per_manifest_evidence_rejects_a_recorded_lockfile_path_change(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """The recorded lockfile path is part of the evidence, not just its hash."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(synthetic_repo, synthetic_repo / "Cargo.toml")
+    root_entry, fixture_entry = recorded.manifests
+    moved = dataclasses.replace(fixture_entry, lockfile="elsewhere/Cargo.lock")
+    tampered = dataclasses.replace(recorded, manifests=(root_entry, moved))
+
+    reason = manifest_receipt_mismatch(
+        tampered,
+        resolve_cargo_home({"CARGO_HOME": cargo_home}),
+        manifest_digest(synthetic_repo, synthetic_repo / "fixtures/alpha/Cargo.toml"),
+    )
+
+    assert reason is not None, "a moved lockfile path must invalidate the entry"
+    assert "lockfile path" in reason, "the reason must name the changed path"
+    assert (
+        manifest_receipt_mismatch(
+            recorded, resolve_cargo_home({"CARGO_HOME": cargo_home}), wanted
+        )
+        is None
+    ), "the untouched root entry must stay reusable"
 
 
 def test_receipt_round_trips_through_atomic_write(

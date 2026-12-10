@@ -20,8 +20,19 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 #: Directory names the scan never descends into: build output, tool caches and
-#: editor state can all hold generated manifests that are not fixtures.
-EXCLUDED_DIRECTORIES = frozenset({".git", ".vtcode", "target", "node_modules", ".venv"})
+#: editor state can all hold generated manifests that are not fixtures. The uv
+#: caches are the large ones: they hold unpacked third-party trees, and walking
+#: them made a discovery pass that the per-invocation validator performs take
+#: hundreds of milliseconds instead of tens.
+EXCLUDED_DIRECTORIES = frozenset({
+    ".git",
+    ".uv-cache",
+    ".uv-tools",
+    ".venv",
+    ".vtcode",
+    "node_modules",
+    "target",
+})
 
 #: Manifests that opt out of the workspace but resolve against artefacts staged
 #: under ``target/`` by ``make stage-published-gpui-e2e``. They have no lockfile

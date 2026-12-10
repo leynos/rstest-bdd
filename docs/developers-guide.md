@@ -5008,11 +5008,12 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   receipt (`scripts/validate_fixture_cache.py`,
   [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)). The
   receipt records the resolved Cargo home and the SHA-256 of every manifest and
-  lockfile; each setup command reuses it only while those inputs match. A direct
-  `cargo nextest run`, the coverage lanes, and the mutation lane have no
-  receipt, so their setup commands run the same locked, offline fetch as
-  before. A missing, unreadable, or mismatched receipt revalidates offline
-  rather than skipping. The validation emits a
+  lockfile; each setup command reuses it only while the Cargo home and its own
+  manifest and lockfile still match, and the owner writes nothing unless the
+  whole set validated. A direct `cargo nextest run`, the coverage lanes, and
+  the mutation lane have no receipt, so their setup commands run the same
+  locked, offline fetch as before. A missing, unreadable, or mismatched receipt
+  revalidates offline rather than skipping. The validation emits a
   `fixture-cache-validation-metrics:` record whose `elapsed_ms` covers only
   that validation, not nested compilation, compile admission, or the test runs.
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a

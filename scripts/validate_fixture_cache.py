@@ -51,10 +51,11 @@ from fixture_cache_receipt import (
     RECEIPT_SCHEMA_VERSION,
     CacheReceipt,
     ReceiptError,
-    expected_receipt,
     load_receipt,
+    manifest_digest,
+    manifest_receipt_mismatch,
     receipt_for_manifests,
-    receipt_mismatch,
+    resolve_cargo_home,
     write_receipt,
 )
 from fixture_lockfile_cargo import (
@@ -91,13 +92,16 @@ class ValidationContext:
     clock: Clock
 
 
-def reusable_receipt(context: ValidationContext) -> tuple[CacheReceipt | None, str]:
-    """Return the receipt when its evidence still matches, else a reason.
+def reusable_receipt(
+    context: ValidationContext, manifest: Path
+) -> tuple[CacheReceipt | None, str]:
+    """Return the receipt when it covers *manifest*, else a reason.
 
     The configured path is read from ``RSTEST_BDD_FIXTURE_CACHE_RECEIPT``.
-    Absence, a malformed document, or any changed input all answer with a
-    reason and no receipt; no path through this query reports success without
-    having compared the recorded evidence with the current one.
+    Absence, a malformed document, or a changed Cargo home, manifest, or
+    lockfile all answer with a reason and no receipt; no path through this
+    query reports success without comparing the evidence that decides this
+    command's manifest.
 
     Returns
     -------
@@ -109,13 +113,12 @@ def reusable_receipt(context: ValidationContext) -> tuple[CacheReceipt | None, s
         return None, f"{RECEIPT_ENV_VAR} is not set"
     try:
         recorded = load_receipt(Path(configured))
-    except ReceiptError as error:
+        wanted = manifest_digest(context.root, manifest)
+    except (OSError, ReceiptError, ValueError) as error:
         return None, str(error)
-    try:
-        expected = expected_receipt(context.root, context.env)
-    except (OSError, FixtureLockfileError) as error:
-        return None, f"current evidence could not be read: {error}"
-    reason = receipt_mismatch(recorded, expected)
+    reason = manifest_receipt_mismatch(
+        recorded, resolve_cargo_home(context.env), wanted
+    )
     return (recorded, "") if reason is None else (None, reason)
 
 
@@ -279,14 +282,9 @@ def setup_command(context: ValidationContext, manifest: Path) -> int:
         Zero when the receipt was reused or the offline fetch succeeded.
     """
     relative = _display_path(context.root, manifest)
-    receipt, reason = reusable_receipt(context)
-    covered = receipt is not None and relative in {
-        entry.manifest for entry in receipt.manifests
-    }
-    if covered:
-        return 0
+    receipt, reason = reusable_receipt(context, manifest)
     if receipt is not None:
-        reason = f"{relative} is not covered by the receipt"
+        return 0
     if RECEIPT_ENV_VAR in context.env:
         _report(
             sys.stderr,

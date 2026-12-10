@@ -89,19 +89,25 @@ invocation because the path names a new PID.
 Each of the nine Nextest setup commands now invokes
 `scripts/validate_fixture_cache.py --setup-command --manifest-path <manifest>`.
 The validator loads the receipt named by `RSTEST_BDD_FIXTURE_CACHE_RECEIPT` and
-compares the recorded Cargo home, manifest set, and digests with the current
-evidence. On a match it exits without launching Cargo. On absence,
-malformation, or any mismatch it prints the reason and runs the same
+compares the recorded Cargo home with the entry for the one manifest the
+command covers: its path, its digest, and its sibling lockfile's path and
+digest. On a match it exits without launching Cargo. On absence, malformation,
+or any mismatch it prints the reason and runs the same
 `cargo fetch --locked --offline --manifest-path <manifest>` the setup script
-ran before. No path through the validator skips that fetch without a complete
-match, and no path reaches the network.
+ran before. A changed entry for a different manifest does not affect this
+command, because that manifest's own setup command owns its evidence; the owner
+compares the whole set before it writes the receipt, so a partial validation
+cannot produce one. No path through the validator skips that fetch without
+matching evidence, and no path reaches the network.
 
 The manifest set is `discover_prefetched_manifests` in
 `fixture_lockfile_discovery.py`: the workspace root plus every discovered
 fixture a test route spawns, excluding the published-GPUI fixture no test
 builds. The literal Nextest list and the offline contract test use the same
 helper, so the owner cannot validate a different set from the one the children
-check.
+check. Discovery prunes the uv caches because they hold unpacked third-party
+trees and made the owner's one scan take hundreds of milliseconds instead of
+tens.
 
 The setup commands launch the repository's pinned Python 3.14 through
 `uv run --no-project --offline`, so the shared modules load on every supported
