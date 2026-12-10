@@ -203,6 +203,9 @@
   the decision to record the `rstest-bdd`, `rstest-bdd-harness`, and
   `rstest-bdd-patterns` surfaces, fail an unrecorded change, and report each
   delta against the last published release.
+- [ADR 0040: typed harness-context extractors][adr-0040-typed] records the
+  `Harness<T>`/`HarnessMut<T>` spelling set, the syntactic recognition rule,
+  and the verified compile-time borrow-conflict kernel.
 
 ## Execution plans
 
@@ -243,6 +246,7 @@
 [adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
 [adr-0039]: adrs/adr-0039-callable-scenario-emission.md
 [adr-0040]: adrs/adr-0040-public-api-surface-gate.md
+[adr-0040-typed]: adrs/adr-0039-typed-harness-context-extractors.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
