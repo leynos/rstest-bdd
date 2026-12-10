@@ -113,6 +113,31 @@ pub const GPUI_HARNESS_PATH: &[&str] = &["rstest_bdd_harness_gpui", "GpuiHarness
 /// ```
 pub const HARNESS_CONTEXT_FIXTURE: &str = "rstest_bdd_harness_context";
 
+/// Canonical path segments for `rstest_bdd::Harness`.
+///
+/// The macro layer records the type it recognizes; this constant names the
+/// runtime type that must exist at that path.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd_policy::HARNESS_VIEW_PATH;
+///
+/// assert_eq!(HARNESS_VIEW_PATH, &["rstest_bdd", "Harness"][..]);
+/// ```
+pub const HARNESS_VIEW_PATH: &[&str] = &["rstest_bdd", "Harness"];
+
+/// Canonical path segments for `rstest_bdd::HarnessMut`.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd_policy::HARNESS_VIEW_MUT_PATH;
+///
+/// assert_eq!(HARNESS_VIEW_MUT_PATH, &["rstest_bdd", "HarnessMut"][..]);
+/// ```
+pub const HARNESS_VIEW_MUT_PATH: &[&str] = &["rstest_bdd", "HarnessMut"];
+
 /// Harness and policy paths paired with the test attribute they require.
 type FirstPartyAdapterHint = (
     &'static [&'static str],
@@ -310,5 +335,26 @@ mod tests {
     #[case(&["rstest_bdd_harness_tokio", "TokioHarness", "Extra"], None)]
     fn resolves_harness_paths(#[case] path: &[&str], #[case] expected: Option<TestAttributeHint>) {
         assert_eq!(resolve_test_attribute_hint_for_harness_path(path), expected);
+    }
+}
+
+#[cfg(test)]
+mod extractor_path_tests {
+    //! Path constants for the typed harness-context extractors.
+
+    use super::{HARNESS_VIEW_MUT_PATH, HARNESS_VIEW_PATH};
+
+    #[test]
+    fn extractor_paths_name_the_runtime_types() {
+        assert_eq!(
+            HARNESS_VIEW_PATH,
+            &["rstest_bdd", "Harness"][..],
+            "the shared extractor path must name rstest_bdd::Harness"
+        );
+        assert_eq!(
+            HARNESS_VIEW_MUT_PATH,
+            &["rstest_bdd", "HarnessMut"][..],
+            "the exclusive extractor path must name rstest_bdd::HarnessMut"
+        );
     }
 }

@@ -29,6 +29,7 @@ use std::{
 
 mod entry;
 mod error;
+mod extractors;
 mod guards;
 mod harness;
 mod insert_outcome;
@@ -39,6 +40,7 @@ mod warnings;
 
 use entry::FixtureEntry;
 pub use error::FixtureBorrowError;
+pub use extractors::{__macro_support, Harness, HarnessMut};
 pub use guards::{FixtureRef, FixtureRefMut};
 pub use insert_outcome::InsertOutcome;
 

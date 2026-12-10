@@ -59,9 +59,12 @@ pub mod global {
 pub mod test_support;
 
 pub use context::{
+    __macro_support,
     FixtureBorrowError,
     FixtureRef,
     FixtureRefMut,
+    Harness,
+    HarnessMut,
     InsertOutcome,
     RSTEST_BDD_HARNESS_CONTEXT_FIXTURE,
     StepContext,
