@@ -20,11 +20,20 @@
 //! its terminal, and the lines are ten apart with distinct columns so a record
 //! carrying a neighbour's coordinate fails rather than coinciding.
 
+#[path = "runner_sources/behaviour.rs"]
+mod behaviour;
 #[path = "runner_sources/cases.rs"]
 mod cases;
+#[path = "runner_sources/fold.rs"]
+mod fold;
 #[path = "runner_sources/steps.rs"]
 mod steps;
+#[path = "parser_neutral_runner/support.rs"]
+mod support;
 
+use std::cell::RefCell;
+
+use behaviour::folded;
 use cases::{Case, Runner, Shape, Terminal};
 use googletest::prelude::{assert_that, eq};
 use rstest::rstest;
@@ -45,6 +54,8 @@ use rstest_bdd::{
         run_scenario,
     },
 };
+use rstest_bdd_macros::scenario;
+use support::{Bench, bench};
 
 /// Every terminal kind keeps the supplied coordinate, through either runner.
 ///
@@ -269,4 +280,54 @@ fn a_column_measured_in_scalar_values_is_not_recomputed() {
         Some(&location),
         "and return the whole supplied location unchanged; got {outcome:?}",
     );
+}
+
+#[scenario(
+    path = "tests/features/runner_sources.feature",
+    name = "A failing step keeps its line and column after folding"
+)]
+fn a_failing_step_keeps_its_line_and_column_after_folding(
+    #[from(bench)] _bench: RefCell<Bench>,
+    #[from(folded)] _folded: RefCell<Option<ScenarioFailure>>,
+) {
+}
+
+#[scenario(
+    path = "tests/features/runner_sources.feature",
+    name = "A forced skip keeps its location after folding"
+)]
+fn a_forced_skip_keeps_its_location_after_folding(
+    #[from(bench)] _bench: RefCell<Bench>,
+    #[from(folded)] _folded: RefCell<Option<ScenarioFailure>>,
+) {
+}
+
+#[scenario(
+    path = "tests/features/runner_sources.feature",
+    name = "An undefined step reports where it was written"
+)]
+fn an_undefined_step_reports_where_it_was_written(
+    #[from(bench)] _bench: RefCell<Bench>,
+    #[from(folded)] _folded: RefCell<Option<ScenarioFailure>>,
+) {
+}
+
+#[scenario(
+    path = "tests/features/runner_sources.feature",
+    name = "An empty plan names its own document"
+)]
+fn an_empty_plan_names_its_own_document(
+    #[from(bench)] _bench: RefCell<Bench>,
+    #[from(folded)] _folded: RefCell<Option<ScenarioFailure>>,
+) {
+}
+
+#[scenario(
+    path = "tests/features/runner_sources.feature",
+    name = "A step without a location still names its document"
+)]
+fn a_step_without_a_location_still_names_its_document(
+    #[from(bench)] _bench: RefCell<Bench>,
+    #[from(folded)] _folded: RefCell<Option<ScenarioFailure>>,
+) {
 }

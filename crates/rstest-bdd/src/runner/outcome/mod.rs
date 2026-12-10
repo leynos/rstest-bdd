@@ -7,14 +7,16 @@
 //! what this shape exists to avoid.
 
 mod failure;
+mod skip;
 mod step;
 
 pub use failure::{FailureKind, FailureSite, ScenarioFailure};
+pub use skip::{ScenarioSkip, SkipPolicyRecord, SkipRecord};
 #[cfg(test)]
 pub(crate) use step::test_invocation;
 pub use step::{StepOutcome, StepStatus, ValueFate};
 
-use crate::runner::source::SourceLocation;
+use crate::runner::source::{ScenarioIdentity, SourceLocation};
 
 /// The terminal status of a scenario run.
 ///
@@ -50,138 +52,6 @@ pub enum ScenarioStatus {
     Failed,
 }
 
-/// The resolved skip policy, as a record rather than as a rule.
-///
-/// Both fields are the *resolved* values, so a reader asking "would this skip
-/// have failed the suite?" gets the run's own answer rather than a rule it
-/// would have to re-evaluate against a policy it no longer has.
-///
-/// The fields are crate-private because the invariant they carry is only
-/// meaningful as a resolved pair: an externally built
-/// `SkipPolicyRecord { allow_skipped: true, forced_failure: true }` satisfies
-/// the type and violates `forced_failure == !allow_skipped && fail_on_skipped`,
-/// and the accessors on [`ScenarioSkip`] are the read surface that exists
-/// instead. Keeping construction inside the crate also means a field added
-/// later is not a breaking change for a caller who cannot name the fields at
-/// all.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::runner::SkipPolicyRecord;
-/// // Records are produced by the runner.
-/// # let _ = std::marker::PhantomData::<SkipPolicyRecord>;
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SkipPolicyRecord {
-    /// The *effective* permission to skip, which is not the plan's own flag.
-    ///
-    /// A run grants permission when the plan asks for it **or** when
-    /// `fail_on_skipped` is off, so this holds
-    /// `plan.allow_skipped() || !fail_on_skipped` rather than the plan's flag
-    /// alone. Recording the effective value is what makes
-    /// `forced_failure == !allow_skipped && fail_on_skipped` hold of the record
-    /// itself and not merely of the policy that built it.
-    pub(crate) allow_skipped: bool,
-    /// `!allow_skipped && fail_on_skipped`, resolved once per run.
-    pub(crate) forced_failure: bool,
-}
-
-/// Why a run stopped early, in the words the invocation gave.
-///
-/// The pair a skip record's *message* half is built from, which is why the two
-/// travel together: a caller storing one and reading the other from elsewhere
-/// could pair a message with a location that did not produce it. The policy
-/// half is [`SkipPolicyRecord`].
-///
-/// Like the policy record, the fields are crate-private: a skip record is built
-/// once by the runner and read through [`ScenarioSkip`]'s accessors, so making
-/// the fields public would offer a second construction path to a value only the
-/// engine can produce meaningfully.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkipRecord {
-    /// The reason the step supplied, when it supplied one.
-    pub(crate) message: Option<String>,
-    /// Where the skipping step was written, when the plan recorded it.
-    pub(crate) source: Option<SourceLocation>,
-}
-
-/// The terminal skip, retained so a caller can see *why* the run stopped
-/// early.
-///
-/// A skip is not itself a failure: whether the suite treats it as one is
-/// [`forced_failure`](Self::forced_failure)'s job, and
-/// [`ScenarioOutcome::into_harness_result`] is the one place that fold happens.
-///
-/// Nothing later in the run can upgrade the status to
-/// [`Failed`](ScenarioStatus::Failed). A value destructor that panics during
-/// cleanup is caught and logged by the scope's cleanup guard and does not
-/// reach the outcome, because `ScenarioOutcome` carries exactly one failure
-/// channel — the `cleanup_error` field that would have carried it was dropped
-/// with the hooks under D2 option (ii). See
-/// [`ScenarioFailure`] for the channels that do exist.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::runner::ScenarioSkip;
-/// // Skip records are produced by the runner.
-/// # let _ = std::marker::PhantomData::<ScenarioSkip>;
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScenarioSkip {
-    /// Zero-based index of the step that requested the skip.
-    at: usize,
-    /// Why it stopped, in the invocation's own words.
-    record: SkipRecord,
-    /// The policy the run had resolved when it did.
-    policy: SkipPolicyRecord,
-}
-
-impl ScenarioSkip {
-    /// Construct a skip record.
-    ///
-    /// The caller is the runner's engine, which builds one whenever an
-    /// invocation asks to be skipped, so this is crate-private: an external
-    /// caller has no `SkipRecord` or `SkipPolicyRecord` it could pass, and the
-    /// accessors below are the read surface that exists instead.
-    ///
-    /// `#[must_use]`: a skip built and dropped would leave the invocation that
-    /// requested it recorded as skipped with no reason attached, which is the
-    /// silently-green shape [`ScenarioOutcome`] already guards against.
-    #[must_use]
-    pub(crate) fn new(at: usize, record: SkipRecord, policy: SkipPolicyRecord) -> Self {
-        Self { at, record, policy }
-    }
-
-    /// Return the zero-based index of the step that requested the skip.
-    #[must_use]
-    pub const fn at(&self) -> usize { self.at }
-
-    /// Borrow the reason the step supplied, when it supplied one.
-    #[must_use]
-    pub fn message(&self) -> Option<&str> { self.record.message.as_deref() }
-
-    /// Borrow where the skipping step was written, when the plan recorded it.
-    #[must_use]
-    pub const fn source(&self) -> Option<&SourceLocation> { self.record.source.as_ref() }
-
-    /// Whether this run permitted skipping, having resolved the policy.
-    ///
-    /// This is the *effective* permission, so it is `true` either because the
-    /// plan asked for it or because `fail_on_skipped` was off. It is therefore
-    /// not a readback of the plan's own `allow_skipped` flag, and a caller
-    /// asking whether the *plan* permits skipping must consult the plan.
-    #[must_use]
-    pub const fn allow_skipped(&self) -> bool { self.policy.allow_skipped }
-
-    /// Whether skip policy converts this skip into a suite failure.
-    ///
-    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run.
-    #[must_use]
-    pub const fn forced_failure(&self) -> bool { self.policy.forced_failure }
-}
-
 /// The complete terminal outcome of one scenario run.
 ///
 /// A dropped outcome is a silently green scenario, which is why
@@ -198,6 +68,9 @@ pub struct ScenarioOutcome {
     skip: Option<ScenarioSkip>,
     /// The failure that ended the run, when one did.
     failure: Option<ScenarioFailure>,
+    /// The document the plan came from, carried so a folded failure can name
+    /// it even when no step had a location.
+    scenario: ScenarioIdentity,
 }
 
 impl ScenarioOutcome {
@@ -212,12 +85,14 @@ impl ScenarioOutcome {
         steps: Vec<StepOutcome>,
         skip: Option<ScenarioSkip>,
         failure: Option<ScenarioFailure>,
+        scenario: ScenarioIdentity,
     ) -> Self {
         Self {
             status,
             steps,
             skip,
             failure,
+            scenario,
         }
     }
 
@@ -246,7 +121,24 @@ impl ScenarioOutcome {
     #[must_use]
     pub const fn failure(&self) -> Option<&ScenarioFailure> { self.failure.as_ref() }
 
+    /// Borrow the frontend's document for this scenario.
+    ///
+    /// Every outcome carries it, whatever the status, so a caller can name the
+    /// document without holding the plan and without reading a path back out
+    /// of a runtime error.
+    #[must_use]
+    pub fn scenario_path(&self) -> &str { self.scenario.path() }
+
+    /// Return the scenario's one-based line, when the plan recorded one.
+    #[must_use]
+    pub const fn scenario_line(&self) -> Option<u32> { self.scenario.line() }
+
     /// Borrow the source of the invocation that ended the run.
+    ///
+    /// This is the step-level identity and nothing else: a failure's own
+    /// [`step_source`](ScenarioFailure::step_source), or the skip record's
+    /// source. It deliberately does not fall back to the scenario's line, so a
+    /// caller cannot mistake one level for the other.
     ///
     /// # Examples
     ///
@@ -260,12 +152,7 @@ impl ScenarioOutcome {
         self.skip
             .as_ref()
             .and_then(ScenarioSkip::source)
-            .or_else(|| match self.failure.as_ref() {
-                Some(ScenarioFailure::Step { index, .. }) => {
-                    self.steps.get(*index).and_then(StepOutcome::source)
-                }
-                _ => None,
-            })
+            .or_else(|| self.failure.as_ref().and_then(ScenarioFailure::step_source))
     }
 
     /// Whether the run was a clean pass.
@@ -288,63 +175,59 @@ impl ScenarioOutcome {
     ///
     /// # Errors
     ///
-    /// Returns:
+    /// Returns a [`ScenarioFailure`] whose [`site`](ScenarioFailure::site) is:
     ///
-    /// - [`ScenarioFailure::Step`] when a step failed;
-    /// - [`ScenarioFailure::ForcedSkip`] when the run skipped and `!allow_skipped &&
-    ///   fail_on_skipped`;
-    /// - [`ScenarioFailure::EmptyPlan`] when the plan contained no invocations.
+    /// - [`FailureSite::Step`] when a step failed;
+    /// - [`FailureSite::ForcedSkip`] when the run skipped and `!allow_skipped && fail_on_skipped`;
+    /// - [`FailureSite::EmptyPlan`] when the plan contained no invocations.
+    ///
+    /// Every variant carries the scenario's identity, and the step and forced
+    /// skip variants carry the terminal invocation's location. Both are moved
+    /// from this outcome, never rebuilt.
     ///
     /// # Examples
     ///
     /// ```
-    /// use rstest_bdd::runner::{ScenarioFailure, ScenarioOutcome};
-    /// // Outcomes are produced by the runner.
-    /// # let _ = std::marker::PhantomData::<ScenarioOutcome>;
-    /// # let _ = ScenarioFailure::EmptyPlan;
+    /// use rstest_bdd::{
+    ///     StepContext,
+    ///     runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+    /// };
+    ///
+    /// let mut ctx = StepContext::default();
+    /// let plan = ScenarioPlanBuilder::new("empty", "notes/empty.md").build();
+    /// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+    /// let failure = outcome
+    ///     .into_harness_result()
+    ///     .expect_err("an empty plan must not fold to a pass");
+    /// assert_eq!(failure.scenario_path(), "notes/empty.md");
     /// ```
     pub fn into_harness_result(self) -> Result<(), ScenarioFailure> {
-        if let Some(failure) = self.failure {
+        let Self {
+            status: _,
+            steps,
+            skip,
+            failure,
+            scenario,
+        } = self;
+        if let Some(failure) = failure {
             return Err(failure);
         }
-        if self.steps.is_empty() {
-            return Err(ScenarioFailure::EmptyPlan);
+        if steps.is_empty() {
+            return Err(ScenarioFailure::empty_plan(scenario));
         }
-        if let Some(skip) = self.skip.filter(ScenarioSkip::forced_failure) {
-            return Err(ScenarioFailure::ForcedSkip(skip));
+        if let Some(skip) = skip.filter(ScenarioSkip::forced_failure) {
+            return Err(ScenarioFailure::forced_skip(scenario, skip));
         }
         Ok(())
     }
 }
 
-/// Render the terminal failure, taking its location from the plan.
+/// Render the outcome.
 ///
-/// The failure's [`ExecutionError`](crate::ExecutionError) carries its own copy
-/// of the feature path — a `String` the plan's source was flattened into when
-/// the runner built the error. Rendering that copy would read a source back out
-/// of the error, which INV-7 forbids, and in the synthetic case where the two
-/// disagree it would print a path no accessor returns. So a step failure is
-/// re-rendered against [`terminal_source`](ScenarioOutcome::terminal_source),
-/// the same plan-side location the accessors report.
-///
-/// In production the two strings are equal, so this changes no rendered
-/// message for any host: the runner populates the error's field from the plan.
-/// The difference is only reachable through a hand-built outcome — which is
-/// exactly what the INV-7 decoy tests build, and what makes the property
-/// falsifiable.
-///
-/// A failure whose source cannot be resolved (an index past the end of
-/// `steps`, or a record with no location) falls back to the error's own
-/// rendering rather than printing a path it does not have. That is not a
-/// silent divergence: `terminal_source` returns `None` there, so no plan-side
-/// location exists to disagree with.
-///
-/// The failure wording itself lives in
-/// [`ScenarioFailure::render_with`](ScenarioFailure), which this delegates to
-/// so that [`ScenarioFailure`]'s own `Display` and this one cannot drift: they
-/// differ only in the path they pass. The two are otherwise identical, and two
-/// copies of the same `match` would be the obvious place for that to stop being
-/// true.
+/// A failure delegates to [`ScenarioFailure::render_with`], so the two
+/// renderings cannot drift. The failure renders against its own step location
+/// when it has one and the scenario path otherwise; neither reads a path back
+/// out of a runtime error.
 impl std::fmt::Display for ScenarioOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.status {
@@ -360,7 +243,7 @@ impl std::fmt::Display for ScenarioOutcome {
                 let Some(failure) = self.failure.as_ref() else {
                     return f.write_str("scenario failed");
                 };
-                f.write_str(&failure.render_with(self.terminal_source().map(SourceLocation::path)))
+                f.write_str(&failure.render_with())
             }
         }
     }

@@ -43,6 +43,7 @@ use crate::{
         FailureKind,
         FailureSite,
         ScenarioFailure,
+        ScenarioIdentity,
         ScenarioOutcome,
         ScenarioSkip,
         ScenarioStatus,
@@ -56,6 +57,11 @@ use crate::{
         test_invocation,
     },
 };
+
+/// The scenario identity the synthetic outcomes in this file carry.
+fn identity() -> ScenarioIdentity {
+    ScenarioIdentity::new(SourcePath::Static(PROSE_PATH), Some(11))
+}
 
 /// The `Hash` value of a `SourcePath`, for comparing two paths' hashing.
 ///
@@ -255,8 +261,9 @@ fn a_static_and_a_shared_location_for_one_path_agree() {
 /// `terminal_source` reports the location the terminal event happened at.
 ///
 /// The failure half is asserted against an outcome whose step list and failure
-/// agree on the index, because that agreement is what lets the accessor look
-/// the source up from the step rather than from the error.
+/// agree on the index and the location, because the accessor reports the
+/// failure's own copy of the terminal location rather than looking the step up
+/// and rather than reading the error.
 #[test]
 fn the_terminal_source_is_the_terminating_invocations_location() {
     let skipped = ScenarioOutcome::new(
@@ -278,6 +285,7 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
             },
         )),
         None,
+        identity(),
     );
     let source = skipped.terminal_source();
     assert_eq!(source.map(SourceLocation::path), Some(SPEC_PATH));
@@ -296,10 +304,13 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
             decoy_error(0),
         )],
         None,
-        Some(ScenarioFailure::Step {
-            index: 0,
-            error: decoy_error(0),
-        }),
+        Some(ScenarioFailure::step(
+            identity(),
+            0,
+            decoy_error(0),
+            Some(at(PROSE_PATH, line(2))),
+        )),
+        identity(),
     );
     assert_eq!(
         failed.terminal_source().map(SourceLocation::line),
@@ -311,7 +322,7 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
         Some(PROSE_PATH),
     );
 
-    let passed = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None);
+    let passed = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None, identity());
     assert!(
         passed.terminal_source().is_none(),
         "a run that terminated by exhausting its steps has no terminal event to locate",
@@ -330,7 +341,8 @@ fn a_failure_with_no_step_has_no_terminal_source() {
         ScenarioStatus::Failed,
         Vec::new(),
         None,
-        Some(ScenarioFailure::EmptyPlan),
+        Some(ScenarioFailure::empty_plan(identity())),
+        identity(),
     );
     assert!(empty.terminal_source().is_none());
 
@@ -338,10 +350,8 @@ fn a_failure_with_no_step_has_no_terminal_source() {
         ScenarioStatus::Failed,
         Vec::new(),
         None,
-        Some(ScenarioFailure::Step {
-            index: 3,
-            error: decoy_error(3),
-        }),
+        Some(ScenarioFailure::step(identity(), 3, decoy_error(3), None)),
+        identity(),
     );
     assert!(
         phantom.terminal_source().is_none(),

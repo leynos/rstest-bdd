@@ -8,6 +8,7 @@
 //! `rendering` holds the other half: `ScenarioFailure`'s `Display` and `Error`
 //! projections, which are about how a value reads rather than what it holds.
 
+mod fold_source;
 mod rendering;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use crate::{
         FailureKind,
         FailureSite,
         ScenarioFailure,
+        ScenarioIdentity,
         ScenarioOutcome,
         ScenarioSkip,
         ScenarioStatus,
@@ -38,6 +40,11 @@ use crate::{
 
 /// The location most tests in this file give to a step.
 fn location(line: u32) -> SourceLocation { SourceLocation::new_static("notes/demo.md", line, None) }
+
+/// The scenario identity most outcomes in this file carry.
+fn identity() -> ScenarioIdentity {
+    ScenarioIdentity::new(SourcePath::Static("notes/demo.md"), Some(11))
+}
 
 /// An `ExecutionError::StepNotFound`, the shape most tests here fail with.
 pub(super) fn not_found(index: usize) -> ExecutionError {
@@ -67,7 +74,13 @@ fn failing_outcome(index: usize, error: ExecutionError) -> ScenarioOutcome {
         ScenarioStatus::Failed,
         vec![step],
         None,
-        Some(ScenarioFailure::Step { index, error }),
+        Some(ScenarioFailure::step(
+            identity(),
+            index,
+            error,
+            Some(location(12)),
+        )),
+        identity(),
     )
 }
 
@@ -79,7 +92,7 @@ fn passing_outcome() -> ScenarioOutcome {
         &test_invocation(StepKeyword::Given, "a calculator", Some(&location(12))),
         None,
     );
-    ScenarioOutcome::new(ScenarioStatus::Passed, vec![step], None, None)
+    ScenarioOutcome::new(ScenarioStatus::Passed, vec![step], None, None, identity())
 }
 
 /// A skipped outcome whose `forced_failure` is the supplied value.
@@ -100,7 +113,13 @@ fn skipping_outcome(forced_failure: bool) -> ScenarioOutcome {
             forced_failure,
         },
     );
-    ScenarioOutcome::new(ScenarioStatus::Skipped, vec![step], Some(skip), None)
+    ScenarioOutcome::new(
+        ScenarioStatus::Skipped,
+        vec![step],
+        Some(skip),
+        None,
+        identity(),
+    )
 }
 
 #[test]
@@ -140,7 +159,7 @@ fn canonical_fold_accepts_an_unforced_skip() {
 /// to `Ok(())`, because a malformed document would then pass the suite.
 #[test]
 fn canonical_fold_rejects_an_empty_plan() {
-    let outcome = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None);
+    let outcome = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None, identity());
 
     let result = outcome.into_harness_result();
     let Err(failure) = result else {
@@ -194,7 +213,8 @@ fn canonical_fold_prefers_the_failure_over_a_skip() {
         ScenarioStatus::Failed,
         vec![step],
         Some(skip),
-        Some(ScenarioFailure::Step { index: 0, error }),
+        Some(ScenarioFailure::step(identity(), 0, error, None)),
+        identity(),
     );
 
     let Err(failure) = outcome.into_harness_result() else {
@@ -333,7 +353,13 @@ fn terminal_source_prefers_the_skip_then_the_failure() {
             forced_failure: false,
         },
     );
-    let outcome = ScenarioOutcome::new(ScenarioStatus::Skipped, Vec::new(), Some(skipped), None);
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Skipped,
+        Vec::new(),
+        Some(skipped),
+        None,
+        identity(),
+    );
     let source = outcome.terminal_source();
     assert_eq!(source.map(SourceLocation::path), Some("spec/cases.toml"));
     assert_eq!(source.map(SourceLocation::line), Some(7));
@@ -344,6 +370,6 @@ fn terminal_source_prefers_the_skip_then_the_failure() {
     let failed = failing_outcome(0, not_found(0));
     assert_eq!(failed.terminal_source().map(SourceLocation::line), Some(12));
 
-    let empty = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None);
+    let empty = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None, identity());
     assert!(empty.terminal_source().is_none());
 }

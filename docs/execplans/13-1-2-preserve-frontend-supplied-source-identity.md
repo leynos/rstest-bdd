@@ -309,8 +309,14 @@ conflict in `Decision log`, and escalate.
   full `make test` gate is recorded in D21: its main nextest pass reached
   2,612/2,757 green, and the only failures were nested-Cargo environment bounds
   on the shared compile queue, not assertions in this change.
-- [ ] EP-M2: opaque failure, step and scenario identity (red recorded, then
-  green).
+- [x] (2026-12-10) EP-M2: opaque failure carrying step and scenario identity.
+  `ScenarioFailure` is now an opaque struct over a private representation,
+  `ScenarioIdentity` is built once from the plan and carried by every outcome
+  and every folded failure, and `Display` never reads the runtime error. The
+  recorded red run (D22) failed 74 assertions across the new integration and
+  unit rows; the implementation then turned all of them green: `runner_sources`
+  (116 rows, including the five behavioural scenarios), `runner::` unit tests,
+  and `parser_neutral_runner` all pass on this revision.
 - [ ] EP-M3: property evidence, negative controls, and mutation sweep.
 - [ ] EP-M4: documentation, roadmap, and close.
 
@@ -714,6 +720,27 @@ conflict in `Decision log`, and escalate.
   supersedes this record. An explicit red-capable host or a quieter queue is
   the precondition for that run, because the failing families cannot finish
   inside their own bounds while the queue is saturated.
+
+- D22. EP-M2 implementation notes and the red transcript. (a) The red run is
+  recorded above; it stubs only the two new accessors, so the failures are
+  assertions about missing identity rather than compile errors. (b) The
+  behavioural feature's undefined-step scenario uses the role word `missing`
+  rather than `undefined`: the shared binding is `the plan has a {role} step`,
+  whose literal article is `a`, and the feature's prose needed `an undefined`,
+  which the matcher correctly refused. The plan's step remains an unregistered
+  one; only the Gherkin-facing role word changed. (c) The folded failure's
+  fixture is a `RefCell<Option<ScenarioFailure>>` named `folded`, matching the
+  bench fixture's shape; the fold step clones the outcome into the fold so the
+  `Then` steps can still read the per-step records. (d) The sibling binary's
+  `WhichRunner` and `outcome` helpers moved from the shared support module to
+  its root, because including the shared module in `runner_sources` made them
+  dead code there; no lint suppression was needed. (e) The private
+  `FailureRepr` is boxed. Clippy's `result_large_err` refused the 176-byte
+  `ScenarioFailure` that an unboxed representation produced, and boxing the
+  representation rather than the public error keeps `into_harness_result`'s
+  signature unchanged. The cost is that `error()`, `skip()`, and the three
+  crate-private constructors can no longer be `const fn`; no caller requires
+  that capability, and the runner is unreleased.
 
 ## Outcomes & retrospective
 
@@ -1367,6 +1394,22 @@ Records to be added during implementation: the tripwire non-vacuity transcripts
 (EP-M1), the red transcript (EP-M2), the classification distribution, floors,
 and arithmetic (EP-M3), and the mutation summary (EP-M3).
 
+### EP-M2 red transcript (recorded 2026-12-10)
+
+Before the implementation was restored, the two new accessors were stubbed to
+return `None` and the empty string, and the new tests were run against them.
+`cargo test -p rstest-bdd --all-features --test runner_sources` compiled 116
+tests and failed 74 assertions: every
+`every_terminal_keeps_the_plans_locations` row that reads a terminal location,
+every `fold` row (folded step failure, forced skip, permitted skip, empty plan,
+scenario identity, and the step-index join key), and the four scenario-line
+assertions. The same command's unit leg,
+`cargo test -p rstest-bdd --all-features --lib runner::tests::outcome::fold_source`,
+failed all six `fold_source` cases. Each failure named a missing or empty
+location or document, never a compile error or an unrelated panic. The
+transcript is in `/tmp/red-run-rstest-bdd-13-1-2.out`; the stubs were reverted
+before any commit.
+
 ### EP-M1 tripwire non-vacuity (recorded 2026-12-08)
 
 The tripwire was exercised in both directions, and each run was reverted before
@@ -1420,8 +1463,8 @@ enum FailureRepr {
 
 impl ScenarioFailure {
     pub fn site(&self) -> FailureSite;                      // unchanged meaning
-    pub const fn error(&self) -> Option<&ExecutionError>;   // unchanged meaning
-    pub const fn skip(&self) -> Option<&ScenarioSkip>;      // new
+    pub fn error(&self) -> Option<&ExecutionError>;         // unchanged meaning
+    pub fn skip(&self) -> Option<&ScenarioSkip>;            // new
     pub fn step_source(&self) -> Option<&SourceLocation>;   // new
     pub fn scenario_path(&self) -> &str;                    // new
     pub const fn scenario_line(&self) -> Option<u32>;       // new

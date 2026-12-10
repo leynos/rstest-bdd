@@ -18,6 +18,7 @@
 
 use crate::runner::{
     ScenarioFailure,
+    ScenarioIdentity,
     ScenarioOutcome,
     ScenarioSkip,
     ScenarioStatus,
@@ -74,9 +75,9 @@ pub(crate) fn absorb(
 /// itself may branch freely, because it is the designated home for the policy.
 ///
 /// The terminal variants are separate because a *permitted* skip carries no
-/// failure: an outcome stores `skip` and `failure` independently, and
-/// [`ScenarioFailure::ForcedSkip`] is derived at fold time rather than stored.
-/// A single `Stop(ScenarioFailure)` could not represent it.
+/// failure: an outcome stores `skip` and `failure` independently, and the
+/// forced-skip failure is derived at fold time rather than stored. A single
+/// `Stop(ScenarioFailure)` could not represent it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StepDecision {
     /// The step ran. Any returned value was inserted by [`absorb`].
@@ -113,6 +114,8 @@ pub(crate) enum Terminal {
         index: usize,
         /// The error that ended the run.
         error: crate::ExecutionError,
+        /// Where the failing invocation was written, from the plan.
+        source: Option<SourceLocation>,
     },
 }
 
@@ -219,9 +222,10 @@ pub(crate) fn assemble(
     details: Vec<StepOutcome>,
     terminal: Option<Terminal>,
     policy: SkipPolicy,
+    scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
     match terminal {
-        None => ScenarioOutcome::new(ScenarioStatus::Passed, details, None, None),
+        None => ScenarioOutcome::new(ScenarioStatus::Passed, details, None, None, scenario),
         Some(Terminal::Skip {
             index,
             message,
@@ -236,13 +240,21 @@ pub(crate) fn assemble(
                     forced_failure,
                 },
             );
-            ScenarioOutcome::new(ScenarioStatus::Skipped, details, Some(skip), None)
+            ScenarioOutcome::new(ScenarioStatus::Skipped, details, Some(skip), None, scenario)
         }
-        Some(Terminal::Fail { index, error }) => ScenarioOutcome::new(
-            ScenarioStatus::Failed,
-            details,
-            None,
-            Some(ScenarioFailure::Step { index, error }),
-        ),
+        Some(Terminal::Fail {
+            index,
+            error,
+            source,
+        }) => {
+            let failure = ScenarioFailure::step(scenario.clone(), index, error, source);
+            ScenarioOutcome::new(
+                ScenarioStatus::Failed,
+                details,
+                None,
+                Some(failure),
+                scenario,
+            )
+        }
     }
 }

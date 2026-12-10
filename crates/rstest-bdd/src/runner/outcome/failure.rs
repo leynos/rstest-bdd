@@ -1,10 +1,19 @@
-//! Failure classification and terminal failure records.
+//! Failure classification and the opaque terminal failure record.
 //!
-//! A [`ScenarioFailure`] carries a site and its payload together, so the two
-//! cannot disagree. [`FailureKind`] is the stable projection a reporter can
-//! branch on without matching [`ExecutionError`]'s variants directly.
+//! [`ScenarioFailure`] is opaque: its representation is private and every
+//! payload is read through an accessor, so the shape can change without
+//! breaking callers. [`FailureSite`] remains the matchable projection, and
+//! [`FailureKind`] the stable classification, so a caller that must branch on
+//! *why* a run stopped does so without depending on the failure's fields.
 
-use crate::{ExecutionError, StepError, runner::outcome::ScenarioSkip};
+use crate::{
+    ExecutionError,
+    StepError,
+    runner::{
+        outcome::ScenarioSkip,
+        source::{ScenarioIdentity, SourceLocation},
+    },
+};
 
 /// A stable projection of a step failure.
 ///
@@ -108,7 +117,7 @@ pub enum FailureSite {
     EmptyPlan,
 }
 
-/// The failure that ended a scenario run, with its site and payload together.
+/// The failure that ended a scenario run, with its site and identity together.
 ///
 /// Produced by
 /// [`into_harness_result`](crate::runner::ScenarioOutcome::into_harness_result),
@@ -117,74 +126,128 @@ pub enum FailureSite {
 /// whether a skip should fail a suite is a caller's policy decision, and the
 /// fold is where that decision is made once.
 ///
+/// The type is opaque: a step failure carries the frontend's location for the
+/// step that stopped the run, a forced skip carries the skip record, and every
+/// failure carries the scenario's own document. All of those are read through
+/// accessors, and [`site`](Self::site) is the projection a caller matches on.
+///
 /// # Examples
 ///
-/// The payload is what distinguishes this from the [`FailureSite`] it projects
-/// to: the site says *where* a run ended, and the variant says what ended it.
-///
 /// ```
-/// use rstest_bdd::runner::ScenarioFailure;
+/// use rstest_bdd::{
+///     StepContext,
+///     runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+/// };
 ///
-/// // A plan with nothing to run carries no error, only the reason.
-/// let failure = ScenarioFailure::EmptyPlan;
+/// let mut ctx = StepContext::default();
+/// let plan = ScenarioPlanBuilder::new("empty", "notes/empty.md").build();
+/// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+/// let failure = outcome
+///     .into_harness_result()
+///     .expect_err("an empty plan must not fold to a pass");
 /// assert!(failure.error().is_none());
 /// assert_eq!(format!("{:?}", failure.site()), "EmptyPlan");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ScenarioFailure {
+pub struct ScenarioFailure {
+    /// The document the scenario came from.
+    scenario: ScenarioIdentity,
+    /// What ended the run, and the payload that belongs to it.
+    repr: Box<FailureRepr>,
+}
+
+/// The private representation behind [`ScenarioFailure`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FailureRepr {
     /// The invocation at `index` ended the run.
     Step {
         /// Zero-based index of the failing invocation.
         index: usize,
         /// The error that ended the run.
         error: ExecutionError,
+        /// Where the frontend wrote the failing invocation.
+        source: Option<SourceLocation>,
     },
-    /// The run skipped, and `!allow_skipped && fail_on_skipped` converts that
-    /// skip into a failure.
-    ///
-    /// The whole [`ScenarioSkip`] is carried, so a caller that treats the skip
-    /// as a failure does not have to rescan `steps` and recompute policy.
+    /// The run skipped, and policy converts that skip into a failure.
     ForcedSkip(ScenarioSkip),
     /// The plan contained no invocations.
-    ///
-    /// A runner still reports
-    /// [`Passed`](crate::runner::ScenarioStatus::Passed) for an empty plan,
-    /// because running nothing is not itself an error; the fold is stricter
-    /// than the status, deliberately.
     EmptyPlan,
 }
 
 impl ScenarioFailure {
-    /// Render this failure, substituting `path` for the error's own copy.
+    /// Build a step failure.
     ///
-    /// The single place this type's failure wording lives. [`Display`] passes
-    /// `None` because a `ScenarioFailure` alone carries no plan-side location —
-    /// that is [`ScenarioOutcome::terminal_source`]'s to supply — while
-    /// `ScenarioOutcome`'s own `Display` passes the plan's path so the rendered
-    /// string agrees with the accessors, which is what INV-7 requires of it.
+    /// Every field is a parameter, including the source, so a constructor
+    /// cannot silently omit the frontend's location: an absent location is a
+    /// visible `None` at the call site rather than a default inside the type.
+    #[must_use]
+    pub(crate) fn step(
+        scenario: ScenarioIdentity,
+        index: usize,
+        error: ExecutionError,
+        source: Option<SourceLocation>,
+    ) -> Self {
+        Self {
+            scenario,
+            repr: Box::new(FailureRepr::Step {
+                index,
+                error,
+                source,
+            }),
+        }
+    }
+
+    /// Build the failure a forced skip folds to.
+    #[must_use]
+    pub(crate) fn forced_skip(scenario: ScenarioIdentity, skip: ScenarioSkip) -> Self {
+        Self {
+            scenario,
+            repr: Box::new(FailureRepr::ForcedSkip(skip)),
+        }
+    }
+
+    /// Build the failure an empty plan folds to.
+    #[must_use]
+    pub(crate) fn empty_plan(scenario: ScenarioIdentity) -> Self {
+        Self {
+            scenario,
+            repr: Box::new(FailureRepr::EmptyPlan),
+        }
+    }
+
+    /// Render this failure against its own step location or scenario path.
+    ///
+    /// The single place this type's failure wording lives; [`Display`] and
+    /// [`ScenarioOutcome`](crate::runner::ScenarioOutcome)'s `Display` both
+    /// delegate here, so the two cannot drift. The path is the failing step's
+    /// when the frontend supplied one and the scenario's otherwise. The runtime
+    /// error's own `feature_path` is never consulted: reading a source back out
+    /// of an error is what ADR-0018 forbids.
     ///
     /// The `match` is exhaustive rather than carrying a wildcard arm. Adding a
     /// variant is meant to stop the build here, so that the new variant gets a
-    /// rendering worded for it rather than a generic line nobody chose: the
-    /// deferred `Before`/`After` hook variants (D2 option (i), EP-M4) are the
-    /// known arrivals, and a wildcard would let them ship as
-    /// "scenario failed", which is the message a reporter prints when it has
-    /// nothing to say.
+    /// rendering worded for it rather than a generic line nobody chose.
     ///
     /// [`Display`]: std::fmt::Display
-    /// [`ScenarioOutcome::terminal_source`]:
-    ///     crate::runner::ScenarioOutcome::terminal_source
-    pub(super) fn render_with(&self, path: Option<&str>) -> String {
-        match self {
-            Self::Step { index, error } => {
+    pub(super) fn render_with(&self) -> String {
+        match self.repr.as_ref() {
+            FailureRepr::Step {
+                index,
+                error,
+                source,
+            } => {
+                let path = source
+                    .as_ref()
+                    .map_or_else(|| self.scenario.path(), SourceLocation::path);
                 let rendered = crate::localization::with_loader(|loader| {
-                    error.format_with_loader_at(loader, path)
+                    error.format_with_loader_at(loader, Some(path))
                 });
                 format!("scenario failed at step {index}: {rendered}")
             }
-            Self::ForcedSkip(skip) => format!("scenario failed: skipped at step {}", skip.at()),
-            Self::EmptyPlan => "scenario failed: the plan contained no steps".to_owned(),
+            FailureRepr::ForcedSkip(skip) => {
+                format!("scenario failed: skipped at step {}", skip.at())
+            }
+            FailureRepr::EmptyPlan => "scenario failed: the plan contained no steps".to_owned(),
         }
     }
 
@@ -193,16 +256,25 @@ impl ScenarioFailure {
     /// # Examples
     ///
     /// ```
-    /// use rstest_bdd::runner::{FailureSite, ScenarioFailure};
+    /// use rstest_bdd::{
+    ///     StepContext,
+    ///     runner::{FailureSite, ScenarioPlanBuilder, ScenarioScope, run_scenario},
+    /// };
     ///
-    /// assert_eq!(ScenarioFailure::EmptyPlan.site(), FailureSite::EmptyPlan);
+    /// let mut ctx = StepContext::default();
+    /// let plan = ScenarioPlanBuilder::new("empty", "notes/empty.md").build();
+    /// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+    /// let failure = outcome
+    ///     .into_harness_result()
+    ///     .expect_err("an empty plan must not fold to a pass");
+    /// assert_eq!(failure.site(), FailureSite::EmptyPlan);
     /// ```
     #[must_use]
     pub fn site(&self) -> FailureSite {
-        match self {
-            Self::Step { index, .. } => FailureSite::Step(*index),
-            Self::ForcedSkip(skip) => FailureSite::ForcedSkip(skip.at()),
-            Self::EmptyPlan => FailureSite::EmptyPlan,
+        match self.repr.as_ref() {
+            FailureRepr::Step { index, .. } => FailureSite::Step(*index),
+            FailureRepr::ForcedSkip(skip) => FailureSite::ForcedSkip(skip.at()),
+            FailureRepr::EmptyPlan => FailureSite::EmptyPlan,
         }
     }
 
@@ -211,48 +283,86 @@ impl ScenarioFailure {
     /// # Examples
     ///
     /// ```
-    /// use rstest_bdd::runner::ScenarioFailure;
+    /// use rstest_bdd::{
+    ///     StepContext,
+    ///     runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+    /// };
     ///
-    /// assert!(ScenarioFailure::EmptyPlan.error().is_none());
+    /// let mut ctx = StepContext::default();
+    /// let plan = ScenarioPlanBuilder::new("empty", "notes/empty.md").build();
+    /// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+    /// let failure = outcome
+    ///     .into_harness_result()
+    ///     .expect_err("an empty plan must not fold to a pass");
+    /// assert!(failure.error().is_none());
     /// ```
     #[must_use]
-    pub const fn error(&self) -> Option<&ExecutionError> {
-        match self {
-            Self::Step { error, .. } => Some(error),
+    pub fn error(&self) -> Option<&ExecutionError> {
+        match self.repr.as_ref() {
+            FailureRepr::Step { error, .. } => Some(error),
             _ => None,
         }
     }
+
+    /// Borrow the skip record, when this is a forced skip.
+    ///
+    /// A forced skip carries the whole [`ScenarioSkip`], so a caller does not
+    /// have to rescan the outcome's steps and recompute the policy.
+    #[must_use]
+    pub fn skip(&self) -> Option<&ScenarioSkip> {
+        match self.repr.as_ref() {
+            FailureRepr::ForcedSkip(skip) => Some(skip),
+            _ => None,
+        }
+    }
+
+    /// Borrow the failing or skipping invocation's location.
+    ///
+    /// The step-level identity: a step failure reports the frontend's location
+    /// for the step that failed, a forced skip reports the skipping step's, and
+    /// an empty plan reports `None` because no invocation exists. The scenario
+    /// line is never returned here; read it with
+    /// [`scenario_line`](Self::scenario_line).
+    #[must_use]
+    pub fn step_source(&self) -> Option<&SourceLocation> {
+        match self.repr.as_ref() {
+            FailureRepr::Step { source, .. } => source.as_ref(),
+            FailureRepr::ForcedSkip(skip) => skip.source(),
+            FailureRepr::EmptyPlan => None,
+        }
+    }
+
+    /// Borrow the document the scenario came from.
+    #[must_use]
+    pub fn scenario_path(&self) -> &str { self.scenario.path() }
+
+    /// Return the scenario's one-based line, when the plan recorded one.
+    #[must_use]
+    pub const fn scenario_line(&self) -> Option<u32> { self.scenario.line() }
 }
 
 /// Render the failure.
 ///
 /// This is the error type of the canonical
 /// [`into_harness_result`](crate::runner::ScenarioOutcome::into_harness_result),
-/// so it is what a caller's own failure message will most often format, and a
-/// `Display` is what makes that possible in a `panic!("{failure}")` or a
-/// `Result` with `?`.
-///
-/// The rendering falls back to the error's own recorded path, because a
-/// [`ScenarioFailure`] carries no plan-side location to prefer. A caller that
-/// holds the outcome should render *that* — `ScenarioOutcome`'s `Display`
-/// substitutes the plan's path, which is the rendering INV-7 governs.
+/// so it is what a caller's own failure message will most often format.
 impl std::fmt::Display for ScenarioFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.render_with(None))
+        f.write_str(&self.render_with())
     }
 }
 
 /// The failure as an error source.
 ///
 /// A step failure's cause is the [`ExecutionError`] that ended the run, so it
-/// is exposed as the source; the other two variants have no cause to name.
-/// [`EmptyPlan`](ScenarioFailure::EmptyPlan) is a fact about the plan rather
+/// is exposed as the source; a forced skip and an empty plan have no cause to
+/// name. [`EmptyPlan`](FailureSite::EmptyPlan) is a fact about the plan rather
 /// than a defect to unwrap, and a forced skip's cause is the skip itself, which
 /// is not an `Error`.
 impl std::error::Error for ScenarioFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Step { error, .. } => Some(error),
+        match self.repr.as_ref() {
+            FailureRepr::Step { error, .. } => Some(error),
             _ => None,
         }
     }

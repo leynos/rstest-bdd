@@ -39,6 +39,7 @@ use crate::{
     StepContext,
     execution::execute_step_async,
     runner::{
+        ScenarioIdentity,
         ScenarioOutcome,
         ScenarioPlan,
         engine::{
@@ -150,7 +151,7 @@ async fn drive_inner(
 
     details.extend(remaining.map(|(index, invocation)| bypassed(index, invocation)));
 
-    assemble(details, terminal, policy)
+    assemble(details, terminal, policy, ScenarioIdentity::of(plan))
 }
 
 /// Run one invocation asynchronously and record what happened to it.

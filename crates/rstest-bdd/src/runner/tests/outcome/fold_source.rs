@@ -1,0 +1,247 @@
+//! SRC-3 and SRC-4: the terminal location and the scenario identity survive
+//! the canonical fold.
+//!
+//! Every outcome here is built through the crate-private constructors, so the
+//! test states exactly which copy of a location it gave to which value. That is
+//! what lets the disagreement row below pin which copy
+//! [`ScenarioOutcome::terminal_source`] reports: the failure's own, never the
+//! step record's and never the error's.
+
+use crate::runner::{
+    FailureSite,
+    ScenarioFailure,
+    ScenarioIdentity,
+    ScenarioOutcome,
+    ScenarioSkip,
+    ScenarioStatus,
+    SkipPolicyRecord,
+    SkipRecord,
+    SourceLocation,
+    SourcePath,
+    StepOutcome,
+    test_invocation,
+};
+
+/// The document every value in this file names.
+const PATH: &str = "notes/fold.md";
+
+/// The scenario identity every outcome carries.
+fn identity() -> ScenarioIdentity { ScenarioIdentity::new(SourcePath::Static(PATH), Some(41)) }
+
+/// A location at `line` with no column.
+fn at(line: u32) -> SourceLocation { SourceLocation::new_static(PATH, line, None) }
+
+/// A step record that failed at `source`.
+fn failed_step(source: Option<&SourceLocation>) -> StepOutcome {
+    StepOutcome::failed(
+        0,
+        &test_invocation(crate::StepKeyword::Given, "an undefined step", source),
+        crate::execution::ExecutionError::StepNotFound {
+            index: 0,
+            keyword: crate::StepKeyword::Given,
+            text: "an undefined step".to_owned(),
+            feature_path: PATH.to_owned(),
+            scenario_name: "fold".to_owned(),
+        },
+    )
+}
+
+/// The record of the skipping invocation, written at `source`.
+fn skipped_step(source: Option<&SourceLocation>) -> StepOutcome {
+    StepOutcome::skipped(
+        0,
+        &test_invocation(crate::StepKeyword::Given, "a pending step", source),
+        Some("later".to_owned()),
+    )
+}
+
+/// A skip record whose skipping step was written at `source`.
+fn skip_record(source: Option<SourceLocation>) -> ScenarioSkip {
+    ScenarioSkip::new(
+        0,
+        SkipRecord {
+            message: Some("later".to_owned()),
+            source,
+        },
+        SkipPolicyRecord {
+            allow_skipped: false,
+            forced_failure: true,
+        },
+    )
+}
+
+/// A folded step failure keeps the location and the document (SRC-4).
+#[test]
+fn a_folded_step_failure_keeps_its_location_and_identity() {
+    let source = at(7);
+    let error = crate::execution::ExecutionError::StepNotFound {
+        index: 0,
+        keyword: crate::StepKeyword::Given,
+        text: "an undefined step".to_owned(),
+        feature_path: PATH.to_owned(),
+        scenario_name: "fold".to_owned(),
+    };
+    let failure = ScenarioFailure::step(identity(), 0, error.clone(), Some(source.clone()));
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Failed,
+        vec![failed_step(Some(&source))],
+        None,
+        Some(failure),
+        identity(),
+    );
+
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("a failing step must fold to a failure");
+    };
+    assert_eq!(folded.site(), FailureSite::Step(0));
+    assert_eq!(
+        folded.error(),
+        Some(&error),
+        "the payload is moved, not rebuilt"
+    );
+    assert_eq!(
+        folded.step_source(),
+        Some(&source),
+        "the failing invocation's location survives the fold",
+    );
+    assert_eq!(folded.scenario_path(), PATH);
+    assert_eq!(folded.scenario_line(), Some(41));
+}
+
+/// A folded forced skip keeps both the location and the skip record (SRC-4).
+#[test]
+fn a_folded_forced_skip_keeps_its_location_and_skip() {
+    let source = at(9);
+    let skip = skip_record(Some(source.clone()));
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Skipped,
+        vec![skipped_step(Some(&source))],
+        Some(skip),
+        None,
+        identity(),
+    );
+
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("a forced skip must fold to a failure");
+    };
+    assert_eq!(folded.site(), FailureSite::ForcedSkip(0));
+    assert_eq!(
+        folded.skip().map(ScenarioSkip::at),
+        Some(0),
+        "the whole skip record is carried",
+    );
+    assert_eq!(
+        folded.step_source(),
+        Some(&source),
+        "the skipping invocation's location survives the fold",
+    );
+    assert_eq!(folded.error(), None);
+    assert_eq!(folded.scenario_path(), PATH);
+}
+
+/// A folded empty plan names its document and has no step location (SRC-4).
+#[test]
+fn a_folded_empty_plan_names_its_document() {
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Passed,
+        Vec::new(),
+        None,
+        None,
+        ScenarioIdentity::new(SourcePath::Static(PATH), Some(30)),
+    );
+
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("an empty plan must fold to a failure");
+    };
+    assert_eq!(folded.site(), FailureSite::EmptyPlan);
+    assert_eq!(
+        folded.step_source(),
+        None,
+        "there is no invocation to locate"
+    );
+    assert_eq!(folded.scenario_path(), PATH);
+    assert_eq!(folded.scenario_line(), Some(30));
+}
+
+/// A permitted skip folds to `Ok`, and its location is still on the outcome.
+#[test]
+fn a_permitted_skip_folds_to_ok() {
+    let source = at(11);
+    let skip = ScenarioSkip::new(
+        0,
+        SkipRecord {
+            message: None,
+            source: Some(source.clone()),
+        },
+        SkipPolicyRecord {
+            allow_skipped: true,
+            forced_failure: false,
+        },
+    );
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Skipped,
+        vec![skipped_step(Some(&source))],
+        Some(skip),
+        None,
+        identity(),
+    );
+
+    assert_eq!(outcome.terminal_source(), Some(&source));
+    assert_eq!(outcome.into_harness_result(), Ok(()));
+}
+
+/// Which copy of a location `terminal_source` reports (SRC-3).
+///
+/// The record and the failure hold different locations. The accessor reports
+/// the failure's copy, because that is the value the fold moves and the value
+/// [`ScenarioFailure::step_source`] returns; reading the record instead would
+/// give a caller two different answers for one failure.
+#[test]
+fn the_terminal_source_reads_the_failures_copy() {
+    let record_source = at(7);
+    let failure_source = at(8);
+    let error = crate::execution::ExecutionError::StepNotFound {
+        index: 0,
+        keyword: crate::StepKeyword::Given,
+        text: "an undefined step".to_owned(),
+        feature_path: PATH.to_owned(),
+        scenario_name: "fold".to_owned(),
+    };
+    let outcome = ScenarioOutcome::new(
+        ScenarioStatus::Failed,
+        vec![failed_step(Some(&record_source))],
+        None,
+        Some(ScenarioFailure::step(
+            identity(),
+            0,
+            error,
+            Some(failure_source.clone()),
+        )),
+        identity(),
+    );
+
+    assert_eq!(
+        outcome.terminal_source(),
+        Some(&failure_source),
+        "the failure's location is the one the fold will carry, so it is the one reported",
+    );
+    assert_eq!(
+        outcome.steps().first().and_then(StepOutcome::source),
+        Some(&record_source),
+        "the control: the record's own, different copy is untouched",
+    );
+}
+
+/// Every status reports its scenario identity (SRC-5, SRC-8).
+#[test]
+fn every_status_reports_the_scenario_identity() {
+    for status in [
+        ScenarioStatus::Passed,
+        ScenarioStatus::Skipped,
+        ScenarioStatus::Failed,
+    ] {
+        let outcome = ScenarioOutcome::new(status, Vec::new(), None, None, identity());
+        assert_eq!(outcome.scenario_path(), PATH, "for status {status:?}");
+        assert_eq!(outcome.scenario_line(), Some(41), "for status {status:?}");
+    }
+}

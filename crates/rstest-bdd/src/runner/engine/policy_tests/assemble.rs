@@ -9,7 +9,7 @@ use super::fixtures::*;
 use crate::{
     StepKeyword,
     runner::{
-        ScenarioFailure,
+        FailureSite,
         ScenarioStatus,
         engine::policy::{Terminal, assemble},
         outcome::{StepOutcome, StepStatus},
@@ -22,7 +22,7 @@ use crate::{
 
 /// A permitted skip stores the skip record and **no** failure.
 ///
-/// This is the shape D16 could not express. `ScenarioFailure::ForcedSkip` is
+/// This is the shape D16 could not express. The forced-skip failure is
 /// derived at fold time, so storing one here as well would be a second source
 /// of truth; the fold decides, and `is_passed` deliberately does not.
 #[test]
@@ -31,6 +31,7 @@ fn a_permitted_skip_stores_no_failure() {
         vec![skipped(0), bypassed(1)],
         Some(skip_terminal(Some("waiting on upstream"))),
         PERMITTED,
+        identity(),
     );
 
     assert_eq!(outcome.status(), ScenarioStatus::Skipped);
@@ -46,7 +47,12 @@ fn a_permitted_skip_stores_no_failure() {
 /// A refused skip also stores no failure — the fold derives it.
 #[test]
 fn a_refused_skip_stores_no_failure_but_folds_to_one() {
-    let outcome = assemble(vec![skipped(0)], Some(skip_terminal(None)), REFUSED);
+    let outcome = assemble(
+        vec![skipped(0)],
+        Some(skip_terminal(None)),
+        REFUSED,
+        identity(),
+    );
 
     assert_eq!(outcome.status(), ScenarioStatus::Skipped);
     assert!(
@@ -60,7 +66,12 @@ fn a_refused_skip_stores_no_failure_but_folds_to_one() {
     let Err(failure) = outcome.into_harness_result() else {
         panic!("a refused skip must fail the suite");
     };
-    assert!(matches!(failure, ScenarioFailure::ForcedSkip(_)));
+    assert_eq!(failure.site(), FailureSite::ForcedSkip(0));
+    assert_eq!(
+        failure.skip().map(crate::runner::ScenarioSkip::at),
+        Some(0),
+        "the forced skip carries the whole skip record",
+    );
 }
 
 /// The recorded `allow_skipped` is the *effective* one, so D10's invariant
@@ -71,7 +82,12 @@ fn a_refused_skip_stores_no_failure_but_folds_to_one() {
 /// `forced_failure: false`, breaking the identity the policy rows assert.
 #[test]
 fn a_permissive_scope_records_an_effective_allow_skipped() {
-    let outcome = assemble(vec![skipped(0)], Some(skip_terminal(None)), PERMISSIVE);
+    let outcome = assemble(
+        vec![skipped(0)],
+        Some(skip_terminal(None)),
+        PERMISSIVE,
+        identity(),
+    );
 
     let record = outcome.skip().expect("a skip record is stored");
     assert!(
@@ -88,7 +104,12 @@ fn a_permissive_scope_records_an_effective_allow_skipped() {
 /// match arm produces both, so no index can be out of range.
 #[test]
 fn the_skip_records_the_terminal_source() {
-    let outcome = assemble(vec![skipped(0)], Some(skip_terminal(None)), PERMITTED);
+    let outcome = assemble(
+        vec![skipped(0)],
+        Some(skip_terminal(None)),
+        PERMITTED,
+        identity(),
+    );
 
     let record = outcome.skip().expect("a skip record is stored");
     assert_eq!(
@@ -106,30 +127,39 @@ fn a_failure_stores_the_step_failure() {
         Some(Terminal::Fail {
             index: 0,
             error: error.clone(),
+            source: Some(location()),
         }),
         PERMITTED,
+        identity(),
     );
 
     assert_eq!(outcome.status(), ScenarioStatus::Failed);
     assert!(outcome.skip().is_none());
-    let Some(ScenarioFailure::Step {
-        index,
-        error: carried,
-    }) = outcome.failure()
-    else {
+    let Some(failure) = outcome.failure() else {
         panic!(
             "a failed run stores a step failure, got {:?}",
             outcome.failure()
         );
     };
-    assert_eq!(*index, 0);
-    assert_eq!(carried, &error, "the error is carried verbatim");
+    assert_eq!(failure.site(), FailureSite::Step(0));
+    assert_eq!(
+        failure.error(),
+        Some(&error),
+        "the error is carried verbatim"
+    );
+    assert_eq!(
+        failure
+            .step_source()
+            .map(crate::runner::SourceLocation::line),
+        Some(12),
+        "and the terminal invocation's location is carried with it",
+    );
 }
 
 /// A full pass has neither a skip nor a failure.
 #[test]
 fn a_complete_run_has_no_terminal_event() {
-    let outcome = assemble(vec![passed(0), passed(1)], None, PERMITTED);
+    let outcome = assemble(vec![passed(0), passed(1)], None, PERMITTED, identity());
 
     assert_eq!(outcome.status(), ScenarioStatus::Passed);
     assert!(outcome.skip().is_none());
@@ -145,6 +175,7 @@ fn assemble_preserves_the_record_it_was_handed() {
         vec![skipped(0), bypassed(1), bypassed(2)],
         Some(skip_terminal(None)),
         PERMITTED,
+        identity(),
     );
 
     assert_eq!(outcome.steps().len(), 3);
@@ -175,13 +206,14 @@ fn assemble_preserves_the_record_it_was_handed() {
 /// disagree with it.
 #[test]
 fn an_empty_plan_is_passed_but_folds_to_a_failure() {
-    let outcome = assemble(Vec::new(), None, PERMITTED);
+    let outcome = assemble(Vec::new(), None, PERMITTED, identity());
 
     assert_eq!(outcome.status(), ScenarioStatus::Passed);
     let Err(failure) = outcome.into_harness_result() else {
         panic!("an empty plan must not fold to a clean pass");
     };
-    assert!(matches!(failure, ScenarioFailure::EmptyPlan));
+    assert_eq!(failure.site(), FailureSite::EmptyPlan);
+    assert!(failure.step_source().is_none());
 }
 
 /// The insertion fate reaches the outcome untouched.
@@ -198,7 +230,7 @@ fn a_recorded_insertion_fate_is_preserved() {
         &test_invocation(StepKeyword::Given, "a calculator", Some(&location())),
         Some(fate),
     );
-    let outcome = assemble(vec![step], None, PERMITTED);
+    let outcome = assemble(vec![step], None, PERMITTED, identity());
 
     assert_eq!(
         outcome

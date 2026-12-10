@@ -10,6 +10,8 @@ use std::{
     sync::Arc,
 };
 
+use super::plan::ScenarioPlan;
+
 /// A source path that is `const`-constructible on the macro path and shared on
 /// the dynamic path.
 ///
@@ -98,6 +100,55 @@ impl From<Arc<str>> for SourcePath {
 
 impl From<String> for SourcePath {
     fn from(path: String) -> Self { Self::Shared(Arc::from(path)) }
+}
+
+/// The document a scenario came from, as the runner records it.
+///
+/// A frontend can build a `ScenarioPlan` without knowing, or without telling
+/// the runner, which document it parsed. The runner therefore carries the
+/// path and optional line as one value from the plan into every outcome and
+/// every folded failure, so a caller that only sees the outcome can still name
+/// the document.
+///
+/// The scenario *name* is deliberately absent: it is a label, not a source
+/// coordinate, and it stays on the plan. No column is carried: the plan
+/// accepts none, and adding one here would be an API extension this item does
+/// not need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScenarioIdentity {
+    /// The frontend's own identifier for the document.
+    path: SourcePath,
+    /// Where the scenario is declared, when the frontend recorded it.
+    line: Option<u32>,
+}
+
+impl ScenarioIdentity {
+    /// Build the identity of a plan, once per run.
+    #[must_use]
+    pub(crate) fn of(plan: &ScenarioPlan) -> Self {
+        Self {
+            path: plan.source_path().clone(),
+            line: plan.source_line(),
+        }
+    }
+
+    /// Build an identity from its parts, for the in-crate tests.
+    ///
+    /// Constructor-shaped rather than a literal so the tests state the
+    /// identity they give an outcome in one place. It is test-only because the
+    /// production path goes through [`of`](Self::of), which makes the plan the
+    /// single source of a run's identity.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) const fn new(path: SourcePath, line: Option<u32>) -> Self { Self { path, line } }
+
+    /// Borrow the document's path.
+    #[must_use]
+    pub(crate) fn path(&self) -> &str { self.path.as_str() }
+
+    /// Return the scenario's one-based line, when one was recorded.
+    #[must_use]
+    pub(crate) const fn line(&self) -> Option<u32> { self.line }
 }
 
 /// A one-based position in a frontend's own source text.
