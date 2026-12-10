@@ -1474,7 +1474,7 @@ boundary without importing Trymark's syntax or reporting model into
 
   The conformance frontend will report its supplied locations through a
     message that calls them **features**.
-    `crates/rstest-bdd/i18n/en/rstest-bdd.ftl` renders
+    `crates/rstest-bdd-harness/i18n/en/rstest-bdd.ftl` renders
     `(feature: …, scenario: …)` for the `feature_path` field, so a
     Markdown or TOML frontend's user reads a label that names the wrong
     document kind. A source-neutral Fluent message variant is the fix; it is

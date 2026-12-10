@@ -1,6 +1,5 @@
 //! Behavioural coverage for localization helpers and diagnostics.
 
-use i18n_embed::fluent::fluent_language_loader;
 use rstest_bdd::{
     Localizations,
     StepError,
@@ -8,6 +7,7 @@ use rstest_bdd::{
         ScopedLocalization,
         current_languages,
         install_localization_loader,
+        language_loader,
         message,
         message_with_args,
         select_localizations,
@@ -87,7 +87,7 @@ fn current_languages_reports_thread_override() {
 #[serial(localization)]
 fn install_localization_loader_replaces_global_loader() {
     let replacement = {
-        let loader = fluent_language_loader!();
+        let loader = language_loader();
         i18n_embed::select(&loader, &Localizations, &[langid!("fr")])
             .expect("failed to prepare replacement loader");
         loader
@@ -99,7 +99,7 @@ fn install_localization_loader_replaces_global_loader() {
     assert_eq!(languages, vec![langid!("fr"), langid!("en-US")]);
 
     let restore = {
-        let loader = fluent_language_loader!();
+        let loader = language_loader();
         i18n_embed::select(&loader, &Localizations, &[langid!("en-US")])
             .expect("failed to prepare restoration loader");
         loader
@@ -145,5 +145,40 @@ fn message_helpers_use_active_locale() {
     ));
     assert!(detailed.contains("boom"));
     // Keep the scoped localization active for the lifetime of the assertion.
+    let _ = &guard;
+}
+
+/// A payload with neither `Display` nor `Debug`, forcing the localized
+/// opaque-payload arm of [`rstest_bdd::panic_message`].
+struct Opaque;
+
+/// Captures the boxed payload produced by [`std::panic::panic_any`].
+fn opaque_payload() -> Box<dyn std::any::Any + Send> {
+    match std::panic::catch_unwind(|| std::panic::panic_any(Opaque)) {
+        Err(payload) => payload,
+        Ok(()) => panic!("panic_any must unwind with the opaque payload"),
+    }
+}
+
+#[test]
+fn runtime_reexports_render_the_scoped_opaque_payload() {
+    let payload = opaque_payload();
+    let guard = ScopedLocalization::new(&[langid!("fr")]).expect("failed to scope French locale");
+
+    let through_runtime = strip_directional_isolates(&rstest_bdd::panic_message(payload.as_ref()));
+    let through_harness =
+        strip_directional_isolates(&rstest_bdd_harness::panic_message(payload.as_ref()));
+
+    for rendered in [&through_runtime, &through_harness] {
+        assert!(
+            rendered.contains("charge utile de panique non affichable"),
+            concat!(
+                "the scoped French catalogue must render the opaque payload through ",
+                "both re-exported paths, got: {}",
+            ),
+            rendered,
+        );
+    }
+    // Keep the scoped localization active for the lifetime of the assertions.
     let _ = &guard;
 }

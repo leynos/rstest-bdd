@@ -31,7 +31,12 @@ pub use inventory::{iter, submit};
 pub mod async_step;
 mod context;
 pub mod datatable;
-pub mod localization;
+// The shared localization catalogue and its loader state live in the harness
+// crate; the runtime re-exports them so existing paths keep resolving.
+#[doc(inline)]
+pub use rstest_bdd_harness::localization;
+#[doc(inline)]
+pub use rstest_bdd_harness::panic_localized;
 pub mod panic_support;
 mod pattern;
 mod placeholder;
@@ -224,6 +229,7 @@ fn dump_steps_after_inventory_registration() { dump_steps(); }
 #[ctor(unsafe)]
 fn dump_steps_after_inventory_registration() { dump_steps(); }
 
+#[doc(inline)]
 pub use panic_support::panic_message;
 
 #[doc(hidden)]
@@ -299,11 +305,11 @@ impl StepError {
     /// # Examples
     /// ```
     /// # use rstest_bdd::StepError;
-    /// # use rstest_bdd::localization::Localizations;
-    /// # use i18n_embed::fluent::{fluent_language_loader, FluentLanguageLoader};
+    /// # use rstest_bdd::localization::{Localizations, language_loader};
+    /// # use i18n_embed::fluent::FluentLanguageLoader;
     /// # use unic_langid::langid;
     /// let loader: FluentLanguageLoader = {
-    ///     let mut loader = fluent_language_loader!();
+    ///     let loader = language_loader();
     ///     i18n_embed::select(&loader, &Localizations, &[langid!("en-US")]).unwrap();
     ///     loader
     /// };
