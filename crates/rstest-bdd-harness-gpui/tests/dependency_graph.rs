@@ -6,7 +6,11 @@
 //! a development dependency, because generated test bodies name runtime items,
 //! but it must never be a normal or build dependency.
 
-use std::{process::Command, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    process::Command,
+    time::Duration,
+};
 
 use cargo_metadata::{Dependency, DependencyKind, Metadata, MetadataCommand};
 use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
@@ -103,6 +107,94 @@ fn gpui_adapter_enables_the_harness_localization_feature() -> Result<(), Box<dyn
         ),
         harness.features,
     );
+
+    Ok(())
+}
+
+/// Metadata for every workspace member, read without resolving the graph.
+///
+/// The same bounded `--no-deps` probe the other tests use. Resolution through
+/// `cargo metadata` runs a `rustc --print` target probe that waits in the
+/// shared compile-admission queue, so a resolved graph is not a usable test
+/// input on a busy host; the declared manifests are.
+fn workspace_metadata() -> Result<Metadata, Box<dyn std::error::Error>> {
+    let mut command = MetadataCommand::new()
+        .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+        .no_deps()
+        .cargo_command();
+    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
+    assert!(
+        output.status.success(),
+        "cargo metadata must read the workspace manifests; status {:?}; stderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Workspace packages reachable from this crate over normal and build edges.
+///
+/// Development edges are excluded on purpose: they are the adapter's own test
+/// toolchain and never enter a consumer's build. Reachability is computed over
+/// the members' declared manifests, which is sufficient because every crate in
+/// this workspace that could carry the facade is itself a member. Reaching
+/// `rstest-bdd` or `rstest-bdd-macros` would put the facade and its procedural
+/// macros back into every GPUI user's graph.
+fn consumer_graph_packages() -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let metadata = workspace_metadata()?;
+    let declared: HashMap<&str, Vec<&str>> = metadata
+        .packages
+        .iter()
+        .map(|package| {
+            let edges = package
+                .dependencies
+                .iter()
+                .filter(|dependency| {
+                    matches!(
+                        dependency.kind,
+                        DependencyKind::Normal | DependencyKind::Build | DependencyKind::Unknown
+                    )
+                })
+                .map(|dependency| dependency.name.as_str())
+                .collect();
+            (package.name.as_str(), edges)
+        })
+        .collect();
+    let members: HashSet<&str> = declared.keys().copied().collect();
+    let mut reachable = HashSet::new();
+    let mut pending = vec!["rstest-bdd-harness-gpui"];
+    while let Some(name) = pending.pop() {
+        if !reachable.insert(name) {
+            continue;
+        }
+        if let Some(edges) = declared.get(name) {
+            pending.extend(edges.iter().copied().filter(|edge| members.contains(edge)));
+        }
+    }
+    Ok(reachable.into_iter().map(str::to_owned).collect())
+}
+
+#[test]
+fn gpui_consumer_graph_excludes_the_runtime() -> Result<(), Box<dyn std::error::Error>> {
+    let reachable = consumer_graph_packages()?;
+
+    assert!(
+        reachable
+            .iter()
+            .any(|package| package == "rstest-bdd-harness"),
+        "the consumer graph walk must reach the harness, proving it is not vacuous",
+    );
+    for forbidden in ["rstest-bdd", "rstest-bdd-macros"] {
+        assert!(
+            !reachable.iter().any(|package| package == forbidden),
+            concat!(
+                "the adapter's normal and build graph must not reach `{}`, but the ",
+                "resolved consumer graph includes it",
+            ),
+            forbidden,
+        );
+    }
 
     Ok(())
 }

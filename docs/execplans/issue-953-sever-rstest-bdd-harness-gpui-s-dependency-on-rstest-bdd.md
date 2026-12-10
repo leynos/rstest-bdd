@@ -246,6 +246,11 @@ rename detection.
   required the `augmented_panic_message` section to name
   `rstest_bdd_harness::panic_message` and the shared-catalogue paragraph to name
   `language_loader()`; both are updated in the developers' guide.
+- [x] (2026-12-10) The follow-up noted that D5's manifest check covers only
+  direct edges. A transitive consumer-graph regression now walks the workspace
+  members' declared normal and build edges from the adapter and rejects any
+  path to `rstest-bdd` or `rstest-bdd-macros`; the test passes 3/3 in 0.05 s
+  without a resolution probe (D11).
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -345,7 +350,10 @@ rename detection.
   with `cargo metadata --no-deps` and rejects a normal or build dependency on
   `rstest-bdd`. Rationale: the issue is a dependency-graph contract; without a
   gate the edge can silently return. `--no-deps` avoids resolution and the
-  package-cache lock. Date/Author: 2026-12-08, agent.
+  package-cache lock. Amended 2026-12-10: a transitive walk over the workspace
+  members' declared normal and build edges joins this direct check, because a
+  direct-only guard would not catch an edge reintroduced through an
+  intermediate member (D11). Date/Author: 2026-12-08, agent.
 - D6. Decision: deliver `EP-M1` and `EP-M2` in one commit. Rationale: moving
   the module out of the runtime without rewiring the runtime leaves the
   workspace uncompilable, so the intermediate state would not be a valid
@@ -380,6 +388,14 @@ rename detection.
   review finding requires a deadline and cleanup for the subprocess; the
   harness helper already owns that behaviour, and no new external crate enters
   the graph. Date/Author: 2026-12-10, agent.
+- D11. Decision: add a transitive consumer-graph regression to the GPUI
+  dependency-graph test, walking every workspace member's declared normal and
+  build dependencies from the adapter. Rationale: D5's manifest check covers
+  only the adapter's direct edges, while the issue's contract concerns the
+  graph a consumer receives. A resolved `cargo metadata` graph is unusable on a
+  busy host because its target probe waits in compile admission, so the walk
+  uses the same bounded `--no-deps` metadata that lists the members' declared
+  dependencies. Date/Author: 2026-12-10, agent.
 
 ## Outcomes & retrospective
 
@@ -737,6 +753,9 @@ Acceptance is observable as:
 5. `cargo package --list -p rstest-bdd-harness` includes
    `i18n/fr/rstest-bdd.ftl`.
 6. `make test` passes, including the `native-gpui-tests` suites.
+7. `cargo test -p rstest-bdd-harness-gpui --test dependency_graph` passes,
+   including the transitive consumer-graph walk over the workspace members'
+   declared normal and build edges.
 
 ## Idempotence and recovery
 
