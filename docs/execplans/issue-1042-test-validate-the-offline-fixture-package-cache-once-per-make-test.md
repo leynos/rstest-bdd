@@ -132,13 +132,39 @@ excluded from every size budget.
 - [x] (2026-12-10) M2 optimisation: a setup command checks only its own
       manifest's entry, and discovery prunes `.uv-cache`/`.uv-tools`. The
       full workflow contract gate still passes (457).
-- [ ] M3 (measurement): record the validation duration from a loaded
-      `make test` run, separate from nested compilation and admission. The
-      record covers the nine offline fetches, their package-cache lock waits,
-      and the rustc probe admission that Cargo's own startup may incur; it
-      excludes the nested fixture compilation and the timed test runs.
+- [x] (2026-12-10) Rebased onto `origin/main` at `6b532bdc`; the overlap was
+      limited to `docs/contents.md` and `docs/developers-guide.md`, and the
+      rebase was clean. `make check-fmt` then caught a Ruff 0.16.4/0.17.1
+      formatting disagreement in the contract change; the gate's pinned
+      version now owns the formatting.
+- [x] (2026-12-10) M3 (measurement): the first loaded run validated the nine
+      manifests in `1896395` ms (31m36s); its online prefetch took `809238` ms
+      (13m29s). The detached rerun's prefetch took `2713572` ms (45m14s) with
+      545 compile requests queued, which shows how much the host's admission
+      queue, not the fetch work, dominates. The detached run's validation took
+      `1817675` ms (30m18s). Both figures include package-cache lock waits and
+      Cargo-startup admission; they exclude the nested fixture compilation and
+      the timed test runs. No fourfold saving is claimed from the one measured
+      batch.
+- [x] (2026-12-10) The detached `make test`'s first Nextest preparation pass
+      ran all nine setup scripts in 0.306 s to 1.993 s each (six seconds in
+      total) with zero `not reused` lines: the real Nextest process inherited
+      the Makefile's receipt and did not repeat the fetches.
+- [ ] The first preparation test then failed at
+      `crates/cargo-bdd/tests/cli/preparation.rs:318`: `cargo bdd steps`
+      exceeded its compiled 1500 s wall-clock bound behind about 600 queued
+      compile requests before it. This is the host contention that issues 1039
+      and 1020 cover, not a fault in the receipt (all nine setup scripts had
+      already passed in six seconds). A retry is pending a shallower queue; a
+      watcher waits for fewer than 80 waiting compile requests.
 - [ ] M4: `make lint`, `make test`, CodeRabbit review, draft PR, babysit to
-      merge.
+      merge. The first `make test` run reached the preparation Nextest build
+      and produced the validation measurement, but the harness's two-hour
+      background limit would have cut the preparation phase. It was stopped
+      and restarted detached, with output at
+      `/tmp/test-issue-1042-detached.out`, so the gate can finish; the
+      repeated prefetch and validation cost is accepted rather than gambling
+      on a timeout mid-preparation.
 
 ## Surprises & discoveries
 
