@@ -42,9 +42,6 @@ mod scoped_child;
 #[path = "trybuild_macros/tracking.rs"]
 mod tracking;
 
-#[path = "trybuild_macros/whitaker.rs"]
-mod whitaker;
-
 #[path = "trybuild_macros/wip.rs"]
 mod wip;
 

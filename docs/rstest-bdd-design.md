@@ -4090,10 +4090,10 @@ remaining items and acceptance criteria.
 ### 3.13 Test-spawned Cargo runs offline (ADR-0030)
 
 Tests in this workspace start their own `cargo`: fixture builds, trybuild
-cases, the UI-lint Clippy run, the Whitaker gate, and `cargo-bdd`'s nested
-metadata and test commands. Each one shares the host's package-cache lock, so
-an unnoticed registry lookup can stall an unrelated repository's gate for
-minutes. ADR-0030 records the three-layer contract:
+cases, the UI-lint Clippy run, and `cargo-bdd`'s nested metadata and test
+commands. Each one shares the host's package-cache lock, so an unnoticed
+registry lookup can stall an unrelated repository's gate for minutes. ADR-0030
+records the three-layer contract:
 
 - **Prefetch.** `make prefetch-fixture-deps` fetches every manifest a test
   route spawns Cargo against, with `--locked`, and Nextest runs one setup

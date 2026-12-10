@@ -259,15 +259,6 @@ jobs:
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
-      # Mount only the installer-managed suite directory. The installer
-      # binary itself lives in `~/.cargo/bin`, which the tool cache owns.
-      - name: Restore Whitaker suite
-        id: whitaker-suite
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.local/share/whitaker
-          key: ${{ env.WHITAKER_CACHE_KEY }}
-
       - name: Setup Rust
         # Merged shared-actions PR #421 cache-provider revision. No compiler
         # cache on this job: see the job comment.
@@ -277,15 +268,6 @@ jobs:
           cache-provider: external
           use-sccache: 'false'
           install-mold: 'true'
-
-      - name: Install Whitaker
-        # Merged shared-actions PR #432: installs the official release
-        # archive against a pinned digest manifest, hashing the archive from
-        # stdin so Git Bash on Windows cannot mangle the file name.
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
-        with:
-          installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
-          cache-provider: external
 
       # The Nextest setup scripts fetch with `--offline`, so every package has
       # to be in the cache before the suite starts. This is the one step in
@@ -330,10 +312,10 @@ jobs:
           all-targets: 'true'
           doctests: 'true'
           use-cargo-nextest: 'true'
-          # Run the Python coverage suite serially: the whitaker lint-gate
-          # integration test shells out to `cargo dylint`, so parallel
-          # xdist workers race on the cargo package-cache lock. This is an
-          # explicit worker count, never `-n auto`.
+          # Run the Python coverage suite serially: its lockfile and Makefile
+          # contracts invoke Cargo, so parallel xdist workers race on the
+          # cargo package-cache lock. This is an explicit worker count, never
+          # `-n auto`.
           pytest-workers: ''
           # This lane measures the trunk baseline that every pull-request run
           # compares against, but does not write it: `never` skips the
@@ -752,10 +734,9 @@ jobs:
       RUST_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     steps:
       # GitHub-hosted Windows images do not include GNU Make. This job runs no
-      # `make publish-check`, but the suite it measures can: the
-      # `trybuild_macros` Whitaker test invokes `make lint-whitaker` when
-      # `cargo dylint` and `whitaker` are available. Installing it keeps the
-      # measured environment the pull-request lane's.
+      # `make publish-check`, but the Python coverage suite drives Makefile
+      # targets in its lockfile and dev-fast contracts. Installing it keeps
+      # the measured environment the pull-request lane's.
       - name: Install GNU Make
         shell: pwsh
         run: |
