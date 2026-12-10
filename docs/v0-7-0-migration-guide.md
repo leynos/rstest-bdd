@@ -171,7 +171,8 @@ rejected value's destructor panic is still logged.
 
 An `@allow_skipped` tag on an `Examples:` block now permits the rows it
 produces to skip when `RSTEST_BDD_FAIL_ON_SKIPPED=1` is set. Previously the tag
-had no effect, so those rows were reported as skipped and the suite failed.
+had no effect: with fail-on-skipped enabled, those rows were reported as
+skipped and forced the run to fail.
 
 To keep such rows failing, remove `@allow_skipped` from that `Examples:` block.
 A tag on the feature or the scenario still permits the rows, so removing the

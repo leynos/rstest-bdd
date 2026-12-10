@@ -3343,6 +3343,13 @@ distinguishes one shared tag set from one per surviving Examples row, and
 select them by `__rstest_bdd_case_idx`. Keep the tag union in the parser: the
 runtime selects a precomputed set and never merges tags.
 
+`ExampleTable::cases()` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
+is the single source of the dense compact case order. Case attributes, the
+runtime step arrays, and the per-row `CaseMetadata` all iterate it;
+`CaseMetadata` is re-exported from `codegen::scenario::runtime`. Blank
+separator rows are omitted, and the hidden `__rstest_bdd_case_idx` selects the
+surviving row whose metadata the runtime uses.
+
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
 rather than through per-shape functions. Keep outline-specific row substitution

@@ -3130,6 +3130,14 @@ whose coverage is the measurement. `filtered_command` applies the same
 environment to a program other than `cargo`, such as a binary under test that
 itself spawns nested builds.
 
+`run_bounded_with_timeout_and_output_limit(cmd, timeout, output_limit)` is an
+additive variant that also caps what is retained. The cap applies per stream
+and is opt-in: excess bytes are read and discarded, and the retained prefix is
+returned, including in an `io::ErrorKind::TimedOut` error. `run_bounded` and
+`run_bounded_with_timeout` keep whole streams. Use the capped variant only when
+the output is read as a report, not when it is structured data the caller must
+parse.
+
 The successful-exit path uses the same bounded collection, and that has a
 consequence worth knowing before relying on the captured text. A drain that
 waited for EOF would block for as long as any descendant kept the inherited

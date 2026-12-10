@@ -167,6 +167,10 @@ permission from them.
     48513775824's Lint job rejected `eprintln!` (`print_stderr`) and a manual
     char comparison in the marker code.
   CI run 48515942856 is green on `9c65c8e0`, the head this plan accompanies.
+- [x] (2026-12-10) Address the formal review's findings: a header-only or
+  all-blank Examples table keeps the regular single-test shape, the child
+  matrix detects truncated capture, the migration guide qualifies when the
+  earlier suite failed, and the CodeScene findings are refactored away.
 - [x] (2026-12-10) Distinguish a completed harness assertion from an expected
   forced failure: the harness prints a case-specific assertion-success marker
   after every assertion passes, the matrix requires one marker per expected
@@ -292,7 +296,7 @@ windows reached `prepare-nested-fixtures`, where the nested `cargo bdd steps`
 child hit the harness's own 1500 s wall-clock bound while hundreds of compile
 requests waited in the shared admission queue; the child produced no output and
 no assertion failed. This is the host's documented admission starvation, not a
-defect in this change. Hosted CI run 48334365326 is green on the assessed head,
+defect in this change. Hosted CI run 48566766787 is green on `3d963185`,
 including the all-features workspace suite and doctests, on Linux and Windows;
 the no-default leg passes 750/750 tests locally with only the three nested
 binaries whose preparation exceeds the host's wall-clock bounds excluded.
@@ -367,8 +371,8 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
      `/tmp/test-issue-1013-gates-resume1.out`; `build-limits-status` reports
      `healthy` with 4/4 slots held and hundreds of requests waiting). This host
      failure is documented in project memory as pre-existing at unchanged
-     heads. The equivalent evidence is: hosted CI run 48334365326 is green on
-     the assessed head (Linux all-features suite and workspace doctests,
+     heads. The equivalent evidence is: hosted CI run 48566766787 is green on
+     `3d963185` (Linux all-features suite and workspace doctests,
      Windows default and strict validation, both MSRV); the no-default leg
      passes 750/750 tests locally with only the three nested-cargo binaries
      whose preparation exceeds the host's nested wall-clock bounds excluded
@@ -419,3 +423,9 @@ an unmarked transcript. Hosted CI run 48488866731 is green on `919e362b`, which
 this change follows.
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648
+
+Revision 7, 2026-12-10: recorded the pre-merge coverage round and the formal
+review response: proptests, a tagged-outline trybuild fixture, a tagged policy
+snapshot, the developer and users' guide records, the empty-Examples fallback,
+the truncation-detecting child checks, and the CodeScene refactors. Hosted CI
+run 48566766787 is green on `3d963185`.
