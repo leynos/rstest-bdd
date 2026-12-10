@@ -226,16 +226,24 @@ impl Drop for ScratchDir {
 
 /// Generate a consumer crate outside the workspace that depends on the adapter.
 ///
-/// The supported version of Cargo requires a lockfile or a resolution; running
-/// with `--offline` keeps it on the warm registry cache. `[workspace]` makes
-/// the generated package its own workspace so it sees exactly a consumer's
-/// normal and build graph, never the adapter's development toolchain.
+/// The workspace lockfile seeds the resolution: without it, offline mode
+/// refuses to select a yanked version that the lock already pins (for example
+/// `pin-project-lite 0.2.17`), and the consumer probe fails. `[workspace]`
+/// makes the generated package its own workspace so it sees exactly a
+/// consumer's normal and build graph, never the adapter's development
+/// toolchain.
 fn generate_standalone_consumer() -> Result<ScratchDir, Box<dyn std::error::Error>> {
     let base = Utf8PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let name = "standalone-consumer";
     let parent = Dir::open_ambient_dir(&base, cap_std::ambient_authority())?;
     let _ = parent.remove_dir_all(name);
     parent.create_dir_all(format!("{name}/src"))?;
+    let workspace_root = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let Some(root) = workspace_root.parent().and_then(camino::Utf8Path::parent) else {
+        return Err("the GPUI crate lives two levels below the workspace root".into());
+    };
+    let root_dir = Dir::open_ambient_dir(root, cap_std::ambient_authority())?;
+    parent.write(format!("{name}/Cargo.lock"), root_dir.read("Cargo.lock")?)?;
     let adapter = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let adapter = adapter.as_str().replace('\\', "/");
     let mut manifest = concat!(

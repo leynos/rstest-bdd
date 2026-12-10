@@ -256,8 +256,10 @@ rename detection.
   `cargo tree -e normal,build --offline` through the harness's filtered
   environment. The three declaration tests pass in 0.05 s; the consumer probe
   exceeds the 50 s bound on this contended host, so the comparison was measured
-  with unbounded runs: 165 unique packages before the change (including
-  `rstest-bdd` and `rstest-bdd-macros`) and 125 after, with both absent.
+  with unbounded runs, each seeded with its tree's lockfile: 145 unique
+  packages before the change (including `rstest-bdd` and `rstest-bdd-macros`)
+  and 105 after, with both absent. The seed is required because offline mode
+  refuses a yanked version that only the lock pins.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -772,9 +774,10 @@ Acceptance is observable as:
    declared normal and build edges and the standalone consumer check.
 8. The standalone consumer's normal and build graph contains
    `rstest-bdd-harness-gpui` and neither `rstest-bdd` nor `rstest-bdd-macros`.
-   Measured before and after at the fork point: 165 unique packages before
-   (including both forbidden packages) and 125 after, a reduction of 40
-   packages; no numeric target is asserted.
+   Measured before and after at the fork point with the workspace lockfile
+   seeding each resolution: 145 unique packages before (including both
+   forbidden packages) and 105 after, a reduction of 40 packages; no numeric
+   target is asserted.
 
 ## Idempotence and recovery
 
