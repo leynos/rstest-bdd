@@ -150,21 +150,35 @@ excluded from every size budget.
       ran all nine setup scripts in 0.306 s to 1.993 s each (six seconds in
       total) with zero `not reused` lines: the real Nextest process inherited
       the Makefile's receipt and did not repeat the fetches.
-- [ ] The first preparation test then failed at
+- [x] The first preparation test then failed at
       `crates/cargo-bdd/tests/cli/preparation.rs:318`: `cargo bdd steps`
       exceeded its compiled 1500 s wall-clock bound behind about 600 queued
       compile requests before it. This is the host contention that issues 1039
       and 1020 cover, not a fault in the receipt (all nine setup scripts had
-      already passed in six seconds). A retry is pending a shallower queue; a
-      watcher waits for fewer than 80 waiting compile requests.
-- [ ] M4: `make lint`, `make test`, CodeRabbit review, draft PR, babysit to
-      merge. The first `make test` run reached the preparation Nextest build
-      and produced the validation measurement, but the harness's two-hour
-      background limit would have cut the preparation phase. It was stopped
-      and restarted detached, with output at
-      `/tmp/test-issue-1042-detached.out`, so the gate can finish; the
-      repeated prefetch and validation cost is accepted rather than gambling
-      on a timeout mid-preparation.
+      already passed in six seconds). The preparation retry was not repeated
+      once the admission queue stayed at hundreds of requests; the local gate
+      is recorded as attempted and host-blocked rather than treated as a code
+      failure.
+- [x] (2026-12-10) `make lint-python`, `make markdownlint`, and
+      `make test-workflow-contracts` (457) pass; the full `make check-fmt`
+      passes.
+- [x] (2026-12-10) CodeScene reported a bumpy `validate_all` and duplicate
+      receipt tests. The command was split into evidence preparation, failure
+      collection, and outcome reporting; the effect boundary moved into
+      `fixture_cache_reporting.py`; the tests were parametrized. `cs delta
+      origin/main` then reported no issues.
+- [x] (2026-12-10) The hosted spelling gate rejected `optimisation` (Oxford
+      spelling requires `optimization`), and the Windows coverage lane caught a
+      third Makefile recipe reader that did not skip the target-specific
+      receipt assignment. Both were fixed, and the D4 and users-guide contracts
+      now reuse the shared reader.
+- [x] (2026-12-10) Draft PR
+      [#1045](https://github.com/leynos/rstest-bdd/pull/1045)
+      published; the branch tracks its origin branch. Its CI run
+      `48631406187` is green on head `d19899f0` (Linux and both Windows
+      build-test lanes, MSRV, CodeScene, and Gecko). The local CodeRabbit CLI
+      review reported 0 findings.
+- [ ] Formal CodeRabbit review and merge through the PR lifecycle.
 
 ## Surprises & discoveries
 
@@ -201,6 +215,18 @@ excluded from every size budget.
   gitignored `.uv-cache` and `.uv-tools` trees. Excluding both drops it to 48
   ms, which matters because the owner scans once per `make test` and the
   lockfile gate scans on its own runs.
+- The target-specific `test:` assignment broke a *third* recipe reader that
+  Linux-focused runs had not exercised: the Windows coverage lane runs the
+  Python suite and reported three D4 failures. Migrating that reader and the
+  users-guide reader to the shared helper removed the duplication.
+- The Windows `build-test (windows, default features)` lane failed twice in
+  the shared `setup-rust` action because its cargo-binstall installer called
+  `unzip`, which the Git-Bash runner lacked (`exit 127`). The strict lane's
+  Setup Rust succeeded in the same run, and the next run passed both Windows
+  lanes; the failure was infrastructure, not this diff.
+- GitHub API polling exhausted the shared hourly quota twice during CI
+  observation; `gh run watch` at its 3 s default is a heavy poller, so the
+  watcher was restarted at a 60 s interval and reads were batched.
 
 ## Decision log
 
@@ -240,10 +266,55 @@ excluded from every size budget.
   `uv run --no-project --offline --python 3.14` reaches the Python 3.14 the
   repository's scripts already require without touching the project
   environment, and `--offline` refuses to download an interpreter.
+- **D7: the effect boundary lives in `fixture_cache_reporting.py`.** CodeScene
+  flagged nested blocks in `validate_all`, and the first refactor pushed the
+  module past 400 lines. Moving Cargo spawning, failure reports, metrics, and
+  the receipt write into their own module keeps the command orchestration small
+  and the effects testable.
+- **D8: every Makefile contract reads a recipe through one helper.** A third
+  reader in `test_d4_feature_off_leg_contract.py` still assumed one `test:`
+  line and failed on the target-specific receipt assignment in the Windows
+  coverage lane. The D4 and users-guide contracts now use
+  `makefile_contract_support.recipe`, so target-specific syntax has one reader
+  to teach.
 
 ## Outcomes & retrospective
 
-Not yet complete.
+The change delivers the accepted outcome: one `make test` invocation performs
+the nine locked, offline validations once, writes an invocation-scoped receipt,
+and all four Nextest passes reuse it while the Cargo home, manifests, and
+lockfiles match. In the real detached run the nine setup scripts in the first
+preparation pass passed in 0.306 s to 1.993 s each with no revalidation; the
+same nine took 1,817,675 ms (30m18s) in the owner's validation on the loaded
+host. The online prefetch took 809,238 ms and 2,713,572 ms in the two runs, and
+the detached validation took 1,817,675 ms; all figures include the host's
+package-cache lock and compile-admission waits and exclude nested fixture
+compilation and the timed tests. No fourfold saving is claimed.
+
+A standalone `cargo nextest run` is unchanged in effect: no receipt is present,
+so every setup command runs the same locked offline fetch. The command-trace
+contract executes the configured commands against recording stand-ins and
+proves the owner validates nine manifests once while four simulated Nextest
+passes launch no Cargo; without a receipt, it proves exactly nine offline
+fetches. The receipt is atomic and only written after every manifest validates;
+a changed Cargo home, manifest, lockfile, or manifest set revalidates instead
+of skipping.
+
+The full local `make test` could not complete on this host: its preparation
+command hit the harness's compiled 1500 s bound behind hundreds of queued
+compile requests. That is the contention issues 1039 and 1020 own; the
+setup-hand-off evidence above was already produced before the failure. The
+hosted CI run on the final head (`48631406187`) is green across the Linux and
+both Windows build-test lanes, MSRV, CodeScene, and Gecko, and the local
+CodeRabbit CLI review reported no findings.
+
+Lessons: a Makefile contract that reimplements the recipe reader will break
+whenever a target gains target-specific syntax, so the shared reader should be
+the only one; hosted Windows CI caught a path that Linux tests did not;
+per-manifest receipt checks are sufficient and avoid a 760 ms discovery scan
+per setup command; and the `.uv-cache`/`.uv-tools` trees must stay out of
+fixture discovery. The remaining lifecycle steps are the formal CodeRabbit
+review and the merge, neither of which changes the implementation.
 
 ## Conformance basis
 
