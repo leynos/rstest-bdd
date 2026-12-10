@@ -167,3 +167,16 @@ fn scenario(_world: TestWorld) { /* ... */ }
 This was rejected because it would require changes to
 `extract_function_fixtures` and would obscure the fixture's purpose in
 diagnostics and generated code.
+
+## Amendments
+
+### 2026-12-08: two-phase fixture binding
+
+Fixture parameters are now bound in two phases. `bind_wildcard_fixtures()`
+rewrites a `_` pattern to the generated identifier `__rstest_bdd_fixture_{n}`
+when `#[from(...)]` names the source, and rejects a wildcard without
+`#[from(...)]` or a pattern that is neither an identifier nor a wildcard.
+`extract_function_fixtures()` then reads the bound signature without mutating
+it. Both `#[scenario]` and `scenarios!` call the functions in that order. The
+behaviour described above is unchanged; the split makes the rewrite explicit
+instead of hiding it inside a function that also returns data.

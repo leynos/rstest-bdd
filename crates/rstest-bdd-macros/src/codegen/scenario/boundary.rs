@@ -16,6 +16,7 @@ use super::{
     helpers::generate_underscore_expect,
     test_attrs::{TestAttrPolicy, generate_test_attrs_with_boundary},
 };
+use crate::codegen::SharedPolicyDiagnostics;
 
 /// Adapts a fallible scenario to GPUI's unit-returning test boundary.
 ///
@@ -55,8 +56,7 @@ pub(super) fn adapt_fallible_gpui_boundary(
 /// Finalize attributes and the executable boundary for a scenario signature.
 pub(super) fn finalize_scenario_signature(
     config: &ScenarioConfig<'_>,
-    harness_resolution: Option<&crate::codegen::HarnessApiResolution>,
-    attributes_resolution: Option<&crate::codegen::HarnessApiResolution>,
+    resolutions: &SharedPolicyDiagnostics,
     signature: &mut Cow<'_, syn::Signature>,
     body: TokenStream2,
 ) -> (TokenStream2, TokenStream2, TokenStream2, TokenStream2) {
@@ -65,11 +65,15 @@ pub(super) fn finalize_scenario_signature(
         harness: config.harness,
         attributes: config.attributes,
     };
-    let generated_test_attrs =
-        generate_test_attrs_with_boundary(config.attrs, &policy, config.runtime.is_async());
+    let generated_test_attrs = generate_test_attrs_with_boundary(
+        config.attrs,
+        &policy,
+        config.runtime.is_async(),
+        resolutions.rstest(),
+    );
     let trait_assertions = generate_trait_assertions(
-        config.harness.zip(harness_resolution),
-        config.attributes.zip(attributes_resolution),
+        config.harness.zip(resolutions.harness.as_ref()),
+        config.attributes.zip(resolutions.attributes.as_ref()),
     );
     let adapted_body =
         if generated_test_attrs.uses_gpui_boundary && config.return_kind.is_fallible() {

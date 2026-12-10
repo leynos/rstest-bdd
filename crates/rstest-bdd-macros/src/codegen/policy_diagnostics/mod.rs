@@ -34,10 +34,6 @@ mod tests;
 use proc_macro2::{Ident, TokenStream as TokenStream2};
 
 #[cfg(test)]
-pub(crate) use self::classify::ResolveError;
-#[cfg(not(test))]
-use self::classify::ResolveError;
-#[cfg(test)]
 pub(crate) use self::model::Framework;
 use self::{
     classify::CanonicalRoots,
@@ -47,6 +43,7 @@ pub(crate) use self::{
     classify::{
         AdapterRoots,
         CrateResolver,
+        ResolveError,
         classify_harness_path,
         classify_policy_path,
         default_resolver,
@@ -54,20 +51,24 @@ pub(crate) use self::{
     model::{PolicyFindings, SlotClass},
     resolution::selected_hint,
 };
-use crate::codegen::{HarnessApiResolution, resolve_harness_api_with};
+use crate::codegen::{HarnessApiResolution, RstestResolution, resolve_harness_api_with};
 
 /// The diagnostics one expansion boundary owns.
 ///
 /// The two API resolutions are what generated code consumes; the state is what
 /// diagnostics consume. They are separate because `scenarios!` classifies the
 /// *explicit* `harness` argument but generates against the path the runtime
-/// alias supplies.
+/// alias supplies. The resolved `rstest` path belongs to the same boundary
+/// because every generated test carries it, and one read per expansion stops a
+/// directory of scenarios from repeating the Cargo lookup.
 #[derive(Clone)]
 pub(crate) struct SharedPolicyDiagnostics {
     /// API resolution for the harness path generated against, if any.
     pub(crate) harness: Option<HarnessApiResolution>,
     /// API resolution for the supplied attribute-policy path, if any.
     pub(crate) attributes: Option<HarnessApiResolution>,
+    /// Cargo's answer about the consumer's `rstest` dependency.
+    rstest: RstestResolution,
     /// Classified slots, spans, and findings; absent for an API-only value.
     state: Option<DiagnosticState>,
 }
@@ -251,6 +252,7 @@ impl SharedPolicyDiagnostics {
         Self {
             harness: harness.map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
+            rstest: RstestResolution::read(resolver),
             state: None,
         }
     }
@@ -265,6 +267,13 @@ impl SharedPolicyDiagnostics {
             manifest_error = Some(error);
             AdapterRoots::read_or_absent(resolver)
         });
+        // The same Cargo state answers for every generated path, so an
+        // unreadable manifest is recorded here too: the boundary reports the
+        // cause rather than misreporting it as a missing dependency.
+        let rstest = RstestResolution::read(resolver);
+        if let RstestResolution::Unreadable(error) = &rstest {
+            manifest_error.get_or_insert_with(|| error.clone());
+        }
         let explicit_harness = request.explicit_harness();
         let attributes = request.attributes();
         let mut classify = |path: &syn::Path, is_harness: bool| {
@@ -286,6 +295,7 @@ impl SharedPolicyDiagnostics {
                 .effective_harness()
                 .map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
+            rstest,
             state: Some(DiagnosticState {
                 inputs,
                 manifest_error,
@@ -314,10 +324,13 @@ impl SharedPolicyDiagnostics {
     /// The errors this boundary would report, without emitting anything.
     ///
     /// A manifest failure comes first: it explains why no path could be
-    /// classified, so it replaces policy errors rather than accompanying them.
+    /// resolved, so it replaces policy errors rather than accompanying them.
     pub(crate) fn errors(&self) -> Option<TokenStream2> {
         self.manifest_error().or_else(|| self.policy_errors())
     }
+
+    /// The resolved `rstest` path generated tests must carry.
+    pub(crate) fn rstest(&self) -> &RstestResolution { &self.rstest }
 
     /// The unreadable-manifest error alone, if Cargo state could not be read.
     ///
@@ -327,21 +340,29 @@ impl SharedPolicyDiagnostics {
         let state = self.state.as_ref()?;
         let error = state.manifest_error.as_ref()?;
         let message = format!(
-            "rstest-bdd cannot read the Cargo manifest, so harness and \
-             attribute-policy paths cannot be resolved: {error}"
+            "rstest-bdd cannot read the Cargo manifest, so generated dependency \
+             paths cannot be resolved: {error}"
         );
         Some(syn::Error::new(proc_macro2::Span::call_site(), message).into_compile_error())
     }
 
-    /// The policy errors alone, without the manifest failure.
+    /// The errors decided for the boundary's generated tests.
+    ///
+    /// This is the missing-`rstest` error, when the expansion generates at
+    /// least one test, followed by the path findings. It is not the manifest
+    /// failure. An API-only value diagnoses nothing: no boundary ran, so it
+    /// owns no user-facing error even when Cargo could not name `rstest`.
     pub(crate) fn policy_errors(&self) -> Option<TokenStream2> {
-        self.state.as_ref().and_then(render::errors)
+        self.state.as_ref()?;
+        render::rstest_error(&self.rstest).or_else(|| self.state.as_ref().and_then(render::errors))
     }
 
     /// The warning tokens this boundary owns. Pure.
     ///
-    /// A boundary that reports an error emits no warnings, so a manifest
-    /// failure suppresses both channels here rather than relying on call order.
+    /// Policy errors suppress warnings structurally: the boundary returns
+    /// before reaching either channel. Only a manifest failure is suppressed
+    /// defensively here, so an accepted empty `scenarios!` expansion keeps its
+    /// warnings even when `rstest` is missing and no E003 was reported.
     pub(crate) fn warning_tokens(&self) -> TokenStream2 {
         if self.manifest_error().is_some() {
             return TokenStream2::new();
@@ -353,9 +374,10 @@ impl SharedPolicyDiagnostics {
 
     /// Emit the native warnings this boundary owns.
     ///
-    /// This is the command half: call it at most once per boundary, and only
-    /// when [`Self::errors`] is `None`, because nightly emission is a side
-    /// effect.
+    /// This is the command half: call it at most once per boundary, after the
+    /// boundary's last fallible step succeeds, because nightly emission is a
+    /// side effect. A manifest failure suppresses it defensively; policy
+    /// errors never reach it.
     pub(crate) fn emit_native_warnings(&self) {
         if self.manifest_error().is_some() {
             return;

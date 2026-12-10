@@ -27,7 +27,11 @@ use crate::{
     macros::scenario::paths::render_feature_path,
     parsing::{examples::ExampleTable, feature::ScenarioData, tags::TagExpression},
     return_classifier::{ReturnKind, classify_return_type},
-    utils::{ident::sanitize_ident, result_type::try_extract_result_error_type},
+    utils::{
+        fixtures::bind_wildcard_fixtures,
+        ident::sanitize_ident,
+        result_type::try_extract_result_error_type,
+    },
 };
 
 /// Context for generating a scenario test, capturing the feature file stem,
@@ -296,6 +300,10 @@ pub(super) fn generate_scenario_test(
         Err(error) => return error,
     };
     let harness_ref = ctx.effective_harness;
+
+    if let Err(err) = bind_wildcard_fixtures(&mut sig) {
+        return err.to_compile_error();
+    }
 
     // Decision D3: the embedded feature path is manifest-relative within the
     // crate and absolute otherwise. `rel_path` already has exactly that shape

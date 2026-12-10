@@ -9,6 +9,8 @@ mod definition;
 mod diagnostics;
 mod implementation;
 mod lifecycle;
+mod navigation;
+mod save_pipeline;
 mod text_document;
 pub mod util;
 mod workspace_metrics;

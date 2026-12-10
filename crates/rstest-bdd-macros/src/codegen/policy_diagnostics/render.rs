@@ -19,6 +19,7 @@ use super::{
     model::Framework,
     resolution::emitted_attributes,
 };
+use crate::codegen::RstestResolution;
 
 /// Turn the findings into channel-neutral warnings.
 ///
@@ -56,6 +57,23 @@ fn conflict_warning(state: &DiagnosticState) -> Option<RenderedWarning> {
         #[cfg(not(rstest_bdd_nightly))]
         marker: Marker::ConflictingHarnessAndPolicy,
     })
+}
+
+/// E003, spanned at the invocation that needs the dependency.
+///
+/// An unreadable Cargo state is a manifest failure and is reported elsewhere,
+/// never as a missing dependency.
+pub(super) fn rstest_error(rstest: &RstestResolution) -> Option<TokenStream2> {
+    match rstest {
+        RstestResolution::Missing => {
+            let error = syn::Error::new(
+                proc_macro2::Span::call_site(),
+                message::missing_rstest_dependency(),
+            );
+            Some(error.into_compile_error())
+        }
+        RstestResolution::Resolved(_) | RstestResolution::Unreadable(_) => None,
+    }
 }
 
 /// Build the errors this boundary must report, if any.

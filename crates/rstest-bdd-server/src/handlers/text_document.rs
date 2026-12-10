@@ -5,7 +5,7 @@ use tracing::{debug, warn};
 
 use crate::lsp::DidSaveTextDocumentParams;
 
-mod indexing_metrics;
+pub(in crate::handlers) mod indexing_metrics;
 mod rust_index_result;
 
 use indexing_metrics::{feature_indexing_outcome, record_indexing_outcome};
@@ -13,6 +13,7 @@ use rust_index_result::apply_rust_index_result;
 
 use super::{
     diagnostics::{FeatureDiagnosticPublication, publish_feature_diagnostics},
+    save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     util::has_extension,
     workspace_metrics::{record_deferred_save_depth, record_workspace_outcome},
 };
@@ -108,9 +109,18 @@ pub(super) fn apply_feature_index_result(
     index_result: Result<crate::indexing::FeatureFileIndex, FeatureIndexError>,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
-    match index_result {
-        Ok(index) => {
-            record_indexing_outcome("feature", "success");
+    apply_index_result(
+        SavePipeline {
+            state,
+            path,
+            diagnostic_publication,
+            outcomes: IndexOutcomeMapping {
+                operation: "feature",
+                outcome_for_error: feature_indexing_outcome,
+            },
+        },
+        index_result,
+        |state, path, index, publication| {
             debug!(
                 path = %path.display(),
                 steps = index.steps.len(),
@@ -122,18 +132,14 @@ pub(super) fn apply_feature_index_result(
             // bindings select a scope, so this mutation is the first point at
             // which a conflict can be announced without a read emitting it.
             state.report_scope_conflict(path);
-            if matches!(
-                diagnostic_publication,
-                FeatureDiagnosticPublication::Immediate
-            ) {
+            if matches!(publication, FeatureDiagnosticPublication::Immediate) {
                 publish_feature_diagnostics(state, path);
             }
-        }
-        Err(err) => {
-            record_indexing_outcome("feature", feature_indexing_outcome(&err));
+        },
+        |_state, path, err| {
             warn!(path = %path.display(), error = %err, "failed to index feature file");
-        }
-    }
+        },
+    );
 }
 
 /// Index a saved Rust file and publish its resulting diagnostics.

@@ -300,6 +300,48 @@ fn definition_matches_parameterized_patterns() {
     assert_eq!(locations.len(), 2, "expected two matching feature steps");
 }
 
+/// Definition lookups must use the source captured at index time.
+///
+/// Removing the file after indexing would make any disk re-read fail, so the
+/// surviving locations prove the handler answered from `FeatureFileIndex`.
+#[test]
+fn definition_uses_cached_source_after_feature_file_is_removed() {
+    let (dir, rust_path, state) = DefinitionTestScenario::new()
+        .with_feature(
+            "test.feature",
+            concat!(
+                "Feature: test\n",
+                "  Scenario: example\n",
+                "    Given a cached step\n",
+            ),
+        )
+        .with_rust_steps(concat!(
+            "use rstest_bdd_macros::given;\n",
+            "\n",
+            "#[given(\"a cached step\")]\n",
+            "fn a_cached_step() {}\n",
+        ))
+        .build();
+
+    let indexed_locations = get_definition_locations(&state, &rust_path, 3, 0)
+        .expect("definition response before removing the feature file");
+    assert!(
+        !indexed_locations.is_empty(),
+        "expected indexed feature locations before removing the file"
+    );
+
+    let feature_path = dir.path().join("test.feature");
+    std::fs::remove_file(&feature_path).expect("remove the indexed feature file");
+
+    let locations_after_removal = get_definition_locations(&state, &rust_path, 3, 0)
+        .expect("definition response after removing the feature file");
+
+    assert_eq!(
+        locations_after_removal, indexed_locations,
+        "definition locations must come from the indexed source, not disk"
+    );
+}
+
 #[test]
 fn definition_returns_none_for_non_rust_file() {
     let dir = TempDir::new().expect("temp dir");

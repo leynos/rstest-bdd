@@ -119,7 +119,8 @@ fn adapt_boundary(
     if is_async {
         signature.asyncness = Some(syn::parse_quote!(async));
     }
-    let generated_test_attrs = generate_test_attrs_with_boundary(attrs, policy, is_async);
+    let rstest = crate::codegen::RstestResolution::read(crate::codegen::default_resolver());
+    let generated_test_attrs = generate_test_attrs_with_boundary(attrs, policy, is_async, &rstest);
     let adapted_body = adapt_fallible_gpui_boundary(
         generated_test_attrs.uses_gpui_boundary,
         return_kind,

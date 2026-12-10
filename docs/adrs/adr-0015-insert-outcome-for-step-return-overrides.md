@@ -139,6 +139,17 @@ the second means the suite needs to disambiguate which fixture is meant.
 thread-local interim pattern superseded by ADR-0012, which provides the
 borrowing redesign related to this ADR's `StepContext` return-value change.
 
+### 2026-12-08: separate the insert command from its warning
+
+`StepContext::insert_value` is now a pure command for the ambiguity decision:
+it reports `AmbiguousIgnored` and emits no ambiguity diagnostic. A new
+`StepContext::insert_step_return` wrapper owns the localized ambiguity warning,
+and the generated scenario runner and parser-neutral runner call the wrapper.
+The three-outcome enum, its `#[must_use]` contract, and the runtime policy for
+ambiguous matches from this ADR are unchanged; only the location of the side
+effect moved, so the ambiguity path is testable from the outcome without
+capturing stderr.
+
 [adr-0011]: adr-0011-first-party-scenario-state-and-cleanup.md
 [adr-0012]: adr-0012-guard-based-stepcontext-borrowing.md
 [i514]: https://github.com/leynos/rstest-bdd/issues/514

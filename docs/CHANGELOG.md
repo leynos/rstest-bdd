@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Generated scenario tests now resolve the `rstest` attribute path from the
+  consuming manifest through `proc_macro_crate`, so a renamed `rstest`
+  dependency is addressed by its alias instead of failing with
+  `unresolved import rstest` in code the consumer never wrote. A consumer that
+  omits `rstest` now receives `rstest-bdd[E003]`, which names the missing
+  direct dependency and shows the manifest fix. `AttributePolicy`,
+  `TestAttribute`, and their canonical values are unchanged: adapters still
+  describe `rstest::rstest`, and the macro substitutes the consumer's resolved
+  root when it emits the attribute. See ADR-0031.
+
+- `cargo-bdd` now uses OrthoConfig v0.12.0. The four settings keep their file,
+  environment and command-line spellings and precedence. A field key overlapped
+  by a nested environment key, for example
+  `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED`, now fails with a conflict diagnostic
+  instead of being silently ignored, and the typed subcommand loader derives
+  `RequiredConfigSchema`. The imported v0.11.0 and v0.12.0 guides and their
+  provenance are recorded in `docs/ortho-config-v0-12-0-provenance.md`; the
+  [v0.8.0 migration guide](v0-8-0-migration-guide.md) covers the conflict and
+  its fix.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a
@@ -94,6 +114,13 @@
   name to have been built. This is additive: the existing `ProfileDestination`
   API is unchanged.
 
+- `rstest-bdd-harness::nested_cargo` now requires every artefact name a
+  preparation stamp records to be present exactly. It no longer reads a unit
+  built under a different metadata hash as the recorded unit's rebuild: the
+  hash identifies the compilation request, so a different hash names a
+  different request. An unchanged request reproduces its hash, which the
+  nested-Cargo suites rely on after `cargo clean -p`. No API changed.
+
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
   `find_step_with_mode` in favour of `lookup_step_with_metadata` and
@@ -133,6 +160,14 @@
   the type (`NoMatch`) or because multiple fixtures match (`AmbiguousIgnored`).
   The previous `None` conflated all three cases. Use `into_previous()` where
   the old `Option` behaviour is needed.
+- `StepContext::insert_value` is now a pure command for the ambiguity decision:
+  it reports ambiguity only as `InsertOutcome::AmbiguousIgnored` and emits no
+  ambiguity diagnostic. The new `StepContext::insert_step_return` wrapper
+  performs the same insert and emits the localized ambiguity warning. The
+  generated scenario runner and the parser-neutral runner call the wrapper, so
+  runtime behaviour is unchanged; direct callers that want the warning can call
+  the wrapper, and those that want the outcome alone can keep calling
+  `insert_value`.
 - Redesigned `StepContext` borrowing to be guard-based (ADR-0012): borrow
   methods take `&self`, so one step can hold mutable guards for distinct
   fixtures concurrently — including mutable harness context plus mutable world

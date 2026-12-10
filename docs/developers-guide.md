@@ -229,9 +229,9 @@ cache, so the tests that start a nested `cargo` resolve nothing while holding
 the shared package-cache lock. A failed fetch fails the target before any test
 starts.
 
-### One test execution per platform
+### One all-features test execution per platform
 
-The coverage job is the only test execution on Linux. It runs
+The coverage job is the only all-features test execution on Linux. It runs
 `cargo llvm-cov nextest --workspace --all-targets --all-features` under
 `RUSTFLAGS=-D warnings`, followed by one cheap
 `cargo test --doc --workspace --all-features` step, because
@@ -239,11 +239,41 @@ The coverage job is the only test execution on Linux. It runs
 There is no uninstrumented workspace test run beside it, and a contract rejects
 one.
 
-| Lane                        | Platform | Executed set                                                                                                                     |
-| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; Python suite; workflow contracts; published-GPUI scenario |
-| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                            |
-| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                       |
+One deliberately narrower execution sits beside it. `diagnostics` is a default
+feature of `rstest-bdd`, and every coverage lane enables it: the Linux step
+passes `--all-features`, and both Windows steps name `rstest-bdd/diagnostics`
+in the action's `features` list. The Linux `build-test` job therefore runs
+`cargo test -p rstest-bdd --all-targets --no-default-features` on pull
+requests, first with the `nested_fixture_preparation` filter and then over the
+crate's whole suite. The package selection is load-bearing: a workspace-wide
+`--no-default-features` leaves `diagnostics` on, because the other members
+depend on `rstest-bdd` with its defaults and Cargo unifies the feature back on.
+Two `cargo tree` probes make the leg self-checking: the default graph must show
+the `diagnostics` marker before the no-default graph is asserted free of it.
+
+The leg is a step of the required `build-test (linux, default features)` check,
+so it can red a pull request. It is not a duplicate of the coverage run: it
+selects one crate and a feature graph no coverage lane builds.
+`runner_placement_test.py` permits this one direct runner and rejects any other.
+`feature_off_lane_test.py` holds the contracts over the real workflow,
+`feature_off_lane_negative_test.py` the lane, command, and guard negatives, and
+`feature_off_shell_negative_test.py` the probe and shell negatives; together
+they cover the command, guard, budget, and detector. Like the Windows strict
+lane, it runs on pull requests only, so a semantic merge conflict that breaks
+the feature-off graph after the checks passed is not re-tested on the trunk;
+the PR check is the gate.
+[ADR-0013](adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step)
+and
+[ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md#2026-12-09-a-blocking-gate-builds-with-the-feature-off)
+carry dated addenda recording that this lane supersedes their earlier
+statements that no bespoke Linux test step exists and that no blocking gate
+builds with the feature off.
+
+| Lane                        | Platform | Executed set                                                                                                                                                                                     |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; `cargo test -p rstest-bdd --all-targets --no-default-features`; Python suite; workflow contracts; published-GPUI scenario |
+| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                                                                                            |
+| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                                                                                       |
 
 *Table: what each surviving lane executes.*
 
@@ -1214,6 +1244,28 @@ was recorded from. That rule pairs a `.d` record with the outputs rustc named
 for its stem, but the pairing only *discovers* which names belong together — it
 never decides that a tree is usable.
 
+The rule is exact, and that is deliberate. A unit name's metadata hash is a
+digest of the *compilation request* — features, compiler, profile, rustflags,
+dependencies — rather than of a rebuild generation, so an unchanged request
+reproduces its hash and a different hash names a different request. Measured on
+`rstest-bdd-policy`: `cargo build`, `cargo clean -p rstest-bdd-policy`, then
+`cargo build` reproduced the same `librstest_bdd_policy-<hash>.rlib`, and the
+second build did recompile. An earlier version treated a same-stem,
+same-suffix, same-directory name under another hash as the recorded name's
+rebuild. That is unsound: two feature variants of one crate in a shared profile
+differ only in the hash, so the surviving variant would satisfy a gate meant to
+prove the evicted one was built, and the timed assertion behind it would pay
+for the missing build inside its own deadline. The rule was introduced before
+`owned_packages` existed, when a sibling's designed `cargo clean -p` looked
+like an eviction; scoping each stamp to the packages its own preparation built
+removed that case. Regressions pin both directions:
+`a_surviving_feature_variant_does_not_answer_for_an_evicted_one` fixes the
+refusal at the artefact layer over the classic layout, and
+`two_feature_variants_in_one_profile_admit_only_the_recorded_request` fixes the
+same refusal over real Cargo builds while
+`an_unchanged_request_reproduces_its_recorded_paths` fixes the rebuild the rule
+must still admit.
+
 `.fingerprint` is covered by **both**, which is worth being precise about
 because it is easy to understate. It is checked for being populated, as part of
 the structural rule. It is also *recorded*: `record_names` walks every per-unit
@@ -1348,6 +1400,17 @@ harness's bounded runner keep their `PREPARATION_COMMAND_TIMEOUT` bound, while
 trybuild-driven preparation, which spawns its own nested `cargo`, is bounded
 only by the preparation test's nextest `slow-timeout`. Without `cargo-nextest`
 the target runs the same selection under `cargo test`.
+
+`make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` selects
+`profile.local-deep-queue` for that pass, which raises the preparation period
+to 480 m and the run ceiling to 1,440 m. A command-line setting reaches both
+preparation calls that `make test` makes. The opt-in applies to the warm-up
+only: the timed passes keep `profile.local`, so no assertion inherits a
+preparation ceiling. It also applies only to the `cargo-nextest` branch; the
+`cargo test` fallback has no profile selection and ignores
+`DEEP_QUEUE_PREPARE`. See
+[nextest configuration](#nextest-configuration-confignextesttoml) for the
+profile's limits and when to use it.
 
 `make nextest-run EXPR=...` runs a filtered selection in that same environment
 — the one the stamp records. **Filtered runs must use this target.** A
@@ -1609,9 +1672,10 @@ The file sets the timeout policy for the test suite:
 
   One preparation path is not bounded this way. `trybuild` spawns its own nested
   `cargo`, and its API offers no hook to bound or capture that child, so for
-  the trybuild families the preparation period (80 m, or 240 m under the
-  `local` profile) is the only bound and a wedged build is reported as a runner
-  slow-timeout without captured output.
+  the trybuild families the preparation period (80 m, 240 m under the `local`
+  profile, or 480 m under the opt-in `local-deep-queue` profile) is the only
+  bound and a wedged build is reported as a runner slow-timeout without
+  captured output.
 - The second override raises the `slow-timeout` to 180 s
   for `cargo-bdd::cli` and `cargo-bdd::invocation`. The smoke tests spawn
   `cargo` to build fixture crates and can legitimately exceed 60 s on cold
@@ -1642,25 +1706,39 @@ The file sets the timeout policy for the test suite:
   `step_macros_compile` was measured compiling steadily when 20 m expired. The
   `local` profile below gives the Makefile's passes 120 m instead. The strict
   60 s default remains in force elsewhere.
-- A fourth override raises the `slow-timeout` to 600 s for
+- A further override raises the `slow-timeout` to 600 s for
   `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
   `cargo` commands for dependency tracking, rebuilding, and file addition.
-- All seven overrides also place matching tests in a `cargo-spawning` test
-  group (`max-threads = 1`), so nested Cargo builds do not contend with each
-  other. The 140 m `global-timeout` is an operational ceiling sized for the
-  nested-fixture lane. R-6 takes the one cold compile from the preparation
-  override, where it is now paid, rather than from the compile tests' 20 m
-  hang-detector periods: `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for
-  preparation, one cold CLI invocation, the `binary_test_support_cargo` example
-  build, the rebuild lane's three scenarios and the prelude fixtures. The
-  projected cold-cache increase is about 19 s for each of roughly ten nested
-  invocations, or 7,750 s total. The configured 140 m ceiling is 8,400 s, which
-  leaves 650 s above that projection, exceeding the required 600 s reserve.
+- Another override raises the `slow-timeout` to 600 s for
+  `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
+  variants into one shared profile, evict one selectively, and rebuild the
+  first request in a disposable target. Each nested `cargo` command carries the
+  harness's 30-minute queue-aware bound; the 600 s period is a hang detector
+  for the whole test on CI, whose compile queue is short, not a budget for a
+  cold build.
+- All eight overrides also place matching tests, including
+  `variant_admission`, in a `cargo-spawning` test group (`max-threads = 1`), so
+  nested Cargo builds do not contend with each other. The 140 m
+  `global-timeout` is an operational ceiling sized for the nested-fixture lane.
+  R-6 takes the one cold compile from the preparation override, where it is now
+  paid, rather than from the compile tests' 20 m hang-detector periods:
+  `4,800 + 180 + 180 + 600 × 3 + 600 = 7,560 s` for preparation, one cold CLI
+  invocation, the `binary_test_support_cargo` example build, the rebuild lane's
+  three scenarios and the prelude fixtures. The projected cold-cache increase
+  is about 19 s for each of twelve nested invocations, or 7,788 s total. The
+  configured 140 m ceiling is 8,400 s, which leaves 612 s above that
+  projection, exceeding the required 600 s reserve.
   `nested_cargo_run_retains_cold_build_reserve` reads every period from the
   parsed configuration, so raising an override re-sizes the requirement it
   enforces. It does not rewrite this paragraph: the figures above are a
   snapshot that must be recalculated by hand when a period changes. A smaller
   raise can therefore pass the test while leaving the prose stale.
+
+  The `variant_admission` override is outside that projection: it is a harness
+  self-test that builds its own disposable target rather than one of the
+  prepared downstream families, so R-6 does not include it. Its 600 s default
+  period is a hang detector, and the `local` profile's 150 m period exists only
+  for the shared development queue.
 
   The `nested_cargo_env` contract joins the same serialized group, but it
   spawns shell stubs rather than a fixture build, so its period is a hang
@@ -1697,17 +1775,20 @@ Windows; use a TOML serializer for any broader configuration-writing need.
 
 - A `long` profile (`--profile long`) relaxes the limits further (180 s
   `slow-timeout`, 30 m `global-timeout`) for deliberately slow local runs.
-- A `local` profile (`--profile local`) is the one every nextest invocation
-  in the Makefile selects: both passes of `make test`,
-  `make prepare-nested-fixtures` and `make nextest-run`. Neither coverage
-  workflow runs those recipes. The profile raises the run's `global-timeout` to
-  360 m and, through its own `[[profile.local.overrides]]` entries, the
-  preparation tests' `slow-timeout` to 240 m and the four compile-test
-  binaries' to 120 m. nextest checks a profile's own overrides before
-  `profile.default.overrides`, so those entries win over the default ones for
-  the tests they match; everything else, including the 60 s hang detector, the
-  other per-binary periods and the `cargo-spawning` group, is inherited from
-  the default profile.
+- A `local` profile (`--profile local`) is the one every timed nextest
+  invocation in the Makefile selects: both passes of `make test` and
+  `make nextest-run`. `make prepare-nested-fixtures` also selects it unless the
+  deep queue opt-in below is set. Neither coverage workflow runs those recipes.
+  The profile raises the run's `global-timeout` to 360 m and, through its own
+  `[[profile.local.overrides]]` entries, the preparation tests' `slow-timeout`
+  to 240 m, the `rstest-bdd-harness::variant_admission` test's to 150 m, and
+  the four compile-test binaries' to 120 m. The variant-admission period covers
+  up to four nested commands, each with the harness's 30-minute queue-aware
+  bound, on a development host whose compile queue is deep. nextest checks a
+  profile's own overrides before `profile.default.overrides`, so those entries
+  win over the default ones for the tests they match; everything else,
+  including the 60 s hang detector, the other per-binary periods and the
+  `cargo-spawning` group, is inherited from the default profile.
 
   The profile exists for development hosts whose shared compile-admission queue
   is hundreds of requests deep. Every nested `rustc` waits there for a slot,
@@ -1724,12 +1805,31 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   `local_profile_outlasts_the_default_compile_test_budget` pin the values and
   require each to exceed the default profile's.
 
+  When even 240 m is not enough, an operator can opt the preparation pass into
+  `profile.local-deep-queue` with `make test DEEP_QUEUE_PREPARE=1` (or
+  `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1`). That profile inherits
+  the default profile's setup scripts and unrelated settings, and sets only two
+  ceilings: a 480 m `slow-timeout` for the preparation tests and a 1,440 m
+  `global-timeout`. The opt-in is exact — only `1` selects it — and it applies
+  to `prepare-nested-fixtures` alone; both timed passes and `make nextest-run`
+  keep `profile.local`. Both deeper ceilings still count admission wait, and
+  the run ceiling is shared by the preparation tests that the `cargo-spawning`
+  group serializes. The opt-in cannot extend the 25 m
+  `PREPARATION_COMMAND_TIMEOUT`, the three-command limit it is sized against,
+  or any timed test's period. If the warm-up still fails under the deeper
+  ceilings, retry when the host is less busy and record the queue depth and
+  per-family timings rather than raising the limits again; no supported queue
+  depth is claimed.
+  `deep_queue_profile_outlasts_both_standard_preparation_budgets` and
+  `deep_queue_preparation_period_keeps_the_command_bound_below_it` pin the
+  values and the ordering.
+
 The `nextest_config` integration contract reads profiles through one generalized
 `profile_global_timeout` reader in its support module, which serves the
-default, long and local profiles and builds the dotted-path error a missing or
-mistyped key needs. `profile_overrides` reads a named profile's override list
-the same way. Keep those readers within the test module rather than reusing
-them for unrelated configuration or production code.
+default, long, local and local-deep-queue profiles and builds the dotted-path
+error a missing or mistyped key needs. `profile_overrides` reads a named
+profile's override list the same way. Keep those readers within the test module
+rather than reusing them for unrelated configuration or production code.
 
 When adding a test binary that shells out to `cargo`, extend the relevant
 override's `filter` expression rather than raising the default `slow-timeout`:
@@ -1749,14 +1849,15 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Tier                     | What it bounds                     | Where it is set                                                                         | Current value                                                                |
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
-| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under the `local` profile                                        |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under the `local` profile                                       |
+| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                    |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
-| Job `timeout-minutes`    | the whole job                      | the coverage jobs in `ci.yml` and `coverage-main.yml`                                   | 240 m                                                                        |
+| Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
-default-profile values alone.
+default-profile values alone. The `local-deep-queue` values apply only to the
+opt-in preparation pass and are not part of the CI ladder.
 
 Each tier must sit above the one before it. If the watchdog sits below the
 nextest global timeout, as it did until this was written, the run is killed
@@ -1815,9 +1916,16 @@ after on run 33971821695, against 37 m 34 s before and 30 m 59 s after on the
 cold run that carried this change, where the published-GPUI fixture check and
 end-to-end scenario took 8 m 19 s and 13 m 07 s rather than about three minutes
 each. Just over 68 minutes of that job lay outside the watchdog's window. The
-ceiling is therefore 165 m + 75 m = 240 m. A job ceiling merely above the
-watchdog would cancel the run before the watchdog could report it, and a
-cancellation discards the log that would have explained the overrun.
+coverage lane's ceiling is therefore 165 m + 75 m = 240 m.
+
+The blocking `--no-default-features` leg runs after coverage and outside the
+watchdog's window, so the job ceiling adds its own 90-minute `timeout-minutes`:
+240 m + 90 m = 330 m. That step budget is the outermost bound for the leg; the
+job timer stays above it, so an overrun is reported by the step rather than as
+a cancelled job whose log is discarded. The ceiling belongs to the shared
+`build-test` job, so the two Windows lanes inherit it; their own 165-minute
+coverage watchdog still bounds their runs, and neither carries the feature-off
+step.
 
 ### The cargo watchdog is the tier nobody expects
 
@@ -2381,6 +2489,14 @@ accepts, and checks the pool rule at both ends of the machine range. It runs
 the pass rather than reading the configured values, because a pool pinned to
 one worker still satisfies every string assertion.
 
+The df12 pass (`$(DF12_PYLINT)`) uses the same pool rule. It runs
+`df12-python-lints` pinned by `DF12_PYTHON_LINTS_REF` to commit
+`390ab091270cc3f70ac013deee8ed16f5180d802`, the revision that registers the
+plugin's checkers once, so a multi-worker run reports each message once instead
+of once per worker. The gate test expands the command and requires the `-j`
+flag it carries, and runs the pass over six probe modules at a width that gives
+two workers, requiring exactly one `C9102` per module.
+
 ## Python docstring coverage (interrogate)
 
 `make lint-python` first runs `make interrogate`, which requires a docstring on
@@ -2421,11 +2537,34 @@ test files.
 The helper modules — `workflow_support`, `cache_step_support`,
 `workflow_queries`, `publish_report_support`, `lockfile_refresh_support`,
 `lading_pins`, `timeout_budgets`, `nextest_config`, `strict_workflow_loader`,
-`pull_request_reach`, `guard_conditions`, `coverage_support`,
-`coverage_lane_pairs`, `runner_label_support`, and `job_name_support` — are
-private to the directory. They are importable only because pytest puts the test
-directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
-them.
+`pull_request_reach`, `guard_conditions`, `feature_off_lane`,
+`feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
+`feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
+`runner_label_support`, and `job_name_support` — are private to the directory.
+They are importable only because pytest puts the test directory on `sys.path`,
+and nothing outside `tests/workflow_contracts` imports them.
+
+`feature_off_lane` owns the identity, the pull-request guard, and the one
+direct-runner exemption `runner_placement_test` consumes for the blocking
+`--no-default-features` lane in `ci.yml`; it locates the step by name rather
+than by its flags. `feature_off_commands` owns the command shape: exactly the
+runtime package, every target, no default features, the preparation filter
+before an unfiltered suite, no widening, explicit-feature, `--no-run`, or help
+flag, and the `set -euo pipefail` declaration the probes rely on.
+`feature_off_probes` owns the two `cargo tree --depth 0 --format '{f}'` probes,
+their exact command binding, the inversion check, and the separate positive and
+rejecting assertions they feed. `feature_off_shell` owns the shared script
+reading and the conservative shell assertion analysis: continuation-joined
+lines, exit-status handlers, and rejection of compound operators, nested
+control flow, backgrounded or piped assertions, and conditional or
+function-bodied contexts. `feature_off_fixtures` holds the synthetic script and
+step shared by the two test modules. `feature_off_lane_test` exercises the
+repository's real workflow; `feature_off_lane_negative_test` covers the
+lane-identity, command, and guard negatives, and
+`feature_off_shell_negative_test` covers the probe and shell assertion
+negatives, including missing, duplicated, flag-lost, widened, filtered,
+detached-probe, quoted, and assertion-lost cases, so the single correct
+instance cannot make a broken detector look green.
 
 `cache_step_support` owns the anatomy of a cache step: the approved action and
 its pinned ref, the predicates that recognize a restore or save step, the guard
@@ -3017,6 +3156,17 @@ that escape hatch when the intended fixture name starts with an underscore or
 otherwise differs from the Rust parameter name. When the classifier must build
 a new identifier for a normalized implicit fixture name, preserve the original
 parameter span so diagnostics still point at the user-written parameter.
+
+### Scenario fixture binding
+
+Scenario signatures bind fixture arguments in two phases.
+`bind_wildcard_fixtures()` first rewrites a `_` pattern to the synthetic
+identifier `__rstest_bdd_fixture_{n}` when `#[from(...)]` supplies the fixture
+source, and rejects a wildcard without `#[from(...)]` or a pattern that is
+neither an identifier nor a wildcard. `extract_function_fixtures()` then reads
+the bound signature without mutating it and derives the fixture names, prelude,
+inserts, and postlude. Both `#[scenario]` and `scenarios!` call the functions
+in that order; never call the extractor on an unbound signature.
 
 ### Wrapper argument model
 
@@ -3629,6 +3779,16 @@ answers once, the recognition predicates are pure over them, and evidence
 classification performs one further fallible read (`is_direct_dependency`). An
 unreadable manifest is reported rather than folded into "not recognized".
 
+`codegen::rstest` owns the consumer-resolved path the macro emits:
+`RstestResolution::read` reads the consuming crate's `rstest` dependency
+through the same injected `CrateResolver`, so renamed, missing, and unreadable
+answers are testable without a manifest. `SharedPolicyDiagnostics` stores the
+answer beside the adapter resolutions, and `ScenarioConfig` generation reads it
+back, so one read per expansion produces every generated test's attribute.
+`AttributePolicy`, `TestAttribute`, and their canonical values stay untouched:
+the policy layer describes what an adapter expects, and the macro substitutes
+the consumer's actual root.
+
 Keep each helper single-purpose by preserving that split. Classification turns
 one supplied `syn::Path` into a `SlotClass` or a `ResolveError`; the model
 decides findings from the classified inputs; the renderer turns findings into
@@ -3651,9 +3811,10 @@ The pair may be reached from exactly two places, the two expansion boundaries:
 - `expand_scenarios_tokens` in
   `crates/rstest-bdd-macros/src/macros/scenarios/mod.rs`.
 
-Direct code generation never emits. Where `codegen::scenario` needs the API
-paths a caller supplied, it uses `SharedPolicyDiagnostics::resolve_api`, which
-resolves the harness and attribute-policy API paths without producing findings.
+Direct code generation never emits. Where `codegen::scenario` needs the paths a
+caller supplied, it uses `SharedPolicyDiagnostics::resolve_api`, which resolves
+the harness and attribute-policy API paths, and the `rstest` root, without
+producing findings.
 
 Scenario generation beneath a boundary must never re-resolve or re-emit: on
 nightly the emission is a side-effecting `.emit()` call, so a second one would
@@ -3662,10 +3823,11 @@ duplicate the warning rather than be collapsed.
 ##### Composition
 
 `SharedPolicyDiagnostics` composes each boundary's work. The value carries the
-two `HarnessApiResolution`s that generated code consumes and, separately, the
-classified inputs and decided findings that diagnostics consume. They are
-separate because `scenarios!` classifies the *explicit* `harness` argument but
-generates against the path the runtime alias supplies.
+two `HarnessApiResolution`s and the resolved `RstestResolution` that generated
+code consumes and, separately, the classified inputs and decided findings that
+diagnostics consume. They are separate because `scenarios!` classifies the
+*explicit* `harness` argument but generates against the path the runtime alias
+supplies.
 
 Three constructors cover the permitted uses:
 
@@ -3697,13 +3859,15 @@ nothing: rustc's handling of lints beside a `compile_error!` varies, both error
 messages already carry the fix where one applies, and a nightly warning that
 has already been printed cannot be withdrawn.
 
-The two classes of error are decided separately. A manifest failure is never
-excused by an empty result, so `scenarios!` checks `manifest_error()` before
-its empty-expansion return, while `E001` and `E002` remain decided per
-generated test (decision D46). Warning emission also suppresses itself when the
-boundary carries a manifest failure, so the invariant does not rest on call
-order alone. A generated feature error is handled by the expansion, which
-checks it before emitting.
+The error classes are decided separately. A manifest failure is never excused
+by an empty result, so `scenarios!` checks `manifest_error()` before its
+empty-expansion return, while `E001`, `E002`, and `E003` remain decided per
+generated test (decision D46). `policy_errors()` reports a missing `rstest`
+dependency before the path findings, and an unreadable `rstest` read is folded
+into `manifest_error()` so its Cargo cause is preserved rather than reported as
+a missing dependency. Warning emission suppresses itself whenever any error
+fires, so the invariant does not rest on call order alone. A generated feature
+error is handled by the expansion, which checks it before emitting.
 
 ##### Packaged-fixture staging
 
@@ -3937,6 +4101,35 @@ which `prepare_publish`-only tests cannot observe:
   suite: an unimplemented/unused step yields a non-empty `publishDiagnostics`,
   and resolving it re-publishes an empty array for the same URI.
 
+## Canonical save-pipeline result application: `apply_index_result`
+
+`rstest_bdd_server::handlers::save_pipeline::apply_index_result` is the single
+skeleton for applying a completed file-index result. It matches the result,
+records the indexing metric on both arms, and dispatches to the pipeline's own
+success or error closure. Feature and Rust saves differ only in their state
+mutation, logging, and diagnostic publication.
+
+- **Ownership:** the helper, its `SavePipeline` context, and its
+  `IndexOutcomeMapping` configuration live in `handlers/save_pipeline.rs` and
+  are owned by the handler layer. None is re-exported from `handlers`.
+- **Permitted call-sites:** `apply_feature_index_result` in
+  `handlers/text_document.rs` and `apply_rust_index_result` in
+  `handlers/text_document/rust_index_result.rs`, the latter reached through
+  `apply_rust_source_index_result`. New save pipelines must delegate to the
+  helper instead of repeating the match-and-record sequence.
+- **Composition rules:** each caller supplies its metric operation label, its
+  error-to-outcome mapping, and its success and error closures. The helper owns
+  only the outcome recording; the closures own state updates, per-item
+  diagnostics, logging, and the publish gate. Clearing stale diagnostics stays
+  in the error closure, which is why the Rust pipeline clears and the feature
+  pipeline does not.
+
+The metric taxonomy — operation and outcome label values, the Rust
+`recoverable-diagnostic` count, and the registered counter shape — is pinned by
+`crates/rstest-bdd-server/src/handlers/text_document/tests/metrics.rs`. The
+helper's one-outcome, one-dispatch invariant is pinned by a `proptest` in
+`handlers/save_pipeline.rs`.
+
 ## Smoke LSP definition indexing sequence
 
 The definition-location smoke test must complete workspace indexing before it
@@ -4023,6 +4216,27 @@ and [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 Keep configuration types in the application crate and pass validated values
 into existing handlers.
 
+The dependency is OrthoConfig v0.12.0. Its typed subcommand loaders require
+`RequiredConfigSchema`; the `OrthoConfig` derive supplies it, and the private
+`merge_from_sources` bound names it. Do not add Clap's optional `=<BOOL>` value
+form to the four boolean flags: the shipped flags use the presence-only
+`SetTrue` action, the baseline-output fixture freezes their help text, and the
+v0.12.0 explicit-value rule is already pinned through a test-only command with
+the same argument ids. A field key overlapped by a nested environment key is a
+configuration error in v0.12.0; the test
+`config::tests::a_nested_environment_key_beneath_a_boolean_field_is_rejected`
+pins the diagnostic.
+
+The private `AbsoluteHomeEnv<S>` in `crates/cargo-bdd/src/config.rs` wraps the
+process discovery source. It resolves a relative or drive-less rooted `HOME` or
+`USERPROFILE` against the discovery working directory before OrthoConfig
+v0.12's subcommand path discovery sees them, which would otherwise treat such a
+value as unusable. Do not pass raw `ProcessEnv` to subcommand discovery; use
+`ConfigSources::process`, which installs the adapter. The adapter tests are
+`config::tests::discovery::*`, and
+[design §3.6a](rstest-bdd-design.md#36a-cargo-bdd-configuration-boundary-adr-0026)
+records the rule.
+
 The workspace lockfile keeps `cargo-platform` at v0.3.2 because v0.3.3 raises
 the MSRV of library crates that reach it through `cargo_metadata`. This holds
 only for builds that resolve through this repository's lockfile: a downstream
@@ -4030,10 +4244,12 @@ consumer has its own, in which the caret requirement still admits v0.3.3.
 Re-run the Rust 1.88 library check before updating this transitive dependency.
 
 Configuration unit tests use OrthoConfig's `_with_sources` entry points,
-`MapEnv`, and an explicit file-discovery context. Binary-level checks launch
-isolated child processes, so tests never mutate the test runner's environment.
-The `ConfigFixture` in `crates/cargo-bdd/src/config/tests.rs` and the
-`IsolatedWorkspace` fixture in `crates/cargo-bdd/tests/invocation.rs` are
+`MapEnv`, and an explicit file-discovery context. The explicit-value case
+supplies a test-only Clap command with the production argument ids, because the
+shipped presence-only flags cannot express the value form. Binary-level checks
+launch isolated child processes, so tests never mutate the test runner's
+environment. The `ConfigFixture` in `crates/cargo-bdd/src/config/tests.rs` and
+the `IsolatedWorkspace` fixture in `crates/cargo-bdd/tests/invocation.rs` are
 private to their respective test modules; keep them local rather than promoting
 them to shared test support. The baseline fixture pins the existing flat CLI's
 exact output, status and streams when no configuration is present.
@@ -4432,12 +4648,17 @@ The old `Option` return collapsed the last two into the same `None` as a
 successful insert that displaced nothing, which is why a silently discarded
 step return was invisible at the call site.
 
-Two points matter when touching this code:
+Three points matter when touching this code:
 
+- `insert_value` is a pure command for the ambiguity decision: it reports
+  `AmbiguousIgnored` without emitting an ambiguity diagnostic, so the ambiguity
+  path is testable from the outcome alone. `insert_step_return` wraps it and
+  owns the localized ambiguity warning. The generated scenario runner and the
+  parser-neutral runner call the wrapper.
 - `InsertOutcome` is `#[must_use]`. The generated scenario runner is the one
   place where dropping the outcome is correct, and it says so explicitly with
-  `let _ = ctx.insert_value(…)` rather than relying on an implicit discard.
-  Suppressing the warning anywhere else should be justified in review.
+  `let _ = ctx.insert_step_return(…)` rather than relying on an implicit
+  discard. Suppressing the warning anywhere else should be justified in review.
 - Prefer the accessors over matching where the distinction does not matter.
   `into_previous()` consumes the outcome and yields the displaced override —
   the old `Option` result exactly — and `is_inserted()` answers the boolean
@@ -4471,6 +4692,45 @@ no extension.
 Invariants (ASCII-case insensitivity, rejection of differing extensions, and
 behaviour for missing, repeated, and trailing dots) are pinned by the property
 suite in `crates/rstest-bdd-server/tests/has_extension_props.rs`.
+
+### Navigation handler template: `run_navigation_handler`
+
+`rstest_bdd_server::handlers::navigation::run_navigation_handler` is the single
+template for LSP navigation requests. It owns the URI-to-path guard, the
+`has_extension` check, the cursor-lookup guard, the empty-result guard, and
+response wrapping. The definition and implementation handlers supply the domain
+seams as closures.
+
+- **Ownership:** the template, its `NavigationRequest` (client inputs, server
+  state, accepted extension, and guard reporter), and the `NavigationGuard`
+  decision enum live in `handlers/navigation.rs` and are owned by the
+  language-server handler layer. The module stays private to `handlers`; none
+  of these items is re-exported.
+- **Permitted call-sites:** `handle_definition` and `handle_implementation`. A
+  new navigation handler must reuse the template rather than copy the guard
+  sequence.
+- **Composition rules:** the caller supplies the accepted extension, a
+  `report_guard` function, a lookup closure that turns a path and cursor
+  position into a domain item, a collect closure that returns matching
+  locations, and a wrap closure that selects the response variant. The lookup
+  and collect closures keep the domain matching logic, the implementation-side
+  feature-index fetch, the cursor-miss logging, and the debug fields (`pattern`,
+  `step_text`, and `count`); the template must not absorb them. `report_guard`
+  is written in the handler's own module, so guard events keep the original
+  `handlers::definition` and `handlers::implementation` tracing targets instead
+  of taking the template's module; the template never logs a guard itself.
+  Keeping the lookup miss in the caller is what lets an unindexed feature file
+  report only its missing index instead of an additional cursor miss.
+
+The contract is pinned by the behavioural suites in
+`crates/rstest-bdd-server/tests/definition_navigation.rs` and
+`crates/rstest-bdd-server/tests/implementation_navigation.rs`, which cover
+empty, single-match, multi-match, keyword-filtered, parameterized, `And`/`But`
+resolution, and unindexed-file cases. The guard tracing targets, the non-file
+and wrong-kind guard messages, and the unindexed-file log sequence are pinned
+by the `navigation_logging.rs` suite in `crates/rstest-bdd-server/tests/`. The
+template's guard and dispatch invariant is pinned by a `proptest` in
+`handlers/navigation.rs`.
 
 ## Feature-file rebuild invalidation conventions (roadmap 10.3.3)
 
@@ -4867,6 +5127,14 @@ to `index_feature_source`, avoiding a second read and a race with the editor's
 on-disk write. `index_feature_source` applies the canonical trailing-newline
 normalization before parsing.
 
+Navigation reads must use the retained index rather than the filesystem.
+`FeatureFileIndex::source` holds the same normalized text the indexer parsed,
+so every handler that maps an indexed span back to an LSP range — including
+`handlers/definition.rs` — converts against `feature_index.source`. A re-read
+would step outside the `WorkspaceRoot` boundary and could observe text newer
+than the indexed steps, shifting the reported ranges away from the spans they
+describe.
+
 ### Bounded indexing metrics
 
 The on-save handlers record the counter `rstest_bdd_server_indexing_total` with
@@ -5014,11 +5282,15 @@ control beside it so a harness that cancelled everything is caught too.
 `make test` runs the workspace under `--all-features` and then a
 `--no-default-features -p rstest-bdd` leg. The second leg is not redundant with
 the Windows job in `.github/workflows/ci.yml`, which passes
-`with-default-features: false` *and* `strict-compile-time-validation`: that is
-a different configuration, and `ci.yml` never invokes `make test` at all. The
-runner's `--no-default-features` obligation (INV-2) is that the bypassed step
-sequence is complete without the default features, so the leg runs the `runner`
-filter in that configuration rather than only compiling it.
+`with-default-features: false` *and* names `rstest-bdd/diagnostics` plus
+`strict-compile-time-validation` in its `features` list: that lane measures a
+different graph, with `diagnostics` still on. `ci.yml` never invokes
+`make test`, but since issue #957 the required Linux `build-test` job runs the
+same package and flags directly with `cargo test`, preparation filter first, so
+a pull request that breaks the feature-off build cannot merge. The runner's
+`--no-default-features` obligation (INV-2) is that the bypassed step sequence
+is complete without the default features, so the leg runs the `runner` filter
+in that configuration rather than only compiling it.
 
 For a focused run during development:
 

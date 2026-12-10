@@ -48,14 +48,23 @@
   the v0.6.0 release changes.
 - [v0.7.0 migration guide](v0-7-0-migration-guide.md) helps users adopt the
   v0.7.0 scoped-vocabulary and named-capture contracts.
-- [OrthoConfig user's guide](../vendor/ortho-config-v0-10-0/docs/users-guide.md)
+- [v0.8.0 migration guide](v0-8-0-migration-guide.md) helps users migrate the
+  `cargo-bdd` configuration conflict introduced by OrthoConfig v0.12.0.
+- [OrthoConfig user's guide](../vendor/ortho-config-v0-12-0/docs/users-guide.md)
   is the link-preserving mirror of the imported upstream guide to configuring a
-  command-line application with OrthoConfig v0.10.0.
-- [OrthoConfig v0.10.0 migration guide](../vendor/ortho-config-v0-10-0/docs/v0-10-0-migration-guide.md)
+  command-line application with OrthoConfig v0.12.0.
+- [OrthoConfig v0.11.0 migration guide](../vendor/ortho-config-v0-12-0/docs/v0-11-0-migration-guide.md)
   is the link-preserving mirror of the imported upstream guide to moving an
-  application from OrthoConfig v0.9.0 to v0.10.0.
-- [Provenance of the imported OrthoConfig guides](ortho-config-v0-10-0-provenance.md)
-  records the release, commit, paths, and checksums of those two imports.
+  application from OrthoConfig v0.10.0 to v0.11.0.
+- [OrthoConfig v0.12.0 migration guide](../vendor/ortho-config-v0-12-0/docs/v0-12-0-migration-guide.md)
+  is the link-preserving mirror of the imported upstream guide to moving an
+  application from OrthoConfig v0.11.0 to v0.12.0.
+- [Provenance of the imported OrthoConfig v0.12.0 guides](ortho-config-v0-12-0-provenance.md)
+  records the release, commit, paths, link mappings, and checksums of those
+  three imports.
+- [OrthoConfig v0.10.0 migration guide](../vendor/ortho-config-v0-10-0/docs/v0-10-0-migration-guide.md)
+  and [its provenance](ortho-config-v0-10-0-provenance.md) are the retained
+  historical import from the previous release.
 - [Releasing crates](releasing-crates.md) documents the release and publication
   process for workspace crates.
 - [Lading user guide](lading-users-guide.md) documents the `lading` release
@@ -158,6 +167,9 @@
 - [ADR 0030: run nested Cargo offline in tests][adr-0030] records the
   three-layer offline contract: a prefetch, evidence at every spawn, Cargo's
   `[env]` default, and the Linux network-namespace proof profile.
+- [ADR 0031: resolve the generated `rstest` attribute path through
+  `proc_macro_crate`][adr-0031] records renamed-dependency support and the
+  `rstest-bdd[E003]` missing-dependency diagnostic.
 
 ## Execution plans
 
@@ -188,6 +200,7 @@
 [adr-0028]: adrs/adr-0028-publish-a-facade-prelude.md
 [adr-0029]: adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md
 [adr-0030]: adrs/adr-0030-offline-nested-cargo-test-contract.md
+[adr-0031]: adrs/adr-0031-resolve-the-rstest-attribute-path.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

@@ -16,11 +16,11 @@ slow-timeout = { period = "60s", terminate-after = 1, grace-period = "5s" }
 # takes the one cold compile from the preparation override (80 m), where it is
 # now paid, rather than from the compile tests' 20 m hang-detector periods:
 # preparation 4800 + CLI 180 + binary_test_support example build 180 + rebuild
-# 3 x 600 + prelude 600 = 7560 s. Adding 19 s across ten cold invocations gives
-# 7750 s. A 140 m (8400 s) ceiling leaves 650 s for that scenario, exceeding
-# the required ten-minute reserve. The `nested_cargo_env` lane is serialized
-# with its siblings but spawns shell stubs rather than a fixture build, so it
-# adds no cold-build cost and is not part of the projection.
+# 3 x 600 + prelude 600 = 7560 s. Adding 19 s across twelve cold invocations
+# gives 7788 s. A 140 m (8400 s) ceiling leaves 612 s for that scenario,
+# exceeding the required ten-minute reserve. The `nested_cargo_env` lane is
+# serialized with its siblings but spawns shell stubs rather than a fixture
+# build, so it adds no cold-build cost and is not part of the projection.
 # This is an operational ceiling, NOT a sum of every per-test maximum: nextest
 # applies overrides per test, not per binary. Tests still terminate at their
 # own limits; increasing this ceiling adds no passing-run latency. The 165 m CI
@@ -42,6 +42,8 @@ setup = [
     "ui-lints",
     "macros-direct",
     "prelude-only",
+    "renamed-rstest",
+    "missing-rstest",
 ]
 
 [test-groups.cargo-spawning]
@@ -148,6 +150,17 @@ slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.default.overrides]]
+# The variant-admission regression builds a tiny fixture crate three times —
+# once per feature selection and once more to reproduce the first request —
+# into a temporary target directory under `CARGO_TARGET_TMPDIR`. Each command
+# carries its own 300 s bound in the harness, so this period only guards the
+# combined worst case on a host whose shared compile-admission queue is deep.
+# It joins the serialized lane so it cannot overlap another nested-Cargo test.
+filter = "binary_id(rstest-bdd-harness::variant_admission)"
+slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
+[[profile.default.overrides]]
 # trybuild-based compile tests invoke `cargo build` against a large dependency
 # tree; on cold caches this can legitimately exceed the default 60 s limit.
 # Allow the full fixture set to rebuild without treating slow, healthy compiler
@@ -198,23 +211,25 @@ slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [[profile.default.overrides]]
-# The prelude fixtures compile and run two standalone consumer crates through
-# the shared nested-Cargo helper: one naming only `rstest-bdd` and `rstest`,
-# one naming the macro crate directly. Each command carries its own wall-clock
-# bound in the harness (300 s for a run, with a named failure), so this
-# override only guards the test against the combined worst case. The cold
-# dependency graph belongs to the family's `nested_fixture_preparation` test,
-# which the first override schedules ahead of these assertions.
+# The prelude fixtures compile and run standalone consumer crates through the
+# shared nested-Cargo helper: one naming only `rstest-bdd` and `rstest`, one
+# naming the macro crate directly, one renaming `rstest`, and one omitting it
+# so its test fails with the actionable diagnostic. Each command carries its
+# own wall-clock bound in the harness (300 s for a run, with a named failure),
+# so this override only guards the test against the combined worst case. The
+# cold dependency graph belongs to the family's `nested_fixture_preparation`
+# test, which the first override schedules ahead of these assertions.
 filter = "binary_id(rstest-bdd::prelude_fixture)"
 slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
 [profile.local]
-# The profile every nextest invocation in the Makefile selects: `make test`'s
-# two passes, `make prepare-nested-fixtures` and `make nextest-run`. It exists
-# for development hosts whose shared compile-admission queue is hundreds of
-# requests deep, where every nested `rustc` waits for a slot and the waiting
-# counts against nextest's clocks. Measured on such a host with up to 359
+# The profile every timed nextest invocation in the Makefile selects:
+# `make test`'s two passes and `make nextest-run`. `make
+# prepare-nested-fixtures` also selects it unless the deep queue opt-in below
+# is set. It exists for development hosts whose shared compile-admission queue
+# is hundreds of requests deep, where every nested `rustc` waits for a slot and
+# the waiting counts against nextest's clocks. Measured on such a host with up to 359
 # requests queued ahead: the preparation pass took 8,807 s, the
 # `rstest-bdd::trybuild_macros` preparation alone 3,292 s, and the warm, timed
 # `step_macros_compile` was still compiling fixtures, steadily, when the default
@@ -251,6 +266,55 @@ priority = 100
 filter = "binary_id(rstest-bdd-harness-tokio::macro_compile) | binary_id(rstest-bdd-harness-gpui::macro_compile) | binary_id(rstest-bdd::trybuild_macros) | binary_id(rstest-bdd-server::workspace_discovery_compile)"
 slow-timeout = { period = "120m", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
+
+[[profile.local.overrides]]
+# The variant-admission test's nested fixture builds queue behind the shared
+# compile-admission pool on a loaded development host. Its harness gives each
+# command a 30-minute hang bound and the test runs up to four, so this local
+# period keeps a healthy queued build inside the test's budget. The default
+# profile keeps its 600 s period for CI, where the queue is short; no CI limit
+# moves here.
+filter = "binary_id(rstest-bdd-harness::variant_admission)"
+slow-timeout = { period = "150m", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
+[profile.local-deep-queue]
+# Opt-in profile for `make test DEEP_QUEUE_PREPARE=1`, selected only by
+# `prepare-nested-fixtures`. A custom profile inherits `profile.default`'s
+# setup scripts and hang detectors, so this profile declares only the two
+# preparation ceilings it changes plus the preparation override's scheduling.
+# It is not a superset of `profile.local`: the local 240 m preparation, 150 m
+# variant-admission and 120 m compile-test overrides do not apply here, and
+# any non-preparation test that joined this pass would receive the default
+# profile's periods. The preparation pass runs no timed assertions, so only
+# the default-profile script setup is relied on.
+#
+# `profile.local`'s 240 m period is sized for a preparation pass behind a few
+# hundred compile requests. On a host with a deeper, longer-lived queue the
+# trybuild family's nested `cargo` can still be issuing fresh `rustc` requests
+# when that period expires: issue 1020 records a run killed at 240 m with
+# 400-555 requests queued and the admission supervisor healthy. The per-test
+# period below doubles that budget, and the run ceiling leaves room for the
+# preparation tests that follow it in the serialized lane. Both are operating
+# ceilings, not predictions for a particular queue depth, and both still count
+# admission wait. The harness's 25 m `PREPARATION_COMMAND_TIMEOUT` is
+# unchanged and still fires first for every command the harness owns; the
+# trybuild families spawn their own nested `cargo`, so this period remains
+# their only bound.
+#
+# A failed warm-up is still a failed gate: these longer ceilings delay the
+# failure report, they do not suppress it. The default, local, long and
+# offline-proof profiles keep their existing values.
+global-timeout = "1440m"
+
+[[profile.local-deep-queue.overrides]]
+# Must stay first, for the same reason as the other preparation overrides: a
+# preparation test lives in the same binary as the compile tests, and nextest
+# applies the first override that matches a test and configures a setting.
+filter = "test(/nested_fixture_preparation$/)"
+slow-timeout = { period = "480m", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+priority = 100
 
 [profile.long]
 slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
@@ -356,4 +420,24 @@ command = [
     "--offline",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/prelude_only/Cargo.toml",
+]
+
+[scripts.setup.renamed-rstest]
+command = [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    "crates/rstest-bdd/tests/fixtures/renamed_rstest/Cargo.toml",
+]
+
+[scripts.setup.missing-rstest]
+command = [
+    "cargo",
+    "fetch",
+    "--locked",
+    "--offline",
+    "--manifest-path",
+    "crates/rstest-bdd/tests/fixtures/missing_rstest/Cargo.toml",
 ]

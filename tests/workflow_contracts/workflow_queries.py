@@ -17,7 +17,6 @@ from cache_step_support import (
     cache_paths,
     is_cache_step,
     path_components,
-    runs_workspace_tests,
 )
 from publish_report_support import verification_script
 from workflow_support import ROOT, jobs, steps
@@ -250,17 +249,6 @@ def coverage_calling_jobs() -> list[str]:
         if calls_coverage and caller not in callers:
             callers.append(caller)
     return callers
-
-
-def direct_workspace_test_steps() -> list[str]:
-    """Return every step invoking a workspace test driver directly.
-
-    Returns
-    -------
-    list[str]
-        A location string per offending step.
-    """
-    return [str(ref) for ref in iter_steps() if runs_workspace_tests(ref.step)]
 
 
 def run_verification(
