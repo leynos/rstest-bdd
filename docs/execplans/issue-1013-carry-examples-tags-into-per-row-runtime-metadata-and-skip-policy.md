@@ -79,8 +79,9 @@ permission from them.
   harness metadata, behavioural tests, and maintained documentation. A required
   change outside those areas is an escalation.
 - Size: no ExecPlan file counts towards code-size limits. The implementation
-  should remain a focused internal codegen change; a public API change is an
-  escalation.
+  should remain a focused internal codegen change. A breaking or behavioural
+  change to an existing public API is an escalation; an additive test-support
+  helper is recorded in the decision log instead.
 - Test time: the child-process matrix is bounded to the generated cases for the
   row-tag fixtures; a full child `cargo test` invocation would exceed the
   intended budget.
@@ -136,7 +137,8 @@ permission from them.
   marker on their own thread.
 - [x] (2026-12-09) Bound retained child output during capture: an 8 MiB
   default per stream in the nested-cargo drain, and 32 KiB per stream in the
-  row-tag matrix.
+  row-tag matrix. Superseded on 2026-12-10: the cap is opt-in, the existing
+  helpers capture whole streams again, and only the matrix caps at 32 KiB.
 - [x] (2026-12-09) Add release-note and migration guidance for
   Examples-level `@allow_skipped`.
 - [ ] (2026-12-09) Run `make test` to completion. Two local windows reached
@@ -246,6 +248,17 @@ permission from them.
   notice a dropped receiver, so dropping the handle sets a shared stop flag
   that ends the reader at its next read. Callers that parse structured output
   keep the unbounded helper and are not silently truncated.
+- D10: Add one public test-support helper rather than change an existing one.
+  `run_bounded_with_timeout_and_output_limit` is additive and opt-in: the
+  existing helpers keep their unbounded behaviour, so no caller's semantics
+  change. The crate is pre-1.0 and this surface carries no compatibility
+  commitment; leaving the matrix on unbounded capture would reintroduce the
+  memory exposure this work exists to remove. The decision is recorded here
+  rather than raised as an escalation because nothing existing changes shape or
+  behaviour. A drainer already blocked in `read` when its writer goes idle
+  cannot observe the drop flag until the next byte arrives; that limitation
+  predates this change and the regression covers the continuing writer that the
+  capped path makes reachable.
 
 ## Outcomes & retrospective
 
@@ -343,6 +356,10 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
      tag set would omit `@allow_skipped`, so its forced-failure assertion would
      fail while the required row passes. The behavioural matrix asserts the
      inverse.
+  4. A drainer blocked in `read` cannot observe the drop flag until that read
+     returns, so an idle surviving writer keeps the thread parked. This is the
+     same limitation the uncapped drain has always had; the regression covers
+     the continuing writer that the capped path makes reachable.
 
 ## Revision note
 
@@ -364,5 +381,10 @@ Revision 4, 2026-12-10: recorded the third assessment round — marked child
 cases for the passing and bypassed scenarios, an opt-in capture cap that leaves
 structured-output callers unbounded, the drop flag that stops an abandoned
 capped drainer, and the missing assertion diagnostics.
+
+Revision 5, 2026-12-10: recorded the maintainer decision for the additive
+public helper (D10), marked the earlier 8 MiB default as superseded, and
+documented the blocked-read limitation. Hosted CI run 48473492263 is green on
+`a3d66312`.
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648
