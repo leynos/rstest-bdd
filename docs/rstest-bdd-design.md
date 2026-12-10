@@ -450,6 +450,7 @@ entire directory of feature files.
 Tag scope:
 
 - Scenario tags inherit all tags declared at the `Feature:` level.
+- A rule-owned scenario also inherits tags declared on its `Rule:`.
 - For `Scenario Outline`, tags on the outline and on each `Examples:` block
   apply to the expanded cases produced from that block.
 - Tag composition uses set union; duplicates are ignored. There is no implicit
@@ -524,6 +525,48 @@ scenarios!("tests/features/", tags = "not @slow");
 scenarios!("tests/features/", tags = "@SMOKE Or Not @Wip");
 ```
 
+#### 1.3.5 Rule grouping and wildcard steps
+
+The `gherkin` parser stores scenarios declared under a `Rule:` in
+`Feature::rules`, separately from feature-level `Feature::scenarios`. Both
+macros therefore select cases through a borrowed flattened view rather than
+enumerating `Feature::scenarios` alone. The view preserves AST ownership and
+orders cases deterministically:
+
+1. Every feature-level scenario, in source order.
+2. Every rule's scenarios, in rule and source order.
+
+Appending rule-owned cases keeps every existing zero-based `index = N`
+selection pointing at the same feature-level scenario. Name selection searches
+the same flattened sequence, so a rule-owned case resolves by title and a
+duplicate title across feature and rule remains an ambiguity reported by index
+and line.
+
+A rule-owned case composes its execution context from its containers: the
+feature background runs first, then the owning rule's background, then the
+case's own steps. Its effective tags are the feature tags, then the rule tags,
+then the scenario tags, deduplicated in first-seen order. Feature-level cases
+never inherit rule background steps or rule tags. `scenarios!` qualifies a
+rule-owned test identifier with the rule name, producing
+`{feature_stem}_{rule}_{scenario}`; feature-level identifiers stay
+`{feature_stem}_{scenario}`, and the existing numeric-suffix deduplication
+still applies.
+
+Gherkin's `*` step keyword is a wildcard that continues the previous primary
+keyword. The parser lists `*` in its keyword classes and matches the `given`
+alternative first, so it types every `*` step as `Given` and consumers cannot
+rely on `StepType` alone. During Gherkin ingestion the raw textual keyword is
+inspected through the shared `rstest_bdd_patterns::resolve_step_type` helper,
+which both the macros and the language server call: a trimmed `*` is resolved
+to the last primary keyword seen in execution order, or to `Given` when no
+primary keyword precedes it. `And` and `But` keep their existing fold in the
+macro path, including its look-ahead seeding. The helper recognizes English
+conjunctions only; a localized conjunction is treated as a primary keyword, so
+a bullet after one continues the parser's reset type. That limitation is
+documented in the users' guide. No `Star` keyword variant, wildcard registry
+lookup, or new step attribute is introduced, and the registry's keyword
+matching stays unchanged.
+
 ## Part 2: Architectural and API specification
 
 This part transitions from the user's perspective to the technical
@@ -595,6 +638,8 @@ macro has a distinct role in the compile-time orchestration of the BDD tests.
   concrete type for detection. The wrapper fails at runtime if the docstring is
   absent. A data table must precede any docstring parameter, and feature files
   may delimit the block using either triple double-quotes or triple backticks.
+  Section 2.8 specifies the proposed extension for attributed DocStrings and
+  caller-provided decoding; its APIs are not yet implemented.
 
 Macro attribute expansion relies on `rstest-bdd-macros::MacroPattern` to
 compile and cache regular expressions during macro execution. The helper
@@ -1260,7 +1305,7 @@ compatibility alias (per ADR-0027) that resolves to
 provides the Tokio current-thread runtime. Async step functions are awaited to
 completion under this alias, exactly as under the explicit harness form,
 because the harness awaits the scenario body
-([ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md)).
+([ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
 
 Sync step definitions are normalized into the async interface by wrapping their
 result in an immediately ready future. This allows mixed sync and async step
@@ -1363,7 +1408,7 @@ Tokio current-thread runtime for step execution. Async step definitions are
 awaited to completion under this mode, exactly as under the explicit harness
 form: the harness awaits the scenario body, and each async step runs through
 its native async handler
-([ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md)).
+([ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
 Users no longer need to move such scenarios to manual `#[tokio::test]`
 bindings.
 
@@ -1705,8 +1750,8 @@ boundary, preserving scenario-level `Result<(), E>` behaviour while surfacing
 harness initialization failures as fatal test infrastructure errors with the
 underlying `HarnessError` detail.
 
-**Run modes (ADR-0032).** The decision is recorded in
-[ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md).
+**Run modes (ADR-0033).** The decision is recorded in
+[ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md).
 The scenario body is generated once, in async form, and the harness chooses
 how to drive it. `ScenarioRunRequest::run` drives it on the current thread and
 passes `RunMode::Blocking`; `ScenarioRunRequest::run_async` returns it as a
@@ -2054,7 +2099,7 @@ The first official adapters and policies are:
   rt"]), keeping the dependency footprint minimal per ADR-0027. Async step
   *definitions* (`async fn` steps) run natively inside `TokioHarness`: the
   harness awaits `request.run_async(context)`, so a step that yields `Pending`
-  is resumed by the harness runtime until it completes (ADR-0032). The harness
+  is resumed by the harness runtime until it completes (ADR-0033). The harness
   guarantees completion only of the work a step awaits. `TokioHarness::run`
   performs one `tokio::task::yield_now()` tick after the scenario body returns;
   this advances simple queued local tasks but is deliberately not a `LocalSet`
@@ -2482,6 +2527,305 @@ defaults to a file under the operating system's temporary directory, and can be
 customized with `path` and key arguments. `#[file_serial]` does not mutually
 exclude tests annotated with `#[serial]`, because the two attributes lock using
 different mechanisms.
+
+### 2.8 Attributed DocStrings and caller-provided decoding
+
+Status: proposed. This section defines the implementation contract for
+[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017), subject to
+[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md).
+Roadmap phase 15 stages delivery. The audience is implementers of the macros,
+runtime, and language server. Every API introduced below is proposed.
+
+#### 2.8.1 Problem and boundaries
+
+An attributed DocString carries a content-type annotation after its opening
+fence, such as `json` or `application/json`. Steps need that annotation to
+validate a payload or select an application-owned decoder. The framework must
+preserve the annotation without choosing a format crate or requiring a Serde
+trait bound.
+
+The current `ParsedStep` and `StepInvocation` carry optional text without
+separate content-type metadata. The upstream `gherkin` 0.16 parser captures the
+opening annotation as the first line of that text, then applies
+`textwrap::dedent`; the annotation can consequently prevent dedenting. Its
+`Step.span` ends on the step directive line and excludes the DocString.
+[Upstream parser source][attributed-gh-parser] establishes both behaviours.
+[PR #931](https://github.com/leynos/rstest-bdd/pull/931) corrects body
+contamination and dedenting, but does not expose metadata. This design extends
+that work and replaces inference from normalized body text with source-based
+extraction.
+
+The initial scope covers optional annotation metadata, owned access in steps,
+and explicit fallible conversion. It preserves the existing bare-DocString body
+convention, including boundary newlines. Cucumber's
+[token matcher][attributed-gh-token-matcher] removes indentation relative to
+the opening fence and treats its trimmed suffix as an opaque annotation; the
+current Rust parser uses common-indent dedenting. Changing that wider
+whitespace contract, replacing the Gherkin grammar, automatic media-type
+dispatch, and borrowed decoder outputs require separate decisions.
+
+#### 2.8.2 Value and ownership model
+
+Add opaque `DocString` and `DocStringRef<'a>` types in the runtime crate's
+`docstring` module, re-exported at the crate root. `DocString` owns or borrows
+static content using `Cow<'static, str>`. Its optional annotation uses the same
+representation, and its optional source uses the existing parser-neutral
+`SourceLocation`. `DocStringRef` is a copyable borrowed view of those fields.
+
+| Surface                   | Contract                                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `DocString::new(content)` | Construct a present DocString, including an empty body, without an annotation or source. |
+| `with_media_type(value)`  | Attach an opaque annotation; do not parse, lowercase, or map it to a decoder.            |
+| `at(SourceLocation)`      | Attach a source identity supplied by the frontend.                                       |
+| `content()`               | Borrow the normalized, case-specific body.                                               |
+| `media_type()`            | Borrow the optional, case-specific annotation.                                           |
+| `source()`                | Borrow the optional opening-fence source location.                                       |
+| `as_ref()` / `to_owned()` | Borrow an owned value / detach a view into an owned value.                               |
+
+*Table: proposed DocString construction and access contracts.*
+
+The Gherkin frontend trims the opening suffix and records `None` when no
+annotation exists. An inline argument that closes on its opening line, such as
+`"""hello"""`, has no annotation: `hello` is the body. It accepts custom labels
+and parameters, including `application/json; charset=utf-8`, without validating
+MIME syntax. An explicit annotation that becomes empty after outline
+interpolation remains present. An absent DocString remains `None`; an empty
+body is a present `DocString`. These distinctions must survive dispatch. Source
+ranges remain frontend byte offsets, separate from the normalized body and the
+runtime source identity.
+
+Keep `StepInvocation::with_docstring(text)` and
+`StepInvocation::docstring() -> Option<&str>` as body-only conveniences. Add
+`with_attributed_docstring(DocString)` and
+`docstring_argument() -> Option<DocStringRef<'_>>`. Both builders replace the
+same argument; the body-only builder clears previous annotation and DocString
+source metadata. External frontends can construct attributed arguments without
+importing `gherkin` or supplying a filesystem path.
+
+#### 2.8.3 Source recovery and lowering
+
+Read a feature once, retain its source, and parse and scan that same snapshot.
+The cache must hold the source and abstract syntax tree (AST) together. If a
+trailing newline is necessary for the parser, prepare the common buffer before
+both operations and record the original length. Do not reread a file while
+resolving positions from an older AST or report a synthetic byte as original
+source. Convert byte-based Gherkin positions to the runtime's one-based
+Unicode-scalar columns explicitly; do not copy byte columns into
+`SourceLocation`.
+
+Extract the language server's existing fence-location logic into a small
+`rstest-bdd-patterns::docstring` source utility. Both macros and the language
+server already depend on that crate. The utility accepts source slices and
+bounded byte ranges and returns fence/body ranges, indentation, and the opening
+suffix. It introduces no `gherkin`, runtime, Serde, or filesystem dependency.
+This extends the crate's shared text-interpretation role; the utility owns
+source recognition, not step execution or format decoding. The macros must not
+depend on the language-server crate or the runtime crate.
+
+The existing locator scans to the end of the source, so moving it unchanged
+would not meet this contract. For each AST-confirmed DocString:
+
+1. Derive a search range after the owning step directive and before the next
+   AST element or enclosing-container boundary. Account for any preceding
+   argument supported by the parser.
+2. Skip only permitted trivia before the opening fence. A different statement
+   is a source/AST disagreement, not permission to search a later step.
+3. Recognize triple quotes or backticks, retain the trimmed opening suffix,
+   and locate the matching closing fence within the range. Keep separate
+   opening, body, and complete-argument byte ranges. When the opening line
+   carries its own matching closing fence, as in `"""hello"""`, the enclosed
+   text is the body and the annotation is absent; never classify that inline
+   text as an annotation.
+4. Reconstruct the body as the equivalent bare-fence payload before applying
+   the existing normalization. Remove only the opening annotation; never remove
+   a body line because it resembles `json` or a media type.
+5. Substitute outline values in both content and annotation once, using the
+   selected row's bindings. A placeholder in the annotation alone must trigger
+   per-row expansion. Keep source identity tied to the original argument.
+
+Unknown annotations remain opaque. Follow Cucumber's
+[annotation and interpolation contracts][attributed-gh-compiler], while
+retaining the stated whitespace compatibility boundary. Reuse the common
+outline-substitution path and the single-pass contract of
+[PR #928](https://github.com/leynos/rstest-bdd/pull/928). Coordinate literal
+angle-bracket handling with
+[#1015](https://github.com/leynos/rstest-bdd/issues/1015). Do not create a
+second placeholder language inside DocStrings.
+
+Single-pass substitution deliberately differs from the cited Cucumber compiler,
+which replaces placeholders in sequence. With columns `x` and `y` valued `<y>`
+and `42`, Cucumber rewrites `<x>` to `<y>` and then substitutes that introduced
+placeholder again to reach `42`. This design leaves the result at `<y>`: a
+substituted value is never re-read as a placeholder. State that divergence
+wherever the Cucumber contract is cited, so a conformance test does not demand
+Cucumber's sequential result.
+
+Visit feature backgrounds, Rule backgrounds, ordinary scenarios, and outlines
+without losing ownership.
+[#1016](https://github.com/leynos/rstest-bdd/issues/1016) owns Rule-background
+execution; this feature must preserve each inherited argument's metadata when
+that execution support lands. The language server must convert byte offsets to
+its protocol coordinates explicitly, including non-ASCII text. A source/AST
+mismatch produces a diagnostic and stops lowering that argument. It must never
+silently become an unannotated string.
+
+#### 2.8.4 Step bindings and bring-your-own Serde
+
+Keep `docstring: String` as the existing body-only binding. Add two explicit
+parameter forms:
+
+- `#[docstring] document: DocString` receives an owned metadata-bearing value.
+- `#[docstring(with = decode)] value: T` invokes the named callable with
+  `DocStringRef<'_>` and binds its successful result to `T`.
+
+The callable returns `Result<T, E>` with `E: Display`. Its output must not
+borrow from the input view. The callback contract is higher-ranked over the
+view lifetime with a fixed output type; arbitrary borrowed deserialization is
+out of the initial scope. No `Deserialize`, `FromStr`, `Send`, or `Sync` bound
+follows from this extension. Existing execution-mode constraints still apply.
+Applications can receive an owned `DocString` and borrow from it inside the
+step when that suits their decoder.
+
+The following proposed binding accepts an application-selected JSON format
+crate and a foreign target type, without a framework conversion trait:
+
+```rust,ignore
+use rstest_bdd::{DocStringRef, given};
+
+fn decode_json(document: DocStringRef<'_>) -> Result<serde_json::Value, String> {
+    match document.media_type() {
+        Some("json" | "application/json") =>
+            serde_json::from_str(document.content()).map_err(|error| error.to_string()),
+        _ => Err("expected json or application/json".into()),
+    }
+}
+
+#[given("the request payload")]
+fn request_payload(#[docstring(with = decode_json)] payload: serde_json::Value) {
+    assert!(payload.get("id").is_some(), "the request requires an id");
+}
+```
+
+The example's application owns `serde_json` and its annotation policy. A
+different callable may accept parameters, treat missing metadata as a default,
+or use a parser unrelated to Serde. The framework does not infer any of these
+choices from the Rust target type. A callback also avoids requiring a newtype
+solely to implement a framework trait for a foreign target such as
+`serde_json::Value`.
+
+The wrapper calls the decoder exactly once for each executed step, after
+outline substitution and before invoking the step body. A missing required
+DocString or failed conversion prevents the body from running. Filtered cases
+and bypassed steps never call the decoder. Conversion is synchronous even for
+an async step; applications perform asynchronous work inside the step body.
+
+Permit one DocString parameter, with either implicit legacy detection or an
+explicit marker. Reject multiple bindings, duplicate or unknown marker keys,
+and conflicting fixture, data-table, or capture markers. Preserve existing
+argument-order constraints. Resolve callable paths in the caller's scope and
+runtime paths through the existing renamed-crate mechanism. The language server
+must recognize explicit markers and aliases without mistaking the parameter for
+a fixture.
+
+#### 2.8.5 Dispatch and compatibility
+
+Use `Option<DocStringRef<'a>>` consistently through `StepFn`, `AsyncStepFn`,
+`StepDoc`, execution requests, registry handlers, and sync-to-async adapters.
+Update both the current generated execution path and the parser-neutral runner.
+Macro migration under roadmap 13.2.1 must then preserve this same contract;
+attributed DocStrings do not require that migration to finish first.
+
+This is a source-breaking change for direct low-level callers. Existing
+function aliases, public registry fields, and registration macros expose
+`Option<&str>` today. The implementation must use a declared breaking release,
+coordinate workspace crate versions, and provide migration examples that project
+`document.content()` where handlers previously consumed a string. Do not
+conceal the change with ambient `StepContext` metadata or parallel
+legacy/enriched registries.
+
+The compatibility promise covers existing macro-authored `docstring: String`
+steps and the body-only `StepInvocation` conveniences. It does not promise
+source compatibility for manually registered handlers, direct execution
+requests, or code spelling the function-pointer aliases. Existing low-level
+borrowed-string support is not evidence that macro parameters already accept
+`docstring: &str`.
+
+#### 2.8.6 Failures and source information
+
+Keep malformed feature syntax and inconsistent source spans as frontend
+diagnostics. Treat missing required arguments and decoder failures as ordinary
+step failures. An unrecognized annotation is not itself an error: the
+application decides whether to reject it.
+
+Add a distinct `StepError::DocStringDecode` case containing the step pattern,
+function, decoder path, and the decoder error's `Display` message. Add the
+fieldless `FailureKind::Argument` variant and map conversion failures to it.
+Keep format-specific error types and source metadata out of `StepError`, in
+line with ADR-0018. Missing DocStrings retain the existing missing-argument
+path. Decoder panics follow the existing panic-handling policy.
+
+Preserve the invocation identity exposed by `StepOutcome::source()` and
+`ScenarioOutcome::terminal_source()`. Add `StepOutcome::argument_source()` for
+the supplied DocString location and `ScenarioFailure::diagnostic_source()` to
+select it for conversion failures, falling back to the invocation location. The
+generated execution path uses the same reporting rule. Distinct argument and
+invocation locations must remain inspectable; selecting a diagnostic must not
+overwrite either identity.
+
+Report the opening location and identify any decoder-reported line/column as
+relative to the normalized, substituted body. Dedenting and interpolation
+invalidate naive offset addition; exact interior source mapping is deferred.
+
+Do not append the entire body to errors or logs. The application controls its
+error text; the framework must escape annotation text when rendering it and
+must not promise to redact arbitrary text returned by a caller. Update Fluent
+messages and maintained translations with the new conversion diagnostic.
+
+#### 2.8.7 Verification contracts
+
+Four properties define completion:
+
+- **Source ownership:** recovered ranges stay inside the owning argument and
+  the retained source snapshot. Bounded property tests vary UTF-8 prefixes,
+  indentation, newline conventions, and repeated bodies; adjacent steps must
+  never donate metadata to one another.
+- **Content preservation:** removing an annotation changes metadata, not the
+  equivalent bare body. Named fixtures cover both fences, inline arguments
+  whose opening line also closes, blank and empty bodies, first body lines
+  resembling annotations, relative indentation, LF, CRLF, and missing final
+  newlines. Existing bare-body fixtures remain stable.
+- **Dispatch equivalence:** macros and directly constructed plans deliver the
+  same content, annotation, and source in synchronous and asynchronous runs.
+  Outline fixtures vary body and annotation independently, including an
+  annotation-only placeholder, values containing angle brackets, and values
+  that spell another column's placeholder.
+- **Conversion isolation:** successful executed steps call their decoder once;
+  missing arguments, filtered cases, and bypassed steps call it zero times.
+  Failed conversion calls no step body, preserves failure context, and stops
+  subsequent execution. An invocation and its DocString at different locations
+  retain both identities while the diagnostic selects the argument. A Serde
+  JSON consumer and a non-Serde consumer prove application ownership of
+  dependencies and conversion policy.
+
+Compile fixtures cover marker conflicts, aliases, renamed dependencies, foreign
+target types, and low-level signature migration. The combined end-to-end suite
+covers feature and Rule backgrounds, multiple Examples blocks, tag filtering,
+sync/async dispatch, and the language server's parameter/source indexing. Full
+phase completion requires Rule-background execution under #1016. Do not replace
+public-boundary checks with assertions on generated tokens alone.
+
+#### 2.8.8 Delivery boundary
+
+Roadmap phase 15 delivers metadata access before typed conversion and then
+proves the combined public surfaces. Keep every delivery task open until its
+acceptance criteria pass. Accepting this design does not implement #1017 or
+promise a release date. Whole-grammar conformance, changes to bare-string
+whitespace, exact transformed-body source maps, and framework-owned format
+adapters remain outside this extension.
+
+[attributed-gh-parser]: https://github.com/cucumber-rs/gherkin/blob/v0.16.0/src/parser.rs
+[attributed-gh-token-matcher]: https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/python/src/gherkin/token_matcher.py
+[attributed-gh-compiler]: https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/python/src/gherkin/pickles/compiler.py
 
 ## Part 3: Implementation and strategic analysis
 
@@ -3211,8 +3555,10 @@ Binding scenarios by zero-based index is brittle in active feature files,
 because inserting a new scenario silently retargets existing tests. The macro
 therefore accepts an alternative `name` argument, so call sites can reference a
 scenario by its title. The string literal is matched case-sensitively against
-every `Scenario` and `Scenario Outline` heading in the parsed feature. Phase 3
-tightens the supporting diagnostics so title-based bindings stay deterministic.
+every `Scenario` and `Scenario Outline` heading in the parsed feature,
+including scenarios declared under a `Rule:`; indices are positions in the
+flattened order described in §1.3.5. Phase 3 tightens the supporting
+diagnostics so title-based bindings stay deterministic.
 
 - The argument parser enforces mutual exclusion between `name` and `index`.
   When both are present the macro emits paired spans explaining that callers
@@ -3748,7 +4094,7 @@ Delivered behaviour:
   `StepContext` under the reserved fixture key `rstest_bdd_harness_context`.
 - `ScenarioRunRequest::run_async` and `RunMode` let a harness that owns an
   async runtime await the scenario body, so `TokioHarness` runs `async fn`
-  steps to completion through the native async step path (ADR-0032).
+  steps to completion through the native async step path (ADR-0033).
 - `rstest-bdd-harness` also owns the shared Fluent catalogue, the localized
   `panic_message` renderer, and the loader state behind the optional
   `localization` feature. `rstest-bdd` re-exports them at their existing paths,

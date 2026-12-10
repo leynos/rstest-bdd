@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0032: Await scenario bodies through the harness boundary
+# Architectural decision record (ADR) 0033: Await scenario bodies through the harness boundary
 
 ## Status
 

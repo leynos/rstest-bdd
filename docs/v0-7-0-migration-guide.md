@@ -105,6 +105,47 @@ encoded `String`, while `skip_message()` reads an `ExecutionError` and returns
 to tell a skip apart from a non-skip error; `skip_message()` returns `None` for
 a skip that carries no message.
 
+### Scenarios under `Rule:` now run
+
+`#[scenario]` and `scenarios!` previously read only `Feature::scenarios`, so an
+unbound scenario declared under a Gherkin `Rule:` generated no test and passed
+silently. A selector that named one could instead fail with a missing-title or
+out-of-range error. Both macros now resolve rule-owned cases. A rule-owned case
+runs the feature background, then its rule background, then its own steps, and
+inherits feature, rule, and scenario tags in that order. `scenarios!` names
+rule-owned tests `{feature_stem}_{rule}_{scenario}`; names of feature-level
+cases are unchanged, and rule-owned cases follow feature-level cases in
+`index =` order.
+
+`scenarios!` now discovers rule-owned cases, so a suite using it will report
+failing or undefined rule scenarios that never ran before. Fix those scenarios,
+or filter them out with `tags =` until they are ready. `#[scenario]` does not
+add tests by itself: an existing binding still selects only its scenario, and
+each rule-owned case you want to run needs its own binding.
+
+Adding rule-owned cases can also make a title ambiguous. If a feature-level
+scenario and a rule-owned scenario share a title, an existing
+`#[scenario(name = "...")]` binding for that title now fails to compile and
+reports the matching indexes and source lines instead of selecting the
+feature-level scenario. Replace the `name` selector with the matching `index`:
+the feature-level case keeps its existing index, and rule-owned cases use the
+indices after it.
+
+### Wildcard steps follow the previous keyword
+
+A `*` step now continues the previous primary keyword. A `*` after `When` or
+`Then` looks up a `#[when]` or `#[then]` definition; previously `gherkin` typed
+every `*` as `Given`, so the same bullet looked up a `#[given]` definition. A
+bullet before any primary keyword still resolves to `Given`. Audit feature
+files that use `*` after `When` or `Then`: a suite may now execute a different
+definition or fail with a missing-step diagnostic.
+
+Continuation recognizes English `And` and `But`. A localized conjunction is not
+exposed as a conjunction by the pinned parser, so a bullet after one continues
+the parser's reset type (usually `Given`) rather than the keyword before the
+conjunction. Restate the primary keyword in such a feature, or place the bullet
+before the localized conjunction.
+
 ### Step-return ambiguity warnings move to `insert_step_return`
 
 `StepContext::insert_value` is now a pure command for the ambiguity decision:
@@ -443,7 +484,7 @@ A custom harness adapter keeps compiling. `ScenarioRunner::new`,
 that owns an async runtime can opt in by awaiting the new
 `ScenarioRunRequest::run_async` on that runtime; see
 [defining a harness adapter](users-guide.md#defining-a-harness-adapter) and
-[ADR 0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md).
+[ADR 0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md).
 An adapter that starts a Tokio runtime and keeps calling `run` still cannot
 resume a suspended step, and the error such a step reports now says that it was
 run synchronously while a runtime was active.
@@ -511,6 +552,13 @@ run synchronously while a runtime was active.
   `scenarios!`. In a custom harness that owns an async runtime, await
   `request.run_async(context)` instead of calling `request.run(context)`.
   [Details](#tokio-harness-scenarios-await-async-steps).
+- [ ] Run suites that use `Rule:` blocks once. `scenarios!` now generates tests
+  for unbound rule-owned cases, while `#[scenario]` needs an explicit binding
+  for each case you want to run; feature-level names and indices are unchanged.
+  [Details](#scenarios-under-rule-now-run).
+- [ ] Audit `*` steps that follow `When` or `Then`: they now resolve to the
+  matching `#[when]` or `#[then]` definition instead of `#[given]`.
+  [Details](#wildcard-steps-follow-the-previous-keyword).
 - [ ] Replace direct `StepContext::insert_value` calls that relied on the
   ambiguity warning with `StepContext::insert_step_return`.
   [Details](#step-return-ambiguity-warnings-move-to-insert_step_return).
