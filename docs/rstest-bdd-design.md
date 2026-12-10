@@ -3967,7 +3967,9 @@ followed by `;` parameters). `gherkin` then parses the same input it would see
 for a bare delimiter and applies its own dedent to the original body
 whitespace, so the result is byte-identical, including whitespace-only lines
 whose content influenced that dedent. A same-line annotation (`"""json"""`) is
-reduced to the same-line bare form (`""""""`), which parses to the empty string.
+reduced to the same-line bare form (`""""""`), which parses to the empty
+string. Only the delimiter line is rewritten: a token on its own body line
+remains content.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix

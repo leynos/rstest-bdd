@@ -165,7 +165,10 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
     }
 
     let source = std::fs::read_to_string(&feature_path).map_err(|err| {
-        let msg = format!("failed to parse feature file: {err}");
+        let msg = format!(
+            "failed to parse feature file {}: {err}",
+            feature_path.display()
+        );
         error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
     })?;
     let rewritten = docstring::strip_media_type_from_source(&source);
@@ -178,7 +181,10 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
                 return validation_err;
             }
         }
-        let msg = format!("failed to parse feature file: {err}");
+        let msg = format!(
+            "failed to parse feature file {}: {err}",
+            feature_path.display()
+        );
         error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
     })?;
 

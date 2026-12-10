@@ -3777,10 +3777,12 @@ A doc string may name its media type after the opening delimiter, as in
 `"""json` or ```` ```application/json ````. The annotation is not part of the
 text the step receives: an annotated doc string yields exactly the same string
 as the same doc string with a bare delimiter, including its leading and
-trailing newlines. A doc string whose first line is a single media-type token
-(ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`) loses that line.
-The token may carry parameters, as in `"""application/json; charset=utf-8`; the
-whole annotation, parameters included, is removed. A same-line annotation such
+trailing newlines. When the text after the opening delimiter is a single
+media-type token (ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`),
+that text is removed. The token may carry parameters, as in
+`"""application/json; charset=utf-8`; the whole annotation, parameters
+included, is removed. A token on its own body line is content and is
+preserved. A same-line annotation such
 as `"""json"""` yields the same empty string as the same-line bare form
 `""""""`; the multiline form `"""json` followed by a closing delimiter still
 keeps its leading newline.
