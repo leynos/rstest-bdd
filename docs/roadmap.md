@@ -852,7 +852,7 @@ changing the public trait contracts.
   `make markdownlint` passed; CodeRabbit `review --agent` completed with zero
   findings. Follow-up 2026-06-28: fixed developer-guide punctuation, replaced
   the migration guide's deprecated `.unwrap_or_else(|| panic!(...))`
-  suggestion, and corrected `optimization` to `optimisation`. Validation:
+  suggestion, and corrected a non-preferred spelling of `optimization`. Validation:
   `make fmt`, `make markdownlint`, `make nixie`, and `git diff --check` passed;
   CodeRabbit `review --agent` completed with zero findings. Follow-up
   2026-06-28: fixed the Whitaker Dylint library path so Dylint sees
