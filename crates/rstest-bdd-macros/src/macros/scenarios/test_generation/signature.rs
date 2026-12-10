@@ -23,7 +23,7 @@ use super::{
 use crate::{
     codegen::scenario::ScenarioReturnKind,
     parsing::{examples::ExampleTable, feature::ScenarioData},
-    utils::fixtures::{FixtureBindingCode, extract_function_fixtures},
+    utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
 };
 
 /// Signature materials resolved for one generated scenario test.
@@ -74,6 +74,7 @@ pub(super) fn build_scenario_signature(
         &example_params,
         effective_runtime.is_async(),
     );
+    bind_wildcard_fixtures(&mut sig).map_err(|err| err.to_compile_error())?;
     let (_args, fixture_setup) =
         extract_function_fixtures(&mut sig).map_err(|err| err.to_compile_error())?;
     let return_kind =
