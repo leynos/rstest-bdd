@@ -25,7 +25,7 @@ fn workspace_ready_replays_a_deferred_disk_backed_feature_save() {
         },
     );
 
-    assert_eq!(state.deferred_document_save_count(), 1);
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
     assert!(state.feature_index(&feature_path).is_none());
 
     handle_workspace_ready(
@@ -36,6 +36,6 @@ fn workspace_ready_replays_a_deferred_disk_backed_feature_save() {
         },
     );
 
-    assert_eq!(state.deferred_document_save_count(), 0);
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 0);
     assert!(state.feature_index(&feature_path).is_some());
 }

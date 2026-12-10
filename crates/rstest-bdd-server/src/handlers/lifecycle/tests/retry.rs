@@ -47,14 +47,14 @@ fn initialization_retry_clears_deferred_saves() {
                 text: None,
             },
         );
-        assert_eq!(state.deferred_document_save_count(), 1);
+        assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
 
         handle_initialise(&mut state, InitializeParams::default())
             .expect("retry should replace workspace preparation");
         initialization
     });
 
-    assert_eq!(state.deferred_document_save_count(), 0);
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 0);
     assert_eq!(
         recorder.workspace_outcome_count("deferred-save", "retry-clear"),
         1
@@ -91,7 +91,7 @@ fn stale_workspace_preparation_is_discarded_after_initialize_retry() {
     let preparation = prepare_workspace(workspace.path());
 
     assert_eq!(retry.workspace_path, None);
-    assert_eq!(state.workspace_folders(), []);
+    assert_eq!(state.workspace_lifecycle().folders(), []);
     handle_workspace_ready(
         &mut state,
         WorkspaceReadyEvent {

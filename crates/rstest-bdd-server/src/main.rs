@@ -150,7 +150,7 @@ fn configure_router(router: &mut Router<ServerState>) {
             let initialization = launch_workspace_preparation(outcome, client);
             let result = match initialization {
                 Ok((result, Some(task))) => {
-                    st.replace_workspace_task(task);
+                    st.workspace_lifecycle_mut().replace_task(task);
                     Ok(result)
                 }
                 Ok((result, None)) => Ok(result),
@@ -160,7 +160,7 @@ fn configure_router(router: &mut Router<ServerState>) {
         })
         .request::<request::Shutdown, _>(|st, _params| {
             let result = handle_shutdown(st);
-            let task = st.take_workspace_task();
+            let task = st.workspace_lifecycle_mut().take_task();
             async move {
                 if let Some(task) = task {
                     task.abort();
@@ -186,7 +186,7 @@ fn configure_router(router: &mut Router<ServerState>) {
             ControlFlow::Continue(())
         })
         .notification::<notification::Exit>(|st, ()| {
-            if let Some(task) = st.take_workspace_task() {
+            if let Some(task) = st.workspace_lifecycle_mut().take_task() {
                 task.abort();
             }
             ControlFlow::Break(Ok(()))
@@ -241,7 +241,7 @@ mod tests {
             pending::<()>().await;
         });
         let mut state = ServerState::new(ServerConfig::default());
-        state.replace_workspace_task(workspace_task);
+        state.workspace_lifecycle_mut().replace_task(workspace_task);
         assert!(started.await.is_ok(), "workspace task should start");
         let mut router = Router::new(state);
         configure_router(&mut router);

@@ -44,6 +44,6 @@ fn workspace_ready_delivery_failure_keeps_deferred_saves_for_the_stopped_router(
         recorder.workspace_outcome_count("workspace-preparation", "event-delivery-failure"),
         1
     );
-    assert_eq!(state.deferred_document_save_count(), 1);
-    assert!(state.workspace_preparation_pending());
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
+    assert!(state.workspace_lifecycle().preparation_pending());
 }
