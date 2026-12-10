@@ -1,6 +1,7 @@
 //! Tests for feature file indexing.
 
 use gherkin::{Span, StepType};
+use rstest::rstest;
 use tempfile::TempDir;
 
 use super::*;
@@ -15,21 +16,51 @@ fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
     }
 }
 
-#[test]
+#[rstest]
 fn source_length_guard_rejects_oversized_text() {
     let max = crate::util::MAX_LINE_INDEX_SOURCE_LEN;
     assert!(
-        check_source_len(0).is_ok(),
+        check_source_len(0, max).is_ok(),
         "an empty source should be indexable"
     );
     assert!(
-        check_source_len(max - 1).is_ok(),
+        check_source_len(max - 1, max).is_ok(),
         "the largest supported source should be indexable"
     );
-    let error = check_source_len(max);
+    let error = check_source_len(max, max);
     assert!(
         matches!(error, Err(FeatureIndexError::SourceTooLarge { .. })),
         "an oversized source should return SourceTooLarge, got {error:?}"
+    );
+}
+
+#[rstest]
+#[case("Feature: demo\n", 14)]
+#[case("Feature: demo", 14)]
+#[case("", 1)]
+fn normalized_source_len_counts_the_appended_newline(
+    #[case] source: &str,
+    #[case] expected: usize,
+) {
+    assert_eq!(
+        normalized_source_len(source),
+        expected,
+        "normalized length mismatch for {source:?}"
+    );
+}
+
+#[rstest]
+fn oversized_source_is_rejected_before_parsing() {
+    let source = "this is not valid gherkin";
+    let path = camino::Utf8PathBuf::from("oversized.feature");
+    let error = index_feature_text_with_limit(
+        path.into_std_path_buf(),
+        FeatureSource::new(source),
+        source.len(),
+    );
+    assert!(
+        matches!(error, Err(FeatureIndexError::SourceTooLarge { .. })),
+        "the size guard must reject before parsing, got {error:?}"
     );
 }
 

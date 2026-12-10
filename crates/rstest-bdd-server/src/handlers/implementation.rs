@@ -115,7 +115,7 @@ struct CursorStep<'a> {
 /// Converts the LSP position to a byte offset through the cached line index
 /// and finds the step whose span contains that offset.
 fn find_step_at_position(index: &FeatureFileIndex, position: Position) -> Option<&IndexedStep> {
-    let byte_offset = position_to_byte_offset(&index.line_index, position);
+    let byte_offset = position_to_byte_offset(&index.line_index, &index.source, position);
 
     index
         .steps

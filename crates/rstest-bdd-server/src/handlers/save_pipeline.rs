@@ -71,7 +71,10 @@ pub(super) fn apply_index_result<T, E>(
 mod tests {
     //! Property tests for the shared index-result skeleton.
 
-    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+    use std::{
+        cell::RefCell,
+        sync::{Arc, Mutex, PoisonError},
+    };
 
     use ::metrics::{
         Counter,
@@ -89,32 +92,36 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::config::ServerConfig;
+    use crate::{
+        config::ServerConfig,
+        handlers::text_document::apply_feature_index_result,
+        indexing::{FeatureIndexError, index_feature_source},
+    };
 
     /// One recorded `(operation, outcome)` label pair.
     type Outcome = (String, String);
 
-    /// Counts the label pairs recorded through the indexing-outcome counter.
-    #[derive(Clone, Default)]
-    struct OutcomeRecorder {
-        /// Recorded outcomes, one entry per increment.
-        outcomes: Arc<Mutex<Vec<Outcome>>>,
+    thread_local! {
+        /// Outcomes recorded on the calling test thread.
+        ///
+        /// Thread-local storage keeps concurrently running tests from clearing
+        /// or reading each other's outcomes under a threaded test harness.
+        static OUTCOMES: RefCell<Vec<Outcome>> = const { RefCell::new(Vec::new()) };
     }
 
-    impl OutcomeRecorder {
-        /// Lock the recorded outcomes, recovering a poisoned test lock.
-        fn outcomes(&self) -> MutexGuard<'_, Vec<Outcome>> {
-            self.outcomes.lock().unwrap_or_else(PoisonError::into_inner)
-        }
+    /// Captures the label pairs recorded through the indexing-outcome counter.
+    struct OutcomeRecorder;
 
-        /// Discard the outcomes from the previous property case.
-        fn clear(&self) { self.outcomes().clear(); }
+    impl OutcomeRecorder {
+        /// Return the outcomes recorded on this thread.
+        fn outcomes() -> Vec<Outcome> { OUTCOMES.with(|outcomes| outcomes.borrow().clone()) }
+
+        /// Discard this thread's outcomes from the previous test case.
+        fn clear() { OUTCOMES.with(|outcomes| outcomes.borrow_mut().clear()); }
     }
 
     /// One recorded counter handle.
     struct RecordedCounter {
-        /// Shared record owned by the enclosing recorder.
-        outcomes: Arc<Mutex<Vec<Outcome>>>,
         /// Value of the `operation` label.
         operation: String,
         /// Value of the `outcome` label.
@@ -123,10 +130,11 @@ mod tests {
 
     impl CounterFn for RecordedCounter {
         fn increment(&self, _value: u64) {
-            self.outcomes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push((self.operation.clone(), self.outcome.clone()));
+            OUTCOMES.with(|outcomes| {
+                outcomes
+                    .borrow_mut()
+                    .push((self.operation.clone(), self.outcome.clone()));
+            });
         }
 
         fn absolute(&self, value: u64) { self.increment(value); }
@@ -146,7 +154,6 @@ mod tests {
                     .map_or_else(String::new, |label| label.value().to_owned())
             };
             Counter::from_arc(Arc::new(RecordedCounter {
-                outcomes: Arc::clone(&self.outcomes),
                 operation: label("operation"),
                 outcome: label("outcome"),
             }))
@@ -161,11 +168,13 @@ mod tests {
     ///
     /// The `metrics` crate caches a counter handle per thread and key, so the
     /// same recorder has to serve every case or later cases would keep
-    /// incrementing a handle owned by the first case's recorder.
-    static RECORDER: OnceLock<OutcomeRecorder> = OnceLock::new();
+    /// incrementing a handle owned by the first case's recorder. Outcomes
+    /// themselves are thread-local, so tests on different threads cannot
+    /// clear each other's records.
+    static RECORDER: OutcomeRecorder = OutcomeRecorder;
 
     /// Return the shared property-test recorder.
-    fn recorder() -> &'static OutcomeRecorder { RECORDER.get_or_init(OutcomeRecorder::default) }
+    fn recorder() -> &'static OutcomeRecorder { &RECORDER }
 
     /// Outcome label the probe error mapper returns.
     const ERROR_OUTCOME: &str = "probe-error";
@@ -184,7 +193,7 @@ mod tests {
             immediate in any::<bool>(),
         ) {
             let recorder = recorder();
-            recorder.clear();
+            OutcomeRecorder::clear();
             let publication = if immediate {
                 FeatureDiagnosticPublication::Immediate
             } else {
@@ -228,7 +237,7 @@ mod tests {
                     },
                 );
             });
-            let outcomes = recorder.outcomes();
+            let outcomes = OutcomeRecorder::outcomes();
             prop_assert_eq!(outcomes.len(), 1);
             let recorded = outcomes
                 .first()
@@ -252,5 +261,57 @@ mod tests {
                 prop_assert_eq!(first, &("error", error, false));
             }
         }
+    }
+
+    #[test]
+    fn source_too_large_records_its_feature_metric_outcome() {
+        let recorder = recorder();
+        OutcomeRecorder::clear();
+        let mut state = ServerState::new(ServerConfig::default());
+        let path = std::env::temp_dir().join("save-pipeline-oversized.feature");
+        with_local_recorder(recorder, || {
+            apply_feature_index_result(
+                &mut state,
+                &path,
+                Err(FeatureIndexError::SourceTooLarge {
+                    len: usize::MAX,
+                    max: usize::MAX - 1,
+                }),
+                FeatureDiagnosticPublication::DeferredReplay,
+            );
+        });
+        assert_eq!(
+            OutcomeRecorder::outcomes().as_slice(),
+            [("feature".to_owned(), "source-too-large".to_owned())],
+            "SourceTooLarge should record exactly one feature/source-too-large outcome"
+        );
+    }
+
+    #[test]
+    fn oversized_save_removes_the_stale_feature_index() {
+        let mut state = ServerState::new(ServerConfig::default());
+        let path = std::env::temp_dir().join("save-pipeline-stale.feature");
+        let index = index_feature_source(path.clone(), "Feature: demo\n")
+            .expect("feature index should be built for the precondition");
+        state.upsert_feature_index(index);
+        assert!(
+            state.feature_index(&path).is_some(),
+            "precondition: the feature index is cached"
+        );
+        with_local_recorder(recorder(), || {
+            apply_feature_index_result(
+                &mut state,
+                &path,
+                Err(FeatureIndexError::SourceTooLarge {
+                    len: usize::MAX,
+                    max: usize::MAX - 1,
+                }),
+                FeatureDiagnosticPublication::DeferredReplay,
+            );
+        });
+        assert!(
+            state.feature_index(&path).is_none(),
+            "an oversized save must drop the stale feature index"
+        );
     }
 }

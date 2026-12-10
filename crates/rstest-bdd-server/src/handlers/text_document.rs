@@ -12,7 +12,11 @@ use indexing_metrics::{feature_indexing_outcome, record_indexing_outcome};
 use rust_index_result::apply_rust_index_result;
 
 use super::{
-    diagnostics::{FeatureDiagnosticPublication, publish_feature_diagnostics},
+    diagnostics::{
+        FeatureDiagnosticPublication,
+        clear_feature_index_diagnostics,
+        publish_feature_diagnostics,
+    },
     save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     util::has_extension,
     workspace_metrics::{record_deferred_save_depth, record_workspace_outcome},
@@ -137,8 +141,15 @@ pub(super) fn apply_feature_index_result(
                 publish_feature_diagnostics(state, path);
             }
         },
-        |_state, path, err| {
+        |state, path, err| {
             warn!(path = %path.display(), error = %err, "failed to index feature file");
+            // A source that grew past the index limit makes the retained spans
+            // stale. Drop the old index and clear its diagnostics so navigation
+            // cannot resolve steps that no longer exist.
+            if matches!(err, FeatureIndexError::SourceTooLarge { .. }) {
+                state.remove_feature_index(path);
+                clear_feature_index_diagnostics(state, path);
+            }
         },
     );
 }

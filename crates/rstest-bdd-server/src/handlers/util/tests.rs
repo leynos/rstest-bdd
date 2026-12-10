@@ -6,6 +6,8 @@ use rstest::{fixture, rstest};
 
 use super::*;
 
+mod fallback_equivalence;
+
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
 fn two_line_source() -> &'static str { "Feature: demo\n  Scenario: s\n" }
@@ -179,111 +181,9 @@ fn position_to_byte_offset_uses_cached_index(
 ) {
     let index = LineIndex::new(two_line_source);
     assert_eq!(
-        position_to_byte_offset(&index, Position::new(line, character)),
+        position_to_byte_offset(&index, two_line_source, Position::new(line, character)),
         expected_offset,
         "cached index conversion failed for ({line}, {character})"
-    );
-}
-
-#[test]
-fn fallback_conversions_match_cached_index_conversions() {
-    let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
-    let index = LineIndex::new(source);
-    for (line, character) in [
-        (0, 0),
-        (0, 9),
-        (1, 0),
-        (1, 2),
-        (2, 4),
-        (2, 100),
-        (0, u32::MAX),
-        (3, 0),
-        (3, 5),
-        (9, 0),
-        (u32::MAX, u32::MAX),
-    ] {
-        let position = Position::new(line, character);
-        assert_eq!(
-            fallback_position_to_byte_offset(source, position),
-            position_to_byte_offset(&index, position),
-            "position fallback mismatch for ({line}, {character})"
-        );
-    }
-    for span in [Span { start: 0, end: 0 }, Span { start: 32, end: 44 }] {
-        assert_eq!(
-            fallback_span_to_lsp_range(source, span),
-            span_to_lsp_range(&index, span),
-            "span fallback mismatch"
-        );
-    }
-}
-
-#[test]
-fn fallback_handles_non_bmp_and_clamping() {
-    let source = "hello😀world\nabc\n";
-    let index = LineIndex::new(source);
-    for position in [
-        Position::new(0, 6),
-        Position::new(0, 7),
-        Position::new(1, 100),
-    ] {
-        assert_eq!(
-            fallback_position_to_byte_offset(source, position),
-            position_to_byte_offset(&index, position),
-            "fallback mismatch for {position:?}"
-        );
-    }
-}
-
-#[test]
-fn fallback_byte_offset_clamps_unrepresentable_offsets() {
-    let source = "abc\ndef";
-    let index = LineIndex::new(source);
-    assert_eq!(
-        fallback_byte_offset_to_position(source, usize::MAX),
-        byte_offset_to_position(&index, usize::MAX),
-        "fallback should clamp an unrepresentable offset"
-    );
-}
-
-#[test]
-fn saturating_u32_clamps_wide_components() {
-    assert_eq!(saturating_u32(0), 0, "zero should be representable");
-    assert_eq!(
-        saturating_u32(u64::from(u32::MAX) - 1),
-        u32::MAX - 1,
-        "the largest representable value should be preserved"
-    );
-    assert_eq!(
-        saturating_u32(u64::from(u32::MAX)),
-        u32::MAX,
-        "u32::MAX should be preserved"
-    );
-    assert_eq!(
-        saturating_u32(u64::from(u32::MAX) + 1),
-        u32::MAX,
-        "values above u32::MAX should clamp"
-    );
-    assert_eq!(
-        saturating_u32(u64::MAX),
-        u32::MAX,
-        "the widest value should clamp"
-    );
-}
-
-#[test]
-fn source_length_guard_uses_the_line_index_limit() {
-    assert!(
-        !needs_linear_fallback(MAX_LINE_INDEX_SOURCE_LEN - 1),
-        "the largest supported source should use the cached index"
-    );
-    assert!(
-        needs_linear_fallback(MAX_LINE_INDEX_SOURCE_LEN),
-        "the line index limit should select the fallback"
-    );
-    assert!(
-        needs_linear_fallback(usize::MAX),
-        "every larger length should select the fallback"
     );
 }
 
@@ -326,12 +226,37 @@ fn lsp_position_to_byte_offset_clamps_to_eof_on_final_line() {
 }
 
 #[test]
+fn lsp_position_to_byte_offset_excludes_crlf_terminator() {
+    let source = "abc\r\n";
+    assert_eq!(
+        lsp_position_to_byte_offset(source, Position::new(0, 100)),
+        3,
+        "a column past a CRLF line should clamp before the carriage return"
+    );
+    assert_eq!(
+        lsp_position_to_byte_offset(source, Position::new(0, 3)),
+        3,
+        "the content end of a CRLF line is before the carriage return"
+    );
+    assert_eq!(
+        lsp_position_to_byte_offset(source, Position::new(1, 0)),
+        5,
+        "the empty line after CRLF starts at the end of the text"
+    );
+}
+
+#[test]
 fn lsp_position_to_byte_offset_clamps_past_final_empty_line() {
     let source = "abc\n"; // The normalized index retains a final empty line
     // Request column 100 on the empty line after the trailing newline - should
     // clamp to end of file (byte 4) rather than the start of the text.
     let offset = lsp_position_to_byte_offset(source, Position::new(1, 100));
     assert_eq!(offset, 4, "should clamp to end of file");
+    assert_eq!(
+        lsp_position_to_byte_offset(source, Position::new(1, 1)),
+        4,
+        "a non-zero column on the final empty line should clamp to end of file"
+    );
 }
 
 #[test]
