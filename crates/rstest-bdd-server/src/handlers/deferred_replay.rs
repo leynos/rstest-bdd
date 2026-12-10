@@ -343,9 +343,13 @@ mod tests {
         assert!(
             state
                 .workspace_lifecycle()
-                .is_current(current_initialization_id)
+                .is_current(current_initialization_id),
+            "the stale replay must preserve the current initialization identifier"
         );
-        assert!(state.feature_index(&path).is_none());
+        assert!(
+            state.feature_index(&path).is_none(),
+            "the stale replay must not install the stale feature index"
+        );
 
         task.liveness_sender
             .send(())
