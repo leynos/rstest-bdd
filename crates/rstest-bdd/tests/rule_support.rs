@@ -103,11 +103,6 @@ scenarios!(
     fixtures = [execution_log: ExecutionLog]
 );
 
-/// Each tag filter selects exactly the case carrying that tag.
-///
-/// The direct and rule cases share their display title, and the rule outline
-/// shares it too, so a filter that conflated ownership or tag composition
-/// would fail to generate the expected case.
 mod mixed_tag_filters {
     //! Tag-filtered expansions over the shared-title mixed fixture.
 
