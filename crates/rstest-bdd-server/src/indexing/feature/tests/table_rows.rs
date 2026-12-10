@@ -110,9 +110,11 @@ fn data_row_spans_cover_truncated_extra_cells() {
 
 /// The single Examples table of the indexed feature's first outline.
 fn first_examples_table(index: &FeatureFileIndex) -> &IndexedExamplesTable {
-    let outline = index
-        .scenario_outlines
-        .first()
-        .expect("one scenario outline");
-    outline.examples.first().expect("one Examples table")
+    let Some(outline) = index.scenario_outlines.first() else {
+        panic!("the fixture must index one scenario outline");
+    };
+    let Some(examples) = outline.examples.first() else {
+        panic!("the outline must index one Examples table");
+    };
+    examples
 }

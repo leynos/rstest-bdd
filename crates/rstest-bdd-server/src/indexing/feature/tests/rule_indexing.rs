@@ -44,7 +44,9 @@ fn indexes_rule_scenarios_and_outlines_exactly_once() {
 
 /// Index the shared mixed fixture.
 fn mixed_index() -> FeatureFileIndex {
-    let dir = TempDir::new().expect("temp dir");
+    let Ok(dir) = TempDir::new() else {
+        panic!("the mixed fixture needs a temporary directory");
+    };
     let path = dir.path().join("mixed_rule.feature");
     index_feature(&path, MIXED_FEATURE)
 }
@@ -64,13 +66,17 @@ fn assert_mixed_rule_steps(index: &FeatureFileIndex) {
         ],
         "every step must be indexed exactly once, in source order",
     );
-    let feature_setup = index.steps.first().expect("feature background step");
+    let Some(feature_setup) = index.steps.first() else {
+        panic!("the feature background step must be indexed");
+    };
     assert_eq!(
         source_at(index, feature_setup.span),
         "Given a feature setup",
         "the feature background step span must cover its own source line",
     );
-    let rule_setup = index.steps.get(3).expect("rule background step");
+    let Some(rule_setup) = index.steps.get(3) else {
+        panic!("the rule background step must be indexed");
+    };
     assert_eq!(
         source_at(index, rule_setup.span),
         "Given a rule setup",
@@ -126,7 +132,9 @@ fn assert_feature_outline(index: &FeatureFileIndex, outline: &IndexedScenarioOut
         "the feature outline span must cover its own declaration and Examples",
     );
 
-    let examples = outline.examples.first().expect("feature Examples table");
+    let Some(examples) = outline.examples.first() else {
+        panic!("the feature outline must index an Examples table");
+    };
     assert_examples_header(index, examples, "value");
     let row_spans = examples.data_row_spans(&index.source);
     assert_eq!(
@@ -161,7 +169,9 @@ fn assert_rule_outline(index: &FeatureFileIndex, outline: &IndexedScenarioOutlin
         "the rule outline span must cover its own declaration and Examples",
     );
 
-    let examples = outline.examples.first().expect("rule Examples table");
+    let Some(examples) = outline.examples.first() else {
+        panic!("the rule outline must index an Examples table");
+    };
     assert_examples_header(index, examples, "value");
     let row_spans = examples.data_row_spans(&index.source);
     // The feature outline contributes the first identical row; the rule
@@ -233,7 +243,9 @@ fn indexes_a_rule_only_outline_exactly_once() {
         Vec::<usize>::new(),
         "a rule-only outline without backgrounds must not invent one",
     );
-    let examples = outline.examples.first().expect("rule Examples table");
+    let Some(examples) = outline.examples.first() else {
+        panic!("the rule outline must index an Examples table");
+    };
     assert_eq!(
         examples.data_row_spans(&index.source),
         expected_row_spans(&index.source, &["| one   |", "| two   |"]),

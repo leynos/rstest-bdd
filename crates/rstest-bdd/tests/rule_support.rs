@@ -305,11 +305,12 @@ fn feature_level_skip_control() {}
 fn feature_level_skip_is_rejected_under_fail_on_skipped() -> Result<(), Box<dyn std::error::Error>>
 {
     let exe = std::env::current_exe()?;
-    let output = std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    command
         .args(["--exact", "feature_level_skip_control", "--nocapture"])
         .env("RSTEST_BDD_SKIP_CONTROL_CHILD", "1")
-        .env("RSTEST_BDD_FAIL_ON_SKIPPED", "1")
-        .output()?;
+        .env("RSTEST_BDD_FAIL_ON_SKIPPED", "1");
+    let output = rstest_bdd_harness::nested_cargo::run_bounded(&mut command)?;
     assert!(
         !output.status.success(),
         "the feature-level scenario must fail when its skip is forced: status={:?}, stderr={}",

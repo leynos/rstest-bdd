@@ -4,6 +4,8 @@
 //! the repository's module-size limit. They assert the generated identifiers,
 //! which is where rule ownership becomes observable before runtime.
 
+use cap_std::{ambient_authority, fs::Dir};
+
 use super::{
     expand_scenarios_tokens,
     expansion_tests::{scenarios_args, write_feature},
@@ -16,8 +18,9 @@ fn expand_scenarios_qualifies_rule_owned_test_names() -> Result<(), String> {
     // its own feature file in the scanned directory.
     let (temp, _) = write_feature(concat!("Feature: Example\n", "Scenario: shared case\n",))
         .map_err(|error| error.to_string())?;
-    std::fs::write(
-        temp.path().join("rule_only.feature"),
+    let dir = fixture_dir(temp.path())?;
+    dir.write(
+        "rule_only.feature",
         concat!(
             "Feature: Rule only\n",
             "Rule: rule-owned cases\n",
@@ -68,13 +71,14 @@ fn feature_level_names_are_reserved_across_files() -> Result<(), String> {
     // in `billing_late.feature`.
     let temp =
         tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).map_err(|error| error.to_string())?;
-    std::fs::write(
-        temp.path().join("billing.feature"),
+    let dir = fixture_dir(temp.path())?;
+    dir.write(
+        "billing.feature",
         "Feature: Billing\nRule: Late\n  Scenario: Pay\n",
     )
     .map_err(|error| error.to_string())?;
-    std::fs::write(
-        temp.path().join("billing_late.feature"),
+    dir.write(
+        "billing_late.feature",
         "Feature: Billing late\nScenario: Pay\n",
     )
     .map_err(|error| error.to_string())?;
@@ -120,4 +124,9 @@ fn expand_scenarios_generates_a_rule_only_feature() -> Result<(), String> {
         "rule-only features must expand without errors: {tokens}"
     );
     Ok(())
+}
+
+/// Open the temporary fixture directory through a capability.
+fn fixture_dir(path: &std::path::Path) -> Result<Dir, String> {
+    Dir::open_ambient_dir(path, ambient_authority()).map_err(|error| error.to_string())
 }

@@ -941,9 +941,12 @@ feature step locations.
   shared `rstest_bdd_patterns::resolve_step_type` helper, which the macros also
   call during Gherkin ingestion. A `*` bullet continues the primary keyword
   carried from the preceding backgrounds and steps, so navigation and
-  diagnostics agree with the macro's step lookup. The helper recognizes English
-  conjunctions only; a localized conjunction is treated as a primary keyword,
-  matching the documented users' guide limitation.
+  diagnostics agree with the macro for steps that follow a primary keyword. A
+  leading English conjunction is the exception: the macro's look-ahead fold
+  seeds from the first primary keyword later in the sequence, while the server
+  keeps the parser's fallback (`Given`) because no primary precedes it. The
+  helper recognizes English conjunctions only; a localized conjunction is
+  treated as a primary keyword, matching the documented users' guide limitation.
 - Pattern matching uses the compiled regex from `rstest-bdd-patterns`, ensuring
   consistency with the runtime.
 

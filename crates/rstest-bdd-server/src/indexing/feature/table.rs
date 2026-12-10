@@ -156,8 +156,12 @@ impl IndexedExamplesTable {
     /// };
     ///
     /// let rows = table.data_row_spans(source);
-    /// assert_eq!(rows.len(), 1);
-    /// assert_eq!(&source[rows[0].start..rows[0].end], "| one   |");
+    /// assert_eq!(rows.len(), 1, "the table has one data row");
+    /// assert_eq!(
+    ///     &source[rows[0].start..rows[0].end],
+    ///     "| one   |",
+    ///     "the span covers the full row",
+    /// );
     /// ```
     #[must_use]
     pub fn data_row_spans(&self, source: &str) -> Vec<Span> {

@@ -796,8 +796,12 @@ Compatibility decisions: no existing public item is removed or changed.
 is a published library crate, both pre-1.0. The macro crate's exported macros
 keep their signatures. The patterns crate gains one additive, documented public
 function, `resolve_step_type`, with unit and doc tests (D9); the interface
-escalation E2 records that addition. No unified workspace version bump is
-required because nothing existing changes.
+escalation E2 records that addition. The unified workspace release invariant
+covers this addition because another publishable workspace crate consumes the
+new API: the next release must increment the unified workspace version and set
+the dependent crates' internal dependency lower bounds to that version, as
+`docs/releasing-crates.md` requires. This change does not itself choose the
+release number, but it must not be published at the current version.
 
 ## Concrete steps
 

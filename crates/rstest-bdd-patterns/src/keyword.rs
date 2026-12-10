@@ -141,14 +141,17 @@ impl StepKeyword {
 /// assert_eq!(
 ///     resolve_step_type("When", StepType::When, &mut last_primary),
 ///     StepType::When,
+///     "a primary keyword resolves to itself",
 /// );
 /// assert_eq!(
 ///     resolve_step_type("*", StepType::Given, &mut last_primary),
 ///     StepType::When,
+///     "a wildcard inherits the preceding primary",
 /// );
 /// assert_eq!(
 ///     resolve_step_type("And", StepType::Given, &mut last_primary),
 ///     StepType::When,
+///     "an English conjunction inherits the preceding primary",
 /// );
 /// ```
 #[must_use]

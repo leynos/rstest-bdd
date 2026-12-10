@@ -50,6 +50,12 @@ fn deduplicates_duplicate_titles() {
     let mut used = HashSet::new();
     let first = dedupe_name("dup_same_name", &mut used);
     let second = dedupe_name("dup_same_name", &mut used);
-    assert_eq!(first, "dup_same_name");
-    assert_eq!(second, "dup_same_name_1");
+    assert_eq!(
+        first, "dup_same_name",
+        "the first use must keep the base name",
+    );
+    assert_eq!(
+        second, "dup_same_name_1",
+        "the second use must receive the `_1` suffix",
+    );
 }

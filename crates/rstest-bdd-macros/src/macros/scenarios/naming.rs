@@ -32,10 +32,15 @@ use crate::{
 /// (one feature-level, one rule-owned) keep distinct generated names. Names of
 /// cases outside any rule are unchanged.
 /// ```rust,ignore
-/// assert_eq!(scenario_test_base_name("billing", None, "Pay"), "billing_pay");
+/// assert_eq!(
+///     scenario_test_base_name("billing", None, "Pay"),
+///     "billing_pay",
+///     "a feature-level name stays unqualified",
+/// );
 /// assert_eq!(
 ///     scenario_test_base_name("billing", Some("Late fees"), "Pay"),
 ///     "billing_late_fees_pay",
+///     "a rule-owned name is qualified by its rule",
 /// );
 /// ```
 pub(super) fn scenario_test_base_name(
