@@ -38,6 +38,15 @@ fn skipped_rule_step() {
     rstest_bdd::skip!("rule-owned scenario permits skipping");
 }
 
+#[given("a feature-level skipped step")]
+fn feature_level_skipped_step() {
+    // The child process selected by the control test forces the skip; an
+    // ordinary suite run takes the no-op path.
+    if std::env::var_os("RSTEST_BDD_SKIP_CONTROL_CHILD").is_some() {
+        rstest_bdd::skip!("a feature-level skip must fail under fail-on-skipped");
+    }
+}
+
 #[when("the scenario step ran")]
 fn scenario_step_ran(execution_log: &ExecutionLog) { execution_log.record("scenario"); }
 
@@ -227,4 +236,30 @@ fn fail_on_enabled() -> FailOnSkippedGuard { FailOnSkippedGuard::enable() }
 fn rule_tag_allows_skip(fail_on_enabled: FailOnSkippedGuard) {
     let _ = &fail_on_enabled;
     panic!("scenario body must not run after a rule-tagged permitted skip");
+}
+
+#[scenario(
+    path = "tests/features/rule_support/skip/skip.feature",
+    name = "Feature-level skip control"
+)]
+fn feature_level_skip_control() {}
+
+/// The direct control must fail when fail-on-skipped is enabled, because the
+/// rule's `@allow_skipped` tag is not inherited by the feature-level case.
+#[test]
+fn feature_level_skip_is_rejected_under_fail_on_skipped() -> Result<(), Box<dyn std::error::Error>>
+{
+    let exe = std::env::current_exe()?;
+    let output = std::process::Command::new(exe)
+        .args(["--exact", "feature_level_skip_control", "--nocapture"])
+        .env("RSTEST_BDD_SKIP_CONTROL_CHILD", "1")
+        .env("RSTEST_BDD_FAIL_ON_SKIPPED", "1")
+        .output()?;
+    assert!(
+        !output.status.success(),
+        "the feature-level scenario must fail when its skip is forced: status={:?}, stderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+    Ok(())
 }
