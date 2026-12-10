@@ -165,7 +165,12 @@ fn harness_precondition_passes() {}
     skip_unless = credentials_absent
 )]
 #[serial(skip_without_unwinding)]
-fn outline_precondition_skips(_row: String) {}
+fn outline_precondition_skips(row: String) {
+    assert!(
+        matches!(row.as_str(), "1" | "2"),
+        "the outline row must be one of the Examples values",
+    );
+}
 
 /// Drain the collector and return its single record, or explain what arrived.
 fn only_record(context: &str) -> ScenarioRecord {
