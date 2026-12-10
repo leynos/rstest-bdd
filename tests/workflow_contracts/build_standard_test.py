@@ -74,8 +74,19 @@ def test_linker_is_a_linux_only_default() -> None:
 
 
 def _recipe(makefile: str, target: str) -> str:
-    """Return the text of one Makefile target's recipe."""
-    pattern = rf"^{re.escape(target)}:[^\n]*\n((?:\t[^\n]*\n|\n(?=\t))*)"
+    """Return the text of one Makefile target's recipe.
+
+    A target-specific variable assignment shares the ``target:`` prefix with
+    the rule it configures, so the pattern skips one before matching the rule
+    line. The receipt path ``test`` exports is such an assignment.
+    """
+    not_a_variable = (
+        r"(?!\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*(?::=|\?=|\+=|=))"
+    )
+    pattern = (
+        rf"^{re.escape(target)}:{not_a_variable}[^\n]*\n"
+        rf"((?:\t[^\n]*\n|\n(?=\t))*)"
+    )
     match = re.search(pattern, makefile, re.MULTILINE)
     assert match, f"the Makefile must define {target}"
     return match.group(1)
