@@ -213,6 +213,7 @@ fn precondition_skip_is_recorded_without_running_a_step() {
 }
 
 /// A precondition skip records every step as bypassed in diagnostics.
+#[cfg(feature = "diagnostics")]
 #[test]
 #[serial(skip_without_unwinding)]
 fn precondition_skip_records_every_step_as_bypassed() {
