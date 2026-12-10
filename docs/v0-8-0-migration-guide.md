@@ -28,7 +28,40 @@ _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 nested key beneath it are a configuration error instead of being resolved by
 enumeration order or silently ignored.
 
-### Before
+### Before: environment keys
+
+```plaintext
+CARGO_BDD_CMDS_STEPS_SKIPPED=true
+CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED=true
+```
+
+### After: environment keys
+
+```plaintext
+CARGO_BDD_CMDS_STEPS_SKIPPED=true
+```
+
+The four `cargo-bdd` settings are boolean fields, so they have no nested
+schema. Remove the nested key and keep the boolean scalar whenever its value is
+intended, whether `true` or `false`. A `false` scalar is a valid override of a
+`skipped = true` value from a discovered file. If the scalar was unintended,
+remove it as well and set the intended flat boolean field directly, for example
+`CARGO_BDD_CMDS_STEPS_JSON=true`; `steps` JSON also requires skipped steps, so
+pair it with `CARGO_BDD_CMDS_STEPS_SKIPPED=true` or pass `--skipped`.
+
+## 2. Replace the removed `ServerState` lifecycle accessors
+
+`rstest-bdd-server` now keeps in-flight workspace-lifecycle state in
+`WorkspaceLifecycle`, a `#[doc(hidden)]` sub-struct owned by `ServerState`. The
+language server's runtime behaviour is unchanged, but four public `ServerState`
+methods are removed.
+
+`WorkspaceLifecycle` is reachable only because the server binary is a separate
+crate from the library; it is not part of the supported embedding API. Use the
+composition-root accessors below rather than constructing or storing the
+sub-struct.
+
+### Before: lifecycle accessors
 
 ```rust,no_run
 use tokio::task::JoinHandle;
@@ -48,7 +81,7 @@ fn take(state: &mut ServerState) -> Option<JoinHandle<()>> {
 }
 ```
 
-### After
+### After: lifecycle accessors
 
 ```rust,no_run
 use tokio::task::JoinHandle;
