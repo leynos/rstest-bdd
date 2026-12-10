@@ -117,19 +117,17 @@ impl Delimiter {
 /// Split `line` into its content and its line ending.
 fn split_line_ending(line: &str) -> (&str, &str) {
     if let Some(body) = line.strip_suffix("\r\n") {
-        (body, "\r\n")
-    } else if let Some(body) = line.strip_suffix('\n') {
-        (body, "\n")
-    } else {
-        (line, "")
+        return (body, "\r\n");
     }
+    line.strip_suffix('\n')
+        .map_or((line, ""), |body| (body, "\n"))
 }
 
 /// Return the text between an opening and a closing delimiter on one line.
 ///
 /// Returns `None` when no closing delimiter follows, or when anything but
 /// whitespace follows it, which keeps the original line untouched.
-fn same_line_content<'a>(after: &'a str, delimiter: Delimiter) -> Option<&'a str> {
+fn same_line_content(after: &str, delimiter: Delimiter) -> Option<&str> {
     let (content, tail) = after.split_once(delimiter.text())?;
     tail.trim().is_empty().then_some(content)
 }
