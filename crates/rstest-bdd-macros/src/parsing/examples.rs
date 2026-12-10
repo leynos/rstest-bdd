@@ -256,6 +256,26 @@ mod tests {
             .collect()
     }
 
+    /// The tag line for one Examples block, empty when it has no tags.
+    fn block_tags_line(tags: &[String]) -> String {
+        if tags.is_empty() {
+            return String::new();
+        }
+        format!("    {}\n", tags.join(" "))
+    }
+
+    /// Append one Examples block's data rows, keeping blank separators blank.
+    fn push_block_rows(text: &mut String, index: usize, block: BlockSpec) {
+        for row in 0..block.rows {
+            if block.blank_mask & (1 << row) != 0 {
+                text.push_str("      |       |\n");
+            } else {
+                use std::fmt::Write as _;
+                let _ = writeln!(text, "      | b{index}r{row} |");
+            }
+        }
+    }
+
     /// Build a feature with one outline whose blocks carry generated tags.
     fn feature_text(blocks: &[BlockSpec]) -> String {
         let mut text = String::from(concat!(
@@ -265,21 +285,10 @@ mod tests {
         ));
         for (index, block) in blocks.iter().enumerate() {
             let tags = tags_for(block.tags_mask, &format!("@block{index}tag"));
-            if !tags.is_empty() {
-                text.push_str("    ");
-                text.push_str(&tags.join(" "));
-                text.push('\n');
-            }
+            text.push_str(&block_tags_line(&tags));
             text.push_str("    Examples:\n");
             text.push_str("      | value |\n");
-            for row in 0..block.rows {
-                if block.blank_mask & (1 << row) != 0 {
-                    text.push_str("      |       |\n");
-                } else {
-                    use std::fmt::Write as _;
-                    let _ = writeln!(text, "      | b{index}r{row} |");
-                }
-            }
+            push_block_rows(&mut text, index, *block);
         }
         text
     }

@@ -194,11 +194,20 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
-    // Every Examples-bearing scenario runs through the outline path, even when
-    // its steps contain no placeholders. Each generated case needs its own tag
-    // set and skip policy, and that requires the hidden case index and the
-    // per-row arrays built there.
-    let item = match config.examples.as_ref() {
+    // Every Examples-bearing scenario with at least one surviving row runs
+    // through the outline path, even when its steps contain no placeholders.
+    // Each generated case needs its own tag set and skip policy, and that
+    // requires the hidden case index and the per-row arrays built there.
+    //
+    // A header-only table (or one whose rows are all blank separators) has no
+    // cases to index. It keeps the regular single-test shape, exactly as it had
+    // before per-row metadata existed; otherwise the generated `#[rstest]`
+    // would carry a case-index parameter with no `#[case]` to bind it.
+    let item = match config
+        .examples
+        .as_ref()
+        .filter(|examples| examples.cases().next().is_some())
+    {
         Some(examples) => match assemble_outline_scenario(config, examples, metadata, ctx) {
             Ok(item) => item,
             Err(error) => return error,

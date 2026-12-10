@@ -125,8 +125,8 @@ fn regular_scenario_item_is_stable() {
     insta::assert_snapshot!("regular_scenario_item", render(&config));
 }
 
-#[test]
-fn outline_scenario_item_is_stable() {
+/// Render a two-row outline with the supplied scenario name and row tags.
+fn render_outline(scenario_name: &str, line: u32, row_tags: Vec<Vec<String>>) -> String {
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
     let sig: syn::Signature = syn::parse_quote!(fn outline_snapshot(count: usize));
@@ -138,50 +138,38 @@ fn outline_scenario_item_is_stable() {
         sig: &sig,
         block: &block,
         feature_path: "tests/features/snapshot.feature",
-        scenario_name: "outline snapshot",
+        scenario_name,
         steps: vec![step(crate::StepKeyword::Given, "I have <count> items")],
         examples: Some(ExampleTable {
             headers: vec!["count".to_owned()],
             rows: vec![vec!["1".to_owned()], vec!["2".to_owned()]],
-            row_tags: vec![Vec::new(), Vec::new()],
+            row_tags,
         }),
-        line: 11,
+        line,
         tags: &tags,
     }
     .config();
+    render(&config)
+}
 
-    insta::assert_snapshot!("outline_scenario_item", render(&config));
+#[test]
+fn outline_scenario_item_is_stable() {
+    insta::assert_snapshot!(
+        "outline_scenario_item",
+        render_outline("outline snapshot", 11, vec![Vec::new(), Vec::new()]),
+    );
 }
 
 #[test]
 fn tagged_outline_scenario_item_is_stable() {
-    let attrs = Vec::new();
-    let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature = syn::parse_quote!(fn tagged_outline(count: usize));
-    let block: syn::Block = syn::parse_quote!({});
-    let tags = Vec::new();
-    let config = SnapshotScenario {
-        attrs: &attrs,
-        vis: &vis,
-        sig: &sig,
-        block: &block,
-        feature_path: "tests/features/snapshot.feature",
-        scenario_name: "tagged outline snapshot",
-        steps: vec![step(crate::StepKeyword::Given, "I have <count> items")],
-        examples: Some(ExampleTable {
-            headers: vec!["count".to_owned()],
-            rows: vec![vec!["1".to_owned()], vec!["2".to_owned()]],
-            row_tags: vec![
-                vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
-                vec!["@required".to_owned()],
-            ],
-        }),
-        line: 15,
-        tags: &tags,
-    }
-    .config();
-
-    insta::assert_snapshot!("tagged_outline_scenario_item", render(&config));
+    let row_tags = vec![
+        vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
+        vec!["@required".to_owned()],
+    ];
+    insta::assert_snapshot!(
+        "tagged_outline_scenario_item",
+        render_outline("tagged outline snapshot", 15, row_tags),
+    );
 }
 
 #[test]
@@ -230,6 +218,51 @@ fn outline_without_placeholders_selects_per_row_metadata() {
         !tokens.contains("static __RSTEST_BDD_SCENARIO_TAGS :"),
         "a per-row outline must not emit one shared tag set: {tokens}",
     );
+}
+
+#[test]
+fn outline_with_no_surviving_rows_keeps_the_regular_shape() {
+    for (rows, row_tags) in [
+        (Vec::new(), Vec::new()),
+        (vec![vec![String::new()]], vec![vec!["@block".to_owned()]]),
+    ] {
+        let attrs = Vec::new();
+        let vis: syn::Visibility = syn::parse_quote!();
+        let sig: syn::Signature = syn::parse_quote!(fn empty_examples());
+        let block: syn::Block = syn::parse_quote!({});
+        let tags = Vec::new();
+        let config = SnapshotScenario {
+            attrs: &attrs,
+            vis: &vis,
+            sig: &sig,
+            block: &block,
+            feature_path: "tests/features/snapshot.feature",
+            scenario_name: "empty examples",
+            steps: vec![step(crate::StepKeyword::Given, "a plain step")],
+            examples: Some(ExampleTable {
+                headers: vec!["num".to_owned()],
+                rows,
+                row_tags,
+            }),
+            line: 17,
+            tags: &tags,
+        }
+        .config();
+
+        let tokens = render(&config);
+        assert!(
+            !tokens.contains("__rstest_bdd_case_idx"),
+            "an outline with no surviving rows must not add the hidden case index: {tokens}",
+        );
+        assert!(
+            !tokens.contains("TAGS_BY_CASE"),
+            "an outline with no surviving rows must keep the shared tag set: {tokens}",
+        );
+        assert!(
+            tokens.contains("static __RSTEST_BDD_SCENARIO_TAGS"),
+            "an outline with no surviving rows must emit the shared tags: {tokens}",
+        );
+    }
 }
 
 #[test]

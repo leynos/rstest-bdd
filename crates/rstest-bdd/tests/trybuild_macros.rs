@@ -80,6 +80,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_async_step_tokio_bridge.rs"),
         MacroFixtureCase::from("scenario_step_libraries.rs"),
         MacroFixtureCase::from("scenario_outline_row_tags.rs"),
+        MacroFixtureCase::from("scenario_outline_empty_examples.rs"),
         MacroFixtureCase::from("scenario_local_and_cross_crate_libraries.rs"),
         MacroFixtureCase::from("scenarios_step_libraries.rs"),
         MacroFixtureCase::from("step_args_named_fields.rs"),

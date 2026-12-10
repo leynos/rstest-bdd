@@ -87,6 +87,11 @@ fn check_child_outcome(case: &ChildCase, succeeded: bool, text: &str) {
         case.label,
         case.filter,
     );
+    assert!(
+        text.contains("test result:"),
+        "case {:?}: the child transcript is incomplete (no libtest summary):\n{text}",
+        case.label,
+    );
     assert_eq!(
         !succeeded, case.should_fail,
         "case {:?}: child run for {:?} (fail_on_skipped={}) had the wrong status:\n{text}",
@@ -158,9 +163,12 @@ fn run_child(filter: &str, fail_on_skipped: bool) -> Output {
         Ok(output) => output,
         Err(error) => panic!("child test process for {filter:?} should run: {error}"),
     };
+    // The cap truncates only at the limit, so equality means a stream may have
+    // been cut. The libtest summary required by `check_child_outcome` then
+    // proves the transcript reached its end.
     assert!(
-        output.stdout.len() <= STREAM_LIMIT && output.stderr.len() <= STREAM_LIMIT,
-        "child output for {filter:?} exceeded the {STREAM_LIMIT}-byte per-stream limit",
+        output.stdout.len() < STREAM_LIMIT && output.stderr.len() < STREAM_LIMIT,
+        "child output for {filter:?} reached the {STREAM_LIMIT}-byte per-stream cap and may be truncated",
     );
     output
 }
@@ -192,6 +200,7 @@ fn a_forced_failure_without_its_assertion_marker_is_rejected() {
     let text = concat!(
         "test negative::case_1 ... FAILED\n",
         "Scenario skipped with fail_on_skipped enabled\n",
+        "test result: FAILED. 0 passed; 1 failed\n",
     );
     let outcome = std::panic::catch_unwind(|| check_child_outcome(&case, false, text));
     assert!(
@@ -216,6 +225,7 @@ fn an_assertion_marker_for_every_expected_failure_is_accepted() {
             "test positive::case_1 ... FAILED\n",
             "Scenario skipped with fail_on_skipped enabled\n",
             "{}: Check <provider>\n",
+            "test result: FAILED. 0 passed; 1 failed\n",
         ),
         ASSERTION_MARKER,
     );
