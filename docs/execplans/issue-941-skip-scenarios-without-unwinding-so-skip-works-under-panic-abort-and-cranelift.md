@@ -129,6 +129,8 @@ in the normal unwinding test suite.
 - The no-default-features leg compiles every test target, so the registry-dump
   assertion must be gated with `cfg(feature = "diagnostics")`; otherwise the
   binary cannot name `dump_registry` in that lane.
+- That gate pushed `skip_without_unwinding.rs` to 401 lines. Rewrapping the
+  module note keeps the binary at exactly 400 lines and satisfies the gate.
 - A caller trait with a by-value method of the same name can intercept a probe
   whose inherent method takes `&self`, because method resolution reaches the
   by-value trait candidate before the autoref inherent candidate. Both probes
