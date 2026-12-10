@@ -119,7 +119,44 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use proptest::prelude::*;
+
     use super::Drain;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// The retained bytes are always the written prefix, for any chunking
+        /// and any limit, including one inside or on a chunk boundary.
+        #[test]
+        fn collect_until_retains_the_written_prefix(
+            chunk_sizes in prop::collection::vec(1usize..64, 0..8),
+            limit in 0usize..256,
+        ) {
+            let total: usize = chunk_sizes.iter().sum();
+            let data: Vec<u8> = (0..total)
+                .map(|index| u8::try_from(index & 0xff).unwrap_or(0))
+                .collect();
+            let (reader, mut writer) = std::io::pipe().expect("pipe");
+            let mut drain = Drain::spawn_with_limit(reader, limit);
+            let mut offset = 0;
+            for size in chunk_sizes {
+                let end = offset + size;
+                let chunk = data
+                    .get(offset..end)
+                    .expect("each chunk lies within the generated data");
+                writer.write_all(chunk).expect("write");
+                offset = end;
+            }
+            drop(writer);
+            let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
+            let retained = limit.min(total);
+            let expected = data
+                .get(..retained)
+                .expect("the retained prefix lies within the generated data");
+            prop_assert_eq!(collected.as_slice(), expected);
+        }
+    }
 
     #[test]
     fn collect_until_returns_buffered_output_at_eof() {

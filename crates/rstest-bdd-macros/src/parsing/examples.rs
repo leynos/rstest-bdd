@@ -129,6 +129,7 @@ mod tests {
     //! Tests for example table extraction.
 
     use gherkin::{Feature, GherkinEnv, LineCol, Scenario, Span};
+    use proptest::prelude::*;
 
     use super::{extract_examples, get_first_examples_table};
 
@@ -224,6 +225,93 @@ mod tests {
             ],
             "blank rows generate no case and must not create an index gap",
         );
+    }
+
+    /// One Examples block in the generated feature: its tags, row count, and
+    /// which rows are blank separators.
+    #[derive(Debug, Clone, Copy)]
+    struct BlockSpec {
+        /// Bit set of the block's tags: bit `n` means `@blockNtag<n>`.
+        tags_mask: u8,
+        /// Number of data rows, at least one.
+        rows: u8,
+        /// Bit `r` set means row `r` is a blank separator.
+        blank_mask: u8,
+    }
+
+    /// Generate one Examples block for the property.
+    fn block_strategy() -> impl Strategy<Value = BlockSpec> {
+        (0u8..8, 1u8..4, 0u8..8).prop_map(|(tags_mask, rows, blank_mask)| BlockSpec {
+            tags_mask,
+            rows,
+            blank_mask,
+        })
+    }
+
+    /// The tags selected by a bit mask, in bit order.
+    fn tags_for(mask: u8, prefix: &str) -> Vec<String> {
+        (0..3)
+            .filter(|bit| mask & (1 << bit) != 0)
+            .map(|bit| format!("{prefix}{bit}"))
+            .collect()
+    }
+
+    /// Build a feature with one outline whose blocks carry generated tags.
+    fn feature_text(blocks: &[BlockSpec]) -> String {
+        let mut text = String::from(concat!(
+            "Feature: row tags\n",
+            "  Scenario Outline: check <value>\n",
+            "    Given the <value> integration is available\n",
+        ));
+        for (index, block) in blocks.iter().enumerate() {
+            let tags = tags_for(block.tags_mask, &format!("@block{index}tag"));
+            if !tags.is_empty() {
+                text.push_str("    ");
+                text.push_str(&tags.join(" "));
+                text.push('\n');
+            }
+            text.push_str("    Examples:\n");
+            text.push_str("      | value |\n");
+            for row in 0..block.rows {
+                if block.blank_mask & (1 << row) != 0 {
+                    text.push_str("      |       |\n");
+                } else {
+                    use std::fmt::Write as _;
+                    let _ = writeln!(text, "      | b{index}r{row} |");
+                }
+            }
+        }
+        text
+    }
+
+    /// The cases the generated feature must produce.
+    fn expected_cases(base_tags: &[String], blocks: &[BlockSpec]) -> Vec<OutlineCase> {
+        let mut expected = Vec::new();
+        for (index, block) in blocks.iter().enumerate() {
+            let mut tags = base_tags.to_vec();
+            tags.extend(tags_for(block.tags_mask, &format!("@block{index}tag")));
+            for row in 0..block.rows {
+                if block.blank_mask & (1 << row) == 0 {
+                    expected.push((vec![format!("b{index}r{row}")], tags.clone()));
+                }
+            }
+        }
+        expected
+    }
+
+    proptest! {
+        /// Every surviving row keeps its own block's tags, in compact order.
+        #[test]
+        fn cases_pair_every_surviving_row_with_its_own_block_tags(
+            base_mask in 0u8..8,
+            blocks in prop::collection::vec(block_strategy(), 1..4),
+        ) {
+            let base_tags = tags_for(base_mask, "@base");
+            let base_refs: Vec<&str> = base_tags.iter().map(String::as_str).collect();
+            let cases = outline_cases(&feature_text(&blocks), &base_refs)
+                .expect("generated feature should parse and yield cases");
+            prop_assert_eq!(cases, expected_cases(&base_tags, &blocks));
+        }
     }
 
     fn empty_scenario() -> Scenario {
