@@ -103,6 +103,45 @@ scenarios!(
     fixtures = [execution_log: ExecutionLog]
 );
 
+/// Each tag filter selects exactly the case carrying that tag.
+///
+/// The direct and rule cases share their display title, and the rule outline
+/// shares it too, so a filter that conflated ownership or tag composition
+/// would fail to generate the expected case.
+mod mixed_tag_filters {
+    use super::*;
+
+    mod direct {
+        use super::*;
+
+        scenarios!(
+            "tests/features/rule_support/mixed",
+            tags = "@direct-tag",
+            fixtures = [execution_log: ExecutionLog]
+        );
+    }
+
+    mod rule_case {
+        use super::*;
+
+        scenarios!(
+            "tests/features/rule_support/mixed",
+            tags = "@rule-case-tag",
+            fixtures = [execution_log: ExecutionLog]
+        );
+    }
+
+    mod outline {
+        use super::*;
+
+        scenarios!(
+            "tests/features/rule_support/mixed",
+            tags = "@outline-tag",
+            fixtures = [execution_log: ExecutionLog]
+        );
+    }
+}
+
 scenarios!(
     "tests/features/rule_support/tagged",
     tags = "@rule-tag",
@@ -182,6 +221,19 @@ fn selects_rule_case_by_name(execution_log: ExecutionLog) {
         execution_log.joined(),
         "rule-selection",
         "a rule-owned case must be selectable by its title",
+    );
+}
+
+#[scenario(
+    path = "tests/features/rule_support/mixed/mixed.feature",
+    index = 0,
+    tags = "@direct-tag"
+)]
+fn selects_direct_case_by_its_own_tag(execution_log: ExecutionLog) {
+    assert_eq!(
+        execution_log.joined(),
+        "feature,scenario",
+        "a feature-level case must match its own tag without inheriting the rule tag",
     );
 }
 
