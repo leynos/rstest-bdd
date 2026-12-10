@@ -38,6 +38,8 @@ rstest-bdd-harness-tokio.workspace = true
 rustversion.workspace = true
 cargo_metadata.workspace = true
 serde_json.workspace = true
+camino.workspace = true
+cap-std.workspace = true
 insta = { workspace = true, features = ["filters"] }
 macrotest.workspace = true
 prettyplease.workspace = true

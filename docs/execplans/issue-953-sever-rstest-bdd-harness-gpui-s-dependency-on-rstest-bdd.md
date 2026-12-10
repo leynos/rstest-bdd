@@ -405,7 +405,11 @@ rename detection.
   dependencies. A standalone consumer check joins it: a generated crate outside
   the workspace depends on the adapter and runs
   `cargo tree -e normal,build --offline` through the harness's filtered
-  nested-Cargo environment. Date/Author: 2026-12-10, agent.
+  nested-Cargo environment. The generated tree is created and removed through
+  `cap_std::fs_utf8::Dir` with `camino` paths, both existing workspace
+  dependencies added as dev-dependencies, because Whitaker's
+  `no_std_fs_operations` denies `std::fs` in test code. Date/Author:
+  2026-12-10, agent.
 
 ## Outcomes & retrospective
 

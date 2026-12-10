@@ -1968,6 +1968,8 @@ dependencies = [
 name = "rstest-bdd-harness-gpui"
 version = "0.7.0"
 dependencies = [
+ "camino",
+ "cap-std",
  "cargo_metadata",
  "gpui",
  "insta",
