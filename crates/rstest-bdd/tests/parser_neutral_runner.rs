@@ -48,7 +48,6 @@ use rstest_bdd::{
     StepContext,
     runner::{
         FailureSite,
-        ScenarioPlan,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus,
@@ -64,7 +63,7 @@ use rstest_bdd_macros::{given, scenario, then, when};
 #[path = "parser_neutral_runner/support.rs"]
 mod support;
 
-use support::{Bench, WhichRunner, bench, outcome, step_text};
+use support::{Bench, WhichRunner, bench, outcome, reopen, step_text};
 
 #[given("a plan named {name:string} sourced from {source:string}")]
 fn a_plan_named(bench: &RefCell<Bench>, name: String, source: String) {
@@ -72,9 +71,11 @@ fn a_plan_named(bench: &RefCell<Bench>, name: String, source: String) {
     // A tag keyed to the source, so the rebuild below has something to carry:
     // `ScenarioPlan::tags` is otherwise always empty here, and a reconstruction
     // that dropped it would be indistinguishable from one that did not.
+    //
+    // No scenario line is recorded: a frontend is free to omit one, and the
+    // source-identity scenarios distinguish "no line" from "some line".
     bench.plan = Some(
         ScenarioPlanBuilder::new(name, source.clone())
-            .at_line(1)
             .tag(format!("@source:{source}"))
             .build(),
     );
@@ -99,34 +100,6 @@ fn the_plan_has_a_step_at_line(bench: &RefCell<Bench>, role: String, line: u32) 
     bench.plan = Some(rebuilt);
 }
 
-/// Re-open a built plan for extension, seeding a builder with every one of its
-/// fields.
-///
-/// `step_at` consumes and returns the builder, and a built plan cannot be
-/// extended, so each added step goes through a fresh builder seeded from the
-/// plan that exists. The seed reads the plan's own accessors rather than
-/// restating the literal the scenario named, so it cannot drift from what was
-/// built: a field the seed forgets is dropped silently by the rebuild, and
-/// `tags` was.
-fn reopen(plan: &ScenarioPlan) -> ScenarioPlanBuilder {
-    let seed = ScenarioPlanBuilder::new(plan.name().to_owned(), plan.source().to_owned());
-    let tagged = plan
-        .tags()
-        .fold(seed, |builder, tag| builder.tag(tag.to_owned()));
-    let located = with_source_line(tagged.allow_skipped(plan.allow_skipped()), plan);
-    plan.steps()
-        .iter()
-        .fold(located, |builder, existing| builder.step(existing.clone()))
-}
-
-/// Carry the plan's source line, when it has one, onto the builder.
-fn with_source_line(builder: ScenarioPlanBuilder, plan: &ScenarioPlan) -> ScenarioPlanBuilder {
-    match plan.source_line() {
-        Some(line) => builder.at_line(line),
-        None => builder,
-    }
-}
-
 #[when("the plan is executed synchronously")]
 fn the_plan_is_executed_synchronously(bench: &RefCell<Bench>) {
     let mut bench = bench.borrow_mut();
@@ -141,7 +114,7 @@ fn the_plan_is_executed_synchronously(bench: &RefCell<Bench>) {
     // not unwind" into something the next `Then` can assert, and leaves the
     // harness alive to report it.
     let mut ctx = StepContext::default();
-    let scope = ScenarioScope::new(&mut ctx).with_skip_policy(false);
+    let scope = ScenarioScope::new(&mut ctx).with_skip_policy(bench.fail_on_skipped);
     let caught = std::panic::catch_unwind(AssertUnwindSafe(|| run_scenario(&plan, scope)));
     bench.unwound = caught.is_err();
     bench.outcome = caught.ok();
@@ -165,12 +138,13 @@ fn the_plan_is_executed_through_both_runners(bench: &RefCell<Bench>) {
     let Some(plan) = bench.plan.take() else {
         panic!("the scenario must build a plan before executing it");
     };
+    let fail_on_skipped = bench.fail_on_skipped;
 
     let caught = std::panic::catch_unwind(AssertUnwindSafe(|| {
         let mut sync_ctx = StepContext::default();
         let sync_outcome = run_scenario(
             &plan,
-            ScenarioScope::new(&mut sync_ctx).with_skip_policy(false),
+            ScenarioScope::new(&mut sync_ctx).with_skip_policy(fail_on_skipped),
         );
 
         // A current-thread runtime with time and I/O *disabled*: the steps this
@@ -184,7 +158,7 @@ fn the_plan_is_executed_through_both_runners(bench: &RefCell<Bench>) {
         let mut async_ctx = StepContext::default();
         let async_outcome = runtime.block_on(run_scenario_async(
             &plan,
-            ScenarioScope::new(&mut async_ctx).with_skip_policy(false),
+            ScenarioScope::new(&mut async_ctx).with_skip_policy(fail_on_skipped),
         ));
 
         (sync_outcome, async_outcome)

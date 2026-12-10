@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use rstest::fixture;
 use rstest_bdd::{
     StepKeyword,
-    runner::{ScenarioOutcome, ScenarioPlan},
+    runner::{ScenarioOutcome, ScenarioPlan, ScenarioPlanBuilder},
 };
 use rstest_bdd_macros::{given, then, when};
 
@@ -46,8 +46,40 @@ pub(crate) struct Bench {
     /// inside the step, so a failure reports both outcomes through the
     /// assertion's own diff instead of a hand-built message.
     pub(crate) async_outcome: Option<ScenarioOutcome>,
+    /// The skip policy this scenario injects, `false` unless a step sets it.
+    pub(crate) fail_on_skipped: bool,
     /// Set if running the plan unwound, which is the one thing INV-17 forbids.
     pub(crate) unwound: bool,
+}
+
+/// Re-open a built plan for extension, seeding a builder with every field.
+///
+/// `step_at` consumes and returns the builder, and a built plan cannot be
+/// extended, so each added step goes through a fresh builder seeded from the
+/// plan that exists. The seed reads the plan's own accessors rather than
+/// restating the literal the scenario named, so it cannot drift from what was
+/// built: a field the seed forgets is dropped silently by the rebuild, and
+/// `tags` was.
+///
+/// Shared by both behavioural binaries that build a plan one Gherkin step at a
+/// time, so neither can seed a different subset of the plan's fields.
+pub(crate) fn reopen(plan: &ScenarioPlan) -> ScenarioPlanBuilder {
+    let seed = ScenarioPlanBuilder::new(plan.name().to_owned(), plan.source().to_owned());
+    let tagged = plan
+        .tags()
+        .fold(seed, |builder, tag| builder.tag(tag.to_owned()));
+    let located = with_source_line(tagged.allow_skipped(plan.allow_skipped()), plan);
+    plan.steps()
+        .iter()
+        .fold(located, |builder, existing| builder.step(existing.clone()))
+}
+
+/// Carry the plan's source line, when it has one, onto the builder.
+fn with_source_line(builder: ScenarioPlanBuilder, plan: &ScenarioPlan) -> ScenarioPlanBuilder {
+    match plan.source_line() {
+        Some(line) => builder.at_line(line),
+        None => builder,
+    }
 }
 
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
@@ -99,6 +131,10 @@ pub(crate) fn step_text(role: &str) -> (&'static str, StepKeyword) {
         "passing" => ("a parser-neutral bench step passes", StepKeyword::Given),
         "skipping" => ("a parser-neutral bench step skips", StepKeyword::Given),
         "failing" => ("a parser-neutral bench step fails", StepKeyword::Then),
+        "undefined" => (
+            "a parser-neutral bench step nobody wrote",
+            StepKeyword::Then,
+        ),
         "returning" => (
             "a parser-neutral bench step returns a value",
             StepKeyword::When,
