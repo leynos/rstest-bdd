@@ -28,44 +28,27 @@ and the ``if``/``else``/``fi`` that surround it — and the flag is asserted of
 each branch, so it is never the thing that decides what gets examined.
 """
 
-from pathlib import Path
+from makefile_contract_support import recipe as makefile_recipe
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MAKEFILE = REPO_ROOT / "Makefile"
 PACKAGE_SELECTION = "-p rstest-bdd"
 FEATURE_OFF = "--no-default-features"
 
 
 def recipe(target: str) -> list[str]:
-    """Return the recipe lines of *target* in the repository Makefile.
+    """Return the recipe lines of *target*, dropping comments.
 
-    Parameters
-    ----------
-    target : str
-        The Makefile target whose recipe lines are returned.
+    The rule lookup is the shared reader's: a target-specific variable
+    assignment shares the ``target:`` prefix with the rule, and this target's
+    invocation-scoped receipt assignment is one. Comment lines inside a recipe
+    carry a tab too, and a commented-out leg is exactly the regression this
+    file exists to catch, so they are dropped before any assertion sees them.
 
     Returns
     -------
     list[str]
-        The tab-indented recipe lines, without their leading tab. An absent or
-        duplicated *target* raises an ``AssertionError`` naming it rather than
-        returning.
+        The recipe lines, without their leading tab or comment lines.
     """
-    lines = MAKEFILE.read_text(encoding="utf-8").splitlines()
-    starts = [i for i, line in enumerate(lines) if line.startswith(f"{target}:")]
-    assert len(starts) == 1, f"expected exactly one {target} target, got {starts!r}"
-    start = starts[0] + 1
-    end = start
-    while end < len(lines) and lines[end].startswith("\t"):
-        end += 1
-    # Comment lines inside a recipe carry a tab too, and a commented-out leg is
-    # exactly the regression this file exists to catch, so they are dropped
-    # before any assertion sees them.
-    return [
-        line.removeprefix("\t")
-        for line in lines[start:end]
-        if not line.removeprefix("\t").startswith("#")
-    ]
+    return [line for line in makefile_recipe(target) if not line.startswith("#")]
 
 
 def if_else_blocks(lines: list[str]) -> list[tuple[list[str], list[str]]]:

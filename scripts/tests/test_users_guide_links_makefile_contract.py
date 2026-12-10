@@ -8,36 +8,11 @@ left to prose.
 
 from pathlib import Path
 
+from makefile_contract_support import recipe
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = REPO_ROOT / "Makefile"
 CHECKER = "scripts/check_users_guide_links.py"
-
-
-def recipe(target: str) -> list[str]:
-    """Return the recipe lines of *target* in the repository Makefile.
-
-    Parameters
-    ----------
-    target : str
-        The Makefile target whose recipe lines are returned.
-
-    Returns
-    -------
-    list[str]
-        The tab-indented recipe lines, without their leading tab. An absent or
-        duplicated *target* raises an ``AssertionError`` naming it rather than
-        returning.
-    """
-    lines = MAKEFILE.read_text(encoding="utf-8").splitlines()
-    starts = [
-        index for index, line in enumerate(lines) if line.startswith(f"{target}:")
-    ]
-    assert len(starts) == 1, f"expected exactly one {target} target, got {starts!r}"
-    start = starts[0] + 1
-    end = start
-    while end < len(lines) and lines[end].startswith("\t"):
-        end += 1
-    return [line.removeprefix("\t") for line in lines[start:end]]
 
 
 def test_lint_validates_the_guide_without_rewriting_it() -> None:
