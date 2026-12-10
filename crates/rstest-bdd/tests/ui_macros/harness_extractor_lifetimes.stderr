@@ -1,0 +1,34 @@
+error: invalid step function signature: a harness extractor cannot use the `'static` borrow lifetime
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_lifetimes.rs:15:29
+   |
+15 | fn static_outer(cx: Harness<'static, Ctx<'static>>) { let _ = cx; }
+   |                             ^^^^^^^
+
+error: invalid step function signature: a harness extractor's context type must be `'static`; remove the named lifetime `'a`
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_lifetimes.rs:18:40
+   |
+18 | fn named_inner<'a>(cx: Harness<'a, Ctx<'a>>) { let _ = cx; }
+   |                                        ^^
+
+error: invalid step function signature: a harness extractor's context type must be `'static`; remove the named lifetime `'a`
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_lifetimes.rs:21:47
+   |
+21 | fn named_inner_mut<'a>(cx: HarnessMut<'a, Ctx<'a>>) { let _ = cx; }
+   |                                               ^^
+
+warning: unused imports: `HarnessMut` and `Harness`
+ --> tests/ui_macros/harness_extractor_lifetimes.rs:5:18
+  |
+5 | use rstest_bdd::{Harness, HarnessMut};
+  |                  ^^^^^^^  ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

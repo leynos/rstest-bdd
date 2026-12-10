@@ -1,0 +1,42 @@
+error[E0277]: `Harness<'_, Ctx>` is not an rstest-bdd harness extractor
+  --> tests/ui_macros/harness_extractor_foreign_type.rs:22:16
+   |
+22 | fn foreign(cx: Harness<Ctx>) { let _ = cx.0; }
+   |                ^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `rstest_bdd::__macro_support::HarnessView` is not implemented for `Harness<'_, Ctx>`
+  --> tests/ui_macros/harness_extractor_foreign_type.rs:19:1
+   |
+19 | struct Harness<'a, T>(&'a T);
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: parameters typed `Harness<T>` or `HarnessMut<T>` request the harness context; to inject an ordinary fixture of this type, add `#[from(fixture_name)]`
+help: the following other types implement trait `rstest_bdd::__macro_support::HarnessView`
+  --> $RSTEST_BDD/src/context/extractors.rs
+   |
+   |     impl<'a, T: ?Sized> HarnessView for super::Harness<'a, T> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rstest_bdd::Harness<'a, T>`
+...
+   |     impl<'a, T: ?Sized> HarnessView for super::HarnessMut<'a, T> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `HarnessMut<'a, T>`
+
+error[E0277]: `Harness<'_, Ctx>` is not an rstest-bdd harness extractor
+  --> tests/ui_macros/harness_extractor_foreign_type.rs:21:1
+   |
+21 | #[when("a foreign harness type is not opted out")]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `rstest_bdd::__macro_support::HarnessView` is not implemented for `Harness<'_, Ctx>`
+  --> tests/ui_macros/harness_extractor_foreign_type.rs:19:1
+   |
+19 | struct Harness<'a, T>(&'a T);
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: parameters typed `Harness<T>` or `HarnessMut<T>` request the harness context; to inject an ordinary fixture of this type, add `#[from(fixture_name)]`
+help: the following other types implement trait `rstest_bdd::__macro_support::HarnessView`
+  --> $RSTEST_BDD/src/context/extractors.rs
+   |
+   |     impl<'a, T: ?Sized> HarnessView for super::Harness<'a, T> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rstest_bdd::Harness<'a, T>`
+...
+   |     impl<'a, T: ?Sized> HarnessView for super::HarnessMut<'a, T> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `HarnessMut<'a, T>`
+   = note: this error originates in the attribute macro `when` (in Nightly builds, run with -Z macro-backtrace for more info)
