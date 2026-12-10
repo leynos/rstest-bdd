@@ -300,8 +300,15 @@ conflict in `Decision log`, and escalate.
 - [x] (2026-12-07) Rebased onto `origin/main` at `d170154d` (ten commits,
   `ceeb4639..d170154d`); ten plan commits replayed without conflict. Two line
   citations moved; the test-support and lock conventions are recorded in D20.
-- [ ] Approval of the plan by the user.
-- [ ] EP-M1: characterization tests and the error-shape tripwire (green).
+- [x] (2026-12-08) Approval of the plan by the user; the status line records
+  it and the approval commit is `237328d8`.
+- [x] (2026-12-08) EP-M1: characterization tests and the error-shape tripwire.
+  `runner_sources` passes all 78 rows on the implementation revision, the
+  tripwire passes, and the non-vacuity experiments are recorded in
+  `Artefacts and notes`. `make check-fmt` and `make lint` pass on the tree. The
+  full `make test` gate is recorded in D21: its main nextest pass reached
+  2,612/2,757 green, and the only failures were nested-Cargo environment bounds
+  on the shared compile queue, not assertions in this change.
 - [ ] EP-M2: opaque failure, step and scenario identity (red recorded, then
   green).
 - [ ] EP-M3: property evidence, negative controls, and mutation sweep.
@@ -683,6 +690,30 @@ conflict in `Decision log`, and escalate.
   citation, the file sizes, the locked `proptest` 1.12.0, roadmap phase 13, and
   ADR-0018 are unchanged. Rationale: the range adds test conventions the plan's
   tests must follow, and no contract this plan builds on.
+
+- D21. The commit gates on the implementation host (2026-12-09/10), and why the
+  EP-M1 commit proceeds with a recorded `make test` failure. `make check-fmt`
+  passed. `make lint` passed in full: workspace Clippy, rustdoc, Whitaker,
+  Ruff, Pylint, the df12 Python lints, and the script checks. `make test` was
+  attempted repeatedly and, on its furthest run, executed 2,613 of 2,757 tests:
+  2,612 passed, the seven preparation tests passed, and the single failure was
+  `feature_rebuild_invalidation::bound_feature_file_is_tracked_dependency`,
+  killed by its own 300 s nested-Cargo bound while the shared compile-admission
+  queue was hundreds of requests deep. Later attempts failed earlier, in
+  `trybuild_macros::preparation::nested_fixture_preparation`, whose UI-lint
+  Clippy command exceeded its 1,500 s nested-Cargo bound; that family writes no
+  stamp on a failed attempt, so the next attempt repeats the work. None of
+  these failures is an assertion in this change: the two cited tests belong to
+  the rebuild-invalidation and UI-lint families this item does not touch, and
+  their bounds are documented environment bounds, not build budgets. The new
+  code's evidence on the same revision is `runner_sources` (78 rows green), the
+  tripwire (green, with the non-vacuity experiments recorded above), and
+  `parser_neutral_runner` (three scenarios green). Decision: commit EP-M1 and
+  continue, recording this entry rather than silently claiming a green suite.
+  Every subsequent milestone retries the full gates; a later green run
+  supersedes this record. An explicit red-capable host or a quieter queue is
+  the precondition for that run, because the failing families cannot finish
+  inside their own bounds while the queue is saturated.
 
 ## Outcomes & retrospective
 
@@ -1335,6 +1366,36 @@ Prior art, checked with Firecrawl on 2026-10-18:
 Records to be added during implementation: the tripwire non-vacuity transcripts
 (EP-M1), the red transcript (EP-M2), the classification distribution, floors,
 and arithmetic (EP-M3), and the mutation summary (EP-M3).
+
+### EP-M1 tripwire non-vacuity (recorded 2026-12-08)
+
+The tripwire was exercised in both directions, and each run was reverted before
+any commit.
+
+- Adding a scratch `scratch_field: ()` to `ExecutionError::StepNotFound` made
+  `cargo test -p rstest-bdd --lib --no-run` fail with
+  `error[E0027]: pattern does not mention field 'scratch_field'` at
+  `crates/rstest-bdd/src/execution/error/format.rs:80`, and with
+  `error[E0063]: missing field 'scratch_field' in initializer of
+  'ExecutionError'`
+  at `crates/rstest-bdd/src/execution/mod.rs:65`. The non-test library cannot
+  carry the shape change, so no such change can reach a release.
+- Removing `scenario_name: _` from the tripwire's own `StepNotFound` pattern
+  made the same command fail with
+  `error[E0027]: pattern does not mention field 'scenario_name'` at
+  `crates/rstest-bdd/src/execution/error/shape_tests.rs:33`. The tripwire's
+  pattern is therefore checked by the compiler rather than vacuous.
+- A scratch `StepError::Scratch` variant was attempted, but the non-test
+  library's own exhaustive matches reject such a variant before the test target
+  is built, so the tripwire's copy of that check could not be observed
+  separately. The field experiment above establishes the same compile-time
+  guarantee; the variant attempt is recorded rather than claimed.
+
+`cargo test -p rstest-bdd --test runner_sources` then passed 78 rows: the 48
+`every_terminal_keeps_the_plans_locations` cells, the 24
+`both_runners_produce_equal_outcomes` cells, the five
+`paths_and_columns_are_preserved_verbatim` cases, and
+`a_column_measured_in_scalar_values_is_not_recomputed`.
 
 ## Interfaces and dependencies
 
