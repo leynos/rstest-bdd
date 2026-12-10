@@ -1644,6 +1644,15 @@ guarantees: request metadata remains available on the harness boundary, the
 runner closure executes exactly once and returns its value, and panics raised
 inside the runner propagate through `StdHarness::run` without being swallowed.
 
+The optional `localization` feature extends the core with the shared Fluent
+catalogue (`crates/rstest-bdd-harness/i18n/`), the `localization` module and
+its loader state, and the `panic_message` renderer. `rstest-bdd` re-exports
+those items, so runtime paths and localized diagnostics are unchanged. A
+harness adapter that reports panic diagnostics, such as
+`rstest-bdd-harness-gpui`, enables the feature instead of depending on the
+runtime crate. See the
+[ADR-0027 amendment](adrs/adr-0027-harness-adapter-crates-for-framework-specific-test-integration.md).
+
 #### 2.7.2 Attribute policy plugins
 
 Harnesses frequently require a specific test attribute (for example,
@@ -3753,6 +3762,11 @@ Delivered behaviour:
 - `HarnessAdapter::Context` provides the typed fixture-injection boundary
   selected by ADR-0007. Harness-backed scenarios store that context in
   `StepContext` under the reserved fixture key `rstest_bdd_harness_context`.
+- `rstest-bdd-harness` also owns the shared Fluent catalogue, the localized
+  `panic_message` renderer, and the loader state behind the optional
+  `localization` feature. `rstest-bdd` re-exports them at their existing paths,
+  and `rstest-bdd-harness-gpui` enables the feature rather than depending on
+  the runtime crate (ADR-0027 amendment).
 - `rstest-bdd-macros` resolves first-party attribute policies by canonical
   path. Tokio and GPUI integrations therefore stay in opt-in crates while the
   core macros remain dependency-light.
@@ -4002,6 +4016,13 @@ These macros keep test code succinct while still surfacing detailed diagnostics.
   step assertion macros to source their display strings from Fluent entries,
   ensuring runtime diagnostics respect the active locale while proc-macro
   messages remain deterministic.
+- The catalogue and its loader state now live in `rstest-bdd-harness` behind
+  the optional `localization` feature (ADR-0027 amendment, 2026-12-08). The
+  runtime re-exports `localization`, `panic_message`, and `panic_localized!`,
+  so existing runtime paths and localized diagnostics are unchanged; harness
+  adapters that render panic payloads enable the feature instead of depending
+  on the runtime. This follows issue #953 and
+  `docs/execplans/issue-953-sever-rstest-bdd-harness-gpui-s-dependency-on-rstest-bdd.md`.
 
 ### Struct-based step arguments
 

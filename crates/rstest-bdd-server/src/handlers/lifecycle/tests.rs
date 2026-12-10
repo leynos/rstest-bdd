@@ -201,7 +201,7 @@ fn queue_coalesced_deferred_feature_saves(
             text: Some(LATEST_DEFERRED_FEATURE_SOURCE.to_owned()),
         },
     );
-    assert_eq!(state.deferred_document_save_count(), 1);
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
     assert!(state.feature_index(feature_path).is_none());
 
     workspace_initialization_id

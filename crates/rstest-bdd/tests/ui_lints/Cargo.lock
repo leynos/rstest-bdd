@@ -766,17 +766,16 @@ version = "0.7.0"
 dependencies = [
  "ctor",
  "derive_more",
- "fluent",
  "gherkin",
  "hashbrown",
  "i18n-embed",
  "inventory",
  "log",
  "regex",
+ "rstest-bdd-harness",
  "rstest-bdd-macros",
  "rstest-bdd-patterns",
  "rstest-bdd-policy",
- "rust-embed",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -790,9 +789,13 @@ name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
  "cargo_metadata",
+ "fluent",
+ "i18n-embed",
  "rstest-bdd-patterns",
+ "rust-embed",
  "thiserror 2.0.21",
  "tracing",
+ "unic-langid",
 ]
 
 [[package]]

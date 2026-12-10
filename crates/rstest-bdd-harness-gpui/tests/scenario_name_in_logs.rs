@@ -12,13 +12,13 @@ use std::{
 };
 
 use rstest::rstest;
-use rstest_bdd::panic_message;
 use rstest_bdd_harness::{
     HarnessAdapter,
     HarnessResult,
     ScenarioMetadata,
     ScenarioRunRequest,
     ScenarioRunner,
+    panic_message,
 };
 use rstest_bdd_harness_gpui::GpuiHarness;
 use serial_test::serial;

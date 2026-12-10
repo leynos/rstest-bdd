@@ -25,6 +25,12 @@ Amended (2026-11-22): Renumber this record as ADR-0027 after ADR-0026 was
 allocated to the OrthoConfig decision on the target branch; the accepted
 decision content is unchanged.
 
+Amended (2026-12-08): Extend the harness core's ownership to the shared Fluent
+catalogue, the localized panic renderer, and its loader state behind the
+optional `localization` feature, so framework adapters can report localized
+panic diagnostics without depending on `rstest-bdd`. The adapter-crate split
+and macro integration model are unchanged.
+
 ## Date
 
 2026-01-25.
@@ -274,3 +280,21 @@ The OrthoConfig decision then landed as ADR-0026 on the target branch, so this
 record moves once more, to the next free serial. The same rule applies: the
 record already published keeps its number, and this one takes the next
 available. The decision and its accepted content are unchanged.
+
+### 2026-12-08: share localization and panic rendering through the harness core
+
+`rstest-bdd-harness` now owns the shared Fluent catalogue, the `panic_message`
+renderer, and the loader state behind the optional `localization` feature. The
+`rstest-bdd` runtime re-exports those items, so `rstest_bdd::panic_message`,
+`rstest_bdd::panic_support::panic_message`, `rstest_bdd::localization`, and
+`rstest_bdd::panic_localized!` keep their paths and localized output. Framework
+adapters that report panic diagnostics, notably `rstest-bdd-harness-gpui`,
+enable the feature and no longer depend on `rstest-bdd` in their normal
+dependency graph.
+
+This narrows the "traits and shared types only" description in the Decision
+outcome: the core also owns diagnostic localization shared by the runtime and
+adapters. The adapter-crate split, the opt-in feature boundary, and the macro
+integration model are unchanged. The change is recorded in issue #953 and its
+ExecPlan,
+`docs/execplans/issue-953-sever-rstest-bdd-harness-gpui-s-dependency-on-rstest-bdd.md`.
