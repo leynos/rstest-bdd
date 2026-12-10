@@ -1493,6 +1493,20 @@ future bounded spawner over a process that forks needs the same treatment; the
 shared helper is the only implementation so the rule is applied once rather
 than rediscovered per suite.
 
+`run_bounded_with_timeout_and_output_limit` additionally caps what the reader
+retains per stream. `Drain::spawn_with_limit` reads and drains the pipe past
+the cap but sends nothing further, so a noisy child never blocks on a full
+pipe. The cap is opt-in: `run_bounded` and `run_bounded_with_timeout` keep
+whole streams, because a caller that parses structured output cannot recover a
+record that was discarded. Cap only a capture that is read as a report.
+
+A capped reader also has to be stoppable. Once it stops sending, the channel
+can no longer report that the receiver was dropped, so a surviving descendant
+that keeps writing would keep it draining forever. Dropping `Drain` sets a
+shared flag that ends the reader at its next read. A reader already blocked in
+`read` still cannot observe the flag until the next byte arrives; that
+limitation predates the cap and is recorded in the ExecPlans that rely on it.
+
 ## Rust documentation policy and gates
 
 The workspace denies missing documentation on Rust items and crate roots. It
@@ -2917,6 +2931,11 @@ running, so test callers that spawn real builds should enable the feature —
 stays opt-in so fixture crates that depend on this crate do not compile
 `process-wrap` inside the timed tests it protects.
 
+Callers that treat a child's output only as a report may opt into a per-stream
+cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
+the whole stream, because callers such as the feature-rebuild harness parse
+Cargo JSON to locate a test executable and cannot recover a discarded record.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
@@ -3316,6 +3335,14 @@ block for its return and async semantics, and selects the harness or
 non-harness assembly path. Keep behaviour shared here when it applies to both
 scenario shapes.
 
+`ScenarioTokenInputs` carries the resolved tag literals and the
+`CasePolicyLiterals` policy into both the plain and the harness assembly, so
+the two paths cannot be called with a mismatched policy. `CasePolicyLiterals`
+distinguishes one shared tag set from one per surviving Examples row, and
+`generate_case_policy` turns it into the per-case arrays plus the bindings that
+select them by `__rstest_bdd_case_idx`. Keep the tag union in the parser: the
+runtime selects a precomputed set and never merges tags.
+
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
 rather than through per-shape functions. Keep outline-specific row substitution
@@ -3325,6 +3352,33 @@ API merely to make those shapes look identical. The `reject_async_harness`
 check runs once in `generate_scenario_code`, before the shape dispatch, so an
 `async fn` combined with `harness` is rejected for regular scenarios and
 scenario outlines alike.
+
+### Row-tag child matrix
+
+The per-row tag tests run their generated cases in child processes so the
+libtest outcome, not only the token helpers, proves each case binds the
+intended Examples row. `crates/rstest-bdd/tests/common/row_tag_child_matrix.rs`
+owns the shared runner: it sets `RSTEST_BDD_ROW_TAG_MATRIX`, runs one filtered
+child at a time through `run_bounded_with_timeout_and_output_limit` with a 32
+KiB per-stream cap, and asserts the status, the full result lines, and the
+selected case count. Each test binary supplies its own filters and full case
+names.
+
+`RSTEST_BDD_ROW_TAG_MATRIX` is set only in those children. Ordinary discovery
+must see it unset and keep skipping steps inert, so an ambient
+`RSTEST_BDD_FAIL_ON_SKIPPED=1` cannot turn the parent suite red. A test that
+needs the collector or the fail-on-skipped override in-process enables the
+thread-local `MatrixMarkerGuard` on its own thread instead of changing
+process-wide state for other tests.
+
+A forced-failure case fails either because the row policy forced it or because
+a harness assertion panicked after the caught panic. Both read as `FAILED`, so
+`RowTagHarness` writes `__RSTEST_BDD_ROW_TAG_ASSERTIONS_PASSED__: <scenario>`
+to stderr only after every assertion passes, immediately before it resumes the
+expected panic. Each `ChildCase` declares the scenario names it expects markers
+for, and the parent requires exactly one marker per expected failure. The
+marker goes to stderr because libtest writes `test <name> ...` followed by a
+space and no newline; a stdout marker would split the expected result line.
 
 ### Canonical scenario codegen helpers
 
