@@ -44,11 +44,16 @@ are kept without giving every caller ambient access.
 
 - The capability root for the stamp is `Preparation::directory`. Reading,
   writing and removal open one `Dir` on it and name the stamp below it. The
-  write creates the directory first, through the parent, because a `Dir` cannot
-  create the directory it is opened on.
+  write climbs to the nearest directory that already opens, holds that
+  capability, and creates each missing component beneath it; a `Dir` cannot
+  create the directory it is opened on, and the full path is never handed to an
+  ambient `create_dir_all`.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
-  so the recorded names and the existing tests are unchanged.
+  so the recorded names and the existing tests are unchanged. The profile
+  capability travels with the layout into recording: the listings that compute
+  the recorded names reopen each discovered directory relative to that same
+  handle, so a replaced profile is seen either fully old or fully new.
 - The input hash keeps one capability per directory it walks. The entry's name
   and the logical path travel together; reads and listings use the capability.
 - Cycle identity is the canonical path from `authority::canonical_path`, a
@@ -105,15 +110,17 @@ are kept without giving every caller ambient access.
   fingerprint is required to stay byte-for-byte compatible. Relocating a link
   to one file therefore hashes the same as before; the safeguard applies to
   plain files only.
-- On Windows `canonical_path` reproduces the verbatim (`\\?\`) spelling that
-  `std::fs::canonicalize` returns, converting a disk (`\\?\C:\`) or UNC
-  (`\\?\UNC\server\share`) prefix itself. The configuration roots that reach
-  the digest were produced by `std::fs::canonicalize` before the conversion, so
-  matching the spelling keeps Windows stamps compatible, and the
-  operating-system comparison case runs on both platforms. A path whose case or
-  8.3 spelling the operating system would normalize may still differ from
-  `std::fs::canonicalize`; the resolver does not query the volume for a
-  normalized name.
+- On Windows `canonical_path` asks the operating system for the resolved
+  handle's normalized final path (`GetFinalPathNameByHandleW`), which reports
+  the on-disk case and the long form of an 8.3 name that component arithmetic
+  cannot reproduce. The handle is the capability the resolver already holds on
+  the target's parent, so no path is reopened ambiently, and the call adds no
+  authority. `windows-sys` is a Windows-only dependency; the unsafe calls are
+  scoped by one item-level `expect` with its reason and SAFETY comments. If the
+  API declines, the component spelling is prefixed with the verbatim marker so
+  a readable tree is still hashed. The Windows-only cases compare the handle's
+  answer with `std::fs::canonicalize` for a real directory and pin the drive
+  and UNC forms of the fallback.
 - A root spelled `file/` or `file/.` keeps the operating system's refusal: the
   walk resolves such a root as a whole instead of splitting off a final name,
   which would have hashed the file. A directory spelled that way hashes the

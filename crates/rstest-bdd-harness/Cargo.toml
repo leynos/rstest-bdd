@@ -45,6 +45,13 @@ thiserror.workspace = true
 tracing.workspace = true
 unic-langid = { workspace = true, optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# The operating system reports an open handle's normalized final path, which
+# component arithmetic cannot reproduce: on-disk case and 8.3 short names are
+# properties of the volume, not of the spelling. The capability's own handle is
+# passed to the API, so no path is reopened ambiently.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 # Self dev-dependency so this crate's own test targets always see the
 # `testing`-gated helpers (notably `FailingHarness`) without relying on the

@@ -170,13 +170,27 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       are unchanged. CodeRabbit's pre-merge property-test warning is answered by
       `authority/prop_tests.rs`, which compares the resolver with
       `std::fs::canonicalize` over generated spellings — pinning the Windows
-      spelling too — and checks idempotence; the absent-directory invalidation
-      path gained its missing case, and the contradictory provenance test doc
-      was corrected. On the final round the shared Whitaker installer served a
-      cached experimental suite (`whitaker-suite-880939d`) instead of the
-      installed released suite and reported `bumpy_road_function` in
+      spelling too — and checks idempotence; a Windows-only child module
+      additionally pins the drive and UNC verbatim spellings directly; the
+      absent-directory invalidation path gained its missing case, and the
+      contradictory provenance test doc was corrected. On the final round the
+      shared Whitaker installer served a cached experimental suite
+      (`whitaker-suite-880939d`) instead of the installed released suite and
+      reported `bumpy_road_function` in
       `artefacts.rs`, which this branch does not modify; the released-suite
       Lint lane is the authority and passed on the hosted Linux run.
+- [x] 2026-12-10: the original-issue assessment raised three more findings,
+      all valid and repaired. Recording now carries the profile capability into
+      the unit and fingerprint listings, reopening every discovered directory
+      relative to the same handle, so a replaced profile cannot mix trees.
+      Stamp-directory creation climbs to the nearest directory that opens and
+      creates the missing components beneath that handle instead of calling an
+      ambient `create_dir_all`. On Windows the resolver asks
+      `GetFinalPathNameByHandleW` for the open handle's normalized final path,
+      reproducing the on-disk case and 8.3 long names the component walk cannot;
+      `windows-sys` is a Windows-only dependency, and the unsafe calls are
+      scoped by one item-level `expect` and SAFETY comments. The property
+      strategy now generates paths through the fixture symlink.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
