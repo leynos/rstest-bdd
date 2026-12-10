@@ -192,8 +192,11 @@ impl HarnessAdapter for RowTagHarness {
             // assertion passed, is what the parent matrix requires. It goes to
             // stderr because libtest writes `test <name> ... ` to stdout
             // without a newline, and a stdout marker would split the expected
-            // `... FAILED` result line.
-            eprintln!(
+            // `... FAILED` result line. The write is explicit rather than
+            // `eprintln!` because this repository denies `print_stderr`.
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
                 "{}: {}",
                 super::row_tag_child_matrix::ASSERTION_MARKER,
                 case.name

@@ -120,7 +120,7 @@ fn check_child_outcome(case: &ChildCase, succeeded: bool, text: &str) {
     let markers: Vec<&str> = text
         .lines()
         .filter_map(|line| line.strip_prefix(ASSERTION_MARKER))
-        .map(|rest| rest.trim_start_matches(|character| character == ':' || character == ' '))
+        .map(|rest| rest.trim_start_matches([':', ' ']))
         .collect();
     assert_eq!(
         markers.len(),
