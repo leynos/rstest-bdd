@@ -29,6 +29,8 @@ use std::{
     time::Duration,
 };
 
+use rstest_bdd_patterns::MutexExt;
+
 use super::{super::stamp::stamp_path, prepared_profile, scratch_preparation};
 use crate::nested_cargo::{
     Admission,
@@ -190,9 +192,7 @@ fn the_query_answers_while_another_thread_holds_the_preparation_lock() -> io::Re
             scope.spawn(move || {
                 // The guard is released when this closure returns, which is
                 // what the query on the main thread is racing.
-                let _guard = super::super::PREPARE_LOCK
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let _guard = super::super::PREPARE_LOCK.lock_ignoring_poison();
                 holding.wait();
                 match await_release.recv_timeout(LOCK_HOLD_LIMIT) {
                     // A timeout means the query is still waiting for this lock:
@@ -201,9 +201,7 @@ fn the_query_answers_while_another_thread_holds_the_preparation_lock() -> io::Re
                     // sender dropping without a value is the normal path too,
                     // since a released holder has nothing left to wait for.
                     Err(RecvTimeoutError::Timeout) => {
-                        *holder_timed_out
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+                        *holder_timed_out.lock_ignoring_poison() = true;
                     }
                     Ok(()) | Err(RecvTimeoutError::Disconnected) => {}
                 }
@@ -217,9 +215,7 @@ fn the_query_answers_while_another_thread_holds_the_preparation_lock() -> io::Re
         let _ = released.send(());
         holder.join().expect("the lock holder must not panic");
         assert!(
-            !*holder_timed_out
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            !*holder_timed_out.lock_ignoring_poison(),
             "the admission query must not wait for the preparation lock"
         );
         assert_eq!(answered?, Admission::Reusable);

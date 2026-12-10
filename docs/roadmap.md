@@ -1142,7 +1142,7 @@ remove the existing `StepContext`, harness, or macro surfaces.
   drain detached tasks; and the guides no longer describe a one-poll
   limitation. Design Doc: `docs/rstest-bdd-design.md` §§2.7.3, 2.7.5. Completed
   2026-12-04 for leynos/rstest-bdd#820: the decision is recorded in
-  `docs/adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md`.
+  `docs/adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md`.
   The v1 shape of the harness trait, including cancellation and `async fn`
   scenario functions under a harness, remains with 12.2.6.
 

@@ -21,50 +21,27 @@ preparation just wrote. Both halves are then correct in isolation and fail to
 compose, so ``nextest-run`` is pinned here as the only supported run half: it
 must carry the same pinned ``RUSTFLAGS``, must forward ``EXPR`` to nextest
 unevaluated, and must refuse to run without one.
+
+The opt-in deep queue routing is pinned separately, in
+``test_deep_queue_prepare_profile_contract``, so each module stays inside the
+module line budget and states one subject.
 """
 
-from pathlib import Path
-
 import pytest
+from makefile_contract_support import (
+    DEEP_QUEUE_PROFILE,
+    DRIVER,
+    LOCAL_PROFILE,
+    MAKEFILE,
+    PINNED_FLAGS,
+    TARGET,
+    recipe,
+)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MAKEFILE = REPO_ROOT / "Makefile"
-
-TARGET = "prepare-nested-fixtures"
 RUNNER = "nextest-run"
 
-#: The target that runs the end-to-end workflow driver.
-DRIVER = "check-prepared-fixture-workflow"
-
-#: The environment assignment both halves of the policy must share.
-PINNED_FLAGS = 'RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)"'
-
-
-def recipe(target: str) -> list[str]:
-    """Return the recipe lines of *target* in the repository Makefile.
-
-    Parameters
-    ----------
-    target : str
-        The Makefile target whose recipe lines are returned.
-
-    Returns
-    -------
-    list[str]
-        The tab-indented recipe lines, without their leading tab. An absent or
-        duplicated *target* raises an ``AssertionError`` naming it rather than
-        returning.
-    """
-    lines = MAKEFILE.read_text(encoding="utf-8").splitlines()
-    starts = [
-        index for index, line in enumerate(lines) if line.startswith(f"{target}:")
-    ]
-    assert len(starts) == 1, f"expected exactly one {target} target, got {starts!r}"
-    start = starts[0] + 1
-    end = start
-    while end < len(lines) and lines[end].startswith("\t"):
-        end += 1
-    return [line.removeprefix("\t") for line in lines[start:end]]
+#: The target whose two timed passes the preparation exists to serve.
+SUITE = "test"
 
 
 def test_the_run_half_pins_the_same_build_environment() -> None:
@@ -113,26 +90,25 @@ def test_the_run_half_refuses_an_absent_filter_expression() -> None:
     )
 
 
-#: The target whose two timed passes the preparation exists to serve.
-SUITE = "test"
-
-
-@pytest.mark.parametrize("target", [TARGET, RUNNER, SUITE])
-def test_every_nextest_pass_runs_under_the_local_profile(target: str) -> None:
-    """Each nextest invocation must select the profile sized for a queued host.
+@pytest.mark.parametrize("target", [RUNNER, SUITE])
+def test_every_timed_nextest_pass_keeps_the_local_profile(target: str) -> None:
+    """Each timed nextest invocation must keep the local profile.
 
     Without ``--profile local`` a pass falls back to the default profile,
     whose limits are tied to the CI watchdog and are too short for nested
-    builds queued behind hundreds of compile requests. Every pass still
-    succeeds on an idle host, so only this assertion notices the flag going
-    missing before a loaded host does. ``test`` has two nextest passes, and
-    each needs it.
+    builds queued behind hundreds of compile requests. The deep queue opt-in
+    belongs to the preparation pass alone, so these timed passes must stay
+    literal: a preparation ceiling on an assertion would hide exactly the
+    hang detection the assertion exists for.
     """
     nextest_lines = [line for line in recipe(target) if "nextest run" in line]
 
     assert nextest_lines, f"{target} must run cargo nextest, got {recipe(target)!r}"
-    assert all("nextest run --profile local " in line for line in nextest_lines), (
-        f"{target} must run nextest with --profile local, got {nextest_lines!r}"
+    assert all(LOCAL_PROFILE in line for line in nextest_lines), (
+        f"{target} must run nextest with {LOCAL_PROFILE.strip()}, got {nextest_lines!r}"
+    )
+    assert all(DEEP_QUEUE_PROFILE not in line for line in nextest_lines), (
+        f"{target} must never inherit the deep queue profile, got {nextest_lines!r}"
     )
 
 

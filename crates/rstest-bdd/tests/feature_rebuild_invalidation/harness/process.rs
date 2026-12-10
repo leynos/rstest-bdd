@@ -1,40 +1,38 @@
 //! Child-process handling for the nested-cargo harness.
 //!
-//! Builds the byte-identical environment every invocation shares, invokes
-//! `env!("CARGO")` (never a PATH lookup), and runs the child under the shared
-//! bounded runner, which drains both pipes concurrently while polling for
-//! exit — a voluminous build (a cold `--message-format=json` run reports
-//! every fresh unit) would otherwise fill the pipe buffer and deadlock the
-//! child on a blocking write, making it look hung until the wall-clock bound
-//! fires. The bound itself is not reimplemented here: the shared runner caps
-//! its post-kill drain, and a copy that did not would hang past its own
-//! deadline exactly when a killed `cargo` left a `rustc` holding the pipe.
-//!
-//! Environment hygiene is the single most likely spurious-red cause: a
-//! rebuild triggered by an environment difference between run 1 and run 2 of
-//! the rebuild experiment would fail the test for the wrong reason. The child
-//! properties are therefore inherited wholesale from the parent and only
-//! surgically adjusted — `CARGO_MAKEFLAGS` (a jobserver a nested process
-//! cannot open, a classic Windows stall), `CARGO_PKG_*` (they describe a
-//! different crate), and `CARGO_LLVM_COV*` (they control the outer coverage
-//! driver) are stripped. `CARGO_TARGET_DIR` is preserved when the parent has
-//! one and otherwise falls back to the shared workspace `target/`, and
-//! `LLVM_PROFILE_FILE` is redirected to a scratch directory so nested coverage
-//! never merges into the parent's gated profile.
+//! The environment rules, target-directory resolution, command construction,
+//! bounded execution and coverage redirection are owned by
+//! `rstest_bdd_harness::nested_cargo`. This module keeps only the harness's
+//! own contract: one filtered environment snapshot, built once so run 1 and
+//! run 2 of the rebuild experiment are byte-identical, and the resolved target
+//! directory the preparation stamp is derived from.
 //!
 //! Because an inherited `CARGO_TARGET_DIR` wins, the directory that actually
 //! receives the nested artefacts is not always the workspace `target/`.
 //! [`child_target_directory`] is the single resolver for it, and the
 //! preparation stamp lives inside whatever it returns, so the stamp and the
 //! artefacts it vouches for cannot drift apart.
+//!
+//! Two additions belong to this harness rather than the shared helper:
+//! `--color never` because CI forces `CARGO_TERM_COLOR=always` while the
+//! harness matches plain-text Cargo status lines, and `CARGO_NET_OFFLINE`
+//! because `cargo clean -p <fixture>` passes neither `--locked` nor
+//! `--offline` and reads no registry, so the variable is its only offline
+//! evidence.
 
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
     time::Duration,
 };
 
+use rstest_bdd_harness::nested_cargo::{
+    self,
+    NestedCargoEnv,
+    PREPARATION_COMMAND_TIMEOUT,
+    ProfileDestination,
+};
 use serde_json::Value;
 
 /// Per-invocation wall-clock bound for each nested `cargo` call made by a
@@ -45,26 +43,26 @@ use serde_json::Value;
 /// widened to absorb cold compilation: that work belongs to preparation.
 const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Wall-clock bound for one preparation command, re-exported so the
-/// preparation module sizes its commands from the shared contract.
-pub(crate) use rstest_bdd_harness::nested_cargo::PREPARATION_COMMAND_TIMEOUT;
-
 /// The environment applied to every nested `cargo` invocation, built once so
 /// run 1 and run 2 of the rebuild experiment are byte-identical.
 pub(crate) struct ChildEnv {
-    pub(crate) vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    env: NestedCargoEnv,
     /// The directory the filtered environment sends build artefacts to.
     ///
-    /// Resolved once, from the same variable set the child receives, so the
+    /// Resolved once, from the same environment the child receives, so the
     /// preparation stamp and the nested build can never disagree about where
     /// the artefacts live.
-    target_directory: std::path::PathBuf,
+    target_directory: PathBuf,
 }
 
 /// Capture a snapshot of the parent environment, adjusted for the nested
 /// build. Every invocation of the child uses this exact snapshot.
 pub(crate) fn build_child_env() -> io::Result<ChildEnv> {
-    child_env_from_vars(std::env::vars_os().collect())
+    let env = nested_cargo::build_child_env(
+        &super::fixtures::shared_target_dir(),
+        ProfileDestination::ChildScratch,
+    )?;
+    resolved(env)
 }
 
 /// The directory this environment resolves for Cargo's build artefacts.
@@ -75,157 +73,65 @@ pub(crate) fn child_target_directory(env: &ChildEnv) -> &Path { &env.target_dire
 /// Visible to the preparation module's tests so they can pin the resolved
 /// target directory without mutating this process's environment.
 pub(crate) fn child_env_from_vars(
-    mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 ) -> io::Result<ChildEnv> {
-    strip_outer_build_vars(&mut vars);
-    ensure_target_directory(&mut vars);
-    redirect_profile_file(&mut vars);
-    let target_directory = resolve_target_directory(&mut vars)?;
-    Ok(ChildEnv {
+    let env = nested_cargo::env_from_vars(
         vars,
+        Some(&super::fixtures::shared_target_dir()),
+        ProfileDestination::ChildScratch,
+    )?;
+    resolved(env)
+}
+
+/// Pair a filtered environment with the target directory it resolves.
+fn resolved(env: NestedCargoEnv) -> io::Result<ChildEnv> {
+    let target_directory = env.target_directory()?.ok_or_else(|| {
+        io::Error::other("the nested-Cargo environment must resolve a target directory")
+    })?;
+    Ok(ChildEnv {
+        env,
         target_directory,
     })
 }
 
-/// Remove the variables that describe the *outer* build or crate.
-fn strip_outer_build_vars(vars: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>) {
-    vars.retain(|(key, _)| {
-        let key = key.to_string_lossy();
-        key != "CARGO_MAKEFLAGS"
-            && !key.starts_with("CARGO_PKG_")
-            && !key.starts_with("CARGO_LLVM_COV")
-    });
-}
-
-/// Give the child a target directory when the parent named none.
-///
-/// An inherited value wins, so CI's coverage target directory keeps the nested
-/// build warm; otherwise the workspace `target/` applies.
-fn ensure_target_directory(vars: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>) {
-    if vars
-        .iter()
-        .any(|(key, _)| key.to_string_lossy() == "CARGO_TARGET_DIR")
-    {
-        return;
-    }
-    vars.push((
-        "CARGO_TARGET_DIR".into(),
-        super::fixtures::shared_target_dir().into_os_string(),
-    ));
-}
-
-/// Move the child's coverage output off the parent's gated profile.
-///
-/// A child writing into the parent's `.profraw` pattern would merge build-time
-/// coverage into a measurement it does not belong to.
-fn redirect_profile_file(vars: &mut Vec<(std::ffi::OsString, std::ffi::OsString)>) {
-    if !vars
-        .iter()
-        .any(|(key, _)| key.to_string_lossy() == "LLVM_PROFILE_FILE")
-    {
-        return;
-    }
-    let coverage_dir = super::fixtures::scratch_root().join("coverage");
-    if let Err(err) = std::fs::create_dir_all(&coverage_dir) {
-        panic!(
-            "cannot create scratch coverage dir {}: {err}",
-            coverage_dir.display()
-        );
-    }
-    vars.retain(|(key, _)| key.to_string_lossy() != "LLVM_PROFILE_FILE");
-    vars.push((
-        "LLVM_PROFILE_FILE".into(),
-        coverage_dir.join("nested-%p.profraw").into_os_string(),
-    ));
-}
-
-/// Resolve the target directory the child will actually build in.
-///
-/// Cargo reads `CARGO_TARGET_DIR` relative to the working directory of the
-/// command that consults it, and every nested build here runs in the scratch
-/// fixture directory rather than in the workspace, so the raw value would name
-/// one place for this process and another for the child. Resolving it to an
-/// absolute path before it is stored — and therefore before it is handed to
-/// the child — keeps the stamp and the artefacts in the same directory.
-///
-/// # Errors
-///
-/// Returns the resolution error when an inherited relative value cannot be
-/// made absolute. Storing it unchanged would hand the child a path that names
-/// the fixture directory instead.
-fn resolve_target_directory(
-    vars: &mut [(std::ffi::OsString, std::ffi::OsString)],
-) -> io::Result<std::path::PathBuf> {
-    vars.sort_by(|a, b| a.0.cmp(&b.0));
-    let target_directory = match vars
-        .iter()
-        .find(|(key, _)| key.to_string_lossy() == "CARGO_TARGET_DIR")
-    {
-        Some((_, value)) => rstest_bdd_harness::nested_cargo::absolute_target_directory(value)?,
-        None => super::fixtures::shared_target_dir(),
-    };
-    for (key, value) in vars.iter_mut() {
-        if key.to_string_lossy() == "CARGO_TARGET_DIR" {
-            *value = target_directory.clone().into_os_string();
-        }
-    }
-    Ok(target_directory)
-}
-
 /// The preparation policy's view of this harness's child environment.
 ///
-/// The harness keeps its own [`ChildEnv`] so the two runs of each experiment
-/// stay byte-identical, including the coverage redirection that the shared
-/// helper performs only for [`ProfileDestination::ChildScratch`]. The view
-/// exists so the fingerprints, and therefore the stamps, of the preparation
-/// test and of the timed assertions are computed from the same variables.
-///
-/// The fallback target directory is the one the child environment already
-/// resolved, and the child environment always carries `CARGO_TARGET_DIR` by
-/// this point, so the fingerprint records where the artefacts really go rather
-/// than a workspace default the child never uses.
+/// The harness keeps its own snapshot so the two runs of each experiment stay
+/// byte-identical. The view exists so the fingerprints, and therefore the
+/// stamps, of the preparation test and of the timed assertions are computed
+/// from the same variables.
 ///
 /// # Errors
 ///
-/// As [`rstest_bdd_harness::nested_cargo::env_from_vars`]. In practice the
-/// value here has already been resolved by [`child_env_from_vars`], so this
-/// cannot fail for a `ChildEnv` this module built.
-pub(crate) fn preparation_view(
-    env: &ChildEnv,
-) -> io::Result<rstest_bdd_harness::nested_cargo::NestedCargoEnv> {
-    rstest_bdd_harness::nested_cargo::env_from_vars(
-        env.vars.clone(),
-        Some(child_target_directory(env)),
-        rstest_bdd_harness::nested_cargo::ProfileDestination::ChildScratch,
+/// As [`nested_cargo::env_from_vars`]. In practice the value here has already
+/// been resolved by [`child_env_from_vars`], so this cannot fail for a
+/// [`ChildEnv`] this module built.
+pub(crate) fn preparation_view(env: &ChildEnv) -> io::Result<NestedCargoEnv> {
+    let vars = env
+        .env
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    nested_cargo::env_from_vars(
+        vars,
+        Some(&env.target_directory),
+        ProfileDestination::ChildScratch,
     )
 }
 
-/// Build a `cargo` invocation against `.env_clear()` plus the shared child
-/// environment, so every invocation is byte-identical.
+/// Build a `cargo` invocation against the shared filtered environment.
 pub(crate) fn cargo_command(env: &ChildEnv, cwd: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO"));
+    let mut cmd = nested_cargo::cargo_command(&env.env, cwd);
     // CI forces `CARGO_TERM_COLOR=always`, but this harness matches plain-text
     // Cargo status lines, so each nested command must disable colour itself.
     cmd.args(["--color", "never"]);
-    cmd.current_dir(cwd).env_clear();
-    for (key, value) in &env.vars {
-        cmd.env(key, value);
-    }
-    // Last, so no inherited value can turn it off. Most callers also pass
-    // `--locked --offline`; `cargo clean -p <fixture>` passes neither, and
-    // reads no registry, so this variable is the only offline evidence it has.
+    // Last, so no inherited value can turn it off.
     cmd.env("CARGO_NET_OFFLINE", "true");
     cmd
 }
 
 /// The resolved child environment, for inclusion in failure messages.
-pub(crate) fn describe_env(env: &ChildEnv) -> String {
-    env.vars
-        .iter()
-        .map(|(key, value)| format!("{}={}", key.to_string_lossy(), value.to_string_lossy()))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+pub(crate) fn describe_env(env: &ChildEnv) -> String { nested_cargo::describe_env(&env.env) }
 
 /// Combined output of one nested invocation.
 pub(crate) struct Captured {
@@ -265,13 +171,8 @@ pub(crate) fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 }
 
 /// [`run_bounded`] with an explicit wall-clock bound.
-///
-/// Delegates to the shared runner so the bound has exactly one implementation:
-/// a local copy here would keep the killed-child drain-hang bug that the
-/// shared one no longer has, and the timed assertions would be the tests that
-/// discovered it.
 fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
-    rstest_bdd_harness::nested_cargo::run_bounded_with_timeout(cmd, timeout)
+    nested_cargo::run_bounded_with_timeout(cmd, timeout)
 }
 
 /// Locate the fixture's test-binary executable in cargo's JSON messages.
@@ -321,12 +222,12 @@ mod tests {
         ])
         .expect("the fixture environment should resolve");
         assert!(
-            env.vars
+            env.env
                 .iter()
                 .all(|(key, _)| !key.to_string_lossy().starts_with("CARGO_LLVM_COV"))
         );
         assert!(
-            env.vars.iter().any(|(key, value)| {
+            env.env.iter().any(|(key, value)| {
                 key == "RSTEST_BDD_NESTED_CARGO_SENTINEL" && value == "kept"
             })
         );

@@ -50,7 +50,7 @@ pub mod global {
     /// Identity selected by compatibility scenarios.
     pub const STEP_LIBRARY: crate::StepLibraryId = crate::GLOBAL_STEP_LIBRARY;
 }
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
 pub use context::{

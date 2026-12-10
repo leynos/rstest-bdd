@@ -10,7 +10,10 @@ use std::{path::Path, sync::Arc};
 use async_lsp::ResponseError;
 use tracing::debug;
 
-use super::util::{gherkin_span_to_lsp_range, has_extension};
+use super::{
+    navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
+    util::gherkin_span_to_lsp_range,
+};
 use crate::{
     indexing::CompiledStepDefinition,
     lsp::{GotoDefinitionParams, GotoDefinitionResponse, Location, Url},
@@ -33,38 +36,53 @@ pub fn handle_definition(
     let uri = &params.text_document_position_params.text_document.uri;
     let position = params.text_document_position_params.position;
 
-    // Only handle Rust files
-    let Ok(path) = uri.to_file_path() else {
-        debug!(%uri, "ignoring definition request for non-file URI");
-        return Ok(None);
-    };
+    Ok(run_navigation_handler(
+        NavigationRequest {
+            state,
+            uri,
+            position,
+            extension: "rs",
+            report_guard: report_definition_guard,
+        },
+        |state, path, position| {
+            let step = find_step_at_position(state, path, position);
+            if step.is_none() {
+                debug!(?position, "no step definition at cursor position");
+            }
+            step
+        },
+        |state, step_def| {
+            // Only feature steps matching the cursor step's keyword and
+            // pattern are locations the user can navigate to.
+            let locations = find_matching_feature_locations(state, step_def);
+            if locations.is_empty() {
+                debug!(pattern = %step_def.pattern, "no matching feature steps found");
+            } else {
+                debug!(
+                    pattern = %step_def.pattern,
+                    count = locations.len(),
+                    "found matching feature steps"
+                );
+            }
+            locations
+        },
+        GotoDefinitionResponse::Array,
+    ))
+}
 
-    if !has_extension(&path, "rs") {
-        debug!(?path, "ignoring definition request for non-Rust file");
-        return Ok(None);
+/// Emit a definition-navigation guard under this module's tracing target.
+///
+/// The event is logged here rather than in the template so target-specific
+/// subscribers keep seeing `handlers::definition` as the event target.
+fn report_definition_guard(guard: NavigationGuard<'_>) {
+    match guard {
+        NavigationGuard::NonFileUri { uri } => {
+            debug!(%uri, "ignoring definition request for non-file URI");
+        }
+        NavigationGuard::WrongFileKind { path } => {
+            debug!(?path, "ignoring definition request for non-Rust file");
+        }
     }
-
-    // Find step definition at cursor position
-    let Some(step_def) = find_step_at_position(state, &path, position) else {
-        debug!(?position, "no step definition at cursor position");
-        return Ok(None);
-    };
-
-    // Find all matching feature steps
-    let locations = find_matching_feature_locations(state, &step_def);
-
-    if locations.is_empty() {
-        debug!(pattern = %step_def.pattern, "no matching feature steps found");
-        return Ok(None);
-    }
-
-    debug!(
-        pattern = %step_def.pattern,
-        count = locations.len(),
-        "found matching feature steps"
-    );
-
-    Ok(Some(GotoDefinitionResponse::Array(locations)))
 }
 
 /// Check if a position falls within an attribute span.
@@ -131,19 +149,6 @@ fn process_feature_index(
     if !selected {
         return Vec::new();
     }
-    // Read feature file for span conversion
-    let source = match std::fs::read_to_string(&feature_index.path) {
-        Ok(s) => s,
-        Err(err) => {
-            debug!(
-                path = %feature_index.path.display(),
-                error = %err,
-                "failed to read feature file for span conversion"
-            );
-            return Vec::new();
-        }
-    };
-
     let Ok(uri) = Url::from_file_path(&feature_index.path) else {
         debug!(
             path = %feature_index.path.display(),
@@ -159,7 +164,11 @@ fn process_feature_index(
         .filter(|step| step_def.regex.is_match(&step.text))
         .map(|step| Location {
             uri: uri.clone(),
-            range: gherkin_span_to_lsp_range(&source, step.span),
+            // Convert spans against the indexed source. Reading the file again
+            // here would bypass the `WorkspaceRoot` capability boundary and
+            // could observe text newer than the index, shifting the reported
+            // ranges away from the indexed steps.
+            range: gherkin_span_to_lsp_range(&feature_index.source, step.span),
         })
         .collect()
 }

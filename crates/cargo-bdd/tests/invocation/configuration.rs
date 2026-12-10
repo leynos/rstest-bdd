@@ -149,6 +149,94 @@ fn configuration_reaches_the_handlers_from_every_source(
     Ok(())
 }
 
+/// A parent key and a nested key beneath it fail through the binary.
+///
+/// This pins the new v0.12 conflict at the public boundary: exit status,
+/// empty stdout, and the diagnostic on stderr.
+#[rstest]
+fn conflicting_parent_and_nested_environment_keys_exit_one(
+    isolated_workspace: io::Result<IsolatedWorkspace>,
+) -> io::Result<()> {
+    let workspace = isolated_workspace?;
+    workspace.write_empty_package()?;
+
+    let output = workspace.direct_with_environment(Invocation {
+        arguments: &["steps"],
+        variables: &[
+            ("CARGO_BDD_CMDS_STEPS_SKIPPED", "true"),
+            ("CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED", "true"),
+        ],
+    })?;
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "a conflicting environment key should exit one"
+    );
+    assert_eq!(
+        output.stdout,
+        [] as [u8; 0],
+        "a conflicting environment key should print no stdout"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("failed to load configuration for `steps`"),
+        "the failure should name the configuration load: {stderr}"
+    );
+    assert!(
+        stderr.contains("conflicts"),
+        "the failure should report the conflict: {stderr}"
+    );
+    assert!(
+        stderr.contains("skipped"),
+        "the failure should name the conflicting key: {stderr}"
+    );
+    Ok(())
+}
+
+/// A relative HOME still reaches configuration through the binary.
+///
+/// Without the discovery adapter, `OrthoConfig` v0.12 would treat the relative
+/// home as unusable, find no `skipped = true`, and reject `--json`.
+#[rstest]
+fn relative_home_loads_configuration_through_the_binary(
+    isolated_workspace: io::Result<IsolatedWorkspace>,
+) -> io::Result<()> {
+    let workspace = isolated_workspace?;
+    workspace.write_empty_package()?;
+    workspace.write_working_file(
+        "relative-home/.cargo_bdd.toml",
+        "[cmds.steps]\nskipped = true\n",
+    )?;
+
+    let output = workspace.direct_with_environment(Invocation {
+        arguments: &["steps", "--json"],
+        variables: &[("HOME", "relative-home"), ("USERPROFILE", "relative-home")],
+    })?;
+
+    assert_successful_json_listing!(&output);
+    Ok(())
+}
+
+/// Windows selects `USERPROFILE` when `HOME` is unset.
+#[cfg(windows)]
+#[rstest]
+fn userprofile_supplies_home_when_home_is_unset(
+    isolated_workspace: io::Result<IsolatedWorkspace>,
+) -> io::Result<()> {
+    let workspace = isolated_workspace?;
+    workspace.write_empty_package()?;
+    workspace.write_home_config("[cmds.steps]\nskipped = true\n")?;
+
+    let mut command = workspace.command(env!("CARGO_BIN_EXE_cargo-bdd"))?;
+    command.env_remove("HOME");
+    command.args(["steps", "--json"]);
+    let output = command.output()?;
+
+    assert_successful_json_listing!(&output);
+    Ok(())
+}
+
 /// A configured JSON mode with no merged `skipped` fails with its own message.
 ///
 /// Neither row can pass by accident: a resolver that ignored configuration

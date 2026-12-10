@@ -44,7 +44,10 @@ SKIP_SETTING: typ.Final[str] = "skip"
 #: condition that selects the lane each one serves. Every step must
 #: precede the publish dry run, and between them the conditions must
 #: select every lane the matrix declares: one Linux, and the two Windows
-#: legs split on whether `matrix.features` is set.
+#: legs split on whether `matrix.features` is set. The Linux lane also
+#: carries a narrower `-p rstest-bdd --no-default-features` leg; it does
+#: not execute the workspace, so the coverage step remains the one the
+#: narrowed pre-flight relies on.
 #:
 #: Every selector also carries an event clause. On the trunk the workspace
 #: suite runs once, in `coverage-main.yml`, which owns the CodeScene upload
@@ -111,7 +114,7 @@ def test_every_lane_tests_before_it_packages(
 
 
 @pytest.mark.parametrize(("step_name", "condition"), TEST_STEPS.items(), ids=str)
-def test_every_lane_is_selected_by_exactly_one_test_step(
+def test_every_lane_is_selected_by_its_workspace_test_step(
     build_test_job: dict[str, typ.Any], step_name: str, condition: str
 ) -> None:
     """Ordering is not enough on its own: the step must run on that lane.
@@ -120,6 +123,8 @@ def test_every_lane_is_selected_by_exactly_one_test_step(
     the lane leaves that lane packaging without having tested. The three
     conditions are pinned rather than merely counted, because the
     failure that matters is a lane quietly falling outside all of them.
+    The Linux lane's narrower feature-off leg is not one of these steps:
+    it selects a single crate, not the workspace the pre-flight narrows.
     """
     declared = str(step_named(build_test_job, step_name).get("if", ""))
     assert declared == condition, (

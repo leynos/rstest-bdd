@@ -1,8 +1,9 @@
 //! Snapshot-rendering regression tests for trybuild support.
 
+use camino::Utf8Path;
 use rstest::rstest;
 
-use super::*;
+use super::snapshots::{apply_snapshot_target_root, snapshot_target_root};
 
 #[rstest]
 #[case::workspace_target("/workspace/target", "/workspace", "$WORKSPACE/target")]

@@ -4940,6 +4940,7 @@ name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
  "cargo_metadata",
+ "rstest-bdd-patterns",
  "thiserror 2.0.20",
  "tracing",
 ]
@@ -4951,6 +4952,7 @@ dependencies = [
  "gpui",
  "rstest-bdd",
  "rstest-bdd-harness",
+ "rstest-bdd-patterns",
  "tracing",
 ]
 

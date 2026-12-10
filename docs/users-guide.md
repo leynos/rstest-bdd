@@ -221,9 +221,13 @@ cannot drift silently.
 
 The prelude does not re-export `rstest::fixture` or `rstest::rstest`. The
 generated code resolves `rstest` through the consuming crate's own manifest, so
-keep `rstest` as a direct dependency and pick its version there. This release
-is built and tested against `rstest` `^0.26.1`; a newer compatible `0.26.x`
-should work, and a different minor version is untested.
+keep `rstest` as a direct dependency and pick its version there. Renaming the
+dependency is supported: write the alias in `Cargo.toml`, and the generated
+attribute uses that alias. A consumer that omits the dependency receives the
+`rstest-bdd[E003]` diagnostic described in
+[the diagnostics section](#harness-and-attribute-policy-diagnostics). This
+release is built and tested against `rstest` `^0.26.1`; a newer compatible
+`0.26.x` should work, and a different minor version is untested.
 
 ## Step definitions
 
@@ -533,10 +537,15 @@ three results a bare `Option` previously conflated:
 - `InsertOutcome::NoMatch` — no fixture uses the value's type, so the value was
   dropped.
 - `InsertOutcome::AmbiguousIgnored` — more than one fixture matches the value's
-  type, so the value was dropped to avoid an ambiguous override (a warning is
-  emitted).
+  type, so the value was dropped to avoid an ambiguous override.
 
-The warning is emitted as a `tracing::warn!` event under the target
+`insert_value` reports ambiguity only through the returned variant and emits no
+ambiguity warning, so callers can test the decision without capturing output.
+The higher-level `StepContext::insert_step_return` performs the same insert and
+also warns on `AmbiguousIgnored`; the generated scenario runner and the
+parser-neutral runner call that wrapper.
+
+The wrapper's warning is emitted as a `tracing::warn!` event under the target
 `rstest_bdd::context`. A `tracing` subscriber receives it when it accepts
 `WARN`; otherwise, if no `tracing` dispatcher was ever installed and a `log`
 logger (such as `env_logger`) accepts `WARN` for that target, the warning is
@@ -546,11 +555,11 @@ logging configured.
 
 `InsertOutcome` is `#[must_use]`, so the compiler warns when a direct caller
 implicitly discards it and might miss a dropped step return; an explicit
-`let _ = ctx.insert_value(…)` still suppresses that warning, as the generated
-scenario runner does. Callers that need only the displaced previous override —
-the value the old `Option<Box<dyn Any>>`-returning API yielded — can call
-`InsertOutcome::into_previous()`, which returns the previous override for the
-`Inserted` case and `None` for `NoMatch` and `AmbiguousIgnored`.
+`let _ = ctx.insert_step_return(…)` still suppresses that warning, as the
+generated scenario runner does. Callers that need only the displaced previous
+override — the value the old `Option<Box<dyn Any>>`-returning API yielded — can
+call `InsertOutcome::into_previous()`, which returns the previous override for
+the `Inserted` case and `None` for `NoMatch` and `AmbiguousIgnored`.
 `InsertOutcome::is_inserted()` reports whether the override was recorded
 without consuming the outcome.
 
@@ -1165,7 +1174,9 @@ attributes. Currently this resolution is path-based:
 - `rstest_bdd_harness_gpui::GpuiAttributePolicy`, or an imported
   `GpuiAttributePolicy`, emits `#[gpui::test]` for synchronous and async
   scenario signatures, and
-- default and unknown policy paths emit `#[rstest::rstest]` only.
+- default and unknown policy paths emit the resolved `rstest` attribute and
+  nothing else. The root is `rstest` unless the consuming manifest renames the
+  dependency, in which case the alias is used.
 
 Imported single-segment recognition only applies to unaliased first-party
 names. If the adapter crates are renamed or aliased, or the policy types are
@@ -1177,17 +1188,19 @@ when it cannot recognize the path. See
 
 #### Harness and attribute-policy diagnostics
 
-`#[scenario]` and `scenarios!` diagnose five conditions under which a `harness`
-or `attributes` path, or a combination of selectors, silently changes the shape
-of the generated test. Every message begins with a stable code, so the code can
-be searched for and quoted in a migration guide. The three `W` codes have two
-channels: on stable Rust each is a `deprecated` warning whose message begins
-with the code, and on nightly Rust each is a native warning. On stable, a build
-that sets `-D warnings` or a crate that enables `#![deny(deprecated)]` turns
-one of those warnings into a compile error. Native nightly warnings are not
-lints, so neither setting escalates them; the opt-out below is a stable measure
-only. The two `E` codes are `compile_error!`s on both channels, because each
-fires only on a configuration that already fails to compile. The
+`#[scenario]` and `scenarios!` diagnose six conditions. Five concern a
+`harness` or `attributes` path, or a combination of selectors, silently
+changing the shape of the generated test; the sixth concerns a consuming
+manifest that omits the `rstest` dependency the generated attribute needs.
+Every message begins with a stable code, so the code can be searched for and
+quoted in a migration guide. The three `W` codes have two channels: on stable
+Rust each is a `deprecated` warning whose message begins with the code, and on
+nightly Rust each is a native warning. On stable, a build that sets
+`-D warnings` or a crate that enables `#![deny(deprecated)]` turns one of those
+warnings into a compile error. Native nightly warnings are not lints, so
+neither setting escalates them; the opt-out below is a stable measure only. The
+three `E` codes are `compile_error!`s on both channels, because each fires only
+on a configuration that already fails to compile. The
 [developers' guide][developers-guide-policy-diagnostics] documents the
 implementation.
 
@@ -1278,13 +1291,35 @@ Message:
 Fix: remove `runtime = ...`. When the harness path is non-canonical, write the
 canonical harness path too.
 
+##### E003: the consumer does not declare `rstest`
+
+Trigger: the consuming manifest does not declare `rstest` as a direct
+dependency. Every generated scenario test carries an `rstest` attribute, and
+the macro cannot resolve a path for a package Cargo cannot see. A dependency
+that is only transitive does not count; `rstest` must be declared in the
+consuming crate, usually under `[dev-dependencies]`.
+
+Message:
+
+> rstest-bdd[E003]: generated scenario tests are decorated with `rstest`, but
+> `rstest` is not a direct dependency of this crate. Add it to
+> `[dev-dependencies]`, for example `rstest = "0.26.1"`.
+
+Fix: add `rstest` to the consuming manifest, for example `rstest = "0.26.1"`
+under `[dev-dependencies]`. Renaming the dependency is supported; the generated
+attribute uses the alias.
+
+An empty `scenarios!` expansion generates no attribute, so it does not report
+this error. An unreadable manifest is reported separately, with the Cargo
+cause, rather than being described as a missing dependency.
+
 ##### Opting out and known limitations
 
 On stable Rust, the three warnings can be opted out with a module-level
 `#[allow(deprecated)]`. The marker is rendered as a sibling item of the
 generated test, so a function-level allow cannot reach it. Nightly native
-warnings cannot be suppressed. The two `E` codes are compile errors and cannot
-be suppressed.
+warnings cannot be suppressed. The three `E` codes are compile errors and
+cannot be suppressed.
 
 A renamed import such as
 `use rstest_bdd_harness_tokio::TokioHarness as MyHarness` leaves no first-party
@@ -1325,12 +1360,12 @@ In simple terms, attribute selection works like this:
 3. Otherwise, `scenarios!` keeps honouring the legacy
    `runtime = "tokio-current-thread"` compatibility alias when no explicit
    attributes or harness were selected.
-4. Otherwise, if the `#[scenario]` function is `async fn`, the macro emits
-   `#[rstest::rstest]` and `#[tokio::test(flavor = "current_thread")]` (unless
-   the user already supplies a `#[tokio::test]` attribute, in which case
-   deduplication suppresses the second copy).
-5. If none of those apply, the macro emits the normal synchronous
-   `#[rstest::rstest]` attribute set.
+4. Otherwise, if the `#[scenario]` function is `async fn`, the macro emits the
+   resolved `rstest` attribute and `#[tokio::test(flavor = "current_thread")]`
+   (unless the user already supplies a `#[tokio::test]` attribute, in which
+   case deduplication suppresses the second copy).
+5. If none of those apply, the macro emits the normal synchronous `rstest`
+   attribute set.
 
 #### Third-party harness adapter cookbook
 
@@ -1469,12 +1504,11 @@ impl AttributePolicy for BevyAttributePolicy {
 
 At present, custom policy paths are checked for the `AttributePolicy` trait,
 but their `test_attributes()` methods are not evaluated by the procedural
-macros. Unknown third-party policy paths therefore fall back to
-`#[rstest::rstest]` during code generation. The `attributes = ...`
-configuration remains useful for the trait check and as a forward-compatible
-configuration point. If a framework requires a native test attribute, that
-attribute should be added explicitly until the policy resolver supports the
-adapter crate.
+macros. Unknown third-party policy paths therefore fall back to the resolved
+`rstest` attribute during code generation. The `attributes = ...` configuration
+remains useful for the trait check and as a forward-compatible configuration
+point. If a framework requires a native test attribute, that attribute should
+be added explicitly until the policy resolver supports the adapter crate.
 
 The harness and policy can then be used from scenario tests like any other
 macro configuration:
@@ -2970,11 +3004,16 @@ assert_eq!(attrs.len(), 1);
 assert_eq!(attrs[0].render(), "#[rstest::rstest]");
 ```
 
+`rstest::rstest` is the canonical value the policy API reports. When a scenario
+test is generated, the macro substitutes the consuming manifest's resolved
+`rstest` root, so a renamed dependency still works without changing the policy
+value.
+
 Adapter crates can define custom policies with additional attributes, such as
 Tokio runtime options, while keeping those dependencies out of the core
 `rstest-bdd` crates. At present, macro code generation recognizes only the
 first-party canonical policy paths for Tokio and GPUI; unknown third-party
-policy paths fall back to `#[rstest::rstest]`.
+policy paths fall back to the resolved `rstest` attribute.
 
 ### Verifying an attribute policy
 
@@ -3162,8 +3201,10 @@ runner, which is a distinction that matters in both directions:
 
 - Under `cargo nextest`, `.config/nextest.toml` gives the compile-test binaries
   a 20-minute `slow-timeout` and the preparation tests an 80-minute one. The
-  `local` profile that every Makefile nextest recipe selects raises them to 120
-  and 240 minutes, for hosts whose compile queue is deep. That runner period is
+  `local` profile that every timed Makefile nextest recipe selects raises them
+  to 120 and 240 minutes, for hosts whose compile queue is deep. The opt-in
+  `local-deep-queue` preparation profile raises the preparation period to 480
+  minutes; see the [developers' guide][developers-guide]. That runner period is
   the only limit a trybuild preparation has.
 - Under plain `cargo test` there is no per-command bound *and* no per-test
   bound, so a wedged trybuild child is limited only by whatever the invocation
@@ -3735,6 +3776,19 @@ The tool inspects the runtime step registry and offers four commands:
   deterministically by library, keyword, and pattern.
 - `cargo bdd skipped` lists skipped scenarios and supports `--reasons` to show
   file and line numbers alongside the explanatory message.
+
+Configuration is layered: discovered TOML files first, then `CARGO_BDD_CMDS_*`
+environment variables, then explicitly typed flags. A field key overlapped by a
+nested environment key is a configuration error rather than an order-dependent
+result. For example, if `CARGO_BDD_CMDS_STEPS_SKIPPED` and
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` are both set, remove the nested key.
+Keep the flat boolean when its value is intended, whether `true` or `false`; a
+nested key cannot set a boolean field, so removing the scalar alone leaves the
+configuration unloadable. See the
+[v0.8.0 migration guide](v0-8-0-migration-guide.md) for the before and after
+behaviour and a checklist. Discovery reads `$HOME`/`USERPROFILE` and the XDG
+bases; a relative home value is resolved against the process working directory
+before discovery, preserving the documented file locations.
 
 The subcommand builds each test target in the workspace and runs the resulting
 binary with `RSTEST_BDD_DUMP_STEPS=1` and a private `--dump-steps` flag to

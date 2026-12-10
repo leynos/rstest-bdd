@@ -5,7 +5,7 @@
 //! utilities in production builds.
 
 pub use crate::async_step::sync_to_async;
-use crate::{StepExecution, StepFuture};
+use crate::{PlaceholderSyntaxError, StepExecution, StepFuture, StepPattern, StepPatternError};
 
 /// Poll a step future to completion using a noop waker.
 ///
@@ -43,5 +43,54 @@ pub fn poll_step_future(future: StepFuture<'_>) -> StepExecution {
         std::task::Poll::Ready(Ok(execution)) => execution,
         std::task::Poll::Ready(Err(e)) => panic!("step future resolved to error: {e:?}"),
         std::task::Poll::Pending => panic!("step future was not immediately ready"),
+    }
+}
+
+/// Compile a placeholder pattern for integration-test assertions.
+///
+/// # Panics
+///
+/// Panics if the pattern fails to compile.
+///
+/// # Examples
+///
+/// ```rust
+/// use rstest_bdd::{StepText, extract_placeholders, test_support::compiled};
+///
+/// let pattern = compiled("value {n:u32}");
+/// let captures = extract_placeholders(&pattern, StepText::from("value 42"));
+/// assert!(captures.is_ok());
+/// ```
+#[must_use]
+pub fn compiled(pattern: &'static str) -> StepPattern {
+    let pat = StepPattern::from(pattern);
+    if let Err(error) = pat.compile() {
+        panic!("failed to compile pattern: {error:?}");
+    }
+    pat
+}
+
+/// Expect a pattern to emit a placeholder syntax error.
+///
+/// # Panics
+///
+/// Panics if compilation succeeds or returns another error type.
+///
+/// # Examples
+///
+/// ```rust
+/// use rstest_bdd::{StepPattern, test_support::expect_placeholder_syntax};
+///
+/// let error = expect_placeholder_syntax(StepPattern::from("value {n:}"));
+/// assert_eq!(error.position, 6);
+/// ```
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "test helper consumes the placeholder pattern by value"
+)]
+pub fn expect_placeholder_syntax(pat: StepPattern) -> PlaceholderSyntaxError {
+    match pat.compile() {
+        Err(StepPatternError::PlaceholderSyntax(error)) => error,
+        other => panic!("expected PlaceholderSyntax error, got {other:?}"),
     }
 }

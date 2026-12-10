@@ -65,43 +65,43 @@ fn fails_when_no_manifest_found() {
     assert!(err.to_string().contains("no Cargo.toml found"));
 }
 
-/// Creates a test workspace with a feature file in a specified directory.
-///
-/// # Arguments
-///
-/// * `relative_dir` - Path segments relative to the workspace root (e.g., `&["tests", "features"]`)
-/// * `filename` - Name of the feature file to create
-/// * `content` - Content to write to the feature file
-///
-/// # Returns
-///
-/// The result of calling `find_feature_files` on the workspace.
-fn create_workspace_with_feature(
-    relative_dir: &[&str],
-    filename: &str,
-    content: &str,
-) -> Result<Vec<PathBuf>, ServerError> {
+/// A feature file to create within a test workspace.
+struct FeatureFixture {
+    /// Path segments relative to the workspace root.
+    relative_dir: &'static [&'static str],
+    /// Name of the feature file to create.
+    filename: &'static str,
+    /// Content to write to the feature file.
+    content: &'static str,
+}
+
+/// Creates a test workspace containing the fixture's feature file.
+fn create_workspace_with_feature(fixture: &FeatureFixture) -> Result<Vec<PathBuf>, ServerError> {
     let workspace = create_test_workspace()?;
     let mut dir = workspace.path().to_path_buf();
-    for segment in relative_dir {
+    for segment in fixture.relative_dir {
         dir = dir.join(segment);
     }
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join(filename), content)?;
+    fs::write(dir.join(fixture.filename), fixture.content)?;
 
     find_feature_files(workspace.path())
 }
 
 /// Discovers feature files in supported directories, including nested paths.
 #[rstest]
-#[case(&["tests", "features"], "example.feature", "Feature: Test")]
-#[case(&["tests", "features", "nested"], "nested.feature", "Feature: Nested")]
-fn finds_feature_files_in_various_locations(
-    #[case] relative_dir: &[&str],
-    #[case] filename: &str,
-    #[case] content: &str,
-) {
-    let features = create_workspace_with_feature(relative_dir, filename, content)
+#[case(FeatureFixture {
+    relative_dir: &["tests", "features"],
+    filename: "example.feature",
+    content: "Feature: Test",
+})]
+#[case(FeatureFixture {
+    relative_dir: &["tests", "features", "nested"],
+    filename: "nested.feature",
+    content: "Feature: Nested",
+})]
+fn finds_feature_files_in_various_locations(#[case] fixture: FeatureFixture) {
+    let features = create_workspace_with_feature(&fixture)
         .expect("test setup and feature discovery should succeed");
 
     assert_eq!(features.len(), 1);
@@ -109,7 +109,7 @@ fn finds_feature_files_in_various_locations(
         features
             .first()
             .expect("should have one feature")
-            .ends_with(filename)
+            .ends_with(fixture.filename)
     );
 }
 
@@ -141,7 +141,7 @@ fn assert_not_found_error(error: ServerError) {
 }
 
 /// Asserts that a `ServerError::Io` wraps the expected I/O error kind.
-pub(super) fn assert_io_error_kind(error: ServerError, expected_kind: io::ErrorKind) {
+pub(crate) fn assert_io_error_kind(error: ServerError, expected_kind: io::ErrorKind) {
     let ServerError::Io(source) = error else {
         panic!("expected an I/O error");
     };
@@ -150,232 +150,11 @@ pub(super) fn assert_io_error_kind(error: ServerError, expected_kind: io::ErrorK
 }
 
 /// Selects a deterministic operation in the in-memory workspace model.
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum FailureSite {
-    /// Fails the required workspace-root directory read.
-    WorkspaceReadDirectory,
-    /// Fails required workspace-root directory-entry iteration.
-    WorkspaceDirectoryEntry,
-    /// Fails a required recursive feature-directory read.
-    RecursiveDirectoryRead,
-    /// Fails required entry iteration in a recursive feature directory.
-    RecursiveDirectoryEntry,
-    /// Fails required crate-directory metadata.
-    CrateDirectoryMetadata,
-    /// Fails required crate-manifest metadata.
-    CrateManifestMetadata,
-    /// Fails the optional `tests/features` metadata probe.
-    OptionalTestsFeaturesMetadata,
-    /// Fails the optional workspace `features` metadata probe.
-    OptionalWorkspaceFeaturesMetadata,
-    /// Fails an optional crate-manifest metadata probe.
-    OptionalCrateManifestMetadata,
-}
-/// Nested feature directory reached by every generated property-test workspace.
-const RECURSIVE_FAILURE_DIRECTORY: &str = "workspace/crate/tests/features/nested-0-0";
+#[path = "workspace_tests/model.rs"]
+mod model;
 
-/// Supplies a bounded in-memory filesystem model for discovery properties.
-pub(super) struct InMemoryDirectoryReader {
-    entries: BTreeMap<PathBuf, Vec<PathBuf>>,
-    directories: BTreeSet<PathBuf>,
-    files: BTreeSet<PathBuf>,
-    failure: Option<(FailureSite, io::ErrorKind)>,
-}
-impl DirectoryReader for InMemoryDirectoryReader {
-    type Entries = std::vec::IntoIter<io::Result<PathBuf>>;
-    /// Reads modelled entries or returns the configured directory-read failure.
-    fn read_dir(&self, path: &Path) -> io::Result<Self::Entries> {
-        if let Some(kind) = self.directory_read_failure(path) {
-            return Err(io::Error::from(kind));
-        }
+pub(crate) use model::{FailureSite, in_memory_workspace};
 
-        Ok(self.directory_entries(path))
-    }
-    /// Reports modelled directory metadata or the configured metadata failure.
-    fn is_directory(&self, path: &Path) -> io::Result<bool> {
-        if self.directory_metadata_failure(path) {
-            let Some((_, kind)) = self.failure else {
-                return Ok(self.directories.contains(path));
-            };
-            return Err(io::Error::from(kind));
-        }
-
-        Ok(self.directories.contains(path))
-    }
-    /// Reports modelled file metadata or the configured manifest-probe failure.
-    fn is_file(&self, path: &Path) -> io::Result<bool> {
-        if self.metadata_failure(FailureSite::CrateManifestMetadata, path)
-            || self.metadata_failure(FailureSite::OptionalCrateManifestMetadata, path)
-        {
-            let Some((_, kind)) = self.failure else {
-                return Ok(self.files.contains(path));
-            };
-            return Err(io::Error::from(kind));
-        }
-
-        Ok(self.files.contains(path))
-    }
-}
-
-impl InMemoryDirectoryReader {
-    /// Selects a configured directory-read failure for the requested path.
-    fn directory_read_failure(&self, path: &Path) -> Option<io::ErrorKind> {
-        self.failure.and_then(|(site, kind)| match site {
-            FailureSite::WorkspaceReadDirectory if path == Path::new("workspace") => Some(kind),
-            FailureSite::RecursiveDirectoryRead
-                if path == Path::new(RECURSIVE_FAILURE_DIRECTORY) =>
-            {
-                Some(kind)
-            }
-            _ => None,
-        })
-    }
-    /// Selects a configured directory-entry iterator failure for the requested path.
-    fn directory_entry_failure(&self, path: &Path) -> Option<io::ErrorKind> {
-        self.failure.and_then(|(site, kind)| match site {
-            FailureSite::WorkspaceDirectoryEntry if path == Path::new("workspace") => Some(kind),
-            FailureSite::RecursiveDirectoryEntry
-                if path == Path::new(RECURSIVE_FAILURE_DIRECTORY) =>
-            {
-                Some(kind)
-            }
-            _ => None,
-        })
-    }
-    /// Creates the modelled entry iterator, prefixing any configured entry failure.
-    fn directory_entries(&self, path: &Path) -> <Self as DirectoryReader>::Entries {
-        let mut entries = self.entries.get(path).map_or_else(Vec::new, |entries| {
-            entries.iter().cloned().map(Ok).collect()
-        });
-        if let Some(kind) = self.directory_entry_failure(path) {
-            entries.insert(0, Err(io::Error::from(kind)));
-        }
-
-        entries.into_iter()
-    }
-
-    /// Checks whether a required or optional directory metadata probe must fail.
-    fn directory_metadata_failure(&self, path: &Path) -> bool {
-        self.metadata_failure(FailureSite::CrateDirectoryMetadata, path)
-            || self.optional_directory_metadata_failure(path)
-    }
-
-    /// Checks whether an optional feature-directory metadata probe must fail.
-    fn optional_directory_metadata_failure(&self, path: &Path) -> bool {
-        self.metadata_failure(FailureSite::OptionalTestsFeaturesMetadata, path)
-            || self.metadata_failure(FailureSite::OptionalWorkspaceFeaturesMetadata, path)
-    }
-
-    /// Checks whether the configured metadata failure applies to a path.
-    fn metadata_failure(&self, site: FailureSite, path: &Path) -> bool {
-        let Some((configured_site, _)) = self.failure else {
-            return false;
-        };
-
-        configured_site == site
-            && match site {
-                FailureSite::CrateDirectoryMetadata => path == Path::new("workspace/crate"),
-                FailureSite::CrateManifestMetadata => {
-                    path == Path::new("workspace/crate/Cargo.toml")
-                }
-                FailureSite::OptionalTestsFeaturesMetadata => {
-                    path == Path::new("workspace/tests/features")
-                }
-                FailureSite::OptionalWorkspaceFeaturesMetadata => {
-                    path == Path::new("workspace/features")
-                }
-                FailureSite::OptionalCrateManifestMetadata => {
-                    path == Path::new("workspace/optional-crate/Cargo.toml")
-                }
-                FailureSite::WorkspaceReadDirectory
-                | FailureSite::WorkspaceDirectoryEntry
-                | FailureSite::RecursiveDirectoryRead
-                | FailureSite::RecursiveDirectoryEntry => false,
-            }
-    }
-}
-
-/// Holds a model reader and the feature paths that successful discovery must return.
-pub(super) struct InMemoryWorkspace {
-    /// Reader implementing the generated workspace tree and injected failure.
-    pub(super) reader: InMemoryDirectoryReader,
-    /// Sorted feature paths expected from successful discovery.
-    pub(super) expected_features: Vec<PathBuf>,
-}
-
-/// Builds a bounded workspace tree with nested feature leaves and ordered entries.
-pub(super) fn in_memory_workspace(
-    nested_feature_depths: &[u8],
-    entry_order: &[u8],
-    failure: Option<(FailureSite, io::ErrorKind)>,
-) -> InMemoryWorkspace {
-    let workspace = PathBuf::from("workspace");
-    let crate_root = workspace.join("crate");
-    let optional_crate = workspace.join("optional-crate");
-    let feature_root = crate_root.join("tests/features");
-    let mut entries = BTreeMap::new();
-    let mut directories = BTreeSet::from([
-        workspace.clone(),
-        crate_root.clone(),
-        optional_crate.clone(),
-        crate_root.join("tests"),
-        feature_root.clone(),
-    ]);
-    let files = BTreeSet::from([crate_root.join("Cargo.toml")]);
-    let mut expected_features = Vec::new();
-
-    entries.insert(workspace.clone(), vec![crate_root.clone(), optional_crate]);
-    for (feature_index, depth) in nested_feature_depths.iter().enumerate() {
-        let mut directory = feature_root.clone();
-        for level in 0..*depth {
-            let nested = directory.join(format!("nested-{feature_index}-{level}"));
-            entries
-                .entry(directory.clone())
-                .or_default()
-                .push(nested.clone());
-            directories.insert(nested.clone());
-            directory = nested;
-        }
-        let feature = directory.join(format!("feature-{feature_index}.feature"));
-        entries.entry(directory).or_default().push(feature.clone());
-        expected_features.push(feature);
-    }
-
-    for directory_entries in entries.values_mut() {
-        order_entries(directory_entries, entry_order);
-    }
-    expected_features.sort();
-
-    InMemoryWorkspace {
-        reader: InMemoryDirectoryReader {
-            entries,
-            directories,
-            files,
-            failure,
-        },
-        expected_features,
-    }
-}
-
-/// Applies generated ordering keys while preserving a deterministic path tie-breaker.
-fn order_entries(entries: &mut [PathBuf], entry_order: &[u8]) {
-    if entry_order.is_empty() {
-        return;
-    }
-
-    let mut indexed_entries = entries.iter().cloned().enumerate().collect::<Vec<_>>();
-    indexed_entries.sort_by_key(|(index, path)| {
-        (
-            entry_order.get(*index).copied().unwrap_or_default(),
-            path.clone(),
-        )
-    });
-    for (entry, (_, path)) in entries.iter_mut().zip(indexed_entries) {
-        *entry = path;
-    }
-}
-
-/// Returns `ServerError::Io` with `io::ErrorKind::NotFound` for a missing workspace.
 #[test]
 fn reports_workspace_read_failure() {
     let missing_path = create_missing_path();

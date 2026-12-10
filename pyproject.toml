@@ -14,7 +14,7 @@ default-groups = ["python-tools"]
 
 [dependency-groups]
 python-tools = [
-    "df12-python-lints @ git+https://github.com/leynos/df12-python-lints.git@v0.3.0",
+    "df12-python-lints @ git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802",
     "hypothesis",
     "lading @ git+https://github.com/leynos/lading@f2a24c51a59783318f76182053ade0ed1e1cd329",
     "pathspec==1.1.1",
@@ -91,6 +91,9 @@ extend-ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/tests/test_*.py" = ["assert", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison", "no-self-use"]
+# Test support beside the tests it serves: assertion failures are its chosen
+# diagnostic channel, as they are in the test modules themselves.
+"scripts/tests/makefile_contract_support.py" = ["assert"]
 "tests/workflow_contracts/*_test.py" = [
     "assert",
     "too-many-arguments",

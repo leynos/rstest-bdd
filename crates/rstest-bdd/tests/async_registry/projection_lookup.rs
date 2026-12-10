@@ -33,7 +33,7 @@ use rstest_bdd::{
 
 use crate::{
     noop_steps::{noop_async_wrapper, noop_wrapper},
-    poll_step_future_support::poll_step_future,
+    support::poll_step_future,
 };
 
 /// Marker returned by the distinctive synchronous projection handler.

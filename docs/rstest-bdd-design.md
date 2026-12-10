@@ -1260,7 +1260,7 @@ compatibility alias (per ADR-0027) that resolves to
 provides the Tokio current-thread runtime. Async step functions are awaited to
 completion under this alias, exactly as under the explicit harness form,
 because the harness awaits the scenario body
-([ADR-0031](adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md)).
+([ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md)).
 
 Sync step definitions are normalized into the async interface by wrapping their
 result in an immediately ready future. This allows mixed sync and async step
@@ -1363,7 +1363,7 @@ Tokio current-thread runtime for step execution. Async step definitions are
 awaited to completion under this mode, exactly as under the explicit harness
 form: the harness awaits the scenario body, and each async step runs through
 its native async handler
-([ADR-0031](adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md)).
+([ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md)).
 Users no longer need to move such scenarios to manual `#[tokio::test]`
 bindings.
 
@@ -1630,7 +1630,10 @@ assert_eq!(attrs[0].render(), "#[rstest::rstest]");
 
 The default policy intentionally emits only `#[rstest::rstest]`, preserving a
 framework-agnostic baseline while Tokio and GPUI policies move to opt-in
-adapter crates.
+adapter crates. That value is the policy API's canonical description; the macro
+layer substitutes the consuming manifest's resolved `rstest` root when it
+generates the attribute, so a renamed dependency is addressed by its alias
+(ADR-0031).
 
 #### 2.7.3 Macro integration (Phase 9.2)
 
@@ -1693,8 +1696,8 @@ boundary, preserving scenario-level `Result<(), E>` behaviour while surfacing
 harness initialization failures as fatal test infrastructure errors with the
 underlying `HarnessError` detail.
 
-**Run modes (ADR-0031).** The decision is recorded in
-[ADR-0031](adrs/adr-0031-await-scenario-bodies-through-the-harness-boundary.md).
+**Run modes (ADR-0032).** The decision is recorded in
+[ADR-0032](adrs/adr-0032-await-scenario-bodies-through-the-harness-boundary.md).
 The scenario body is generated once, in async form, and the harness chooses
 how to drive it. `ScenarioRunRequest::run` drives it on the current thread and
 passes `RunMode::Blocking`; `ScenarioRunRequest::run_async` returns it as a
@@ -1851,6 +1854,11 @@ searchable code:
 - `rstest-bdd[E002]`: `scenarios!` combines
   `runtime = "tokio-current-thread"` with `harness = ...`, although the harness
   already selects the runtime.
+- `rstest-bdd[E003]`: the consuming manifest does not declare `rstest` as a
+  direct dependency, so no path can be resolved for the attribute every
+  generated test carries. The message names the missing dependency and shows
+  the manifest fix. An unreadable manifest is reported as its own cause, and an
+  empty `scenarios!` expansion is not rejected.
 
 Evidence is three conditions together: the terminal path segment is a
 first-party adapter type name, the adapter crate's identifier appears anywhere
@@ -1864,13 +1872,13 @@ For the three warnings, stable arrives through a generated deprecated item, and
 native warning. The documented stable opt-out is a module-level
 `#[allow(deprecated)]`, because the marker is a sibling item of the generated
 test that a function-level allow cannot reach; nightly native warnings cannot
-be suppressed, and the two errors cannot be suppressed at all.
+be suppressed, and the three errors cannot be suppressed at all.
 
-Errors suppress warnings at the same expansion boundary. `E001` and `E002` fire
-only on configurations that already fail to compile, so a clearer error rejects
-nothing new. When either fires, the boundary emits no warnings: rustc's
-handling of lints beside a `compile_error!` varies, and both messages already
-carry the fix where one applies.
+Errors suppress warnings at the same expansion boundary. `E001`, `E002`, and
+`E003` fire only on configurations that already fail to compile, so a clearer
+error rejects nothing new. When one fires, the boundary emits no warnings:
+rustc's handling of lints beside a `compile_error!` varies, and each message
+already carries the fix where one applies.
 
 Every diagnostic names a fix that removes the finding it is attached to.
 Workarounds belong in the user-facing guide, not in the message: adding a direct
@@ -1893,9 +1901,18 @@ override and third-party escape hatch. The deprecated
 `runtime = "tokio-current-thread"` form remains compatibility syntax for
 `scenarios!`, not the primary configuration surface.
 
-**`rstest::rstest` is always emitted.** The `#[rstest::rstest]` attribute is
-unconditional because the framework fundamentally relies on rstest for fixture
-injection, regardless of the harness or attribute policy in use.
+**The `rstest` attribute is always emitted.** Every generated scenario test is
+decorated with an `rstest` attribute because the framework fundamentally relies
+on rstest for fixture injection, regardless of the harness or attribute policy
+in use. The path is resolved from the consuming manifest through
+`proc_macro_crate`, once per expansion boundary, so a renamed `rstest`
+dependency is addressed by its alias. `FoundCrate::Itself` maps to the
+canonical root, matching the existing crate-path convention. A consumer that
+omits the dependency receives one actionable `rstest-bdd[E003]` error instead
+of a bare `unresolved import rstest` in generated code. An unreadable manifest
+retains its own error, and an empty `scenarios!` expansion does not report the
+missing dependency because it emits no attribute; an unreadable manifest is
+still reported even when no test is generated.
 
 **Dependency addition.** The macro crate (`rstest-bdd-macros`) gains a
 compile-time dependency on `rstest-bdd-harness` so it can emit fully-qualified
@@ -1989,10 +2006,11 @@ into execution scheduling.
 The harness-side lookup that makes the second precedence level work lives in
 `crates/rstest-bdd-policy/src/lib.rs` as
 `resolve_test_attribute_hint_for_harness_path`. It accepts a `&[&str]` of path
-segments and returns `Option<TestAttributeHint>`, with the canonical mappings
-held in the `KNOWN_HARNESS_HINTS` table: `STD_HARNESS_PATH` (
-`["rstest_bdd_harness", "StdHarness"]`) maps to `TestAttributeHint::RstestOnly`,
-`TOKIO_HARNESS_PATH` (`["rstest_bdd_harness_tokio", "TokioHarness"]`) maps to
+segments and returns `Option<TestAttributeHint>`. The canonical mappings are
+held in the `FIRST_PARTY_ADAPTER_HINTS` table with the matching policy paths:
+`STD_HARNESS_PATH` (`["rstest_bdd_harness", "StdHarness"]`) maps to
+`TestAttributeHint::RstestOnly`; `TOKIO_HARNESS_PATH`
+(`["rstest_bdd_harness_tokio", "TokioHarness"]`) maps to
 `TestAttributeHint::RstestWithTokioCurrentThread`, and `GPUI_HARNESS_PATH` (
 `["rstest_bdd_harness_gpui", "GpuiHarness"]`) maps to
 `TestAttributeHint::RstestWithGpuiTest`. Unknown third-party paths return
@@ -2002,6 +2020,12 @@ result would silently bypass the harness default. Keeping this mapping in
 `rstest-bdd-policy`, rather than in the macros crate, also keeps the policy
 layer independent of `syn` and `proc-macro2` and leaves the same
 `TestAttributeHint` lookup reusable for future non-macro consumers.
+
+Renamed and imported adapter roots are resolved by `AdapterRoots` and reach the
+same table through the macros crate's `CrateSpec.hint_path`.
+`first_party_adapter_attribute_hint` resolves the stored canonical harness path
+with `resolve_test_attribute_hint_for_harness_path`, so the fallback carries no
+second hint mapping.
 
 #### 2.7.5 First-party plugin targets
 
@@ -2021,7 +2045,7 @@ The first official adapters and policies are:
   rt"]), keeping the dependency footprint minimal per ADR-0027. Async step
   *definitions* (`async fn` steps) run natively inside `TokioHarness`: the
   harness awaits `request.run_async(context)`, so a step that yields `Pending`
-  is resumed by the harness runtime until it completes (ADR-0031). The harness
+  is resumed by the harness runtime until it completes (ADR-0032). The harness
   guarantees completion only of the work a step awaits. `TokioHarness::run`
   performs one `tokio::task::yield_now()` tick after the scenario body returns;
   this advances simple queued local tasks but is deliberately not a `LocalSet`
@@ -2919,11 +2943,37 @@ never learn where a setting came from. This section records the shape of that
 boundary; [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md)
 records why OrthoConfig was chosen over the alternatives.
 
-The adopted dependency is `ortho_config` v0.10.0, taken with default features
-enabled. Default features matter: v0.10.0 does not build with
-`default-features = false` (leynos/ortho-config#627), and the `json`, `json5`
-and `yaml` configuration extensions are feature-gated anyway, so only TOML
-files are discovered. No other member gains the dependency.
+The adopted dependency is `ortho_config` v0.12.0, taken with default features
+enabled. Default features matter: the matches-aware subcommand loaders used
+here are gated on `serde_json`, and TOML file discovery is gated on `toml`. The
+`json5`, `yaml` and `metrics` features remain off, so only TOML files are
+discovered. No other member gains the dependency.
+
+The v0.12.0 typed subcommand loaders require `RequiredConfigSchema` alongside
+their existing bounds; the `OrthoConfig` derive supplies it, so
+`merge_from_sources` only names the additional bound. The upgrade changes one
+observable behaviour. A field key overlapped by a nested environment key, for
+example `CARGO_BDD_CMDS_STEPS_SKIPPED=true` beside
+`CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED=true`, now fails with
+``environment key `skipped` conflicts: found object and string``. v0.10.0
+silently ignored the nested key.
+
+The release's subcommand path discovery treats a relative or drive-less rooted
+`HOME` or `USERPROFILE` as unusable, because that resolver has no working
+directory to anchor it to; v0.10.0 probed such a value relative to the process
+directory. `AbsoluteHomeEnv` wraps the process discovery source and resolves
+those variables against the source's working directory before the loader sees
+them, so the application's documented discovery locations are unchanged. Unit
+tests pin relative `HOME` and `USERPROFILE` resolution, unchanged absolute
+values, and the Windows drive-less shape.
+
+The release also preserves an explicit command-line value equal to the
+configured default. That rule is not expressible through this application's
+CLI: each configurable flag uses Clap's presence-only `SetTrue` action, rejects
+`--flag=false`, and defaults to `false`, so an explicit value can never equal
+the default. Adding the optional `=<BOOL>` form would change the frozen help
+text, so the resolver rule is pinned by a test-only command instead and the
+shipped parser stays byte-for-byte unchanged.
 
 The lockfile resolves `cargo-platform` to v0.3.2 so library crates that depend
 on `cargo_metadata` can retain the workspace's Rust 1.88 MSRV. The previously
@@ -3015,7 +3065,7 @@ the same example still consults `HOME`/`USERPROFILE` or the platform home
 fallback, and `EnvSource::config_dir_fallback` when available, so a reader who
 copies it on Windows does not get the isolation the comment promises. The
 repository imports the guide verbatim and does not correct it in place; see
-[the provenance record](ortho-config-v0-10-0-provenance.md). Supplying a home
+[the provenance record](ortho-config-v0-12-0-provenance.md). Supplying a home
 alongside the XDG variables is what closes that part of the gap, and
 `empty_configuration_home_variables` does it for the CLI tests described below.
 
@@ -3076,7 +3126,7 @@ command-line contract already freezes.
 #### Profiles
 
 There are no configuration profiles and no `--profile` flag. OrthoConfig
-v0.10.0's subcommand path does not load profiles; adding a repository-side
+v0.12.0's subcommand path does not load profiles; adding a repository-side
 profile tier would mean hand-writing a layer upstream does not provide, for a
 tool with four booleans.
 
@@ -3283,7 +3333,7 @@ sequenceDiagram
     end
     alt Ok(Some(payload))
       Wrap-->>Scenario: Ok(Some(Box<dyn Any>))
-      Scenario->>Ctx: insert_value(payload)
+      Scenario->>Ctx: insert_step_return(payload)
       Ctx-->>Scenario: InsertOutcome — Inserted, NoMatch or AmbiguousIgnored
     else Ok(None)
       Wrap-->>Scenario: Ok(None)
@@ -3300,7 +3350,8 @@ normalize each return value so successful payloads override fixtures and errors
 abort the scenario. Offering a payload does not guarantee it is recorded:
 `insert_value` returns an `InsertOutcome` naming whether the override took
 effect, or was dropped because no fixture had that type (`NoMatch`) or several
-did (`AmbiguousIgnored`). See
+did (`AmbiguousIgnored`). The insert is a pure command; the runner calls
+`insert_step_return`, which wraps it and emits the ambiguity warning. See
 [ADR-0015](adrs/adr-0015-insert-outcome-for-step-return-overrides.md). Once
 recorded, an override is visible through `try_borrow` and `try_borrow_mut` and
 takes precedence over the original fixture. `get::<T>` deliberately ignores
@@ -3688,7 +3739,7 @@ Delivered behaviour:
   `StepContext` under the reserved fixture key `rstest_bdd_harness_context`.
 - `ScenarioRunRequest::run_async` and `RunMode` let a harness that owns an
   async runtime await the scenario body, so `TokioHarness` runs `async fn`
-  steps to completion through the native async step path (ADR-0031).
+  steps to completion through the native async step path (ADR-0032).
 - `rstest-bdd-macros` resolves first-party attribute policies by canonical
   path. Tokio and GPUI integrations therefore stay in opt-in crates while the
   core macros remain dependency-light.
@@ -3744,6 +3795,58 @@ claim is bounded accordingly rather than overstated.
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.
+
+### 3.14 Canonical poison-recovery lock helpers
+
+Mutex and read-write lock poison recovery is centralized in
+`crates/rstest-bdd-patterns/src/sync.rs`, so no other module names
+`PoisonError::into_inner` and the recovery policy cannot drift between crates.
+The module exposes `MutexExt::lock_ignoring_poison`,
+`RwLockExt::read_ignoring_poison`, `RwLockExt::write_ignoring_poison`, and the
+free function `recover_poison`. Call sites that must observe poisoning keep
+using the standard-library lock API instead. The ownership, permitted
+call-sites, and composition rules are documented in the
+[developers' guide](developers-guide.md#canonical-poison-recovery-lock-helper).
+
+For screen readers: The following flowchart starts from a lock acquisition or
+an owned `into_inner` result and asks whether poisoning must propagate. When it
+must, the caller uses the standard-library lock API. Otherwise the flow splits
+by lock kind: a mutex goes to `lock_ignoring_poison`, an `RwLock` read to
+`read_ignoring_poison`, an `RwLock` write to `write_ignoring_poison`, and an
+owned value to `recover_poison`. Every recovery branch ends at the same point,
+continuing with the recovered state.
+
+```mermaid
+flowchart TD
+    LockResult[Lock acquisition or owned into_inner result] --> Decision{Must poisoning propagate?}
+    Decision -->|Yes| Standard[Use standard-library lock API]
+    Decision -->|No| Borrowed{Borrowed lock?}
+    Borrowed -->|Mutex| MutexHelper[lock_ignoring_poison]
+    Borrowed -->|RwLock read| ReadHelper[read_ignoring_poison]
+    Borrowed -->|RwLock write| WriteHelper[write_ignoring_poison]
+    Borrowed -->|Owned value| OwnedHelper[recover_poison]
+    MutexHelper --> Continue[Continue with recovered state]
+    ReadHelper --> Continue
+    WriteHelper --> Continue
+    OwnedHelper --> Continue
+```
+
+Figure: A lock result is routed either to the standard-library API when
+poisoning must propagate, or to the helper matching its lock kind, and every
+recovery branch continues with the recovered state.
+
+### 3.15 Unified workspace release invariant
+
+The publishable crates release as one version. When a crate adds, removes, or
+changes a public API that another publishable crate consumes, the unified
+workspace version moves and the dependents declare a lower bound at least that
+new version; dependencies publish before their dependents. `make publish-check`
+enforces the bound: `check-published-workspace-dependencies` reads Cargo's
+generated package manifest for every package in the `lading.toml` release train
+and rejects an internal dependency lower bound older than the workspace
+release, before Lading's dry run compiles the packaged crates. The procedure is
+documented in the
+[release guide](releasing-crates.md#unified-release-invariant).
 
 ### Scenario state management design (2025-03-16)
 

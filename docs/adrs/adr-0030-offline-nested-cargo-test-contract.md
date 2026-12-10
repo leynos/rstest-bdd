@@ -165,6 +165,18 @@ naming a package that cannot exist, so the child must consult the index.
 Denied, it reports `unable to update registry`; with the wrapper removed it
 reports `no matching package` and the test fails.
 
+### One third-party gate builds a toolchain
+
+The Whitaker lint gate is the exception that proves the boundary. Its launcher
+builds a dylint driver toolchain from crates.io the first time it runs on a
+machine, which is a network operation the test cannot perform under the
+network-denied profile. The merge gate pre-builds that driver by running
+`make lint` before the suite; the trunk coverage job does not, and there the
+gate cannot run at all. The test therefore skips when Cargo reports that it
+cannot resolve `dylint_driver` offline, and fails on every other outcome, so a
+missing driver is never reported as a lint verdict and a real lint failure is
+never skipped.
+
 ### Refusing rather than skipping
 
 Two opt-in test routes can start Cargo of their own, outside the builders that
@@ -245,3 +257,20 @@ profile that starts the run.
 [plan]: ../execplans/issue-911-test-run-cargo-children-offline-in-integration-tests.md
 [developers-guide]: ../developers-guide.md
 [testing-strategy]: ../testing-strategy.md
+
+## Amendments
+
+### 2026-12-04: the Whitaker gate skips when its driver cannot be built offline
+
+The decision above says every Linux Nextest test runs inside a network
+namespace. The Whitaker lint-gate test cannot always do so: its launcher builds
+a dylint driver toolchain from crates.io on first use, which is a network
+operation. The merge gate pre-builds the driver by running `make lint` before
+the suite, so the gate runs there; the trunk coverage job does not, so it could
+not.
+
+The gate now skips — in both the Rust and the Python forms — when Cargo reports
+that it cannot obtain `dylint_driver` offline, and fails on every other
+outcome. The original decision is unchanged for every other test; this records
+the one documented exception rather than leaving it to be inferred from a green
+run.

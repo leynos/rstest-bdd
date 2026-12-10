@@ -81,9 +81,11 @@ mod tests;
 use std::{
     io,
     path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard},
     time::Duration,
 };
+
+use rstest_bdd_patterns::MutexExt;
 
 use super::{NestedCargoEnv, ProfileDestination};
 
@@ -380,6 +382,4 @@ impl Preparation {
 /// there. It stays in this module because the lock itself does, and a second
 /// `Mutex` would serialize nothing. It is deliberately not a cross-process
 /// lock; see [`PREPARE_LOCK`] for what serializes the suites under nextest.
-pub(super) fn lock() -> MutexGuard<'static, ()> {
-    PREPARE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(super) fn lock() -> MutexGuard<'static, ()> { PREPARE_LOCK.lock_ignoring_poison() }

@@ -790,6 +790,7 @@ name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
  "cargo_metadata",
+ "rstest-bdd-patterns",
  "thiserror 2.0.21",
  "tracing",
 ]

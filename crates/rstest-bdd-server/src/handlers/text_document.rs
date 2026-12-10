@@ -1,9 +1,11 @@
 //! Text document notification handlers update shared state before publishing diagnostics via LSP.
+#[cfg(test)]
+use rstest_bdd_patterns::MutexExt;
 use tracing::{debug, warn};
 
 use crate::lsp::DidSaveTextDocumentParams;
 
-mod indexing_metrics;
+pub(in crate::handlers) mod indexing_metrics;
 mod rust_index_result;
 
 use indexing_metrics::{feature_indexing_outcome, record_indexing_outcome};
@@ -11,6 +13,7 @@ use rust_index_result::apply_rust_index_result;
 
 use super::{
     diagnostics::{FeatureDiagnosticPublication, publish_feature_diagnostics},
+    save_pipeline::{IndexOutcomeMapping, SavePipeline, apply_index_result},
     util::has_extension,
     workspace_metrics::{record_deferred_save_depth, record_workspace_outcome},
 };
@@ -106,9 +109,18 @@ pub(super) fn apply_feature_index_result(
     index_result: Result<crate::indexing::FeatureFileIndex, FeatureIndexError>,
     diagnostic_publication: FeatureDiagnosticPublication,
 ) {
-    match index_result {
-        Ok(index) => {
-            record_indexing_outcome("feature", "success");
+    apply_index_result(
+        SavePipeline {
+            state,
+            path,
+            diagnostic_publication,
+            outcomes: IndexOutcomeMapping {
+                operation: "feature",
+                outcome_for_error: feature_indexing_outcome,
+            },
+        },
+        index_result,
+        |state, path, index, publication| {
             debug!(
                 path = %path.display(),
                 steps = index.steps.len(),
@@ -120,18 +132,14 @@ pub(super) fn apply_feature_index_result(
             // bindings select a scope, so this mutation is the first point at
             // which a conflict can be announced without a read emitting it.
             state.report_scope_conflict(path);
-            if matches!(
-                diagnostic_publication,
-                FeatureDiagnosticPublication::Immediate
-            ) {
+            if matches!(publication, FeatureDiagnosticPublication::Immediate) {
                 publish_feature_diagnostics(state, path);
             }
-        }
-        Err(err) => {
-            record_indexing_outcome("feature", feature_indexing_outcome(&err));
+        },
+        |_state, path, err| {
             warn!(path = %path.display(), error = %err, "failed to index feature file");
-        }
-    }
+        },
+    );
 }
 
 /// Index a saved Rust file and publish its resulting diagnostics.
@@ -234,10 +242,7 @@ mod tests {
 
     impl CounterFn for RecordedCounter {
         fn increment(&self, value: u64) {
-            let mut outcomes = match self.outcomes.lock() {
-                Ok(outcomes) => outcomes,
-                Err(error) => error.into_inner(),
-            };
+            let mut outcomes = self.outcomes.lock_ignoring_poison();
             let Some((_, _, count)) = outcomes.iter_mut().find(|(operation, outcome, _)| {
                 operation == &self.operation && outcome == &self.outcome
             }) else {
@@ -248,10 +253,7 @@ mod tests {
         }
 
         fn absolute(&self, value: u64) {
-            let mut outcomes = match self.outcomes.lock() {
-                Ok(outcomes) => outcomes,
-                Err(error) => error.into_inner(),
-            };
+            let mut outcomes = self.outcomes.lock_ignoring_poison();
             let Some((_, _, count)) = outcomes.iter_mut().find(|(operation, outcome, _)| {
                 operation == &self.operation && outcome == &self.outcome
             }) else {
@@ -264,10 +266,7 @@ mod tests {
 
     impl IndexingRecorder {
         fn count(&self, operation: &str, outcome: &str) -> u64 {
-            let outcomes = match self.outcomes.lock() {
-                Ok(outcomes) => outcomes,
-                Err(error) => error.into_inner(),
-            };
+            let outcomes = self.outcomes.lock_ignoring_poison();
             outcomes
                 .iter()
                 .find_map(|(recorded_operation, recorded_outcome, count)| {
@@ -278,10 +277,7 @@ mod tests {
         }
 
         fn registered_counters(&self) -> Vec<RegisteredCounter> {
-            let counters = match self.counters.lock() {
-                Ok(counters) => counters,
-                Err(error) => error.into_inner(),
-            };
+            let counters = self.counters.lock_ignoring_poison();
             counters.clone()
         }
     }
@@ -310,10 +306,7 @@ mod tests {
                 .map(|label| (label.key().to_owned(), label.value().to_owned()))
                 .collect();
             labels.sort_unstable();
-            let mut counters = match self.counters.lock() {
-                Ok(counters) => counters,
-                Err(error) => error.into_inner(),
-            };
+            let mut counters = self.counters.lock_ignoring_poison();
             counters.push(RegisteredCounter {
                 name: key.name().to_owned(),
                 labels,

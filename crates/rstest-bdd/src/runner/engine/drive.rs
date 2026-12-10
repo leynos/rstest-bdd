@@ -128,6 +128,8 @@ pub(super) fn record_step(
 ) -> (StepOutcome, Option<Terminal>) {
     // The insertion reaches `absorb` as a closure, so it happens exactly when a
     // value came back and necessarily before anything examines the error.
+    // `insert_step_return` owns the ambiguity warning; `insert_value` alone
+    // only reports the outcome.
     //
     // The displaced override is dropped by the conversion, on this frame, so
     // the guard for it lives in `ValueFate`'s `From` impl rather than here:
@@ -135,7 +137,7 @@ pub(super) fn record_step(
     // and putting the guard anywhere else would be a second place for the same
     // drop to happen. `absorb` requires this closure to be total; this closure
     // inherits that from the conversion it calls.
-    let Absorbed { fate, error } = absorb(result, |value| ctx.insert_value(value).into());
+    let Absorbed { fate, error } = absorb(result, |value| ctx.insert_step_return(value).into());
 
     match classify(error) {
         StepDecision::Continue => (StepOutcome::passed(index, invocation, fate), None),

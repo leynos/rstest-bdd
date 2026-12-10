@@ -372,3 +372,6 @@ fn an_empty_expansion_still_reports_an_unreadable_manifest() {
         "an empty expansion must not hide an unreadable manifest: {error}"
     );
 }
+
+#[path = "tests/rstest_dependency.rs"]
+mod rstest_dependency;

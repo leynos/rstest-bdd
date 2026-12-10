@@ -19,6 +19,11 @@ names the aggregated suite it installs. The current invocation contract is
 [Addendum (2026-11-08): the lint gate names the aggregated suite](#addendum-2026-11-08-the-lint-gate-names-the-aggregated-suite).
 The adopted lint set is unchanged.
 
+Amended (2026-12-09): the required Linux `build-test` job now runs a blocking
+no-default-features test step beside the coverage run. The earlier statement
+that coverage is the only Linux test execution is superseded for that job; see
+[Addendum (2026-12-09): the Linux build gate runs a no-default-features step](#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step).
+
 ## Date
 
 2026-06-21 (amended 2026-07-20)
@@ -450,6 +455,20 @@ Two classes stay on one source line. An attribute argument — `#[error("...")]`
 only a literal, never a macro call. A literal that relies on implicitly
 captured format arguments also stays whole: `concat!` is a macro call, and
 implicit capture reads only a literal.
+
+## Addendum (2026-12-09): the Linux build gate runs a no-default-features step
+
+The required Linux `build-test` job now runs
+`cargo test -p rstest-bdd --all-targets --no-default-features` on pull
+requests, first with the nested-fixture preparation filter and then over the
+crate's whole suite, after the coverage run. This supersedes the statements in
+[Update (2026-07-20): current compatibility contract](#update-2026-07-20-current-compatibility-contract)
+that "The coverage job is the only test execution on Linux" and "No bespoke
+test step sits beside it", for that job. The coverage run remains the only
+all-features workspace execution. The lane is documented in
+[One all-features test execution per platform](../developers-guide.md#one-all-features-test-execution-per-platform),
+and the change is issue
+[#957](https://github.com/leynos/rstest-bdd/issues/957).
 
 ## Known limitations
 

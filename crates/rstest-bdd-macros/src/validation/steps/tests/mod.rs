@@ -216,9 +216,7 @@ fn registration_index_counts(
     clear_registry();
     register();
 
-    let registry = REGISTERED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let registry = REGISTERED.lock_ignoring_poison();
     let crate_id = normalize_crate_id(case.crate_id);
     let defs = registry.get(crate_id.as_ref()).ok_or_else(|| {
         format!("registration should create a crate definition entry for {crate_id}")

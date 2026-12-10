@@ -3,7 +3,12 @@
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
-use rstest_bdd_policy::TestAttributeHint;
+use rstest_bdd_policy::{
+    GPUI_HARNESS_PATH,
+    TOKIO_HARNESS_PATH,
+    TestAttributeHint,
+    resolve_test_attribute_hint_for_harness_path,
+};
 /// Package and crate-name metadata used while resolving generated paths.
 ///
 /// Crate-visible because the diagnostics' root lookup takes one; it is not
@@ -15,18 +20,23 @@ pub(crate) struct CrateSpec {
     default_crate_name: &'static str,
     /// Adapter type names that establish first-party adapter evidence.
     adapter_type_names: &'static [&'static str],
+    /// Canonical harness path whose hint the policy table owns.
+    ///
+    /// Storing the path, rather than its hint, keeps the policy table the one
+    /// place a first-party hint can change.
+    hint_path: Option<&'static [&'static str]>,
 }
 mod policy_diagnostics;
+pub(crate) mod rstest;
 pub(crate) mod scenario;
 pub(crate) mod tracking;
 pub(crate) mod wrapper;
 #[cfg(test)]
 pub(crate) use policy_diagnostics::Framework;
-#[cfg(test)]
-pub(crate) use policy_diagnostics::ResolveError;
 pub(crate) use policy_diagnostics::{
     AdapterRoots,
     CrateResolver,
+    ResolveError,
     ScenarioFacts,
     ScenarioRequest,
     ScenariosRequest,
@@ -38,29 +48,34 @@ pub(crate) use policy_diagnostics::{
     default_resolver,
     selected_hint,
 };
+pub(crate) use rstest::RstestResolution;
 /// Specification for the core `rstest-bdd` runtime crate.
 const RSTEST_BDD: CrateSpec = CrateSpec {
     package_name: "rstest-bdd",
     default_crate_name: "rstest_bdd",
     adapter_type_names: &[],
+    hint_path: None,
 };
 /// Specification for the base `rstest-bdd-harness` crate.
 const RSTEST_BDD_HARNESS: CrateSpec = CrateSpec {
     package_name: "rstest-bdd-harness",
     default_crate_name: "rstest_bdd_harness",
     adapter_type_names: &[],
+    hint_path: None,
 };
 /// Specification for the first-party Tokio harness adapter.
 const TOKIO_HARNESS: CrateSpec = CrateSpec {
     package_name: "rstest-bdd-harness-tokio",
     default_crate_name: "rstest_bdd_harness_tokio",
     adapter_type_names: &["TokioHarness", "TokioAttributePolicy"],
+    hint_path: Some(TOKIO_HARNESS_PATH),
 };
 /// Specification for the first-party GPUI harness adapter.
 const GPUI_HARNESS: CrateSpec = CrateSpec {
     package_name: "rstest-bdd-harness-gpui",
     default_crate_name: "rstest_bdd_harness_gpui",
     adapter_type_names: &["GpuiHarness", "GpuiAttributePolicy"],
+    hint_path: Some(GPUI_HARNESS_PATH),
 };
 /// Return a token stream pointing to the `rstest_bdd` crate or its renamed form.
 #[cfg(not(test))]
@@ -106,17 +121,16 @@ pub(crate) fn resolve_harness_api_with(
 }
 
 /// Return the generated-test attribute hint for a recognized first-party adapter.
+///
+/// The hint is read from the policy crate's shared adapter table, so an
+/// imported or renamed adapter path cannot drift from the canonical one.
 pub(crate) fn first_party_adapter_attribute_hint(
     adapter_path: &syn::Path,
     roots: &AdapterRoots,
 ) -> Option<TestAttributeHint> {
-    if first_party_adapter_path_matches(adapter_path, &TOKIO_HARNESS, roots) {
-        Some(TestAttributeHint::RstestWithTokioCurrentThread)
-    } else if first_party_adapter_path_matches(adapter_path, &GPUI_HARNESS, roots) {
-        Some(TestAttributeHint::RstestWithGpuiTest)
-    } else {
-        None
-    }
+    first_party_adapter_spec(adapter_path, roots)
+        .and_then(|spec| spec.hint_path)
+        .and_then(resolve_test_attribute_hint_for_harness_path)
 }
 
 /// Resolve a recognized first-party adapter path to its API crate root.

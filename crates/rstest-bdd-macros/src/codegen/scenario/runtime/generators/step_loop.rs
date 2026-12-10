@@ -103,9 +103,9 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
             Ok(Some(__rstest_bdd_val)) => {
                 // Intentionally discarded: `InsertOutcome::NoMatch` and
                 // `InsertOutcome::AmbiguousIgnored` mean no fixture slot
-                // uniquely matches the value's TypeId; the ambiguous case
-                // already logs a warning inside `insert_value`.
-                let _ = ctx.insert_value(__rstest_bdd_val);
+                // uniquely matches the value's TypeId; `insert_step_return`
+                // emits the ambiguity warning before returning.
+                let _ = ctx.insert_step_return(__rstest_bdd_val);
             }
             Ok(None) => {}
             Err(ref __rstest_bdd_error) => {

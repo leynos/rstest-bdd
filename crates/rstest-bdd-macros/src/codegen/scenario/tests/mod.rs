@@ -1,6 +1,6 @@
 //! Tests exercising scenario code-generation utilities.
 use super::{
-    test_attrs::{TestAttrPolicy, generate_test_attrs},
+    test_attrs::{TestAttrPolicy, generate_test_attrs, generate_test_attrs_with_boundary},
     *,
 };
 use crate::parsing::feature::ParsedStep;
@@ -37,6 +37,7 @@ mod gpui_policy;
 mod harness_body;
 mod harness_defaults;
 mod reported_attributes;
+mod rstest_resolution;
 mod runtime_split;
 mod step_tokens;
 mod trait_assertions;

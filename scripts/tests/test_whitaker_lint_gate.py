@@ -55,6 +55,30 @@ def write_lint_fixture(crate_dir: Path, lib_rs: str) -> Path:
     return crate_dir / "Cargo.toml"
 
 
+#: Fragments Cargo prints when the launcher cannot build its dylint driver
+#: without the network: the index entry is missing, or the archive is.
+DRIVER_UNAVAILABLE_MARKERS = (
+    "no matching package named `dylint_driver`",
+    "failed to download `dylint_driver",
+)
+
+
+def driver_unavailable(output: str) -> bool:
+    """Whether *output* shows the dylint driver could not be built offline.
+
+    Parameters
+    ----------
+    output : str
+        Combined standard output and error from the lint run.
+
+    Returns
+    -------
+    bool
+        True when Cargo refused to obtain the driver for want of the network.
+    """
+    return any(marker in output for marker in DRIVER_UNAVAILABLE_MARKERS)
+
+
 def run_lint_whitaker(manifest_path: Path) -> subprocess.CompletedProcess[str]:
     """Run the Makefile target against a fixture crate."""
     env = os.environ.copy()
@@ -157,6 +181,12 @@ def test_lint_whitaker_target_accepts_clean_fixture(tmp_path: Path) -> None:
     )
 
     result = run_lint_whitaker(manifest_path)
+    if driver_unavailable(result.stdout):
+        pytest.skip(
+            "the Whitaker launcher builds its dylint driver from crates.io; "
+            "this lane is offline and has no cached driver, so the gate cannot "
+            "run here",
+        )
 
     assert result.returncode == 0, result.stdout
 
@@ -215,6 +245,12 @@ def test_lint_whitaker_target_rejects_panicking_unwrap_or_else(
     )
 
     result = run_lint_whitaker(manifest_path)
+    if driver_unavailable(result.stdout):
+        pytest.skip(
+            "the Whitaker launcher builds its dylint driver from crates.io; "
+            "this lane is offline and has no cached driver, so the gate cannot "
+            "run here",
+        )
 
     assert result.returncode != 0, result.stdout
     assert WHITAKER_LINT in result.stdout, result.stdout

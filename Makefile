@@ -2,7 +2,7 @@ VALE ?= vale
 
 .PHONY: help all clean test build build-python release lint lint-python update-users-guide-links
 .PHONY: lint-whitaker typecheck fmt check-fmt markdownlint spellcheck spelling interrogate
-.PHONY: nixie publish-check
+.PHONY: nixie publish-check check-published-workspace-dependencies
 .PHONY: check-published-gpui stage-published-gpui-e2e e2e-published-gpui
 .PHONY: check-published-gpui-e2e-lock
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
@@ -94,12 +94,12 @@ PYLINT_TARGETS ?= scripts tests/workflow_contracts
 # at a chosen width rather than only at the width of the machine running it.
 PYLINT_CPUS ?= $(shell nproc)
 PYLINT_JOBS ?= $(shell n=$(PYLINT_CPUS); jobs=$$((n / 10)); [ $$jobs -lt 2 ] && jobs=2; echo $$jobs)
-DF12_PYTHON_LINTS_REF ?= v0.3.0
+DF12_PYTHON_LINTS_REF ?= 390ab091270cc3f70ac013deee8ed16f5180d802
 DF12_PYTHON_LINTS = git+https://github.com/leynos/df12-python-lints.git@$(DF12_PYTHON_LINTS_REF)
 DF12_PYTHON ?= 3.14
 PYLINT = $(UV_ENV) $(UV) run --python $(PYLINT_PYTHON) pylint -j $(PYLINT_JOBS)
 DF12_PYLINT_MESSAGES = R9101,C9102,R9103,R9104,C9105,C9106,C9107,R9108,R9109,R9110,R9111,R9112,C9112
-DF12_PYLINT = $(UV_ENV) $(UV) run --python $(DF12_PYTHON) pylint \
+DF12_PYLINT = $(UV_ENV) $(UV) run --python $(DF12_PYTHON) pylint -j $(PYLINT_JOBS) \
 	--py-version=$(DF12_PYTHON) --disable=all --load-plugins=df12_python_lints \
 	--enable=$(DF12_PYLINT_MESSAGES)
 AMBRLEAKS = $(UV_ENV) $(UV) tool run --python $(DF12_PYTHON) \
@@ -233,13 +233,14 @@ PUBLISHED_GPUI_E2E_PACKAGES := \
 	rstest-bdd-harness \
 	rstest-bdd-macros \
 	rstest-bdd \
-	rstest-bdd-harness-gpui
+	rstest-bdd-harness-gpui \
+	rstest-bdd-harness-tokio \
+	cargo-bdd
 # Cargo resolves a package's dev-dependencies while it prepares the package,
 # even though they are stripped from the published manifest. The GPUI adapter's
-# test suite depends on the Tokio adapter, so that path patch is needed here as
-# well; it is not part of the fixture's own dependency set, so it is patched but
-# not packaged.
-PUBLISHED_GPUI_E2E_PACKAGE_PATCHES := $(foreach package,$(PUBLISHED_GPUI_E2E_PACKAGES) rstest-bdd-harness-tokio,\
+# test suite depends on the Tokio adapter, which is packaged above, so the same
+# path patch covers that resolution.
+PUBLISHED_GPUI_E2E_PACKAGE_PATCHES := $(foreach package,$(PUBLISHED_GPUI_E2E_PACKAGES),\
 	--config 'patch.crates-io.$(package).path="$(CURDIR)/crates/$(package)"')
 
 check-published-gpui: ## Compile the published gpui 0.2.2 documentation fixture
@@ -311,9 +312,16 @@ nixie:
 	# environment variable control for this option
 	nixie --no-sandbox
 
+# The staged manifests are Cargo's package projection, so inspect them before
+# Lading's dry run verifies compilation. This catches stale internal lower
+# bounds while their release-compatible package artefacts are available.
+check-published-workspace-dependencies: stage-published-gpui-e2e ## Check internal package dependencies target this release
+	$(PROJECT_PYTHON) scripts/check_published_workspace_dependencies.py \
+		--repository . --staged-dir $(PUBLISHED_GPUI_E2E_STAGE_DIR)
+
 # Lading validates the standalone fixture manifest, whose patch paths require
 # the staged package artefacts during the publish dry run.
-publish-check: build-python stage-published-gpui-e2e ## Package crates in release order to validate publish readiness
+publish-check: build-python check-published-workspace-dependencies ## Package crates in release order to validate publish readiness
 	$(UV_ENV) $(UV) run --with "$(LADING_SPEC)" lading publish --workspace-root . --allow-unpublished-workspace-deps
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
@@ -390,16 +398,29 @@ prefetch-fixture-deps: ## Warm the Cargo cache for every offline test route
 # the same selection runs under `cargo test`, which is the lazy-preparation
 # path the timed tests take anyway.
 #
-# Every nextest invocation in this Makefile — this pass, both passes of `test`
-# and `nextest-run` — selects `--profile local`, whose run, preparation and
+# Every timed nextest invocation in this Makefile — both passes of `test` and
+# `nextest-run` — selects `--profile local`, whose run, preparation and
 # compile-test limits are sized for a development host where nested builds
 # queue behind hundreds of other compile requests. The default profile's limits
 # are tied to the CI watchdog and job timeouts and cannot grow that far; see
 # `profile.local` in `.config/nextest.toml`.
+#
+# The preparation pass can opt into `profile.local-deep-queue` when a host's
+# queue is deeper than the local profile's 240 m preparation period can
+# absorb. The opt-in is exact: only `DEEP_QUEUE_PREPARE=1` selects it. It
+# applies to this target alone, so no timed assertion inherits a preparation
+# ceiling, and a command-line variable reaches both recursive calls `test`
+# makes. See `profile.local-deep-queue` in `.config/nextest.toml`.
 PREPARE_FLAGS ?= $(CARGO_FLAGS)
+DEEP_QUEUE_PREPARE ?= 0
+ifeq ($(DEEP_QUEUE_PREPARE),1)
+PREPARE_PROFILE := local-deep-queue
+else
+PREPARE_PROFILE := local
+endif
 prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before a test pass
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E 'test(/nested_fixture_preparation$$/)'; \
 	else \
 		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(PREPARE_FLAGS) $(BUILD_JOBS) \

@@ -30,7 +30,7 @@ use crate::{
     parsing::{examples::ExampleTable, feature::ScenarioData, tags::TagExpression},
     return_classifier::{ReturnKind, classify_return_type},
     utils::{
-        fixtures::extract_function_fixtures,
+        fixtures::{bind_wildcard_fixtures, extract_function_fixtures},
         ident::sanitize_ident,
         result_type::try_extract_result_error_type,
     },
@@ -316,7 +316,12 @@ pub(super) fn generate_scenario_test(
     let is_async = effective_runtime.is_async();
     let mut sig = build_test_signature(&fn_ident, &fixture_params, &example_params, is_async);
 
-    let (_args, fixture_setup) = match extract_function_fixtures(&mut sig) {
+    if let Err(err) = bind_wildcard_fixtures(&mut sig) {
+        return err.to_compile_error();
+    }
+    // Extraction is a pure read of the signature bound above; the later
+    // return-kind pass is the only remaining mutation.
+    let (_args, fixture_setup) = match extract_function_fixtures(&sig) {
         Ok(result) => result,
         Err(err) => return err.to_compile_error(),
     };

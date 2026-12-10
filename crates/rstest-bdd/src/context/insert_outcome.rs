@@ -19,7 +19,10 @@ pub enum InsertOutcome {
     /// No fixture matches the value's type; the value was dropped.
     NoMatch,
     /// More than one fixture matches the value's type; the value was dropped
-    /// to avoid an ambiguous override (a warning is emitted).
+    /// to avoid an ambiguous override. [`crate::StepContext::insert_value`]
+    /// reports this outcome without emitting an ambiguity diagnostic;
+    /// [`crate::StepContext::insert_step_return`] also emits the ambiguity
+    /// warning.
     AmbiguousIgnored,
 }
 

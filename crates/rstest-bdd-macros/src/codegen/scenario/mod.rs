@@ -179,11 +179,13 @@ pub(crate) fn generate_scenario_code(
     }
 
     let adapters = resolve_scenario_adapters(config);
-    let harness_resolution = adapters.resolutions.harness.as_ref();
-    let attributes_resolution = adapters.resolutions.attributes.as_ref();
+    let resolutions = adapters.resolutions.as_ref();
     let metadata = scenario_metadata(
         config,
-        harness_resolution.map(|resolution| resolution.api_path.clone()),
+        resolutions
+            .harness
+            .as_ref()
+            .map(|resolution| resolution.api_path.clone()),
     );
     let ctx = ContextConfig {
         prelude: ctx_prelude,
@@ -211,8 +213,7 @@ pub(crate) fn generate_scenario_code(
         config,
         &mut signature,
         ScenarioEmit {
-            harness_resolution,
-            attributes_resolution,
+            resolutions,
             case_attrs: &case_attrs,
             body,
         },

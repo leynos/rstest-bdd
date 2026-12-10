@@ -328,3 +328,21 @@ fn both_slots_render_one_warning_each() {
         "neither slot claims a missing policy when the policy is present"
     );
 }
+
+#[test]
+fn the_missing_rstest_message_names_the_cause_and_the_fix() {
+    let message = super::super::message::missing_rstest_dependency();
+
+    assert!(
+        message.starts_with("rstest-bdd[E003]: "),
+        "the message must carry its stable code: {message}"
+    );
+    assert!(
+        message.contains("not a direct dependency"),
+        "the message must name the missing dependency: {message}"
+    );
+    assert!(
+        message.contains("`rstest = \"0.26.1\"`"),
+        "the message must show the manifest fix: {message}"
+    );
+}

@@ -105,14 +105,38 @@ fn parses_libraries_in_declaration_order() {
     assert_eq!(paths, ["accounts", "filesystem"]);
 }
 
-#[test]
-fn rejects_duplicate_libraries() {
-    let result = parse_scenario_args(quote!(
-        path = "test.feature",
-        libraries = [accounts],
-        libraries = [filesystem]
-    ));
-    assert_parse_error_contains(result, "duplicate");
+/// Assert the exact duplicate-argument diagnostic for a parse result.
+///
+/// `ParseStream::error` prefixes the end-of-input cursor context, so the
+/// complete diagnostic is pinned here rather than a substring.
+fn assert_duplicate_argument_error(result: syn::Result<ScenarioArgs>, label: &str) {
+    let expected = format!("unexpected end of input, duplicate `{label}` argument");
+    match result {
+        Ok(_) => panic!("parsing should fail"),
+        Err(err) => assert_eq!(err.to_string(), expected),
+    }
+}
+
+#[rstest::rstest]
+#[case::path(quote!(path = "a.feature", path = "b.feature"), "path")]
+#[case::tags(quote!(path = "a.feature", tags = "@a", tags = "@b"), "tags")]
+#[case::harness(
+    quote!(path = "a.feature", harness = a::H, harness = b::H),
+    "harness"
+)]
+#[case::attributes(
+    quote!(path = "a.feature", attributes = a::P, attributes = b::P),
+    "attributes"
+)]
+#[case::libraries(
+    quote!(path = "a.feature", libraries = [a], libraries = [b]),
+    "libraries"
+)]
+fn rejects_duplicate_arguments_with_exact_messages(
+    #[case] tokens: proc_macro2::TokenStream,
+    #[case] label: &str,
+) {
+    assert_duplicate_argument_error(parse_scenario_args(tokens), label);
 }
 
 #[test]
@@ -122,26 +146,6 @@ fn rejects_repeated_library_paths() {
         libraries = [accounts, accounts]
     ));
     assert_parse_error_contains(result, "duplicate step library");
-}
-
-#[test]
-fn rejects_duplicate_harness() {
-    let result = parse_scenario_args(quote!(
-        path = "test.feature",
-        harness = a::H,
-        harness = b::H
-    ));
-    assert_parse_error_contains(result, "duplicate");
-}
-
-#[test]
-fn rejects_duplicate_attributes() {
-    let result = parse_scenario_args(quote!(
-        path = "test.feature",
-        attributes = a::P,
-        attributes = b::P
-    ));
-    assert_parse_error_contains(result, "duplicate");
 }
 
 #[test]
@@ -173,5 +177,38 @@ fn global_marker_special_case_is_limited_to_the_runtime_crate() {
     assert!(
         !user_tokens.contains("global :: STEP_LIBRARY"),
         "{user_tokens}"
+    );
+}
+
+#[rstest::rstest]
+#[case::name_then_index(
+    quote!(path = "a.feature", name = "Example", index = 0),
+    "`index` cannot be combined with `name`",
+    "`name` cannot be combined with `index`; choose one selector"
+)]
+#[case::index_then_name(
+    quote!(path = "a.feature", index = 0, name = "Example"),
+    "`name` cannot be combined with `index`; choose one selector",
+    "`index` cannot be combined with `name`"
+)]
+fn reports_selector_conflicts_with_new_selector_first(
+    #[case] tokens: proc_macro2::TokenStream,
+    #[case] primary: &str,
+    #[case] combined: &str,
+) {
+    let Err(err) = parse_scenario_args(tokens) else {
+        panic!("parsing should fail");
+    };
+    assert_eq!(err.to_string(), primary);
+    let rendered = err.to_compile_error().to_string();
+    let Some(primary_at) = rendered.find(primary) else {
+        panic!("compiled error should contain the primary message: {rendered}");
+    };
+    let Some(combined_at) = rendered.find(combined) else {
+        panic!("compiled error should contain the combined message: {rendered}");
+    };
+    assert!(
+        primary_at < combined_at,
+        "primary diagnostic should precede the combined one: {rendered}"
     );
 }

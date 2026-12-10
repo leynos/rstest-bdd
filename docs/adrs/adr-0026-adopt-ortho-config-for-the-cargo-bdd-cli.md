@@ -6,6 +6,10 @@ Accepted (2026-10-25): `crates/cargo-bdd` layers its per-subcommand settings
 through `ortho_config` v0.10.0, while every library crate in the workspace
 remains free of the dependency.
 
+Amended 2026-12-05: the dependency is now v0.12.0; see
+[Amendments](#amendments). The original decision and its rationale are
+preserved below.
+
 ## Date
 
 2026-10-25.
@@ -166,3 +170,27 @@ setting came from, while the adapter resolves settings and hands validated
 values to the domain. The MSRV split follows the same boundary — the higher
 floor is charged to the crate that takes the dependency, not to the consumers
 who do not.
+
+## Amendments
+
+### 2026-12-05: upgrade to OrthoConfig v0.12.0
+
+The dependency was upgraded from v0.10.0 to v0.12.0 after the release migration
+review. The decision to use OrthoConfig at this boundary is unchanged, as are
+the configurable settings, their file and environment spellings, the precedence
+order and the no-configuration CLI contract.
+
+The typed subcommand loaders now require `RequiredConfigSchema`; the
+`OrthoConfig` derive supplies it, so the private loader gains only that bound.
+One observable behaviour changes: a field key overlapped by a nested
+environment key, such as `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` beside
+`CARGO_BDD_CMDS_STEPS_SKIPPED`, is now a configuration error rather than
+silently ignored. The release also preserves explicit command-line values that
+equal the configured default; this CLI cannot express that case because its
+four flags are presence-only and default to false, so the resolver rule is
+pinned with a test-only command and the help text stays unchanged.
+
+The Rust 1.89 floor and the vendor-free library boundary are unchanged. The
+v0.10.0 statement that the dependency does not build with
+`default-features = false` is historical; v0.12.0's default features remain
+required for the `serde_json`-gated subcommand loaders and TOML discovery.

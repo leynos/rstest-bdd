@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use rstest_bdd_patterns::MutexExt;
+
 use super::{
     CrateDefs,
     REGISTERED,
@@ -22,9 +24,7 @@ pub(crate) fn validate_steps_exist_in_scope(
     libraries: &[Box<str>],
     strict: bool,
 ) -> Result<(), syn::Error> {
-    let reg = REGISTERED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reg = REGISTERED.lock_ignoring_poison();
     let defs_owned = reg.get(current_crate_id()).cloned();
     let Some(defs) = defs_owned.as_ref() else {
         return Ok(());

@@ -4,7 +4,7 @@ use std::io;
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::fs::Dir;
 
-use super::TARGET_ROOT_SNAPSHOTS;
+use super::snapshots::TARGET_ROOT_SNAPSHOTS;
 
 /// The workspace root, two directories above the crate root.
 pub(super) fn workspace_root_of(crate_root: &Utf8Path) -> io::Result<&Utf8Path> {

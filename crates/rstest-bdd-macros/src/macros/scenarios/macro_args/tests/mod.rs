@@ -48,6 +48,16 @@ fn assert_parse_error_contains(result: syn::Result<ScenariosArgs>, expected_keyw
     }
 }
 
+// Pins the full duplicate-argument diagnostic rather than a substring.
+// `ParseStream::error` prefixes the end-of-input cursor context.
+fn assert_duplicate_argument_error(result: syn::Result<ScenariosArgs>, label: &str) {
+    let expected = format!("unexpected end of input, duplicate `{label}` argument");
+    match result {
+        Ok(_) => panic!("parsing should fail"),
+        Err(err) => assert_eq!(err.to_string(), expected),
+    }
+}
+
 // Keeps fixture-rejection tests concise by hiding the parse-and-check boilerplate.
 fn assert_fixture_parse_fails(tokens: proc_macro2::TokenStream) {
     assert!(parse_fixture_spec(tokens).is_err(), "parsing should fail");
@@ -172,26 +182,35 @@ fn scenarios_args_rejects_missing_dir() {
     assert_parse_error_contains(result, "dir");
 }
 
-#[test]
-fn scenarios_args_rejects_duplicate_dir() {
-    let result = try_parse_scenarios_args(parse_quote!(dir = "a", path = "b"));
-    assert_parse_error_contains(result, "duplicate");
-}
-
-#[test]
-fn scenarios_args_rejects_duplicate_tags() {
-    let result = try_parse_scenarios_args(parse_quote!("tests/features", tags = "@a", tags = "@b"));
-    assert_parse_error_contains(result, "duplicate");
-}
-
-#[test]
-fn scenarios_args_rejects_duplicate_fixtures() {
-    let result = try_parse_scenarios_args(parse_quote!(
+#[rstest::rstest]
+#[case::dir(quote!(dir = "a", path = "b"), "dir/path")]
+#[case::tags(quote!("tests/features", tags = "@a", tags = "@b"), "tags")]
+#[case::fixtures(
+    quote!("tests/features", fixtures = [a: A], fixtures = [b: B]),
+    "fixtures"
+)]
+#[case::runtime(
+    quote!(
         "tests/features",
-        fixtures = [a: A],
-        fixtures = [b: B]
-    ));
-    assert_parse_error_contains(result, "duplicate");
+        runtime = "tokio-current-thread",
+        runtime = "tokio-current-thread"
+    ),
+    "runtime"
+)]
+#[case::harness(quote!("tests/features", harness = a::H, harness = b::H), "harness")]
+#[case::attributes(
+    quote!("tests/features", attributes = a::P, attributes = b::P),
+    "attributes"
+)]
+#[case::libraries(
+    quote!("tests/features", libraries = [a], libraries = [b]),
+    "libraries"
+)]
+fn scenarios_args_rejects_duplicate_arguments_with_exact_messages(
+    #[case] tokens: proc_macro2::TokenStream,
+    #[case] label: &str,
+) {
+    assert_duplicate_argument_error(try_parse_scenarios_args(tokens), label);
 }
 
 #[test]
@@ -242,15 +261,6 @@ fn scenarios_args_rejects_unknown_runtime() {
     let result =
         try_parse_scenarios_args(parse_quote!("tests/features", runtime = "unknown-runtime"));
     assert_parse_error_contains(result, "unknown runtime");
-}
-#[test]
-fn scenarios_args_rejects_duplicate_runtime() {
-    let result = try_parse_scenarios_args(parse_quote!(
-        "tests/features",
-        runtime = "tokio-current-thread",
-        runtime = "tokio-current-thread"
-    ));
-    assert_parse_error_contains(result, "duplicate");
 }
 
 #[rstest::rstest]
@@ -341,26 +351,6 @@ fn scenarios_args_defaults_harness_and_attributes_to_none() {
     let args: ScenariosArgs = parse_scenarios_args!(parse_quote!("tests/features"));
     assert!(args.harness.is_none());
     assert!(args.attributes.is_none());
-}
-
-#[test]
-fn scenarios_args_rejects_duplicate_harness() {
-    let result = try_parse_scenarios_args(parse_quote!(
-        "tests/features",
-        harness = a::H,
-        harness = b::H
-    ));
-    assert_parse_error_contains(result, "duplicate");
-}
-
-#[test]
-fn scenarios_args_rejects_duplicate_attributes() {
-    let result = try_parse_scenarios_args(parse_quote!(
-        "tests/features",
-        attributes = a::P,
-        attributes = b::P
-    ));
-    assert_parse_error_contains(result, "duplicate");
 }
 
 #[test]

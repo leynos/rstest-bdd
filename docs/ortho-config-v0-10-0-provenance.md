@@ -10,6 +10,14 @@ OrthoConfig beyond the upstream text belongs in the design document, in an
 architectural decision record (ADR), or in the users' guide, not in the
 imported files.
 
+> **Amended 2026-12-05:** the v0.12.0 import replaced the flat
+> `docs/ortho-config-users-guide.md` with the newer guide. The v0.10.0 text
+> described in Table 2 remains available byte-for-byte at
+> `vendor/ortho-config-v0-10-0/docs/users-guide.md`, whose checksum is
+> unchanged. The flat row in Table 2 records the import as it was made; it no
+> longer describes that path's current contents. See
+> [the v0.12.0 provenance record](ortho-config-v0-12-0-provenance.md).
+
 ## Source revision
 
 The guides were taken from the `leynos/ortho-config` repository at the

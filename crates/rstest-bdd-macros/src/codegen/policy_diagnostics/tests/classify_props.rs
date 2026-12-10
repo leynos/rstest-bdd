@@ -319,11 +319,16 @@ fn an_unresolvable_adapter_never_evidences() {
     }
 }
 
-#[test]
-fn a_renamed_dependency_is_recognized_through_its_root() {
-    let path = match syn::parse_str::<syn::Path>("tok::TokioHarness") {
+#[rstest]
+#[case::tokio("tok::TokioHarness", TestAttributeHint::RstestWithTokioCurrentThread)]
+#[case::gpui("tok::GpuiHarness", TestAttributeHint::RstestWithGpuiTest)]
+fn a_renamed_dependency_is_recognized_through_its_root(
+    #[case] text: &str,
+    #[case] expected: TestAttributeHint,
+) {
+    let path = match syn::parse_str::<syn::Path>(text) {
         Ok(path) => path,
-        Err(error) => panic!("the path should parse: {error}"),
+        Err(error) => panic!("{text} should parse: {error}"),
     };
 
     let class = match classify_harness_path(&path, &TestResolver::renamed("tok")) {
@@ -332,8 +337,8 @@ fn a_renamed_dependency_is_recognized_through_its_root() {
     };
     assert_eq!(
         class,
-        SlotClass::Recognized(TestAttributeHint::RstestWithTokioCurrentThread),
-        "a renamed dependency's own root must be recognized"
+        SlotClass::Recognized(expected),
+        "{text} must resolve its own adapter hint through the shared table"
     );
 }
 
