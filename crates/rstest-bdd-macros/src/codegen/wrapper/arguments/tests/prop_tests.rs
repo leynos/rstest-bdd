@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use syn::{Ident, parse_quote};
 
 use super::helpers::{bind_args, bind_fixture_args};
-use crate::codegen::wrapper::args::{Arg, ExtractedArgs};
+use crate::codegen::wrapper::args::{Arg, ExtractedArgs, classify::harness_extractor::ParamLabel};
 
 /// Kinds represented in the generated argument sequence.
 #[derive(Clone, Copy, Debug)]
@@ -41,9 +41,10 @@ fn argument_at(kind: ArgKind, index: usize) -> Arg {
     let ident = |prefix| Ident::new(&format!("{prefix}_{index}"), proc_macro2::Span::call_site());
     match kind {
         ArgKind::Fixture => Arg::Fixture {
-            pat: ident("fixture_pat"),
+            pat: ParamLabel::Named(ident("fixture_pat")),
             name: ident("fixture"),
             ty: parse_quote!(String),
+            harness: None,
         },
         ArgKind::Step => Arg::Step {
             pat: ident("step"),

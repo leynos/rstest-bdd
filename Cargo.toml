@@ -113,6 +113,10 @@ missing_panics_doc = "deny"
 missing_docs_in_private_items = "deny"
 
 [workspace.lints.rust]
+# The production harness-borrow kernel carries Verus specifications behind
+# `cfg(verus_keep_ghost)`, which ordinary builds erase. Naming the cfg keeps
+# `unexpected_cfgs` quiet without a blanket allow.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
 # Workspace-authored unsafe code remains denied. `deny`, rather than `forbid`,
 # lets the audited `ctor` macro scope its linker-level unsafe implementation
 # with `#[allow(unsafe_code)]`; the diagnostics binary protocol requires this

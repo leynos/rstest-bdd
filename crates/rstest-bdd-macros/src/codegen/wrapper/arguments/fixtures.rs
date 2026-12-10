@@ -2,22 +2,26 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::format_ident;
 
-use super::{super::args::FixtureArg, BoundFixtureArg};
+use super::{
+    super::args::{FixtureArg, classify::harness_extractor::extractor_inner},
+    BoundFixtureArg,
+    harness_extractor::gen_harness_extractor_decl,
+};
 use crate::codegen::rstest_bdd_path;
 
 /// Context for generating fixture declarations in step wrappers.
 #[derive(Copy, Clone)]
-struct FixtureDeclContext<'a> {
-    /// Stores the internal `binding` value.
-    binding: &'a syn::Ident,
-    /// Stores the internal `name` value.
-    name: &'a syn::Ident,
-    /// Stores the internal `ty` value.
-    ty: &'a syn::Type,
-    /// Stores the internal `ident` value.
-    ident: &'a syn::Ident,
-    /// Stores the internal `ctx_ident` value.
-    ctx_ident: &'a proc_macro2::Ident,
+pub(super) struct FixtureDeclContext<'a> {
+    /// The generated binding the declaration binds.
+    pub(super) binding: &'a syn::Ident,
+    /// The fixture key requested from the context.
+    pub(super) name: &'a syn::Ident,
+    /// The type the generated binding is declared with.
+    pub(super) ty: &'a syn::Type,
+    /// The user's step function identifier.
+    pub(super) ident: &'a syn::Ident,
+    /// The identifier bound to the step context inside the wrapper.
+    pub(super) ctx_ident: &'a proc_macro2::Ident,
 }
 
 /// Generate error for missing fixture.
@@ -120,8 +124,13 @@ fn gen_fixture_decl_inner(
 }
 
 /// Provides the internal `gen_mut_ref_fixture_decl` operation.
-fn gen_mut_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> TokenStream2 {
-    let config = FixtureDeclConfig::new(elem, elem, BorrowKind::Mutable, ValueExtraction::MutRef);
+pub(super) fn gen_mut_ref_fixture_decl(
+    ctx: FixtureDeclContext<'_>,
+    elem: &syn::Type,
+    error_ty: &syn::Type,
+) -> TokenStream2 {
+    let config =
+        FixtureDeclConfig::new(elem, error_ty, BorrowKind::Mutable, ValueExtraction::MutRef);
     gen_fixture_decl_inner(ctx, config)
 }
 
@@ -137,8 +146,12 @@ fn gen_unsized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, _elem: &syn::Type) 
 }
 
 /// Provides the internal `gen_sized_ref_fixture_decl` operation.
-fn gen_sized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> TokenStream2 {
-    let missing_err = gen_missing_fixture_error(&ctx, elem);
+pub(super) fn gen_sized_ref_fixture_decl(
+    ctx: FixtureDeclContext<'_>,
+    elem: &syn::Type,
+    error_ty: &syn::Type,
+) -> TokenStream2 {
+    let missing_err = gen_missing_fixture_error(&ctx, error_ty);
     let FixtureDeclContext {
         binding,
         name,
@@ -204,9 +217,12 @@ pub(super) fn gen_fixture_decls(
         .iter()
         .map(|fixture| {
             let BoundFixtureArg {
-                arg: FixtureArg { name, ty },
+                arg: FixtureArg {
+                    name, ty, harness, ..
+                },
                 binding,
             } = *fixture;
+            let harness_fixture = fixture;
             let ctx = FixtureDeclContext {
                 binding,
                 name,
@@ -214,17 +230,28 @@ pub(super) fn gen_fixture_decls(
                 ident,
                 ctx_ident,
             };
+            if let Some(request) = harness
+                && let Some(inner) = extractor_inner(request)
+            {
+                return gen_harness_extractor_decl(
+                    harness_fixture,
+                    inner,
+                    request.access,
+                    ident,
+                    ctx_ident,
+                );
+            }
             match ty {
                 syn::Type::Reference(reference) if reference.mutability.is_some() => {
                     let elem = &*reference.elem;
-                    gen_mut_ref_fixture_decl(ctx, elem)
+                    gen_mut_ref_fixture_decl(ctx, elem, elem)
                 }
                 syn::Type::Reference(reference) => {
                     let elem = &*reference.elem;
                     if is_unsized_reference_target(elem) {
                         gen_unsized_ref_fixture_decl(ctx, elem)
                     } else {
-                        gen_sized_ref_fixture_decl(ctx, elem)
+                        gen_sized_ref_fixture_decl(ctx, elem, elem)
                     }
                 }
                 _ => gen_owned_fixture_decl(ctx),

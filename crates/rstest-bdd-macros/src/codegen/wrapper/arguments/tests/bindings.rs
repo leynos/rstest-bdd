@@ -4,6 +4,7 @@ use quote::format_ident;
 use syn::parse_quote;
 
 use super::{super::bindings as arg_bindings, *};
+use crate::codegen::wrapper::args::{FixtureArg, classify::harness_extractor::ParamLabel};
 
 #[test]
 fn collect_ordered_arguments_preserves_call_order() {
@@ -28,14 +29,17 @@ fn collect_ordered_arguments_preserves_call_order() {
 fn wrapper_bindings_avoid_leading_underscores() {
     let fixture_name: syn::Ident = parse_quote!(state);
     let fixture_ty: syn::Type = parse_quote!(String);
+    let fixture_pat = ParamLabel::Named(parse_quote!(state));
     let binding = arg_bindings::wrapper_binding_ident(0);
     let ident: syn::Ident = parse_quote!(step_fn);
     let ctx_ident = format_ident!("__rstest_bdd_ctx");
     let tokens = gen_fixture_decls(
         &[BoundFixtureArg {
             arg: FixtureArg {
+                pat: &fixture_pat,
                 name: &fixture_name,
                 ty: &fixture_ty,
+                harness: None,
             },
             binding: &binding,
         }],

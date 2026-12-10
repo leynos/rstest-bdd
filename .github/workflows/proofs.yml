@@ -1,0 +1,69 @@
+name: Proofs
+
+# The harness-borrow kernel is verified with Verus, and a proof outside a gate
+# is a comment. This is its own workflow rather than a fourth job in `ci.yml`:
+# a path-filtered lane cannot be expressed in `ci.yml`, whose triggers are
+# unconditional, and the proof lane needs no compiler cache from the suite.
+#
+# The job is not a required check. A path-filtered workflow that does not run
+# reports no status, which would block a pull request whose required check
+# never starts; the implementation pull request's acceptance requires this job
+# green on its head instead.
+on:
+  schedule:
+    # Weekly, ahead of the daily mutation lane.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "verus/**"
+      - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "tools/verus/**"
+      - "tools/rust-prover-tools/**"
+      - "scripts/check_verus_kernel_bridge.py"
+      - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/tests/test_verus_makefile_contract.py"
+      - "Makefile"
+      - ".github/workflows/proofs.yml"
+
+# A second push to a pull request supersedes the run already in flight. The
+# guard is on the event rather than a literal `true`, because a scheduled run
+# and a manual dispatch each have their own group and must run to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verus:
+    name: Verus proofs
+    runs-on: ubuntu-24.04
+    # A cold install of Verus, Z3, and the Verus Rust toolchain dominates the
+    # run; the proofs themselves take seconds. The ceiling is a runaway guard.
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+      # The shared action installs Verus and Z3 through the pinned
+      # rust-prover-tools (digest-checked) and caches the verified archives.
+      # The Makefile recipes install nothing.
+      - name: Install Verus and Z3
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@a9e83dc3b9692e13912aeef001968007f99d232f
+        with:
+          tools: verus
+          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          runner-image: ubuntu2404
+          # `make verus` selects the solver with `--z3 pinned`, which resolves
+          # the directory `prover-tools z3 install` writes. Keep this in step
+          # with tools/verus/VERSION; a contract test compares the two.
+          z3-install-dir: .cache/z3/4.16.0
+      - name: Run the Verus proof
+        run: make verus
+      - name: Reject every seeded negative control
+        run: make verus-negative
+      - name: Audit the proof tree for trusted items
+        run: make verus-trust-audit

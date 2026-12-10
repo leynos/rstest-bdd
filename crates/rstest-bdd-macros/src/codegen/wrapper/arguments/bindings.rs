@@ -64,3 +64,71 @@ pub(super) fn wrapper_binding_idents(args: &[Arg]) -> Vec<syn::Ident> {
         .map(|(idx, _)| wrapper_binding_ident(idx))
         .collect()
 }
+
+/// Wrapper arguments partitioned by kind, each paired with its local binding.
+pub(super) struct BoundArguments<'a> {
+    /// Stores the internal `fixtures` value.
+    pub(super) fixtures: Vec<BoundFixtureArg<'a>>,
+    /// Stores the internal `step_args` value.
+    pub(super) step_args: Vec<BoundStepArg<'a>>,
+    /// Stores the internal `step_struct` value.
+    pub(super) step_struct: Option<BoundStepStructArg<'a>>,
+    /// Stores the internal `datatable` value.
+    pub(super) datatable: Option<BoundDataTableArg<'a>>,
+    /// Stores the internal `docstring` value.
+    pub(super) docstring: Option<BoundDocStringArg<'a>>,
+}
+
+/// Partition extracted arguments by kind, pairing each with its binding.
+///
+/// `wrapper_binding_idents` mirrors `args`, so a straight zip stays in sync.
+pub(super) fn bind_arguments<'a>(
+    args: &'a [Arg],
+    binding_idents: &'a [syn::Ident],
+) -> BoundArguments<'a> {
+    let mut bound = BoundArguments {
+        fixtures: Vec::new(),
+        step_args: Vec::new(),
+        step_struct: None,
+        datatable: None,
+        docstring: None,
+    };
+    for (arg, binding) in args.iter().zip(binding_idents.iter()) {
+        match arg {
+            Arg::Fixture {
+                pat,
+                name,
+                ty,
+                harness,
+            } => bound.fixtures.push(BoundFixtureArg {
+                arg: FixtureArg {
+                    pat,
+                    name,
+                    ty,
+                    harness: harness.as_ref(),
+                },
+                binding,
+            }),
+            Arg::Step { pat, ty } => bound.step_args.push(BoundStepArg {
+                arg: StepArg { pat, ty },
+                binding,
+            }),
+            Arg::StepStruct { pat, ty } => {
+                bound.step_struct = Some(BoundStepStructArg {
+                    arg: StepStructArg { pat, ty },
+                    binding,
+                });
+            }
+            Arg::DataTable { ty, .. } => {
+                bound.datatable = Some(BoundDataTableArg {
+                    arg: DataTableArg { ty },
+                    binding,
+                });
+            }
+            Arg::DocString { .. } => {
+                bound.docstring = Some(BoundDocStringArg { binding });
+            }
+        }
+    }
+    bound
+}

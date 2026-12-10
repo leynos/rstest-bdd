@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::args::ExtractedArgs;
+use super::args::{ExtractedArgs, FixtureArg, classify::harness_extractor::HarnessForm};
 use crate::return_classifier::StepReturnStrategy;
 
 mod assembly;
@@ -173,7 +173,7 @@ fn generate_registration_code(
         .fixtures()
         .map(|fixture| {
             let fixture_name = fixture.name.to_string();
-            let fixture_ty = effective_fixture_type(fixture.ty);
+            let fixture_ty = effective_fixture_type(fixture);
             quote! {
                 #path::FixtureRequirement {
                     name: #fixture_name,
@@ -217,13 +217,24 @@ fn generate_registration_code(
     }
 }
 
-/// Provides the internal `effective_fixture_type` operation.
-fn effective_fixture_type(ty: &syn::Type) -> &syn::Type {
-    match ty {
+/// The type a fixture requirement reports to run-time diagnostics.
+///
+/// An extractor reports the written view type (outer lifetime normalized),
+/// which points authors at their own parameter. Every other spelling keeps the
+/// existing behaviour: a sized reference reports its referent, and anything
+/// else reports the type as written.
+fn effective_fixture_type(fixture: FixtureArg<'_>) -> &syn::Type {
+    if matches!(
+        fixture.harness.map(|request| &request.form),
+        Some(HarnessForm::Extractor { .. })
+    ) {
+        return fixture.ty;
+    }
+    match fixture.ty {
         syn::Type::Reference(reference) if !is_unsized_reference_target(&reference.elem) => {
             &reference.elem
         }
-        _ => ty,
+        ty => ty,
     }
 }
 

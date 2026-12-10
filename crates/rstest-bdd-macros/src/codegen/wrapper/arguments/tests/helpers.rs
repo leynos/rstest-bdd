@@ -4,7 +4,7 @@ use quote::quote;
 use syn::parse_quote;
 
 use super::super::{bindings, *};
-use crate::codegen::wrapper::args::Arg;
+use crate::codegen::wrapper::args::{Arg, classify::harness_extractor::ParamLabel};
 
 /// Create a sample `StepMeta` for testing.
 pub fn sample_meta<'a>(pattern: &'a syn::LitStr, ident: &'a syn::Ident) -> StepMeta<'a> {
@@ -47,9 +47,10 @@ pub fn generate_step_parse_with_hint(ty: syn::Type, hint: Option<String>) -> Str
 pub fn build_arguments() -> Vec<Arg> {
     vec![
         Arg::Fixture {
-            pat: parse_quote!(db),
+            pat: ParamLabel::Named(parse_quote!(db)),
             name: parse_quote!(db),
             ty: parse_quote!(String),
+            harness: None,
         },
         Arg::Step {
             pat: parse_quote!(count),

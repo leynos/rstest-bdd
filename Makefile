@@ -177,6 +177,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_gpui_mapping_table.py
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
+	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 
 # Select the aggregated suite by name rather than with `--all`. The suite
@@ -486,3 +487,78 @@ dev-build: ## Build debug binaries with Cranelift and mold
 
 dev-test: ## Run tests with Cranelift and mold
 	$(CARGO) +$(DEV_FAST_TOOLCHAIN) --config "$(DEV_FAST_CONFIG)" test
+# ---------------------------------------------------------------------------
+# Verus proofs (roadmap 12.2.1)
+#
+# The proof tree in `verus/` has no Cargo manifest, so `make test`, `make lint`
+# and `make all` never compile it, and Verus's toolchain never replaces the
+# workspace's stable channel. The shared rust-prover-tools package owns Verus,
+# Z3, and the run; CI installs through the shared install-prover-tools action.
+# The revision is read from one file.
+# ---------------------------------------------------------------------------
+override PROVER_TOOLS_REF_FILE := tools/rust-prover-tools/REF
+override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' $(PROVER_TOOLS_REF_FILE)))
+ifeq ($(shell printf '%s' '$(PROVER_TOOLS_REF)' | grep -Ec '^[0-9a-f]{40}$$'),0)
+$(error PROVER_TOOLS_REF missing or malformed; expected "ref: <40-hex>" in $(PROVER_TOOLS_REF_FILE))
+endif
+override PROVER_TOOLS_SOURCE := git+https://github.com/leynos/rust-prover-tools.git@$(PROVER_TOOLS_REF)
+# Contract tests substitute a recording fake only when both variables are
+# supplied on the make command line; environment values never unlock the seam.
+PROVER_TOOLS_ORIGINS := $(origin PROVER_TOOLS_CONTRACT_TEST),$(origin PROVER_TOOLS)
+ifeq ($(PROVER_TOOLS_ORIGINS),command line,command line)
+else
+override PROVER_TOOLS := $(UV_ENV) $(UV) tool run --python 3.14 --from "$(PROVER_TOOLS_SOURCE)" prover-tools
+endif
+
+VERUS_PROOF_FILE ?= verus/harness_borrow/main.rs
+VERUS_FLAGS ?=
+VERUS_INSTALL_FLAGS ?=
+# Each entry is `<proof root>:<diagnostic region>`; the region names the file
+# and lines the analyser must report the single seeded failure in.
+VERUS_NEGATIVE_CONTROLS ?= \
+	verus/harness_borrow/negative/main_n0.rs:verus/harness_borrow/negative/n0_probe.rs:14-22 \
+	verus/harness_borrow/negative/main_n1.rs:verus/harness_borrow/negative/n1_kernel.rs:1-60 \
+	verus/harness_borrow/negative/main_n2.rs:verus/harness_borrow/negative/n2_kernel.rs:1-60 \
+	verus/harness_borrow/negative/main_n3.rs:verus/harness_borrow/negative/n3_kernel.rs:1-60 \
+	verus/harness_borrow/negative/main_n4.rs:verus/harness_borrow/negative/n4_kernel.rs:1-60 \
+	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
+VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
+
+.PHONY: install-verus verus verus-negative verus-trust-audit
+
+install-verus: ## Install the pinned Verus release and Z3
+	$(PROVER_TOOLS) verus install --repo-root . $(VERUS_INSTALL_FLAGS)
+	$(PROVER_TOOLS) z3 install --repo-root .
+
+verus: ## Run the pinned Verus proof root
+	$(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
+
+verus-negative: ## Reject every seeded negative control and locate its failure
+	@set -e; for entry in $(VERUS_NEGATIVE_CONTROLS); do \
+		root=$${entry%%:*}; region=$${entry#*:}; \
+		log=$$(mktemp "$${TMPDIR:-/tmp}/verus-negative-XXXXXX.log"); \
+		if $(PROVER_TOOLS) verus run --repo-root . --z3 pinned --proof-file "$$root" >"$$log" 2>&1; then \
+			printf 'verus-negative: %s unexpectedly verified\n' "$$root" >&2; \
+			rm -f "$$log"; \
+			exit 1; \
+		fi; \
+		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region"; \
+		rm -f "$$log"; \
+	done
+
+verus-trust-audit: ## Fail when the proof tree contains a trusted item
+	@set -e; total=0; \
+	for root in $(VERUS_TRUST_ROOTS); do \
+		out=$$($(PROVER_TOOLS) audit trust --repo-root . "$$root"); \
+		printf '%s\n' "$$out"; \
+		count=$$(printf '%s\n' "$$out" | sed -nE 's/.*audited [0-9]+ files?, ([0-9]+) trusted items?.*/\1/p' | tail -1); \
+		if [ -z "$$count" ]; then \
+			printf 'verus-trust-audit: %s produced no summary line\n' "$$root" >&2; \
+			exit 2; \
+		fi; \
+		total=$$((total + count)); \
+	done; \
+	if [ "$$total" -ne 0 ]; then \
+		printf 'verus-trust-audit: %s trusted items in the proof tree\n' "$$total" >&2; \
+		exit 1; \
+	fi

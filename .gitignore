@@ -43,3 +43,7 @@ mutants.out.old/
 # carries a process id, so they accumulate rather than overwrite. They are
 # merged by the coverage driver and never need to be committed.
 *.profraw
+
+# Verus proof toolchain state (tools/verus pins the release; these are caches)
+.verus/
+.cache/z3/

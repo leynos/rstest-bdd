@@ -5,7 +5,12 @@
 //! name, claims a matching step-pattern placeholder where possible, and
 //! otherwise records the parameter as a fixture injection.
 
-use super::{Arg, ClassificationContext, normalize_param_name};
+use super::{
+    Arg,
+    ClassificationContext,
+    harness_extractor::{ParamLabel, harness_request_for_type},
+    normalize_param_name,
+};
 
 /// Extract the fixture name from a `#[from(...)]` attribute, if present.
 ///
@@ -214,7 +219,14 @@ fn classify_by_placeholder_match(
         ctx.extracted.push(Arg::Step { pat, ty });
     } else {
         let name = resolve_fixture_name(from_name, &pat, &lookup)?;
-        ctx.extracted.push(Arg::Fixture { pat, name, ty });
+        let harness = (name == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE)
+            .then(|| harness_request_for_type(&ty));
+        ctx.extracted.push(Arg::Fixture {
+            pat: ParamLabel::Named(pat),
+            name,
+            ty,
+            harness,
+        });
     }
     Ok(())
 }

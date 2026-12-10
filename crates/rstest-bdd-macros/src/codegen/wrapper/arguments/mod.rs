@@ -4,22 +4,25 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use rstest_bdd_patterns::requires_quote_stripping;
 
-use super::args::{Arg, DataTableArg, FixtureArg, StepArg, StepStructArg};
+use super::args::Arg;
 
 mod bindings;
 mod declarations;
 
 mod datatable;
 mod fixtures;
+mod harness_extractor;
 mod step_parse;
 mod step_struct;
 
 use bindings::{
+    BoundArguments,
     BoundDataTableArg,
     BoundDocStringArg,
     BoundFixtureArg,
     BoundStepArg,
     BoundStepStructArg,
+    bind_arguments,
     wrapper_binding_idents,
 };
 use datatable::{CacheIdents, gen_datatable_decl};
@@ -244,61 +247,6 @@ pub(super) struct ArgumentProcessingInputs<'a> {
     pub(super) placeholder_hints: &'a [Option<String>],
     /// Key and cache identifiers for the data table, when one is present.
     pub(super) datatable_idents: Option<(&'a proc_macro2::Ident, &'a proc_macro2::Ident)>,
-}
-
-/// Wrapper arguments partitioned by kind, each paired with its local binding.
-struct BoundArguments<'a> {
-    /// Stores the internal `fixtures` value.
-    fixtures: Vec<BoundFixtureArg<'a>>,
-    /// Stores the internal `step_args` value.
-    step_args: Vec<BoundStepArg<'a>>,
-    /// Stores the internal `step_struct` value.
-    step_struct: Option<BoundStepStructArg<'a>>,
-    /// Stores the internal `datatable` value.
-    datatable: Option<BoundDataTableArg<'a>>,
-    /// Stores the internal `docstring` value.
-    docstring: Option<BoundDocStringArg<'a>>,
-}
-
-/// Partition extracted arguments by kind, pairing each with its binding.
-///
-/// `wrapper_binding_idents` mirrors `args`, so a straight zip stays in sync.
-fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> BoundArguments<'a> {
-    let mut bound = BoundArguments {
-        fixtures: Vec::new(),
-        step_args: Vec::new(),
-        step_struct: None,
-        datatable: None,
-        docstring: None,
-    };
-    for (arg, binding) in args.iter().zip(binding_idents.iter()) {
-        match arg {
-            Arg::Fixture { name, ty, .. } => bound.fixtures.push(BoundFixtureArg {
-                arg: FixtureArg { name, ty },
-                binding,
-            }),
-            Arg::Step { pat, ty } => bound.step_args.push(BoundStepArg {
-                arg: StepArg { pat, ty },
-                binding,
-            }),
-            Arg::StepStruct { pat, ty } => {
-                bound.step_struct = Some(BoundStepStructArg {
-                    arg: StepStructArg { pat, ty },
-                    binding,
-                });
-            }
-            Arg::DataTable { ty, .. } => {
-                bound.datatable = Some(BoundDataTableArg {
-                    arg: DataTableArg { ty },
-                    binding,
-                });
-            }
-            Arg::DocString { .. } => {
-                bound.docstring = Some(BoundDocStringArg { binding });
-            }
-        }
-    }
-    bound
 }
 
 /// Build the capture accessors used by generated step-argument parsers.
