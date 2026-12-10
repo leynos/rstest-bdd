@@ -218,3 +218,64 @@ proptest! {
         );
     }
 }
+
+/// Return every step docstring in a single-scenario feature.
+fn all_docstrings(source: &str) -> Result<Vec<Option<String>>, String> {
+    let feature = parse_feature(source)?;
+    let scenario = feature
+        .scenarios
+        .first()
+        .ok_or_else(|| "the feature should carry a scenario".to_owned())?;
+    Ok(scenario
+        .steps
+        .iter()
+        .map(|step| step.docstring.clone())
+        .collect())
+}
+
+#[test]
+fn comment_containing_a_delimiter_does_not_close_the_docstring() -> Result<(), String> {
+    let annotated = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      # \"\"\"\n",
+        "      \"\"\"\n",
+        "    And a second step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let bare = annotated.replace("\"\"\"json", "\"\"\"");
+    assert_eq!(
+        all_docstrings(annotated)?,
+        all_docstrings(&bare)?,
+        concat!(
+            "a delimiter inside a comment must not close the docstring ",
+            "or hide the next annotation"
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn description_line_with_a_delimiter_is_not_an_opener() -> Result<(), String> {
+    let annotated = concat!(
+        "Feature: f\n",
+        "  \"\"\"example\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let bare = annotated.replace("\"\"\"json", "\"\"\"");
+    assert_eq!(
+        all_docstrings(annotated)?,
+        all_docstrings(&bare)?,
+        "a delimiter-prefixed description line must not be treated as an opener"
+    );
+    Ok(())
+}

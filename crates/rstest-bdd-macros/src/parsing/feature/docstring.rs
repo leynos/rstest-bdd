@@ -7,11 +7,15 @@
 //! `json` followed by the body with its source indentation.
 //!
 //! [`strip_media_type_from_source`] removes the annotation from the delimiter
-//! line before `gherkin` parses the feature. The parser then sees the same
-//! input as a bare docstring and applies its own dedent to the original body
-//! whitespace, so the result is byte-identical. Stripping the parsed value
-//! instead could not reproduce this: the parser has already erased
-//! whitespace-only lines whose content influenced its dedent prefix.
+//! line before the feature is parsed for code generation. The parser then
+//! sees the same input as a bare docstring and applies its own dedent to the
+//! original body whitespace, so the result is byte-identical. Stripping the
+//! parsed value instead could not reproduce this: the parser has already
+//! erased whitespace-only lines whose content influenced its dedent prefix.
+//!
+//! The rewrite is driven by a first parse: only a step's own docstring opener
+//! is rewritten, so description lines, comments containing the delimiter, and
+//! body content are never mistaken for annotations.
 //!
 //! Scope: this module is private to `parsing::feature` and is called only by
 //! `parse_and_load_feature`, once per feature source. Remove it once the
@@ -21,14 +25,21 @@
 //! cases name the accepted and rejected forms, and the `proptest` properties
 //! sweep generated media-type tokens and out-of-grammar suffix text.
 
+use std::collections::BTreeSet;
+
+use gherkin::{Feature, GherkinEnv, Step};
+
 /// Remove media-type annotations from docstring delimiter lines in `source`.
 ///
-/// A line is rewritten when it opens a docstring with one of Gherkin's
-/// delimiters (`"""` or ```` ``` ````) and the text after the delimiter is a
-/// single media-type token, optionally followed by `;` parameters. A
-/// same-line docstring whose content is such a token is reduced to the bare
-/// same-line form. Bare delimiters, closing delimiters, and non-media-type
-/// text are left untouched.
+/// The source is parsed first to locate each step's docstring opener. A line
+/// is rewritten when that opener's text after the delimiter is a single
+/// media-type token, optionally followed by `;` parameters. A same-line
+/// docstring whose content is such a token is reduced to the bare same-line
+/// form. Bare delimiters, closing delimiters, description lines, and body
+/// content are left untouched.
+///
+/// When the source does not parse, it is returned unchanged so the caller's
+/// parse reports the original diagnostic.
 ///
 /// # Examples
 ///
@@ -41,78 +52,81 @@
 /// );
 /// ```
 pub(crate) fn strip_media_type_from_source(source: &str) -> String {
+    let Ok(feature) = Feature::parse(source, GherkinEnv::default()) else {
+        return source.to_owned();
+    };
+    let annotated = annotated_opener_lines(&feature);
     let mut output = String::with_capacity(source.len());
-    let mut open: Option<Delimiter> = None;
-    for line in source.split_inclusive('\n') {
-        if close_docstring(line, &mut open) {
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        if annotated.contains(&(index + 1))
+            && let Some(rewritten) = rewrite_marked_line(line)
+        {
+            output.push_str(&rewritten);
+        } else {
             output.push_str(line);
-            continue;
         }
-        push_opening_line(&mut output, line, &mut open);
     }
     output
 }
 
-/// Close an open docstring when `line` contains its delimiter.
-///
-/// Returns `true` while a docstring is, or was, open, so the caller leaves the
-/// line untouched.
-fn close_docstring(line: &str, open: &mut Option<Delimiter>) -> bool {
-    let Some(delimiter) = *open else {
-        return false;
-    };
-    if line.contains(delimiter.text()) {
-        *open = None;
+/// Line numbers of docstring openers that carry a media-type annotation.
+fn annotated_opener_lines(feature: &Feature) -> BTreeSet<usize> {
+    let mut lines = BTreeSet::new();
+    let backgrounds = feature.background.iter().chain(
+        feature
+            .rules
+            .iter()
+            .filter_map(|rule| rule.background.as_ref()),
+    );
+    for background in backgrounds {
+        collect_annotated_steps(&background.steps, &mut lines);
     }
-    true
+    let scenarios = feature
+        .scenarios
+        .iter()
+        .chain(feature.rules.iter().flat_map(|rule| &rule.scenarios));
+    for scenario in scenarios {
+        collect_annotated_steps(&scenario.steps, &mut lines);
+    }
+    lines
 }
 
-/// Rewrite `line` when it opens a docstring, recording the new state.
-fn push_opening_line(output: &mut String, line: &str, open: &mut Option<Delimiter>) {
-    let Some(opening) = opening_line(line) else {
-        output.push_str(line);
-        return;
-    };
-    output.push_str(&opening.text);
-    if !opening.closes_on_line {
-        *open = Some(opening.delimiter);
+/// Record the opener line after each step whose docstring is annotated.
+fn collect_annotated_steps(steps: &[Step], lines: &mut BTreeSet<usize>) {
+    for step in steps {
+        if step.docstring.as_deref().is_some_and(is_annotation_value) {
+            lines.insert(step.position.line + 1);
+        }
     }
 }
 
-/// A docstring opener, rewritten with any annotation removed.
-struct Opening {
-    /// The line to emit.
-    text: String,
-    /// The delimiter that opened the docstring.
-    delimiter: Delimiter,
-    /// Whether the docstring also closes on this line.
-    closes_on_line: bool,
+/// Return whether a parsed docstring begins with a media-type annotation.
+///
+/// A bare multiline docstring starts with the newline ending its delimiter
+/// line, so its first line is empty and never matches. A bare same-line
+/// docstring likewise parses to an empty (or non-token) value.
+fn is_annotation_value(docstring: &str) -> bool {
+    is_media_type(
+        docstring
+            .split_once('\n')
+            .map_or(docstring, |(first, _)| first),
+    )
 }
 
-/// Rewrite `line` when it opens a docstring.
-///
-/// Returns `None` for a line that is not a docstring opener, and for a
-/// same-line docstring whose content is not a media type. Both are emitted
-/// unchanged and leave no docstring open.
-fn opening_line(line: &str) -> Option<Opening> {
+/// Rewrite a marked opener line, or return `None` to leave it unchanged.
+fn rewrite_marked_line(line: &str) -> Option<String> {
     let (body, ending) = split_line_ending(line);
     let indent_length = body.len() - body.trim_start_matches([' ', '\t']).len();
     let indent = body.get(..indent_length)?;
     let delimiter = Delimiter::opening(body.get(indent_length..)?)?;
     let after = body.get(indent_length + delimiter.text().len()..)?;
-    match same_line_content(after, delimiter) {
-        Some(content) if is_media_type(content) => Some(Opening {
-            text: format!("{indent}{}{}{ending}", delimiter.text(), delimiter.text()),
-            delimiter,
-            closes_on_line: true,
-        }),
-        Some(_) => None,
-        None => Some(Opening {
-            text: without_annotation(indent, delimiter, after, ending, line),
-            delimiter,
-            closes_on_line: false,
-        }),
-    }
+    same_line_content(after, delimiter).map_or_else(
+        || Some(without_annotation(indent, delimiter, after, ending, line)),
+        |content| {
+            is_media_type(content)
+                .then(|| format!("{indent}{}{}{ending}", delimiter.text(), delimiter.text()))
+        },
+    )
 }
 
 /// Remove an annotation from an opening delimiter line, when present.
@@ -196,9 +210,9 @@ fn is_media_type(line: &str) -> bool {
 
 /// Trim leading and trailing ASCII whitespace.
 ///
-/// `gherkin` trims the annotation with `str::trim`; ASCII whitespace is the
-/// part a media-type annotation can carry without introducing a non-token
-/// character in the middle.
+/// Gherkin trims the annotation; ASCII whitespace is the part a media-type
+/// annotation can carry without introducing a non-token character in the
+/// middle.
 fn trim_ascii_whitespace(text: &str) -> &str {
     text.trim_matches(|ch: char| ch.is_ascii_whitespace())
 }
