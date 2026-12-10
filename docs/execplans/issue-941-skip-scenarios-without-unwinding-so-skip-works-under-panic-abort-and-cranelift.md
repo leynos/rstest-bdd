@@ -52,6 +52,9 @@ in the normal unwinding test suite.
   plumbing, precondition emission, guarded step loops, and bypassed-step
   reporting for a pre-step skip; the macro snapshots and the skip collector
   tests pass.
+- [x] (2026-12-10) Moved the `skip_unless` evaluation ahead of harness adapter
+  construction and added harness-init and outline-row coverage. The focused
+  skip binary now reports 15 passed tests in the normal profile.
 - [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
@@ -101,13 +104,31 @@ in the normal unwinding test suite.
   `ctx.insert_value` calls with `ctx.insert_step_return`. The first rebase was
   conflict-free; the second conflicted only in the two assembly snapshots,
   where main changed the inserted identifier and this branch changed the skip
-  handler. A token-level comparison showed the two edits were disjoint, so
-  each snapshot was resolved as the union: this branch's handler text with
+  handler. A token-level comparison showed the two edits were disjoint, so each
+  snapshot was resolved as the union: this branch's handler text with
   `insert_value` renamed to `insert_step_return`.
 - Process-level hazard: a command pattern such as `pkill -f '^make lint$'`
   matches every worktree running that target, not only this session's. Gate
   processes need to be identified by `/proc/<pid>/cwd` or a recorded PID file
   before any signal is sent.
+- The harness path evaluates the precondition outside the adapter closure but
+  still records through the shared skip handler. That needs the step list in
+  the outer scope, so harness assembly declares it separately; the adapter
+  closure keeps its own shadowed copy for the executor loop.
+- A step array declared only for the skip handler leaves the `None` docstring
+  and table payloads unconstrained, which is an inference error. The outer
+  declaration carries an explicit slice element type. The outline case index is
+  not part of the callable function signature, so a collector test calls a
+  generated outline with only the Examples columns.
+- The precondition additions pushed `runtime/mod.rs` past the 400-line budget.
+  Component assembly moved to `runtime/components.rs`; `runtime/mod.rs` is now
+  253 lines and `components.rs` is 197 lines.
+- An outline fixture whose steps contain no placeholder does not take the
+  outline code-generation path: the generated callable took only the Examples
+  columns. Putting `<row>` into the step made the outline declaration real, and
+  the callable then took the hidden case index before the Examples columns. The
+  strengthened harness test also records construction in `Default`, not in
+  `run`, so a rejected precondition proves the adapter was never built.
 
 ## Decision Log
 
@@ -129,6 +150,12 @@ in the normal unwinding test suite.
   by treating a missing skip index as "before step 0". Rationale: the steps
   genuinely did not run, and the existing handler already uses the index to
   slice the bypassed list.
+- Decision: evaluate `skip_unless` before the harness adapter is constructed.
+  Rationale: the Coding Plan requires a rejected scenario never to initialize
+  the adapter, and a harness that needs the gated resource would otherwise
+  defeat the precondition. The rejected path reuses the generated report guard
+  and skip handler outside the adapter closure, with the steps declared in that
+  scope for bypassed-step diagnostics.
 - Decision: the abort proof is an opt-in Make target run on the Linux CI lane
   with the pinned nightly already installed for rustfmt, rather than a
   workspace-wide `panic = "abort"` test profile. Rationale: the workspace suite
@@ -140,23 +167,29 @@ in the normal unwinding test suite.
   override were dropped, leaving the lane vacuously green. With
   `--include-ignored` the unwind build runs the guard and fails it, while the
   normal suite leaves the ignored test alone.
-- Tolerance review: the code change measured 950 net lines against the 900-line
-  tolerance. The excess is acceptance-driven test coverage added after the
-  estimate: the async returned-skip scenario, the hinted-return coverage, the
-  collector parity rows, and the language-server argument seam. Production
-  changes remain limited to the two documented routes, so the tolerance is
-  recorded as exceeded with no scope reduction.
+- Tolerance review: the code change measured 1281 net lines against the
+  900-line tolerance, and documentation 262 net lines against 350. The excess
+  is acceptance-driven coverage added after the estimate: the async
+  returned-skip scenario, the hinted-return coverage, the collector parity
+  rows, the language-server argument seam, and the harness/outline abort
+  coverage. Production changes remain limited to the two documented routes and
+  their assembly, so the tolerance is recorded as exceeded with no scope
+  reduction.
 
 ## Outcomes & Retrospective
 
 The two non-unwinding skip routes are implemented and verified in the normal
-profile and under `panic = "abort"`. `make test-skip-abort` reports nine passed
-tests, including `abort_profile_is_active`, which proves the lane compiled with
-abort semantics; the returned-skip route also passes through the async wrapper
-and the parser-neutral runner. The opt-in Cranelift smoke lane passes, and a
-local CodeRabbit review of the rebased candidate raised only assertion
-diagnostics and documentation-accuracy findings, all repaired in the final
-commit. Hosted CI on the rebased head and the merge remain in Milestone 4.
+profile and under `panic = "abort"`. The focused skip binary reports 15 passed
+tests in the normal profile, including harness-construction and outline-row
+coverage; `make test-skip-abort` exercises the same binary under abort
+semantics and includes the `abort_profile_is_active` guard. The returned-skip
+route also passes through the async wrapper and the parser-neutral runner. The
+opt-in Cranelift smoke lane passes, and local CodeRabbit reviews of the rebased
+candidate raised only assertion diagnostics and documentation-accuracy
+findings, all repaired. Hosted CI found two delivery defects, both fixed: the
+new `skip_unless` snapshot still carried `insert_value` after the rebase, and
+mdtablefix wanted to reflow the ExecPlan. Hosted CI on the final head and the
+merge remain in Milestone 4.
 
 Lesson: the correctness of the skip probe is established by the compile-time
 type-identity selection plus the negative tests for other error types, so the
@@ -171,11 +204,11 @@ The runtime crate is `crates/rstest-bdd`. `src/skip.rs` owns `SkipRequest`, the
 the hidden type-directed bridge that normalizes a step's return value into a
 `StepReturnOutcome` (a continuation with an optional payload, a failure
 message, or a skip message);
-`crates/rstest-bdd-macros/src/codegen/wrapper/emit/assembly/` emits
-synchronous and asynchronous wrappers around it.
-`crates/rstest-bdd/src/execution/mod.rs` maps `Ok(StepExecution::Skipped)` to
-`ExecutionError::Skip`, which both the generated scenario loop and the
-parser-neutral runner turn into a skipped scenario.
+`crates/rstest-bdd-macros/src/codegen/wrapper/emit/assembly/` emits synchronous
+and asynchronous wrappers around it. `crates/rstest-bdd/src/execution/mod.rs`
+maps `Ok(StepExecution::Skipped)` to `ExecutionError::Skip`, which both the
+generated scenario loop and the parser-neutral runner turn into a skipped
+scenario.
 
 Scenario generation lives in `crates/rstest-bdd-macros/src/codegen/scenario`.
 `#[scenario]` arguments are parsed in `src/macros/scenario/args.rs` into
@@ -242,7 +275,9 @@ Verification methods:
   structural tests.
 - Collector tests in `crates/rstest-bdd/tests/skip_without_unwinding.rs` that
   call generated scenario functions directly and drain `rstest_bdd::reporting`
-  records, asserting status, message and flags.
+  records, asserting status, message and flags. The same binary covers a
+  harness adapter that must not initialize after rejection and an outline row
+  whose skip must bypass every step.
 - A parser-neutral runner test that runs a plan whose step returns
   `rstest_bdd::skipped(...)` and asserts `ScenarioStatus::Skipped`.
 - `make test-skip-abort`, which runs the same binary under

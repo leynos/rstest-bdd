@@ -48,7 +48,10 @@ the step loop. `Err(error)` stores `error.to_string()` as the skip message and
 skips the loop; `Ok(())` proceeds. The existing skip handler records the
 report, applies `fail_on_skipped` and `@allow_skipped`, and returns from the
 test. With no executed step, the diagnostics bypassed-step list starts at the
-first step.
+first step. When a harness adapter is configured, the predicate is evaluated
+before `HarnessAdapter::run`, so a rejected scenario never constructs the
+adapter; the skip is still recorded through the same generated handler, which
+is emitted in the test body for that branch.
 
 `StepError` gains `Skipped { message: Option<String> }`, and
 `rstest_bdd::skipped(reason)` returns `Err(StepError::Skipped { .. })` typed as
