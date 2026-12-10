@@ -199,7 +199,13 @@ fn index_disk_backed_feature(
 mod tests {
     //! Tests for background deferred-save replay results.
 
-    use std::future::pending;
+    use std::{
+        future::pending,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
 
     use async_lsp::ClientSocket;
     use metrics::with_local_recorder;
@@ -208,11 +214,27 @@ mod tests {
     use super::*;
     use crate::{config::ServerConfig, handlers::workspace_metrics::WorkspaceRecorder};
 
-    struct CancellationSignal(Option<oneshot::Sender<()>>);
+    /// Observes whether the spawned workspace task is dropped.
+    #[derive(Default)]
+    struct TaskProbe {
+        dropped: AtomicBool,
+    }
 
-    impl Drop for CancellationSignal {
+    impl TaskProbe {
+        fn mark_dropped(&self) { self.dropped.store(true, Ordering::SeqCst); }
+
+        fn was_dropped(&self) -> bool { self.dropped.load(Ordering::SeqCst) }
+    }
+
+    struct ProbeGuard {
+        probe: Arc<TaskProbe>,
+        cancelled: Option<oneshot::Sender<()>>,
+    }
+
+    impl Drop for ProbeGuard {
         fn drop(&mut self) {
-            if let Some(sender) = self.0.take() {
+            self.probe.mark_dropped();
+            if let Some(sender) = self.cancelled.take() {
                 let _ = sender.send(());
             }
         }
@@ -237,10 +259,15 @@ mod tests {
         let mut state = ServerState::new(ServerConfig::default());
         let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
         let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
+        let probe = Arc::new(TaskProbe::default());
+        let task_probe = Arc::clone(&probe);
         let (cancelled_sender, cancelled) = oneshot::channel();
         let (started_sender, started) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let _signal = CancellationSignal(Some(cancelled_sender));
+            let _guard = ProbeGuard {
+                probe: task_probe,
+                cancelled: Some(cancelled_sender),
+            };
             if started_sender.send(()).is_err() {
                 return;
             }
@@ -273,11 +300,21 @@ mod tests {
         );
         assert!(state.feature_index(&path).is_none());
 
+        tokio::task::yield_now().await;
+        assert!(
+            !probe.was_dropped(),
+            "the stale replay must not abort the current workspace task"
+        );
+
         state.begin_workspace_initialization(Vec::new(), true);
 
         assert!(
             cancelled.await.is_ok(),
-            "a retry should abort the task retained across the stale replay"
+            "a retry must abort the task retained across the stale replay"
+        );
+        assert!(
+            probe.was_dropped(),
+            "the aborted task must be dropped by the retry"
         );
     }
 }
