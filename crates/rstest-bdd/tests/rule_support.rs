@@ -109,9 +109,13 @@ scenarios!(
 /// shares it too, so a filter that conflated ownership or tag composition
 /// would fail to generate the expected case.
 mod mixed_tag_filters {
+    //! Tag-filtered expansions over the shared-title mixed fixture.
+
     use super::*;
 
     mod direct {
+        //! The direct case carries `@direct-tag`.
+
         use super::*;
 
         scenarios!(
@@ -122,6 +126,8 @@ mod mixed_tag_filters {
     }
 
     mod rule_case {
+        //! The rule-owned scenario carries `@rule-case-tag`.
+
         use super::*;
 
         scenarios!(
@@ -132,6 +138,8 @@ mod mixed_tag_filters {
     }
 
     mod outline {
+        //! The rule-owned outline carries `@outline-tag`.
+
         use super::*;
 
         scenarios!(
