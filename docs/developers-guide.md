@@ -865,12 +865,15 @@ owns shared runtime and attribute-policy classification, and
 shared Fluent catalogue behind its optional `localization` feature. With that
 feature the harness exposes `rstest_bdd_harness::panic_message` and the
 `rstest_bdd_harness::localization` module; the runtime re-exports both at their
-existing paths. A harness adapter that reports panic diagnostics therefore
-enables `features = ["localization"]` on `rstest-bdd-harness` and must not add
-`rstest-bdd` to its normal dependencies. The catalogue and `i18n.toml` live
-under `crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui`
-adapter demonstrates the boundary. The procedural macro crate may depend on
-those shared crates, but it must not depend on `rstest-bdd`; macro/runtime
+existing paths. The module's documented `language_loader()` constructor builds
+a loader from the embedded `i18n.toml`, and the runtime's tests and doctests
+use it instead of keeping a duplicate runtime configuration. A harness adapter
+that reports panic diagnostics therefore enables `features = ["localization"]`
+on `rstest-bdd-harness` and must not add `rstest-bdd` to its normal
+dependencies. The catalogue and `i18n.toml` live under
+`crates/rstest-bdd-harness/`, and the shipped `rstest-bdd-harness-gpui` adapter
+demonstrates the boundary. The procedural macro crate may depend on those
+shared crates, but it must not depend on `rstest-bdd`; macro/runtime
 integration tests live under `rstest-bdd` instead.
 
 The facade edge runs the other way, and only that way. `rstest-bdd` depends on
@@ -4043,10 +4046,11 @@ understanding when modifying the harness:
   `forbid_parking` on the executor, and quits the context, so parked timers or
   background work cannot leak into the next scenario.
 - `augmented_panic_message` renders the boxed `Any + Send` payload via
-  the workspace-shared `rstest_bdd::panic_message` downcast ladder (handles
-  `&str`, `String`, common scalars, and falls back to an opaque
-  `TypeId`-bearing description), then prepends the feature path, scenario name,
-  and line drawn from `ScenarioMetadata`.
+  `rstest_bdd_harness::panic_message`, the feature-gated renderer in
+  `rstest-bdd-harness` that the runtime re-exports. Its downcast ladder handles
+  `&str`, `String`, and common scalars, and falls back to an opaque
+  `TypeId`-bearing description; it then prepends the feature path, scenario
+  name, and line drawn from `ScenarioMetadata`.
 - `record_and_write_panic_diagnostic` calls `record_panic_event` to
   emit a `tracing::error!` record (with the harness, feature path, scenario
   name, scenario line, and rendered error as structured fields) and then writes

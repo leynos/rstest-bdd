@@ -242,6 +242,10 @@ rename detection.
   bound is 50 s, below Nextest's 60 s hang detector so the helper's kill, reap,
   and drain complete first; and the recovery guidance reverses the GPUI
   manifest and import changes before the combined harness/runtime move.
+- [x] (2026-12-10) The resumed CodeRabbit review's Developer Documentation check
+  required the `augmented_panic_message` section to name
+  `rstest_bdd_harness::panic_message` and the shared-catalogue paragraph to name
+  `language_loader()`; both are updated in the developers' guide.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -850,4 +854,6 @@ and enables `localization` on the harness. No new external crates.
   diagnostics, `concat!` usage twice, a bounded metadata probe, and the
   recovery note); all are repaired in the next commit. CodeRabbit then
   confirmed three dispositions and required a 50 s probe bound aligned below
-  Nextest's hang detector and a GPUI-first rollback order; both are applied.
+  Nextest's hang detector and a GPUI-first rollback order; both are applied. A
+  resumed review then required the developers' guide to name the harness
+  renderer and loader constructor; done.
