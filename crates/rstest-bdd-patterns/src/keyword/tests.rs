@@ -15,15 +15,21 @@ fn parses_case_insensitively(#[case] input: &str, #[case] expected: StepKeyword)
     let Ok(parsed) = input.parse::<StepKeyword>() else {
         panic!("test input should parse to a valid keyword: {input}");
     };
-    assert_eq!(parsed, expected);
+    assert_eq!(
+        parsed, expected,
+        "the parsed keyword should match the expected variant: {input}",
+    );
 }
 
 #[test]
 fn rejects_invalid_keyword() {
     let result = "invalid".parse::<StepKeyword>();
-    assert!(result.is_err());
+    assert!(result.is_err(), "the invalid keyword should be rejected");
     let err = result.expect_err("expected parse error for invalid keyword");
-    assert_eq!(err.0, "invalid");
+    assert_eq!(
+        err.0, "invalid",
+        "the error should carry the offending keyword",
+    );
 }
 
 #[rstest]
@@ -34,41 +40,91 @@ fn maps_step_type(#[case] ty: StepType, #[case] expected: StepKeyword) {
     let Ok(keyword) = StepKeyword::try_from(ty) else {
         panic!("test StepType should convert to StepKeyword: {ty:?}");
     };
-    assert_eq!(keyword, expected);
+    assert_eq!(
+        keyword, expected,
+        "the mapped keyword should match the expected variant: {ty:?}",
+    );
 }
 
 #[test]
 fn as_str_returns_canonical_name() {
-    assert_eq!(StepKeyword::Given.as_str(), "Given");
-    assert_eq!(StepKeyword::When.as_str(), "When");
-    assert_eq!(StepKeyword::Then.as_str(), "Then");
-    assert_eq!(StepKeyword::And.as_str(), "And");
-    assert_eq!(StepKeyword::But.as_str(), "But");
+    assert_eq!(
+        StepKeyword::Given.as_str(),
+        "Given",
+        "Given renders canonically"
+    );
+    assert_eq!(
+        StepKeyword::When.as_str(),
+        "When",
+        "When renders canonically"
+    );
+    assert_eq!(
+        StepKeyword::Then.as_str(),
+        "Then",
+        "Then renders canonically"
+    );
+    assert_eq!(StepKeyword::And.as_str(), "And", "And renders canonically");
+    assert_eq!(StepKeyword::But.as_str(), "But", "But renders canonically");
 }
 
 #[test]
 fn resolve_returns_previous_for_conjunctions() {
     let mut prev = Some(StepKeyword::When);
-    assert_eq!(StepKeyword::And.resolve(&mut prev), StepKeyword::When);
-    assert_eq!(StepKeyword::But.resolve(&mut prev), StepKeyword::When);
+    assert_eq!(
+        StepKeyword::And.resolve(&mut prev),
+        StepKeyword::When,
+        "And inherits the preceding primary",
+    );
+    assert_eq!(
+        StepKeyword::But.resolve(&mut prev),
+        StepKeyword::When,
+        "But inherits the preceding primary",
+    );
     // prev unchanged for conjunctions
-    assert_eq!(prev, Some(StepKeyword::When));
+    assert_eq!(
+        prev,
+        Some(StepKeyword::When),
+        "conjunctions must not replace the recorded primary",
+    );
 }
 
 #[test]
 fn resolve_updates_previous_for_primary_keywords() {
     let mut prev = Some(StepKeyword::Given);
-    assert_eq!(StepKeyword::When.resolve(&mut prev), StepKeyword::When);
-    assert_eq!(prev, Some(StepKeyword::When));
-    assert_eq!(StepKeyword::Then.resolve(&mut prev), StepKeyword::Then);
-    assert_eq!(prev, Some(StepKeyword::Then));
+    assert_eq!(
+        StepKeyword::When.resolve(&mut prev),
+        StepKeyword::When,
+        "a primary keyword resolves to itself",
+    );
+    assert_eq!(
+        prev,
+        Some(StepKeyword::When),
+        "a primary keyword updates the context",
+    );
+    assert_eq!(
+        StepKeyword::Then.resolve(&mut prev),
+        StepKeyword::Then,
+        "a later primary keyword resolves to itself",
+    );
+    assert_eq!(
+        prev,
+        Some(StepKeyword::Then),
+        "a later primary keyword updates the context",
+    );
 }
 
 #[test]
 fn resolve_defaults_to_given_when_unseeded() {
     let mut prev = None;
-    assert_eq!(StepKeyword::And.resolve(&mut prev), StepKeyword::Given);
-    assert_eq!(prev, None); // conjunctions don't update prev
+    assert_eq!(
+        StepKeyword::And.resolve(&mut prev),
+        StepKeyword::Given,
+        "an unseeded conjunction defaults to Given",
+    );
+    assert_eq!(
+        prev, None,
+        "conjunctions must not seed the recorded primary",
+    );
 }
 
 #[rstest]
