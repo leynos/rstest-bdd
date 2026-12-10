@@ -1632,6 +1632,22 @@ run whose skip is permitted reports `ScenarioStatus::Skipped`, not a failure:
 no invocations. `is_passed` is deliberately not that fold, and the two disagree
 in the permitted-skip case.
 
+**Source-neutral diagnostics** (roadmap 13.1.2, ADR-0018). The outcome carries
+the plan's `ScenarioIdentity` — its path and optional scenario line — for every
+status, and `ScenarioFailure` is an opaque struct over a private representation
+rather than a public enum. A step failure stores the failing invocation's own
+`SourceLocation`; a forced skip stores the whole `ScenarioSkip`, including the
+skipping step's location; an empty plan stores none. The read surface is
+`step_source`, `skip`, `scenario_path`, and `scenario_line`, with `FailureSite`
+as the matchable projection and `FailureKind` as the classification. `Display`
+renders the step location's path when present and the scenario path otherwise,
+and never reads a source out of an `ExecutionError`: locations are carried by
+the outcome, not inferred from error text. The step index is the documented
+join key for a frontend's richer source map, and it names
+`plan.steps()[index]`. The runtime error types are unchanged, and
+`execution/error/shape_tests.rs` is a compile-time tripwire that stops the
+build if any of them gains a variant or field.
+
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 
 Framework-specific test harnesses (Tokio, GPUI, Bevy, and others) should not

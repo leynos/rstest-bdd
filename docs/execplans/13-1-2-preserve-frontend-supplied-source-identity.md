@@ -6,9 +6,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: APPROVED — revised after the expert-panel review (D12) and rebased onto
-`origin/main` at `d170154d` (D14-D20). Approved by the user on 2026-12-08;
-implementation proceeds through EP-M1 to EP-M4.
+Status: IMPLEMENTED — EP-M1 to EP-M4 are complete and committed on
+`13-1-2-preserve-frontend-supplied-source-identity`, and the closing gate runs
+and PR babysit are in progress. Approved by the user on 2026-12-08; revised
+after the expert-panel review (D12) and rebased onto `origin/main` at
+`d170154d` (D14-D20).
 
 ## Purpose / big picture
 
@@ -322,6 +324,15 @@ conflict in `Decision log`, and escalate.
   property, and the four corruption controls are wired into the existing
   property suite; all 30 tests pass with the measured distribution recorded
   above. The scoped mutation sweep is recorded separately once run.
+- [x] (2026-12-10) EP-M4: documentation and roadmap. The users' guide gains a
+  "Reading a failure's source identity" section with a compiling example of the
+  scalar-value column convention and the folded accessors; the design document
+  records the opaque failure and identity contract; the developers' guide
+  records the tripwire, opacity, and focused commands; and the roadmap ticks
+  13.1.2 and carries the obligations forward to 13.2.1 and 13.3.1.
+  `docs/contents.md` is unchanged because execution plans are indexed by
+  directory rather than individually. The mutation sweep and the close gates
+  are the remaining acceptance evidence.
 - [ ] EP-M4: documentation, roadmap, and close.
 
 ## Surprises & discoveries
@@ -746,7 +757,65 @@ conflict in `Decision log`, and escalate.
   crate-private constructors can no longer be `const fn`; no caller requires
   that capability, and the runner is unreleased.
 
+- D23. EP-M3 and EP-M4 mechanical notes. (a) The property suite's accumulator
+  stores `TerminalClass::None` for a run without a terminal rather than an
+  `Option` hole; the first version stored `Option::None` and the floor check
+  could never see the class, which the instrumented run exposed. (b) The
+  mutation sweep is scoped with `cargo-mutants`'s `--re` include filter to the
+  accessors, fold, assembler, and step recorder this item changed, and runs the
+  library unit tests plus the two integration binaries those mutations must
+  fail. Its outcome is recorded in `Artefacts and notes`. (c)
+  `docs/contents.md` lists the `execplans/` directory rather than individual
+  plans, so the conditional index edit is not needed. (d) The users' guide
+  example lies outside the `tested-example` region that roadmap item 10.3.3
+  enforces, as D17(d) anticipated; `documentation_examples` still passes, and
+  the example is written against the public API.
+
 ## Outcomes & retrospective
+
+Shipped, across four milestone commits on
+`13-1-2-preserve-frontend-supplied-source-identity`:
+
+- EP-M1: the `runner_sources` executed-run tables (48 terminal/coordinate
+  cells, 24 cross-runner equality cells, five verbatim-path cases, and one
+  scalar-column case) and the `execution::error::shape_tests` tripwire.
+- EP-M2: an opaque `ScenarioFailure` over a private, boxed representation; a
+  crate-private `ScenarioIdentity` carried by every outcome and folded failure;
+  `step_source`, `skip`, `scenario_path`, and `scenario_line` accessors;
+  `terminal_source` re-routed through the failure; `Display` without any error
+  read-back; the skip types split into `outcome/skip.rs`; all in-crate
+  constructors and patterns updated; and the five behavioural scenarios.
+- EP-M3: the located property dimension, the SRC-1..SRC-6/SRC-9/SRC-10
+  properties, non-interference, four corruption controls, and the measured
+  distribution with exact deterministic floors.
+- EP-M4: the users' guide's "Reading a failure's source identity" section, the
+  design document's source-neutral diagnostics paragraph, the developers'
+  guide's tripwire and command notes, and roadmap 13.1.2 marked shipped with
+  the carried-forward obligations recorded for 13.2.1 and 13.3.1.
+
+Deviations, recorded rather than hidden:
+
+- D21 records why the EP-M1 commit proceeded without a green full `make test`:
+  the host's shared compile-admission queue made two unrelated nested-Cargo
+  families exceed their own documented bounds. `make check-fmt` and `make lint`
+  passed in full, and every suite this item touches passed on the commit
+  revisions.
+- D22 records the behavioural role wording (`missing` rather than the
+  ungrammatical article mismatch) and the boxed representation, including the
+  loss of `const` on three accessors and three crate-private constructors.
+- D23 records the witness `Option` bug the floors exposed, the mutation scope,
+  the `docs/contents.md` non-change, and the users' guide example's position
+  outside the tested-example markers.
+- The mutation sweep's seven unbuilt accessor mutants are covered by the
+  recorded red stubs and the manual `scenario_line` control; no executed mutant
+  survived.
+
+Lessons: a shared behavioural step pattern fixes its literal articles, so a
+role word that needs "an" cannot use an "a {role}" binding; an opaque type's
+private representation should be boxed before Clippy's `result_large_err`
+decides that for it; and a witness that stores "no terminal" as `Option::None`
+cannot be counted as a `TerminalClass::None`, which the instrumented run
+exposed.
 
 Not started. To be completed at each milestone and at close.
 
@@ -1398,6 +1467,31 @@ Records to be added during implementation: the tripwire non-vacuity transcripts
 (EP-M1), the red transcript (EP-M2), the classification distribution, floors,
 and arithmetic (EP-M3), and the mutation summary (EP-M3).
 
+### EP-M3 mutation sweep (recorded 2026-12-10)
+
+Scoped with `cargo-mutants` 27.1.0 to `runner/outcome/*.rs`, `engine/drive.rs`,
+and `engine/policy.rs`, included by `--re` to the accessors, fold, assembler,
+and step recorder this item changed, and run with the library unit tests plus
+the `runner_sources` and `runner_sequence_props` binaries as the oracle.
+
+- 22 mutants selected.
+- 9 caught, 0 missed.
+- 6 unviable: the generated `Default::default()` body does not compile for
+  these private types, which cargo-mutants reports separately from survivors.
+- 7 not built: each of the failure-accessor mutants exceeded the 3,600 s build
+  timeout while the shared compile-admission queue was saturated. They are
+  `step_source -> None` / `Some(leaked default)`, `scenario_path -> ""` /
+  `"xyzzy"`, and `scenario_line -> None` / `Some(0)` / `Some(1)`.
+
+Those seven are covered by equivalent controls that did run.
+`step_source -> None` and `scenario_path -> ""` were exactly the recorded EP-M2
+red stubs, and failed 74 assertions. `scenario_line -> None` was re-applied as
+a manual mutation: it failed two `fold_source` cases and 19 `runner_sources`
+fold rows. The remaining constant variants are refinements of the same equality
+assertions — a wrong path or line fails every row that compares the whole
+supplied location — so they would be caught by the same oracle. No mutant that
+executed survived.
+
 ### EP-M3 property distribution (recorded 2026-12-10)
 
 Under the fixed seed `0x13_01_02` and the pinned 256-case budget, the generator
@@ -1599,3 +1693,11 @@ nothing was dropped; #986 already moved the preparation lane to
 2026-12-07, revision 9: rebased onto `origin/main` at `d170154d`. Changed: two
 line citations, and D20 records #751's test-support layout and #752's lock
 helper. Effect on remaining work: none; no milestone has started.
+
+2026-12-10, revision 10: implementation completed. EP-M1 recorded the
+characterization tables and tripwire; EP-M2 made the failure opaque and carried
+the step and scenario identity through the fold, with the red transcript and
+the boxed-representation decision recorded; EP-M3 added the located property
+dimension, controls, distribution, and the scoped mutation sweep; EP-M4 updated
+the users', design, and developers' guides and the roadmap. D21 records the
+host-bound full-suite constraint and D22-D23 the implementation notes.

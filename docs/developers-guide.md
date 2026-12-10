@@ -5503,6 +5503,40 @@ would be exactly the thing under test, and the equality they must satisfy
 (INV-5) is asserted by comparing whole outcomes, not by construction. Treat the
 duplication as a checked property rather than as an accident to tidy away.
 
+### Source identity, and the runtime-error tripwire
+
+Runner outcomes carry frontend-supplied source identity; runtime errors never
+do. Every `ScenarioOutcome` carries a crate-private `ScenarioIdentity` built
+once from the plan, and `ScenarioFailure` is opaque: a step failure stores the
+failing invocation's `SourceLocation`, a forced skip stores the whole
+`ScenarioSkip`, and both expose `step_source()`. `scenario_path()` and
+`scenario_line()` are on both types. `Display` renders the step location's path
+when present and the scenario path otherwise; neither reads a path out of an
+`ExecutionError`, and no accessor derives one by parsing an error string.
+Branch on `failure.site()` when the kind of failure matters.
+
+`crates/rstest-bdd/src/execution/error/shape_tests.rs` destructures every
+released runtime-error shape without `..`. If it fails to compile, a variant or
+field was added to `ExecutionError`, `StepError`, `MissingFixturesDetails`, or
+`StepExecutionRequest`; do not widen the tripwire. Carry the new information on
+the runner's outcome instead, or record why the released shape must change.
+`runner/tests/surface.rs` polices the other direction: no frontend word may
+appear in the runner's non-comment text.
+
+The focused commands for a change to this layer are:
+
+```plaintext
+cargo nextest run -p rstest-bdd -E 'binary(runner_sources)'
+cargo nextest run -p rstest-bdd -E 'binary(runner_sequence_props)' --no-capture
+cargo nextest run -p rstest-bdd -E 'test(/runner::/)'
+```
+
+`runner_sources` holds the executed-run tables and the source-identity
+behavioural scenarios; `runner_sequence_props` holds the SRC-1..SRC-10
+properties and their corruption controls; the `runner::` filter covers the
+fold, rendering, and contract unit tests. The property suite pins its case
+budget and seed, so its classification floors are exact rather than statistical.
+
 ### Why runner tests are integration tests (D21)
 
 Any test that calls `run_scenario` or `run_scenario_async` must live in

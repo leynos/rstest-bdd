@@ -2596,9 +2596,10 @@ The steps are looked up in the same inventory the Gherkin macros register into,
 so a plan runs ordinary `#[given]`/`#[when]`/`#[then]` definitions;
 `StepInvocation` also carries an optional docstring and data table. `source` is
 whatever identifier the frontend supplies — it is a path to the runner, not a
-filesystem path it will open — and each step keeps the line it was given, so an
-outcome can be reported against the frontend's document rather than against a
-`.feature` file that never existed.
+filesystem path it will open. Each step keeps the path, line, and optional
+column it was given, and the plan's own scenario line travels with the outcome,
+so a result can be reported against the frontend's document rather than against
+a `.feature` file that never existed.
 
 ### Reading the outcome
 
@@ -2638,12 +2639,73 @@ logged as a warning instead, because an outcome with two failure channels would
 leave no way to tell which was primary.
 
 `ScenarioFailure` implements `Display` and `std::error::Error`, so the
-`println!` above is the whole of what a reporter needs. Rendering an outcome
-rather than a failure — `format!("{outcome}")` — carries the plan's own source
-path, which is the same one the accessors return; a `ScenarioFailure` on its
-own has no plan-side location to prefer and falls back to the path its error
-recorded. The two agree in a real run, because the runner populates the error's
-field from the plan.
+`println!` above is the whole of what a reporter needs. Both it and
+`ScenarioOutcome` render the plan's own path — the failing step's when it has
+one, the scenario's otherwise — and never read a path back out of a runtime
+error.
+
+### Reading a failure's source identity
+
+A plan's scenario identity — the document path and, when supplied, the
+scenario's one-based line — is carried on every outcome and every folded
+failure. The terminal invocation's own location is carried on the outcome's
+terminal record and on the failure the fold returns. Columns are optional,
+one-based, and counted in Unicode scalar values; a frontend converting a byte
+offset must count characters first:
+
+```rust,no_run
+# use rstest_bdd::{StepContext, StepKeyword};
+# use rstest_bdd::runner::{
+#     ScenarioPlanBuilder, ScenarioScope, SourceLocation, StepInvocation, run_scenario,
+# };
+let line_text = "  Given a calculator";
+let byte = line_text.find("Given").expect("the line contains the keyword");
+let column = u32::try_from(
+    line_text.get(..byte).map_or(0, |prefix| prefix.chars().count()) + 1,
+)
+.expect("the column fits in u32");
+
+let step = StepInvocation::new(StepKeyword::Given, "a calculator")
+    .at(SourceLocation::new_static("notes/arithmetic.md", 43, Some(column)));
+let plan = ScenarioPlanBuilder::new("Add two numbers", "notes/arithmetic.md")
+    .at_line(42)
+    .step(step)
+    .build();
+let mut context = StepContext::default();
+let outcome = run_scenario(&plan, ScenarioScope::new(&mut context));
+
+// Before folding: the invocation that ended the run, when there was one.
+if let Some(source) = outcome.terminal_source() {
+    println!(
+        "{}:{} (column {:?})",
+        source.path(),
+        source.line(),
+        source.column()
+    );
+}
+if let Err(failure) = outcome.into_harness_result() {
+    // The step-level location survives the fold.
+    if let Some(source) = failure.step_source() {
+        println!("failed at {}:{}", source.path(), source.line());
+    }
+    // The scenario's document survives even a failure with no located step.
+    println!("in {}", failure.scenario_path());
+    if let Some(line) = failure.scenario_line() {
+        println!("scenario declared at line {line}");
+    }
+    if let Some(skip) = failure.skip() {
+        println!("forced skip at step {}", skip.at());
+    }
+}
+```
+
+`ScenarioFailure` is opaque, so branch on `failure.site()` rather than
+destructuring it. `FailureSite::Step(index)` and
+`FailureSite::ForcedSkip(index)` name `plan.steps()[index]`, which is the join
+key for a frontend that keeps a richer source map — byte ranges, for example —
+without forcing that map into `SourceLocation`. Rendered messages carry the
+path but not the line or column until the source-neutral message lands; read
+the accessors for coordinates.
 
 ### Deciding whether a run passes a suite
 
