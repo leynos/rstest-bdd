@@ -121,12 +121,25 @@ permission from them.
 - [x] (2026-12-09) Pass `make check-fmt`, `make markdownlint`, the focused
   macros and row-tag suites, and all eleven `make lint` steps on the frozen
   working tree (HEAD `8054dca2`, tree fingerprint `465f7bc5`).
+- [x] (2026-12-09) Run both macro entry points across unfiltered, filtered,
+  and placeholder-free shapes under both policies in a shared bounded child
+  matrix (twelve cases each), asserting full case names and counts.
+- [x] (2026-12-09) Keep ordinary discovery inert behind a child marker; the
+  serialized collector and fail-on-skipped fixtures enable a thread-local
+  marker on their own thread.
+- [x] (2026-12-09) Bound retained child output during capture: an 8 MiB
+  default per stream in the nested-cargo drain, and 32 KiB per stream in the
+  row-tag matrix.
+- [x] (2026-12-09) Add release-note and migration guidance for
+  Examples-level `@allow_skipped`.
 - [ ] (2026-12-09) Run `make test` to completion. Two local windows reached
   `prepare-nested-fixtures`, but the nested `cargo bdd steps` child hit the
   harness's own 1500 s wall-clock bound under shared compile-admission
   starvation (349 requests queued), with empty child output and no assertion
-  failure. Hosted CI carries the full-suite evidence; see the verification
-  plan's residual gap.
+  failure. The equivalent evidence is recorded in the verification plan: hosted
+  CI run 48334365326 is green (including the all-features suite and doctests),
+  and the no-default leg passes 750/750 tests locally with only the three
+  host-bound nested-cargo binaries excluded.
 
 ## Surprises & discoveries
 
@@ -149,6 +162,11 @@ permission from them.
   for tens of minutes while other agents' long compiles occupy the slots. A
   build reporting that it waits for a compile slot or a file lock is queued,
   not hung; starting a second build lengthens the queue.
+- Generated cases that skip during ordinary discovery can fail a normal suite
+  when the ambient fail-on-skipped policy is enabled. A child marker keeps
+  those steps inert outside the matrix.
+- A size check after capture does not bound memory: the unbounded drain
+  channel can grow while the child runs. The cap must apply in the reader.
 
 ## Decision log
 
@@ -171,6 +189,13 @@ permission from them.
   `ScenarioTokenInputs`, so plain and harness assembly share one input and
   neither can be called with a mismatched policy. In the behavioural harness,
   carry the name, tags, and block class as `CaseContext` for the same reason.
+- D8: Mark matrix children with an environment marker. Ordinary discovery
+  leaves the skipping steps inert, while the matrix children apply the policy;
+  the serialized collector and fail-on-skipped fixtures enable a thread-local
+  marker on their own thread instead of mutating process state for others.
+- D9: Cap retained child output in the pipe reader, not after collection. The
+  reader keeps draining after the cap so the child never blocks on a full pipe;
+  a post-capture check alone cannot bound memory.
 
 ## Outcomes & retrospective
 
@@ -190,8 +215,10 @@ windows reached `prepare-nested-fixtures`, where the nested `cargo bdd steps`
 child hit the harness's own 1500 s wall-clock bound while hundreds of compile
 requests waited in the shared admission queue; the child produced no output and
 no assertion failed. This is the host's documented admission starvation, not a
-defect in this change. The hosted CI test matrix is the full-suite evidence for
-this candidate.
+defect in this change. Hosted CI run 48334365326 is green on the assessed head,
+including the all-features workspace suite and doctests, on Linux and Windows;
+the no-default leg passes 750/750 tests locally with only the three nested
+binaries whose preparation exceeds the host's wall-clock bounds excluded.
 
 ## Conformance basis
 
@@ -222,11 +249,18 @@ this candidate.
     substituted steps, and metadata together.
   - The collector matrix covers exact report tags, status, and forced failure
     for both blocks under both policies.
-  - The `scenarios!` harness covers metadata and report parity, a passed report,
-    and a bypassed trailing step.
-  - The child-process matrix runs the generated `rstest` cases with
-    `RSTEST_BDD_FAIL_ON_SKIPPED` enabled and disabled and checks the case
-    outcomes.
+  - Both macro entry points run twelve child-process cases covering the
+    unfiltered, optional-filtered, required-filtered, and placeholder-free
+    shapes under both policies. Each child is bounded at 120 s with a 32 KiB
+    per-stream capture cap, and the matrix asserts full libtest case names and
+    the selected case count.
+  - The `scenarios!` harness catches a forced-failure panic, asserts the exact
+    tag set, skip reason, skip policy, and provider before resuming the panic,
+    and checks the bypass record's row-specific tags. Ordinary discovery stays
+    inert behind a child marker.
+  - `RSTEST_BDD_FAIL_ON_SKIPPED` is set only for matrix children; the
+    serialized collector and fail-on-skipped fixtures use a thread-local
+    marker instead of changing process-wide behaviour for other tests.
 - Non-vacuity: the optional and required blocks carry disjoint tags, the blank
   row precedes a surviving row, the filtered run removes an earlier block, and
   the enabled child run must fail on the required case while the optional case
@@ -241,8 +275,20 @@ this candidate.
      `/tmp/test-issue-1013-gates-resume1.out`; `build-limits-status` reports
      `healthy` with 4/4 slots held and hundreds of requests waiting). This host
      failure is documented in project memory as pre-existing at unchanged
-     heads. All other deterministic local gates pass, and hosted CI provides
-     the full-suite evidence.
+     heads. The equivalent evidence is: hosted CI run 48334365326 is green on
+     the assessed head (Linux all-features suite and workspace doctests,
+     Windows default and strict validation, both MSRV); the no-default leg
+     passes 750/750 tests locally with only the three nested-cargo binaries
+     whose preparation exceeds the host's nested wall-clock bounds excluded
+     (`/tmp/test-nodefault-leg-issue-1013.out`); and both row-tag matrices pass
+     with and without default features.
+  3. The accepted plan's red-stage check against pre-fix code was not run as a
+     separate worktree build because it needs the same nested fixture graph the
+     host currently starves. The matrix's policy control is the negative
+     witness: under the pre-fix scenario-wide policy, the optional row's exact
+     tag set would omit `@allow_skipped`, so its forced-failure assertion would
+     fail while the required row passes. The behavioural matrix asserts the
+     inverse.
 
 ## Revision note
 
@@ -250,5 +296,10 @@ Initial revision, 2026-12-08: recorded the implemented milestones, the
 decisions taken during implementation, the CI and CodeScene findings and their
 fixes, and the verification evidence. No remaining work is planned in this
 ExecPlan.
+
+Revision 2, 2026-12-09: recorded the rebase onto the moved `main`, the
+both-entry-point child matrices, the child-marker isolation, the in-reader
+output cap, the migration guidance, and the equivalent evidence for the
+no-default leg and hosted CI.
 
 [issue-comment]: https://github.com/leynos/rstest-bdd/issues/1013#issuecomment-7527489648

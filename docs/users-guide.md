@@ -2409,6 +2409,11 @@ Scenario Outline: Check <provider>
     | stable   |
 ```
 
+Before this release, an `@allow_skipped` tag on an `Examples:` block had no
+effect, so a tagged row that skipped still failed under `fail_on_skipped`.
+Tagged rows now pass. Remove the tag from the block to keep those rows failing;
+a feature or scenario `@allow_skipped` tag still permits every row.
+
 To record the step definitions bypassed by a skip, build a `BypassedScenario`
 descriptor and pass the bypassed steps to `record_bypassed_steps`:
 

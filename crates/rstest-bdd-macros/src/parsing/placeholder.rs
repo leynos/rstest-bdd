@@ -101,8 +101,14 @@ pub fn substitute_placeholders(
 /// # Examples
 ///
 /// ```rust,ignore
-/// assert!(contains_placeholders("I have <count> items"));
-/// assert!(!contains_placeholders("I have 5 items"));
+/// assert!(
+///     contains_placeholders("I have <count> items"),
+///     "a named placeholder should be detected",
+/// );
+/// assert!(
+///     !contains_placeholders("I have 5 items"),
+///     "plain text should not be treated as a placeholder",
+/// );
 /// ```
 pub fn contains_placeholders(text: &str) -> bool { PLACEHOLDER_RE.is_match(text) }
 

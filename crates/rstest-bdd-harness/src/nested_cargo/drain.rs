@@ -25,15 +25,19 @@ pub(super) struct Drain {
 }
 
 impl Drain {
-    /// Start draining `pipe` and return without waiting for output.
+    /// Start draining `pipe`, retaining at most `limit` bytes.
     ///
-    /// The reader thread is detached: it ends when the pipe reaches EOF or
-    /// when the receiver is dropped, and nothing here waits for either.
-    pub(super) fn spawn(pipe: impl Read + Send + 'static) -> Self {
+    /// Once the limit is reached the reader keeps consuming the pipe but
+    /// discards further bytes. Consuming to EOF matters: a child that writes
+    /// after the cap would otherwise block on a full pipe and never reach its
+    /// own exit. The retained output is what a caller can report; the bound
+    /// applies while the child runs, not only after collection returns.
+    pub(super) fn spawn_with_limit(pipe: impl Read + Send + 'static, limit: usize) -> Self {
         let (sender, chunks) = channel();
         let _ = thread::spawn(move || {
             let mut pipe = pipe;
             let mut buffer = [0_u8; CHUNK];
+            let mut remaining = limit;
             loop {
                 match pipe.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
@@ -41,8 +45,15 @@ impl Drain {
                         let Some(chunk) = buffer.get(..read) else {
                             break;
                         };
-                        if sender.send(chunk.to_vec()).is_err() {
-                            break;
+                        let take = read.min(remaining);
+                        if take > 0 {
+                            let Some(retained) = chunk.get(..take) else {
+                                break;
+                            };
+                            if sender.send(retained.to_vec()).is_err() {
+                                break;
+                            }
+                            remaining -= take;
                         }
                     }
                 }
@@ -72,7 +83,7 @@ impl Drain {
 mod tests {
     //! Draining behaviour that does not need a real child process.
     //!
-    //! Exercises [`Drain::spawn`] and [`Drain::collect_until`] from the parent
+    //! Exercises [`Drain::spawn_with_limit`] and [`Drain::collect_until`] from the parent
     //! [`drain`](super) module against an `std::io` pipe the case writes to
     //! itself, which is how the two halves of the contract are tested without a
     //! child: a reader that reaches EOF returns everything buffered, and one
@@ -91,8 +102,18 @@ mod tests {
     #[test]
     fn collect_until_returns_buffered_output_at_eof() {
         let (reader, mut writer) = std::io::pipe().expect("pipe");
-        let mut drain = Drain::spawn(reader);
+        let mut drain = Drain::spawn_with_limit(reader, usize::MAX);
         writer.write_all(b"hello").expect("write");
+        drop(writer);
+        let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
+        assert_eq!(collected, b"hello");
+    }
+
+    #[test]
+    fn collect_until_retains_at_most_the_configured_limit() {
+        let (reader, mut writer) = std::io::pipe().expect("pipe");
+        let mut drain = Drain::spawn_with_limit(reader, 5);
+        writer.write_all(b"hello world").expect("write");
         drop(writer);
         let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
         assert_eq!(collected, b"hello");
@@ -113,7 +134,7 @@ mod tests {
         // open — does a second, bounded collection assert that nothing further
         // arrives and that the bound is prompt.
         let (reader, mut writer) = std::io::pipe().expect("pipe");
-        let mut drain = Drain::spawn(reader);
+        let mut drain = Drain::spawn_with_limit(reader, usize::MAX);
         writer.write_all(b"partial").expect("write");
 
         let collected = drain.collect_until(Instant::now() + Duration::from_secs(30));

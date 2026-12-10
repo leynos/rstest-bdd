@@ -1,22 +1,63 @@
 //! Skip fixtures, steps, and scenario declarations.
 
+use std::cell::Cell;
+
 use rstest::fixture;
 use rstest_bdd as bdd;
 use rstest_bdd_macros::{given, scenario, then};
 use serial_test::serial;
 
+thread_local! {
+    /// Whether the matrix steps should skip on the current thread.
+    static MATRIX_MARKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Enables the matrix steps for the current thread and restores it on drop.
+///
+/// The marker is thread-local so a serialized direct-call test can exercise
+/// the skipping steps without making the generated tests on other threads
+/// apply a skip policy during ordinary discovery.
+pub(super) struct MatrixMarkerGuard {
+    /// Marker state before this guard was created.
+    previous: bool,
+}
+
+impl MatrixMarkerGuard {
+    /// Enable the marker on the current thread.
+    pub(super) fn enable() -> Self {
+        let previous = MATRIX_MARKER.with(|marker| marker.replace(true));
+        Self { previous }
+    }
+}
+
+impl Drop for MatrixMarkerGuard {
+    fn drop(&mut self) { MATRIX_MARKER.with(|marker| marker.set(self.previous)); }
+}
+
+/// Whether the skipping steps should run on this process or thread.
+fn matrix_enabled() -> bool {
+    super::row_tag_child_matrix::is_child_env() || MATRIX_MARKER.with(Cell::get)
+}
+
 #[must_use]
-pub struct FailOnSkippedGuard;
+pub struct FailOnSkippedGuard {
+    /// Enables the matrix steps for the guard's thread.
+    _marker: MatrixMarkerGuard,
+}
 
 impl FailOnSkippedGuard {
     pub(super) fn enable() -> Self {
         bdd::config::set_fail_on_skipped(true);
-        Self
+        Self {
+            _marker: MatrixMarkerGuard::enable(),
+        }
     }
 
     pub(super) fn disable() -> Self {
         bdd::config::set_fail_on_skipped(false);
-        Self
+        Self {
+            _marker: MatrixMarkerGuard::enable(),
+        }
     }
 }
 
@@ -46,11 +87,17 @@ pub(super) fn assert_feature_path_suffix(actual: &str, expected_suffix: &str) {
 
 #[given("a scenario will be skipped")]
 fn skip_scenario() {
+    if !matrix_enabled() {
+        return;
+    }
     bdd::skip!("skip requested for coverage");
 }
 
 #[given("the {provider} integration is unavailable")]
 fn unavailable_integration(provider: String) {
+    if !matrix_enabled() {
+        return;
+    }
     let message = format!("{provider} integration is unavailable");
     drop(provider);
     bdd::skip!(message);
@@ -58,6 +105,9 @@ fn unavailable_integration(provider: String) {
 
 #[given("a scenario will skip without a message")]
 fn skip_scenario_without_message() {
+    if !matrix_enabled() {
+        return;
+    }
     bdd::skip!();
 }
 
@@ -66,6 +116,9 @@ fn scenario_completes_successfully() {}
 
 #[then("a trailing step executes")]
 fn trailing_step_should_not_run() {
+    if !matrix_enabled() {
+        return;
+    }
     panic!("trailing step should not execute after a skip request");
 }
 

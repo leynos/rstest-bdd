@@ -69,6 +69,14 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
     run_bounded_with_timeout(cmd, CHILD_TIMEOUT)
 }
 
+/// Default per-stream cap on retained child output.
+///
+/// Nested Cargo can be verbose, but a caller that only reports a failure needs
+/// far less. The cap applies while the child runs, so a noisy child cannot
+/// grow memory without bound; the reader keeps draining the pipe after the cap
+/// so the child never blocks on a full pipe.
+pub const DEFAULT_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
+
 /// [`run_bounded`] with an explicit timeout, for callers that size their own
 /// bound.
 ///
@@ -76,6 +84,23 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 ///
 /// As [`run_bounded`].
 pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
+    run_bounded_with_timeout_and_output_limit(cmd, timeout, DEFAULT_OUTPUT_LIMIT)
+}
+
+/// [`run_bounded_with_timeout`] with an explicit per-stream output cap.
+///
+/// The cap bounds retained output while the child runs; bytes beyond it are
+/// read and discarded. The returned [`Output`] never exceeds `output_limit`
+/// bytes per stream, including the output attached to a timeout error.
+///
+/// # Errors
+///
+/// As [`run_bounded`].
+pub fn run_bounded_with_timeout_and_output_limit(
+    cmd: &mut Command,
+    timeout: Duration,
+    output_limit: usize,
+) -> io::Result<Output> {
     let mut child = Spawned::spawn(cmd)?;
     let Some(stdout_pipe) = child.take_stdout() else {
         return Err(broken_pipe("stdout"));
@@ -83,8 +108,8 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
     let Some(stderr_pipe) = child.take_stderr() else {
         return Err(broken_pipe("stderr"));
     };
-    let mut stdout = Drain::spawn(stdout_pipe);
-    let mut stderr = Drain::spawn(stderr_pipe);
+    let mut stdout = Drain::spawn_with_limit(stdout_pipe, output_limit);
+    let mut stderr = Drain::spawn_with_limit(stderr_pipe, output_limit);
 
     match wait_bounded(&mut child, timeout) {
         Outcome::Exited(status) => Ok(Output {
