@@ -199,7 +199,7 @@ fn index_disk_backed_feature(
 mod tests {
     //! Tests for background deferred-save replay results.
 
-    use std::future::pending;
+    use std::{future::pending, path::Path};
 
     use async_lsp::ClientSocket;
     use metrics::with_local_recorder;
@@ -232,16 +232,27 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn stale_replay_does_not_replace_the_current_workspace_task() {
-        let mut state = ServerState::new(ServerConfig::default());
-        let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
-        let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
+    /// Channels and handle for the spawned workspace task under test.
+    struct StaleReplayTask {
+        /// Signals that the task has started.
+        started: oneshot::Receiver<()>,
+        /// Requests a liveness acknowledgement from the task.
+        liveness_sender: oneshot::Sender<()>,
+        /// Receives the liveness acknowledgement.
+        ack: oneshot::Receiver<()>,
+        /// Resolves when the task is dropped.
+        cancelled: oneshot::Receiver<()>,
+        /// The spawned task's handle.
+        handle: tokio::task::JoinHandle<()>,
+    }
+
+    /// Spawn a workspace task that answers one liveness ping before parking.
+    fn spawn_stale_replay_task() -> StaleReplayTask {
         let (started_sender, started) = oneshot::channel();
         let (liveness_sender, liveness) = oneshot::channel::<()>();
         let (ack_sender, ack) = oneshot::channel::<()>();
         let (cancelled_sender, cancelled) = oneshot::channel();
-        let task = tokio::spawn(async move {
+        let handle = tokio::spawn(async move {
             let _guard = CancellationSignal(Some(cancelled_sender));
             if started_sender.send(()).is_err() {
                 return;
@@ -254,41 +265,37 @@ mod tests {
             }
             pending::<()>().await;
         });
-        state.workspace_lifecycle_mut().replace_task(task);
-        assert!(
-            started.await.is_ok(),
-            "the workspace task should start before the stale replay"
-        );
-        let path = PathBuf::from("stale.feature");
-        let index = index_feature_source(path.clone(), "Feature: stale\n")
+        StaleReplayTask {
+            started,
+            liveness_sender,
+            ack,
+            cancelled,
+            handle,
+        }
+    }
+
+    /// Apply a stale deferred-save replay result to `state`.
+    fn apply_stale_replay(state: &mut ServerState, stale_id: u64, path: &Path) {
+        let index = index_feature_source(path.to_path_buf(), "Feature: stale\n")
             .expect("feature source should index");
 
         handle_deferred_document_saves_indexed(
-            &mut state,
+            state,
             DeferredDocumentSavesIndexed {
-                initialization_id: stale_initialization_id,
+                initialization_id: stale_id,
                 results: vec![DeferredDocumentSaveIndex::Feature {
-                    path: path.clone(),
+                    path: path.to_path_buf(),
                     result: Ok(index),
                 }],
             },
         );
+    }
 
-        assert!(
-            state
-                .workspace_lifecycle()
-                .is_current(current_initialization_id)
-        );
-        assert!(state.feature_index(&path).is_none());
-
-        liveness_sender
-            .send(())
-            .expect("the current task should still await its liveness ping");
-        assert!(
-            ack.await.is_ok(),
-            "the stale replay must leave the current task running"
-        );
-
+    /// Prove the retained task is aborted by the retry within a fixed bound.
+    async fn assert_retry_aborts_retained_task(
+        state: &mut ServerState,
+        cancelled: oneshot::Receiver<()>,
+    ) {
         let retained = state.workspace_lifecycle_mut().take_task();
         assert!(
             retained.is_some(),
@@ -316,5 +323,38 @@ mod tests {
                 panic!("the retry did not abort the retained task within five seconds");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn stale_replay_does_not_replace_the_current_workspace_task() {
+        let mut state = ServerState::new(ServerConfig::default());
+        let stale_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
+        let current_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
+        let task = spawn_stale_replay_task();
+        state.workspace_lifecycle_mut().replace_task(task.handle);
+        assert!(
+            task.started.await.is_ok(),
+            "the workspace task should start before the stale replay"
+        );
+        let path = PathBuf::from("stale.feature");
+
+        apply_stale_replay(&mut state, stale_initialization_id, &path);
+
+        assert!(
+            state
+                .workspace_lifecycle()
+                .is_current(current_initialization_id)
+        );
+        assert!(state.feature_index(&path).is_none());
+
+        task.liveness_sender
+            .send(())
+            .expect("the current task should still await its liveness ping");
+        assert!(
+            task.ack.await.is_ok(),
+            "the stale replay must leave the current task running"
+        );
+
+        assert_retry_aborts_retained_task(&mut state, task.cancelled).await;
     }
 }
