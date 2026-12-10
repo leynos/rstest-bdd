@@ -1,0 +1,216 @@
+//! Unit tests for the staged `#[scenario]` expansion.
+//!
+//! The tests exercise the selection, validation, and fallibility-guard stages
+//! directly, so a defect that previously hid inside `try_scenario` now names
+//! the stage that owns it.
+
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs::Dir};
+use proc_macro2::Span;
+use syn::LitStr;
+use tempfile::TempDir;
+
+use super::{resolve_fixture_setup, select_scenario_data, validate_selected_scenario};
+#[cfg(feature = "compile-time-validation")]
+use crate::{
+    StepKeyword,
+    validation::steps::{clear_registered_steps_for_tests, register_step},
+};
+use crate::{
+    codegen::scenario::ScenarioReturnKind,
+    macros::scenario::args::{ScenarioArgs, ScenarioSelector},
+};
+
+/// Write a feature file inside the crate so rebuild tracking shares its drive.
+fn write_feature(contents: &str) -> std::io::Result<(TempDir, Utf8PathBuf)> {
+    let temp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
+    let dir = Dir::open_ambient_dir(temp.path(), ambient_authority())?;
+    dir.write("example.feature", contents)?;
+    let path = Utf8PathBuf::from_path_buf(temp.path().join("example.feature")).map_err(|path| {
+        std::io::Error::other(format!("fixture path is not UTF-8: {}", path.display()))
+    })?;
+    Ok((temp, path))
+}
+
+fn scenario_args(path: &Utf8Path, selector: Option<ScenarioSelector>) -> ScenarioArgs {
+    ScenarioArgs {
+        path: LitStr::new(path.as_str(), Span::call_site()),
+        selector,
+        tag_filter: None,
+        harness: None,
+        attributes: None,
+        libraries: None,
+    }
+}
+
+/// Build a case-sensitive scenario-title selector for the given name.
+fn named_selector(name: &str) -> ScenarioSelector {
+    ScenarioSelector::Name {
+        value: name.to_owned(),
+        span: Span::call_site(),
+    }
+}
+
+#[test]
+fn selects_the_named_scenario_and_renders_its_feature_path() -> Result<(), String> {
+    let (_temp, path) = write_feature(concat!(
+        "Feature: demo\n",
+        " Scenario: first\n",
+        "   Given a step\n",
+        " Scenario: second\n",
+        "   Given another step\n",
+    ))
+    .map_err(|error| error.to_string())?;
+
+    let selected = select_scenario_data(&scenario_args(&path, Some(named_selector("second"))))
+        .map_err(|tokens| tokens.to_string())?;
+
+    assert_eq!(
+        selected.data.name, "second",
+        "the name selector should bind the matching scenario"
+    );
+    assert!(
+        selected.feature_path.ends_with("example.feature"),
+        "the embedded feature path should name the selected file: {}",
+        selected.feature_path
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_a_scenario_name_that_matches_nothing() -> Result<(), String> {
+    let (_temp, path) = write_feature(concat!(
+        "Feature: demo\n",
+        " Scenario: first\n",
+        "   Given a step\n",
+    ))
+    .map_err(|error| error.to_string())?;
+
+    let Err(error) = select_scenario_data(&scenario_args(&path, Some(named_selector("missing"))))
+    else {
+        panic!("an unknown scenario name must be rejected");
+    };
+    let rendered = error.to_string();
+
+    assert!(
+        rendered.contains("not found"),
+        "the diagnostic should report a missing scenario: {rendered}"
+    );
+    assert!(
+        rendered.contains("available titles"),
+        "the diagnostic should list the available titles: {rendered}"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+fn accepts_an_outline_whose_placeholders_match_the_headers() -> Result<(), String> {
+    #[cfg(feature = "compile-time-validation")]
+    {
+        clear_registered_steps_for_tests();
+        register_step(
+            StepKeyword::Given,
+            &LitStr::new("a value {value}", Span::call_site()),
+        );
+    }
+    let (_temp, path) = write_feature(concat!(
+        "Feature: demo\n",
+        " Scenario Outline: outline\n",
+        "   Given a value <value>\n",
+        "   Examples:\n",
+        "     | value |\n",
+        "     | one   |\n",
+    ))
+    .map_err(|error| error.to_string())?;
+    let selected =
+        select_scenario_data(&scenario_args(&path, None)).map_err(|tokens| tokens.to_string())?;
+    let mut sig: syn::Signature = syn::parse_quote! {
+        fn outline(value: &'static str)
+    };
+
+    validate_selected_scenario(&selected.data, &mut sig, None)
+        .map_err(|tokens| tokens.to_string())?;
+    #[cfg(feature = "compile-time-validation")]
+    clear_registered_steps_for_tests();
+
+    let has_case_attribute = sig.inputs.iter().any(|arg| match arg {
+        syn::FnArg::Typed(pat_ty) => pat_ty.attrs.iter().any(|attr| attr.path().is_ident("case")),
+        syn::FnArg::Receiver(_) => false,
+    });
+    assert!(
+        has_case_attribute,
+        "outline expansion should mark the Examples column parameter with #[case]"
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_a_placeholder_absent_from_the_examples_headers() -> Result<(), String> {
+    let (_temp, path) = write_feature(concat!(
+        "Feature: demo\n",
+        " Scenario Outline: outline\n",
+        "   Given a value <missing>\n",
+        "   Examples:\n",
+        "     | value |\n",
+        "     | one   |\n",
+    ))
+    .map_err(|error| error.to_string())?;
+    let selected =
+        select_scenario_data(&scenario_args(&path, None)).map_err(|tokens| tokens.to_string())?;
+    let mut sig: syn::Signature = syn::parse_quote! {
+        fn outline(value: &'static str)
+    };
+
+    let Err(error) = validate_selected_scenario(&selected.data, &mut sig, None) else {
+        panic!("a placeholder without a matching header must be rejected");
+    };
+    let rendered = error.to_string();
+
+    assert!(
+        rendered.contains("Placeholder"),
+        "the diagnostic should name the placeholder: {rendered}"
+    );
+    assert!(
+        rendered.contains("missing"),
+        "the diagnostic should name the offending column: {rendered}"
+    );
+    Ok(())
+}
+
+#[test]
+fn accepts_a_fallible_fixture_with_a_fallible_return() -> Result<(), String> {
+    let mut sig: syn::Signature = syn::parse_quote! {
+        fn scenario(world: Result<MyWorld, String>) -> Result<(), String>
+    };
+
+    let setup = resolve_fixture_setup(&mut sig, ScenarioReturnKind::ResultUnit)
+        .map_err(|tokens| tokens.to_string())?;
+
+    assert!(
+        setup.has_result_fixtures,
+        "the result-typed fixture should be recorded as fallible"
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_a_fallible_fixture_with_a_unit_return() {
+    let mut sig: syn::Signature = syn::parse_quote! {
+        fn scenario(world: Result<MyWorld, String>)
+    };
+
+    let Err(error) = resolve_fixture_setup(&mut sig, ScenarioReturnKind::Unit) else {
+        panic!("a result-typed fixture with a unit return must be rejected");
+    };
+    let rendered = error.to_string();
+
+    assert!(
+        rendered.contains("fallible fixtures"),
+        "the diagnostic should name fallible fixtures: {rendered}"
+    );
+    assert!(
+        rendered.contains("must return"),
+        "the diagnostic should state the required return shape: {rendered}"
+    );
+}
