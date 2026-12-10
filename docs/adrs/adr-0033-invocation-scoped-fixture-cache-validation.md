@@ -1,0 +1,141 @@
+# Architectural decision record (ADR) 0033: Validate the fixture package cache once per test invocation
+
+## Status
+
+Accepted (2026-12-10): one `make test` invocation validates the locked, offline
+fixture package cache once and hands its Nextest children an invocation-scoped
+receipt. Setup commands reuse the receipt only while the resolved Cargo home,
+every covered manifest, and every covered lockfile still match; every other
+case revalidates offline.
+
+## Date
+
+2026-12-10.
+
+## Context and problem statement
+
+ADR-0030 makes the prefetch the only online step in the test route and has the
+Nextest setup scripts validate the warmed cache with
+`cargo fetch --locked --offline` before any test binary starts. Each of those
+fetches takes Cargo's package-cache lock, which every repository and agent on
+the host shares.
+
+`make test` runs four Nextest invocations: a preparation pass and a test pass
+for the all-features workspace, then the same pair for the `rstest-bdd`
+`--no-default-features` lane. Nextest applies the default profile's setup
+scripts to every invocation, so one `make test` executed the nine fetches 36
+times. At revision `359aa95f` the first nine took 872.682 s (14m33s) on a
+contended development host, with package-cache lock waits in the log; the same
+nine completed in 1.794 s total on a quiet Linux host. The fetches download
+nothing when the cache is warm and build nothing, so the cost is almost
+entirely lock waiting.
+
+The question is how to validate once per `make test` without weakening the
+standalone cold-cache guard, introducing a persistent "cache is warm" marker,
+or allowing a missing or stale marker to skip validation.
+
+## Decision drivers
+
+- A direct `cargo nextest run` against a cold cache must still fail before any
+  test starts, and a missing dependency must never become a pass.
+- Every Cargo invocation made at test time must remain locked and offline.
+- The hand-off must be scoped to one invocation and must match the inputs that
+  decide whether the warmed cache answers the same resolution.
+- Missing, unreadable, or mismatched evidence must revalidate, not skip.
+- Nextest reads a static configuration; the solution cannot depend on a
+  generated profile or a flag that silently removes the scripts.
+- The four Nextest passes and both feature selections must not change.
+
+## Options considered
+
+### Option A: a profile or flag that skips the setup scripts
+
+Rejected. Nextest inherits `profile.default.scripts` into custom profiles, and
+a skip that is not input-sensitive would also remove the guard from direct runs
+that use the same profile. A generated configuration could be made
+invocation-scoped, but it would duplicate or replace the repository
+configuration and would leave no evidence that the cache the children use is
+the one that was validated.
+
+### Option B: a persistent cache-warm marker
+
+Rejected. A marker that outlives the invocation can attest to a different Cargo
+home, a different manifest, or a lockfile that changed after it was written.
+Treating it as sufficient would turn a stale file into a skipped check.
+
+### Option C: an invocation-scoped receipt checked by the setup commands
+
+Accepted. The commands are the only extension point Nextest offers at run time,
+and they can read the process environment. One owner writes the evidence, and
+every consumer compares it with the inputs it is about to rely on.
+
+## Decision outcome
+
+`make test` validates the workspace root and every spawned fixture once, before
+its first Nextest invocation, by running the locked offline fetch for each and
+then writing an atomic JSON receipt. The receipt records a schema version, the
+resolved Cargo home, and, for each covered manifest, the repository-relative
+POSIX path and SHA-256 digest of both the manifest and its sibling `Cargo.lock`.
+
+The Makefile derives one receipt path per invocation from the parse-time shell
+PID and attaches it to the `test` target as a target-specific exported
+variable. Recursive `make` calls and the Nextest children inherit that path;
+standalone targets such as `make prepare-nested-fixtures` and
+`make nextest-run` do not, so their setup commands report no receipt and
+validate as before. The `test` recipe removes the receipt after its last gate.
+A receipt left behind by an interrupted run is never referenced by a later
+invocation because the path names a new PID.
+
+Each of the nine Nextest setup commands now invokes
+`scripts/validate_fixture_cache.py --setup-command --manifest-path <manifest>`.
+The validator loads the receipt named by `RSTEST_BDD_FIXTURE_CACHE_RECEIPT` and
+compares the recorded Cargo home, manifest set, and digests with the current
+evidence. On a match it exits without launching Cargo. On absence,
+malformation, or any mismatch it prints the reason and runs the same
+`cargo fetch --locked --offline --manifest-path <manifest>` the setup script
+ran before. No path through the validator skips that fetch without a complete
+match, and no path reaches the network.
+
+The manifest set is `discover_prefetched_manifests` in
+`fixture_lockfile_discovery.py`: the workspace root plus every discovered
+fixture a test route spawns, excluding the published-GPUI fixture no test
+builds. The literal Nextest list and the offline contract test use the same
+helper, so the owner cannot validate a different set from the one the children
+check.
+
+The setup commands launch the repository's pinned Python 3.14 through
+`uv run --no-project --offline`, so the shared modules load on every supported
+host and uv cannot download an interpreter during validation. The Makefile
+already requires both tools for `prefetch-fixture-deps`.
+
+Validation emits one machine-readable metrics record with the manifest count,
+the failure count, the run's elapsed milliseconds, and the outcome. The
+duration covers the offline validation only; it does not include nested
+compilation, compile admission, or the test runs that follow, so the two costs
+can be reported separately.
+
+## Consequences
+
+A single `make test` executes the nine offline fetches once instead of 36
+times. On a contended host the saving is proportional to the lock waits the
+repeated invocations would have paid; on a quiet host it is small, and no
+fourfold saving is claimed from the one measured batch.
+
+A standalone `cargo nextest run` behaves as it did: no receipt is present, so
+each setup command performs its own locked offline fetch. The coverage lanes
+and the mutation lane, which do not run `make test`, keep the same standalone
+behaviour.
+
+The setup commands now depend on `uv` and Python 3.14. Both are already
+required by the prefetch that must precede them, and the repository does not
+run Nextest on Windows, so no new platform is affected. A cache purge between
+the owner's validation and a child's run is not observable from hashes; the
+child's own offline Cargo call then fails without reaching the network rather
+than producing a false pass.
+
+## References
+
+- [Issue 1042](https://github.com/leynos/rstest-bdd/issues/1042).
+- [ADR-0030](adr-0030-offline-nested-cargo-test-contract.md).
+- [Developers' guide: test-spawned Cargo must run offline](../developers-guide.md#test-spawned-cargo-must-run-offline-adr-0030).
+- [Execution plan](../execplans/issue-1042-test-validate-the-offline-fixture-package-cache-once-per-make-test.md).

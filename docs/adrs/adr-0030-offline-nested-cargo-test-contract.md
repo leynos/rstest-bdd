@@ -12,6 +12,9 @@ withdrawn; the profile now has no documented exception. Whitaker's own UI tests
 already cover the lint's behaviour, so no test run under the proof profile
 starts a Dylint driver. The amendment below records the withdrawal.
 
+Amended by [ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md)
+(2026-12-10).
+
 ## Date
 
 2026-11-28 (amended 2026-12-07).
@@ -296,3 +299,24 @@ with warnings denied, so this repository's integration with the lint remains
 gated. What no longer exists is a consumer fixture that a network namespace
 could starve of a driver. The proof profile therefore needs no exception: every
 test run under it is expected to pass with no network.
+
+### 2026-12-10: one validation per `make test` invocation (ADR-0033)
+
+The requirement that every spawned manifest is validated with
+`--locked --offline` before any test binary starts is unchanged. What changes
+is how often one `make test` performs it: the suite has four Nextest
+invocations (two preparation passes and two test passes), and each inherited
+all nine setup scripts, so the same nine fetches ran 36 times and each paid the
+shared package-cache lock.
+
+The setup commands now call one shared validator. `make test` performs the
+locked, offline validation once for the invocation and writes an
+invocation-scoped receipt naming the resolved Cargo home and the SHA-256 of
+every covered manifest and lockfile. A setup command reuses the receipt only
+while those inputs still match; with no receipt, a malformed one, or any
+mismatch, it prints why and runs the same `cargo fetch --locked --offline` it
+ran before. A standalone `cargo nextest run`, the coverage lanes, and the
+mutation lane therefore keep the cold-cache guard unchanged.
+
+[ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md) records the
+receipt shape, the invocation-scoped lifetime, and the alternatives rejected.

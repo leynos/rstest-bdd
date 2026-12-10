@@ -4099,7 +4099,10 @@ records the three-layer contract:
   route spawns Cargo against, with `--locked`, and Nextest runs one setup
   script per manifest before any test binary starts. A cold cache therefore
   fails at the start of the run, naming the command, instead of becoming a
-  network request mid-test.
+  network request mid-test. One `make test` invocation validates that cache
+  once and hands its four Nextest runs an invocation-scoped receipt, so the
+  nine offline checks do not repeat in each run
+  ([ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)).
 - **Evidence at every repository-owned spawn.** Each command is built by a
   pure function whose argument list and environment a test asserts, so
   `--offline` (with `--locked` where the invocation compiles) and

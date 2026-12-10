@@ -5000,6 +5000,21 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   which does. Without it the baseline fails, because nothing has downloaded the
   crates the fixture lockfiles pin (`proc-macro-error-attr3` was the crate that
   surfaced it).
+- One `make test` validates this cache once, not once per Nextest invocation.
+  The suite starts four Nextest runs (two preparation passes and the two
+  matching test passes), and Nextest applies the default profile's setup
+  scripts to each. Before the first run, `make test` executes the locked,
+  offline fetch for every covered manifest once and writes an invocation-scoped
+  receipt (`scripts/validate_fixture_cache.py`,
+  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)). The
+  receipt records the resolved Cargo home and the SHA-256 of every manifest and
+  lockfile; each setup command reuses it only while those inputs match. A direct
+  `cargo nextest run`, the coverage lanes, and the mutation lane have no
+  receipt, so their setup commands run the same locked, offline fetch as
+  before. A missing, unreadable, or mismatched receipt revalidates offline
+  rather than skipping. The validation emits a
+  `fixture-cache-validation-metrics:` record whose `elapsed_ms` covers only
+  that validation, not nested compilation, compile admission, or the test runs.
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a
   lockfile still resolves against a full, online registry view and never passes
   `--offline` (a lockfile that only resolves from a partial cache would hide

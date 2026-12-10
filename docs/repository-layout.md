@@ -110,12 +110,18 @@ truth for requirements, design rationale, process notes, and planning.
 - The contract that keeps those two in step lives in
   [tests/workflow_contracts](../tests/workflow_contracts/):
   `offline_test_contract_test.py` pins the setup scripts against the manifests
-  tests spawn, and `offline_proof_contract_test.py` pins the wrapper profile
-  and the Linux lanes that select it.
+  tests spawn, `fixture_cache_handoff_test.py` executes the configured setup
+  commands and observes the Cargo argv they launch, and
+  `offline_proof_contract_test.py` pins the wrapper profile and the Linux lanes
+  that select it.
 - [.config](../.config/) contains tool configuration used by the local and CI
   workflows.
 - [scripts](../scripts/) contains repository automation and policy-enforcement
-  scripts. Tests for these scripts live in [scripts/tests](../scripts/tests/).
+  scripts. The locked, offline fixture-cache validation one `make test`
+  invocation performs lives in `scripts/validate_fixture_cache.py`, with the
+  invocation-scoped receipt evidence in `scripts/fixture_cache_receipt.py`; see
+  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md).
+  Tests for these scripts live in [scripts/tests](../scripts/tests/).
 - [.markdownlint-cli2.jsonc](../.markdownlint-cli2.jsonc) configures Markdown
   linting.
 - [.vale.ini](../.vale.ini) configures prose linting.
