@@ -3,7 +3,7 @@
 This ExecPlan is a living document. Keep `Progress`, `Surprises & discoveries`,
 `Decision log`, and `Outcomes & retrospective` current as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-762-rstest-bdd-macros-stage-try-scenario-like-generate-scenario-test-instead-of-one-nine-concern-function`
@@ -75,13 +75,17 @@ diagnostic message, and every span stay byte-for-byte identical; the trybuild
 - [x] Rebased onto `664bd861` (main); adopted #763's two-phase fixture API by
   calling `bind_wildcard_fixtures` before `extract_function_fixtures` in the
   fixture stage. Rebased commit: `546c489b`.
-- [ ] Trybuild snapshots: the trybuild family was prepared and stamped, but
-  the UI-lints family exceeded its fixed 1500 s preparation bound under the
-  shared package-cache contention, and the timed run exhausted its 120-minute
-  local profile. This is an environment bound, not a code failure. The worktree
-  `target/` was then reclaimed during a session restart, so the warm trees are
-  gone; hosted CI is the authoritative run for this gate.
-- [ ] Full `make lint` and `make test` (hosted CI).
+- [x] Trybuild snapshots and the full workspace gates passed in hosted CI run
+  48621729214 at head `afbc0aff`: Linux default features (including
+  `make check-fmt`, `make lint`, the all-features coverage run, doctests, and
+  the no-default-features run), Windows default features, Windows
+  strict-compile-time-validation (after rerunning the infrastructure-only
+  `Setup Rust` failure), and MSRV 1.88/1.89. CodeRabbit's inspection reports
+  2,816 passed and 7 skipped in the all-features run.
+- [x] The literal `make test` recipe was not invoked in CI; the CI coverage,
+  doctest, and no-default-features steps are recorded as the accepted
+  substitute for this candidate, as requested by both hosted assessments.
+- [ ] Merge of PR #1044.
 
 ## Surprises & discoveries
 
@@ -119,6 +123,20 @@ diagnostic message, and every span stay byte-for-byte identical; the trybuild
   stage wraps its call so `try_scenario` reads as stages.
 - Put stage unit tests in `scenario/expansion/tests.rs` so both the module and
   its tests stay below 400 lines.
+
+## Outcomes & retrospective
+
+The `#[scenario]` expansion is now a thin orchestrator over named stages in
+`macros/scenario/expansion.rs`, with the staged artefacts carried by
+`ScenarioExpansion`. The shared contracts (`ScenarioConfig`,
+`generate_scenario_code`, `feature_tracking_item`) and every diagnostic message
+and span are unchanged; the exact-match trybuild snapshots passed in hosted CI.
+
+The local nested-Cargo gates could not complete while the shared compile
+admission queue was hundreds of requests deep. The `local-deep-queue`
+preparation profile extends the nextest period, but the inner 1500 s bound per
+nested command still requires incremental retries. Hosted CI is the reliable
+full-suite gate for this worktree.
 
 ## Verification plan
 
