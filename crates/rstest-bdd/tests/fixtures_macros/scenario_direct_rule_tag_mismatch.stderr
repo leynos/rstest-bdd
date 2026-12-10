@@ -1,5 +1,5 @@
 error: scenario at index 0 does not match tag expression `@rule-tag`; available tags: @feature-tag, @direct-tag
-  --> tests/fixtures_macros/scenario_direct_rule_tag_mismatch.rs:8:71
-   |
+ --> tests/fixtures_macros/scenario_direct_rule_tag_mismatch.rs:8:71
+  |
 8 | #[scenario(path = "rule_tag_not_inherited.feature", index = 0, tags = "@rule-tag")]
-   |                                                                       ^^^^^^^^^^^
+  |                                                                       ^^^^^^^^^^^
