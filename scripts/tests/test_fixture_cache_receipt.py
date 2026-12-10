@@ -15,16 +15,15 @@ from pathlib import Path
 
 import pytest
 from fixture_cache_receipt import (
+    INVOCATION_TAG_ENV_VAR,
     RECEIPT_SCHEMA_VERSION,
-    ReceiptError,
-    load_receipt,
+    cache_environment,
     manifest_digest,
     manifest_receipt_mismatch,
     receipt_mismatch,
-    resolve_cargo_home,
-    write_receipt,
 )
-from fixture_cache_test_support import receipt_for
+from fixture_cache_receipt_io import ReceiptError, load_receipt, write_receipt
+from fixture_cache_test_support import environment_for, receipt_for
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -105,6 +104,46 @@ def test_a_matching_receipt_is_reusable(synthetic_repo: Path, cargo_home: str) -
     assert reason is None, "unchanged inputs must leave the receipt reusable"
 
 
+def test_a_changed_workspace_manifest_invalidates_the_per_manifest_evidence(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A path-dependency manifest is part of every fixture's resolution."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(
+        synthetic_repo, synthetic_repo / "fixtures/alpha/Cargo.toml"
+    )
+    root_manifest = synthetic_repo / "Cargo.toml"
+    root_manifest.write_text(
+        root_manifest.read_text() + "\n# dependency edit\n", encoding="utf-8"
+    )
+
+    reason = manifest_receipt_mismatch(
+        recorded, environment_for(synthetic_repo, cargo_home), wanted
+    )
+
+    assert reason is not None, (
+        "a changed workspace manifest must invalidate a fixture's evidence"
+    )
+    assert "workspace" in reason, "the reason must name the dependency input"
+
+
+def test_a_changed_invocation_token_invalidates_the_evidence(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A receipt from another invocation cannot be reused by name alone."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(synthetic_repo, synthetic_repo / "Cargo.toml")
+    other = cache_environment(
+        synthetic_repo,
+        {"CARGO_HOME": cargo_home, INVOCATION_TAG_ENV_VAR: "another-invocation"},
+    )
+
+    reason = manifest_receipt_mismatch(recorded, other, wanted)
+
+    assert reason is not None, "a different invocation token must invalidate"
+    assert "token" in reason, "the reason must name the changed token"
+
+
 def test_per_manifest_evidence_accepts_a_covering_receipt(
     synthetic_repo: Path, cargo_home: str
 ) -> None:
@@ -114,7 +153,7 @@ def test_per_manifest_evidence_accepts_a_covering_receipt(
 
     reason = manifest_receipt_mismatch(
         recorded,
-        resolve_cargo_home({"CARGO_HOME": cargo_home}),
+        environment_for(synthetic_repo, cargo_home),
         wanted,
     )
 
@@ -130,7 +169,7 @@ def test_per_manifest_evidence_rejects_an_uncovered_manifest(
     without_root = dataclasses.replace(recorded, manifests=recorded.manifests[1:])
 
     reason = manifest_receipt_mismatch(
-        without_root, resolve_cargo_home({"CARGO_HOME": cargo_home}), wanted
+        without_root, environment_for(synthetic_repo, cargo_home), wanted
     )
 
     assert reason is not None, "an uncovered manifest must revalidate"
@@ -149,7 +188,7 @@ def test_per_manifest_evidence_rejects_a_recorded_lockfile_path_change(
 
     reason = manifest_receipt_mismatch(
         tampered,
-        resolve_cargo_home({"CARGO_HOME": cargo_home}),
+        environment_for(synthetic_repo, cargo_home),
         manifest_digest(synthetic_repo, synthetic_repo / "fixtures/alpha/Cargo.toml"),
     )
 
@@ -157,7 +196,7 @@ def test_per_manifest_evidence_rejects_a_recorded_lockfile_path_change(
     assert "lockfile path" in reason, "the reason must name the changed path"
     assert (
         manifest_receipt_mismatch(
-            recorded, resolve_cargo_home({"CARGO_HOME": cargo_home}), wanted
+            recorded, environment_for(synthetic_repo, cargo_home), wanted
         )
         is None
     ), "the untouched root entry must stay reusable"
@@ -223,7 +262,12 @@ def test_a_receipt_without_a_cargo_home_is_reported(tmp_path: Path) -> None:
     """A document missing a required string field is refused by name."""
     path = tmp_path / "receipt.json"
     path.write_text(
-        json.dumps({"schema_version": RECEIPT_SCHEMA_VERSION, "manifests": []}),
+        json.dumps({
+            "schema_version": RECEIPT_SCHEMA_VERSION,
+            "invocation_token": "token",
+            "workspace_sha256": "0" * 64,
+            "manifests": [],
+        }),
         encoding="utf-8",
     )
 
@@ -243,7 +287,9 @@ def test_a_malformed_manifests_field_is_reported(
     path.write_text(
         json.dumps({
             "schema_version": RECEIPT_SCHEMA_VERSION,
+            "invocation_token": "token",
             "cargo_home": str(tmp_path / "cargo-home"),
+            "workspace_sha256": "0" * 64,
             "manifests": manifests,
         }),
         encoding="utf-8",

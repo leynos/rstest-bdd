@@ -44,19 +44,22 @@ import typing as typ
 from pathlib import Path
 
 from fixture_cache_receipt import (
+    INVOCATION_TAG_ENV_VAR,
     RECEIPT_ENV_VAR,
     CacheReceipt,
-    ReceiptError,
-    load_receipt,
+    ManifestDigest,
+    cache_environment,
     manifest_digest,
     manifest_receipt_mismatch,
     receipt_for_manifests,
-    resolve_cargo_home,
+    workspace_digest,
 )
+from fixture_cache_receipt_io import ReceiptError, load_receipt
 from fixture_cache_reporting import (
     Clock,
     Runner,
     display_path,
+    error_result,
     report,
     report_failed_validation,
     report_failure,
@@ -111,11 +114,10 @@ def reusable_receipt(
     try:
         recorded = load_receipt(Path(configured))
         wanted = manifest_digest(context.root, manifest)
-    except (OSError, ReceiptError, ValueError) as error:
+        environment = cache_environment(context.root, context.env)
+    except (OSError, FixtureLockfileError, ReceiptError, ValueError) as error:
         return None, str(error)
-    reason = manifest_receipt_mismatch(
-        recorded, resolve_cargo_home(context.env), wanted
-    )
+    reason = manifest_receipt_mismatch(recorded, environment, wanted)
     return (recorded, "") if reason is None else (None, reason)
 
 
@@ -149,6 +151,13 @@ def _prepare_evidence(
     tuple[list[Path], CacheReceipt] | None
         The covered manifests and evidence, or None after reporting.
     """
+    if not context.env.get(INVOCATION_TAG_ENV_VAR):
+        report(
+            sys.stderr,
+            f"fixture cache validation requires {INVOCATION_TAG_ENV_VAR}; "
+            "the Makefile supplies it per invocation",
+        )
+        return None
     try:
         covered = _covered_manifests(context, manifests)
         return covered, receipt_for_manifests(context.root, context.env, covered)
@@ -157,33 +166,99 @@ def _prepare_evidence(
         return None
 
 
+def _evidence_snapshot(
+    context: ValidationContext, manifest: Path
+) -> tuple[ManifestDigest, str]:
+    """Return the evidence that decides *manifest*'s resolution.
+
+    Returns
+    -------
+    tuple[ManifestDigest, str]
+        The manifest's digest and the workspace digest, read together.
+    """
+    return manifest_digest(context.root, manifest), workspace_digest(context.root)
+
+
+def _validate_one(
+    context: ValidationContext, manifest: Path
+) -> subprocess.CompletedProcess[str] | None:
+    """Validate *manifest*, returning a failure result or None.
+
+    The evidence is read immediately before and after the fetch. A manifest or
+    workspace manifest edited during the fetch is reported as a failure even
+    when the fetch exits zero, so the receipt cannot describe an input Cargo
+    did not validate.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str] | None
+        The failing result, or None when the fetch succeeded on stable inputs.
+    """
+    try:
+        before = _evidence_snapshot(context, manifest)
+    except (OSError, ValueError) as error:
+        return error_result(f"{error}\n")
+    result = run_validation(context.runner, manifest)
+    try:
+        after = _evidence_snapshot(context, manifest)
+    except (OSError, ValueError) as error:
+        return error_result(f"{error}\n")
+    if before != after:
+        return error_result(
+            "fixture cache inputs changed while this manifest was validated\n"
+        )
+    return result if result.returncode != 0 else None
+
+
 def _validation_failures(
     context: ValidationContext, manifests: cabc.Sequence[Path]
 ) -> list[tuple[Path, subprocess.CompletedProcess[str]]]:
-    """Return every manifest whose offline fetch failed.
+    """Return every manifest that could not be validated on stable inputs.
 
     Returns
     -------
     list[tuple[Path, subprocess.CompletedProcess[str]]]
-        The failing manifest and its Cargo result.
+        The failing manifest and its result.
     """
     failures: list[tuple[Path, subprocess.CompletedProcess[str]]] = []
     for manifest in manifests:
-        result = run_validation(context.runner, manifest)
-        if result.returncode != 0:
-            failures.append((manifest, result))
+        failure = _validate_one(context, manifest)
+        if failure is not None:
+            failures.append((manifest, failure))
     return failures
+
+
+def _current_evidence(
+    context: ValidationContext, manifests: cabc.Sequence[Path]
+) -> CacheReceipt | None:
+    """Return the post-validation evidence, or None after reporting.
+
+    Returns
+    -------
+    CacheReceipt | None
+        The current evidence, or None when it could not be read.
+    """
+    try:
+        return receipt_for_manifests(context.root, context.env, manifests)
+    except (OSError, FixtureLockfileError) as error:
+        report(
+            sys.stderr,
+            f"fixture cache evidence changed or could not be read: {error}",
+        )
+        return None
 
 
 def validate_all(
     context: ValidationContext,
     receipt_path: Path,
     manifests: cabc.Sequence[Path] | None = None,
+    invocation_pid: int | None = None,
 ) -> int:
     """Validate every covered manifest offline, then write the receipt.
 
     A failed manifest never stops the loop, and no receipt is written unless
-    every manifest validated, so a partial run leaves nothing reusable.
+    every manifest validated on stable inputs, so a partial or racing run
+    leaves nothing reusable.
 
     Returns
     -------
@@ -199,7 +274,16 @@ def validate_all(
     elapsed_ms = round((context.clock() - started) * 1000)
     if failures:
         return report_failed_validation(context.root, failures, evidence, elapsed_ms)
-    return write_validated_receipt(evidence, receipt_path, elapsed_ms)
+    final = _current_evidence(context, covered)
+    if final is None:
+        return 1
+    if final != evidence:
+        report(
+            sys.stderr,
+            "fixture cache inputs changed during validation; no receipt written",
+        )
+        return 1
+    return write_validated_receipt(evidence, receipt_path, elapsed_ms, invocation_pid)
 
 
 def setup_command(context: ValidationContext, manifest: Path) -> int:
@@ -259,6 +343,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--manifest-path", type=Path, help="the manifest --setup-command covers"
     )
+    parser.add_argument(
+        "--invocation-pid",
+        type=int,
+        help="the make process whose exit removes the receipt",
+    )
     args = parser.parse_args(argv)
     if args.validate_all and args.receipt is None:
         parser.error("--validate-all requires --receipt")
@@ -277,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         time.monotonic,
     )
     if args.validate_all:
-        return validate_all(context, args.receipt)
+        return validate_all(context, args.receipt, invocation_pid=args.invocation_pid)
     manifest = args.manifest_path
     return setup_command(
         context, manifest if manifest.is_absolute() else REPO_ROOT / manifest

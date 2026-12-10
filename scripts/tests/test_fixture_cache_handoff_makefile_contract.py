@@ -36,6 +36,10 @@ def test_the_suite_validates_the_cache_once() -> None:
     assert len(matches) == 1, (
         f"the suite must validate the fixture cache exactly once, got {matches!r}"
     )
+    assert '--invocation-pid "$$PPID"' in matches[0], (
+        "the owner must tell the validator which make process owns the receipt, "
+        f"got {matches[0]!r}"
+    )
 
 
 def test_the_validation_precedes_every_nextest_invocation() -> None:
@@ -62,21 +66,51 @@ def test_the_receipt_path_is_target_scoped_and_per_invocation() -> None:
     """Only `test` exports a receipt, and only for this make process."""
     text = makefile_text()
 
-    assert "$(shell echo $$$$)" in text, (
-        "the receipt path must be derived from this invocation's shell PID, "
-        "not from a fixed name a later run could reuse"
-    )
     assert (
         "test: export RSTEST_BDD_FIXTURE_CACHE_RECEIPT := "
-        "$(CURDIR)/target/fixture-cache/receipt."
+        "$(CURDIR)/target/fixture-cache/receipt.$(shell echo $$$$).json"
     ) in text, (
-        "the invocation-scoped path must be exported by the `test` target, so "
-        "recursive make and the Nextest children inherit it"
+        "the receipt path must be derived from this invocation's shell PID and "
+        "exported by the `test` target, so recursive make and the Nextest "
+        "children inherit it"
     )
     assert not any(
         line.strip() == "export RSTEST_BDD_FIXTURE_CACHE_RECEIPT"
         for line in text.splitlines()
     ), "a global export would make standalone preparation runs report a missing receipt"
+    assert (
+        "test: export RSTEST_BDD_FIXTURE_CACHE_TOKEN := $(or "
+        "$(shell od -An -N16 -tx1 /dev/urandom"
+    ) in text, (
+        "the invocation token must be exported and generated per invocation, so "
+        "a leftover receipt from a failed run cannot be reused"
+    )
+
+
+def test_test_time_cargo_commands_are_offline() -> None:
+    """Every Cargo build or test after the prefetch is offline.
+
+    The prefetch is the one online step; the lockfile gate deliberately uses
+    the full registry view. Everything between them must refuse the network so
+    a package missing from the validated cache fails rather than downloads.
+    """
+    checked = 0
+    for target in (SUITE, "prepare-nested-fixtures", "nextest-run"):
+        for line in recipe(target):
+            if line.startswith("#") or "$(CARGO) fetch" in line:
+                continue
+            if not any(
+                f"$(CARGO) {command}" in line
+                for command in ("build", "nextest run", "test")
+            ):
+                continue
+            checked += 1
+            assert "--offline" in line, (
+                f"{target} must run Cargo offline after the prefetch, got {line!r}"
+            )
+    assert checked >= 8, (
+        f"the offline contract must cover every test-time Cargo call, checked {checked}"
+    )
 
 
 def test_the_receipt_is_removed_after_the_suite() -> None:

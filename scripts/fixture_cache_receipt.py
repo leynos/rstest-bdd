@@ -16,13 +16,14 @@ Cargo run, and keeps each module inside the repository's 400-line budget.
 
 import dataclasses
 import hashlib
-import json
-import os
-import tempfile
 import typing as typ
 from pathlib import Path
 
-from fixture_lockfile_discovery import discover_prefetched_manifests
+from fixture_lockfile_discovery import (
+    discover_fixture_manifests,
+    discover_prefetched_manifests,
+    iter_cargo_manifests,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -31,59 +32,14 @@ if typ.TYPE_CHECKING:
 #: ``--setup-command`` treats its absence as "no hand-off" and validates.
 RECEIPT_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_RECEIPT"
 
+#: The random token the Makefile generates for one invocation. The receipt
+#: records it, and a setup command requires the same token, so a receipt
+#: left behind by a failed run cannot be reused without this invocation's
+#: environment.
+INVOCATION_TAG_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_TOKEN"
+
 #: Schema version of the receipt; bump it when a field's meaning changes.
-RECEIPT_SCHEMA_VERSION = 1
-
-
-class ReceiptError(RuntimeError):
-    """A receipt is missing, unreadable, or not in the expected shape.
-
-    The messages live with the error, rather than at each raise site, so the
-    one wording a failure report carries has a single definition.
-    """
-
-    @staticmethod
-    def missing_message(path: Path) -> str:
-        """Return the message for an absent receipt."""
-        return f"fixture cache receipt does not exist: {path}"
-
-    @staticmethod
-    def unreadable_message(path: Path, error: OSError) -> str:
-        """Return the message for a receipt that could not be read."""
-        return f"fixture cache receipt could not be read: {path}: {error}"
-
-    @staticmethod
-    def invalid_json_message(path: Path, error: json.JSONDecodeError) -> str:
-        """Return the message for a receipt that is not valid JSON."""
-        return f"fixture cache receipt is not valid JSON: {path}: {error}"
-
-    @staticmethod
-    def not_object_message(path: Path) -> str:
-        """Return the message for a document that is not a JSON object."""
-        return f"fixture cache receipt {path} is not a JSON object"
-
-    @staticmethod
-    def schema_version_message(path: Path, found: object, expected: int) -> str:
-        """Return the message for an incompatible schema version."""
-        return (
-            f"fixture cache receipt {path} has schema version {found!r}, "
-            f"expected {expected}"
-        )
-
-    @staticmethod
-    def missing_string_message(path: Path, name: str) -> str:
-        """Return the message for a missing or non-string field."""
-        return f"fixture cache receipt {path} has no string {name!r} field"
-
-    @staticmethod
-    def manifest_entry_message(path: Path) -> str:
-        """Return the message for a manifest entry that is not a table."""
-        return f"fixture cache receipt {path} has a manifest entry that is not a table"
-
-    @staticmethod
-    def manifest_list_message(path: Path) -> str:
-        """Return the message for a document with no manifest list."""
-        return f"fixture cache receipt {path} has no manifest list"
+RECEIPT_SCHEMA_VERSION = 2
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -105,8 +61,23 @@ class CacheReceipt:
     """The evidence one validation run records for its Nextest children."""
 
     schema_version: int
+    invocation_token: str
     cargo_home: str
+    workspace_sha256: str
     manifests: tuple[ManifestDigest, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class CacheEnvironment:
+    """The current invocation's evidence, outside the per-manifest entries.
+
+    Grouping these keeps the per-command comparison inside the argument budget
+    and makes the three global inputs explicit.
+    """
+
+    cargo_home: Path
+    invocation_token: str
+    workspace_sha256: str
 
 
 def resolve_cargo_home(env: cabc.Mapping[str, str]) -> Path:
@@ -164,13 +135,66 @@ def manifest_digest(root: Path, manifest: Path) -> ManifestDigest:
     )
 
 
+def workspace_manifest_paths(root: Path) -> list[Path]:
+    """Return the local manifests that feed the validated resolutions.
+
+    The root workspace resolution reads its own manifest, its members, and the
+    manifests of its path overrides. A fixture's locked resolution reads its
+    own manifest and the manifests of its local path dependencies. Hashing
+    every discovered manifest that is not a standalone fixture covers both
+    graphs; a change to an unrelated manifest only causes revalidation.
+
+    Returns
+    -------
+    list[Path]
+        The workspace and path-dependency manifests, sorted.
+    """
+    fixtures = set(discover_fixture_manifests(root))
+    return sorted(path for path in iter_cargo_manifests(root) if path not in fixtures)
+
+
+def workspace_digest(root: Path) -> str:
+    """Return the digest of every workspace and path-dependency manifest.
+
+    Returns
+    -------
+    str
+        The SHA-256 hex digest of the sorted path/digest pairs.
+    """
+    digest = hashlib.sha256()
+    for path in workspace_manifest_paths(root):
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(_digest(path).encode("ascii"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def cache_environment(root: Path, env: cabc.Mapping[str, str]) -> CacheEnvironment:
+    """Return the current invocation's global evidence.
+
+    Returns
+    -------
+    CacheEnvironment
+        The resolved Cargo home, invocation token, and workspace digest.
+    """
+    return CacheEnvironment(
+        cargo_home=resolve_cargo_home(env),
+        invocation_token=env.get(INVOCATION_TAG_ENV_VAR, ""),
+        workspace_sha256=workspace_digest(root),
+    )
+
+
 def receipt_for_manifests(
     root: Path, env: cabc.Mapping[str, str], manifests: cabc.Sequence[Path]
 ) -> CacheReceipt:
     """Return the evidence for *manifests* under *env*'s Cargo home."""
+    environment = cache_environment(root, env)
     return CacheReceipt(
         schema_version=RECEIPT_SCHEMA_VERSION,
-        cargo_home=str(resolve_cargo_home(env)),
+        invocation_token=environment.invocation_token,
+        cargo_home=str(environment.cargo_home),
+        workspace_sha256=environment.workspace_sha256,
         manifests=tuple(manifest_digest(root, manifest) for manifest in manifests),
     )
 
@@ -189,15 +213,23 @@ def expected_receipt(root: Path, env: cabc.Mapping[str, str]) -> CacheReceipt:
     return receipt_for_manifests(root, env, discover_prefetched_manifests(root))
 
 
-def _schema_and_home_mismatch(recorded: CacheReceipt, cargo_home: str) -> str | None:
+def _global_mismatch(
+    recorded: CacheReceipt, environment: CacheEnvironment
+) -> str | None:
     """Return why the receipt's global fields differ, or None."""
     if recorded.schema_version != RECEIPT_SCHEMA_VERSION:
         return (
             f"receipt schema version {recorded.schema_version} is not "
             f"{RECEIPT_SCHEMA_VERSION}"
         )
-    if recorded.cargo_home != cargo_home:
-        return f"Cargo home changed from {recorded.cargo_home} to {cargo_home}"
+    if recorded.invocation_token != environment.invocation_token:
+        return "invocation token changed"
+    if recorded.cargo_home != str(environment.cargo_home):
+        return (
+            f"Cargo home changed from {recorded.cargo_home} to {environment.cargo_home}"
+        )
+    if recorded.workspace_sha256 != environment.workspace_sha256:
+        return "workspace or path-dependency manifests changed"
     return None
 
 
@@ -214,7 +246,12 @@ def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | No
     str | None
         None when the receipt is reusable, otherwise the mismatch reason.
     """
-    reason = _schema_and_home_mismatch(recorded, expected.cargo_home)
+    environment = CacheEnvironment(
+        cargo_home=Path(expected.cargo_home),
+        invocation_token=expected.invocation_token,
+        workspace_sha256=expected.workspace_sha256,
+    )
+    reason = _global_mismatch(recorded, environment)
     if reason is not None:
         return reason
     return _manifest_set_mismatch(recorded, expected) or _content_mismatch(
@@ -223,7 +260,7 @@ def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | No
 
 
 def manifest_receipt_mismatch(
-    recorded: CacheReceipt, cargo_home: Path, wanted: ManifestDigest
+    recorded: CacheReceipt, environment: CacheEnvironment, wanted: ManifestDigest
 ) -> str | None:
     """Return why *recorded* cannot vouch for *wanted*, or None.
 
@@ -238,7 +275,7 @@ def manifest_receipt_mismatch(
     str | None
         None when the receipt covers *wanted*, otherwise the reason.
     """
-    reason = _schema_and_home_mismatch(recorded, str(cargo_home))
+    reason = _global_mismatch(recorded, environment)
     if reason is not None:
         return reason
     found = next(
@@ -283,110 +320,20 @@ def _content_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | N
     return None
 
 
-def _string_field(document: cabc.Mapping[str, object], name: str, path: Path) -> str:
-    """Return *document*'s *name* field as a string, or raise ReceiptError."""
-    value = document.get(name)
-    if not isinstance(value, str):
-        raise ReceiptError(ReceiptError.missing_string_message(path, name))
-    return value
-
-
-def _manifest_digest_from_document(value: object, path: Path) -> ManifestDigest:
-    """Return one manifest entry from a parsed receipt document."""
-    if not isinstance(value, dict):
-        raise ReceiptError(ReceiptError.manifest_entry_message(path))
-    return ManifestDigest(
-        manifest=_string_field(value, "manifest", path),
-        manifest_sha256=_string_field(value, "manifest_sha256", path),
-        lockfile=_string_field(value, "lockfile", path),
-        lockfile_sha256=_string_field(value, "lockfile_sha256", path),
-    )
-
-
-def _receipt_from_document(document: object, path: Path) -> CacheReceipt:
-    """Return the receipt *document* describes, or raise ReceiptError."""
-    if not isinstance(document, dict):
-        raise ReceiptError(ReceiptError.not_object_message(path))
-    schema_version = document.get("schema_version")
-    if schema_version != RECEIPT_SCHEMA_VERSION:
-        raise ReceiptError(
-            ReceiptError.schema_version_message(
-                path, schema_version, RECEIPT_SCHEMA_VERSION
-            )
-        )
-    cargo_home = _string_field(document, "cargo_home", path)
-    manifests = document.get("manifests")
-    if not isinstance(manifests, list):
-        raise ReceiptError(ReceiptError.manifest_list_message(path))
-    return CacheReceipt(
-        schema_version=RECEIPT_SCHEMA_VERSION,
-        cargo_home=cargo_home,
-        manifests=tuple(
-            _manifest_digest_from_document(entry, path) for entry in manifests
-        ),
-    )
-
-
-def load_receipt(path: Path) -> CacheReceipt:
-    """Read the receipt at *path*, or raise :class:`ReceiptError`.
-
-    Returns
-    -------
-    CacheReceipt
-        The evidence the document records.
-
-    Raises
-    ------
-    ReceiptError
-        The file is missing, unreadable, not valid JSON, or not the expected
-        shape.
-    """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError as error:
-        raise ReceiptError(ReceiptError.missing_message(path)) from error
-    except OSError as error:
-        raise ReceiptError(ReceiptError.unreadable_message(path, error)) from error
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ReceiptError(ReceiptError.invalid_json_message(path, error)) from error
-    return _receipt_from_document(document, path)
-
-
-def write_receipt(receipt: CacheReceipt, path: Path) -> None:
-    """Write *receipt* to *path* atomically.
-
-    The temporary file lives beside the destination and is replaced into
-    place, so a child that reads concurrently sees either the previous
-    complete document or the new one, never a partial write.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(dataclasses.asdict(receipt), indent=2, sort_keys=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(payload + "\n")
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 __all__ = [
+    "INVOCATION_TAG_ENV_VAR",
     "RECEIPT_ENV_VAR",
     "RECEIPT_SCHEMA_VERSION",
+    "CacheEnvironment",
     "CacheReceipt",
     "ManifestDigest",
-    "ReceiptError",
+    "cache_environment",
     "expected_receipt",
-    "load_receipt",
     "manifest_digest",
     "manifest_receipt_mismatch",
     "receipt_for_manifests",
     "receipt_mismatch",
     "resolve_cargo_home",
-    "write_receipt",
+    "workspace_digest",
+    "workspace_manifest_paths",
 ]

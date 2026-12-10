@@ -45,6 +45,9 @@ CHECKER = SCRIPTS_DIR / "validate_fixture_cache.py"
 #: this exact name.
 RECEIPT_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_RECEIPT"
 
+#: The per-invocation token the receipt records and every setup command checks.
+INVOCATION_TAG_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_TOKEN"
+
 #: A ``cargo`` stand-in that records every argument vector, newline-separated
 #: with NUL-separated parts, and fails only for ``FAKE_CARGO_FAIL_MATCH``.
 FAKE_CARGO = """\
@@ -144,6 +147,7 @@ def stand_in_environment(tmp_path: Path) -> dict[str, str]:
     environment["FAKE_CARGO_FAIL_MATCH"] = ""
     environment["CARGO_HOME"] = str(cargo_home)
     environment[RECEIPT_ENV_VAR] = str(tmp_path / "receipt.json")
+    environment[INVOCATION_TAG_ENV_VAR] = "trace-invocation-token"
     return environment
 
 
@@ -289,7 +293,13 @@ def test_a_missing_dependency_fails_the_setup_command(
 
 @pytest.mark.parametrize(
     "tamper",
-    ["cargo_home", "manifest_digest", "lockfile_digest", "manifest_set"],
+    [
+        "cargo_home",
+        "manifest_digest",
+        "lockfile_digest",
+        "manifest_set",
+        "invocation_token",
+    ],
 )
 def test_mismatched_evidence_revalidates_instead_of_skipping(
     setup_commands: list[list[str]],
@@ -328,6 +338,9 @@ def _apply_tamper(
         other_home = tmp_path / "other-cargo-home"
         other_home.mkdir()
         environment["CARGO_HOME"] = str(other_home)
+        return
+    if tamper == "invocation_token":
+        environment[INVOCATION_TAG_ENV_VAR] = "another-invocation"
         return
     document = json.loads(receipt_path.read_text(encoding="utf-8"))
     match tamper:

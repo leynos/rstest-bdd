@@ -5007,15 +5007,22 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   offline fetch for every covered manifest once and writes an invocation-scoped
   receipt (`scripts/validate_fixture_cache.py`,
   [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)). The
-  receipt records the resolved Cargo home and the SHA-256 of every manifest and
-  lockfile; each setup command reuses it only while the Cargo home and its own
-  manifest and lockfile still match, and the owner writes nothing unless the
-  whole set validated. A direct `cargo nextest run`, the coverage lanes, and
-  the mutation lane have no receipt, so their setup commands run the same
-  locked, offline fetch as before. A missing, unreadable, or mismatched receipt
-  revalidates offline rather than skipping. The validation emits a
-  `fixture-cache-validation-metrics:` record whose `elapsed_ms` covers only
-  that validation, not nested compilation, compile admission, or the test runs.
+  receipt records the resolved Cargo home, a random per-invocation token, a
+  digest over every workspace and local path-dependency manifest, and the
+  SHA-256 of every covered manifest and lockfile. Each setup command reuses it
+  only while those inputs and its own entry still match; the owner reads each
+  manifest before and after its fetch and writes nothing unless the whole set
+  validated on stable inputs. The Makefile also exports the token, generates it
+  per invocation, and starts a watcher that removes the receipt when make
+  exits, so a failed run leaves nothing reusable. A direct `cargo nextest run`,
+  the coverage lanes, and the mutation lane have no receipt, so their setup
+  commands run the same locked, offline fetch as before. A missing, unreadable,
+  or mismatched receipt revalidates offline rather than skipping. Every build
+  or test Cargo command the suite runs after the prefetch passes `--offline`
+  explicitly, because `.cargo/config.toml`'s `[env]` default does not apply to
+  the outer Cargo. The validation emits a `fixture-cache-validation-metrics:`
+  record whose `elapsed_ms` covers only that validation, not nested
+  compilation, compile admission, or the test runs.
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a
   lockfile still resolves against a full, online registry view and never passes
   `--offline` (a lockfile that only resolves from a partial cache would hide

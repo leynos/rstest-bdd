@@ -311,12 +311,16 @@ shared package-cache lock.
 
 The setup commands now call one shared validator. `make test` performs the
 locked, offline validation once for the invocation and writes an
-invocation-scoped receipt naming the resolved Cargo home and the SHA-256 of
-every covered manifest and lockfile. A setup command reuses the receipt only
-while those inputs still match; with no receipt, a malformed one, or any
-mismatch, it prints why and runs the same `cargo fetch --locked --offline` it
-ran before. A standalone `cargo nextest run`, the coverage lanes, and the
-mutation lane therefore keep the cold-cache guard unchanged.
+invocation-scoped receipt naming the resolved Cargo home, a per-invocation
+token, the digest of every workspace and path-dependency manifest, and the
+SHA-256 of every covered manifest and lockfile. A setup command reuses the
+receipt only while those inputs still match; with no receipt, a malformed one,
+or any mismatch, it prints why and runs the same
+`cargo fetch --locked --offline` it ran before. The owner refuses racing
+inputs, and a detached watcher removes the receipt when make exits. A standalone
+`cargo nextest run`, the coverage lanes, and the mutation lane therefore keep
+the cold-cache guard unchanged, and every outer test build now passes
+`--offline` explicitly.
 
 [ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md) records the
 receipt shape, the invocation-scoped lifetime, and the alternatives rejected.

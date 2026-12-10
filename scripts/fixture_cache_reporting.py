@@ -17,11 +17,8 @@ import sys
 import typing as typ
 from pathlib import Path
 
-from fixture_cache_receipt import (
-    RECEIPT_SCHEMA_VERSION,
-    CacheReceipt,
-    write_receipt,
-)
+from fixture_cache_receipt import RECEIPT_SCHEMA_VERSION, CacheReceipt
+from fixture_cache_receipt_io import write_receipt
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from fixture_lockfile_reporting import FixtureLockfileError
 
@@ -67,11 +64,20 @@ def run_validation(runner: Runner, manifest: Path) -> subprocess.CompletedProces
         return _failed_result(error)
 
 
+def error_result(message: str) -> subprocess.CompletedProcess[str]:
+    """Return a failed synthetic invocation carrying *message*.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        A failed result with no argv and the message on stderr.
+    """
+    return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=message)
+
+
 def _failed_result(error: FixtureLockfileError) -> subprocess.CompletedProcess[str]:
     """Return a failed invocation carrying *error*'s message."""
-    return subprocess.CompletedProcess(
-        args=[], returncode=1, stdout="", stderr=f"{error}\n"
-    )
+    return error_result(f"{error}\n")
 
 
 def _is_string_argv(argv: object) -> bool:
@@ -145,9 +151,16 @@ def report_failed_validation(
 
 
 def write_validated_receipt(
-    evidence: CacheReceipt, receipt_path: Path, elapsed_ms: int
+    evidence: CacheReceipt,
+    receipt_path: Path,
+    elapsed_ms: int,
+    invocation_pid: int | None,
 ) -> int:
     """Write the receipt and report success, or report the write failure.
+
+    A supplied *invocation_pid* starts a detached watcher that removes the
+    receipt when the owning `make` process exits, so a failed or interrupted
+    run does not leave reusable evidence behind.
 
     Returns
     -------
@@ -159,7 +172,40 @@ def write_validated_receipt(
     except OSError as error:
         report(sys.stderr, f"fixture cache receipt could not be written: {error}")
         return 1
+    if invocation_pid is not None:
+        _start_cleanup(receipt_path, invocation_pid)
     total = len(evidence.manifests)
     report(sys.stdout, f"validated fixture package cache for {total} manifest(s)")
     print_metrics(sys.stdout, total, 0, elapsed_ms)
     return 0
+
+
+def _start_cleanup(receipt_path: Path, invocation_pid: int) -> None:
+    """Start a detached watcher that removes *receipt_path* with its owner."""
+    script = Path(__file__).with_name("receipt_cleanup.py")
+    try:
+        # The watcher must outlive this process; a context manager would wait
+        # for it, so its ownership is deliberately detached.
+        # pylint: disable-next=consider-using-with
+        watcher = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv from the repository.
+            [
+                sys.executable,
+                str(script),
+                "--parent-pid",
+                str(invocation_pid),
+                "--receipt",
+                str(receipt_path),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        # The watcher deliberately outlives this process; polling once records
+        # that ownership without waiting for it.
+        watcher.poll()
+    except OSError as error:
+        report(
+            sys.stderr,
+            f"fixture cache cleanup watcher could not start: {error}",
+        )

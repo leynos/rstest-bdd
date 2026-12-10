@@ -1,0 +1,145 @@
+"""Unit and process-boundary tests for the receipt cleanup watcher.
+
+`make` removes the fixture-cache receipt after a successful suite, but a failed
+or interrupted recipe skips that line. The validation owner starts a detached
+watcher that removes the receipt when the owning make process disappears. The
+in-process tests drive the wait loop with fake effects; the process test proves
+that a real watcher survives the parent's termination and unlinks the file.
+"""
+
+import os
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - the process test runs this repository's own scripts.
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from receipt_cleanup import (
+    DEFAULT_LIFETIME_SECONDS,
+    POLL_SECONDS,
+    Watcher,
+    unlink_receipt,
+    watch,
+)
+
+SYSTEM_CLEANUP = Path(__file__).resolve().parents[1] / "receipt_cleanup.py"
+
+
+class FakeEffects:
+    """The clock, sleep, liveness, and unlink effects of one watch."""
+
+    def __init__(self, alive_calls: list[bool]) -> None:
+        """Start at a fixed time with a scripted liveness sequence."""
+        self.now = 100.0
+        self.alive_calls = alive_calls
+        self.alive_index = 0
+        self.removed: list[Path] = []
+        self.sleeps = 0
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the fake clock."""
+        self.sleeps += 1
+        self.now += seconds
+
+    def is_alive(self, _pid: int) -> bool:
+        """Return the next scripted liveness answer."""
+        index = min(self.alive_index, len(self.alive_calls) - 1)
+        self.alive_index += 1
+        return self.alive_calls[index]
+
+
+def watcher_for(effects: FakeEffects, lifetime: float = 10.0) -> Watcher:
+    """Return a watcher wired to *effects*."""
+    return Watcher(
+        parent_pid=4242,
+        receipt_path=Path("receipt.json"),
+        is_alive=effects.is_alive,
+        clock=lambda: effects.now,
+        sleep=effects.sleep,
+        unlink=effects.removed.append,
+        lifetime_seconds=lifetime,
+    )
+
+
+def test_a_dead_parent_removes_the_receipt_after_one_poll() -> None:
+    """The watcher stops as soon as the parent is gone."""
+    effects = FakeEffects([True, False])
+
+    watch(watcher_for(effects))
+
+    assert effects.removed == [Path("receipt.json")], (
+        "a dead parent must remove the receipt"
+    )
+    assert effects.sleeps == 1, "the watcher polls once between clock checks"
+
+
+def test_an_endless_parent_removes_the_receipt_at_the_lifetime_bound() -> None:
+    """A lost parent cannot leave the watcher running forever."""
+    effects = FakeEffects([True])
+
+    watch(watcher_for(effects, lifetime=2 * POLL_SECONDS))
+
+    assert effects.removed == [Path("receipt.json")], (
+        "the lifetime bound must still remove the receipt"
+    )
+    assert effects.sleeps == 2, "the watcher polls until its deadline"
+
+
+def test_the_default_lifetime_is_a_day() -> None:
+    """The production default is bounded and documented."""
+    assert DEFAULT_LIFETIME_SECONDS == 24 * 60 * 60, (
+        "the watcher must not run without a bound"
+    )
+
+
+def test_unlinking_an_absent_receipt_is_a_no_op(tmp_path: Path) -> None:
+    """A successful make's own cleanup must not race the watcher."""
+    receipt = tmp_path / "receipt.json"
+
+    unlink_receipt(receipt)
+
+    assert not receipt.exists(), "unlinking an absent receipt must not raise"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process semantics")
+def test_a_real_watcher_removes_the_receipt_when_its_parent_exits(
+    tmp_path: Path,
+) -> None:
+    """The process boundary: a terminated parent's receipt disappears."""
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("{}\n", encoding="utf-8")
+    with (
+        subprocess.Popen([
+            sys.executable,
+            "-c",
+            "import time; time.sleep(60)",
+        ]) as parent,
+        subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed interpreter argv.
+            [
+                sys.executable,
+                str(SYSTEM_CLEANUP),
+                "--parent-pid",
+                str(parent.pid),
+                "--receipt",
+                str(receipt),
+                "--lifetime-seconds",
+                "60",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as watcher,
+    ):
+        try:
+            parent.terminate()
+            parent.wait(timeout=10)
+            deadline = time.monotonic() + 10
+            while receipt.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert not receipt.exists(), (
+                "the watcher must remove the receipt after its parent exits"
+            )
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+            if watcher.poll() is None:
+                watcher.kill()

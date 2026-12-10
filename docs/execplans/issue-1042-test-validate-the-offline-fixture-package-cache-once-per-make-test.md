@@ -178,7 +178,17 @@ excluded from every size budget.
       `48631406187` is green on head `d19899f0` (Linux and both Windows
       build-test lanes, MSRV, CodeScene, and Gecko). The local CodeRabbit CLI
       review reported 0 findings.
-- [ ] Formal CodeRabbit review and merge through the PR lifecycle.
+- [x] (2026-12-11) The original-issue CodeRabbit assessment identified four
+      in-scope gaps: workspace/path-dependency manifests were absent from the
+      evidence, the outer Cargo build and test commands were not forced
+      offline, a failed run could leave reusable evidence, and the owner did
+      not detect inputs changing around a fetch. The evidence now includes a
+      workspace digest, a per-invocation token, a cleanup watcher, and
+      pre/post-fetch stability checks; every outer test-time Cargo command
+      passes `--offline`. The serialization moved to
+      `fixture_cache_receipt_io.py` to stay inside the line budget.
+- [ ] Re-run the hosted CI for the fix head, obtain a substantive assessment
+      confirmation, and merge through the PR lifecycle.
 
 ## Surprises & discoveries
 
@@ -277,6 +287,26 @@ excluded from every size budget.
   coverage lane. The D4 and users-guide contracts now use
   `makefile_contract_support.recipe`, so target-specific syntax has one reader
   to teach.
+- **D9: evidence covers dependency manifests, not only the fetched manifest.**
+  A fixture's locked resolution reads the manifests of its local path
+  dependencies, and the root resolution reads every workspace member. A
+  top-level digest over every non-fixture manifest covers both graphs
+  conservatively; changing any of them revalidates all evidence.
+- **D10: a token and a watcher make the hand-off invocation-scoped.** The
+  Makefile generates a random token per invocation and exports it with the
+  path; the receipt records it, and a setup command requires a match. The owner
+  also starts a detached watcher that removes the receipt when the make process
+  exits, so a failed or interrupted run leaves no usable file.
+- **D11: evidence must be stable across each fetch.** The owner reads the
+  manifest and workspace digests immediately before and after every fetch,
+  refuses a manifest whose inputs changed, and recomputes the whole set before
+  writing. This closes the race where a fetch validates a changed input but the
+  receipt records the original.
+- **D12: every test-time outer Cargo command is explicitly offline.**
+  `.cargo/config.toml`'s `[env]` table reaches Cargo's children, not the outer
+  Cargo; without `--offline` on the build, Nextest, `cargo test`, and doctest
+  commands, a package missing from the validated cache could be downloaded. The
+  lockfile gate remains online by design.
 
 ## Outcomes & retrospective
 
@@ -304,9 +334,12 @@ The full local `make test` could not complete on this host: its preparation
 command hit the harness's compiled 1500 s bound behind hundreds of queued
 compile requests. That is the contention issues 1039 and 1020 own; the
 setup-hand-off evidence above was already produced before the failure. The
-hosted CI run on the final head (`48631406187`) is green across the Linux and
-both Windows build-test lanes, MSRV, CodeScene, and Gecko, and the local
-CodeRabbit CLI review reported no findings.
+hosted CI run on the first fix head (`48631406187`) was green across the Linux
+and both Windows build-test lanes, MSRV, CodeScene, and Gecko, and the local
+CodeRabbit CLI review reported no findings. A subsequent original-issue
+assessment found four safety gaps in that head; the evidence, cleanup, and
+offline layers were strengthened before the next CI run, so the earlier green
+run is historical rather than the accepted candidate.
 
 Lessons: a Makefile contract that reimplements the recipe reader will break
 whenever a target gains target-specific syntax, so the shared reader should be
@@ -331,19 +364,20 @@ review and the merge, neither of which changes the implementation.
 Invariants and obligations:
 
 1. **One owner per invocation.** A `make test` recipe validates exactly once
-   before any Nextest invocation, and exports one receipt path to all four
-   children. Verified by a Makefile recipe contract and by a command trace that
-   runs the owner once and the nine configured setup commands four times with
-   the same receipt, observing zero fetches in the children.
+   before any Nextest invocation, and exports one receipt path and one token to
+   all four children. Verified by a Makefile recipe contract and by a command
+   trace that runs the owner once and the nine configured setup commands four
+   times with the same receipt, observing zero fetches in the children.
 2. **Standalone guard.** With no receipt variable, every configured setup
    command launches `cargo fetch --locked --offline --manifest-path <m>`, once
    per manifest. Verified by executing the configured command against a
    recording Cargo stand-in, which also proves the argv carries `--offline`.
-3. **Input-sensitive evidence.** The owner records the Cargo home and every
+3. **Input-sensitive evidence.** The owner records the Cargo home, invocation
+   token, workspace and path-dependency manifest digest, and every covered
    manifest and lockfile digest, and writes nothing unless all of them
-   validated. A setup command reuses the receipt only when the Cargo home and
-   its own manifest and lockfile still match. Verified with synthetic evidence
-   (temporary manifests and lockfiles) for each differing input and with a
+   validated on stable inputs. A setup command reuses the receipt only when
+   those global inputs and its own entry still match. Verified with synthetic
+   evidence for each differing input, a racing fetch, a changed token, and a
    tampered receipt through the process boundary; each case must revalidate
    offline, not skip and not fetch online.
 4. **Failure is visible.** A failing offline fetch makes the setup command
@@ -352,9 +386,15 @@ Invariants and obligations:
 5. **Atomic receipt.** A failed validation writes no receipt, so children
    cannot reuse a partial result. Verified in-process with an injected clock
    and runner.
-6. **Set parity.** The helper's manifest set equals the literal setup-script
+6. **Cleanup.** A failed or interrupted make run removes its receipt: verified
+   with an in-process wait loop and a real process-boundary watcher, and the
+   token makes any surviving file unusable.
+7. **Offline outer commands.** Every test-time Cargo build or test command
+   after the prefetch passes `--offline`; the lockfile gate remains online.
+   Verified by the Makefile contract.
+8. **Set parity.** The helper's manifest set equals the literal setup-script
    manifests. Verified by the updated offline contract test.
-7. **No network at test time.** Every argv the helper launches is asserted to
+9. **No network at test time.** Every argv the helper launches is asserted to
    carry `--offline`; the `offline-proof` lane keeps its namespace wrapper.
 
 Axioms: Cargo's `--locked --offline` fails when a locked package is absent from

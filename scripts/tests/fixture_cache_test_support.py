@@ -10,7 +10,13 @@ and neither test module outgrows the 400-line budget.
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - tests build stand-in CompletedProcess values.
 import typing as typ
 
-from fixture_cache_receipt import CacheReceipt, expected_receipt
+from fixture_cache_receipt import (
+    INVOCATION_TAG_ENV_VAR,
+    CacheEnvironment,
+    CacheReceipt,
+    cache_environment,
+    expected_receipt,
+)
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from fixture_lockfile_reporting import FixtureLockfileError
 from validate_fixture_cache import ValidationContext
@@ -73,6 +79,10 @@ class SteppingClock:
         return reading
 
 
+#: The token the Makefile supplies to one invocation.
+TEST_TAG = "test-invocation-token"
+
+
 def context_for(
     root: Path,
     env: cabc.Mapping[str, str],
@@ -80,9 +90,20 @@ def context_for(
     clock: SteppingClock | None = None,
 ) -> ValidationContext:
     """Return a validation context wired to the test's effects."""
-    return ValidationContext(root, env, runner, clock or SteppingClock())
+    environment = dict(env)
+    environment.setdefault(INVOCATION_TAG_ENV_VAR, TEST_TAG)
+    return ValidationContext(root, environment, runner, clock or SteppingClock())
 
 
 def receipt_for(root: Path, cargo_home: str) -> CacheReceipt:
     """Return the evidence a clean validation would record for *root*."""
-    return expected_receipt(root, {"CARGO_HOME": cargo_home})
+    return expected_receipt(
+        root, {"CARGO_HOME": cargo_home, INVOCATION_TAG_ENV_VAR: TEST_TAG}
+    )
+
+
+def environment_for(root: Path, cargo_home: str) -> CacheEnvironment:
+    """Return the per-command evidence for the synthetic repository."""
+    return cache_environment(
+        root, {"CARGO_HOME": cargo_home, INVOCATION_TAG_ENV_VAR: TEST_TAG}
+    )

@@ -74,31 +74,34 @@ every consumer compares it with the inputs it is about to rely on.
 `make test` validates the workspace root and every spawned fixture once, before
 its first Nextest invocation, by running the locked offline fetch for each and
 then writing an atomic JSON receipt. The receipt records a schema version, the
-resolved Cargo home, and, for each covered manifest, the repository-relative
-POSIX path and SHA-256 digest of both the manifest and its sibling `Cargo.lock`.
+resolved Cargo home, a random per-invocation token, a digest over every
+workspace and local path-dependency manifest, and, for each covered manifest,
+the repository-relative POSIX path and SHA-256 digest of both the manifest and
+its sibling `Cargo.lock`.
 
-The Makefile derives one receipt path per invocation from the parse-time shell
-PID and attaches it to the `test` target as a target-specific exported
-variable. Recursive `make` calls and the Nextest children inherit that path;
-standalone targets such as `make prepare-nested-fixtures` and
-`make nextest-run` do not, so their setup commands report no receipt and
-validate as before. The `test` recipe removes the receipt after its last gate.
-A receipt left behind by an interrupted run is never referenced by a later
-invocation because the path names a new PID.
+The Makefile derives one receipt path and one random token per invocation and
+attaches both to the `test` target as target-specific exported variables.
+Recursive `make` calls and the Nextest children inherit them; standalone
+targets such as `make prepare-nested-fixtures` and `make nextest-run` do not,
+so their setup commands report no receipt and validate as before. The `test`
+recipe removes the receipt after its last gate, and the validator starts a
+detached watcher that removes it when the owning make process exits, so a
+failed or interrupted run does not leave evidence behind. A leftover receipt is
+also unusable without the invocation token, which is never persisted.
 
 Each of the nine Nextest setup commands now invokes
 `scripts/validate_fixture_cache.py --setup-command --manifest-path <manifest>`.
 The validator loads the receipt named by `RSTEST_BDD_FIXTURE_CACHE_RECEIPT` and
-compares the recorded Cargo home with the entry for the one manifest the
-command covers: its path, its digest, and its sibling lockfile's path and
-digest. On a match it exits without launching Cargo. On absence, malformation,
-or any mismatch it prints the reason and runs the same
-`cargo fetch --locked --offline --manifest-path <manifest>` the setup script
-ran before. A changed entry for a different manifest does not affect this
-command, because that manifest's own setup command owns its evidence; the owner
-compares the whole set before it writes the receipt, so a partial validation
-cannot produce one. No path through the validator skips that fetch without
-matching evidence, and no path reaches the network.
+compares the recorded Cargo home, invocation token, and workspace digest, then
+the entry for the one manifest the command covers: its path, its digest, and
+its sibling lockfile's path and digest. On a match it exits without launching
+Cargo. On absence, malformation, or any mismatch it prints the reason and runs
+the same `cargo fetch --locked --offline --manifest-path <manifest>` the setup
+script ran before. A changed entry for a different manifest does not affect
+this command, because that manifest's own setup command owns its evidence; the
+owner compares the whole set before it writes the receipt, so a partial
+validation cannot produce one. No path through the validator skips that fetch
+without matching evidence, and no path reaches the network.
 
 The manifest set is `discover_prefetched_manifests` in
 `fixture_lockfile_discovery.py`: the workspace root plus every discovered
@@ -113,6 +116,19 @@ The setup commands launch the repository's pinned Python 3.14 through
 `uv run --no-project --offline`, so the shared modules load on every supported
 host and uv cannot download an interpreter during validation. The Makefile
 already requires both tools for `prefetch-fixture-deps`.
+
+The owner reads each manifest's evidence immediately before and after its fetch
+and compares the workspace digest across the fetch. A change on either side of
+the fetch fails that manifest, and the owner recomputes the whole evidence set
+before writing; a receipt therefore describes only inputs Cargo actually
+validated. A token-less invocation is refused.
+
+Every Cargo build or test the suite runs after the prefetch passes `--offline`
+explicitly. `.cargo/config.toml`'s `[env]` default applies to Cargo's children,
+not to the outer Cargo running the build or test, so an omitted flag could let
+a package that disappeared after validation be downloaded. The lockfile gate
+`make check-fixture-lockfiles` remains online by design, because it compares
+against the full registry view.
 
 Validation emits one machine-readable metrics record with the manifest count,
 the failure count, the run's elapsed milliseconds, and the outcome. The
@@ -137,7 +153,10 @@ required by the prefetch that must precede them, and the repository does not
 run Nextest on Windows, so no new platform is affected. A cache purge between
 the owner's validation and a child's run is not observable from hashes; the
 child's own offline Cargo call then fails without reaching the network rather
-than producing a false pass.
+than producing a false pass. The receipt's workspace digest is conservative:
+changing any workspace or path-dependency manifest invalidates every covered
+manifest's evidence, which costs a revalidation rather than risking a stale
+resolution.
 
 ## References
 
