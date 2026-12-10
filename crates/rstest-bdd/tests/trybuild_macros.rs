@@ -44,6 +44,9 @@ mod normalized;
 #[path = "trybuild_macros/lint.rs"]
 mod lint;
 
+#[path = "trybuild_macros/ui_cases.rs"]
+mod ui_cases;
+
 #[path = "trybuild_macros/scoped_child.rs"]
 mod scoped_child;
 
@@ -182,6 +185,7 @@ fn run_passing_ui_tests(t: &trybuild::TestCases) {
 }
 
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
+    ui_cases::run_failing_ui_tests(t)?;
     for case in [
         UiFixtureCase::from("runtime_error_shape_missing_field.rs"),
         UiFixtureCase::from("datatable_wrong_type.rs"),
