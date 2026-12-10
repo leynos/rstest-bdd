@@ -289,11 +289,32 @@ mod tests {
             "the stale replay must leave the current task running"
         );
 
+        let retained = state.workspace_lifecycle_mut().take_task();
+        assert!(
+            retained.is_some(),
+            "the stale replay must retain the current workspace task"
+        );
+        state
+            .workspace_lifecycle_mut()
+            .replace_task(retained.expect("the retained task handle was just checked"));
+
         state.begin_workspace_initialization(Vec::new(), true);
 
-        assert!(
-            cancelled.await.is_ok(),
-            "a retry must abort the task retained across the stale replay"
-        );
+        let (cutoff_signal, watchdog) = oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let _ = cutoff_signal.send(());
+        });
+        tokio::select! {
+            result = cancelled => {
+                assert!(
+                    result.is_ok(),
+                    "a retry must abort the task retained across the stale replay"
+                );
+            }
+            _ = watchdog => {
+                panic!("the retry did not abort the retained task within five seconds");
+            }
+        }
     }
 }
