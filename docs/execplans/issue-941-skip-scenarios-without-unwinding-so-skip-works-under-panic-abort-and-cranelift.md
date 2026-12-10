@@ -123,6 +123,9 @@ in the normal unwinding test suite.
 - The precondition additions pushed `runtime/mod.rs` past the 400-line budget.
   Component assembly moved to `runtime/components.rs`; `runtime/mod.rs` is now
   253 lines and `components.rs` is 197 lines.
+- The `Skipped` variant and its formatting context pushed the runtime crate
+  root to 404 lines, failing the file-length gate in hosted CI. The failure
+  context and renderer moved to `step_failure.rs`; `lib.rs` is now 377 lines.
 - A caller trait with a by-value method of the same name can intercept a probe
   whose inherent method takes `&self`, because method resolution reaches the
   by-value trait candidate before the autoref inherent candidate. Both probes
