@@ -195,16 +195,17 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       `cs review` reports 10.0, and the server indexing suite (10) and scoped
       server Clippy pass again.
 - [x] (2026-12-09 08:30Z) Follow-up assessments found a valid scanner layout
-      defect: blank and comment lines between rows were dropped, and a
-      trailing comment pipe could extend a span. The scanner now skips those
-      lines and bounds each row by the parsed cell count, with parsed-fixture
-      tests for blank/comment lines, trailing comment pipes, escaped pipes,
-      and a header trailing comment. Added a rule-only `scenarios!` execution
-      case and a non-matching Examples block filtered by the combined rule and
-      Examples tag expression. Reconciled the plan's compatibility and
-      interface sections with D9. `cs review` reports 10.0 on the scanner and
-      its tests; the rule suite passes 17. Server tests and Clippy are rerunning
-      after a borrow fix.
+      defect: blank and comment lines between rows were dropped, and extra
+      cells could be cut off. The scanner now skips those lines and bounds each
+      row by its last unescaped pipe, with parsed-fixture tests for
+      blank/comment lines (including a comment pipe), escaped pipes, and a row
+      whose extra cell the parser truncates. Added a rule-only `scenarios!`
+      execution case, a non-matching Examples block filtered by the combined
+      rule and Examples tag expression, and an end-to-end feature-level skip
+      control that runs a child test under fail-on-skipped and asserts it
+      fails. Reconciled the plan's compatibility and interface sections with
+      D9. `cs review` reports 10.0 on the scanner and its tests; the rule suite
+      passes 17.
 - [x] (2026-12-09 21:45Z) Full `rstest-bdd --no-default-features` all-targets
       leg attempted with the Makefile's preparation and `local` nextest
       profile. `feature_rebuild_invalidation` prepared in 691.7 s and passed;
@@ -276,7 +277,23 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   exceeded the harness's 1,500 s nested-cargo bound under a 300-700 request
   shared queue, so the scoped child failed with `kind: TimedOut`. The affected
   no-default targets passed; the full leg is host-bound rather than code-bound.
-  Re-assessment against the next head is pending.
+- 2026-12-09: Third-round ExecPlan assessment
+  `issue-932-execplan-e537e238` at head `e537e238`, plan blob
+  `08ca2aeda855109a80e96a5889c1e3fbc48d6b1d`: **not clear**. Findings: a row
+  with extra cells (accepted and truncated by the parser) must return its
+  complete source span; the hosted CI checked out a synthetic merge commit
+  rather than the standalone head. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7567659163>.
+- 2026-12-09: Third-round original-issue assessment
+  `issue-932-issue-e537e238` at the same head: **not clear**. Findings: the
+  same extra-cell span defect; the missing end-to-end feature-level skip
+  control; the same merge-tree evidence limit. Reply:
+  <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7568018778>.
+- Fixes: data-row spans now end at the row's last unescaped pipe, with a
+  parsed-fixture extra-cell test; the feature-level skip control runs a child
+  test under fail-on-skipped and asserts failure; the branch is rebased onto
+  the current `main` so the next CI run's synthetic merge tree equals the head
+  tree. Re-assessment against the rebased head is pending.
 
 ## Surprises & discoveries
 
@@ -402,15 +419,15 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   helper with unit and doc tests; no existing signature changes. Date/Author:
   2026-12-08, agent.
 - D12. Decision: scan Examples data rows by skipping blank and comment lines
-  and by taking each row's closing delimiter from the parsed header cell count,
-  ignoring escaped pipes and any text beyond the closing delimiter. Rationale:
-  the pinned parser accepts blank and comment lines between rows, so a
-  line-based `take_while` drops rows; a last-pipe heuristic would let a comment
-  pipe extend a span. The parser rejects a trailing comment on the same row as
-  a table row, so tests use comment lines between rows; the cell-count bound
-  keeps the scanner robust if that changes. Rejected: reparsing table rows (the
-  AST already provides cell values) and returning only the whole Examples block
-  span. Date/Author: 2026-12-09, agent.
+  and by taking each row's closing delimiter as its last unescaped pipe,
+  ignoring escaped pipes. Rationale: the pinned parser accepts blank and
+  comment lines between rows, so a line-based `take_while` drops rows; it also
+  accepts extra cells and truncates them to the header width, so a header-width
+  bound would cut the source row short. The parser rejects a trailing comment
+  on the same row as a table row, so the last pipe is the row's closing
+  delimiter. Rejected: reparsing table rows (the AST already provides cell
+  values) and returning only the whole Examples block span. Date/Author:
+  2026-12-09, agent.
 
 ## Outcomes & retrospective
 
