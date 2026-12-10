@@ -1,0 +1,220 @@
+//! Unit tests for source-level docstring normalization.
+
+use gherkin::{Feature, GherkinEnv};
+use proptest::prelude::*;
+use rstest::rstest;
+
+use super::*;
+
+/// The body of the test docstring, as indented in the feature source.
+const BODY: &str = concat!("        {\n", "          \"a\": 1\n", "        }\n", "\n",);
+
+/// A body whose whitespace-only line contains a tab.
+///
+/// `textwrap::dedent` lets this line shorten the prefix to nothing, then
+/// empties it. Stripping the parsed value would lose that information;
+/// rewriting the source keeps it for the parser.
+const TAB_ONLY_BODY: &str = concat!("        a\n", "\t\n", "        b\n",);
+
+/// Characters that cannot appear in a media-type token before `;`.
+///
+/// Whitespace is deliberately absent: the token is trimmed, so padding
+/// spaces around an annotation are valid and stripping is correct.
+const INVALID_TOKEN_CHARS: &[char] = &[
+    '!', '@', '#', '$', '%', '&', '*', '(', ')', ':', ',', '?', '=', '[', ']', '{', '}', '|', '~',
+    'é',
+];
+
+/// Parse a one-step feature and return the step's raw `gherkin` docstring.
+///
+/// # Errors
+///
+/// Returns a diagnostic string when the generated feature does not parse
+/// or the step carries no docstring.
+fn parse_docstring(delimiter_line: &str, body: &str) -> Result<String, String> {
+    let source = format!(
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      {delimiter_line}\n",
+            "{body}",
+            "      \"\"\"\n",
+        ),
+        delimiter_line = delimiter_line,
+        body = body,
+    );
+    first_docstring(&parse_feature(&source)?)
+}
+
+/// Parse a one-step feature whose docstring opens and closes on one line.
+///
+/// # Errors
+///
+/// Returns a diagnostic string when the generated feature does not parse
+/// or the step carries no docstring.
+fn parse_same_line_docstring(delimiter_line: &str) -> Result<String, String> {
+    let source = format!(
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      {delimiter_line}\n",
+        ),
+        delimiter_line = delimiter_line,
+    );
+    first_docstring(&parse_feature(&source)?)
+}
+
+/// Rewrite the source and parse it.
+fn parse_feature(source: &str) -> Result<Feature, String> {
+    let rewritten = strip_media_type_from_source(source);
+    Feature::parse(&rewritten, GherkinEnv::default())
+        .map_err(|error| format!("feature should parse: {error}"))
+}
+
+/// Return the first step's docstring or a diagnostic.
+fn first_docstring(feature: &Feature) -> Result<String, String> {
+    feature
+        .scenarios
+        .first()
+        .and_then(|scenario| scenario.steps.first())
+        .and_then(|step| step.docstring.clone())
+        .ok_or_else(|| "the step should carry a docstring".to_owned())
+}
+
+#[rstest]
+#[case::json("\"\"\"json", BODY)]
+#[case::mime("\"\"\"application/vnd.api+json", BODY)]
+#[case::json_without_body("\"\"\"json", "")]
+#[case::parameterized("\"\"\"application/json; charset=utf-8", BODY)]
+#[case::tab_only_whitespace_line("\"\"\"json", TAB_ONLY_BODY)]
+fn annotated_docstrings_match_bare_ones(
+    #[case] delimiter_line: &str,
+    #[case] body: &str,
+) -> Result<(), String> {
+    let bare = parse_docstring("\"\"\"", body)?;
+    let annotated = parse_docstring(delimiter_line, body)?;
+    assert!(
+        bare.starts_with('\n') && bare.ends_with('\n'),
+        "the bare form must start and end with a newline: {bare:?}"
+    );
+    assert_eq!(
+        annotated, bare,
+        concat!(
+            "the {} form must parse to the bare form: ",
+            "annotated={:?}, bare={:?}"
+        ),
+        delimiter_line, annotated, bare
+    );
+    Ok(())
+}
+
+#[test]
+fn bare_docstrings_are_unchanged() {
+    let source = concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    assert_eq!(
+        strip_media_type_from_source(source),
+        source,
+        "a bare docstring source must be returned unchanged"
+    );
+}
+
+#[rstest]
+#[case::prose("not a token\n")]
+#[case::punctuated("{\"inline\": true}\n")]
+#[case::parameters_without_media_type("; charset=utf-8\n")]
+fn other_first_lines_are_kept(#[case] first_line: &str) {
+    let source = format!(
+        concat!(
+            "Feature: f\n",
+            "  Scenario: s\n",
+            "    Given a step\n",
+            "      \"\"\"{first_line}",
+            "      body\n",
+            "      \"\"\"\n",
+        ),
+        first_line = first_line,
+    );
+    assert_eq!(
+        strip_media_type_from_source(&source),
+        source,
+        "a non-media-type first line must be preserved: {first_line:?}"
+    );
+}
+
+#[test]
+fn same_line_annotation_matches_the_same_line_bare_form() -> Result<(), String> {
+    let bare = parse_same_line_docstring("\"\"\"\"\"\"")?;
+    let annotated = parse_same_line_docstring("\"\"\"json\"\"\"")?;
+    assert_eq!(
+        bare, "",
+        "the same-line bare docstring must be empty: {bare:?}"
+    );
+    assert_eq!(
+        annotated, bare,
+        concat!(
+            "a same-line annotation must parse to the same-line bare form: ",
+            "annotated={:?}, bare={:?}"
+        ),
+        annotated, bare
+    );
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// A generated media-type annotation parses to the bare form.
+    #[test]
+    fn generated_annotations_match_the_bare_form(
+        token in "[A-Za-z0-9][A-Za-z0-9.+/_-]{0,16}",
+        parameters in "[A-Za-z0-9=._-]{0,12}",
+    ) {
+        let delimiter_line = if parameters.is_empty() {
+            format!("\"\"\"{token}")
+        } else {
+            format!("\"\"\"{token}; {parameters}")
+        };
+        let bare = parse_docstring("\"\"\"", BODY)
+            .expect("the bare form must parse");
+        let annotated = parse_docstring(&delimiter_line, BODY)
+            .expect("the annotated form must parse");
+        prop_assert_eq!(
+            annotated,
+            bare,
+            "the {} form must parse to the bare form",
+            delimiter_line
+        );
+    }
+
+    /// A suffix outside the token grammar is left in the source.
+    #[test]
+    fn out_of_grammar_first_lines_are_unchanged(
+        first in "[A-Za-z0-9]",
+        middle in "[A-Za-z0-9.+/_-]{0,8}",
+        invalid in prop::sample::select(INVALID_TOKEN_CHARS.to_vec()),
+        at_start in any::<bool>(),
+    ) {
+        let token = if at_start {
+            format!("{invalid}{middle}")
+        } else {
+            format!("{first}{middle}{invalid}tail")
+        };
+        let source = format!(
+            "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"{token}\n      body\n      \"\"\"\n"
+        );
+        prop_assert_eq!(
+            strip_media_type_from_source(&source),
+            source.clone(),
+            "a suffix outside the media-type grammar must be preserved"
+        );
+    }
+}
