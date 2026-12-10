@@ -3452,6 +3452,185 @@ the classifier unit tests and the wrapper equivalence tests in
 `codegen/wrapper/equivalence_tests.rs` pin that identity, and an `insta`
 snapshot trips if the emitted shape drifts.
 
+### The harness-extractor classifier stage
+
+Roadmap 12.2.1 adds a second harness-context stage. A step parameter typed
+`Harness<T>` or `HarnessMut<T>` requests the reserved harness-context fixture
+with a shared or exclusive borrow, so the request is visible in the type rather
+than in an attribute. `classify_argument` in `args/extract.rs` owns the
+precedence contract recorded as ExecPlan decision D15:
+
+1. Receiver check: `self` is rejected, unchanged.
+2. Pattern gate: `syn::Pat::Ident` (with or without `mut` or `ref`) is admitted
+   as before. `syn::Pat::Wild` (`_`) is admitted only when stage 4 claims the
+   parameter; every other pattern keeps the existing unsupported-pattern error.
+3. Opt-out resolution, read without stripping attributes: a bare `#[from]` or
+   `#[from(name)]` whose name is not the reserved key is never an extractor and
+   continues to stage 5 unchanged.
+4. Extractor stage: when the type, or a reference's referent, is
+   extractor-shaped, `classify_harness_extractor` owns the parameter before the
+   `#[step_args]` classifier can consume it. It rejects `#[step_args]`,
+   `#[harness_context]`, `#[datatable]`, and
+   `#[from(rstest_bdd_harness_context)]`, a reference to an extractor, a
+   placeholder binding, the reserved parameter names `datatable` and
+   `docstring`, an explicit `'static` outer lifetime, a named lifetime inside
+   the context type, and an unsized context. On success it rewrites only the
+   outer lifetime and pushes `Arg::Fixture` with
+   `harness: Some(HarnessRequest)`.
+5. The previous pipeline, unchanged: `#[step_args]`, then
+   `#[harness_context]`, then the data-table and doc-string classifiers for
+   non-placeholder names, then `classify_fixture_or_step`.
+6. After the loop, `check_harness_borrows` runs over the whole argument list,
+   followed by the existing missing-placeholder check.
+
+The first stage that claims a parameter owns it, and every diagnostic is
+spanned at that parameter.
+
+`HarnessRequest` carries the `HarnessAccess` mode and the written `HarnessForm`
+(`Extractor`, `Reference`, `MutReference`, or `Owned`). `ParamLabel` replaces
+the bare `syn::Ident` in `Arg::Fixture::pat` so each parameter has one
+diagnostic label: `Named(ident)` renders as `` `cx` ``, and
+`Wildcard { position, span }` renders as `` `_` (parameter 3) ``. The extractor
+stage records the context type for wrapper code generation; the marker and
+fixture stages call `harness_request_for_type`, so every spelling contributes
+an access mode to the conflict check.
+
+`extractor_shape` is owned by
+`codegen/wrapper/args/classify/harness_extractor/`. It recognizes a
+`syn::Type::Path` with no qualified self whose final segment is exactly
+`Harness` or `HarnessMut`, carrying one type argument and at most one lifetime,
+and it also recognizes that shape behind a reference so the classifier can
+reject it with the targeted message. Its only caller is `classify_argument` in
+`extract.rs`, where one call serves both the D15 pattern gate — a wildcard is
+admitted only because the shape matched — and the extractor stage. No other
+classifier calls it. Keeping the recognizer in one place is what lets the alias
+rule be stated once: the macro sees tokens, so an alias or renamed import is
+not recognized, and a foreign type that merely has the same final segment is
+rejected by the sealed `HarnessView` trait rather than silently mis-bound.
+
+Lifetime rewriting lives in `harness_extractor/lifetimes.rs`. `user_type`
+inserts `'_` when the author wrote no outer lifetime, keeps a written `'_` or
+named lifetime, and rejects an explicit `'static`; `wrapper_type` always emits
+`'_` because the generated wrapper cannot name the author's lifetimes.
+`validate_context` rejects a named lifetime inside the context type and any
+syntactically unsized context (`str`, a slice, a trait object, or
+`impl Trait`). The context is otherwise emitted verbatim, so a sized `T: Any`
+context is the whole supported set.
+
+The runtime side lives in `crates/rstest-bdd/src/context/extractors.rs`.
+`Harness<'a, T>` and `HarnessMut<'a, T>` keep `?Sized` so handwritten code can
+construct a view over an unsized context, while the step macros accept only
+sized contexts. Generated wrappers construct the view through the sealed
+`HarnessView` trait's `from_borrow`, never by calling `Harness::new`; the
+trait's `#[diagnostic::on_unimplemented]` message names the `#[from(..)]`
+opt-out. `Harness::new(&ctx)` and `HarnessMut::new(&mut ctx)` exist for unit
+tests that call a step directly.
+
+`check_harness_borrows` in `codegen/wrapper/args/harness_borrow/mod.rs`
+projects the classified arguments with `access_requests`, calls the pure kernel
+`kernel::first_harness_conflict(&[Option<HarnessAccess>])`, and renders the
+conflict at the `ParamLabel` of the reported parameter. The kernel accepts a
+signature exactly when it holds at most one exclusive harness borrow and no
+shared borrow alongside it; on failure it reports the earliest incompatible
+parameter and the first harness request as
+`BorrowConflict { request, earlier }`. The diagnostic names both parameters and
+their recorded types.
+
+The kernel file is the verified unit. `verus/harness_borrow/main.rs` imports it
+with `#[path]`, and `scripts/check_verus_kernel_bridge.py` (run by `make lint`)
+checks that the import, the function, its contract, and the two
+`cfg(verus_keep_ghost)` type declarations agree. Any change to `HarnessAccess`,
+`BorrowConflict`, or the kernel contract must keep that check green.
+
+The `ui_lints` lane carries both a positive and a negative control. The
+positive fixture,
+`crates/rstest-bdd/tests/ui_lints/src/bin/harness_extractor_lint_clean.rs`,
+must be Clippy-clean. The permanent control,
+`crates/rstest-bdd/tests/ui_lints/src/bin/harness_extractor_lint_negative_control.rs`,
+is a guard-holding by-value view that must fail for
+`clippy::needless_pass_by_value`. The runner in
+`crates/rstest-bdd/tests/trybuild_macros/lint_lane.rs`,
+`run_lint_ui_case_expecting(bin, lint_args, expected_lint)`, runs the same
+`ui_clippy_command` the positive cases use and returns an error when Clippy
+succeeds or fails without naming the expected lint. That is what prevents a
+green lane from being green because the lint never ran.
+
+### Proof inventory
+
+The proof tree has no Cargo manifest, so `make test`, `make lint`, and
+`make all` never compile it, and the Verus toolchain never replaces the
+workspace's stable channel. The proof and the tests partition the obligations:
+Verus owns the pure decision over every sequence length, and the classifier,
+code generation, and run-time contract stay covered by tables, snapshots,
+compile tests, and behavioural tests.
+
+`make verus` measures 42 verified functions and zero errors for the main root
+in the revision this guide describes. That count is a revision measurement: it
+is recorded in the ExecPlan's transcripts, and a silent drop means part of the
+proof stopped being checked.
+
+- `verus/harness_borrow/main.rs` is the proof root. It imports the production
+  kernel with `#[path]` and assembles the modules; the verified-function count
+  above is measured here.
+- `verus/harness_borrow/spec.rs` defines the counting rule, the modelled
+  `RefCell` transition system, and the kernel contract. It carries the
+  specification behind T1, T4, and T5, and N5 replaces part of it.
+- `verus/harness_borrow/kernel_lemmas.rs` holds the count and sequence lemmas
+  the kernel body uses. It supports T1, T2, T4, and T5.
+- `verus/harness_borrow/model_lemmas.rs` proves fold success and failure,
+  prefix closure, and request-boundary uniqueness: T1 and T2. N5's faulty
+  transition makes its proof fail.
+- `verus/harness_borrow/neutrality_lemmas.rs` proves T3, that ordinary
+  parameters are neutral and shift the report by one.
+- `verus/harness_borrow/witnesses.rs` instantiates the kernel contract on
+  concrete signatures, covering the T5 examples.
+- `verus/harness_borrow/negative/` holds six committed roots: five replace one
+  item with a seeded fault, and N0 adds a vacuity probe. N0–N5 must each be
+  rejected at its named region.
+
+The five properties are:
+
+- T1: the modelled `RefCell` fold succeeds exactly when the counting rule
+  accepts the sequence, and its final state reports the counts.
+- T2: a failing prefix makes every extension fail, so the earliest failing
+  index is unique; the contract's reported request is that index.
+- T3: ordinary parameters are neutral; removing them preserves compatibility,
+  and inserting one shifts the reported request by exactly one when the
+  insertion precedes it.
+- T4: the production decision accepts exactly the compatible sequences.
+- T5: the reported conflict is the earliest incompatible parameter, names the
+  first harness request as its witness, and the pair is itself incompatible.
+
+The six negative controls must each be rejected:
+
+- N0 is a vacuity probe that asserts `false` after using T1–T3, so a passing
+  probe would mean the proof context is contradictory.
+- N1 makes the count rule permissive.
+- N2 compares only adjacent parameters.
+- N3 stops at the first exclusive request.
+- N4 reports the most recent witness rather than the first.
+- N5 makes an exclusive transition succeed while readers are held.
+
+`make verus-negative` runs every control and uses
+`prover-tools verus analyse-log --expect-failure` to require exactly one
+failure in the named file and line region. The mapping lives in
+`VERUS_NEGATIVE_CONTROLS` in the Makefile, so a control that starts passing
+fails the target.
+
+The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
+over the main root and every control root and requires zero trusted items. It
+refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
+the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
+branch rather than using `external_type_specification`, which the audit treats
+as trust. The bridge script checks the two branches mechanically.
+
+The other targets are `make install-verus`, which installs the pinned Verus
+release and Z3, and `make verus`, which runs the proof root. The pins live in
+`tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
+`tools/rust-prover-tools/REF`. CI runs the same three proof targets in
+`.github/workflows/proofs.yml`; that workflow is not a required check, because
+a path-filtered workflow that does not run reports no status.
+
 ## Shared policy crate (`rstest-bdd-policy`)
 
 The workspace owns policy type definitions in `rstest-bdd-policy`.[^1] That

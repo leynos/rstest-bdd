@@ -2084,7 +2084,8 @@ The first official adapters and policies are:
   and `GpuiAttributePolicy`. `GpuiHarness` implements `HarnessAdapter` by
   running each `ScenarioRunRequest` inside `gpui::run_test`, building a
   `gpui::TestAppContext`, and passing that context through `request.run(...)`
-  so steps can access it via `#[from(rstest_bdd_harness_context)]`.
+  so steps can access it through `Harness<T>`/`HarnessMut<T>` (or the marker
+  and legacy spellings, which share the same reserved key).
   `GpuiAttributePolicy` implements `AttributePolicy` and emits
   `#[rstest::rstest]` followed by `#[gpui::test]`. The workspace uses a
   `version` plus `path` dependency for local GPUI test support so the harness
@@ -2096,8 +2097,8 @@ The first official adapters and policies are:
   behind `native-gpui-tests` as an explicit opt-in suite. A user-facing
   demonstration crate under `examples/gpui-counter` models a simple counter
   application whose BDD suite exercises `GpuiHarness` with harness-led default
-  attributes end-to-end, with step definitions that access injected
-  `TestAppContext` through `rstest_bdd_harness_context`. Focused `rstest-bdd`
+  attributes end-to-end, with step definitions that access the injected
+  `TestAppContext` through `Harness<'_, TestAppContext>`. Focused `rstest-bdd`
   integration coverage also verifies canonical GPUI policy resolution for
   `scenarios!`, canonical and absolute first-party GPUI policy paths for
   `#[scenario]`, harness-led defaults for both `#[scenario]` and `scenarios!`,
@@ -2370,12 +2371,46 @@ The release strategy is therefore split by compatibility risk:
   `try_borrow`/ `try_borrow_mut` with typed `FixtureBorrowError` values, opaque
   guards that permit concurrent borrows of distinct mutable fixtures, and
   framework-guaranteed scenario-boundary cleanup. That contract supersedes both
-  the interim pattern and the proposed `ScenarioStore<T>` helper. The remaining
-  candidates are typed harness-context extractors that hide the reserved
-  fixture key, configurable harness construction without a `Default`
-  requirement, a declarative attribute-policy extension model, first-class
-  world lifecycle hooks, and a unified generated-test model for scenarios and
-  outline rows.
+  the interim pattern and the proposed `ScenarioStore<T>` helper.
+
+  **Delivered: typed harness-context extractors (roadmap 12.2.1).** Steps
+  request the harness context through `Harness<'a, T>`, a `Copy` shared view
+  over `&'a T`, or `HarnessMut<'a, T>`, an exclusive view over `&'a mut T`.
+  Both are re-exported from the crate root, and the prelude carries the views;
+  `Harness::new(&ctx)` and `HarnessMut::new(&mut ctx)` let a unit test call a
+  step directly. Recognition is syntactic: a path type whose final segment is
+  exactly `Harness` or `HarnessMut`, with one context type and at most one
+  outer lifetime. Aliases and renamed imports are not recognized, and a foreign
+  type that merely looks like an extractor fails to compile through the sealed
+  `HarnessView` trait. A bare `#[from]` or `#[from(other_name)]` opts out and
+  makes the parameter an ordinary fixture. The macro inserts `'_` when the
+  outer lifetime is elided and rewrites nothing else in the signature; an
+  explicit `'static` outer lifetime, a named lifetime inside the context type,
+  and an unsized context are compile errors, because step macros support only
+  sized `T: Any` contexts.
+
+  Classifier precedence follows the contract recorded as ExecPlan decision D15.
+  The extractor stage runs before `#[step_args]` and before the placeholder
+  short-circuit, gated on the extractor shape and the absence of an opt-out;
+  `_` is admitted only for extractor parameters, and several are allowed. Every
+  other parameter follows the previous pipeline. After the whole list is
+  classified, the borrow-compatibility kernel rejects a signature that holds
+  more than one exclusive harness borrow or a shared borrow alongside it. The
+  diagnostic is spanned at the earliest incompatible parameter and names both
+  it and the first harness request. The kernel is a pure forward scan over
+  `Option<HarnessAccess>`; its properties T1–T5 are machine-checked with Verus
+  in `verus/harness_borrow/`, six seeded negative controls must each be
+  rejected, and a trust audit reports zero trusted items. See
+  [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md).
+
+  The marker and the two legacy spellings keep compiling unchanged, and
+  run-time diagnostics deliberately keep their existing wording, so a missing
+  harness still reports the reserved key `rstest_bdd_harness_context` together
+  with the recorded extractor type. Harness-aware wording is a proposed
+  follow-up (roadmap 12.2.8). The remaining candidates are configurable harness
+  construction without a `Default` requirement, a declarative attribute-policy
+  extension model, first-class world lifecycle hooks, and a unified
+  generated-test model for scenarios and outline rows.
 
 ##### 2.7.6.6 Feature-file rebuild invalidation
 
@@ -3289,10 +3324,11 @@ state.
 
 For harness-backed scenarios, code generation inserts `HarnessAdapter::Context`
 into `StepContext` under the reserved fixture key `rstest_bdd_harness_context`.
-Step functions request that fixture with `#[from(rstest_bdd_harness_context)]`
-and then use a domain-specific parameter name and type in the function
-signature. This keeps extraction type-safe via the same fixture borrowing path
-used by ordinary scenario fixtures.
+Step functions request that fixture with `Harness<T>`/`HarnessMut<T>`, the
+`#[harness_context]` marker, or a legacy spelling, and then use a
+domain-specific parameter name in the function signature. This keeps extraction
+type-safe via the same fixture borrowing path used by ordinary scenario
+fixtures.
 
 Phase 2 adopts `StepContext` helper APIs (`insert_harness_context` and
 `insert_owned_harness_context`) instead of adding a separate extension trait.

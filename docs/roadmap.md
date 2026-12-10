@@ -1213,13 +1213,23 @@ an assertion cannot disappear behind macro classification or generated code.
 
 ### 12.2. Simplify harness and generated-test APIs
 
-- [ ] 12.2.1. Users can annotate steps with typed harness extractors such as
+- [x] 12.2.1. Users can annotate steps with typed harness extractors such as
   `Harness<T>` or `HarnessMut<T>`, or with a stable attribute marker, so
   ordinary harness-backed steps receive harness fixtures automatically without
   spelling `rstest_bdd_harness_context`. Requires 11.2.1 or equivalent design
   validation. Design Doc: `docs/rstest-bdd-design.md` §2.7.6.5. Finish line:
   macro tests cover `Harness<T>`, `HarnessMut<T>`, and the marker path without
-  user-visible reserved-key spelling. (Dinolump, Telefono)
+  user-visible reserved-key spelling. (Dinolump, Telefono) Completed 2026-12-09:
+  `Harness`/`HarnessMut` are exported from the crate root and the prelude; the
+  classifier recognizes both views and the marker while keeping the legacy
+  spellings working; targeted diagnostics cover every rejected combination; and
+  conflicting harness borrows are a compile error decided by a pure kernel
+  verified in Verus (`verus/harness_borrow/`, T1–T5, six seeded negative
+  controls, zero-trust audit) and checked against the shipped file by
+  `scripts/check_verus_kernel_bridge.py`. Behavioural, property, signature,
+  snapshot, trybuild, Clippy-lane, Tokio, and GPUI coverage accompanies the
+  change. See [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md) and
+  ExecPlan `docs/execplans/12-2-1-typed-harness-extractor-steps-annotations.md`.
 - [ ] 12.2.2. Harnesses can supply a factory expression or equivalent
   configuration contract to instantiate configurable harnesses, so they no
   longer require zero-sized wrapper types solely for macro instantiation.
@@ -1250,7 +1260,11 @@ an assertion cannot disappear behind macro classification or generated code.
   line: an ADR updates the harness contract and migration guidance; compile
   tests accept representative owned contexts and either reject a borrowed
   context with a documented diagnostic or prove the selected borrowing design.
-  ADR: `docs/adrs/adr-0007-harness-context-injection.md`. Design Doc:
+  Input: [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md) records
+  that `Harness`/`HarnessMut` keep `?Sized` for direct construction while step
+  macros support only sized `T: Any` contexts, and that dropping the `'static`
+  restriction is deferred to this decision. ADR:
+  `docs/adrs/adr-0007-harness-context-injection.md`. Design Doc:
   `docs/rstest-bdd-design.md` §§2.7.2-2.7.6.5. (Pandalump, Telefono)
 - [ ] 12.2.5. The generated-test model gives each `#[scenario]`, `scenarios!`,
   scenario, and outline row a readable Rust test name, isolated lifecycle, and
@@ -1261,7 +1275,10 @@ an assertion cannot disappear behind macro classification or generated code.
 - [ ] 12.2.6. The recorded async harness trait surface gives Tokio and future
   async adapters coherent migration, multi-poll, cancellation, and runtime
   ownership semantics, whether the v1 contract remains synchronous or moves to
-  an async harness trait. Finish line: an ADR records the decision, Tokio tests
+  an async harness trait. Input:
+  [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md) records that a
+  `Harness`/`HarnessMut` view is held for a whole step, so an async step holds
+  it across `.await`. Finish line: an ADR records the decision, Tokio tests
   cover the selected semantics, and migration docs explain the rejected path.
   Design Doc: `docs/rstest-bdd-design.md` §§2.5, 2.7.6.5. (Buzzy Bee)
 - [ ] 12.2.7. The v1 packaging model records whether first-party integrations
@@ -1269,6 +1286,35 @@ an assertion cannot disappear behind macro classification or generated code.
   choice is captured in an ADR and migration guidance. Finish line: the ADR,
   migration guide, and publish/package tests all reflect the same packaging
   model. Design Doc: `docs/rstest-bdd-design.md` §2.7.6.5. (Pandalump)
+- [ ] 12.2.8. Harness-aware run-time diagnostics replace the generic
+  missing-fixture wording for a missing harness context, so a step that asked
+  through `Harness<T>`, `HarnessMut<T>`, the marker, or a legacy spelling is
+  told which harness was expected and which scenario failed to provide it,
+  without requiring the reserved key in the message. Finish line: a dedicated
+  diagnostic names the extractor request and the scenario, every maintained
+  locale carries the new wording, and behavioural tests cover the extractor and
+  legacy spellings. This is the residual recorded in
+  [known issues](known-issues.md#missing-harness-diagnostics-still-name-the-reserved-fixture-key).
+  Design Doc: `docs/rstest-bdd-design.md` §2.7.6.5. (Dinolump)
+- [ ] 12.2.9. Deprecate the parameter-named and
+  `#[from(rstest_bdd_harness_context)]` harness-context spellings before 1.0,
+  or record a deliberate decision to keep them, so the v1 surface has one
+  recommended spelling set (`Harness<T>`/`HarnessMut<T>` and
+  `#[harness_context]`) and compatibility is explicit. Finish line: both
+  spellings emit a documented deprecation warning or an ADR records why they do
+  not; the migration guide maps every spelling to its replacement; a build that
+  denies warnings still compiles every example. Requires 12.2.1. See
+  [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md). Design Doc:
+  `docs/rstest-bdd-design.md` §2.7.6.5. (Telefono)
+- [ ] 12.2.10. Generalize the compile-time borrow-conflict check from the
+  harness-context key to every fixture key, reusing the verified kernel, so a
+  step that asks for two exclusive borrows of the same fixture is rejected at
+  compile time rather than at run time. Finish line: the kernel takes a fixture
+  identity alongside the access mode (or an equivalent generalization), the
+  same spanned diagnostic reports conflicts on any fixture key, and the Verus
+  proofs cover the generalized model with negative controls. Requires 12.2.1.
+  See [ADR-0032](adrs/adr-0032-typed-harness-context-extractors.md). Design Doc:
+  `docs/rstest-bdd-design.md` §2.7.6.5. (Dinolump, Telefono)
 
 ### 12.3. Make step vocabularies and captures explicit
 

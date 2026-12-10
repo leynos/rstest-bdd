@@ -5,16 +5,22 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED — implementation in progress. The user approved this plan for
+Status: COMPLETE — implementation finished on 2026-12-09 and the local gates
+passed on the rebased candidate on 2026-12-10; `make test` is delegated to
+hosted CI under the recorded queue deviation. Hosted verification and the merge
+are tracked on pull request #886. The user approved this plan for
 implementation on 2026-12-07. The decisions that required approval (D1, D6, D7,
 D11, D20, D23, and D25) were accepted as recommended on 2026-12-06; each
 carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
-(2026-12-06), PR #1006. The estate prover infrastructure was surveyed at
-`leynos/rust-prover-tools` `4d0c6d45`, `leynos/whitaker` `c0336f10`,
-`leynos/ortho-config` `fb7620d4`, `leynos/netsuke` `95267a9a`, and
-`leynos/shared-actions` `a9e83dc3`.
+(2026-12-06), PR #1006, and later rebased to
+`d170154dbfb81804b3832fd1f18bd2640bd32ae2` on 2026-12-07, to
+`05b913f5367b13d1a723e79ea4aa56e48094c33b` on 2026-12-09, and to
+`21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10 (see Progress). The
+estate prover infrastructure was surveyed at `leynos/rust-prover-tools`
+`4d0c6d45`, `leynos/whitaker` `c0336f10`, `leynos/ortho-config` `fb7620d4`,
+`leynos/netsuke` `95267a9a`, and `leynos/shared-actions` `a9e83dc3`.
 
 ## Purpose / big picture
 
@@ -453,20 +459,195 @@ Budgets, with the survey that justifies them in `Context and orientation`
 - [x] (2026-12-06) The user accepted the recommended choice for every
   decision that required approval: D1, D6, D7, D11, D20, D23, and D25.
 - [x] (2026-12-07) Plan approved by the user for implementation.
+- [x] (2026-12-08) Implementation written for EP-M1 through EP-M8: the runtime
+  views, policy constants, classifier stage, verified borrow kernel, generated
+  wrappers, snapshots-independent tables, behavioural suite, compile fixtures,
+  Clippy lane, Tokio and GPUI scenarios, proof lane, and documentation. Verus
+  reports 42 verified functions with no errors, all six negative controls are
+  rejected in their registered regions, the trust audit reports zero items, the
+  nine generated kernel mutants are all rejected by the proof, and
+  `make markdownlint` and `make nixie` are green. Focused compile validation
+  and the test runs are pending on the shared compiler-admission queue, which
+  is serving roughly 500 waiting requests.
+- [x] (2026-12-08) Focused validation green on the frozen tree: macros library
+  tests for `harness_extractor` (65) and `harness_borrow` (32), the extractor
+  and wrapper snapshot suites, runtime unit tests, and the 20-test behavioural
+  binary all pass. The five trybuild `.stderr` snapshots were generated in a
+  standalone crate, reviewed, two fixture defects fixed, and regenerated. The
+  hand-seeded mutation controls are all caught, and the `cargo-mutants`
+  `--iterate` pass is classifying the eighty-two generated mutants; its
+  survivors receive killing tests or recorded equivalence reasons. Remaining
+  work: finish mutation triage, run the commit gates, tick roadmap 12.2.1,
+  complete this plan's Outcomes, commit, publish, and babysit the PR.
+- [x] (2026-12-09) Rebased the ten planning commits and the candidate work onto
+  `origin/main` at `66a6075f`, then again onto `05b913f5` when the shared ref
+  advanced. The candidate was preserved as one temporary WIP commit and
+  restored uncommitted afterwards. Two conflicts (`docs/CHANGELOG.md` and
+  `docs/contents.md`) were resolved by keeping both upstream's ADR-0031 entries
+  and this plan's ADR-0032 entries. The production and test sources are
+  unchanged by the rebase; the upstream deltas are the `rstest` attribute-path
+  work, the nested-preparation artefact and feature-off lane work, and the
+  opt-in deep-queue preparation profile.
+- [x] (2026-12-09) Mutation confirmation: the targeted run's pristine baseline
+  passed 692 tests. It caught the equality, first-lifetime guard, and
+  `user_type` mutants on their named tests, but the `collect_lifetimes` jump
+  mutant survived: `syn`'s `ToTokens` prints lifetimes before types, so a
+  single-segment path put the first lifetime at index 2, where the mutant's
+  jump equals the pristine jump. The killing row was re-anchored on
+  `some::Pair<'static, 'a>`; a second run caught it with the rebased tree's
+  707-test baseline.
+- [x] (2026-12-10) Rebased the ten planning commits and the candidate onto
+  `origin/main` at `21657c46` (#1019 moves `cargo-bdd` to `ortho_config`
+  v0.12.0 and #1037 splits `StepContext::insert_value` from
+  `extract_function_fixtures`). The candidate travelled as one temporary WIP
+  commit and was restored uncommitted. The only semantic seam,
+  `crates/rstest-bdd/src/context/mod.rs`, auto-merged: the branch's new
+  `extractors` module and re-exports sit beside upstream's `step_return` split.
+  The one textual conflict, the v0.7.0 migration checklist, was resolved by
+  keeping upstream's `insert_step_return` item and this plan's
+  harness-extractor items. The rebase was verified to reproduce upstream's
+  delta exactly for each of the nine overlapping files (identical
+  insertions/deletions), and the branch's 108-file candidate set is unchanged.
+  This supersedes the earlier `make check-fmt` pass, which ran before the
+  shared branch advanced; the full local gate suite restarted on the rebased
+  tree and passed (see Outcomes).
+- [x] (2026-12-10) The rebased gate run failed `make lint` with seven Clippy
+  findings in the new code, all repaired. Bounds-checked token access replaces
+  direct indexing in `collect_lifetimes`; the duplicated `ParamLabel` equality
+  arms merge; `HarnessForm::Extractor` boxes its `syn::Type`, which also brings
+  `Arg::Fixture` inside the variant-size budget; the scan uses `index += 1`.
+  The kernel's 126-line scan moved its two conflict-report blocks into
+  `lemma_conflict_contract` in the proof tree, with the loop invariants as the
+  lemma's preconditions and `kernel_contract` as its postcondition. Verus
+  reports 43 verified, 0 errors; the bridge check passes; the proof tree is now
+  1,581 lines (revised D31). The mutation evidence's equivalence arguments
+  still apply, because the repaired code keeps the same scan and the same
+  token-pair rule.
+- [x] (2026-12-10) The second gate run reached `make lint` and failed on two
+  findings in the runtime crate that the first abort had masked:
+  `mixed_attributes_style` on the `__macro_support` module (outer and inner
+  docs mixed) and an unfulfilled `expl_impl_clone_on_copy` expectation on the
+  manual `Clone` impl for `Harness` (Clippy does not fire that lint for the
+  generic impl). The module now carries one outer doc block, and the manual
+  `Clone` keeps its rationale as a comment. Formatting is clean; the two-crate
+  Clippy lane re-runs before the full suite restarts.
+- [x] (2026-12-10) The two-crate Clippy lane, which compiles every test target,
+  exposed five more findings in the new test modules that `make lint` had not
+  reached: `match`-with-`panic!` helpers rewritten as `let...else` (two sites),
+  and direct slice indexing in a precedence assertion replaced with
+  `first()`/`get(1)`. The remaining `if let` sites either propagate with `?`,
+  which the lint skips, or live inside generated `quote!` tokens.
+- [x] (2026-12-10) Three further test-target findings were repaired in the
+  runtime crate: pointer-identity assertions now use `std::ptr::from_ref`
+  instead of implicit borrows of raw pointers, and the deliberate `clone()` on a
+  `Copy` view carries an item-scoped `expect` naming the manual `Clone` impl
+  it exercises. A workspace-wide Clippy probe, over the same target set as
+  `make lint`, runs before the authoritative gate suite restarts.
+- [x] (2026-12-10) The first workspace-wide Clippy probe cleared the library and
+  macro targets, then failed on six findings in the behavioural suite: a
+  duplicated match arm in the equivalence table (now one or-pattern), a
+  unit-struct `default()` call, two implicit borrows of raw pointers in a
+  pointer-identity assertion (now `std::ptr::from_ref`), and a `match` with
+  `panic!` (now `let...else`). The re-run then completed with zero errors
+  across the workspace, and the authoritative gate suite restarts.
+- [x] (2026-12-10) The authoritative lint run cleared Clippy and rustdoc, then
+  failed the Whitaker Dylint suite: `module_must_have_inner_docs` rejects a
+  module documented only from outside. The two rules conflict, because
+  `clippy::mixed_attributes_style` refuses outer and inner attributes on one
+  item, so `__macro_support` is now all-inner: `//!` documentation first and
+  `#![doc(hidden)]` after it. `mod sealed` and the compile fixture's `foreign`
+  module gained inner docs. A focused Clippy check and the Whitaker lane re-run
+  before the full suite restarts.
+- [x] (2026-12-10) The Whitaker lane then failed `bumpy_road_function` on
+  `signature_model::verify`, whose nested diagnostic checks exceeded the
+  clustered-complexity threshold. The naming checks and the span checks moved
+  into `verify_names` and `verify_span`, preserving the messages and their
+  order. A narrower probe selection made the installer resolve a freshly
+  calibrated suite rather than the pinned one, so the gate target itself
+  re-runs instead (see Surprises).
 - [ ] EP-M0 orientation and green baseline.
   - [x] (2026-12-07) Rebased onto target `d170154d` (PRs #752, #754, #782,
     #784). PR #782 landed, so new classifier tests use its split layout; PRs
     #926, #1005, and #1007 remain open, so no guard-release or multi-poll
     changes apply.
-- [ ] EP-M1 permanent strict-lint feasibility lane.
-- [ ] EP-M2 proof infrastructure and verification feasibility spike.
-- [ ] EP-M3 borrow-compatibility kernel and its Verus proof.
-- [ ] EP-M4 run-time extractor types and crate-root exports.
-- [ ] EP-M5 macro recognition, precedence, and code generation.
-- [ ] EP-M6 harness-borrow conflict check wired through the kernel.
-- [ ] EP-M7 compile tests, behavioural suite, lint lane, and examples.
-- [ ] EP-M8 documentation, ADR-0032, prelude, and roadmap hand-off.
+- [x] EP-M1 permanent strict-lint feasibility lane.
+  - [x] (2026-12-08) EP-M1 artefacts written: the expected-failure Clippy form,
+    the provisional lint-clean binary, and its permanent negative control; the
+    lane is registered in the trybuild runner. Their first run is blocked on
+    the baseline gate.
+- [x] EP-M2 proof infrastructure and verification feasibility spike.
+  - [x] (2026-12-08) Spike selected D24 option A on this pinned release. A
+    production-shaped kernel imported with `#[path]` verified directly:
+    `#[cfg_attr(verus_keep_ghost, verus_spec(..))]` on the function and on the
+    `while` loop, with `invariant` and `decreases` in the loop attribute,
+    required `#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]` in
+    the proof root. The same file compiled warning-free under
+    `rustc +1.88.0 --check-cfg 'cfg(verus_keep_ghost)'`. Two tool constraints
+    were discovered and are recorded as D30: `audit trust` refuses wildcard
+    imports (all vstd imports are explicit), and it reports
+    `external_type_specification` as a trusted item (the kernel declares
+    cfg-selected Verus-native types instead, compared mechanically by the
+    bridge check).
+  - [x] (2026-12-08) Pins written and verified: Verus
+    `0.2026.11.02.8bf68ee` with archive digest
+    `f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c` (the
+    bundled Z3 is exactly 4.16.0), and `rust-prover-tools` at
+    `4d0c6d453f48e78c10e6e991d3981636d17acb5d`. The Makefile targets, the
+    path-filtered `proofs` workflow, the bridge checker, and the Makefile
+    contract tests are written; their first repository runs are blocked on the
+    baseline gate.
+- [x] EP-M3 borrow-compatibility kernel and its Verus proof.
+  - [x] (2026-12-08) Proof prototype complete in a scratch tree: 42 verified,
+    0 errors on the final kernel; T1, T2, T3 (both parts, including the
+    insertion shift), and the kernel's T4/T5 contract are proved. Witnesses
+    instantiate the contract on the plan's concrete signatures. Six negative
+    controls (N0-N5) each report exactly one failing function, and each
+    failure is located by `verus analyse-log --expect-failure` in the
+    registered region. The per-root trust audit reports zero trusted items.
+    Translation into the repository is written and awaiting the gate.
+  - [x] (2026-12-08) Verus file budget deviation recorded as D31: the proof
+    tree measures 1,528 lines against the 900-line tolerance (1,132 for the
+    root, spec, lemmas, and witnesses; 396 for the six negative controls).
+- [x] EP-M4 run-time extractor types and crate-root exports.
+  - [x] (2026-12-08) `context/extractors.rs` defines the views, the sealed
+    `HarnessView`, and unit tests for pointer identity, visible writes, Copy
+    without `T: Clone`, Debug, an unsized trait-object context, and the sealed
+    construction path. The policy crate gains the two path constants and a
+    test; the crate root and (in EP-M8) the prelude export the views.
+- [x] EP-M5 macro recognition, precedence, and code generation.
+  - [x] (2026-12-08) The `harness_extractor` classifier, its lifetime
+    rewriting, the `Arg::Fixture` shape (`ParamLabel`, `HarnessRequest`), the
+    D15 pipeline, the extractor declaration generator, the written-type
+    requirement, classifier and precedence tables, signature rendering, and
+    wrapper snapshots are written.
+- [x] EP-M6 harness-borrow conflict check wired through the kernel.
+  - [x] (2026-12-08) `harness_borrow/` holds the kernel, the projection, the
+    spanned diagnostic, the real-`RefCell` oracle, the exhaustive E1 and E2
+    checks, and the P1 property. The check runs in `extract_args` after the
+    parameter loop.
+- [x] EP-M7 compile tests, behavioural suite, lint lane, and examples.
+  - [x] (2026-12-08) The compile-pass fixture, five compile-fail fixtures and
+    their registrations, the behavioural suite with the spelling-equivalence
+    table, the Tokio async extractor scenario, the permanent Clippy lane and
+    its negative control, and the GPUI example migration are written. The
+    feature's missing-harness scenario is bound by a `#[scenario]` without a
+    harness and pins the run-time hint through `#[should_panic]`; two unit
+    tests pin the written type and the key. Generated `.stderr` files and the
+    first full run are pending the compiler queue.
+- [x] EP-M8 documentation, ADR-0032, prelude, and roadmap hand-off.
+  - [x] (2026-12-08) ADR-0032, the users' and developers' guides, the design
+    document, the v0.7.0 (and v0.6.0 forward-reference) migration guides,
+    known issues, repository layout, testing strategy, contents, changelogs,
+    roadmap follow-ups, and the prelude exports with the drift-gate table rows
+    and `ITEM_KINDS` are complete. `make check-fmt`, `make markdownlint`, and
+    `make nixie` pass; `scripts/check_prelude_exports.py` and its tests pass.
 - [ ] EP-M9 roadmap tick, full gates, proofs lane, and pull request.
+  - [x] (2026-12-10) Roadmap 12.2.1 is ticked; after the rebase onto
+    `21657c46` the local gate suite (excluding `make test`, delegated to
+    hosted CI under the recorded queue deviation) passed on the rebased
+    candidate; the proof targets and the bridge check are green; pull request
+    #886 carries the implementation. The hosted `proofs` run and the merge are
+    tracked on the pull request, so the parent stays open here.
 
 ## Surprises & discoveries
 
@@ -567,6 +748,79 @@ milestone numbering (see the note under `Decision log`).
   `#[path]` and checks that bridge in CI
   (`scripts/check-verus-fragment-id-bridge.sh`). Impact: D24's option A is new
   to the estate and is therefore spiked first (EP-M2, R9).
+
+- Observation (2026-12-08): attribute-form specifications work on a plain Rust
+  function, but a `verus_spec` attribute on a `while` loop is a macro attribute
+  on an expression at this release and needs `proc_macro_hygiene`, which only
+  the proof root can enable. Evidence: the spike failed with E0658 until
+  `#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]` was added to
+  `verus/harness_borrow/main.rs`. Impact: D30 records the requirement; the
+  production kernel keeps only `#[cfg_attr(..)]` attributes.
+- Observation (2026-12-08): `prover-tools audit trust` refuses any wildcard
+  import in an audited file, including `use crate::spec::*;`, and reports
+  `external_type_specification` as a trusted item. Evidence: the audit exited 1
+  with "the wildcard import … imports names the audit cannot determine" and
+  later listed two `external_type_specification` items. Impact: D30's two
+  adaptations; every proof import is explicit and the type declarations are
+  cfg-selected with a mechanical bridge check.
+- Observation (2026-12-08): Verus's interpreter (`assert(..) by (compute)`)
+  does not inherit local bindings, so a concrete evaluation written in terms of
+  a `let`-bound sequence loops until the recursion limit. Evidence: the
+  witnesses failed with "assert_by_compute exceeded maximum recursion depth"
+  until each compute assertion was written with a literal sequence. Impact: the
+  witnesses use literal sequences inside compute assertions and the
+  bidirectional boundary lemma for anything symbolic.
+- Observation (2026-12-08): a defective kernel verified with a permissive loop
+  invariant reports one diagnostic per failing return, so a control with
+  several returns is reported as several failing functions and
+  `--expect-failure` refuses it. Evidence: the first N1 design produced two
+  postcondition failures at different exits. Impact: each kernel control is a
+  single-exit function that accumulates its result and returns once; every
+  control now reports exactly one failure.
+- Observation (2026-12-08): running `cargo-mutants` with the repository's
+  `RUSTFLAGS` denials (`-D warnings`) turns body-replacement mutants into
+  `UNVIABLE` rather than test-killed, because deleting a body leaves imports
+  and parameters unused. Evidence: `parse -> None`,
+  `parse -> Some(Default::default())`, and
+  `with_outer_lifetime -> Default::default()` were all classified `UNVIABLE`.
+  Impact: the mutation record distinguishes "does not build under the gate
+  flags" from "behaviourally caught"; both exclude a mutant from shipping.
+- Observation (2026-12-08): a mutant of `validate_attributes`'s
+  `matches!(..) && parse_args(..)` conjunction survives because its reachable
+  domain is smaller than the function suggests. Evidence: the only caller is
+  reached through `!reads_opt_out(arg)`, which is true for exactly two shapes,
+  no `#[from]` or the reserved `#[from(harness_context)]` list; the mutant
+  agrees with the original on both. Impact: recorded as an equivalence with the
+  call-site domain named, not as a missing test.
+- Observation (2026-12-09): `syn`'s `ToTokens` prints lifetime arguments
+  before types "regardless of their order in args" (`syn-2.0.119/src/path.rs`).
+  Evidence: the token-scan row `Pair<Marker, 'static, 'a>` failed to kill the
+  `index *= 2` mutant because the emitted first lifetime sits at index 2, where
+  the mutant's jump equals the pristine jump; the path-prefixed
+  `some::Pair<'static, 'a>` moves it to index 5 and the mutant skips the later
+  `'a`. Impact: token-index tests over generic arguments must account for the
+  normalization and anchor on a path prefix rather than relying on the written
+  argument order.
+- Observation (2026-12-10): the shared `main` ref advanced during the final
+  gate run, so the frozen candidate stopped being the publishable head. #1037's
+  `StepContext::insert_value` split reaches
+  `crates/rstest-bdd/src/context/mod.rs`, a file this branch also edits.
+  Evidence: the rebase's only semantic seam was that module list, which weave
+  auto-merged; the sole textual conflict was the v0.7.0 migration checklist.
+  Impact: the first gate pass was discarded and the suite restarted on the
+  rebased tree; a gate result is only evidence for the revision and tree it
+  names.
+- Observation (2026-12-10): invoking the Whitaker wrapper with a narrower cargo
+  selection (`-p ... --all-targets --all-features`) made its installer resolve
+  a freshly calibrated suite under `/tmp/whitaker-cal0`, whose extra lints
+  flagged 107 pre-existing test functions for missing documentation. The
+  repository gate's invocation (`--workspace --all-targets --all-features`)
+  resolves the pinned suite in `~/.cache/whitaker-pin-487ad61b`, which is the
+  trust anchor. Impact: a probe verdict is only meaningful when the installer
+  resolves the same suite library as the gate. The gate step therefore runs
+  through the repository target with `WHITAKER` overridden to the pinned
+  library, which is the library the earlier gate runs resolved and the one CI
+  installs.
 
 ## Decision log
 
@@ -1012,12 +1266,189 @@ supersedes one, a dated annotation follows it.
   decides compatibility, is within Verus's supported subset, and is the
   function the macro calls (C11). Placing it in `rstest-bdd-policy` would make
   it public API of a published crate. Date/Author: 2026-12-06, planner.
+- D30. Decision: D24 option A is selected, with two tool-driven adaptations.
+  (1) Every vstd import in the proof tree is explicit, because
+  `prover-tools audit trust` refuses a wildcard import that could hide a trust
+  alias; the imported names are `int`, `nat`, `verus`, `verus_spec`, `proof`,
+  `SpecAdd`, `SpecEq`, `SpecOrd`, `SpecSub`, `Seq`, `seq`, and `View`. (2) The
+  kernel's two data types are declared twice, selected by
+  `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))`, instead of using
+  `#[verifier::external_type_specification]`, which the audit reports as a
+  trusted item. The shipped function body and signature are one source; only
+  the type declarations are branched, and
+  `scripts/check_verus_kernel_bridge.py` mechanically compares the branches'
+  kind, derives, variants, and fields, as well as the `#[path]` target and the
+  presence of the function and contract. Evidence: the spike's direct run, the
+  final proof's 43 verified/0 errors, and the audit's zero-trust output.
+  Date/Author: 2026-12-08, implementer.
+- D31. Decision: accept the Verus file-budget overage and record it. Measured
+  at the final gates on 2026-12-10, the proof tree is 1,581 lines: 1,185 in the
+  root, spec, lemmas, and witnesses, plus 396 in the six committed negative
+  controls. It grew from 1,528 when the Clippy repair moved the scan's conflict
+  proof into `lemma_conflict_contract`, which the workspace's function-length
+  lint required and which keeps the proof beside the loop invariant it
+  discharges. That is above the 900-line tolerance, because each seeded control
+  is a proof root with its own region and the witnesses instantiate the full
+  contract. The code budget as a whole is re-measured at EP-M9. Date/Author:
+  2026-12-10, implementer. Requires approval at review; the alternative
+  (deleting controls, witnesses, or the extracted lemma) would weaken the
+  verification evidence the plan requires.
+- D32. Decision: accept and record the code-budget overage, re-measured at
+  EP-M9 on 2026-12-10 with the tolerance's classification. Code is 6,602 net
+  lines in 74 files against 5,200 lines and 70 files. Method: working-tree
+  changes from `git status --porcelain -uall` plus `git diff --numstat HEAD`,
+  with untracked files counted in full (the implementation delta against the
+  approved-plan commit). Configuration named by the tolerance
+  (`.github/workflows/proofs.yml`, `Cargo.toml`, `.gitignore`, and the `tools/`
+  pins) is 80 lines in 6 files, within 220 lines and 12 files. Documentation
+  other than ExecPlans is 935 net lines in 15 Markdown files, within 1,300
+  lines and 18 files; the ExecPlan's own 613 net lines are excluded by the
+  tolerance. The 10 generated `.snap` and `.stderr` files (270 lines) are
+  within the 16-file limit. Two `.feature` test-data files (24 lines) are
+  reported separately and not counted in either budget. The overruns are the
+  Verus tree (D31), the exhaustive signature tables and property tests, the six
+  committed controls, and the compile and behavioural fixtures, all required by
+  the plan's verification section. Production Rust stays within its 1,500-line
+  sub-budget. No feature outside the approved scope was added. Date/Author:
+  2026-12-10, implementer. Requires approval at review; the alternative is to
+  delete required verification evidence.
+- D33. Decision: the proofs workflow sets the shared installer's
+  `z3-install-dir` to `.cache/z3/4.16.0`, the path `prover-tools z3 install`
+  writes locally, so `--z3 pinned` in `make verus` resolves in CI as it does on
+  a developer host. The action's default (`.verus/z3`) is not one of
+  prover-tools' pinned solver locations. A Makefile contract test compares the
+  workflow value with the solver release named in `tools/verus/README.md`, so
+  the two cannot drift silently. Date/Author: 2026-12-08, implementer.
 
 ## Outcomes & retrospective
 
-Not started. To be completed at each milestone boundary and at completion,
-including reconciliation of discoveries with ADR-0007, ADR-0012, ADR-0032, and
-design document §2.7.6.5, and the verified-function counts the proof reports.
+Roadmap 12.2.1 is implemented. A step can request the scenario harness context
+in its parameter type through `Harness<'a, T>` (shared) or `HarnessMut<'a, T>`
+(exclusive), or through the unchanged `#[harness_context]` marker and the two
+v0.6.0 spellings. A signature whose harness borrows can never all be held at
+once is now a compile error, decided by a pure kernel proved in Verus.
+
+### Acceptance
+
+- O1, O2, O10, O14, and O15 (recognition, projection, single ownership of
+  attribute combinations, precedence, wildcards): the classifier and precedence
+  tables in `.../harness_extractor/tests.rs`, `precedence_tests.rs`, and
+  `.../harness_borrow/tests.rs`. The hand-seeded controls O1a, O1b, O2, O3a,
+  O3b, O3c, O13, and O14 are each caught on their named row.
+- O3 (end-to-end conflict check): E2's 1,885-signature enumeration and P1's
+  generated signatures with the stratified 5% tallies.
+- O4, O5, O6, O12 (spelling equivalence, transparency, hidden key, async): the
+  20-test behavioural suite, its 14-cell equivalence table, the reserved-key
+  search (no match in the new suite; a legacy fixture matches), and the Tokio
+  scenario.
+- O7, O9 (foreign type, sealing): the compile-fail fixtures and their
+  `on_unimplemented` snapshots; the compile-pass fixture proves the `#[from]`
+  opt-out.
+- O8, O11, O13 (metadata, patterns, lint posture): the five wrapper snapshots,
+  the token-for-token re-emission test, and the permanent Clippy lane with its
+  expected-failure control.
+- O16, O17 (lifetimes, unsized contexts): the lifetime rows and the runtime
+  trait-object unit test.
+- O18 (kernel theorems): `make verus` reports `43 verified, 0 errors`;
+  `make verus-negative` matches the registered region for N0-N5; and
+  `make verus-trust-audit` reports zero trusted items.
+- O19 (production bridge): `scripts/check_verus_kernel_bridge.py` exits 0 on
+  the tree. Its six pytest cases cover a renamed `#[path]`, a missing symbol, a
+  missing contract attribute, and a one-token divergence; the bridge and
+  Makefile contract files together pass 15 tests.
+- O20 (kernel against real cells): E1's 3,280-sequence real-`RefCell`
+  differential and P2's generated sequences.
+- Gates and delivery: on 2026-12-10, after the rebase onto `21657c46`,
+  `make check-fmt`, `make typecheck`, `make lint` (Clippy, rustdoc, the
+  Whitaker suite, the Python linters, and the eight repository script checks),
+  `make markdownlint`, `make nixie`, `make test-workflow-contracts` (451
+  passed), `make verus` (43 verified, 0 errors), `make verus-negative` (N0-N5
+  each matched), and `make verus-trust-audit` (0 trusted items) passed on the
+  frozen candidate at revision `5fb1ba322e8e996544ce64b5109fff8fb23ee42b` (tree
+  hash `c7361d1ba006c6514a74ac65c189db30053f8393ba264b0f68fe20ad466c4dc6`),
+  which was unchanged at the end of the run. The Whitaker step ran through the
+  repository target with `WHITAKER` overridden to the gate's pinned released
+  library, because the shared installer had flipped to an experimental source
+  build that enables every experimental lint (see Surprises).
+  `make test DEEP_QUEUE_PREPARE=1` was blocked by the repository's fixed
+  25-minute nested-preparation bounds under the shared compile-admission queue
+  (400-800 waiting requests for over ten hours): the first failure was
+  `cargo-bdd::cli preparation::nested_fixture_preparation`, the second
+  `rstest-bdd::feature_rebuild_invalidation nested_fixture_preparation`. After
+  those fixtures were warmed by direct builds the retry passed both and reached
+  the trybuild preparation, which the shared queue stalled for over an hour
+  before the run was stopped. Hosted CI on the published head runs the full
+  suite on unqueued runners and is the recorded verification for `make test`;
+  pull request #886 carries its result. The only post-gate change is this
+  Outcomes record, and the Markdown gates were re-run over it.
+
+### Mutation evidence
+
+`cargo-mutants` generated 82 mutants over the two new production directories.
+The `--iterate` pass evaluated the 41 the first pass had not caught, with the
+build and test budgets the first pass lacked: 19 caught, 13 unviable under the
+gate's `-D warnings` (body replacements leave parameters or imports unused), 2
+timeouts, and 7 missed. The two timeouts are scans that cannot advance (the
+kernel's `index + 1` → `index * 1` and `collect_lifetimes`'s `index += 1` →
+`*= 1`); the harness's 1200-second test bound decides them. Four of the seven
+misses are killed by tests added in this change — wildcard-label equality, the
+two-lifetime fall-through, the `'static` diagnostic's span, and the
+`collect_lifetimes` jump. A targeted re-run with a pristine-tree baseline (692
+tests passed) caught three of the four; the fourth exposed that `syn` prints
+lifetime arguments before types, so the token-scan row was re-anchored on
+`some::Pair<'static, 'a>`, and a second run, whose corrected-tree baseline
+passed 707 tests, caught it. The remaining three are equivalent on the
+reachable domain: the `validate_attributes` conjunction (its only caller is
+gated by `!reads_opt_out`), and `collect_lifetimes`'s `<=` and `index * 1`
+conditions (the extra final iteration cannot observe a lifetime in a parsed
+`syn::Type`).
+
+### Reconciliation
+
+- ADR-0007 is amended: the reserved key stays the wire format, the v1 spelling
+  set adds the two views, and the marker and legacy spellings keep their
+  meaning.
+- ADR-0012 is reused rather than changed: an extractor acquires the same guard
+  as a marker `&T`/`&mut T` and holds it until the step returns.
+- ADR-0032 records the recognition rule, the spelling set, the borrow-conflict
+  kernel, and its verification; design document §2.7.6.5 describes the
+  delivered behaviour.
+- The users' guide, v0.7.0 migration guide, known issues, testing strategy,
+  repository layout, and changelogs describe the feature and its residual
+  run-time wording.
+
+### Retrospective
+
+- The implementation followed the plan's milestone order. Red-green held for
+  the classifier tables and the behavioural suite; snapshots and trybuild
+  fixtures were generated and reviewed before installation.
+- The dominant cost was the shared compile-admission queue. The baseline
+  `make test` could not complete before implementation, the first trybuild
+  fixture took 59 minutes, and the mutation pass re-evaluated 41 mutants that
+  the first pass had timed out. Every deviation is recorded rather than hidden.
+- Two verification seams proved their worth: the sealed `HarnessView` turned a
+  silent mis-binding into a targeted diagnostic, and the real-`RefCell` oracle
+  found nothing the kernel missed but makes the differential argument
+  independent of the kernel's own code.
+- The mutation pass found seven mutants the suite did not kill. Four became
+  named tests: wildcard-label equality, a two-lifetime type falling through to
+  an ordinary fixture, the `'static` diagnostic's span, and a skipped lifetime
+  in the token scan. The targeted re-run earned its keep: it caught three
+  immediately and exposed that `syn` prints lifetimes before types, which
+  required re-anchoring the token-scan row on a path-prefixed type. Three are
+  equivalences: the `validate_attributes` conjunction is equivalent on the
+  reachable domain because its only call site is gated by `!reads_opt_out`, and
+  the two `collect_lifetimes` condition mutants are equivalent for every parsed
+  `syn::Type`.
+- Deviation D31 records the 1,581-line proof tree against the 900-line
+  tolerance; D32 records the code overage. Both are inherent to the
+  verification evidence this plan requires.
+
+### Follow-ups
+
+Roadmap 12.2.8 replaces the run-time missing-harness wording; 12.2.9 decides
+the deprecation of the two legacy spellings; 12.2.10 generalizes the kernel to
+every fixture key.
 
 ## Context and orientation
 
@@ -1231,7 +1662,18 @@ documentation.
 ## Conformance basis
 
 Upstream artefacts, rechecked at target `origin/main` commit
-`544f8aba902ed4c661db420147e8de69d0ed1be1`:
+`21657c46db5b8cb06035e719e3a6490ed894cc71`, the branch's merge base after the
+2026-12-10 rebase. The earlier revisions cited `544f8aba`, then `d170154d`, then
+`05b913f5`; the intervening PRs did not change this item's roadmap entry, the
+cited ADRs, or the testing strategy. Their design, users', and developers'
+guide edits are attribute-path, nested-preparation, `ortho_config`, and
+step-return work outside the sections this plan builds on. #1037 is the only
+one that touches a file this plan edits
+(`crates/rstest-bdd/src/context/mod.rs`), and the two changes are disjoint: it
+moves insertion outcomes into `step_return.rs`, while this plan adds the
+`extractors` module and re-exports. The new `profile.local-deep-queue` opt-in
+(#1020/#1028) changes only the nested-preparation timeout profile and leaves
+the default `make test` selection intact.
 
 - RM-12.2.1: `docs/roadmap.md` entry 12.2.1, with finish-line clauses FL-1
   (`Harness<T>` covered by macro tests), FL-2 (`HarnessMut<T>` covered), FL-3
@@ -1936,9 +2378,9 @@ example:
 
 ```plaintext
 conflicting harness-context borrows: `view` borrows the harness context shared
-(`Harness<'_, Ctx>`) while `cx` already borrows it exclusively
-(`HarnessMut<'_, Ctx>`); a step may hold one exclusive borrow or any number of
-shared borrows
+(`Harness < '_ , Ctx >`) while `cx` already borrows it exclusively
+(`HarnessMut < '_ , Ctx >`); a step may hold one exclusive borrow or any number
+of shared borrows
 ```
 
 Mutation check: run
@@ -2168,17 +2610,22 @@ workflow and the required checks are green on its head.
 
 All commands run from the repository root. Long outputs are teed to `/tmp`.
 
-At target `544f8aba`, `make test` prepares nested fixtures before each nextest
-pass, using `PREPARE_FLAGS` for the selected package and feature set; the
-`rstest-bdd` no-default-features pass gets its own preparation run. Every
-nextest recipe selects `profile.local` (a 360-minute run, a 240-minute
-preparation period, and 120 minutes for each compile-test binary); the
-nested-Cargo preparation command bound is 25 minutes. Those are hang detectors
-sized for a loaded development host, not targets. Since PR #996 a timed-out
-nested command's whole process tree is terminated, and since PR #917 every
-nested Cargo child in tests runs offline against the prefetched graph
-(`make prefetch-fixture-deps` warms it). Since PR #1006 the Whitaker step skips
-when its driver cannot be built offline; treat that as "not run", not as a pass.
+At targets `544f8aba`, later `d170154d`, then `05b913f5`, and finally
+`21657c46`, `make test` prepares nested fixtures before each nextest pass, using
+`PREPARE_FLAGS` for the selected package and feature set; the `rstest-bdd`
+no-default-features pass gets its own preparation run. Every nextest recipe
+selects `profile.local` (a 360-minute run, a 240-minute preparation period, and
+120 minutes for each compile-test binary); the nested-Cargo preparation command
+bound is 25 minutes. Those are hang detectors sized for a loaded development
+host, not targets. PR `#996` terminates the whole process tree of a timed-out
+nested command. Every nested Cargo child in tests has run offline against the
+prefetched graph since PR `#917` (`make prefetch-fixture-deps` warms it). Since
+PR #1006 the Whitaker step skips when its driver cannot be built offline; treat
+that as "not run", not as a pass. On 2026-12-09 the shared admission queue
+exceeded the preparation window, so the final gate run used the repository's
+documented opt-in, `make test DEEP_QUEUE_PREPARE=1`. Only the
+nested-preparation profile changes; the test selection and the `profile.local`
+nextest run are unchanged.
 
 ```bash
 BRANCH=$(git branch --show-current)
@@ -2791,11 +3238,199 @@ Sources were read, not built, from shallow clones under `/tmp/prover-research/`
 
 ### Implementation evidence
 
-To be filled during implementation: EP-M1 Clippy transcripts and negative
-control, the EP-M2 spike results and D24 decision, the EP-M3 verified-function
-count, negative-control and trust-audit transcripts, the mutant replay, the
-EP-M6 pre-change run-time failure, mutation transcripts, and red/green
-transcripts for each milestone.
+- 2026-12-08, EP-M0 baseline: `make check-fmt` passed at `5f70d71e`. The
+  baseline `make test` was started and then stopped after roughly two and a
+  half hours with no test pass reached: the shared compile-admission queue
+  carried 300–1,000 waiting compiler requests throughout, and holding the tree
+  frozen indefinitely blocked the implementation. No code change existed at
+  that point; the branch delta was this ExecPlan only. The milestone gates on
+  the implemented tree supersede this baseline, and this deviation is recorded
+  rather than hidden.
+- 2026-12-08, EP-M2: spike and final proof verified with the pinned release's
+  own binary and then through the repository targets. `make install-verus`
+  installed Verus `0.2026.11.02.8bf68ee` (archive digest
+  `f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c`) and Z3
+  `4.16.0` under `.verus/` and `.cache/z3/`. `make verus` printed
+  `verification results:: 42 verified, 0 errors` and
+  `Solver (pinned): .../.cache/z3/4.16.0/z3`. The six negative controls each
+  report exactly one failing function; their `analyse-log --expect-failure`
+  regions are the ones registered in `VERUS_NEGATIVE_CONTROLS`. The per-root
+  trust audit reports `audited 7 files, 0 trusted items`.
+- 2026-12-08, EP-M4/EP-M5: runtime views, policy constants, the classifier
+  pipeline, the conflict check, the snapshots-independent test tables, the
+  behavioural suite, the compile fixtures, the Clippy lane, and the Tokio and
+  GPUI example changes are written. Their first compile and test runs are
+  pending on the shared compiler queue; results are appended here as they
+  arrive.
+- 2026-12-08, EP-M3 mutant replay:
+  `cargo mutants --list --diff -p rstest-bdd-macros --file` over the production
+  kernel file generated nine mutants. Each was applied to a scratch copy of the
+  kernel in a scratch proof root (`/tmp/verus-mutant-replay`) whose `#[path]`
+  was retargeted at that copy, and decided by the repository's own
+  `make verus VERUS_PROOF_FILE=…`. The unmutated scratch root verified 42
+  functions with no errors; all nine mutants were rejected, none survived:
+  - `first_harness_conflict -> None`: postcondition not satisfied.
+  - `first_harness_conflict -> Some(Default::default())`: postcondition not
+    satisfied.
+  - `<` to `==`, to `>`, and to `<=` at the loop guard: postcondition not
+    satisfied, postcondition not satisfied, and precondition not met (index in
+    bounds) respectively.
+  - delete `!` and `||` to `&&`: precondition not satisfied.
+  - `index + 1` to `index - 1`: assertion failed (possible arithmetic
+    underflow).
+  - `index + 1` to `index * 1`: postcondition not satisfied (the decreases
+    measure cannot advance).
+  Transcript: `/tmp/verus-mutant-replay.out` and `/tmp/verus-m5.log`. The same
+  nine kernel mutants are candidates for the Rust-test replay over
+  `harness_borrow/**`, whose remaining twelve mutants live in `mod.rs`; their
+  result is appended after the focused tests are green.
+- 2026-12-08, focused tests (first green runs, in `/tmp` logs):
+  - `cargo test -p rstest-bdd-macros --lib harness_extractor`: 65 passed, 0
+    failed.
+  - `cargo test -p rstest-bdd-macros --lib harness_borrow`: 32 passed, 0
+    failed, covering the projection rows, E1's 3,280-sequence differential,
+    P2, E2's 1,885 signatures, and P1 with the stratified tally sample.
+  - `INSTA_UPDATE=always cargo test -p rstest-bdd-macros --lib
+    extractor_snapshot_tests`: 6 passed; the five snapshots were reviewed and
+    show the hidden borrow, the sealed view construction, the written-type
+    `MissingFixture`, and the written-type `FixtureRequirement`.
+  - `cargo test -p rstest-bdd --lib extractors`: 6 passed.
+  - `cargo test -p rstest-bdd --test harness_extractors`: 20 passed (the 14
+    equivalence cells, three feature scenarios, and the written-type and
+    missing-harness rows).
+  Failures found and fixed while getting these green were all test-side:
+  conflicting signatures used where classification success was expected, missing
+  `ParamLabel` backticks in a message needle, a step-struct row that needed a
+  claimed placeholder, a `copy` view test reading the wrapper field instead of
+  the dereferenced context, and probes passing an arbitrary step text where the
+  wrapper validates the registered pattern. A final end-to-end rerun of the
+  whole sequence at 08:05 printed `ALL-FOCUSED-TESTS-PASSED`; every step above
+  exited 0 on the frozen tree. The runtime `--all-targets` check was deferred
+  to the `make typecheck` gate after the shared admission queue delayed it
+  ahead of the focused tests; the gate's
+  `cargo check --workspace --all-targets --all-features` is a superset.
+- 2026-12-08, workflow contracts: `make test-workflow-contracts` passed 373
+  tests in the gate environment (`FORCE_COLOR` and `BASH_ENV` unset). The same
+  target run with the ambient `FORCE_COLOR` fails only the known
+  `pylint_gate_test` ANSI-colour assertion, which is an environment artefact,
+  not a tree defect. The run loads the new path-filtered `proofs.yml` through
+  the strict workflow loader and validates its shape alongside every other
+  workflow.
+- 2026-12-08, O6 reserved-key search: `rg -n 'rstest_bdd_harness_context'` over
+  `tests/harness_extractors.rs`, its `harness_extractors/` module,
+  `fixtures_macros/harness_extractors_pass.rs`, and
+  `examples/gpui-counter/tests/counter.rs` exits 1 (no matches), while the same
+  command over `fixtures_macros/harness_context_coexist.rs` exits 0 and finds
+  lines 2 and 65. The new suite, compile-pass fixture, and migrated example
+  therefore never spell the reserved key, and the search is shown to work on a
+  known legacy fixture.
+- 2026-12-08, trybuild snapshot generation: the standalone generator in
+  `/tmp/ui-gen` (path dependencies on the candidate, `TRYBUILD=overwrite`)
+  produced all five `.stderr` files after the first fixture's dependency graph
+  took 59m11s under admission. The snapshots were reviewed: the misuse file
+  carries each targeted D5/D15/D18 diagnostic, the conflict file shows the
+  check spanning the extractor and marker spellings and a conflict separated by
+  ordinary parameters, and the sealed file carries the `HarnessView` sealed
+  bound. Two fixture defects were found and fixed before the regeneration: the
+  foreign-type fixture's local `Harness` type needed an outer lifetime
+  parameter (otherwise D20's `'_` insertion produced E0107 before the
+  `on_unimplemented` diagnostic), and the sealed fixture needed `_: ()` rather
+  than `()` as the parameter pattern.
+- 2026-12-08, hand-seeded controls: eight named mutations were applied one at a
+  time to the working tree and each was caught by a named row:
+  - O1a (`ends_with("Harness")`): the `MyHarness<Ctx>` row failed its
+    "ordinary fixture keeps the parameter name" assertion.
+  - O1b (skip the `qself` check): the qualified-path row failed the same
+    assertion.
+  - O2 (swap the extractor access arms): the two projection rows failed
+    "should match its access modes".
+  - O3a (permit a shared borrow after an exclusive one): the real-`RefCell`
+    oracle differential failed.
+  - O3b (only extractor spellings project a request): the marker and legacy
+    projection rows failed.
+  - O3c (any `Harness`-typed parameter is a request): the opt-out projection
+    row failed.
+  - O14 (skip the extractor stage for `#[step_args]`): the step-args
+    combination row failed; the diagnostic became the classifier's own
+    placeholder error rather than the extractor-combination message.
+  - O13 (disable D20's user-signature rewrite): the ui_lints positive lane
+    failed under `-D rust_2018_idioms` with the "hidden lifetime parameters"
+    diagnostic.
+  The driver restored all five files and verified each SHA-256 against its
+  pristine copy. Its own substring expectations were narrower than the actual
+  failures for O1a, O1b, and O14, so it reported those three as unexpected
+  verdicts; each failure is on its named row, recorded above.
+- 2026-12-08, `cargo-mutants` campaign: the plan's command was run over the
+  two new production directories with `target/quick`:
+
+  ```bash
+  cargo mutants -p rstest-bdd-macros \
+    --file 'crates/rstest-bdd-macros/src/codegen/wrapper/args/classify/harness_extractor/**' \
+    --file 'crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/**' \
+    --jobs 1 --iterate --baseline skip \
+    --build-timeout 1800 --timeout 1200 --cargo-test-arg --lib
+  ```
+
+  The first pass classified 82 generated mutants; the `--iterate` pass re-runs
+  the 41 it did not catch, with the build and test budgets the first pass
+  lacked. Survivors seen so far, with their triage:
+  - `harness_extractor/mod.rs:117:23`, `ParamLabel::eq` wildcard `==`→`!=`:
+    no test compared two wildcard labels, so a new equality test is the
+    killing test rather than an equivalence claim.
+  - `harness_extractor/mod.rs:298:17`, `validate_attributes` `&&`→`||`:
+    equivalent on the reachable domain. The validator has one caller,
+    `classify_harness_extractor`, whose only call site is gated by
+    `!reads_opt_out(arg)`. `reads_opt_out` is true for a bare `#[from]`, a
+    name-value `#[from]`, and a list `#[from(..)]` whose payload does not
+    parse as an identifier or parses as a name other than the reserved one.
+    Every call reaching the validator therefore either has no `#[from]` (both
+    operands false) or has the reserved `#[from(harness_context)]` list (both
+    operands true). `Attribute::parse_args` also returns `Err` for a non-list
+    meta, so the right operand cannot be true when the left is false.
+  - `harness_extractor/lifetimes.rs:66:49`, the first-lifetime guard
+    replaced with `true`: `Harness<'a, 'b, Ctx>` would then be accepted as an
+    extractor instead of falling through to an ordinary fixture. The killing
+    test is a two-lifetime row in the ordinary-fixture table.
+  - `harness_extractor/lifetimes.rs:109:27`, `user_type`'s `'static` guard
+    replaced with `false`: the identical check in `wrapper_type` still rejects
+    the type with the same message, so a message-only assertion cannot see the
+    difference. The killing test calls `user_type` directly and pins the
+    diagnostic's span to the lifetime token, which only `user_type` produces.
+  - `harness_borrow/kernel.rs:192:23`, `index + 1`→`index * 1`: the harness's
+    1200-second test timeout kills it, because the scan cannot advance and
+    the tests loop indefinitely; no behavioural assertion is reachable.
+  The iteration completed on 2026-12-08 at 18:09 with 41 mutants evaluated: 19
+  caught, 13 unviable under the gate flags, 2 timeouts, and 7 missed. The two
+  timeouts are the kernel scan above and `collect_lifetimes`'s `index += 1` →
+  `*= 1`, whose scan likewise cannot advance; both are decided by the harness's
+  1200-second test bound. The seven misses are the four triaged above plus
+  three in `collect_lifetimes`:
+  - `lifetimes.rs:194:21`, `index + 1 < tokens.len()` → `<=`: equivalent for
+    every parsed `syn::Type`. The extra final iteration (at
+    `index + 1 == tokens.len()`) reads `tokens[index + 1]` only when
+    `tokens[index]` is a joint apostrophe, and a parsed type cannot end with a
+    lone joint apostrophe: every lifetime is the two-token pair `'` plus an
+    identifier.
+  - `lifetimes.rs:194:17`, `index + 1` → `index * 1` in the same condition:
+    the same domain argument. The two conditions differ only at the last
+    token, where the extra iteration cannot observe a lifetime.
+  - `lifetimes.rs:202:19`, `index += 2` → `index *= 2` after a lifetime is
+    found: not equivalent. The first killing row used a single-segment path,
+    `Harness<Pair<Marker, 'static, 'a>>`, and the targeted re-run reported the
+    mutant missed: syn's `ToTokens` emits lifetime arguments before types
+    regardless of source order, so the first lifetime sits at index 2 and the
+    mutant's jump to 4 equals the pristine jump. The corrected row,
+    `Harness<some::Pair<'static, 'a>>`, puts the first lifetime at index 5
+    through the path prefix, so the mutant jumps to 10 and skips the later
+    `'a`. A second targeted run, whose corrected-tree baseline passed 707
+    tests, caught it.
+  The four killing tests and the style fix were added after the run. A targeted
+  `cargo-mutants` run over the four killed survivors first ran the
+  pristine-tree baseline (692 library tests passed, 0 failed), then caught
+  three of the four and reported the fourth missed; that miss exposed the
+  `ToTokens` ordering above. After the row was re-anchored, a second run of the
+  fourth mutant, against the rebased tree's 707-test baseline, caught it. The
+  equivalence reasons above are recorded in the Outcomes section.
 
 ## Interfaces and dependencies
 

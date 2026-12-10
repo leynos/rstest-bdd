@@ -358,6 +358,58 @@ thread.
 Pair every cancellation case with a normal-completion control, so a harness
 that cancels everything is caught rather than rewarded.
 
+## Differential testing against a real `RefCell` oracle
+
+The harness-borrow kernel is a pure function over `Option<HarnessAccess>`, but
+the property it models is `std::cell::RefCell`'s. The suite keeps both sides
+honest with an oracle at
+`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/oracle.rs`:
+it acquires the same borrows in parameter order on a real `RefCell`, holds
+every guard, and reports the parameter at which the cell first refuses and the
+first harness request it conflicts with. The kernel and the oracle are compared
+on three layers.
+
+- `tests.rs` (E1) compares them on every sequence of length zero to seven over
+  `{None, Shared, Exclusive}` — 3,280 sequences — and on generated sequences up
+  to length 256. It also asserts that the enumeration reaches both verdicts and
+  every count class, so agreement cannot be vacuous.
+- `signature_tests.rs` (E2) renders every signature of length zero to three
+  over the twelve spelling letters as real tokens, classifies them through
+  `extract_args`, and compares the result with the oracle. It also checks the
+  diagnostic's span and the two parameter labels it names.
+- `signature_props.rs` (P1) repeats the classifier-plus-oracle comparison on
+  generated signatures up to length sixteen, with explicit cases for a conflict
+  beyond the eighth parameter and a conflict separated from its witness by
+  ordinary parameters. A seeded deterministic sample of 256 signatures also
+  tallies how often the generator reaches a conflict at parameter eight or
+  later and one separated by three ordinary parameters, and fails unless each
+  is at least 5% of the sample, so a narrowed strategy cannot pass vacuously.
+
+The bounded enumeration is complete for the _model_, not for every possible
+implementation. The real cell's behaviour depends only on the abstract state
+`{Empty, Readers, Writer, Failed}`, and every state is reachable within two
+acquisitions, so sequences of at most three over the three access values
+exercise every transition from every reachable state (lemma L2′ in the
+ExecPlan). E1's length-7 run is a superset of that transition-complete subset,
+and E2's length-3 walk over the twelve spelling letters is exhaustive for the
+finite spelling contract at that length. Neither is the argument that the
+decision is correct: an arbitrary implementation can be wrong only on a long
+input, such as a scan with a fixed window. Verus T1–T5 is that argument, and it
+is unbounded in sequence length.
+
+The six Verus negative controls under `verus/harness_borrow/negative/` are
+manual controls in the sense the next section defines. They are not produced by
+`cargo-mutants`: a mutation run over the Rust workspace cannot mutate the
+proof's `spec.rs` or a ghost-gated contract in a way the Rust suite would
+notice, and the proof runs outside Cargo. Each control is therefore committed
+as a proof root: five replace exactly one item, and one is a vacuity probe.
+Each records the fault it injects, the control name used by the ADR, and the
+file-and-line region the analyser must report. `make verus-negative` requires
+every control to fail in that region, so the controls are recorded and
+mechanically re-run rather than described. They complement rather than replace
+`cargo-mutants`: the production Rust suite still owes its negative controls to
+a mutation run.
+
 ## Negative controls come from `cargo-mutants`, not fault injection
 
 A test that asserts an invariant must be able to fail when the invariant is

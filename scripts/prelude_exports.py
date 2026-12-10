@@ -61,6 +61,8 @@ ITEM_KINDS = {
     (MACROS_CRATE, "scenarios"): "function-like macro",
     (MACROS_CRATE, "then"): "attribute macro",
     (MACROS_CRATE, "when"): "attribute macro",
+    (RUNTIME_CRATE, "Harness"): "struct",
+    (RUNTIME_CRATE, "HarnessMut"): "struct",
     (RUNTIME_CRATE, "ScenarioState"): "trait",
     (RUNTIME_CRATE, "StepArgs"): "trait",
     (RUNTIME_CRATE, "Slot"): "struct",

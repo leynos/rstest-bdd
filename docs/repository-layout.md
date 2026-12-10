@@ -127,6 +127,32 @@ truth for requirements, design rationale, process notes, and planning.
   by hand.
 - [codecov.yml](../codecov.yml) configures coverage reporting.
 
+## Formal verification
+
+The proofs sit outside the Cargo workspace: `make test`, `make lint`, and
+`make all` never compile them, and the Verus toolchain never replaces the
+workspace's stable channel. The [Makefile](../Makefile)'s `make lint` target
+does run the bridge script, so a divergence between the proof and the shipped
+kernel still fails a normal gate.
+
+- [verus/harness_borrow/](../verus/harness_borrow/) is the Verus proof tree for
+  the harness-borrow compatibility kernel. `main.rs` is the proof root and
+  imports the production kernel with `#[path]`; `spec.rs`, `kernel_lemmas.rs`,
+  `model_lemmas.rs`, `neutrality_lemmas.rs`, and `witnesses.rs` hold the model,
+  lemmas, and contract instantiations; `negative/` holds six seeded controls.
+- [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
+  its archive digest in `SHA256SUMS`, and documents the install, run, and bump
+  commands.
+- [tools/rust-prover-tools/REF](../tools/rust-prover-tools/REF) pins the
+  `leynos/rust-prover-tools` commit that installs and runs Verus and Z3.
+- [.github/workflows/proofs.yml](../.github/workflows/proofs.yml) runs
+  `make verus`, `make verus-negative`, and `make verus-trust-audit` on a weekly
+  schedule, on manual dispatch, and on pull requests that touch a proof input.
+- [scripts/check_verus_kernel_bridge.py](../scripts/check_verus_kernel_bridge.py)
+  is the bridge check run by `make lint`. It verifies that the proof root
+  imports the production kernel, that the function and its contract are
+  present, and that the two `cfg(verus_keep_ghost)` type declarations agree.
+
 ## Vendored support code
 
 The [vendor](../vendor/) directory contains local compatibility shims used by

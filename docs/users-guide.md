@@ -204,6 +204,8 @@ of its own, so spelling the same import out in full needs no second path:
 
 ```rust
 use rstest_bdd::{
+    Harness,
+    HarnessMut,
     ScenarioState,
     Slot,
     StepArgs,
@@ -236,6 +238,8 @@ prelude re-exports these items instead of redefining them.
 | `ScenarioState`      | trait               | `rstest-bdd`        | `rstest_bdd::ScenarioState` |
 | `StepArgs`           | derive macro        | `rstest-bdd-macros` | `rstest_bdd::StepArgs`      |
 | `StepArgs`           | trait               | `rstest-bdd`        | `rstest_bdd::StepArgs`      |
+| `Harness`            | struct              | `rstest-bdd`        | `rstest_bdd::Harness`       |
+| `HarnessMut`         | struct              | `rstest-bdd`        | `rstest_bdd::HarnessMut`    |
 | `Slot`               | struct              | `rstest-bdd`        | `rstest_bdd::Slot`          |
 | `StepContext`        | struct              | `rstest-bdd`        | `rstest_bdd::StepContext`   |
 | `StepError`          | enum                | `rstest-bdd`        | `rstest_bdd::StepError`     |
@@ -250,8 +254,11 @@ directly: it is an implementation detail of the facade, which re-exports every
 macro that crate publishes. The prelude carries the subset a step definition or
 a scenario needs. `#[step_library]` sits outside it, at
 `rstest_bdd::step_library`, and the datatable derives sit at the crate root.
-The prelude deliberately carries no harness traits, for the reason given in
+The prelude deliberately carries no harness adapter traits, for the reason
+given in
 [Harness adapter and attribute policy](#harness-adapter-and-attribute-policy).
+It does carry the harness-context views `Harness` and `HarnessMut`, which a
+step definition uses directly.
 
 `scripts/check_prelude_exports.py` compares this table, the spelled example
 above, and `crates/rstest-bdd/src/prelude.rs` against each other, so the three
@@ -443,10 +450,11 @@ Explicit `#[from(...)]` names remain exact and bypass this normalization, so
 
 #### Supported `#[from]` forms
 
-For the harness context specifically, prefer the `#[harness_context]` marker
-described under "Harness adapter and attribute policy" — it names intent rather
-than the internal fixture key. `#[from(rstest_bdd_harness_context)]` remains
-supported.
+For the harness context specifically, prefer the typed
+`Harness<T>`/`HarnessMut<T>` extractors described under
+[Harness adapter and attribute policy](#harness-adapter-and-attribute-policy);
+they name intent rather than the internal fixture key. The `#[harness_context]`
+marker and `#[from(rstest_bdd_harness_context)]` remain supported.
 
 `#[from]` selects which fixture key a parameter binds to. It accepts either no
 arguments or exactly one identifier in parentheses:
@@ -1499,9 +1507,50 @@ scenario did not run through a context-providing harness, the missing-fixture
 error reports `rstest_bdd_harness_context`, the requested context type, the
 fixtures that were inserted, and a hint to use a harness-backed scenario.
 
-Step definitions request the harness context with the `#[harness_context]`
-marker. The parameter name is adapter-specific; the underlying fixture key is
-fixed:
+##### Typed harness-context extractors
+
+Step definitions request the harness context through the parameter type. A step
+that only reads the context writes `Harness<T>`; a step that mutates it writes
+`HarnessMut<T>`. `Harness<'a, T>` is a `Copy` shared view over `&'a T`, and
+`HarnessMut<'a, T>` is an exclusive view over `&'a mut T`. Neither wraps the
+adapter: the generated wrapper acquires the same guard it already acquires for
+a marker `&T` or `&mut T`, then constructs the view through a sealed trait.
+Both types are re-exported from the crate root, and the prelude carries both.
+
+A GPUI-style step reads the harness-provided `TestAppContext` directly:
+
+```rust,no_run
+use rstest_bdd::prelude::*;
+
+#[when("I record the GPUI test context")]
+fn record_gpui_test_context(
+    app: &CounterApp,
+    context: Harness<'_, gpui::TestAppContext>,
+) {
+    let _ = context.test_function_name();
+    app.record_gpui_context();
+}
+```
+
+A step that mutates the context takes it by value and binds it `mut` so it can
+call `DerefMut` methods:
+
+```rust,no_run
+use rstest_bdd::prelude::*;
+
+#[derive(Debug, Default)]
+struct CountingContext {
+    counter: usize,
+}
+
+#[when("a step increments the harness context")]
+fn increment_through_view(mut cx: HarnessMut<'_, CountingContext>) {
+    cx.counter += 1;
+}
+```
+
+The `#[harness_context]` marker remains the alternative spelling. The parameter
+name is adapter-specific; the underlying fixture key is fixed:
 
 ```rust,no_run
 use bevy::ecs::world::World;
@@ -1523,15 +1572,74 @@ fn world_contains_one_entity(#[harness_context] world: &World) {
 }
 ```
 
-Three spellings are accepted and generate identical code:
+These spellings are accepted. The marker and the two legacy spellings generate
+identical wrapper code; an extractor reuses the same guard and adds the view
+construction on top of it:
 
-| Spelling                                      | When to use                                  |
-| --------------------------------------------- | -------------------------------------------- |
-| `#[harness_context] ctx: &T`                  | The default. Reads as intent, hides the key. |
-| `ctx: &T` named `rstest_bdd_harness_context`  | Rarely; the name is unwieldy.                |
-| `#[from(rstest_bdd_harness_context)] ctx: &T` | Existing v0.6.0 code; still supported.       |
+| Spelling                                      | Borrow    | When to use                              |
+| --------------------------------------------- | --------- | ---------------------------------------- |
+| `Harness<T>` or `Harness<'_, T>`              | shared    | The default for a read-only step.        |
+| `HarnessMut<T>` or `HarnessMut<'_, T>`        | exclusive | A step that mutates the harness context. |
+| `#[harness_context] ctx: &T` or `&mut T`      | from type | The marker; reads as intent.             |
+| `rstest_bdd_harness_context: &T`              | from type | Legacy; the name is unwieldy.            |
+| `#[from(rstest_bdd_harness_context)] ctx: &T` | from type | Legacy v0.6.0 code; still supported.     |
 
 *Table 2: Ways to request the harness context in a step definition.*
+
+Recognition is syntactic, because a procedural macro sees tokens rather than
+resolved types: the type must be a path whose final segment is exactly
+`Harness` or `HarnessMut`, with one context type and at most one outer
+lifetime. An alias such as `type Cx<'a> = Harness<'a, Ctx>` and a renamed
+import such as `use rstest_bdd::Harness as Cx` are not recognized. Write the
+extractor's own type path, or opt the parameter out with `#[from]`.
+
+A bare `#[from]` or `#[from(other_name)]` opts out: the parameter is an
+ordinary fixture, exactly as `#[from]` means everywhere else. Use it when a
+fixture's type is genuinely named `Harness` or `HarnessMut`. A foreign type
+that merely looks like an extractor fails to compile through the sealed
+`HarnessView` trait, whose diagnostic names the `#[from(..)]` opt-out.
+
+The macro inserts `'_` when the outer lifetime is elided and rewrites nothing
+else in the signature. An explicit `'static` outer lifetime is rejected, as is
+a named lifetime inside the context type, because the stored context is
+`'static`. Step macros support only sized `T: Any` contexts, so `Harness<str>`,
+`Harness<[u8]>`, and trait-object contexts are rejected too. The parameter names
+`datatable` and `docstring` stay reserved for those arguments, and an
+extractor whose normalized name matches a step-pattern placeholder is rejected
+too, so rename it. An unused extractor may be written `_`, and several may
+appear in one step.
+
+A step may hold at most one exclusive harness borrow and no shared borrow
+alongside it. A signature that asks for more can never run successfully,
+because every guard is held until the step returns, so it is now a compile
+error:
+
+> conflicting harness-context borrows: `cx` borrows the harness context
+> exclusively (`HarnessMut < '_ , Ctx >`) while `context` already borrows it
+> shared (`Harness < '_ , Ctx >`); a step may hold one exclusive borrow or any
+> number of shared borrows
+
+The diagnostic is spanned at the earliest incompatible parameter and names both
+that parameter and the first harness request it conflicts with. The rule
+applies to every spelling in the table above.
+
+A step that takes an extractor is an ordinary function, so a unit test can call
+it directly. Construct the view from a context value:
+
+```rust,no_run
+use rstest_bdd::HarnessMut;
+
+let mut context = CountingContext { counter: 0 };
+increment_through_view(HarnessMut::new(&mut context));
+assert_eq!(context.counter, 1);
+```
+
+`Harness::new(&context)` does the same for a shared view.
+
+The stateful GPUI worked example under
+[Stateful GPUI scenarios with durable handles](#stateful-gpui-scenarios-with-durable-handles)
+uses `HarnessMut<'_, gpui::TestAppContext>` in every step that needs the
+framework context.
 
 The `#[harness_context]` marker takes no arguments, may appear once per
 parameter, and cannot be combined with `#[from]`, `#[datatable]`, or
@@ -1713,7 +1821,7 @@ against feature files. For a concrete regression example, see
 > context plus mutable world state) at once. From v0.7.0, fixture borrowing
 > is guard-based ([ADR-0012][adr-0012]): steps can take `&mut` parameters for
 > distinct fixtures — including
-> `#[from(rstest_bdd_harness_context)] cx: &mut gpui::TestAppContext`
+> `cx: HarnessMut<'_, gpui::TestAppContext>`
 > alongside `world: &mut UiWorld` — and the framework builds a fresh
 > `StepContext` for each scenario and drops its owned, scenario-scoped
 > cells at the scenario boundary, so no thread-local reset discipline is
@@ -1813,10 +1921,13 @@ test-group matrix.
 #### Worked example
 
 The scenario-state and vendored call-site snippets below mirror the regression
-suite at `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs` exactly.
-Treat that file as the executable reference: if a snippet here drifts from the
-suite, the suite wins and this section should be updated to match. Projects
-consuming published `gpui 0.2.2` should use the parallel
+suite at `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs`. Treat that
+file as the executable reference: if a snippet here drifts from the suite, the
+suite wins and this section should be updated to match. The suite exercises
+these steps through the legacy `#[from(rstest_bdd_harness_context)]` spelling;
+the extractor spelling below generates the same wrapper, and is the recommended
+form for new code. Projects consuming published `gpui 0.2.2` should use the
+parallel
 [published call-site variants](#published-gpui-022-stateful-step-variants)
 instead.
 
@@ -1907,7 +2018,7 @@ defensively re-runs the reset before storing handles and observes the
 # fn with_state<R>(_: impl FnOnce(&mut ()) -> R) -> R { unimplemented!() }
 #[given("a fresh GPUI window is opened")]
 fn fresh_gpui_window_is_opened(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let stale_window_count = with_state(|state| usize::from(state.window.is_some()));
     reset_state_before_assignment();
@@ -1943,10 +2054,10 @@ repository's pedantic lint profile:
 # fn current_handles() -> (gpui::Entity<()>, gpui::AnyWindowHandle) { unimplemented!() }
 #[when("the view is updated through a reconstructed visual context")]
 fn view_is_updated_through_reconstructed_visual_context(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let (entity, window) = current_handles();
-    let Some(mut visual_context) = gpui::VisualTestContext::from_window(window, context) else {
+    let Some(mut visual_context) = gpui::VisualTestContext::from_window(window, &mut *context) else {
         panic!("stored window handle should reconstruct visual context");
     };
     assert_eq!(
@@ -1957,10 +2068,10 @@ fn view_is_updated_through_reconstructed_visual_context(
 
 #[then("the durable handles still identify the updated view")]
 fn durable_handles_identify_the_updated_view(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let (entity, window) = current_handles();
-    let Some(visual_context) = gpui::VisualTestContext::from_window(window, context) else {
+    let Some(visual_context) = gpui::VisualTestContext::from_window(window, &mut *context) else {
         panic!("stored window handle should reconstruct visual context");
     };
 
@@ -2001,7 +2112,7 @@ use rstest_bdd::prelude::*;
 
 #[given("a fresh GPUI window is opened")]
 fn fresh_gpui_window_is_opened(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let stale_window_count = with_state(|state| usize::from(state.window.is_some()));
     reset_state_before_assignment();
@@ -2049,19 +2160,19 @@ fn current_handles() -> (gpui::Entity<CounterView>, gpui::AnyWindowHandle) {
 
 #[when("the view is updated through a reconstructed visual context")]
 fn view_is_updated_through_reconstructed_visual_context(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let (entity, window) = current_handles();
-    let mut visual_context = gpui::VisualTestContext::from_window(window, context);
+    let mut visual_context = gpui::VisualTestContext::from_window(window, &mut *context);
     visual_context.update_entity(&entity, |view, _view_cx| view.value += 1);
 }
 
 #[then("the durable handles still identify the updated view")]
 fn durable_handles_identify_the_updated_view(
-    #[from(rstest_bdd_harness_context)] context: &mut gpui::TestAppContext,
+    mut context: HarnessMut<'_, gpui::TestAppContext>,
 ) {
     let (entity, window) = current_handles();
-    let visual_context = gpui::VisualTestContext::from_window(window, context);
+    let visual_context = gpui::VisualTestContext::from_window(window, &mut *context);
 
     assert_eq!(
         visual_context.read_entity(&entity, |view, _app| view.value),
@@ -2077,15 +2188,42 @@ the pattern.
 
 ### Fixture key versus parameter name
 
-Steps request the GPUI context through the *reserved fixture key*
+Steps request the harness context through a typed extractor
+(`Harness<T>`/`HarnessMut<T>`), the `#[harness_context]` marker, or one of the
+legacy spellings, and every spelling resolves to the *reserved fixture key*
 `rstest_bdd_harness_context`. The key is part of the public contract: every
 first-party adapter (Tokio, GPUI, and any future harness) injects its typed
 context through the same key, so step authors can rely on it across adapters.
-The *parameter name* used on the receiving side (`context` in the snippets
-above and in the regression suite) is adapter-agnostic and chosen by the step
-author for readability. The `#[from(rstest_bdd_harness_context)]` attribute is
-what binds the key, so do not let parameter naming convince a reader the
-binding name is part of the contract.
+The *parameter name* used on the receiving side (`context`, `cx`, or `world` in
+the snippets above and in the regression suite) is adapter-agnostic and chosen
+by the step author for readability. An extractor names the key in its type; a
+`#[from(rstest_bdd_harness_context)]` attribute names it explicitly. Either
+way, do not let parameter naming convince a reader the binding name is part of
+the contract.
+
+### Troubleshooting a missing harness context
+
+A step that requests the harness context fails when its scenario did not run
+through a context-providing harness — one whose `HarnessAdapter::Context` is not
+`()`, and whose `run` calls `request.run(context)`. The generated wrapper
+reports:
+
+> Missing fixture 'rstest_bdd_harness_context' of type
+> 'Harness<'_, CountingContext>' for step function '…'
+
+The pre-validation requirement reports the same missing key in its list, with
+the same suggestion:
+
+> Step '…' (defined at …) requires fixtures rstest_bdd_harness_context, but
+> the following are missing: rstest_bdd_harness_context. … Select a
+> harness-backed scenario so rstest_bdd_harness_context is inserted.
+
+Both messages still name the reserved key, even when the step asked through
+`Harness<T>`, and both report the extractor type recorded for the parameter
+(`Harness<'_, T>`), so the message points back to the step's own signature. The
+fix is to bind the scenario to a harness that provides a context and runs the
+scenario through `request.run(context)`; adding a fixture named after the key
+does not help. `docs/known-issues.md` tracks the wording as a residual.
 
 ### Where to read more
 
@@ -2093,6 +2231,8 @@ binding name is part of the contract.
   why the workaround took this shape under the 0.6.x borrow contract.
 - [ADR-0012][adr-0012] records the v0.7.0 guard-based borrowing redesign that
   supersedes the thread-local approach.
+- [ADR-0032][adr-0032] records the typed harness-context extractor decision,
+  the syntactic recognition rule, and the verified borrow-compatibility kernel.
 - `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs` is the
   executable reference suite. Read it to confirm that the snippet here still
   matches the regression coverage.
@@ -2223,11 +2363,10 @@ Under v0.7, the shared GPUI module defines a regular scenario fixture whose
 world value stores durable `Entity<T>` and `AnyWindowHandle` handles, together
 with the crate's `#[given]`/`#[when]`/`#[then]` steps. A step that needs both
 sources of mutable state requests distinct fixture parameters, for example
-`#[from(rstest_bdd_harness_context)] cx: &mut gpui::TestAppContext` and
-`world: &mut UiWorld`. Guard-based borrowing permits both parameters to
-coexist, and the framework creates and drops the fixture at the scenario
-boundary on success, failure, and skip. No thread-local state, reset helper, or
-cleanup fixture is required.
+`cx: HarnessMut<'_, gpui::TestAppContext>` and `world: &mut UiWorld`.
+Guard-based borrowing permits both parameters to coexist, and the framework
+creates and drops the fixture at the scenario boundary on success, failure, and
+skip. No thread-local state, reset helper, or cleanup fixture is required.
 
 The durable-handle details remain the same: store `Entity<T>` and
 `AnyWindowHandle`, then rebuild `VisualTestContext` inside the step that needs
@@ -4283,6 +4422,7 @@ three amigos in the specification process.
 [adr-0007]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0007-harness-context-injection.md
 [adr-0012]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0012-guard-based-stepcontext-borrowing.md
 [adr-0013]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md
+[adr-0032]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0032-typed-harness-context-extractors.md
 [gherkin-syntax]: https://github.com/leynos/rstest-bdd/blob/main/docs/gherkin-syntax.md#section-12-the-anatomy-of-a-feature-file
 [migration-async-patterns]: https://github.com/leynos/rstest-bdd/blob/main/docs/cucumber-rs-migration-and-async-patterns.md
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md

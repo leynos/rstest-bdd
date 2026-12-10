@@ -76,11 +76,17 @@
 //!
 //! let result: StepResult<(), StepError> = Ok(());
 //! assert!(result.is_ok());
+//!
+//! let context_value = 7_u32;
+//! let view: Harness<'_, u32> = Harness::new(&context_value);
+//! assert_eq!(*view, 7);
 //! ```
 
 pub use rstest_bdd_macros::{ScenarioState, StepArgs, given, scenario, scenarios, then, when};
 
 pub use crate::{
+    Harness,
+    HarnessMut,
     StepError,
     StepResult,
     context::StepContext,

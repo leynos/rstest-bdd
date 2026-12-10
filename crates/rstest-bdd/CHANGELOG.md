@@ -4,6 +4,35 @@
 
 ### Added (Unreleased)
 
+- Added the `Harness<'a, T>` and `HarnessMut<'a, T>` harness-context views.
+  `Harness` is a `Copy` shared view over `&'a T`; `HarnessMut` is an exclusive
+  view over `&'a mut T`. Both are re-exported from the crate root, and
+  `rstest_bdd::prelude` carries both. A step parameter typed `Harness<T>` or
+  `HarnessMut<T>` requests the scenario harness context without spelling
+  `rstest_bdd_harness_context`; `Harness::new(&ctx)` and
+  `HarnessMut::new(&mut ctx)` construct the views so a unit test can call such
+  a step directly. A bare `#[from]` or `#[from(other_name)]` opts a parameter
+  back into ordinary fixture injection. The `#[harness_context]` marker, the
+  parameter-named spelling, and `#[from(rstest_bdd_harness_context)]` keep
+  compiling unchanged. See
+  [ADR-0032](../../docs/adrs/adr-0032-typed-harness-context-extractors.md).
+- The step macros now classify typed harness-context extractors before
+  `#[step_args]` and before the placeholder short-circuit, admit `_` only for
+  an extractor parameter, and insert `'_` when the outer extractor lifetime is
+  elided. Aliases and renamed imports are not recognized. Targeted compile
+  errors report an extractor combined with `#[step_args]`, `#[harness_context]`,
+  `#[datatable]`, or `#[from(rstest_bdd_harness_context)]`, an extractor
+  written behind a reference, a placeholder binding, the reserved parameter
+  names `datatable` and `docstring`, an unsized context, an explicit `'static`
+  outer lifetime, and a named lifetime inside the context type.
+- A step signature that cannot hold its harness borrows is now a compile error
+  rather than a run-time missing-fixture failure: at most one exclusive harness
+  borrow and no shared borrow alongside it. The diagnostic is spanned at the
+  earliest incompatible parameter and names both it and the first harness
+  request. The decision is a pure kernel verified with Verus (properties T1–T5,
+  six seeded negative controls, and a zero-trust audit); the proof lane is
+  `.github/workflows/proofs.yml`, and `make lint` runs the bridge check that
+  keeps the proof and the shipped kernel in step.
 - `StepContext::insert_value` now returns an `InsertOutcome` enum instead of
   `Option<Box<dyn Any>>`, distinguishing a recorded override (carrying any
   displaced previous override) from values dropped because no fixture matches

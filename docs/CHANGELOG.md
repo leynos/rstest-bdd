@@ -28,6 +28,30 @@
   `TestAttribute`, and their canonical values are unchanged: adapters still
   describe `rstest::rstest`, and the macro substitutes the consumer's resolved
   root when it emits the attribute. See ADR-0031.
+- Added typed harness-context extractors (roadmap 12.2.1, ADR-0032).
+  `Harness<'a, T>` and `HarnessMut<'a, T>` are shared and exclusive views over
+  the scenario harness context, re-exported from the crate root and from
+  `rstest_bdd::prelude`. A step parameter typed `Harness<T>` or `HarnessMut<T>`
+  requests the harness context without spelling the reserved fixture key; a bare
+  `#[from]` or `#[from(other_name)]` opts out. The marker and the two legacy
+  spellings keep compiling unchanged, and `Harness::new` lets a unit test call
+  an extractor step directly. The extractor classifier runs before
+  `#[step_args]` and the placeholder short-circuit, admits `_` only for
+  extractor parameters, and inserts `'_` for an elided outer lifetime. Aliases
+  and renamed imports are not recognized; targeted diagnostics cover every
+  rejected attribute, reference, placeholder, reserved name, unsized context,
+  and lifetime combination.
+- A step whose harness borrows can never all be held is now a compile error
+  rather than a run-time missing-fixture failure: at most one exclusive harness
+  borrow, and no shared borrow alongside it. The diagnostic is spanned at the
+  earliest incompatible parameter and names both it and the first harness
+  request. The decision kernel is verified with Verus (T1–T5), its six
+  committed negative controls are each rejected, and the trust audit reports
+  zero trusted items. The proof lane runs in `.github/workflows/proofs.yml`
+  through the pinned tooling in `tools/verus/` and `tools/rust-prover-tools/`,
+  and `make lint` runs `scripts/check_verus_kernel_bridge.py` to keep the proof
+  and the shipped kernel in step. The run-time missing-harness wording still
+  names the reserved key; that residual is tracked in `docs/known-issues.md`.
 
 - `cargo-bdd` now uses OrthoConfig v0.12.0. The four settings keep their file,
   environment and command-line spellings and precedence. A field key overlapped
