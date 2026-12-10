@@ -1982,6 +1982,7 @@ dependencies = [
  "rstest-bdd-patterns",
  "rstest-bdd-test-macros",
  "rustversion",
+ "serde_json",
  "serial_test",
  "tokio",
  "tracing",

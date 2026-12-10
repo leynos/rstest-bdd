@@ -33,7 +33,10 @@ use unic_langid::LanguageIdentifier;
 /// # use unic_langid::langid;
 /// let loader = language_loader();
 /// let selected = i18n_embed::select(&loader, &Localizations, &[langid!("en-US")]).unwrap();
-/// assert!(selected.contains(&langid!("en-US")));
+/// assert!(
+///     selected.contains(&langid!("en-US")),
+///     "selection must include en-US, got: {selected:?}",
+/// );
 /// ```
 #[derive(RustEmbed)]
 #[folder = "i18n"]
@@ -51,7 +54,10 @@ pub struct Localizations;
 /// # use unic_langid::langid;
 /// let loader = language_loader();
 /// let selected = i18n_embed::select(&loader, &Localizations, &[langid!("fr")]).unwrap();
-/// assert!(selected.contains(&langid!("fr")));
+/// assert!(
+///     selected.contains(&langid!("fr")),
+///     "selection must include fr, got: {selected:?}",
+/// );
 /// ```
 #[must_use]
 pub fn language_loader() -> FluentLanguageLoader { fluent_language_loader!() }
@@ -175,7 +181,8 @@ pub fn current_languages() -> Result<Vec<LanguageIdentifier>, LocalizationError>
 /// # use rstest_bdd_harness::localization;
 /// assert_eq!(
 ///     localization::message("placeholder-pattern-mismatch"),
-///     "pattern mismatch"
+///     "pattern mismatch",
+///     "the English catalogue must render the placeholder diagnostic",
 /// );
 /// ```
 #[must_use]
@@ -189,7 +196,10 @@ pub fn message(id: &str) -> String { with_loader(|loader| loader.get(id)) }
 /// let rendered = localization::message_with_args("panic-message-opaque-payload", |args| {
 ///     args.set("type", "Example".to_string());
 /// });
-/// assert!(rendered.contains("Example"));
+/// assert!(
+///     rendered.contains("Example"),
+///     "the rendered message must include the argument, got: {rendered}",
+/// );
 /// ```
 #[must_use]
 pub fn message_with_args<F>(id: &str, configure: F) -> String
@@ -219,7 +229,10 @@ where
 /// let rendered = message_with_loader(&loader, "panic-message-opaque-payload", |args| {
 ///     args.set("type", "Example".to_owned());
 /// });
-/// assert!(rendered.contains("Example"));
+/// assert!(
+///     rendered.contains("Example"),
+///     "the rendered message must include the argument, got: {rendered}",
+/// );
 /// ```
 #[doc(hidden)]
 #[must_use]
@@ -244,7 +257,10 @@ where
 /// ```
 /// # use rstest_bdd_harness::localization::with_loader;
 /// let message = with_loader(|loader| loader.get("assert-step-err-success"));
-/// assert!(!message.is_empty());
+/// assert!(
+///     !message.is_empty(),
+///     "the active loader must render a non-empty message",
+/// );
 /// ```
 #[doc(hidden)]
 #[must_use]
@@ -277,7 +293,7 @@ pub fn strip_directional_isolates(text: &str) -> String {
 /// ```
 /// # use rstest_bdd_harness::panic_localized;
 /// let outcome = std::panic::catch_unwind(|| panic_localized!("assert-step-err-success"));
-/// assert!(outcome.is_err());
+/// assert!(outcome.is_err(), "panic_localized! must unwind");
 /// ```
 #[macro_export]
 macro_rules! panic_localized {

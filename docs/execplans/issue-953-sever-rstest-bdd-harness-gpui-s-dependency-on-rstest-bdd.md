@@ -230,6 +230,13 @@ rename detection.
   direct callers to `message`/`message_with_args`; `language_loader()` remains
   the documented constructor. The assessment's other two findings match the
   ExecPlan assessment and are fixed above.
+- [x] (2026-12-10) CodeRabbit's review at `e3e6556c` requested five minor
+  changes, all repaired: the harness doctest assertions carry diagnostics; the
+  runtime regression's message uses `concat!`; the GPUI dependency-graph probe
+  runs through the harness's bounded runner with descendant cleanup; both of
+  its messages use `concat!`; and the recovery guidance now describes the
+  dependent harness reversions. D10 records the dev-dependency needed by the
+  bounded probe.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -356,6 +363,14 @@ rename detection.
   failures are compile-admission queue time, not code. The limitation is
   recorded rather than the local targets being reported as passed. Date/Author:
   2026-12-09, agent.
+- D10. Decision: give the GPUI dependency-graph test a bounded metadata probe by
+  reusing `rstest_bdd_harness::nested_cargo::run_bounded_with_timeout`, adding
+  `serde_json` (an existing workspace dependency) as a dev-dependency to parse
+  the captured output, and enabling `nested-cargo-process-tree` on the harness
+  dev-dependency so a timed-out probe kills its descendants. Rationale: the
+  review finding requires a deadline and cleanup for the subprocess; the
+  harness helper already owns that behaviour, and no new external crate enters
+  the graph. Date/Author: 2026-12-10, agent.
 
 ## Outcomes & retrospective
 
@@ -717,9 +732,14 @@ Acceptance is observable as:
 ## Idempotence and recovery
 
 Each milestone is a separate commit. The file moves are reversible with
-`git revert`. Moving the catalogue back requires only the inverse `git mv`; no
-data migration exists. Gate logs are append-safe; rerunning a gate overwrites
-its log. Do not run two gates concurrently for this worktree.
+`git revert`. Restoring a buildable workspace after moving the catalogue back
+needs more than the inverse `git mv`: the harness's embedded `i18n` source and
+its `Cargo.toml` entry (the `#[folder = "i18n"]` embed and the `i18n.toml` read
+by `language_loader`) must be reverted in the same step, along with the
+runtime's re-export of the harness module. Revert the harness commit first, or
+revert the whole stack, so no intermediate state references assets that are no
+longer there. No data migration exists. Gate logs are append-safe; rerunning a
+gate overwrites its log. Do not run two gates concurrently for this worktree.
 
 ## Artefacts and notes
 
@@ -816,3 +836,8 @@ and enables `localization` on the harness. No new external crates.
   helpers `with_loader` and `message_with_loader` are now `#[doc(hidden)]`
   implementation interfaces, while `language_loader()` stays documented. Both
   assessment verdicts are pending confirmation on the repair commit.
+- 2026-12-10 (review round): Rebased onto `origin/main` `21657c46`, retaining
+  main's `insert_step_return` checklist item alongside the localization item.
+  CodeRabbit reviewed `e3e6556c` and requested five minor changes (doctest
+  diagnostics, `concat!` usage twice, a bounded metadata probe, and the
+  recovery note); all are repaired in the next commit.

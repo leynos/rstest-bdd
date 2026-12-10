@@ -172,8 +172,11 @@ fn runtime_reexports_render_the_scoped_opaque_payload() {
     for rendered in [&through_runtime, &through_harness] {
         assert!(
             rendered.contains("charge utile de panique non affichable"),
-            "the scoped French catalogue must render the opaque payload through both \
-             re-exported paths, got: {rendered}",
+            concat!(
+                "the scoped French catalogue must render the opaque payload through ",
+                "both re-exported paths, got: {}",
+            ),
+            rendered,
         );
     }
     // Keep the scoped localization active for the lifetime of the assertions.
