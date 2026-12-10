@@ -35,7 +35,10 @@ fn annotated_docstrings_match_bare_ones(journal: RefCell<Vec<String>>) {
     let received = journal.into_inner();
     assert_eq!(
         received, [expected; 4],
-        "the bare, json, backtick and parameterized docstrings must all equal \
-         {expected:?}, including the boundary newlines; received {received:?}"
+        concat!(
+            "the bare, json, backtick and parameterized docstrings must all ",
+            "equal {:?}, including the boundary newlines; received {:?}"
+        ),
+        expected, received
     );
 }

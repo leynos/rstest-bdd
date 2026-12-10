@@ -3780,7 +3780,10 @@ as the same doc string with a bare delimiter, including its leading and
 trailing newlines. A doc string whose first line is a single media-type token
 (ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`) loses that line.
 The token may carry parameters, as in `"""application/json; charset=utf-8`; the
-whole annotation, parameters included, is removed.
+whole annotation, parameters included, is removed. A same-line annotation such
+as `"""json"""` yields the same empty string as the same-line bare form
+`""""""`; the multiline form `"""json` followed by a closing delimiter still
+keeps its leading newline.
 
 ## Limitations and roadmap
 

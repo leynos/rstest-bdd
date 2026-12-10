@@ -100,7 +100,7 @@ impl TryFrom<&Step> for ParsedStep {
             )
         })?;
         let table = step.table.as_ref().map(|t| t.rows.clone());
-        let docstring = step.docstring.as_deref().map(docstring::strip_media_type);
+        let docstring = step.docstring.clone();
         Ok(Self {
             keyword,
             text: step.value.clone(),
@@ -164,12 +164,16 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
-    let feature = Feature::parse_path(&feature_path, GherkinEnv::default()).map_err(|err| {
+    let source = std::fs::read_to_string(&feature_path).map_err(|err| {
+        let msg = format!("failed to parse feature file: {err}");
+        error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
+    })?;
+    let rewritten = docstring::strip_media_type_from_source(&source);
+    let feature = Feature::parse(&rewritten, GherkinEnv::default()).map_err(|err| {
         #[cfg(feature = "compile-time-validation")]
         {
-            if let Ok(text) = std::fs::read_to_string(&feature_path)
-                && let Err(validation_err) =
-                    validate_examples_in_feature_text(FeatureText::new(&text))
+            if let Err(validation_err) =
+                validate_examples_in_feature_text(FeatureText::new(&source))
             {
                 return validation_err;
             }

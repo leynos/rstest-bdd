@@ -3959,12 +3959,19 @@ delimiter. It keeps the token as the first content line and, because the token
 sits at column zero, its dedent removes nothing, so steps receive the
 annotation followed by the body with its source indentation.
 
-Rstest-bdd therefore normalizes the docstring while building `ParsedStep`:
-`parsing::feature::docstring::strip_media_type` removes a first line that is a
-single media-type token (ASCII alphanumerics plus `.+-_/`, optionally followed
-by `;` parameters) and re-dedents the remainder as `gherkin` does. The result
-is byte-identical to the bare-delimiter form, including the leading and
-trailing newlines.
+Rstest-bdd therefore normalizes the feature source before parsing:
+`parsing::feature::docstring::strip_media_type_from_source` removes the
+annotation from a docstring delimiter line when the text after the delimiter is
+a single media-type token (ASCII alphanumerics plus `.+-_/`, optionally
+followed by `;` parameters). `gherkin` then parses the same input it would see
+for a bare delimiter and applies its own dedent to the original body
+whitespace, so the result is byte-identical, including whitespace-only lines
+whose content influenced that dedent. A same-line annotation (`"""json"""`) is
+reduced to the same-line bare form (`""""""`), which parses to the empty string.
+
+Normalizing the already-parsed value is not equivalent: `gherkin` has already
+emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
+the parser computed from their original content.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

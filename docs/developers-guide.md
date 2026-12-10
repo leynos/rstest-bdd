@@ -3473,27 +3473,28 @@ the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
 
-## Docstring media-type normalization: `strip_media_type`
+## Docstring media-type normalization: `strip_media_type_from_source`
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
 (`"""json`, ```` ```application/json ````) as the first content line, at column
 zero, so its dedent removes nothing.
-`parsing::feature::docstring::strip_media_type` removes that line and
-re-dedents the remainder, making an annotated docstring byte-identical to the
-same docstring with a bare delimiter.
+`parsing::feature::docstring::strip_media_type_from_source` rewrites the
+feature source before `gherkin` parses it, removing the annotation from the
+delimiter line. The parser then sees the same input as a bare docstring and
+applies its own dedent to the original body whitespace, so an annotated
+docstring is byte-identical to the same docstring with a bare delimiter.
 
-- **Ownership:** `strip_media_type` and its private helpers `is_media_type`
-  and `dedent` live in
+- **Ownership:** `strip_media_type_from_source` and its private helpers live in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
   private to `parsing::feature`.
-- **Permitted call-sites:** only `ParsedStep::try_from` in
-  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls
-  `strip_media_type`, once per step docstring. Every consumer of
-  `ParsedStep::docstring` therefore sees the normalized text; do not call the
-  helper from codegen or validation modules.
-- **Composition rules:** apply the normalization where `ParsedStep` is built,
-  not at each use site. `dedent` mirrors `gherkin`'s dedent for this single
-  purpose and must not be reused as a general text utility.
+- **Permitted call-sites:** only `parse_and_load_feature` in
+  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
+  per feature source before parsing. Every consumer of `ParsedStep::docstring`
+  therefore sees the parser's bare-delimiter result; do not re-normalize parsed
+  docstrings in codegen or validation modules.
+- **Composition rules:** normalize the source, not the parsed value. The
+  parser has already emptied whitespace-only lines whose content influenced its
+  dedent prefix, so a second dedent cannot recover them.
 - **Removal condition:** delete the module and its call site once the pinned
   `gherkin` release parses media-type annotations itself. Do not extend the
   token grammar without first checking whether upstream has adopted it.
