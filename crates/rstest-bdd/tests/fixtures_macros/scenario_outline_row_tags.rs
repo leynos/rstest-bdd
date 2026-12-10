@@ -30,3 +30,6 @@ mod autodiscovered {
 
     scenarios!("tests/features/macro_row_tags");
 }
+
+/// Binary entry point required by the trybuild compile-pass fixture.
+fn main() {}
