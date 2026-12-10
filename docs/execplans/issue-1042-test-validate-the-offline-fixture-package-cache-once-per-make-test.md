@@ -129,7 +129,7 @@ excluded from every size budget.
 - [x] (2026-12-10) `make check-fmt` and `make test-workflow-contracts` pass
       (the latter with `FORCE_COLOR` unset; the colour variable makes Pylint
       emit ANSI codes the gate reads as text).
-- [x] (2026-12-10) M2 optimisation: a setup command checks only its own
+- [x] (2026-12-10) M2 optimization: a setup command checks only its own
       manifest's entry, and discovery prunes `.uv-cache`/`.uv-tools`. The
       full workflow contract gate still passes (457).
 - [x] (2026-12-10) Rebased onto `origin/main` at `6b532bdc`; the overlap was
