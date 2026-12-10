@@ -37,13 +37,12 @@ fn adapter_dependencies() -> Vec<Dependency> {
     let mut command = metadata_command();
     let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)
         .unwrap_or_else(|error| panic!("cargo metadata must read the adapter manifest: {error}"));
-    if !output.status.success() {
-        panic!(
-            "cargo metadata must read the adapter manifest; status {:?}; stderr:\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr),
-        );
-    }
+    assert!(
+        output.status.success(),
+        "cargo metadata must read the adapter manifest; status {:?}; stderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
     let metadata: Metadata = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("cargo metadata output must parse: {error}"));
     let Some(package) = metadata
