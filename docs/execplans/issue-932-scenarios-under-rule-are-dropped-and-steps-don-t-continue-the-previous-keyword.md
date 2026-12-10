@@ -220,6 +220,13 @@ and gate work dominates comparable macro changes; the contingency reflects that.
       for the all-features workspace suite. The full no-default leg is
       host-bound; the hosted assessment is asked to accept this recorded
       exception.
+- [x] (2026-12-10 03:30Z) Merged current `main` (eight commits, including the
+      deep-queue preparation profile and the fail-capable no-default lane) so
+      the synthetic PR merge tree equals the head tree. Fixed the two
+      integration seams: wildcard fixture binding moved into
+      `build_scenario_signature`, and fixture extraction now takes the
+      immutable signature borrow. CI at `cd943ac7` is fully green. A
+      `DEEP_QUEUE_PREPARE=1` no-default leg is running detached at that head.
 - [ ] Re-request both hosted assessments against the updated head and clear
       any remaining findings.
 - [ ] Mark PR #1021 ready, complete the formal review and pre-merge checks,
@@ -291,9 +298,12 @@ and gate work dominates comparable macro changes; the contingency reflects that.
   <https://github.com/leynos/rstest-bdd/pull/1021#issuecomment-7568018778>.
 - Fixes: data-row spans now end at the row's last unescaped pipe, with a
   parsed-fixture extra-cell test; the feature-level skip control runs a child
-  test under fail-on-skipped and asserts failure; the branch is rebased onto
-  the current `main` so the next CI run's synthetic merge tree equals the head
-  tree. Re-assessment against the rebased head is pending.
+  test under fail-on-skipped and asserts failure; the branch merges the current
+  `main`, so `main` is an ancestor and the synthetic PR merge tree equals the
+  head tree. Two integration seams from main's changes are fixed: wildcard
+  fixture binding now lives in `build_scenario_signature`, and fixture
+  extraction takes the immutable signature borrow. Re-assessment against the
+  merged head is pending.
 
 ## Surprises & discoveries
 
