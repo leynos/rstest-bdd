@@ -23,10 +23,11 @@ struct Counter {
 }
 
 // The fixture expansion wraps this expression body in a redundant block, which
-// `unused_braces` reports at the braces below. The workspace's examples silence
-// that with `rstest_bdd_test_macros::allow_fixture_expansion_lints`, which this
-// manifest deliberately does not name, so the allowance is written out here. It
-// is the only lint this fixture needs to touch.
+// `unused_braces` reports at the braces below. Workspace test code silences
+// that with `rstest_bdd_test_macros::allow_fixture_expansion_lints`, an
+// unpublished crate this manifest deliberately does not name. The examples
+// spell the same allowance out, as here; it is the only lint this fixture
+// needs to touch.
 #[allow(
     unused_braces,
     reason = "fixture macro expansion adds a redundant block around expression bodies"
