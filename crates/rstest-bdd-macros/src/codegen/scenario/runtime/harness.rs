@@ -1,20 +1,24 @@
 //! Token assembly for harness-delegated scenario execution.
 //!
 //! When a harness adapter type is specified via the `harness` parameter, the
-//! runtime portion of the test (context setup, precondition check, step
-//! executor loop, skip handler, postlude, and user block) is wrapped in an
-//! async scenario body passed to
-//! `HarnessAdapter::run()`. The harness decides how that body is driven: a
-//! harness that awaits it runs each step through its native async handler,
-//! and one that drives it synchronously runs each step through its
-//! synchronous handler. Item definitions (constants, inner functions,
-//! structs) remain outside the body because they are Rust items visible by
-//! name resolution, not captured variables.
+//! runtime portion of the test (context setup, step executor loop, skip
+//! handler, postlude, and user block) is wrapped in an async scenario body
+//! passed to `HarnessAdapter::run()`. A `skip_unless` precondition is
+//! evaluated before the adapter is constructed, so a rejected scenario never
+//! initializes it. The harness decides how that body is driven: a harness that
+//! awaits it runs each step through its native async handler, and one that
+//! drives it synchronously runs each step through its synchronous handler.
+//! Item definitions (constants, inner functions, structs) remain outside the
+//! body because they are Rust items visible by name resolution, not captured
+//! variables.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext};
+use super::{
+    generators::generate_scenario_guard_instance,
+    types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
+};
 
 /// Generates the const/static metadata declarations and item definitions
 /// (step executor, skip extractor, scenario guard) that live outside the
@@ -75,8 +79,6 @@ struct RunnerClosureParams<'a> {
     step_executor_loop: &'a TokenStream2,
     /// Stores the internal `skip_handler` value.
     skip_handler: &'a TokenStream2,
-    /// Precondition tokens emitted after skip tracking is initialized.
-    skip_precondition: &'a TokenStream2,
     /// Stores the internal `path` value.
     path: &'a TokenStream2,
     /// Stores the internal `harness_context_ty` value.
@@ -94,10 +96,10 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         block,
         step_executor_loop,
         skip_handler,
-        skip_precondition,
         path,
         harness_context_ty,
     } = params;
+    let scenario_guard_instance = generate_scenario_guard_instance();
 
     quote! {
         let __rstest_bdd_allow_skipped: bool = #allow_literal;
@@ -113,16 +115,9 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             ctx
         };
 
-        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
-            __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
-            __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
-            __RSTEST_BDD_STEP_SCOPE,
-        );
+        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #skip_precondition
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*
@@ -131,6 +126,51 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         // is what stops an abandoned scenario from being recorded as passed.
         let __rstest_bdd_scenario_outcome = #block;
         __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
+    }
+}
+
+/// Records a rejected precondition before the harness adapter is constructed.
+///
+/// The branch reuses the shared skip handler, so reporting, bypassed-step
+/// diagnostics and `fail_on_skipped` behave exactly as they do for a step
+/// skip. It runs in the test body's scope, outside the adapter closure.
+fn generate_harness_precondition_branch(
+    components: &CodeComponents,
+    allow_literal: &syn::LitBool,
+) -> TokenStream2 {
+    if components.skip_precondition.is_empty() {
+        return TokenStream2::new();
+    }
+    let skip_handler = &components.skip_handler;
+    let scenario_guard_instance = generate_scenario_guard_instance();
+    quote! {
+        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
+            __rstest_bdd_precondition_skip
+        {
+            let __rstest_bdd_allow_skipped: bool = #allow_literal;
+            #scenario_guard_instance
+            let mut __rstest_bdd_skipped: ::core::option::Option<
+                ::core::option::Option<String>,
+            > = ::core::option::Option::Some(__rstest_bdd_precondition_message);
+            let __rstest_bdd_skipped_at: ::core::option::Option<usize> =
+                ::core::option::Option::None;
+            #skip_handler
+        }
+    }
+}
+
+/// Emits the precondition binding, step declaration, and rejection branch.
+fn generate_precondition_prelude(
+    components: &CodeComponents,
+    allow_literal: &syn::LitBool,
+) -> TokenStream2 {
+    let binding = &components.skip_precondition;
+    let steps = &components.precondition_steps;
+    let branch = generate_harness_precondition_branch(components, allow_literal);
+    quote! {
+        #binding
+        #steps
+        #branch
     }
 }
 
@@ -172,15 +212,17 @@ pub(super) fn assemble_test_tokens_with_harness(
         block: context.block,
         step_executor_loop: &components.step_executor_loop,
         skip_handler: &components.skip_handler,
-        skip_precondition: &components.skip_precondition,
         path: &path,
         harness_context_ty: &harness_context_ty,
     });
+    let precondition_prelude = generate_precondition_prelude(components, &literals.allow_literal);
 
     let tag_literals = &literals.tag_literals;
 
     quote! {
         #constants
+
+        #precondition_prelude
 
         let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
             __RSTEST_BDD_FEATURE_PATH,
@@ -189,7 +231,7 @@ pub(super) fn assemble_test_tokens_with_harness(
             vec![#(#tag_literals.to_string()),*],
         );
 
-        // The body is written once, in async form. The harness chooses how
+// The body is written once, in async form. The harness chooses how
         // to drive it and reports that choice as the run mode, which the step
         // loop passes to each step so that a harness which awaits the body
         // runs async steps natively.

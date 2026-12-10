@@ -11,6 +11,36 @@ use quote::quote;
 use super::step_loop::{StepCall, generate_step_result_handler};
 use crate::codegen::scenario::helpers::ProcessedStepTokens;
 
+
+/// Generates the per-row step arrays shared by the loop and declaration forms.
+fn generate_row_arrays(all_rows_steps: &[ProcessedStepTokens]) -> Vec<TokenStream2> {
+    all_rows_steps
+        .iter()
+        .map(|(keywords, values, docstrings, tables)| {
+            quote! {
+                &[#((#keywords, #values, #docstrings, #tables)),*]
+            }
+        })
+        .collect()
+}
+
+/// Declares the selected outline row's steps outside the harness closure.
+///
+/// The harness precondition needs the bypassed steps before the adapter runs,
+/// and the adapter closure body declares its own shadowed `__rstest_bdd_steps`.
+pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
+    all_rows_steps: &[ProcessedStepTokens],
+) -> TokenStream2 {
+    let path = crate::codegen::rstest_bdd_path();
+    let row_arrays = generate_row_arrays(all_rows_steps);
+    quote! {
+        const __RSTEST_BDD_PRECONDITION_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
+            #(#row_arrays),*
+        ];
+        let __rstest_bdd_steps = __RSTEST_BDD_PRECONDITION_STEPS[__rstest_bdd_case_idx];
+    }
+}
+
 /// Generates the step executor loop for scenario outlines with placeholder substitution.
 ///
 /// For scenario outlines, steps are organized as a 2D array where each row contains
@@ -51,14 +81,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
 
-    let row_arrays: Vec<TokenStream2> = all_rows_steps
-        .iter()
-        .map(|(keywords, values, docstrings, tables)| {
-            quote! {
-                &[#((#keywords, #values, #docstrings, #tables)),*]
-            }
-        })
-        .collect();
+    let row_arrays = generate_row_arrays(all_rows_steps);
     let result_handler = generate_step_result_handler(step_call);
     let step_loop = quote! {
         for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {

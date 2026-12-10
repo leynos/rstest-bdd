@@ -125,8 +125,12 @@ pub(crate) struct CodeComponents {
     pub(super) step_executor_loop: TokenStream2,
     /// Stores the internal `skip_handler` value.
     pub(super) skip_handler: TokenStream2,
-    /// Precondition tokens emitted after skip tracking is initialized.
+    /// Precondition binding evaluated before any step or harness adapter.
     pub(super) skip_precondition: TokenStream2,
+    /// Plain-assembly application of the precondition binding to the skip state.
+    pub(super) precondition_apply: TokenStream2,
+    /// Steps declared outside the harness closure for precondition diagnostics.
+    pub(super) precondition_steps: TokenStream2,
 }
 
 #[derive(Debug, Clone, Copy)]

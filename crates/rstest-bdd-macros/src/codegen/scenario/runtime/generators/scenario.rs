@@ -21,25 +21,62 @@ pub(in crate::codegen::scenario::runtime) enum PassRecording {
     OnCompletion,
 }
 
-/// Generates the `skip_unless` precondition check.
+/// Generates a local holding the `skip_unless` precondition outcome.
 ///
-/// An `Err` from the predicate seeds the same skip state that a step skip
-/// writes, so the ordinary skip handler records the scenario and the guarded
-/// step loop never runs a step. `Ok(())` emits no runtime action.
-pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition(
+/// The binding lets the harness assembly evaluate the predicate before the
+/// adapter runs, then decide whether to construct the harness at all. The
+/// plain assembly follows it with [`generate_skip_precondition_apply`].
+pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
     predicate: Option<&syn::Path>,
 ) -> TokenStream2 {
     let Some(predicate) = predicate else {
         return TokenStream2::new();
     };
     quote! {
-        if let ::core::result::Result::Err(__rstest_bdd_precondition_error) = #predicate() {
+        let __rstest_bdd_precondition_skip: ::core::option::Option<::core::option::Option<String>> =
+            match #predicate() {
+                ::core::result::Result::Ok(()) => ::core::option::Option::None,
+                ::core::result::Result::Err(__rstest_bdd_precondition_error) => {
+                    ::core::option::Option::Some(::core::option::Option::Some(
+                        ::std::string::ToString::to_string(&__rstest_bdd_precondition_error),
+                    ))
+                }
+            };
+    }
+}
+
+/// Seeds the skip state from the precondition binding.
+///
+/// An `Err` from the predicate seeds the same skip state that a step skip
+/// writes, so the ordinary skip handler records the scenario and the guarded
+/// step loop never runs a step. `Ok(())` emits no runtime action.
+pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_apply(
+    predicate: Option<&syn::Path>,
+) -> TokenStream2 {
+    if predicate.is_none() {
+        return TokenStream2::new();
+    }
+    quote! {
+        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
+            __rstest_bdd_precondition_skip
+        {
             __rstest_bdd_skipped = ::core::option::Option::Some(
-                ::core::option::Option::Some(
-                    ::std::string::ToString::to_string(&__rstest_bdd_precondition_error),
-                ),
+                __rstest_bdd_precondition_message,
             );
         }
+    }
+}
+
+/// Initializes the scenario report guard in the current scope.
+pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance() -> TokenStream2 {
+    quote! {
+        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
+            __RSTEST_BDD_FEATURE_PATH,
+            __RSTEST_BDD_SCENARIO_NAME,
+            __RSTEST_BDD_SCENARIO_LINE,
+            __RSTEST_BDD_SCENARIO_TAGS.clone(),
+            __RSTEST_BDD_STEP_SCOPE,
+        );
     }
 }
 

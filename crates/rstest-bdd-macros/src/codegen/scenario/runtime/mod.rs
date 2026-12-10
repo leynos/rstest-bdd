@@ -1,6 +1,7 @@
 //! Helpers that generate the runtime scaffolding for scenario tests.
 
 mod body;
+mod components;
 mod driver;
 mod generators;
 mod harness;
@@ -9,16 +10,9 @@ mod tests;
 mod types;
 
 use body::{BlockPlacement, wrap_scenario_block};
+use components::{generate_code_components, generate_code_components_outline};
 use driver::StepDriver;
-use generators::{
-    StepDataSlices,
-    generate_scenario_guard,
-    generate_skip_extractor,
-    generate_skip_handler,
-    generate_skip_precondition,
-    generate_step_executor_loop,
-    generate_step_executor_loop_outline,
-};
+use generators::generate_scenario_guard_instance;
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
@@ -30,7 +24,6 @@ pub(crate) use types::{
     TestTokensConfig,
 };
 
-use super::helpers::ProcessedStepTokens;
 use crate::codegen::scenario::ScenarioReturnKind;
 /// Common interface for scenario test configuration types.
 pub(crate) trait ScenarioTestConfig {
@@ -145,71 +138,6 @@ fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiteral
     }
 }
 
-/// Returns the common runtime components shared by regular and outline scenarios.
-///
-/// Extracts `step_executor`, `skip_extractor`, `scenario_guard`, and `skip_handler` to avoid
-/// duplicating these generators in both `generate_code_components` and
-/// `generate_code_components_outline`.
-fn generate_common_components(
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
-) -> (
-    TokenStream2,
-    TokenStream2,
-    TokenStream2,
-    TokenStream2,
-    TokenStream2,
-) {
-    (
-        driver.step_executor(scope),
-        generate_skip_extractor(),
-        generate_scenario_guard(driver.pass_recording()),
-        generate_skip_handler(return_kind),
-        generate_skip_precondition(skip_unless),
-    )
-}
-
-/// Generate the executor-loop components for a regular scenario.
-fn generate_code_components(
-    processed_steps: &ProcessedSteps,
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
-) -> CodeComponents {
-    let (step_executor, skip_extractor, scenario_guard, skip_handler, skip_precondition) =
-        generate_common_components(driver, return_kind, scope, skip_unless);
-    let ProcessedSteps {
-        keyword_tokens,
-        values,
-        docstrings,
-        tables,
-    } = processed_steps;
-    let guard_with_skip = skip_unless.is_some();
-
-    let step_executor_loop = generate_step_executor_loop(
-        &driver.step_call(),
-        StepDataSlices {
-            keyword_tokens,
-            values,
-            docstrings,
-            tables,
-        },
-        guard_with_skip,
-    );
-
-    CodeComponents {
-        step_executor,
-        skip_extractor,
-        scenario_guard,
-        step_executor_loop,
-        skip_handler,
-        skip_precondition,
-    }
-}
-
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
     literals: ScenarioLiterals,
@@ -237,7 +165,10 @@ fn assemble_test_tokens(
         step_executor_loop,
         skip_handler,
         skip_precondition,
+        precondition_apply,
+        precondition_steps: _,
     } = components;
+    let scenario_guard_instance = generate_scenario_guard_instance();
 
     let path = crate::codegen::rstest_bdd_path();
     quote! {
@@ -260,16 +191,11 @@ fn assemble_test_tokens(
             ctx
         };
 
-        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
-            __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
-            __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
-            __RSTEST_BDD_STEP_SCOPE,
-        );
+        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
         #skip_precondition
+        #precondition_apply
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*
@@ -342,35 +268,4 @@ where
         ctx_iterators,
         config.harness(),
     )
-}
-
-/// Generates code components for scenario outlines with per-row step substitution.
-///
-/// Unlike `generate_code_components`, which handles a single step array,
-/// this function accepts a 2D array of processed steps (one set per Examples row)
-/// and produces a loop executor that iterates over rows at runtime.
-fn generate_code_components_outline(
-    all_rows_steps: &[ProcessedStepTokens],
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
-) -> CodeComponents {
-    let (step_executor, skip_extractor, scenario_guard, skip_handler, skip_precondition) =
-        generate_common_components(driver, return_kind, scope, skip_unless);
-    let guard_with_skip = skip_unless.is_some();
-    let step_executor_loop = generate_step_executor_loop_outline(
-        &driver.step_call(),
-        all_rows_steps,
-        guard_with_skip,
-    );
-
-    CodeComponents {
-        step_executor,
-        skip_extractor,
-        scenario_guard,
-        step_executor_loop,
-        skip_handler,
-        skip_precondition,
-    }
 }

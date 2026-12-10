@@ -16,11 +16,33 @@ use rstest_bdd::{
     reporting::{ScenarioRecord, ScenarioStatus, drain as drain_reports},
     skipped,
 };
+use rstest_bdd_harness::{HarnessAdapter, HarnessError, StdScenarioRunRequest};
 use rstest_bdd_macros::{given, scenario};
 use serial_test::serial;
 
 /// Set when the passing-precondition scenario reaches its step.
 static STEP_RAN: AtomicBool = AtomicBool::new(false);
+
+/// Set when the tracking harness's adapter is constructed.
+static HARNESS_CONSTRUCTED: AtomicBool = AtomicBool::new(false);
+
+/// A harness that records whether the adapter was constructed.
+struct InitTrackingHarness;
+
+impl Default for InitTrackingHarness {
+    fn default() -> Self {
+        HARNESS_CONSTRUCTED.store(true, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl HarnessAdapter for InitTrackingHarness {
+    type Context = ();
+
+    fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
+        Ok(request.run_without_context())
+    }
+}
 
 /// Enable `fail_on_skipped` for one scenario and restore the ambient policy.
 #[derive(Debug)]
@@ -67,6 +89,12 @@ fn step_that_must_never_run() {
 #[given("a step that records execution")]
 fn step_that_records_execution() { STEP_RAN.store(true, Ordering::SeqCst); }
 
+/// An outline step that aborts if a rejected precondition lets it run.
+#[given("an unreachable outline step for {row}")]
+fn unreachable_outline_step(row: String) {
+    unreachable!("the outline precondition must skip row {row}");
+}
+
 /// A fallible step that requests a skip through its return value.
 #[given("a step returns a skip on demand")]
 fn step_returns_skip_on_demand() -> StepResult<()> { skipped("permissions denied") }
@@ -112,6 +140,32 @@ fn step_returns_skip(fail_on_skipped_enabled: FailOnSkippedEnabled) {
 fn hinted_step_returns_skip(fail_on_skipped_enabled: FailOnSkippedEnabled) {
     let _ = &fail_on_skipped_enabled;
 }
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "precondition skips the scenario",
+    skip_unless = credentials_absent,
+    harness = InitTrackingHarness
+)]
+#[serial(skip_without_unwinding)]
+fn harness_precondition_skips() {}
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "precondition passes",
+    skip_unless = credentials_present,
+    harness = InitTrackingHarness
+)]
+#[serial(skip_without_unwinding)]
+fn harness_precondition_passes() {}
+
+#[scenario(
+    path = "tests/features/skip_without_unwinding.feature",
+    name = "an outline precondition skips every row",
+    skip_unless = credentials_absent
+)]
+#[serial(skip_without_unwinding)]
+fn outline_precondition_skips(_row: String) {}
 
 /// Drain the collector and return its single record, or explain what arrived.
 fn only_record(context: &str) -> ScenarioRecord {
@@ -169,6 +223,75 @@ fn passing_precondition_runs_the_step() {
         matches!(record.status(), ScenarioStatus::Passed),
         "passing precondition: expected a pass, got {:?}",
         record.status(),
+    );
+}
+
+/// A rejected precondition records the skip without initializing the harness.
+#[test]
+#[serial(skip_without_unwinding)]
+fn precondition_skip_bypasses_harness_initialization() {
+    HARNESS_CONSTRUCTED.store(false, Ordering::SeqCst);
+    let _ = drain_reports();
+    harness_precondition_skips();
+    assert!(
+        !HARNESS_CONSTRUCTED.load(Ordering::SeqCst),
+        "a rejected precondition must not construct the harness adapter",
+    );
+    let record = only_record("harness precondition skip");
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "harness precondition skip: expected a skipped status, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.message(),
+        Some("credentials are not configured"),
+        "the predicate's Display text must become the skip reason",
+    );
+}
+
+/// A passing precondition constructs the harness and runs the scenario.
+#[test]
+#[serial(skip_without_unwinding)]
+fn passing_precondition_initializes_harness() {
+    HARNESS_CONSTRUCTED.store(false, Ordering::SeqCst);
+    STEP_RAN.store(false, Ordering::SeqCst);
+    let _ = drain_reports();
+    harness_precondition_passes();
+    assert!(
+        HARNESS_CONSTRUCTED.load(Ordering::SeqCst),
+        "a passing precondition must construct the harness adapter",
+    );
+    assert!(
+        STEP_RAN.load(Ordering::SeqCst),
+        "a passing precondition must let the harness run the step",
+    );
+    let record = only_record("harness passing precondition");
+    assert!(
+        matches!(record.status(), ScenarioStatus::Passed),
+        "harness passing precondition: expected a pass, got {:?}",
+        record.status(),
+    );
+}
+
+/// An outline row records the precondition skip before any step.
+#[test]
+#[serial(skip_without_unwinding)]
+fn outline_precondition_skip_is_recorded() {
+    let _ = drain_reports();
+    outline_precondition_skips(0, "1".to_owned());
+    let record = only_record("outline precondition skip");
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "outline precondition skip: expected a skipped status, got {:?}",
+            record.status()
+        );
+    };
+    assert_eq!(
+        details.message(),
+        Some("credentials are not configured"),
+        "the predicate's Display text must become the skip reason",
     );
 }
 

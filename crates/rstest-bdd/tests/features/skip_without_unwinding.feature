@@ -14,3 +14,12 @@ Feature: Skipping without unwinding
   @allow_skipped
   Scenario: a hinted step returns a skip
     Given a hinted step returns a skip
+
+  @allow_skipped
+  Scenario Outline: an outline precondition skips every row
+    Given an unreachable outline step for <row>
+
+    Examples:
+      | row |
+      | 1   |
+      | 2   |
