@@ -189,8 +189,11 @@ impl HarnessAdapter for RowTagHarness {
         if forced_failure {
             // The resumed panic below and an assertion panic would both make
             // libtest report FAILED. This marker, printed only after every
-            // assertion passed, is what the parent matrix requires.
-            println!(
+            // assertion passed, is what the parent matrix requires. It goes to
+            // stderr because libtest writes `test <name> ... ` to stdout
+            // without a newline, and a stdout marker would split the expected
+            // `... FAILED` result line.
+            eprintln!(
                 "{}: {}",
                 super::row_tag_child_matrix::ASSERTION_MARKER,
                 case.name

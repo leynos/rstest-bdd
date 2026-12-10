@@ -329,9 +329,10 @@ binaries whose preparation exceeds the host's wall-clock bounds excluded.
     and checks the bypass record's row-specific tags. The bypass case the
     matrix selects is what executes the bypass assertion; without it the
     assertion would compile but never run. After every assertion passes, the
-    harness prints a case-specific success marker; the matrix requires one
-    marker per expected forced failure, and a negative control shows that an
-    assertion panic (which looks identical to the intended failure) is
+    harness prints a case-specific success marker on stderr, so it cannot split
+    the `... FAILED` result line libtest writes to stdout; the matrix requires
+    one marker per expected forced failure, and a negative control shows that
+    an assertion panic (which looks identical to the intended failure) is
     rejected. Ordinary discovery stays inert behind a child marker.
   - `RSTEST_BDD_FAIL_ON_SKIPPED` is set only for matrix children; the
     serialized collector and fail-on-skipped fixtures use a thread-local
