@@ -137,6 +137,7 @@ mod tests {
     type OutlineCase = (Vec<String>, Vec<String>);
 
     /// A fixture feature together with the base tags applied to it.
+    #[derive(Clone, Copy)]
     struct OutlineFixture<'a> {
         /// The feature text to parse.
         feature_text: &'a str,
