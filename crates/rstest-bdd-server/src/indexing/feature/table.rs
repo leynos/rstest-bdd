@@ -129,9 +129,10 @@ impl IndexedExamplesTable {
     /// The `gherkin` AST exposes the Examples block span and parsed row
     /// values, but no per-row spans. This scans the indexed source for the
     /// pipe rows after the header row inside [`Self::span`], returning one
-    /// span per data row from its first pipe through its closing delimiter.
-    /// Indentation, line endings, and trailing comments are excluded. Blank
-    /// and comment lines between rows are ignored, matching the parser.
+    /// span per data row from its first pipe through its last unescaped pipe.
+    /// That covers the full source row even when the parser truncates extra
+    /// cells to the header width. Indentation and line endings are excluded.
+    /// Blank and comment lines between rows are ignored, matching the parser.
     ///
     /// Returns an empty vector when the span falls outside `source` or when no
     /// header row is followed by pipe rows.
@@ -163,21 +164,16 @@ impl IndexedExamplesTable {
         let Some(table_text) = source.get(self.span.start..self.span.end) else {
             return Vec::new();
         };
-        data_row_spans_in(table_text, self.span.start, self.columns.len())
+        data_row_spans_in(table_text, self.span.start)
     }
 }
 
 /// Scan pipe rows after the header within a table slice.
-fn data_row_spans_in(table_text: &str, base: usize, cell_count: usize) -> Vec<Span> {
+fn data_row_spans_in(table_text: &str, base: usize) -> Vec<Span> {
     let mut lines = table_lines(table_text);
-    let Some((header, _)) = lines.find(|(line, _)| is_pipe_row(line)) else {
+    if lines.find(|(line, _)| is_pipe_row(line)).is_none() {
         return Vec::new();
-    };
-    let expected_pipes = if cell_count == 0 {
-        unescaped_pipe_positions(header.as_bytes()).len()
-    } else {
-        cell_count.saturating_add(1)
-    };
+    }
     let mut spans = Vec::new();
     for (line, offset) in lines {
         if is_ignored_table_line(line) {
@@ -186,7 +182,7 @@ fn data_row_spans_in(table_text: &str, base: usize, cell_count: usize) -> Vec<Sp
         if !is_pipe_row(line) {
             break;
         }
-        if let Some(span) = row_span(line, base.saturating_add(offset), expected_pipes) {
+        if let Some(span) = row_span(line, base.saturating_add(offset)) {
             spans.push(span);
         }
     }
@@ -214,14 +210,12 @@ fn is_ignored_table_line(line: &str) -> bool {
     trimmed.is_empty() || trimmed.starts_with('#')
 }
 
-/// Span from a row's first pipe through its closing delimiter.
-fn row_span(line: &str, global_line_start: usize, expected_pipes: usize) -> Option<Span> {
+/// Span from a row's first pipe through its last unescaped pipe.
+fn row_span(line: &str, global_line_start: usize) -> Option<Span> {
     let positions = unescaped_pipe_positions(line.as_bytes());
     let first = *positions.first()?;
-    let closing = positions
-        .get(expected_pipes.saturating_sub(1))
-        .or_else(|| positions.last())?;
-    (*closing > first).then_some(Span {
+    let closing = *positions.last()?;
+    (closing > first).then_some(Span {
         start: global_line_start.saturating_add(first),
         end: global_line_start.saturating_add(closing.saturating_add(1)),
     })

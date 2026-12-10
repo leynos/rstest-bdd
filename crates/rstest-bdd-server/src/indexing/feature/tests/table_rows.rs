@@ -79,6 +79,35 @@ fn data_row_spans_ignore_escaped_pipes() {
     );
 }
 
+#[test]
+fn data_row_spans_cover_truncated_extra_cells() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("extra.feature");
+    let feature = concat!(
+        "Feature: examples layout\n",
+        "  Scenario Outline: extra cells\n",
+        "    Given a value <value>\n",
+        "    Examples:\n",
+        "      | value |\n",
+        "      | one   | extra |\n",
+    );
+    let index = index_feature(&path, feature);
+    let examples = first_examples_table(&index);
+
+    let spans = examples.data_row_spans(&index.source);
+    assert_eq!(
+        spans,
+        expected_row_spans(&index.source, &["| one   | extra |"]),
+        "the span must cover the full source row, not the truncated parsed row",
+    );
+    let span = spans.first().expect("one data row");
+    assert_eq!(
+        source_at(&index, *span),
+        "| one   | extra |",
+        "extra cells must remain inside the row span",
+    );
+}
+
 /// The single Examples table of the indexed feature's first outline.
 fn first_examples_table(index: &FeatureFileIndex) -> &IndexedExamplesTable {
     let outline = index
