@@ -16,7 +16,14 @@
 //! link back to an ancestor has to fail by hanging rather than by asserting,
 //! and that is not a shape a generated tree can be trusted to produce.
 
-use std::{collections::hash_map::DefaultHasher, ffi::OsString, fs, hash::Hasher, io};
+use std::{
+    collections::hash_map::DefaultHasher,
+    ffi::OsString,
+    fs,
+    hash::Hasher,
+    io,
+    path::PathBuf,
+};
 
 use cap_std::{ambient_authority, fs::Dir};
 
@@ -237,7 +244,7 @@ fn the_same_names_nested_differently_hash_differently() {
 /// directory holding the link.
 #[test]
 #[cfg(unix)]
-fn relocating_a_named_symlink_root_changes_the_hash() -> io::Result<()> {
+fn relocating_a_named_symlink_root_keeps_the_hash() -> io::Result<()> {
     let first = tempfile::tempdir()?;
     let second = tempfile::tempdir()?;
     let first_dir = Dir::open_ambient_dir(first.path(), ambient_authority())?;
@@ -250,10 +257,59 @@ fn relocating_a_named_symlink_root_changes_the_hash() -> io::Result<()> {
     first_dir.symlink_contents(&target, "config.toml")?;
     second_dir.symlink_contents(&target, "config.toml")?;
 
-    assert_ne!(
+    assert_eq!(
         input_hash(&[first.path().join("config.toml")])?,
         input_hash(&[second.path().join("config.toml")])?,
-        "a named symlink root's directory is part of its provenance"
+        "a named symlink root hashes its name and target, not the directory holding it"
+    );
+    Ok(())
+}
+
+/// A root spelled as a file with a trailing separator is refused.
+///
+/// `Path::file_name` drops the separator, so splitting a root into a parent
+/// and a name before classifying it would hash the file. The operating system
+/// refuses `file/` and `file/.`, and the walk has always reported that
+/// refusal; both spellings must keep it.
+#[test]
+fn a_root_spelled_as_a_directory_refuses_a_file() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("input");
+    fs::write(&file, b"Feature: one")?;
+    for spelling in [
+        format!("{}/", file.display()),
+        format!("{}/.", file.display()),
+    ] {
+        let error = input_hash(&[PathBuf::from(&spelling)])
+            .expect_err("a file spelled as a directory must not hash");
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::NotADirectory,
+            "a file spelled `{spelling}` must keep the operating system's refusal: {error}"
+        );
+    }
+    Ok(())
+}
+
+/// A directory root spelled with a trailing separator hashes as before.
+#[test]
+fn a_directory_root_spelled_as_a_directory_hashes_the_same() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("input"), b"Feature: one")?;
+    let plain = directory.path().to_path_buf();
+    let slashed = PathBuf::from(format!("{}/", directory.path().display()));
+    let dotted = PathBuf::from(format!("{}/.", directory.path().display()));
+
+    let expected = input_hash(std::slice::from_ref(&plain))?;
+    assert_eq!(
+        input_hash(&[slashed])?,
+        expected,
+        "a trailing separator names the same directory"
+    );
+    assert_eq!(
+        input_hash(&[dotted])?,
+        expected,
+        "a final `.` names the same directory"
     );
     Ok(())
 }

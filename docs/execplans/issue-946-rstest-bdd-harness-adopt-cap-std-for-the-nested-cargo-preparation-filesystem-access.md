@@ -125,9 +125,11 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 - [x] 2026-12-09: the second review raised two more, also valid and fixed: a
       final `.` component (as in `file/.`) requires a directory just as a
       trailing separator does, and a named symlink root now records the same
-      path provenance as a named file. Clippy then required
-      `Option::is_none_or` in place of the new match. Re-requested gates:
-      Clippy 6m21s, rustdoc 27m00s, Whitaker 37m31s, all clean.
+      path provenance as a named file (reverted after the hosted assessment,
+      which showed the change altered the digest; see the 2026-12-10 entry).
+      Clippy then required `Option::is_none_or` in place of the new match.
+      Re-requested gates: Clippy 6m21s, rustdoc 27m00s, Whitaker 37m31s, all
+      clean.
 - [x] 2026-12-09: the third review raised three more, all valid and fixed: the
       provenance test's setup now uses the two directories' `Dir` handles (with
       the Unix-only `symlink_contents`, because `Dir::symlink` refuses an
@@ -151,6 +153,21 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       and a duplicated absence assertion — repaired by grouping the walk's
       digest state, splitting the resolver into one method per step, and sharing
       the test assertion.
+- [x] 2026-12-10: the hosted ExecPlan assessment raised five findings, all
+      valid and repaired. The named-symlink provenance added in the second
+      review round changed the digest and was reverted: only ordinary named
+      files record path provenance, so existing stamps stay valid.
+      `canonical_path` now reproduces `std::fs::canonicalize`'s Windows verbatim
+      spelling, keeping configuration roots that reach the digest byte-for-byte
+      compatible. A root spelled `file/` or `file/.` is resolved as a whole, so
+      the operating system's refusal is preserved. The stamp read falls back to
+      the authority boundary when the capability refuses an outward link, and
+      `authority::metadata` answers for a filesystem root. The same commit gates
+      the Unix-only test imports that the two required Windows lanes rejected,
+      and splits the component resolver into `authority/resolver.rs` after
+      Whitaker's module-length gate rejected the enlarged boundary file; the
+      boundary re-exports `canonical_path` and `requires_directory`, so callers
+      are unchanged.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -247,11 +264,12 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 The preparation module now reaches prepared trees only through
 `cap_std::fs::Dir` handles. The stamp is read, written and removed relative to
 `Preparation::directory`; discovery descends from one capability per profile;
-the input hash keeps one capability per directory. `preparation/authority.rs`
-is the only ambient boundary, and it re-anchors deliberately for the two
-operations the operating system defines: canonical resolution and following a
-link out of its directory. Public APIs, the stamp grammar, the fingerprint
-digest and the admission and eviction decisions are unchanged.
+the input hash keeps one capability per directory. The `preparation/authority`
+module (the boundary file and its `resolver` child) is the only ambient
+boundary, and it re-anchors deliberately for the two operations the operating
+system defines: canonical resolution and following a link out of its directory.
+Public APIs, the stamp grammar, the fingerprint digest and the admission and
+eviction decisions are unchanged.
 
 Evidence at revision `101b2e87`:
 
@@ -271,6 +289,11 @@ Evidence at revision `101b2e87`:
 - `coderabbit review --agent`: no findings at `101b2e87`.
 - The standalone fixture lockfiles pass the nextest setup scripts'
   `cargo fetch --locked` and `fixture_lockfile_alignment.check_alignment`.
+
+The 2026-12-10 hosted assessment repairs reran the gates on the repaired
+revision: the harness suite passes 299 of 299, and the scoped Clippy, Whitaker,
+rustdoc, format and Markdown gates pass. The five findings and their repairs
+are recorded in the progress section above.
 
 The full `make lint` recipe was stopped during its workspace-wide `cargo doc`
 phase, and the workspace-wide `make test` was not run, because a loaded host
