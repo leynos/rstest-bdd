@@ -1,6 +1,6 @@
 //! The ownership list this family declares, exercised against the real list.
 //!
-//! [`super::fixture_dependency_closure`] is the family's *declaration*: the
+//! [`super::closure::fixture_dependency_closure`] is the family's *declaration*: the
 //! packages its preparation builds, so the units its stamp may speak for. The
 //! harness's own ownership tests can only prove the mechanism works for
 //! whichever list a case supplies. Neither half on its own catches a list that
@@ -15,45 +15,60 @@
 //! in those two plus `rstest-bdd-harness`. A list built from the manifest alone
 //! covers the direct edges and leaves the rest unprotected, which is the defect
 //! these cases exist to catch one level down.
+//!
+//! The graph is read from the record [`super::graph_cache`] caches, not from a
+//! live query. `cargo tree` and `cargo metadata` both take the shared
+//! package-cache lock, and a wait on that lock can outlast this binary's
+//! period while saying nothing about the declaration under test. The record
+//! carries both halves — the tree closure and the independent metadata
+//! evidence — and is admitted against the same input hash the build stamp
+//! uses, so a stale record cannot speak for current inputs.
 
 use std::fs;
 
-use super::{FIXTURE_PACKAGE, nested_cargo};
+use super::{FIXTURE_PACKAGE, budget, graph_cache, nested_cargo};
 use crate::preparation::closure::{TIMED_GRAPH_QUERY_TIMEOUT, fixture_dependency_closure};
 
-/// The family's declared packages, with the resolution error as an `io::Error`.
+/// The family's declared packages, read from the cached fixture graph.
 ///
-/// [`fixture_dependency_closure`] reports through `eyre`, which the shared
-/// preparation fixtures in this module cannot return. The resolution failure
-/// is the only error either can produce, so it is carried across as an
-/// [`std::io::ErrorKind::Other`] error rather than the callers growing an
-/// error type that names nothing further.
+/// The record is written by the preparation test under its own budget; this
+/// case reads it instead of spawning `cargo tree`. Both graph queries take the
+/// shared package-cache lock, and on a busy development host a lock wait can
+/// outlast this binary's 180 s period, which would fail the case for a
+/// condition unrelated to the declaration it checks.
+///
+/// A miss under nextest is refused by name: the prepared tree is what makes
+/// the record available, so the remedy is the preparation itself. Under plain
+/// `cargo test` the miss resolves live, matching that runner's lazy
+/// preparation path.
+///
+/// # Errors
+///
+/// Returns the admission or resolution error as an [`std::io::Error`], because
+/// the shared preparation fixtures in this module cannot return `eyre`.
 fn declared_packages(deadline: nested_cargo::Deadline) -> std::io::Result<Vec<String>> {
-    // The timed path's bound, not the preparation's: every case here runs in
-    // the `cargo-bdd::cli` binary under its 180 s period, and the query takes
-    // the package-cache lock without the gate having read a stamp first.
-    //
-    // Charged against the caller's deadline rather than given a fresh limit.
-    // One case here resolves the closure *and* runs `cargo metadata`, and both
-    // take the same package-cache lock; a per-call limit let the two run for
-    // their sum and reach the runner's kill, which is the failure the shared
-    // budget exists to prevent.
-    //
-    // The charging itself is the family's own `charged`, not a copy of it: it
-    // takes the bound and runs the query in one step, and refuses outright
-    // when the budget is spent. So this helper has no ordering of its own to
-    // get wrong, and what it returns is what the gate is handed, test targets
-    // included.
-    let (environment, ..) =
+    fixture_graph(deadline).map(graph_cache::FixtureGraph::into_closure)
+}
+
+/// The fixture's cached graph, admitted against the current input hash.
+///
+/// The timed bound rather than the preparation's: every case here runs in the
+/// `cargo-bdd::cli` binary under its 180 s period. On a cache hit no query
+/// runs; on a lazy miss the bound covers both halves of the live resolution.
+///
+/// # Errors
+///
+/// As [`declared_packages`], and the input-hash error from
+/// [`super::cli_preparation`].
+fn fixture_graph(deadline: nested_cargo::Deadline) -> std::io::Result<graph_cache::FixtureGraph> {
+    let inputs =
         super::cli_preparation().map_err(|error| std::io::Error::other(error.to_string()))?;
-    let budget = crate::preparation::budget::Budget {
+    let budget = budget::Budget {
         deadline,
         query_limit: TIMED_GRAPH_QUERY_TIMEOUT,
     };
-    crate::preparation::budget::charged(budget, |bound| {
-        fixture_dependency_closure(&environment, bound)
-    })
-    .map_err(|error| std::io::Error::other(format!("{error:#}")))
+    graph_cache::load_or_refresh(&inputs, budget, nested_cargo::running_under_nextest())
+        .map_err(|error| std::io::Error::other(format!("{error:#}")))
 }
 
 /// A scratch preparation carrying the real family's ownership list.
@@ -136,8 +151,13 @@ const REQUIRED_DEPENDENCIES: &[&str] = &[
 
 /// The declaration covers every workspace crate the fixture's manifest reaches.
 ///
-/// `cargo metadata` is what decides, not a compile: it resolves the fixture's
-/// own manifest and lockfile and reports every package without building one.
+/// The independent evidence is the `cargo metadata` record the preparation
+/// cached, not a compile and not a live query: the record resolves the
+/// fixture's own manifest and lockfile and reports every package without
+/// building one, and reading it spends no part of this binary's 180 s period
+/// waiting on the shared package-cache lock. The two graph queries take that
+/// lock, and on a busy development host a lock wait can outlast the period
+/// while the declaration itself is perfectly valid.
 ///
 /// A *containment* rather than an equality, unlike the harness's version of this
 /// case. The declaration is the fixture's whole closure — registry packages
@@ -148,79 +168,18 @@ const REQUIRED_DEPENDENCIES: &[&str] = &[
 /// mechanism stays correct while a crate the manifest gains disappears from the
 /// declaration.
 ///
-/// The query is bounded, because this case runs in the timed binary. `.config/
-/// nextest.toml` gives `cargo-bdd::cli` 180 s, and `cargo metadata` takes the
-/// same package-cache lock `cargo tree` does, so an unbounded call here would
-/// let a busy cache kill the test instead of failing it with a diagnosis. The
-/// bound is the timed path's own, and it is applied to the metadata process
-/// rather than to the case as a whole so the error names the query.
-///
-/// # Errors
-///
-/// Returns the query's timeout or spawn error, and the resolution error when
-/// the fixture manifest does not resolve.
-fn fixture_metadata(
-    manifest: &std::path::Path,
-    deadline: nested_cargo::Deadline,
-) -> Result<cargo_metadata::Metadata, std::io::Error> {
-    // Built through `cargo_metadata` rather than by spelling the invocation
-    // out here: the crate owns the argument shape and the JSON decoding, and
-    // the only thing this case adds is the bound. `cargo_command` and `parse`
-    // are the two halves `exec` joins, so running them separately keeps the
-    // result identical to `exec`'s apart from the timeout.
-    let mut command = cargo_metadata::MetadataCommand::new();
-    command
-        .manifest_path(manifest)
-        // The fixture commits its lockfile, so resolution needs no registry:
-        // asserting that keeps a test of the declaration from reaching the
-        // network, where a registry hiccup would read as a broken graph.
-        .other_options(vec!["--locked".to_owned(), "--offline".to_owned()]);
-    let mut cargo = command.cargo_command();
-    let bound = deadline.cap(
-        TIMED_GRAPH_QUERY_TIMEOUT,
-        "`cargo metadata` for the fixture",
-    )?;
-    let output = nested_cargo::run_bounded_with_timeout(&mut cargo, bound).map_err(|error| {
-        std::io::Error::new(
-            error.kind(),
-            format!(
-                "`cargo metadata` for {} did not finish within {} s: {error}",
-                manifest.display(),
-                TIMED_GRAPH_QUERY_TIMEOUT.as_secs()
-            ),
-        )
-    })?;
-    if !output.status.success() {
-        return Err(std::io::Error::other(format!(
-            "`cargo metadata` failed for {}:\n{}",
-            manifest.display(),
-            String::from_utf8_lossy(&output.stderr)
-        )));
-    }
-    let stdout = std::str::from_utf8(&output.stdout).map_err(|error| {
-        std::io::Error::other(format!("`cargo metadata` emitted no UTF-8: {error}"))
-    })?;
-    // `exec` reads the first line beginning with `{` from the same stream, so
-    // this mirrors it rather than parsing the whole capture.
-    let json = stdout
-        .lines()
-        .find(|line| line.starts_with('{'))
-        .ok_or_else(|| std::io::Error::other("`cargo metadata` printed no JSON object"))?;
-    cargo_metadata::MetadataCommand::parse(json).map_err(std::io::Error::other)
-}
-
+/// The record is admitted against the same input hash the build stamp uses, so
+/// a source or lockfile edit makes it stale rather than letting an older graph
+/// speak for newer inputs. Under nextest a missing or stale record is refused
+/// by name, naming the preparation command; only plain `cargo test` resolves
+/// such a miss live.
 #[test]
 fn the_declaration_covers_the_fixtures_workspace_dependencies() {
-    let manifest =
-        super::super::workspace_root().join("crates/cargo-bdd/tests/fixtures/minimal/Cargo.toml");
-    // One budget for both commands, created before the first one runs. They
-    // share a package-cache lock and each charged its own full limit put their
-    // sum past the runner's period, which is the case the shared deadline
-    // exists for. The budget is the timed path's own, so a command still
-    // reports its timeout rather than the runner killing the test.
     let deadline = nested_cargo::Deadline::starting_now(TIMED_GRAPH_QUERY_TIMEOUT);
-    let metadata =
-        fixture_metadata(&manifest, deadline).expect("the fixture manifest must resolve");
+    let graph = fixture_graph(deadline).expect("the fixture graph must be cached");
+    let metadata = graph
+        .metadata()
+        .expect("the cached fixture metadata must parse");
     let resolve = metadata.resolve.as_ref().expect("a resolved graph");
     let packages: std::collections::BTreeMap<_, _> = metadata
         .packages
@@ -267,13 +226,10 @@ fn the_declaration_covers_the_fixtures_workspace_dependencies() {
          with the declaration"
     );
 
-    // The same budget the metadata query was charged against, so the closure
-    // resolution is bounded by what is left rather than by a second full
-    // allowance, and is declined by name if the query spent it all.
-    let declared: std::collections::BTreeSet<String> = declared_packages(deadline)
-        .expect("the fixture's closure must resolve")
-        .into_iter()
-        .collect();
+    // The declaration half of the same record. The closure and the metadata
+    // were produced by two separate Cargo commands, so the comparison remains
+    // between independent evidence rather than between a value and itself.
+    let declared: std::collections::BTreeSet<String> = graph.into_closure().into_iter().collect();
     let missing: Vec<&String> = local.difference(&declared).collect();
     assert!(
         missing.is_empty(),
@@ -293,9 +249,9 @@ fn the_declaration_covers_the_fixtures_workspace_dependencies() {
 /// and stamped, and the gate must refuse every one.
 #[test]
 fn evicting_each_required_crate_fails_the_gate() -> std::io::Result<()> {
-    // Resolved once: `cargo tree` takes the package-cache lock, and the
-    // declaration is the same for every iteration. This case runs no other
-    // command first, so its deadline covers the one query.
+    // Read once from the cached record: the declaration is the same for every
+    // iteration, and a cache hit runs no query at all. A lazy miss under
+    // `cargo test` would resolve the graph once, under this deadline.
     let packages = declared_packages(nested_cargo::Deadline::starting_now(
         TIMED_GRAPH_QUERY_TIMEOUT,
     ))?;
@@ -375,8 +331,17 @@ fn the_closure_query_runs_in_the_environment_it_is_given() -> std::io::Result<()
         "a cold cache must be told its remedy, got: {text}"
     );
 
-    // The control: the same query in the family's environment resolves.
-    fixture_dependency_closure(&environment, TIMED_GRAPH_QUERY_TIMEOUT)
-        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    // The control: the family environment resolved the same graph during
+    // preparation, and that record is what the timed tests read. A live
+    // control query would take the shared package-cache lock again, which is
+    // the exposure this cache exists to remove; under nextest a missing record
+    // is refused by name, and under `cargo test` the lazy path resolves it.
+    let cached = fixture_graph(nested_cargo::Deadline::starting_now(
+        TIMED_GRAPH_QUERY_TIMEOUT,
+    ))?;
+    assert!(
+        !cached.closure().is_empty(),
+        "the family environment must resolve the fixture graph; the cached record is empty"
+    );
     Ok(())
 }

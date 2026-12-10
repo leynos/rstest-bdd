@@ -1428,6 +1428,16 @@ trybuild-driven preparation, which spawns its own nested `cargo`, is bounded
 only by the preparation test's nextest `slow-timeout`. Without `cargo-nextest`
 the target runs the same selection under `cargo test`.
 
+The CLI preparation also caches its fixture's resolved graph — the `cargo tree`
+closure and the independent `cargo metadata` evidence — under the target root.
+Both queries take the shared package-cache lock, so the timed CLI gate and the
+ownership regression read the record instead of spawning them. The record is
+admitted only for the same input hash the stamp records, so a source or
+lockfile edit makes it stale together with the stamp; a miss under nextest is
+refused by name with the preparation command, and only plain `cargo test`
+resolves one live. A clean target directory evicts the record with the
+artefacts, and the next successful preparation writes it again.
+
 `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` selects
 `profile.local-deep-queue` for that pass, which raises the preparation period
 to 480 m and the run ceiling to 1,440 m. A command-line setting reaches both

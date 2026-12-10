@@ -109,9 +109,10 @@ use super::{NestedCargoEnv, ProfileDestination};
 /// would let nextest kill the test first, discarding the captured child output
 /// that [`run_bounded_with_timeout`] puts in the error. The worst case is
 /// [`MAX_SEQUENTIAL_COMMANDS`] commands — the rebuild-invalidation preparation
-/// compiles one fixture, then runs a metadata preflight and a second compile —
-/// so 25 minutes keeps three of them at 75 minutes, under the 80-minute
-/// period, and that period is itself the most the default profile's 90-minute
+/// compiles one fixture, then runs a metadata preflight and a second compile,
+/// and the CLI preparation resolves its tree closure and metadata before the
+/// nested build — so 25 minutes keeps three of them at 75 minutes, under the
+/// 80-minute period, and that period is itself the most the default profile's 90-minute
 /// `global-timeout` leaves room for. A longer bound would have to move that
 /// run-level budget, and with it the CI watchdog and job timeouts that are
 /// sized against it.
@@ -128,12 +129,14 @@ pub const PREPARATION_COMMAND_TIMEOUT: Duration = Duration::from_secs(25 * 60);
 ///
 /// `.config/nextest.toml` gives the preparation tests a single `slow-timeout`
 /// period, and the per-command bound above must keep this many commands inside
-/// it. The rebuild-invalidation preparation is the worst case: it compiles one
-/// fixture, then runs the addition fixture's metadata preflight and its
-/// compile. Every other family runs a single bounded command. A new family
-/// that runs more must raise this and shrink [`PREPARATION_COMMAND_TIMEOUT`] to
-/// match, which `preparation_command_bound_fires_before_the_runner_kills_the_test`
-/// enforces rather than trusting this comment.
+/// it. Two families reach this count: the rebuild-invalidation preparation
+/// compiles one fixture, then runs the addition fixture's metadata preflight
+/// and its compile, and the CLI preparation resolves the fixture's tree
+/// closure and its metadata, then runs the nested build. Every other family
+/// runs a single bounded command. A new family that runs more must raise this
+/// and shrink [`PREPARATION_COMMAND_TIMEOUT`] to match, which
+/// `preparation_command_bound_fires_before_the_runner_kills_the_test` enforces
+/// rather than trusting this comment.
 pub const MAX_SEQUENTIAL_COMMANDS: u64 = 3;
 
 /// Mutex serializing lazy preparation between threads of one test process.

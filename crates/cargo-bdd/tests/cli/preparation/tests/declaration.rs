@@ -12,8 +12,7 @@
 
 use super::{
     FIXTURE_PACKAGE,
-    cli_preparation_description,
-    closure::fixture_dependency_closure,
+    budget::{self, Budget},
     family_roots,
     nested_cargo,
 };
@@ -21,17 +20,22 @@ use crate::workspace_root;
 
 #[test]
 fn a_spent_gate_budget_refuses_before_the_closure_query_starts() {
-    // The gate creates one deadline and charges the closure query and both
-    // identity probes against it. The failure this pins is the one a per-command
-    // bound alone could not: a query that *succeeds* just inside its own limit
-    // used to hand the probes a budget already spent, and the runner killed the
-    // test before either reported. A budget that is spent before the query has
-    // even started must be refused for the same reason, and the refusal must
-    // name the query so a reader knows which command never ran.
-    let error = cli_preparation_description(
-        nested_cargo::Deadline::starting_now(std::time::Duration::ZERO),
-        super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
-    )
+    // The lazy cache-miss path creates one deadline and charges both graph
+    // queries and both identity probes against it. The failure this pins is the
+    // one a per-command bound alone could not: a query that *succeeds* just
+    // inside its own limit used to hand the probes a budget already spent, and
+    // the runner killed the test before either reported. A budget that is spent
+    // before the query has even started must be refused for the same reason,
+    // and the refusal must name the query so a reader knows which command never
+    // ran.
+    let inputs = super::cli_preparation().expect("the family's inputs should resolve");
+    let gate_budget = Budget {
+        deadline: nested_cargo::Deadline::starting_now(std::time::Duration::ZERO),
+        query_limit: super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
+    };
+    let error = budget::described_from(inputs, gate_budget, |_bound| {
+        panic!("a spent budget must not start the closure query")
+    })
     .expect_err("a spent budget must not start the closure query");
     let text = format!("{error:#}");
     assert!(
@@ -141,9 +145,9 @@ fn the_workspace_cargo_configuration_is_an_input() {
 
 #[test]
 fn the_timed_graph_query_keeps_its_own_smaller_budget() {
-    // The graph query runs before the gate has read the stamp, so a timed
-    // assertion pays for it even when the fixture is prepared. The preparation
-    // budget is 25 minutes, and this binary's period is 180 s: under the
+    // A live graph query is now reached only on a lazy `cargo test` cache
+    // miss, but it still runs inside the timed binary: the preparation budget
+    // is 25 minutes, and this binary's period is 180 s, so under the
     // preparation bound a contended query could not return before nextest
     // killed the test, discarding the captured child output that names the
     // wait. The two bounds must therefore stay distinct, and this is the
@@ -156,11 +160,12 @@ fn the_timed_graph_query_keeps_its_own_smaller_budget() {
     // configuration entry that sets it, and must be mirrored here.
     //
     // Only the query's own bound is checked against the period here, because
-    // the query and the probes are no longer charged separately: the gate
-    // creates one `Deadline` and charges the closure query and both identity
+    // the query and the probes are no longer charged separately: a cache miss
+    // creates one `Deadline` and charges both graph queries and both identity
     // probes against it, so their sum cannot exceed the budget however each
     // command fares. A query that succeeds just inside its limit therefore
-    // leaves the probes the remainder rather than a fresh allowance.
+    // leaves the probes the remainder rather than a fresh allowance. A cache
+    // hit is a local file read and charges nothing.
     //
     // This was not true before the deadline existed. Holding only the query's
     // bound below the period left a slow *success* free to hand both probes a
@@ -185,32 +190,28 @@ fn the_timed_graph_query_keeps_its_own_smaller_budget() {
 #[test]
 fn the_owned_packages_cover_the_whole_dependency_closure_and_reach_the_gate() {
     // Both halves of the fixture's build have to be declared, and the case
-    // is written against the live graph rather than against a literal so it
+    // is written against the cached graph rather than against a literal so it
     // cannot drift from the fixture. The workspace crates are the transitive
     // path dependencies the manifest never names; the registry crates are
     // `inventory`, `serial_test` and their trees, whose units are compiled
     // into the same profile and are evictable in exactly the same way even
     // though their sources cannot change.
-    let (environment, ..) = super::cli_preparation().expect("the family's inputs resolve");
-    let closure =
-        fixture_dependency_closure(&environment, super::closure::TIMED_GRAPH_QUERY_TIMEOUT)
-            .expect("the fixture closure must resolve");
+    //
+    // `timed_preparation` is the production composition every timed gate
+    // reaches, so the owned list asserted below is the one the gate is
+    // actually handed rather than a set rebuilt beside it. The fixture's test
+    // targets are part of that list as well: they are units named for the
+    // target rather than for any package, so the closure alone leaves their
+    // outputs unowned.
+    let ((preparation, _environment, _deadline), graph) = budget::timed_preparation(
+        super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
+        nested_cargo::running_under_nextest(),
+    )
+    .expect("preparation description should resolve");
+    let closure = graph.closure();
     let declared: std::collections::BTreeSet<&str> = std::iter::once(FIXTURE_PACKAGE)
         .chain(closure.iter().map(String::as_str))
         .collect();
-    // The list the gate actually receives, not only a set rebuilt here from
-    // the closure. A preparation that stopped wiring the closure would leave
-    // every assertion below green — they test the local set — while the gate
-    // filtered the dependency's records out of both sides and an eviction
-    // passed. The fixture's test targets are part of that list as well: they
-    // are units named for the target rather than for any package, so the
-    // closure alone leaves their outputs unowned.
-    let query_timeout = super::closure::TIMED_GRAPH_QUERY_TIMEOUT;
-    let (preparation, _environment, _deadline) = cli_preparation_description(
-        nested_cargo::Deadline::starting_now(query_timeout),
-        query_timeout,
-    )
-    .expect("preparation description should resolve");
     let owned: std::collections::BTreeSet<&str> = preparation
         .owned_packages
         .iter()
@@ -252,27 +253,31 @@ fn the_owned_packages_cover_the_whole_dependency_closure_and_reach_the_gate() {
 
 #[test]
 fn the_closure_query_is_charged_against_the_budget_the_gate_receives() {
-    // The hand-off the gate depends on. `cli_preparation_description` pays for
-    // the closure query and returns the deadline the probes are then charged
-    // against, so what it returns must be the budget it was given less the
-    // query — not a fresh allowance. The gate cases in the harness start from a
-    // budget that is already spent or ample, so they stay green if a new
-    // deadline is substituted here; only measuring across the real query shows
-    // it. The query takes the package-cache lock and spawns Cargo, so its cost
-    // is never zero.
-    let budget = super::closure::TIMED_GRAPH_QUERY_TIMEOUT;
-    let deadline = nested_cargo::Deadline::starting_now(budget);
+    // The hand-off the lazy cache-miss path depends on. `described_from` pays
+    // for the injected query and returns the deadline the probes are then
+    // charged against, so what it returns must be the budget it was given less
+    // the query — not a fresh allowance. The query is injected rather than the
+    // production one so a cache hit, which runs no query, cannot make this
+    // comparison vacuous; the sleep is what makes its cost observable without
+    // taking the shared package-cache lock.
+    let inputs = super::cli_preparation().expect("the family's inputs should resolve");
+    let period = super::closure::TIMED_GRAPH_QUERY_TIMEOUT;
+    let gate_budget = Budget::starting_now(period);
     let started = std::time::Instant::now();
     let (_preparation, _environment, handed_on) =
-        cli_preparation_description(deadline, budget).expect("the description should resolve");
+        budget::described_from(inputs, gate_budget, |_bound| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Ok(vec!["rstest-bdd".to_owned()])
+        })
+        .expect("the description should resolve");
     let spent = started.elapsed();
     let left = handed_on
         .remaining()
         .expect("a two-minute budget outlives one graph query");
     assert!(
-        left + spent <= budget,
+        left + spent <= period,
         "the probes must be left the budget less the query ({spent:?}), not a fresh allowance: \
-         {left:?} remains of {budget:?}"
+         {left:?} remains of {period:?}"
     );
 }
 

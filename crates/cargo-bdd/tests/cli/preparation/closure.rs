@@ -11,14 +11,16 @@ use rstest_bdd_harness::nested_cargo;
 
 use super::fixture_dir;
 
-/// Bound on the graph query when a timed CLI test pays for it.
+/// Bound on the live graph query when a timed CLI test has no cached graph.
 ///
-/// `cargo tree` takes the package-cache lock, so it waits rather than fails
-/// while another Cargo process holds it. `.config/nextest.toml` gives this
-/// binary 180 s, and the query runs before the gate has read the stamp even
-/// when the fixture is already prepared, so the preparation budget of nine
-/// minutes would always lose: nextest would kill the test first, and the
-/// captured child output that names the wait is discarded with it.
+/// The timed gate reads the record the preparation wrote; it spawns a graph
+/// query only on a cache miss under plain `cargo test`, where lazy
+/// preparation is the documented path. That query still takes the shared
+/// package-cache lock, so it waits rather than fails while another Cargo
+/// process holds it. `.config/nextest.toml` gives this binary 180 s, so the
+/// preparation budget of twenty-five minutes would always lose: nextest would
+/// kill the test first, and the captured child output that names the wait is
+/// discarded with it.
 ///
 /// Two minutes rather than the resolution time itself. Measured on the
 /// development host against a warm fixture tree, the query took 50 s and then
@@ -27,22 +29,22 @@ use super::fixture_dir;
 /// query. The time is spent waiting for another process, not resolving, so the
 /// bound has to cover a queue position as well as the work.
 ///
-/// This figure is also the whole gate's budget, not only the query's. The
-/// timed gate creates one [`nested_cargo::Deadline`] from it, and
-/// [`cli_preparation_description`](super::cli_preparation_description) charges
-/// the query against it before handing back what is left for the two identity
+/// This figure is also the whole gate's budget, not only the query's. A
+/// cache-miss gate creates one [`nested_cargo::Deadline`] from it and charges
+/// both halves of the live resolution — the tree query and the metadata
+/// query — against it before handing back what is left for the two identity
 /// probes. So a query that *succeeds* after 119 s leaves the probes a second
 /// between them rather than a fresh minute each: a probe with no time left is
 /// refused by name, and the test reports that refusal instead of being killed
-/// by the runner.
+/// by the runner. A cache hit is a local file read and spends none of it.
 ///
 /// The stamp read and the witness that follow the probes are local filesystem
 /// work and are not charged. A query that spends the whole two minutes reports
 /// its own timeout, with the reason, before the runner's 180 s period expires.
 ///
 /// The named preparation test does not use this bound; it has its own period
-/// and passes [`nested_cargo::PREPARATION_COMMAND_TIMEOUT`] instead, with
-/// nothing else charged against it.
+/// and passes [`nested_cargo::PREPARATION_COMMAND_TIMEOUT`] instead, because
+/// it resolves the graph the timed tests will read.
 pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What to do when the offline graph query fails.
@@ -52,7 +54,7 @@ pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 /// warmed the cache. On a host whose package cache lacks the fixture's
 /// dependencies it fails with a bare resolution error; this names the
 /// remedy, which fetches the locked dependencies of every fixture.
-const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
+pub(super) const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
      dependencies, the offline query cannot resolve them: run `make prefetch-fixture-deps`, \
      then `make prepare-nested-fixtures`. A relative `CARGO_HOME` names a different directory \
      from each working directory, so the fetch would warm a cache this query never reads: \

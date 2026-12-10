@@ -1,13 +1,16 @@
-//! The timed gate's one budget, from the closure query to the probes.
+//! The timed gate's one budget, from a cache-miss resolution to the probes.
 //!
-//! The timed CLI gate runs three subprocesses before a test body starts: the
-//! fixture's dependency-closure query and the two toolchain probes. They share
-//! one [`nested_cargo::Deadline`], so a query that succeeds late leaves the
-//! probes only what remains rather than a fresh allowance each. The functions
-//! here are that hand-off. Each takes the query as a parameter, and the inner
-//! two take the family's inputs as a value, so a regression can spend the
-//! budget in the query without the result depending on how long the inputs
-//! took to hash.
+//! The timed CLI gate normally reads the fixture graph the preparation
+//! cached, which costs one local file read and no budget at all. On a cache
+//! miss under plain `cargo test` it resolves the graph live instead: the
+//! fixture's dependency-closure query, the metadata query that gives the
+//! ownership case its independent evidence, and the two toolchain probes.
+//! They share one [`nested_cargo::Deadline`], so a query that succeeds late
+//! leaves the probes only what remains rather than a fresh allowance each. The
+//! functions here are that hand-off. Each takes the query as a parameter, and
+//! the inner two take the family's inputs as a value, so a regression can
+//! spend the budget in the query without the result depending on how long the
+//! inputs took to hash.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -15,9 +18,9 @@ use eyre::{Context, Result};
 
 use super::{
     cli_preparation,
-    closure,
     ensure_gated_with,
     fixture_dir,
+    graph_cache,
     nested_build,
     nested_cargo,
     owned_units,
@@ -35,16 +38,17 @@ pub(super) type Described = (
 /// and the input hash.
 pub(super) type Inputs = (nested_cargo::NestedCargoEnv, PathBuf, String);
 
-/// The gate's deadline and the limit its closure query is held to.
+/// The gate's deadline and the limit each live resolution query is held to.
 ///
-/// The two travel together because the query is bounded by whichever is
+/// The two travel together because every query is bounded by whichever is
 /// sooner. For the timed gate they are the same figure; the named preparation
-/// test passes its own period for both.
+/// test passes its own period for both. A cache hit runs no query and does not
+/// consult either.
 #[derive(Clone, Copy)]
 pub(super) struct Budget {
     /// The deadline every command in the gate is charged against.
     pub(super) deadline: nested_cargo::Deadline,
-    /// The most the closure query may take by itself.
+    /// The most each live graph query may take by itself.
     pub(super) query_limit: Duration,
 }
 
@@ -124,6 +128,24 @@ where
     Ok(owned_units(query(bound)?))
 }
 
+/// Describe the family around units that are already resolved.
+///
+/// A cached read is the timed default, so its description spends no budget;
+/// the deadline is returned untouched for the probes. This is the same
+/// composition as [`described_from`] after its query, without the charge.
+///
+/// # Errors
+///
+/// Returns the target-directory error from the description.
+pub(super) fn described_from_units(
+    inputs: Inputs,
+    budget: Budget,
+    owned: Vec<String>,
+) -> Result<Described> {
+    let (preparation, child_env) = describe(inputs, owned)?;
+    Ok((preparation, child_env, budget.deadline))
+}
+
 /// Build the family's description around the units it `owned`.
 ///
 /// Whatever time this takes falls after the query and before the probes, so
@@ -154,22 +176,45 @@ fn describe(
     Ok((preparation, child_env))
 }
 
-/// The timed gate, from one `period` through the query to the probes.
+/// Describe the timed family from the cached graph, resolving only on a miss.
 ///
-/// The budget starts before the inputs are resolved, so the whole gate is
-/// inside it. The closure query and both identity probes are charged against
-/// it, so no later command starts with an allowance the earlier ones spent.
-/// The query is the production one, run in the fixture build's environment.
+/// This is the timed default: a cache hit is a local file read and spends no
+/// budget, so the probes receive the whole period. A miss is refused by name
+/// under nextest and resolved live under plain `cargo test`, where the two
+/// queries are charged against the returned deadline.
+///
+/// The graph is returned beside the description because the ownership
+/// regression compares the declaration against the same record the gate used.
 ///
 /// # Errors
 ///
-/// As [`cli_preparation`] and [`gate_from`].
-pub(super) fn gate_within(period: Duration, under_nextest: bool) -> Result<()> {
+/// As [`cli_preparation`], [`graph_cache::load_or_refresh`], and
+/// [`described_from_units`].
+pub(super) fn timed_preparation(
+    period: Duration,
+    under_nextest: bool,
+) -> Result<(Described, graph_cache::FixtureGraph)> {
     let budget = Budget::starting_now(period);
     let inputs = cli_preparation()?;
-    let environment = inputs.0.clone();
-    gate_from(inputs, budget, under_nextest, |bound| {
-        closure::fixture_dependency_closure(&environment, bound)
+    let graph = graph_cache::load_or_refresh(&inputs, budget, under_nextest)?;
+    let described = described_from_units(inputs, budget, owned_units(graph.closure().to_vec()))?;
+    Ok((described, graph))
+}
+
+/// The timed gate, from one `period` through the graph record to the probes.
+///
+/// The budget starts before the inputs are resolved, so the whole gate is
+/// inside it. A cache-miss resolution and both identity probes are charged
+/// against it, so no later command starts with an allowance the earlier ones
+/// spent. The resolution runs in the fixture build's environment.
+///
+/// # Errors
+///
+/// As [`timed_preparation`] and [`ensure_gated_with`].
+pub(super) fn gate_within(period: Duration, under_nextest: bool) -> Result<()> {
+    let ((preparation, child_env, deadline), _graph) = timed_preparation(period, under_nextest)?;
+    ensure_gated_with(&preparation, under_nextest, deadline, || {
+        nested_build::capture_preparation(&child_env)
     })
 }
 

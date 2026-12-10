@@ -280,6 +280,16 @@ deferral:
   still compile every fixture and compare diagnostics, and the CLI suites still
   assert on `cargo bdd`'s own output. Only the prerequisite compilation moved.
 
+The timed CLI suite also reads its fixture's resolved graph from a record the
+preparation writes beside the build stamp. `cargo tree` and `cargo metadata`
+both take the shared package-cache lock, and on a development host shared with
+other agents a lock wait can outlast the assertion's period while the
+declaration it checks is perfectly valid. The preparation resolves both under
+its own budget and caches them, keyed by the same input hash the stamp records,
+so a source or lockfile edit makes the record stale together with the stamp. A
+timed read is a local file read; a miss under nextest is refused by name, and
+only plain `cargo test` resolves one live.
+
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do
 not use nextest. `make prepare-nested-fixtures` names the same preparation
