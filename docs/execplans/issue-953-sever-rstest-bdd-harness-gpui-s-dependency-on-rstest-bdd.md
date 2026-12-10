@@ -237,6 +237,11 @@ rename detection.
   its messages use `concat!`; and the recovery guidance now describes the
   dependent harness reversions. D10 records the dev-dependency needed by the
   bounded probe.
+- [x] (2026-12-10) CodeRabbit's follow-up review confirmed three of the five
+  findings and required two alignments, both repaired: the metadata probe's
+  bound is 50 s, below Nextest's 60 s hang detector so the helper's kill, reap,
+  and drain complete first; and the recovery guidance reverses the GPUI
+  manifest and import changes before the combined harness/runtime move.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -733,13 +738,16 @@ Acceptance is observable as:
 
 Each milestone is a separate commit. The file moves are reversible with
 `git revert`. Restoring a buildable workspace after moving the catalogue back
-needs more than the inverse `git mv`: the harness's embedded `i18n` source and
-its `Cargo.toml` entry (the `#[folder = "i18n"]` embed and the `i18n.toml` read
-by `language_loader`) must be reverted in the same step, along with the
-runtime's re-export of the harness module. Revert the harness commit first, or
-revert the whole stack, so no intermediate state references assets that are no
-longer there. No data migration exists. Gate logs are append-safe; rerunning a
-gate overwrites its log. Do not run two gates concurrently for this worktree.
+needs a coordinated reversion, not the inverse `git mv`. Reverse the GPUI
+adapter's manifest and import changes first: its `localization` feature request
+and its `rstest_bdd_harness::panic_message` import depend on the harness move.
+Then revert the combined harness/runtime change: the harness's embedded `i18n`
+source (the `#[folder = "i18n"]` embed), its `Cargo.toml` entry, and the
+`i18n.toml` read by `language_loader`, together with the runtime's re-export of
+the harness module. Alternatively revert the whole stack in one coordinated
+change, so no intermediate state imports or embeds assets that are no longer
+there. No data migration exists. Gate logs are append-safe; rerunning a gate
+overwrites its log. Do not run two gates concurrently for this worktree.
 
 ## Artefacts and notes
 
@@ -840,4 +848,6 @@ and enables `localization` on the harness. No new external crates.
   main's `insert_step_return` checklist item alongside the localization item.
   CodeRabbit reviewed `e3e6556c` and requested five minor changes (doctest
   diagnostics, `concat!` usage twice, a bounded metadata probe, and the
-  recovery note); all are repaired in the next commit.
+  recovery note); all are repaired in the next commit. CodeRabbit then
+  confirmed three dispositions and required a 50 s probe bound aligned below
+  Nextest's hang detector and a GPUI-first rollback order; both are applied.

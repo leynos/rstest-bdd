@@ -13,13 +13,15 @@ use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
 
 /// Wall-clock bound for the manifest probe.
 ///
-/// Cargo's target-info probe waits in the shared compile-admission queue, so
-/// the bound is generous for a busy host. It still turns a wedged child into a
-/// named failure carrying the captured output instead of letting the suite
-/// wait forever.
-const METADATA_TIMEOUT: Duration = Duration::from_secs(900);
+/// Aligned below Nextest's 60-second hang detector: the helper kills and reaps
+/// the child and drains its captured output within a couple of seconds, so its
+/// cleanup completes before the runner would terminate the whole test. A probe
+/// that exceeds this bound fails with the captured stderr instead of a generic
+/// runner timeout.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(50);
 
-/// The unbounded `cargo metadata` command for this crate's manifest.
+/// The `cargo metadata` command for this crate's manifest, before the caller
+/// applies its time bound.
 fn metadata_command() -> Command {
     MetadataCommand::new()
         .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
