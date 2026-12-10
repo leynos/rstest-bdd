@@ -57,7 +57,7 @@ use runtime::{
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
 use crate::{
     macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::placeholder::contains_placeholders,
+    parsing::{examples::ExampleTable, placeholder::contains_placeholders},
 };
 
 /// Return kinds supported by scenario bodies.
@@ -198,13 +198,12 @@ pub(crate) fn generate_scenario_code(
     // its steps contain no placeholders. Each generated case needs its own tag
     // set and skip policy, and that requires the hidden case index and the
     // per-row arrays built there.
-    let item = if config.examples.is_some() {
-        match assemble_outline_scenario(config, metadata, ctx) {
+    let item = match config.examples.as_ref() {
+        Some(examples) => match assemble_outline_scenario(config, examples, metadata, ctx) {
             Ok(item) => item,
             Err(error) => return error,
-        }
-    } else {
-        assemble_regular_scenario(config, metadata, ctx)
+        },
+        None => assemble_regular_scenario(config, metadata, ctx),
     };
 
     let ScenarioItem {
@@ -305,14 +304,8 @@ where
 /// wrong row.
 fn substituted_outline_steps(
     config: &ScenarioConfig<'_>,
+    examples: &ExampleTable,
 ) -> Result<Vec<helpers::ProcessedStepTokens>, TokenStream2> {
-    let Some(examples) = config.examples.as_ref() else {
-        let error = syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Scenario outline examples missing",
-        );
-        return Err(error.into_compile_error());
-    };
     let headers = ExampleHeaders::new(examples.headers.clone());
     examples
         .cases()
@@ -330,6 +323,7 @@ fn substituted_outline_steps(
 /// substituted step array at runtime.
 fn assemble_outline_scenario<'a, P, I, Q>(
     config: &'a ScenarioConfig<'_>,
+    examples: &ExampleTable,
     metadata: ScenarioMetadata<'a>,
     ctx: ContextConfig<P, I, Q>,
 ) -> Result<ScenarioItem<'a>, TokenStream2>
@@ -338,16 +332,9 @@ where
     I: Iterator<Item = TokenStream2>,
     Q: Iterator<Item = TokenStream2>,
 {
-    let Some(examples) = config.examples.as_ref() else {
-        let error = syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Scenario outline examples missing",
-        );
-        return Err(error.into_compile_error());
-    };
     let body = if steps_contain_placeholders(&config.steps) {
         let outline_config = OutlineTestTokensConfig {
-            all_rows_steps: substituted_outline_steps(config)?,
+            all_rows_steps: substituted_outline_steps(config, examples)?,
             metadata,
         };
         generate_test_tokens(
