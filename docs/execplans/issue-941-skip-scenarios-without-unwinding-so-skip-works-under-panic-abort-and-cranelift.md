@@ -56,8 +56,9 @@ in the normal unwinding test suite.
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
   with `abort_profile_is_active` proving `cfg(panic = "abort")`.
-- [ ] Milestone 4: `make test-skip-cranelift`, full `make lint` and
-  `make test`, CodeRabbit review, draft PR #1030 and merge.
+- [x] (2026-12-09) `make test-skip-cranelift` passed; draft PR #1030 opened.
+- [ ] Milestone 4: full `make lint` and `make test` through hosted CI, the
+  formal CodeRabbit review, and merge.
 
 ## Surprises & Discoveries
 
@@ -93,6 +94,20 @@ in the normal unwinding test suite.
   slots, blocking every explicit gate. Stopping that redundant IDE check (this
   session's own process, not another agent's work) let the explicit builds
   queue normally.
+- Main advanced twice while the PR waited. Commit `359aa95f` migrated the
+  vendored `ortho_config` dependency; commit `21657c46` changed
+  `extract_function_fixtures` to a read-only signature, added an explicit
+  `bind_wildcard_fixtures` binding phase, and replaced generated
+  `ctx.insert_value` calls with `ctx.insert_step_return`. The first rebase was
+  conflict-free; the second conflicted only in the two assembly snapshots,
+  where main changed the inserted identifier and this branch changed the skip
+  handler. A token-level comparison showed the two edits were disjoint, so
+  each snapshot was resolved as the union: this branch's handler text with
+  `insert_value` renamed to `insert_step_return`.
+- Process-level hazard: a command pattern such as `pkill -f '^make lint$'`
+  matches every worktree running that target, not only this session's. Gate
+  processes need to be identified by `/proc/<pid>/cwd` or a recorded PID file
+  before any signal is sent.
 
 ## Decision Log
 
@@ -138,8 +153,10 @@ The two non-unwinding skip routes are implemented and verified in the normal
 profile and under `panic = "abort"`. `make test-skip-abort` reports nine passed
 tests, including `abort_profile_is_active`, which proves the lane compiled with
 abort semantics; the returned-skip route also passes through the async wrapper
-and the parser-neutral runner. The opt-in Cranelift smoke lane, the full
-repository gates, CodeRabbit review and the merge remain in Milestone 4.
+and the parser-neutral runner. The opt-in Cranelift smoke lane passes, and a
+local CodeRabbit review of the rebased candidate raised only assertion
+diagnostics and documentation-accuracy findings, all repaired in the final
+commit. Hosted CI on the rebased head and the merge remain in Milestone 4.
 
 Lesson: the correctness of the skip probe is established by the compile-time
 type-identity selection plus the negative tests for other error types, so the
@@ -151,8 +168,9 @@ dominant cost; gates should be started once and allowed to queue.
 
 The runtime crate is `crates/rstest-bdd`. `src/skip.rs` owns `SkipRequest`, the
 `skip!` panic payload and thread-local scope tracking. `src/step_return.rs` is
-the hidden type-directed bridge that normalizes a step's return value into
-`Result<Option<Box<dyn Any>>, String>`;
+the hidden type-directed bridge that normalizes a step's return value into a
+`StepReturnOutcome` (a continuation with an optional payload, a failure
+message, or a skip message);
 `crates/rstest-bdd-macros/src/ codegen/wrapper/emit/assembly/` emits
 synchronous and asynchronous wrappers around it.
 `crates/rstest-bdd/src/execution/mod.rs` maps `Ok(StepExecution::Skipped)` to

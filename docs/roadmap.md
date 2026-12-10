@@ -462,7 +462,7 @@ redesigned. For the full architectural decision record, see
   for each step.
 - [x] 8.3.6. Provide a blocking sync fallback for async-only steps in
   synchronous scenarios, with safeguards against nested Tokio runtimes.
-- [ ] 8.3.7. Record skips without unwinding so skipping works under
+- [x] 8.3.7. Record skips without unwinding so skipping works under
   `panic = "abort"` and the Cranelift backend. Add a
   `#[scenario(skip_unless = …)]` precondition and a `StepResult`-returned skip
   marker, preserve `fail_on_skipped` and `@allow_skipped` semantics, and prove

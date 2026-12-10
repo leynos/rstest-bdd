@@ -2475,7 +2475,9 @@ A fallible step decides partway through execution. A step declared to return
 wrapper recognizes `StepError::Skipped` and stops the scenario without a panic:
 
 ```rust,no_run
-use rstest_bdd::{StepResult, skipped};
+use rstest_bdd::{StepResult, given, skipped};
+
+fn permission_granted() -> bool { true }
 
 #[given("the caller has permission")]
 fn caller_has_permission() -> StepResult<()> {
