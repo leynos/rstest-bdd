@@ -117,6 +117,17 @@ clean: ## Remove build artefacts
 	$(CARGO) clean
 	rm -rf .uv-cache .uv-tools
 
+# One `make test` invocation owns the locked, offline validation of the nine
+# manifests its Nextest setup scripts cover. The receipt names the resolved
+# Cargo home and the digest of every manifest and lockfile, and the children
+# reuse it only while those inputs match. The path is unique to this
+# invocation: the shell PID is captured at parse time and exported to recursive
+# `make`, and the receipt is removed after the suite. The assignment is
+# attached to the `test` target, so a standalone `make prepare-nested-fixtures`
+# or `make nextest-run` neither exports a path nor makes its setup commands
+# report a missing receipt. See `scripts/validate_fixture_cache.py`.
+test: export RSTEST_BDD_FIXTURE_CACHE_RECEIPT := $(CURDIR)/target/fixture-cache/receipt.$(shell echo $$$$).json
+
 test: build-python prefetch-fixture-deps ## Run tests with warnings treated as errors
 	# Warm the package cache first, failing the target if it cannot be warmed, so
 	# nested builds in the tests resolve nothing under the shared cache lock.
@@ -125,6 +136,11 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 	# on a warm cache.
 	$(CARGO) fetch --locked
 	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build --bin $(APP) --bin todo-cli $(BUILD_JOBS)
+	# Validate the offline fixture package cache once for this invocation. The
+	# receipt is handed to all four Nextest children below through the exported
+	# variable, so their setup commands do not each repeat the nine fetches. A
+	# failed validation writes no receipt and stops here.
+	$(PROJECT_PYTHON) scripts/validate_fixture_cache.py --validate-all --receipt "$(RSTEST_BDD_FIXTURE_CACHE_RECEIPT)"
 	# Prepare the nested-Cargo fixtures outside the timed pass, with exactly the
 	# pass's package selection and features (see `prepare-nested-fixtures`).
 	$(MAKE) prepare-nested-fixtures
@@ -162,6 +178,9 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 	$(MAKE) check-fixture-lockfiles
 	# Exercise the Python documentation helpers alongside the Rust suite.
 	$(UV_ENV) $(UV) run pytest scripts/tests
+	# The receipt is scoped to this invocation; a later `make test` derives a
+	# new path. Removing it leaves no persistent "cache warm" marker behind.
+	rm -f -- "$(RSTEST_BDD_FIXTURE_CACHE_RECEIPT)"
 
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)

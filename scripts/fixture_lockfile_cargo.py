@@ -164,6 +164,51 @@ def cargo_fetch_command(manifest: Path) -> list[str]:
     return [CARGO, "fetch", "--locked", "--manifest-path", str(manifest)]
 
 
+def cargo_offline_fetch_command(manifest: Path) -> list[str]:
+    """Build the locked, offline ``cargo fetch`` command for *manifest*.
+
+    This is the Nextest setup scripts' validating fetch: it proves every
+    package the committed lockfile names is already in the cache, and it fails
+    rather than reaching the network when one is not.
+
+    Returns
+    -------
+    list[str]
+        The locked, offline ``cargo fetch`` argv for *manifest*.
+
+    Examples
+    --------
+    >>> cargo_offline_fetch_command(Path("fixtures/minimal/Cargo.toml"))
+    ['cargo', 'fetch', '--locked', '--offline', '--manifest-path',
+     'fixtures/minimal/Cargo.toml']
+    """
+    return [
+        CARGO,
+        "fetch",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        str(manifest),
+    ]
+
+
+def fetch_fixture_dependencies_offline(
+    manifest: Path,
+) -> subprocess.CompletedProcess[str]:
+    """Validate *manifest*'s locked dependencies without using the network.
+
+    The prefetch fills the cache; this command only checks that the prefetch
+    left everything the lockfile names. A cold cache is a hard failure with
+    Cargo's own diagnostic, which the caller reports before any test starts.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The completed invocation; errors per :func:`run_cargo_command`.
+    """
+    return run_cargo_command(cargo_offline_fetch_command(manifest), manifest)
+
+
 def run_cargo_command(
     command: list[str], manifest: Path
 ) -> subprocess.CompletedProcess[str]:

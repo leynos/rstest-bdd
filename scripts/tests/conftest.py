@@ -88,6 +88,47 @@ def write_fixture_manifest(root: Path, package: str) -> Path:
 
 
 @pytest.fixture
+def synthetic_repo(
+    tmp_path: Path, write_manifest: cabc.Callable[[Path, str], Path]
+) -> Path:
+    """Write a root manifest and one discovered fixture, with lockfiles.
+
+    The receipt tests need a discoverable fixture set that is small enough to
+    hash and has no Cargo dependency of its own. The root manifest is not a
+    fixture, but its test binaries spawn Cargo, so both it and the fixture
+    carry a ``Cargo.lock``.
+
+    Returns
+    -------
+    Path
+        The synthetic repository root.
+    """
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "Cargo.toml").write_text(
+        '[workspace]\nmembers = ["fixtures/alpha"]\n', encoding="utf-8"
+    )
+    (root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+    manifest = write_manifest(root, "alpha")
+    (manifest.parent / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def cargo_home(tmp_path: Path) -> str:
+    """Return a Cargo home path beside the synthetic repository.
+
+    Returns
+    -------
+    str
+        The directory that stands in for a package cache.
+    """
+    home = tmp_path / "cargo-home"
+    home.mkdir()
+    return str(home)
+
+
+@pytest.fixture
 def write_manifest() -> cabc.Callable[[Path, str], Path]:
     """Return the shared writer for a discovered fixture's manifest.
 

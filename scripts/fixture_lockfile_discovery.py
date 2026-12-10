@@ -243,3 +243,72 @@ def discover_fixture_manifests(root: Path) -> list[Path]:
     if not manifests:
         raise FixtureLockfileError(FixtureLockfileError.no_manifests_message())
     return sorted(manifests)
+
+
+#: Fixtures no test route spawns Cargo against, by root-relative directory.
+#:
+#: ``published-gpui-0-2-2`` is validated by its own ``make`` targets and
+#: resolves ``gpui`` from crates.io rather than the workspace's vendored path,
+#: so no test builds it. Prefetching it would spend a network round trip on
+#: packages nothing under test needs, and the Nextest setup list deliberately
+#: omits it. The workspace root is also absent from this set: the root manifest
+#: is not a fixture, but its test binaries do spawn Cargo, so it is added back
+#: explicitly by :func:`discover_prefetched_manifests`.
+UNSPAWNED_FIXTURES = frozenset({"tests/fixtures/published-gpui-0-2-2"})
+
+
+def is_unspawned(manifest: Path, root: Path) -> bool:
+    """Return whether *manifest* belongs to a fixture no test spawns.
+
+    Parameters
+    ----------
+    manifest : Path
+        The fixture manifest to classify.
+    root : Path
+        The repository root :data:`UNSPAWNED_FIXTURES` entries are relative
+        to.
+
+    Returns
+    -------
+    bool
+        True when the manifest's own directory is declared unspawned.
+    """
+    try:
+        relative = manifest.parent.relative_to(root).as_posix()
+    except ValueError:
+        return False
+    return relative in UNSPAWNED_FIXTURES
+
+
+def discover_prefetched_manifests(root: Path) -> list[Path]:
+    """Return the workspace root plus every fixture a test route spawns.
+
+    This is the manifest set the Nextest setup scripts cover and therefore the
+    set one ``make test`` invocation validates. Sharing the fixture discovery
+    with the lockfile gate makes a new fixture enter both the gate and the
+    setup list together; the one fixture no test spawns is excluded by
+    :data:`UNSPAWNED_FIXTURES`, and the literal setup list's parity contract
+    keeps that exclusion visible.
+
+    Parameters
+    ----------
+    root : Path
+        The repository root to scan.
+
+    Returns
+    -------
+    list[Path]
+        The root manifest followed by the spawned fixture manifests, sorted.
+
+    Examples
+    --------
+    The root's own test binaries spawn Cargo, so the root comes first::
+
+        discover_prefetched_manifests(root)[0] == root / "Cargo.toml"
+    """
+    fixtures = [
+        manifest
+        for manifest in discover_fixture_manifests(root)
+        if not is_unspawned(manifest, root)
+    ]
+    return [root / "Cargo.toml", *fixtures]
