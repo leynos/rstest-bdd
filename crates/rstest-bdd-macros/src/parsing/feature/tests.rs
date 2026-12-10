@@ -160,3 +160,54 @@ fn tag_filter_keeps_only_selected_rows_and_their_tags() {
         "filtering should retain the selected row with its effective tags",
     );
 }
+
+#[test]
+fn examples_rows_inherit_only_their_own_rule_tags() {
+    let feature = Feature::parse(
+        concat!(
+            "@feature_scope\n",
+            "Feature: rules\n",
+            "  @first_rule\n",
+            "  Rule: first\n",
+            "    @first_scenario\n",
+            "    Scenario Outline: check <provider>\n",
+            "      Given the <provider> integration\n",
+            "      @first_block\n",
+            "      Examples: first block\n",
+            "        | provider |\n",
+            "        | preview  |\n",
+            "  @second_rule\n",
+            "  Rule: second\n",
+            "    @second_scenario\n",
+            "    Scenario Outline: check <provider>\n",
+            "      Given the <provider> integration\n",
+            "      @second_block\n",
+            "      Examples: second block\n",
+            "        | provider |\n",
+            "        | stable   |\n",
+        ),
+        GherkinEnv::default(),
+    )
+    .expect("fixture feature should parse");
+
+    let expectation = |scenario_index: usize, rule: &str, scenario: &str, block: &str| {
+        let data = extract_scenario_steps(&feature, Some(scenario_index))
+            .expect("rule-owned scenario extraction should succeed");
+        let examples = data
+            .examples
+            .as_ref()
+            .expect("the outline should retain its examples");
+        let tags: Vec<&str> = examples
+            .cases()
+            .next()
+            .map(|(_, tags)| tags.iter().map(String::as_str).collect())
+            .expect("the outline should yield a row");
+        assert_eq!(
+            tags,
+            vec!["@feature_scope", rule, scenario, block],
+            "a row must inherit its own rule's tags and no sibling rule's",
+        );
+    };
+    expectation(0, "@first_rule", "@first_scenario", "@first_block");
+    expectation(1, "@second_rule", "@second_scenario", "@second_block");
+}

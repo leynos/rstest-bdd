@@ -295,6 +295,7 @@ fn filtered_rows_with_a_blank_separator_share_compact_indices() {
 
     let ScenarioData {
         name,
+        rule_name: _,
         steps,
         examples,
         tags,
