@@ -126,6 +126,9 @@ in the normal unwinding test suite.
 - The `Skipped` variant and its formatting context pushed the runtime crate
   root to 404 lines, failing the file-length gate in hosted CI. The failure
   context and renderer moved to `step_failure.rs`; `lib.rs` is now 377 lines.
+- The no-default-features leg compiles every test target, so the registry-dump
+  assertion must be gated with `cfg(feature = "diagnostics")`; otherwise the
+  binary cannot name `dump_registry` in that lane.
 - A caller trait with a by-value method of the same name can intercept a probe
   whose inherent method takes `&self`, because method resolution reaches the
   by-value trait candidate before the autoref inherent candidate. Both probes
