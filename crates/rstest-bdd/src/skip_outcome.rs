@@ -33,12 +33,15 @@ use crate::{StepError, StepResult};
 ///     return skipped("permissions denied");
 /// }
 ///
-/// assert!(matches!(
-///     permissions(),
-///     Err(StepError::Skipped {
-///         message: Some(ref message)
-///     }) if message == "permissions denied"
-/// ));
+/// assert!(
+///     matches!(
+///         permissions(),
+///         Err(StepError::Skipped {
+///             message: Some(ref message)
+///         }) if message == "permissions denied"
+///     ),
+///     "permissions() must return StepError::Skipped with the expected reason",
+/// );
 /// ```
 pub fn skipped<T>(reason: impl Into<String>) -> StepResult<T> {
     Err(StepError::Skipped {

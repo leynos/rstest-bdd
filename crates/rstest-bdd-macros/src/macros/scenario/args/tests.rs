@@ -88,7 +88,10 @@ fn defaults_harness_and_attributes_to_none() {
         parse_scenario_args(quote!(path = "test.feature")).expect("scenario args should parse");
     assert!(args.harness.is_none());
     assert!(args.attributes.is_none());
-    assert!(args.skip_unless.is_none());
+    assert!(
+        args.skip_unless.is_none(),
+        "skip_unless must default to None when the argument is absent",
+    );
 }
 
 #[test]

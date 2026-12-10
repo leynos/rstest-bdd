@@ -148,7 +148,10 @@ fn result_normalization_preserves_display_message() {
 
     let normalized = StepReturnNormalize::normalize(StepReturnResultTag, Err::<(), _>(Error));
     match normalized {
-        StepReturnOutcome::Failure(message) => assert_eq!(message, "display message"),
+        StepReturnOutcome::Failure(message) => assert_eq!(
+            message, "display message",
+            "an Err return must keep the error's Display text",
+        ),
         StepReturnOutcome::Continue(_) | StepReturnOutcome::Skip(_) => {
             panic!("an Err return must remain a scenario failure")
         }

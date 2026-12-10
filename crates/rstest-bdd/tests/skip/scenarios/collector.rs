@@ -79,7 +79,11 @@ fn assert_forced_skip(scenario: fn(), expected_message: &str) {
         allow_skipped = false,
         forced_failure = true,
     );
-    assert_eq!(details.message(), Some(expected_message));
+    assert_eq!(
+        details.message(),
+        Some(expected_message),
+        "the recorded skip reason must equal the expected reason",
+    );
 }
 
 /// A precondition skip without `@allow_skipped` is recorded and forced.
@@ -105,7 +109,11 @@ fn collector_allows_precondition_skip_when_tagged() {
         allow_skipped = true,
         forced_failure = false,
     );
-    assert_eq!(details.message(), Some("precondition gate closed"));
+    assert_eq!(
+        details.message(),
+        Some("precondition gate closed"),
+        "the recorded skip reason must equal the expected reason",
+    );
 }
 
 /// A returned skip without `@allow_skipped` is recorded and forced.
