@@ -27,11 +27,8 @@ pub(crate) fn is_child_env() -> bool { std::env::var_os(CHILD_MARKER).is_some() 
 /// Wall-clock bound for one child test process.
 const CHILD_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Cap on total captured child output retained for assertions.
-const MAX_CHILD_OUTPUT: usize = 64 * 1024;
-
-/// Per-stream cap; the two streams together stay within [`MAX_CHILD_OUTPUT`].
-const STREAM_LIMIT: usize = MAX_CHILD_OUTPUT / 2;
+/// Per-stream cap on retained child output, leaving room for both streams.
+const STREAM_LIMIT: usize = 32 * 1024;
 
 /// One generated-case invocation in a policy matrix.
 pub(crate) struct ChildCase {
