@@ -6,6 +6,7 @@
 //! - `TokioAttributePolicy` can be combined with `TokioHarness`.
 //! - `spawn_local` succeeds in step functions, confirming the `LocalSet` + `current_thread` wiring.
 
+use rstest_bdd::Harness;
 use rstest_bdd_harness_tokio::TokioTestContext;
 use rstest_bdd_macros::{given, scenario, scenarios, then, when};
 
@@ -110,6 +111,24 @@ async fn scenario_runs_with_attribute_policy_only() {}
 
 // --- Async step definitions for TokioHarness ---
 
+#[given("an async extractor step reads the Tokio context")]
+async fn async_extractor_step_reads_the_tokio_context(cx: Harness<'_, TokioTestContext>) {
+    // The context's handle proves a real Tokio runtime supplied it, and
+    // `try_current` proves the async body is polled inside that runtime.
+    assert_eq!(
+        cx.handle().runtime_flavor(),
+        tokio::runtime::RuntimeFlavor::CurrentThread,
+        "the extractor should reach the harness's current-thread runtime"
+    );
+    assert!(
+        tokio::runtime::Handle::try_current().is_ok(),
+        "the async step body should be polled inside a Tokio runtime"
+    );
+    // Await only an immediately-ready future so the scenario does not depend
+    // on timer or scheduler behaviour (R8).
+    std::future::ready(()).await;
+}
+
 #[given("an async given step runs")]
 async fn async_given_step(#[from(rstest_bdd_harness_context)] ctx: &TokioTestContext) {
     // Obtaining the handle proves the step is executing inside the harness runtime.
@@ -141,6 +160,16 @@ async fn async_steps_completed(#[from(rstest_bdd_harness_context)] ctx: &TokioTe
     harness = rstest_bdd_harness_tokio::TokioHarness,
 )]
 fn scenario_async_steps_under_tokio_harness() {}
+
+/// Proves an asynchronous step can take the harness context through the typed
+/// extractor rather than the legacy attribute, and still runs under
+/// `TokioHarness`'s current-thread runtime and `LocalSet`.
+#[scenario(
+    path = "tests/features/tokio_harness.feature",
+    name = "Async extractor steps borrow the Tokio context",
+    harness = rstest_bdd_harness_tokio::TokioHarness,
+)]
+fn scenario_async_extractor_under_tokio_harness() {}
 
 // Runtime integration coverage for the `scenarios!` form of the
 // harness-led-default policy: no `attributes = ...` is supplied, so the macro

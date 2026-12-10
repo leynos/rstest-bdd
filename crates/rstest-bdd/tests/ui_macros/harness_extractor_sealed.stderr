@@ -1,0 +1,29 @@
+error[E0277]: the trait bound `Mine: rstest_bdd::__macro_support::sealed::Sealed` is not satisfied
+  --> tests/ui_macros/harness_extractor_sealed.rs:13:22
+   |
+13 | impl HarnessView for Mine {
+   |                      ^^^^ unsatisfied trait bound
+   |
+help: the trait `rstest_bdd::__macro_support::sealed::Sealed` is not implemented for `Mine`
+  --> tests/ui_macros/harness_extractor_sealed.rs:11:1
+   |
+11 | struct Mine;
+   | ^^^^^^^^^^^
+   = note: `Mine` implements similarly named trait `unicode_width::private::Sealed`, but not `rstest_bdd::__macro_support::sealed::Sealed`
+help: the following other types implement trait `rstest_bdd::__macro_support::sealed::Sealed`
+  --> $RSTEST_BDD/src/context/extractors.rs
+   |
+   |         impl<T: ?Sized> Sealed for super::super::Harness<'_, T> {}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Harness<'_, T>`
+   |
+   |         impl<T: ?Sized> Sealed for super::super::HarnessMut<'_, T> {}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `HarnessMut<'_, T>`
+note: required by a bound in `rstest_bdd::__macro_support::HarnessView`
+  --> $RSTEST_BDD/src/context/extractors.rs
+   |
+   |     pub trait HarnessView: Sized + sealed::Sealed {
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `HarnessView`
+   = note: `HarnessView` is a "sealed trait", because to implement it you also need to implement `rstest_bdd::__macro_support::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             rstest_bdd::Harness<'_, T>
+             rstest_bdd::HarnessMut<'_, T>

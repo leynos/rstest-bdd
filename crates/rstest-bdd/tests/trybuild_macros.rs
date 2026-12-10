@@ -30,6 +30,12 @@ mod staging;
 
 // Preparation of the two nested build trees, in its own file so the timed
 // assertions and their setup stay separately readable.
+#[path = "trybuild_macros/lint_lane.rs"]
+mod lint_lane;
+
+#[path = "trybuild_macros/ui_cases.rs"]
+mod ui_cases;
+
 #[path = "trybuild_macros/preparation.rs"]
 mod preparation;
 
@@ -73,6 +79,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_state_default.rs"),
         MacroFixtureCase::from("scenarios_fixtures.rs"),
         MacroFixtureCase::from("scenarios_autodiscovery.rs"),
+        MacroFixtureCase::from("harness_extractors_pass.rs"),
         MacroFixtureCase::from("scenario_harness_params.rs"),
         MacroFixtureCase::from("scenario_third_party_harness_cookbook.rs"),
         MacroFixtureCase::from("scenario_bulk_migration_cookbook.rs"),
@@ -143,45 +150,22 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
 }
 
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
-    for case in [
-        UiFixtureCase::from("datatable_wrong_type.rs"),
-        UiFixtureCase::from("datatable_duplicate.rs"),
-        UiFixtureCase::from("datatable_duplicate_attr.rs"),
-        UiFixtureCase::from("datatable_conflicting_map.rs"),
-        UiFixtureCase::from("datatable_optional_requires_option.rs"),
-        UiFixtureCase::from("datatable_optional_with_default.rs"),
-        UiFixtureCase::from("datatable_truthy_with_parse_with.rs"),
-        UiFixtureCase::from("datatable_after_docstring.rs"),
-        UiFixtureCase::from("from_duplicate.rs"),
-        UiFixtureCase::from("harness_context_with_from.rs"),
-        UiFixtureCase::from("harness_context_with_datatable.rs"),
-        UiFixtureCase::from("harness_context_with_step_args.rs"),
-        UiFixtureCase::from("harness_context_takes_no_arguments.rs"),
-        UiFixtureCase::from("harness_context_duplicate.rs"),
-        UiFixtureCase::from("harness_context_on_placeholder.rs"),
-        UiFixtureCase::from("harness_context_without_step.rs"),
-        UiFixtureCase::from("placeholder_missing_param.rs"),
-        UiFixtureCase::from("implicit_fixture_missing.rs"),
-        UiFixtureCase::from("placeholder_missing_params.rs"),
-        UiFixtureCase::from("prelude_omits_datatable.rs"),
-        UiFixtureCase::from("return_override_result_requires_result.rs"),
-        UiFixtureCase::from("step_return_nested_result.rs"),
-        UiFixtureCase::from("step_return_impl_trait.rs"),
-        UiFixtureCase::from("insert_value_must_use.rs"),
-        UiFixtureCase::from("step_args_duplicate_field_attributes.rs"),
-    ] {
-        t.compile_fail(ui_fixture(case).as_std_path());
-    }
-    compile_fail_with_normalized_output(
-        ui_fixture(UiFixtureCase::from(
-            "step_return_alias_error_not_display.rs",
-        )),
-        &[normalize_conditional_trait_help],
-    )
+    ui_cases::run_failing_ui_tests(t)
 }
 
 fn run_lint_ui_tests() -> io::Result<()> {
     let cases = [
+        (
+            "harness_extractor_lint_clean",
+            &[
+                "-D",
+                "warnings",
+                "-D",
+                "clippy::pedantic",
+                "-D",
+                "rust_2018_idioms",
+            ][..],
+        ),
         (
             "scenario_unused_fixture_param",
             &["-D", "unused_variables"][..],
@@ -198,6 +182,11 @@ fn run_lint_ui_tests() -> io::Result<()> {
     for (bin, lint_args) in cases {
         run_lint_ui_case(bin, lint_args)?;
     }
+    lint_lane::run_lint_ui_case_expecting(
+        "harness_extractor_lint_negative_control",
+        &["-D", "warnings", "-D", "clippy::pedantic"],
+        "clippy::needless_pass_by_value",
+    )?;
 
     Ok(())
 }

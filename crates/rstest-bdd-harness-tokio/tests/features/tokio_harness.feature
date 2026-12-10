@@ -24,3 +24,6 @@ Feature: Tokio harness integration
     Given an async given step runs
     When an async when step runs
     Then the async steps completed
+
+  Scenario: Async extractor steps borrow the Tokio context
+    Given an async extractor step reads the Tokio context
