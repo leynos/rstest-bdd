@@ -7,15 +7,15 @@
 //! including absolute link targets the `cap_std` resolver refuses, and a link
 //! loop that has to terminate.
 
-// The loop bound and `PathBuf` are consumed only by the Unix-only cases; a
-// Windows build with `-D warnings` refuses an import nothing there uses.
+// These are consumed only by the Unix-only cases; a Windows build with
+// `-D warnings` refuses an import nothing there uses.
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::{fs, io, path::Path};
 
 #[cfg(unix)]
-use super::MAX_SYMLINK_TRAVERSALS;
-use super::{canonical_path, create_dir_all, metadata, open_dir, open_parent, read_to_string};
+use super::{MAX_SYMLINK_TRAVERSALS, metadata, read_to_string};
+use super::{canonical_path, create_dir_all, open_dir, open_parent};
 
 /// A plain tree canonicalizes to what the operating system reports.
 ///

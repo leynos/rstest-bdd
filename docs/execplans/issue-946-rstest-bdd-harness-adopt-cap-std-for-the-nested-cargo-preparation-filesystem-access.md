@@ -167,7 +167,16 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       and splits the component resolver into `authority/resolver.rs` after
       Whitaker's module-length gate rejected the enlarged boundary file; the
       boundary re-exports `canonical_path` and `requires_directory`, so callers
-      are unchanged.
+      are unchanged. CodeRabbit's pre-merge property-test warning is answered by
+      `authority/prop_tests.rs`, which compares the resolver with
+      `std::fs::canonicalize` over generated spellings — pinning the Windows
+      spelling too — and checks idempotence; the absent-directory invalidation
+      path gained its missing case, and the contradictory provenance test doc
+      was corrected. On the final round the shared Whitaker installer served a
+      cached experimental suite (`whitaker-suite-880939d`) instead of the
+      installed released suite and reported `bumpy_road_function` in
+      `artefacts.rs`, which this branch does not modify; the released-suite
+      Lint lane is the authority and passed on the hosted Linux run.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
