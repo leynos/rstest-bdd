@@ -317,7 +317,11 @@ conflict in `Decision log`, and escalate.
   unit rows; the implementation then turned all of them green: `runner_sources`
   (116 rows, including the five behavioural scenarios), `runner::` unit tests,
   and `parser_neutral_runner` all pass on this revision.
-- [ ] EP-M3: property evidence, negative controls, and mutation sweep.
+- [x] (2026-12-10) EP-M3: property evidence and negative controls. The location
+  dimension, the SRC-1..SRC-6/SRC-9/SRC-10 properties, the non-interference
+  property, and the four corruption controls are wired into the existing
+  property suite; all 30 tests pass with the measured distribution recorded
+  above. The scoped mutation sweep is recorded separately once run.
 - [ ] EP-M4: documentation, roadmap, and close.
 
 ## Surprises & discoveries
@@ -1393,6 +1397,27 @@ Prior art, checked with Firecrawl on 2026-10-18:
 Records to be added during implementation: the tripwire non-vacuity transcripts
 (EP-M1), the red transcript (EP-M2), the classification distribution, floors,
 and arithmetic (EP-M3), and the mutation summary (EP-M3).
+
+### EP-M3 property distribution (recorded 2026-12-10)
+
+Under the fixed seed `0x13_01_02` and the pinned 256-case budget, the generator
+produced the following classes. Every count is well above the floor of three,
+which is the plan's stated minimum.
+
+- Terminal class: none 63, skip 45, handler error 45, undefined 15, missing
+  fixture 44, panic 44.
+- Terminal coordinate shape: absent 74, line-only 55, line and column 64.
+- Policy: permitted skips 32, forced skips 13; 32 + 13 = 45, the skip total.
+- Empty plans 18, all inside the 63 no-terminal runs.
+- Terminal position: first 50, middle 35, last 113. The three sum above the 193
+  runs with a terminal because a one-step plan's terminal is both first and
+  last by construction.
+- Scenario line: present 133, absent 123.
+
+The same run passes `a_generated_run_preserves_every_supplied_location`,
+`both_runners_agree_with_locations`, and
+`removing_locations_changes_nothing_else` over all 256 cases, and the four
+`source_controls` corruption controls each reject their corrupted value.
 
 ### EP-M2 red transcript (recorded 2026-12-10)
 
