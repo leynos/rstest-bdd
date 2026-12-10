@@ -2,25 +2,27 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-
-use super::args::{Arg, DataTableArg, FixtureArg, StepArg, StepStructArg};
+use super::args::Arg;
 
 mod bindings;
 mod declarations;
 
 mod datatable;
 mod fixtures;
+mod harness_extractor;
 mod placeholder_binding;
 mod step_arg_parses;
 mod step_parse;
 mod step_struct;
 
 use bindings::{
+    BoundArguments,
     BoundDataTableArg,
     BoundDocStringArg,
     BoundFixtureArg,
     BoundStepArg,
     BoundStepStructArg,
+    bind_arguments,
     wrapper_binding_idents,
 };
 use datatable::{CacheIdents, gen_datatable_decl};
@@ -135,93 +137,6 @@ pub(super) struct ArgumentProcessingInputs<'a> {
     pub(super) placeholder_hints: &'a [Option<String>],
     /// Key and cache identifiers for the data table, when one is present.
     pub(super) datatable_idents: Option<(&'a proc_macro2::Ident, &'a proc_macro2::Ident)>,
-}
-
-/// Wrapper arguments partitioned by kind, each paired with its local binding.
-struct BoundArguments<'a> {
-    /// Stores the internal `fixtures` value.
-    fixtures: Vec<BoundFixtureArg<'a>>,
-    /// Stores the internal `step_args` value.
-    step_args: Vec<BoundStepArg<'a>>,
-    /// Stores the internal `step_struct` value.
-    step_struct: Option<BoundStepStructArg<'a>>,
-    /// Stores the internal `datatable` value.
-    datatable: Option<BoundDataTableArg<'a>>,
-    /// Stores the internal `docstring` value.
-    docstring: Option<BoundDocStringArg<'a>>,
-}
-
-/// Bind one plain step argument, pairing its typed view with its binding.
-///
-/// Kept out of the classification match so that arm stays a single expression;
-/// the nested struct literal here is what a positional arm used to carry.
-fn bind_step_arg<'a>(
-    pat: &'a syn::Ident,
-    placeholder: &'a str,
-    ty: &'a syn::Type,
-    binding: &'a syn::Ident,
-) -> BoundStepArg<'a> {
-    BoundStepArg {
-        arg: StepArg {
-            pat,
-            placeholder,
-            ty,
-        },
-        binding,
-    }
-}
-
-/// Partition extracted arguments by kind, pairing each with its binding.
-///
-/// `wrapper_binding_idents` mirrors `args`, so a straight zip stays in sync.
-fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> BoundArguments<'a> {
-    let mut bound = BoundArguments {
-        fixtures: Vec::new(),
-        step_args: Vec::new(),
-        step_struct: None,
-        datatable: None,
-        docstring: None,
-    };
-    for (arg, binding) in args.iter().zip(binding_idents.iter()) {
-        record_bound_arg(&mut bound, arg, binding);
-    }
-    bound
-}
-
-/// Record one classified [`Arg`] and its binding on the accumulator.
-///
-/// The per-variant construction lives here rather than inline in
-/// `bind_arguments`, so that function is a flat build-and-loop. That keeps its
-/// nested complexity in one concentrated match instead of two separated bumps
-/// spread across the loop, which `bumpy_road_function` flags.
-fn record_bound_arg<'a>(bound: &mut BoundArguments<'a>, arg: &'a Arg, binding: &'a syn::Ident) {
-    match arg {
-        Arg::Fixture { name, ty, .. } => {
-            let fixture = FixtureArg { name, ty };
-            bound.fixtures.push(BoundFixtureArg {
-                arg: fixture,
-                binding,
-            });
-        }
-        Arg::Step {
-            pat,
-            placeholder,
-            ty,
-        } => bound
-            .step_args
-            .push(bind_step_arg(pat, placeholder, ty, binding)),
-        Arg::StepStruct { pat, ty } => {
-            let view = StepStructArg { pat, ty };
-            bound.step_struct = Some(BoundStepStructArg { arg: view, binding });
-        }
-        Arg::DataTable { ty, .. } => {
-            let view = DataTableArg { ty };
-            bound.datatable = Some(BoundDataTableArg { arg: view, binding });
-        }
-        Arg::DocString { .. } => {
-            bound.docstring = Some(BoundDocStringArg { binding });
-        }
-    }
 }
 
 /// Build the capture accessors used by generated step-argument parsers.
