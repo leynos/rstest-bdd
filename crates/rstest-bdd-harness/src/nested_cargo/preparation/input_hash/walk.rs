@@ -44,17 +44,44 @@ use super::{
 pub(super) fn hash_roots(roots: &[PathBuf]) -> io::Result<String> {
     let mut hasher = DefaultHasher::new();
     STAMP_VERSION.hash(&mut hasher);
-    let mut ancestors = Vec::new();
-    for root in roots {
-        let (parent, name) = open_entry(root)?;
-        let entry = Entry {
-            parent: &parent,
-            name,
-            path: root,
-        };
-        hash_entry(&entry, &mut hasher, &mut ancestors)?;
+    {
+        let mut ancestors = Vec::new();
+        let mut walk = Walk::new(&mut hasher, &mut ancestors);
+        for root in roots {
+            let (parent, name) = open_entry(root)?;
+            let entry = Entry {
+                parent: &parent,
+                name,
+                path: root,
+            };
+            hash_entry(&entry, &mut walk)?;
+        }
     }
     Ok(format!("{:016x}", hasher.finish()))
+}
+
+/// The digest under construction and the directories currently being walked.
+///
+/// The hasher and the ancestor stack always travel together, and grouping them
+/// keeps every per-entry function within the repository's argument limit while
+/// making the stack's role explicit: it grows for exactly the duration of one
+/// directory's listing.
+pub(in crate::nested_cargo::preparation) struct Walk<'a, H: Hasher> {
+    /// The digest every entry feeds.
+    hasher: &'a mut H,
+    /// The canonical identities of the directories being walked, outermost
+    /// first; a link back into one of them is cut rather than followed.
+    ancestors: &'a mut Vec<PathBuf>,
+}
+
+impl<'a, H: Hasher> Walk<'a, H> {
+    /// Borrow `hasher` and `ancestors` for one walk.
+    pub(in crate::nested_cargo::preparation) fn new(
+        hasher: &'a mut H,
+        ancestors: &'a mut Vec<PathBuf>,
+    ) -> Self {
+        Self { hasher, ancestors }
+    }
 }
 
 /// One entry, named below the directory capability that holds it.
@@ -86,22 +113,18 @@ fn open_entry(path: &Path) -> io::Result<(Dir, OsString)> {
     Ok((authority::open_dir(&resolved)?, OsString::from(".")))
 }
 
-/// Feed one file or directory tree into `hasher`.
-fn hash_entry(
-    entry: &Entry<'_>,
-    hasher: &mut impl Hasher,
-    ancestors: &mut Vec<PathBuf>,
-) -> io::Result<()> {
+/// Feed one file or directory tree into the digest.
+fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
     let metadata = entry.parent.symlink_metadata(&entry.name)?;
     // The kind is recorded before anything the entry contributes, so the same
     // name cannot mean two different things in two trees.
     if metadata.file_type().is_symlink() {
-        KIND_SYMLINK.hash(hasher);
-        return hash_symlink(entry, hasher, ancestors);
+        KIND_SYMLINK.hash(walk.hasher);
+        return hash_symlink(entry, walk);
     }
     if metadata.is_file() {
-        KIND_FILE.hash(hasher);
-        entry.name.to_string_lossy().hash(hasher);
+        KIND_FILE.hash(walk.hasher);
+        entry.name.to_string_lossy().hash(walk.hasher);
         // A *named* root also contributes its full path, because two files
         // with the same name and the same bytes can still mean different
         // things. Cargo configuration is the case that matters: a
@@ -119,25 +142,25 @@ fn hash_entry(
         // explicitly is recorded, and callers name configuration files by
         // absolute path precisely because where they live is what gives them
         // meaning.
-        if ancestors.is_empty() {
-            PROVENANCE_KIND.hash(hasher);
-            entry.path.to_string_lossy().hash(hasher);
+        if walk.ancestors.is_empty() {
+            PROVENANCE_KIND.hash(walk.hasher);
+            entry.path.to_string_lossy().hash(walk.hasher);
         }
         let contents = entry.parent.read(&entry.name)?;
-        contents.hash(hasher);
+        contents.hash(walk.hasher);
         return Ok(());
     }
     if !metadata.is_dir() {
         // A socket or a pipe: nothing a fixture build reads, but its arrival
         // beside an input is still a change to the tree.
-        KIND_OTHER.hash(hasher);
+        KIND_OTHER.hash(walk.hasher);
         return Ok(());
     }
-    KIND_DIRECTORY.hash(hasher);
+    KIND_DIRECTORY.hash(walk.hasher);
     // The entry was a real directory, so it lies below the capability that
     // named it and can be entered without leaving it.
     let directory = entry.parent.open_dir(&entry.name)?;
-    hash_directory(&directory, entry.path, hasher, ancestors)
+    hash_directory(&directory, entry.path, walk)
 }
 
 /// Hash a symbolic link as the target Cargo would read through it.
@@ -159,20 +182,16 @@ fn hash_entry(
 /// bound would never terminate. A dangling link is therefore a read error
 /// rather than a silent absence, matching how the rest of this module treats an
 /// entry that exists but cannot be read.
-fn hash_symlink(
-    entry: &Entry<'_>,
-    hasher: &mut impl Hasher,
-    ancestors: &mut Vec<PathBuf>,
-) -> io::Result<()> {
-    entry.name.to_string_lossy().hash(hasher);
+fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
+    entry.name.to_string_lossy().hash(walk.hasher);
     // A named symlink root contributes the same provenance an ordinary named
     // file does: the directory the link lives in is what resolves a relative
     // path-valued key in a Cargo configuration, so relocating the link changes
     // the build even when its target and contents do not. Walking a link found
     // below a root is covered by the names above it, exactly as for a file.
-    if ancestors.is_empty() {
-        PROVENANCE_KIND.hash(hasher);
-        entry.path.to_string_lossy().hash(hasher);
+    if walk.ancestors.is_empty() {
+        PROVENANCE_KIND.hash(walk.hasher);
+        entry.path.to_string_lossy().hash(walk.hasher);
     }
     // Read the link through the capability that listed it, so the target is
     // the one that directory contained rather than whatever the logical path
@@ -193,7 +212,7 @@ fn hash_symlink(
     let target = authority::canonical_path(&logical_target)?;
     match authority::open_dir(&target) {
         Ok(directory) => {
-            return hash_directory(&directory, entry.path, hasher, ancestors);
+            return hash_directory(&directory, entry.path, walk);
         }
         Err(error) if error.kind() == io::ErrorKind::NotADirectory => (),
         Err(error) => return Err(error),
@@ -203,7 +222,7 @@ fn hash_symlink(
     let (parent, name) = authority::open_parent(&target)?;
     if parent.metadata(&name)?.is_file() {
         let contents = parent.read(&name)?;
-        contents.hash(hasher);
+        contents.hash(walk.hasher);
     }
     Ok(())
 }
@@ -219,24 +238,23 @@ fn hash_symlink(
 /// capability API: `Dir::canonicalize` refuses an absolute link target and any
 /// `..` above its own root, and a fixture tree may contain both. The directory
 /// itself is already an open capability, so no step here opens it by name.
-fn hash_directory(
+fn hash_directory<H: Hasher>(
     directory: &Dir,
     logical: &Path,
-    hasher: &mut impl Hasher,
-    ancestors: &mut Vec<PathBuf>,
+    walk: &mut Walk<'_, H>,
 ) -> io::Result<()> {
     let identity = authority::canonical_path(logical)?;
-    if ancestors.contains(&identity) {
-        CYCLE_MARKER.hash(hasher);
+    if walk.ancestors.contains(&identity) {
+        CYCLE_MARKER.hash(walk.hasher);
         return Ok(());
     }
-    ancestors.push(identity);
+    walk.ancestors.push(identity);
     let names: Vec<OsString> = directory
         .entries()?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<io::Result<_>>()?;
-    let outcome = hash_names(directory, logical, names, hasher, ancestors);
-    ancestors.pop();
+    let outcome = hash_names(directory, logical, names, walk);
+    walk.ancestors.pop();
     outcome
 }
 
@@ -250,24 +268,23 @@ fn hash_directory(
 /// test supply a known-unsorted sequence, which no sequence of file creations
 /// on a real filesystem can force; the child test module is the only caller
 /// that does so, reaching it through the `#[cfg(test)]` re-export.
-pub(in crate::nested_cargo::preparation) fn hash_names(
+pub(in crate::nested_cargo::preparation) fn hash_names<H: Hasher>(
     directory: &Dir,
     logical: &Path,
     mut names: Vec<OsString>,
-    hasher: &mut impl Hasher,
-    ancestors: &mut Vec<PathBuf>,
+    walk: &mut Walk<'_, H>,
 ) -> io::Result<()> {
     names.sort();
     for name in names {
         let path = logical.join(&name);
-        hash_named(directory, name, &path, hasher, ancestors)?;
+        hash_named(directory, name, &path, walk)?;
     }
     // Emitted after every entry, not before the next one: an empty directory
     // and a directory whose last entry was a file both end here, which is what
     // makes the marker name a *close* rather than a sibling boundary. The
     // producing caller hashes the directory's own name first, so the pair
     // `name` + `directory-end` brackets exactly one listing.
-    DIRECTORY_END.hash(hasher);
+    DIRECTORY_END.hash(walk.hasher);
     Ok(())
 }
 
@@ -276,26 +293,25 @@ pub(in crate::nested_cargo::preparation) fn hash_names(
 /// The name is hashed for every kind before its body, and a file's name is
 /// hashed a second time by [`hash_entry`]. Both have always been part of the
 /// digest, so the stamp text is unchanged by the capability conversion.
-fn hash_named(
+fn hash_named<H: Hasher>(
     directory: &Dir,
     name: OsString,
     path: &Path,
-    hasher: &mut impl Hasher,
-    ancestors: &mut Vec<PathBuf>,
+    walk: &mut Walk<'_, H>,
 ) -> io::Result<()> {
     {
         let text = name.to_string_lossy();
         if is_build_output(&text) {
             return Ok(());
         }
-        text.hash(hasher);
+        text.hash(walk.hasher);
     }
     let entry = Entry {
         parent: directory,
         name,
         path,
     };
-    hash_entry(&entry, hasher, ancestors)
+    hash_entry(&entry, walk)
 }
 
 /// Hash `entries` in sorted order, skipping build output.
@@ -308,12 +324,13 @@ fn hash_named(
 ///
 /// Returns the read error for any entry that cannot be opened or hashed.
 #[cfg(test)]
-pub(in crate::nested_cargo::preparation) fn hash_sorted(
+pub(in crate::nested_cargo::preparation) fn hash_sorted<H: Hasher>(
     mut entries: Vec<PathBuf>,
-    hasher: &mut impl Hasher,
+    hasher: &mut H,
     ancestors: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
     entries.sort();
+    let mut walk = Walk::new(hasher, ancestors);
     for path in entries {
         let name = path
             .file_name()
@@ -322,7 +339,7 @@ pub(in crate::nested_cargo::preparation) fn hash_sorted(
         if is_build_output(&name) {
             continue;
         }
-        name.hash(hasher);
+        name.hash(walk.hasher);
         // Each entry is opened through its own containing directory, because
         // the sequence a test supplies need not lie under one root.
         let (parent, entry_name) = open_entry(&path)?;
@@ -331,13 +348,13 @@ pub(in crate::nested_cargo::preparation) fn hash_sorted(
             name: entry_name,
             path: &path,
         };
-        hash_entry(&entry, hasher, ancestors)?;
+        hash_entry(&entry, &mut walk)?;
     }
     // Emitted after every entry, not before the next one: an empty directory
     // and a directory whose last entry was a file both end here, which is what
     // makes the marker name a *close* rather than a sibling boundary. The
     // producing caller hashes the directory's own name first, so the pair
     // `name` + `directory-end` brackets exactly one listing.
-    DIRECTORY_END.hash(hasher);
+    DIRECTORY_END.hash(walk.hasher);
     Ok(())
 }
