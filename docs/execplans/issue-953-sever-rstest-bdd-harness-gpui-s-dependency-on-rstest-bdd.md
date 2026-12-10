@@ -251,6 +251,13 @@ rename detection.
   members' declared normal and build edges from the adapter and rejects any
   path to `rstest-bdd` or `rstest-bdd-macros`; the test passes 3/3 in 0.05 s
   without a resolution probe (D11).
+- [x] (2026-12-10) The standalone consumer check generates a crate outside the
+  workspace, depends on the adapter, and runs
+  `cargo tree -e normal,build --offline` through the harness's filtered
+  environment. The three declaration tests pass in 0.05 s; the consumer probe
+  exceeds the 50 s bound on this contended host, so the comparison was measured
+  with unbounded runs: 165 unique packages before the change (including
+  `rstest-bdd` and `rstest-bdd-macros`) and 125 after, with both absent.
 - [x] `EP-M4` documentation half: the ADR-0027 amendment, design §2.7.1,
   §3.12, the localization chapter, `docs/repository-layout.md`, the users' and
   developers' guides, `CONTRIBUTING.md`, the roadmap reference, and the
@@ -395,7 +402,10 @@ rename detection.
   graph a consumer receives. A resolved `cargo metadata` graph is unusable on a
   busy host because its target probe waits in compile admission, so the walk
   uses the same bounded `--no-deps` metadata that lists the members' declared
-  dependencies. Date/Author: 2026-12-10, agent.
+  dependencies. A standalone consumer check joins it: a generated crate outside
+  the workspace depends on the adapter and runs
+  `cargo tree -e normal,build --offline` through the harness's filtered
+  nested-Cargo environment. Date/Author: 2026-12-10, agent.
 
 ## Outcomes & retrospective
 
@@ -755,7 +765,12 @@ Acceptance is observable as:
 6. `make test` passes, including the `native-gpui-tests` suites.
 7. `cargo test -p rstest-bdd-harness-gpui --test dependency_graph` passes,
    including the transitive consumer-graph walk over the workspace members'
-   declared normal and build edges.
+   declared normal and build edges and the standalone consumer check.
+8. The standalone consumer's normal and build graph contains
+   `rstest-bdd-harness-gpui` and neither `rstest-bdd` nor `rstest-bdd-macros`.
+   Measured before and after at the fork point: 165 unique packages before
+   (including both forbidden packages) and 125 after, a reduction of 40
+   packages; no numeric target is asserted.
 
 ## Idempotence and recovery
 

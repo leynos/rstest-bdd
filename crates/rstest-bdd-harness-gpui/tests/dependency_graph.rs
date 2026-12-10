@@ -8,12 +8,18 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    path::PathBuf,
     process::Command,
     time::Duration,
 };
 
 use cargo_metadata::{Dependency, DependencyKind, Metadata, MetadataCommand};
-use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
+use rstest_bdd_harness::nested_cargo::{
+    ProfileDestination,
+    build_child_env,
+    cargo_command,
+    run_bounded_with_timeout,
+};
 
 /// Wall-clock bound for the manifest probe.
 ///
@@ -192,6 +198,86 @@ fn gpui_consumer_graph_excludes_the_runtime() -> Result<(), Box<dyn std::error::
                 "the adapter's normal and build graph must not reach `{}`, but the ",
                 "resolved consumer graph includes it",
             ),
+            forbidden,
+        );
+    }
+
+    Ok(())
+}
+
+/// Scratch directory holding the generated standalone consumer.
+///
+/// Removed on drop, so a failed assertion cannot leave the generated crate
+/// behind for the next run.
+struct ScratchDir(PathBuf);
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+/// Generate a consumer crate outside the workspace that depends on the adapter.
+///
+/// The supported version of Cargo requires a lockfile or a resolution; running
+/// with `--offline` keeps it on the warm registry cache. `[workspace]` makes
+/// the generated package its own workspace so it sees exactly a consumer's
+/// normal and build graph, never the adapter's development toolchain.
+fn generate_standalone_consumer() -> Result<ScratchDir, Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("standalone-consumer");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src"))?;
+    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let adapter = adapter.to_string_lossy().replace('\\', "/");
+    std::fs::write(
+        root.join("Cargo.toml"),
+        format!(
+            concat!(
+                "[package]\n",
+                "name = \"gpui-consumer-graph\"\n",
+                "version = \"0.0.0\"\n",
+                "edition = \"2024\"\n\n",
+                "[workspace]\n\n",
+                "[dependencies]\n",
+                "rstest-bdd-harness-gpui = {{ path = \"{}\" }}\n",
+            ),
+            adapter
+        ),
+    )?;
+    std::fs::write(root.join("src/lib.rs"), "")?;
+
+    Ok(ScratchDir(root))
+}
+
+#[test]
+fn standalone_consumer_graph_excludes_the_runtime() -> Result<(), Box<dyn std::error::Error>> {
+    let consumer = generate_standalone_consumer()?;
+    let env = build_child_env(&consumer.0, ProfileDestination::ChildScratch)?;
+    let mut command = cargo_command(&env, &consumer.0);
+    command.args([
+        "tree",
+        "-e",
+        "normal,build",
+        "--prefix",
+        "none",
+        "--offline",
+    ]);
+    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
+    assert!(
+        output.status.success(),
+        "cargo tree must read the standalone consumer graph; status {:?}; stderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let tree = String::from_utf8(output.stdout)?;
+
+    assert!(
+        tree.lines()
+            .any(|line| line.starts_with("rstest-bdd-harness-gpui v")),
+        "the standalone consumer graph must include the adapter, proving the check is not vacuous",
+    );
+    for forbidden in ["rstest-bdd v", "rstest-bdd-macros v"] {
+        assert!(
+            !tree.lines().any(|line| line.starts_with(forbidden)),
+            concat!("the standalone consumer graph must not include `{}`, but cargo tree lists it",),
             forbidden,
         );
     }
