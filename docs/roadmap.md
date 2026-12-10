@@ -1511,3 +1511,115 @@ belong to a feature phase.
   `actionlint -config-file .github/actionlint.yaml
   .github/workflows/refresh-derived-fixture-lockfiles.yml`
   and `make test-workflow-contracts` passed.
+
+## 15. Attributed DocStrings with application-owned decoding
+
+Idea: if the framework preserves DocString content, annotation, and source as
+one explicit argument, applications can decode typed payloads with their own
+Serde format crates or other parsers while existing plain-text steps retain
+their behaviour.
+
+This phase first delivers usable metadata access, then caller-owned conversion,
+and finally evidence across the interacting public surfaces. It tracks
+[#1017](https://github.com/leynos/rstest-bdd/issues/1017). The design is
+proposed under
+[ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md);
+implementation tasks remain unchecked until their criteria pass. The phase does
+not promise a release date or place this change in the imminent release.
+
+### 15.1. Expose faithful metadata without changing plain-text steps
+
+This step answers whether source-backed attribution can reach a step through
+one explicit argument while retaining the existing body contract. Its outcome
+settles the representation and compatibility boundary for typed conversion. See
+`docs/rstest-bdd-design.md` §§2.8.1-2.8.3 and 2.8.5.
+
+- [ ] 15.1.1. Ratify ADR-0032 and record the breaking-release boundary for
+  metadata-bearing low-level handler signatures.
+  - Requires 13.1.1.
+  - Success: the accepted ADR identifies the preserved macro and plan
+    conveniences, affected direct-handler APIs, workspace release coordination,
+    and the retained bare-body whitespace contract.
+  - See `docs/adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md`
+    and `docs/rstest-bdd-design.md` §§2.8.2 and 2.8.5.
+- [ ] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
+  argument to directly constructed plans and existing macro steps.
+  - Requires 15.1.1.
+  - Include the synchronous/asynchronous handler migration and preserve
+    body-only plan conveniences and `docstring: String` bindings.
+  - Success: manual plans deliver content, annotation, and source to
+    `#[docstring] value: DocString` steps in both execution modes; existing
+    plain-text macro fixtures compile and execute unchanged. Low-level
+    migration fixtures compile against the new argument signatures.
+  - See `docs/rstest-bdd-design.md` §§2.8.2, 2.8.4-2.8.5, and 2.8.7.
+- [ ] 15.1.3. Deliver source-backed Gherkin annotations to the owned binding
+  through both macro entry points.
+  - Requires 15.1.2.
+  - Include the shared bounded source utility, source/AST cache ownership,
+    both fences, opaque annotations, and body/annotation outline expansion.
+    Coordinate normalization with
+    [#931](https://github.com/leynos/rstest-bdd/pull/931).
+  - Success: generated cases and equivalent direct plans expose equal
+    content, annotations, and source. Bare/attributed fixtures have equal
+    bodies; bounded properties reject cross-step recovery, and snapshot
+    ownership checks reject stale-buffer offsets.
+  - See `docs/rstest-bdd-design.md` §§2.8.2-2.8.3 and 2.8.7.
+
+### 15.2. Decode application types through an explicit callable
+
+This step answers whether typed conversion can remain independent of the
+framework's dependencies and media-type policy. Its result defines the API and
+error contract exercised by the adoption suite. See `docs/rstest-bdd-design.md`
+§§2.8.4 and 2.8.6.
+
+- [ ] 15.2.1. Add `#[docstring(with = decode)]` with caller-owned fallible
+  conversion and source-aware diagnostics.
+  - Requires 15.1.3.
+  - Success: a Serde JSON consumer and a non-Serde consumer compile and execute
+    with owned output types, foreign targets, and renamed dependencies. The
+    callback runs once per executed step after expansion; failed conversion
+    prevents the body and subsequent steps, and bypassed steps never decode.
+  - Success: compile diagnostics reject conflicting markers and invalid
+    callable signatures; runtime diagnostics distinguish absence from an
+    empty body, identify conversion failures, and retain distinct invocation,
+    argument, and diagnostic source accessors
+    without adding format-specific runtime dependencies or automatic body
+    dumps. Maintained Fluent translations cover the new diagnostic.
+  - See `docs/rstest-bdd-design.md` §§2.8.4-2.8.7.
+
+### 15.3. Establish the combined authoring and migration contract
+
+This step answers whether the feature survives real combinations of macros,
+outlines, backgrounds, runtime modes, and editor analysis. Its evidence gates
+the advertised support and keeps later runner migration honest. See
+`docs/rstest-bdd-design.md` §§2.8.5-2.8.8.
+
+- [ ] 15.3.1. Extend language-server indexing and parameter classification for
+  explicit DocString bindings using the shared bounded source utility.
+  - Requires 15.1.3 and 15.2.1.
+  - Success: owned and decoded parameters are not mistaken for fixtures;
+    feature/Rule backgrounds retain unique source identities; non-ASCII and
+    CRLF fixtures yield correct protocol ranges.
+  - See `docs/rstest-bdd-design.md` §§2.8.3-2.8.4 and 2.8.7.
+- [ ] 15.3.2. Deliver the cross-surface conformance suite and documented
+  migration for attributed DocStrings.
+  - Requires 15.2.1 and 15.3.1. External prerequisite:
+    [#1016](https://github.com/leynos/rstest-bdd/issues/1016) must provide
+    Rule-background execution before this task and phase can complete.
+    Coordinate outline substitution with
+    [#1015](https://github.com/leynos/rstest-bdd/issues/1015).
+  - Success: the matrix in §2.8.7 compares both macro entry points and direct
+    plans across sync/async execution, both fences, independently varying
+    outline content/annotations, selected Examples rows, and background
+    ownership. Missing Rule execution remains an explicit acceptance blocker
+    for that matrix, not a passing test that skips those cases.
+  - Success: the users' guide, migration guide, changelog, public API examples,
+    and maintained translations distinguish preserved plain-text bindings from
+    low-level signature changes and show application-owned format dependencies.
+  - See `docs/rstest-bdd-design.md` §§2.8.4-2.8.8. Roadmap 13.2.1 must preserve
+    this contract when it transfers macro execution to the runner.
+
+Deferred boundaries: automatic format registries, framework-owned Serde
+adapters, borrowed decoder outputs, exact transformed-body source maps, and
+changes to the Gherkin parser or bare-body whitespace require separate design
+decisions and do not form acceptance criteria for this phase.
