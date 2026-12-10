@@ -35,32 +35,31 @@ fn metadata_command() -> Command {
 /// sibling build. The probe runs through the harness's bounded runner, which
 /// drains both output pipes and kills the child, and its descendants, on
 /// timeout.
-fn adapter_dependencies() -> Vec<Dependency> {
+fn adapter_dependencies() -> Result<Vec<Dependency>, Box<dyn std::error::Error>> {
     let mut command = metadata_command();
-    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)
-        .unwrap_or_else(|error| panic!("cargo metadata must read the adapter manifest: {error}"));
-    assert!(
-        output.status.success(),
-        "cargo metadata must read the adapter manifest; status {:?}; stderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr),
-    );
-    let metadata: Metadata = serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("cargo metadata output must parse: {error}"));
-    let Some(package) = metadata
+    let output = run_bounded_with_timeout(&mut command, METADATA_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata must read the adapter manifest; status {:?}; stderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr),
+        )
+        .into());
+    }
+    let metadata: Metadata = serde_json::from_slice(&output.stdout)?;
+    let package = metadata
         .packages
         .iter()
         .find(|package| package.name == "rstest-bdd-harness-gpui")
-    else {
-        panic!("metadata must include the adapter package");
-    };
+        .ok_or("metadata must include the adapter package")?;
 
-    package.dependencies.clone()
+    Ok(package.dependencies.clone())
 }
 
 #[test]
-fn gpui_adapter_has_no_production_dependency_on_the_runtime() {
-    let production_edges: Vec<_> = adapter_dependencies()
+fn gpui_adapter_has_no_production_dependency_on_the_runtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    let production_edges: Vec<_> = adapter_dependencies()?
         .into_iter()
         .filter(|dependency| dependency.name == "rstest-bdd")
         .filter(|dependency| {
@@ -79,15 +78,19 @@ fn gpui_adapter_has_no_production_dependency_on_the_runtime() {
         ),
         production_edges,
     );
+
+    Ok(())
 }
 
 #[test]
-fn gpui_adapter_enables_the_harness_localization_feature() {
-    let Some(harness) = adapter_dependencies().into_iter().find(|dependency| {
-        dependency.name == "rstest-bdd-harness" && dependency.kind == DependencyKind::Normal
-    }) else {
-        panic!("the adapter must declare a normal rstest-bdd-harness dependency");
-    };
+fn gpui_adapter_enables_the_harness_localization_feature() -> Result<(), Box<dyn std::error::Error>>
+{
+    let harness = adapter_dependencies()?
+        .into_iter()
+        .find(|dependency| {
+            dependency.name == "rstest-bdd-harness" && dependency.kind == DependencyKind::Normal
+        })
+        .ok_or("the adapter must declare a normal rstest-bdd-harness dependency")?;
 
     assert!(
         harness
@@ -100,4 +103,6 @@ fn gpui_adapter_enables_the_harness_localization_feature() {
         ),
         harness.features,
     );
+
+    Ok(())
 }
