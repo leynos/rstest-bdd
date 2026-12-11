@@ -1996,9 +1996,12 @@ dependencies = [
 name = "rstest-bdd-harness-tokio"
 version = "0.7.0"
 dependencies = [
+ "camino",
+ "cap-std",
  "cargo_metadata",
  "macrotest",
  "prettyplease 0.3.0",
+ "proptest",
  "rstest",
  "rstest-bdd",
  "rstest-bdd-harness",
@@ -2006,6 +2009,7 @@ dependencies = [
  "rstest-bdd-test-macros",
  "rustversion",
  "serial_test",
+ "tempfile",
  "tokio",
  "trybuild",
 ]

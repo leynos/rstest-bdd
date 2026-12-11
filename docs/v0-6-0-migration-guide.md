@@ -493,13 +493,19 @@ scenarios!(
 );
 ```
 
-`TokioHarness` runs synchronous scenario closures inside a Tokio current-thread
-runtime with a `LocalSet`. Step functions can use
-`tokio::runtime::Handle::current()` and `tokio::task::spawn_local`. Immediate
-`async fn` step definitions can complete under the harness, but multi-poll
-async steps that yield `Pending` are not supported in this mode. Use explicit
-`.await` coordination in the code under test, or use an async scenario with an
-external Tokio test attribute when the scenario itself must be asynchronous.
+`TokioHarness` runs scenarios inside a Tokio current-thread runtime with a
+`LocalSet`. Step functions can use `tokio::runtime::Handle::current()` and
+`tokio::task::spawn_local`.
+
+In v0.6.0, an `async fn` step definition completed under the harness only when
+its future was ready on the first poll; a step that yielded `Pending` failed
+with an error. That limitation no longer applies from v0.7.0: `TokioHarness`
+awaits each async step until it completes, under both the explicit harness form
+and the `runtime = "tokio-current-thread"` alias, so this migration keeps the
+behaviour the alias had before it resolved to a harness. A project that must
+stay on v0.6.0 can bind an affected scenario with `#[scenario]` over a
+`#[tokio::test(flavor = "current_thread")] async fn` and no harness. See the
+[v0.7.0 migration guide](v0-7-0-migration-guide.md#tokio-harness-scenarios-await-async-steps).
 When `attributes = ...` is omitted, the macro infers
 `rstest_bdd_harness_tokio::TokioAttributePolicy` for the canonical
 `TokioHarness` path. Keep `attributes = ...` only for overrides,

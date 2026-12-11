@@ -126,7 +126,7 @@ truth for requirements, design rationale, process notes, and planning.
   `scripts/fixture_cache_inputs.py`, its JSON boundary in
   `scripts/fixture_cache_receipt_io.py`, and the failure/interrupt cleanup
   watcher in `scripts/receipt_cleanup.py`; see
-  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md).
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md).
   Tests for these scripts live in [scripts/tests](../scripts/tests/).
 - [.markdownlint-cli2.jsonc](../.markdownlint-cli2.jsonc) configures Markdown
   linting.

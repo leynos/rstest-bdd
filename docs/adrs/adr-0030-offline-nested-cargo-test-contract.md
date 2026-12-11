@@ -12,7 +12,7 @@ withdrawn; the profile now has no documented exception. Whitaker's own UI tests
 already cover the lint's behaviour, so no test run under the proof profile
 starts a Dylint driver. The amendment below records the withdrawal.
 
-Amended by [ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md)
+Amended by [ADR-0034](adr-0034-invocation-scoped-fixture-cache-validation.md)
 (2026-12-10).
 
 ## Date
@@ -300,7 +300,7 @@ gated. What no longer exists is a consumer fixture that a network namespace
 could starve of a driver. The proof profile therefore needs no exception: every
 test run under it is expected to pass with no network.
 
-### 2026-12-10: one validation per `make test` invocation (ADR-0033)
+### 2026-12-10: one validation per `make test` invocation (ADR-0034)
 
 The requirement that every spawned manifest is validated with
 `--locked --offline` before any test binary starts is unchanged. What changes
@@ -322,5 +322,5 @@ inputs, and a detached watcher removes the receipt when make exits. A standalone
 the cold-cache guard unchanged, and every outer test build now passes
 `--offline` explicitly.
 
-[ADR-0033](adr-0033-invocation-scoped-fixture-cache-validation.md) records the
+[ADR-0034](adr-0034-invocation-scoped-fixture-cache-validation.md) records the
 receipt shape, the invocation-scoped lifetime, and the alternatives rejected.

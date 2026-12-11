@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0033: Invocation-scoped fixture-cache validation
+# Architectural decision record (ADR) 0034: Invocation-scoped fixture-cache validation
 
 ## Status
 

@@ -8,6 +8,7 @@
 //!
 //! - Generate `__rstest_bdd_execute_single_step`: thin wrapper calling runtime execution
 //! - Generate `__rstest_bdd_process_async_step`: async variant that awaits runtime execution
+//! - Generate `__rstest_bdd_process_harness_step`: harness variant that follows the run mode
 //!
 //! # Design
 //!
@@ -156,6 +157,71 @@ pub(in crate::codegen::scenario::runtime) fn generate_async_step_executor(
                 ctx,
             )
             .await
+        }
+    }
+}
+
+/// Generates the `__rstest_bdd_process_harness_step` helper for harness-driven scenarios.
+///
+/// A harness decides how the scenario body is driven, and reports that choice
+/// as a run mode. The generated function follows it: when the harness awaits
+/// the body, the step runs through `rstest_bdd::execution::execute_step_async`
+/// and so through its native async handler, which the harness's runtime polls
+/// until it completes. Otherwise the step runs through
+/// `rstest_bdd::execution::execute_step`, whose synchronous handler never
+/// suspends, so a harness without an executor can still finish the body.
+///
+/// # Generated code
+///
+/// ```text
+/// async fn __rstest_bdd_process_harness_step(
+///     run_mode, index, keyword, text, docstring, table, ctx, feature_path, scenario_name
+/// ) -> Result<Option<Box<dyn std::any::Any>>, ExecutionError> {
+///     let request = StepExecutionRequest { ... };
+///     if run_mode.is_async() {
+///         rstest_bdd::execution::execute_step_async(&request, ctx).await
+///     } else {
+///         rstest_bdd::execution::execute_step(&request, ctx)
+///     }
+/// }
+/// ```
+pub(in crate::codegen::scenario::runtime) fn generate_harness_step_executor(
+    scope: &TokenStream2,
+    harness_crate: &TokenStream2,
+) -> TokenStream2 {
+    let path = crate::codegen::rstest_bdd_path();
+    quote! {
+        const __RSTEST_BDD_STEP_SCOPE: #path::StepScope = #scope;
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "wrapper bridges macro-generated calls to runtime StepExecutionRequest",
+        )]
+        async fn __rstest_bdd_process_harness_step(
+            run_mode: #harness_crate::RunMode,
+            index: usize,
+            keyword: #path::StepKeyword,
+            text: &str,
+            docstring: Option<&str>,
+            table: Option<&[&[&str]]>,
+            ctx: &mut #path::StepContext<'_>,
+            feature_path: &str,
+            scenario_name: &str,
+        ) -> Result<Option<Box<dyn std::any::Any>>, #path::execution::ExecutionError> {
+            let request = #path::execution::StepExecutionRequest {
+                index,
+                keyword,
+                text,
+                docstring,
+                table,
+                feature_path,
+                scenario_name,
+                scope: __RSTEST_BDD_STEP_SCOPE,
+            };
+            if run_mode.is_async() {
+                #path::execution::execute_step_async(&request, ctx).await
+            } else {
+                #path::execution::execute_step(&request, ctx)
+            }
         }
     }
 }

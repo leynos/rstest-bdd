@@ -3668,6 +3668,46 @@ with the reserved fixture key `rstest_bdd_harness_context`, for example
 pattern: `TokioHarness` sets `type Context = TokioTestContext`, captures the
 active runtime handle, and passes that per-scenario context to the runner.
 
+### Blocking and awaited run modes
+
+A `ScenarioRunRequest` carries one scenario body, and the harness chooses how
+it is driven. `request.run(context)` drives it on the current thread;
+`request.run_async(context)` returns a future for the harness to await on its
+own executor. The runner reports the choice to the body as a `RunMode`, and the
+generated body uses it to select each step's synchronous or native async handler
+([ADR-0034](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
+
+- A harness with no async runtime calls `run`. `StdHarness` and `GpuiHarness`
+  do this.
+- A harness that owns an async runtime awaits `run_async`. `TokioHarness` does
+  this inside its `LocalSet`. The future is not `Send`, so it must be awaited
+  on the thread that received the request.
+- A harness must not wait for tasks the scenario detached. `TokioHarness` runs
+  one `yield_now` tick after the body returns and stops there.
+- A harness that drops the future from `run_async` before it completes
+  abandons the scenario. The scenario is then not recorded as passed, because a
+  harness-driven body reports completion as its last act. The harness has no
+  scenario value to return, so it must report the failure itself.
+- `run` panics if an async body suspends, because nothing would resume it. A
+  handwritten body built with `ScenarioRunner::new_async` must therefore
+  complete without suspending when it receives `RunMode::Blocking`. Query the
+  mode with `RunMode::is_async` rather than matching on it.
+
+In `rstest-bdd-macros`, three types under `codegen/scenario/runtime` own the
+selection, and new scenario shapes must reuse them rather than branch on
+`is_async` or on the presence of a harness directly:
+
+- `StepDriver` (`driver.rs`) selects the step executor for a scenario and is
+  the only place that decides between the blocking, awaited, and
+  harness-selected executors. It also decides, through `PassRecording`, whether
+  the report guard records a pass when it is dropped or only once the body has
+  completed.
+- `StepCall` (`generators/step_loop.rs`) describes the call a step loop makes.
+  The regular and outline loop generators both take one, so neither can call a
+  different executor from the other.
+- `BlockPlacement` (`body.rs`) describes where the scenario function's block is
+  placed, and keeps it in a synchronous closure inside a harness-driven body.
+
 ### Return-type contract
 
 `Ok(value)` carries the scenario outcome produced by the runner. If the
@@ -5000,7 +5040,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   which does. A direct run also requires `uv` and Python 3.14 on the host,
   because every setup command launches the validator through
   `uv run --no-project --offline --python 3.14` (`.config/nextest.toml`,
-  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)).
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)).
   Without it the baseline fails, because nothing has downloaded the crates the
   fixture lockfiles pin (`proc-macro-error-attr3` was the crate that surfaced
   it).
@@ -5010,7 +5050,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   scripts to each. Before the first run, `make test` executes the locked,
   offline fetch for every covered manifest once and writes an invocation-scoped
   receipt (`scripts/validate_fixture_cache.py`,
-  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)). The
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)). The
   receipt records the resolved Cargo home, a random per-invocation token, a
   digest over every workspace and local path-dependency manifest, a digest of
   the repository's, its ancestors', and the Cargo home's configuration files,

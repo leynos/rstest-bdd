@@ -123,7 +123,7 @@ excluded from every size budget.
       preparation runs report a missing receipt); the recipe contract reader
       now skips target-specific assignments; a failed receipt write fails the
       owner.
-- [x] (2026-12-10) M3 (documents): ADR-0033, ADR-0030 amendment, developer
+- [x] (2026-12-10) M3 (documents): ADR-0034, ADR-0030 amendment, developer
       guide, design document, repository layout, and contents index written.
       Markdown lint and spelling pass.
 - [x] (2026-12-10) `make check-fmt` and `make test-workflow-contracts` pass
@@ -219,7 +219,7 @@ excluded from every size budget.
 - [x] (2026-12-11) The confirmation CLI pass asked for three refinements: use
       scoped `unittest.mock.patch.object` rather than `monkeypatch` for the new
       probe stubs, assert that `_detach` actually attempts `setsid`, and narrow
-      ADR-0033's claim so it promises only the changes its three snapshots can
+      ADR-0034's claim so it promises only the changes its three snapshots can
       observe. All three are applied; a transient edit that begins and ends
       between the per-manifest snapshots is now stated as unobservable rather
       than claimed to be caught.
@@ -231,7 +231,7 @@ excluded from every size budget.
       rewrites and restores the root manifest during the fetch. The watcher
       writes a readiness file after detaching; the owner waits for it or for
       the child to exit, kills an unacknowledged child, and fails closed.
-- [x] (2026-12-11) The final CLI pass found two last defects: ADR-0033 said
+- [x] (2026-12-11) The final CLI pass found two last defects: ADR-0034 said
       the invocation token was never persisted although the receipt records it,
       and `load_receipt` let `UnicodeDecodeError` escape instead of raising
       `ReceiptError` for invalid UTF-8. The ADR now states the real reuse
@@ -506,7 +506,7 @@ review and the merge, neither of which changes the implementation.
 - Issue 1042, and the timing evidence recorded at revision `359aa95f`.
 - [ADR-0030](../adrs/adr-0030-offline-nested-cargo-test-contract.md): the
   prefetch is the only online step, setup scripts validate offline.
-- [ADR-0033](../adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)
+- [ADR-0034](../adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)
   (new): the invocation-scoped receipt and its matching rules.
 - `docs/developers-guide.md`, "Test-spawned Cargo must run offline".
 - `docs/documentation-style-guide.md` and `AGENTS.md`.
@@ -579,7 +579,7 @@ Milestones:
 - **M2** (wiring): Makefile target line and exported receipt; nine Nextest
   setup commands; updated offline contract; new command-trace and Makefile
   contract tests.
-- **M3** (records): ADR-0033, ADR-0030 amendment, developer guide, repository
+- **M3** (records): ADR-0034, ADR-0030 amendment, developer guide, repository
   layout, and the loaded validation measurement.
 - **M4** (delivery): `make check-fmt`, `make lint`, `make test`, workflow
   contracts, CodeRabbit, draft PR, babysit to merge.

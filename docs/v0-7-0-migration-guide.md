@@ -443,6 +443,52 @@ test that a function-level allow cannot reach. Nightly native warnings cannot
 be suppressed. `E001` and `E002` are `compile_error!`s on both channels and
 cannot be suppressed.
 
+## Tokio harness scenarios await async steps
+
+`TokioHarness` now awaits each `async fn` step until it completes. In v0.6.0 a
+step under the harness was polled once, and a step that suspended failed with
+`async step yielded Pending inside a harness-provided runtime`. Because
+`runtime = "tokio-current-thread"` resolves to `TokioHarness`, that affected a
+suite whose only change was upgrading. Both spellings now run a step that
+awaits a timer, a channel, a socket, or a spawned task:
+
+```rust,no_run
+# use rstest_bdd::prelude::*;
+# struct Queue;
+# impl Queue {
+#     async fn flush(&self) {}
+# }
+#[when("the messages have been flushed")]
+async fn flush(queue: &Queue) {
+    queue.flush().await;
+}
+```
+
+The change is additive, and no existing scenario needs editing. A suite that
+worked around the limitation can be simplified:
+
+- A scenario bound individually with `#[scenario]` over a
+  `#[tokio::test(flavor = "current_thread")] async fn`, only so that its async
+  steps would complete, can return to `scenarios!` with
+  `harness = rstest_bdd_harness_tokio::TokioHarness`.
+- A synchronous step that spawned a task and left a later assertion to observe
+  it can become an `async fn` step that awaits the task.
+
+The harness guarantees completion only of the work a step awaits. A task that
+was spawned and never awaited may finish, because the harness runs one
+scheduler tick after the scenario, but nothing waits for it; await the task's
+`JoinHandle` in a step when its completion is part of the scenario.
+
+A custom harness adapter keeps compiling. `ScenarioRunner::new`,
+`ScenarioRunRequest::run`, and `HarnessAdapter::run` are unchanged. An adapter
+that owns an async runtime can opt in by awaiting the new
+`ScenarioRunRequest::run_async` on that runtime; see
+[defining a harness adapter](users-guide.md#defining-a-harness-adapter) and
+[ADR 0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md).
+An adapter that starts a Tokio runtime and keeps calling `run` still cannot
+resume a suspended step, and the error such a step reports now says that it was
+run synchronously while a runtime was active.
+
 ## Migration checklist
 
 - [ ] Replace `use rstest_bdd_macros::{...}` in tests and examples with
@@ -500,6 +546,12 @@ cannot be suppressed.
   `StepExecution::Skipped` in the producer and `ExecutionError::skip_message()`
   in the consumer.
   [Details](#replace-encode_skip_message-and-decode_skip_message).
+- [ ] Remove workarounds for async steps under `TokioHarness` or
+  `runtime = "tokio-current-thread"`: per-scenario `async fn` bindings and
+  synchronous steps that only spawned work can become `async fn` steps under
+  `scenarios!`. In a custom harness that owns an async runtime, await
+  `request.run_async(context)` instead of calling `request.run(context)`.
+  [Details](#tokio-harness-scenarios-await-async-steps).
 - [ ] Run suites that use `Rule:` blocks once. `scenarios!` now generates tests
   for unbound rule-owned cases, while `#[scenario]` needs an explicit binding
   for each case you want to run; feature-level names and indices are unchanged.
@@ -507,7 +559,6 @@ cannot be suppressed.
 - [ ] Audit `*` steps that follow `When` or `Then`: they now resolve to the
   matching `#[when]` or `#[then]` definition instead of `#[given]`.
   [Details](#wildcard-steps-follow-the-previous-keyword).
-
 - [ ] Replace direct `StepContext::insert_value` calls that relied on the
   ambiguity warning with `StepContext::insert_step_return`.
   [Details](#step-return-ambiguity-warnings-move-to-insert_step_return).
