@@ -75,6 +75,9 @@
 
 ## Contributor references
 
+- [Canonical localization loader access][loader-access] documents the single
+  override-then-global traversal for the active localization loader and its
+  poison policy.
 - [Complexity antipatterns and refactoring strategies][complexity-guide]
   describes code-health risks and refactoring responses.
 - [Cucumber-rs migration and async patterns][cucumber-async]
@@ -206,5 +209,6 @@
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
 [fluent-guide]: localizable-rust-libraries-with-fluent.md
+[loader-access]: developers-guide.md#canonical-localization-loader-access
 [rfc-0001]: rfcs/rfc-0001-explicit-step-library-scopes.md
 [rfc-0002]: rfcs/rfc-0002-named-step-argument-binding.md

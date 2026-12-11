@@ -126,6 +126,16 @@ The generated scenario runner and the parser-neutral runner already call the
 wrapper; only direct callers that relied on the warning need to switch. A
 rejected value's destructor panic is still logged.
 
+### Poisoned localization state renders fixed fallback text
+
+`message`, `message_with_args`, and the `StepError` and `ExecutionError`
+`Display` output previously recovered a poisoned global localization lock and
+rendered the localized string. They now render the fixed text
+`localization state is poisoned`. `select_localizations` and
+`current_languages` continue to report `LocalizationError::Poisoned`, and a
+thread-local `ScopedLocalization` override still takes precedence. See the
+[developer guide](developers-guide.md#canonical-localization-loader-access).
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in
