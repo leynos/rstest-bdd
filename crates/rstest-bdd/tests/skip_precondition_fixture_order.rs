@@ -18,6 +18,10 @@ fn unavailable_resource() -> Result<u8, String> { Err("fixture failed".to_owned(
 fn precondition_rejected() -> Result<(), String> { Err("precondition rejected".to_owned()) }
 
 /// A predicate that accepts the scenario.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the predicate must have the `fn() -> Result<(), E>` shape"
+)]
 fn precondition_passed() -> Result<(), String> { Ok(()) }
 
 /// A step that must not run when the predicate rejects or the fixture fails.
