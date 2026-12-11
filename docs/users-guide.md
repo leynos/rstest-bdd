@@ -101,6 +101,12 @@ scenarios. A `Rule` groups related scenarios under one business rule and may
 declare its own `Background` and tags. Advanced constructs such as data tables
 and doc strings provide structured or free‑form arguments to steps.
 
+In a Scenario Outline, each `<placeholder>` in step text, doc strings, and data
+table cells is replaced by the value in the matching `Examples` column. Values
+are inserted once and never rescanned, so a value that itself looks like a
+placeholder, such as `<none>`, reaches the step verbatim. A placeholder that
+names no `Examples` column is a compile error.
+
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
 bullet after `Then` resolves to the same step definition as a `Then` step.
@@ -137,12 +143,6 @@ The `gherkin` parser treats a `Rule:` line that immediately follows a
 feature-level scenario with no steps as part of that scenario's description.
 The rule's scenarios are then parsed as feature-level cases. Give such a
 scenario at least one step, or keep the rule in its own feature file.
-
-In a Scenario Outline, each `<placeholder>` in step text, doc strings, and
-data-table cells is replaced by the value in the matching `Examples` column.
-Values are inserted once and never rescanned, so a value that itself looks like
-a placeholder, such as `<none>`, reaches the step verbatim. A placeholder that
-names no `Examples` column is a compile error.
 
 ### Example feature file
 
