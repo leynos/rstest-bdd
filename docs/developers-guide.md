@@ -4997,9 +4997,13 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   `--locked --offline` and cannot fetch a missing package themselves. A direct
   `cargo nextest run` against a cold cache therefore fails in its setup
   scripts; run `make prefetch-fixture-deps` first, or go through `make test`,
-  which does. Without it the baseline fails, because nothing has downloaded the
-  crates the fixture lockfiles pin (`proc-macro-error-attr3` was the crate that
-  surfaced it).
+  which does. A direct run also requires `uv` and Python 3.14 on the host,
+  because every setup command launches the validator through
+  `uv run --no-project --offline --python 3.14` (`.config/nextest.toml`,
+  [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)).
+  Without it the baseline fails, because nothing has downloaded the crates the
+  fixture lockfiles pin (`proc-macro-error-attr3` was the crate that surfaced
+  it).
 - One `make test` validates this cache once, not once per Nextest invocation.
   The suite starts four Nextest runs (two preparation passes and the two
   matching test passes), and Nextest applies the default profile's setup
@@ -5023,11 +5027,16 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   direct `cargo nextest run`, the coverage lanes, and the mutation lane have no
   receipt, so their setup commands run the same locked, offline fetch as
   before. A missing, unreadable, or mismatched receipt revalidates offline
-  rather than skipping. The owner, setup mode, and effect boundary are separate
-  modules (`validate_fixture_cache.py`, `fixture_cache_setup.py`, and
-  `fixture_cache_reporting.py`) joined by the injected context in
-  `fixture_cache_context.py`; receipt persistence and the watcher launch live in
-  `fixture_cache_effects.py` and enter through the context's
+  rather than skipping. The owner, setup mode, effect boundary, and reporting
+  are separate modules: `validate_fixture_cache.py` (owner and command line),
+  `fixture_cache_setup.py` (Nextest setup mode), `fixture_cache_effects.py`
+  (receipt persistence and watcher launch), and `fixture_cache_reporting.py`
+  (rendering only), joined by the injected context in
+  `fixture_cache_context.py`. The evidence lives in `fixture_cache_receipt.py`,
+  its configuration and fingerprint inputs in `fixture_cache_inputs.py`, the
+  strict JSON boundary and atomic write in `fixture_cache_receipt_io.py`, the
+  cleanup watcher in `receipt_cleanup.py`, and the shared readiness marker in
+  `fixture_cache_ready.py`. The publication effects enter through the context's
   `PublicationEffects`, and the launcher, clock, and sleep are parameters.
   Every build or test Cargo command the suite runs after the prefetch passes
   `--offline` explicitly, because `.cargo/config.toml`'s `[env]` default does

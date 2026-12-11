@@ -123,7 +123,7 @@ excluded from every size budget.
       preparation runs report a missing receipt); the recipe contract reader
       now skips target-specific assignments; a failed receipt write fails the
       owner.
-- [x] (2026-12-10) M3 (documents): ADR-0032, ADR-0030 amendment, developer
+- [x] (2026-12-10) M3 (documents): ADR-0033, ADR-0030 amendment, developer
       guide, design document, repository layout, and contents index written.
       Markdown lint and spelling pass.
 - [x] (2026-12-10) `make check-fmt` and `make test-workflow-contracts` pass
@@ -445,14 +445,14 @@ excluded from every size budget.
   change source replacement, registries, and environment defaults, so the
   receipt records their digest and a setup command rejects a mismatch. The
   write fingerprint covers them too, and the receipt schema rises to version 3.
-- **D15: the effect boundary is three composed units.** Persisting the receipt,
-  launching and awaiting the cleanup watcher, and reporting the outcome are
-  separate functions in `fixture_cache_effects.py`; `validate_all` composes
-  them, and `fixture_cache_reporting.py` only renders. The writer, launcher,
-  and receipt disposer enter through the context's `PublicationEffects`, the
-  launcher's clock and sleep are grouped in `CleanupEffects`, and the setup
-  mode and injected context live in `fixture_cache_setup.py` and
-  `fixture_cache_context.py`.
+- **D15: the effect boundary is two composed effects.** Receipt persistence and
+  the cleanup watcher launch are separate functions in
+  `fixture_cache_effects.py`; `validate_all` composes them with outcome
+  reporting from `fixture_cache_reporting.py`, which only renders. The writer,
+  launcher, and receipt disposer enter through the context's
+  `PublicationEffects`, the launcher's clock and sleep are grouped in
+  `CleanupEffects`, and the setup mode and injected context live in
+  `fixture_cache_setup.py` and `fixture_cache_context.py`.
 - **D16: the receipt boundary is property-tested.** `load_receipt` must return a
   receipt or raise `ReceiptError` for any JSON document, a written receipt must
   round-trip, and reuse must be accepted exactly when the compared fields
@@ -461,16 +461,17 @@ excluded from every size budget.
 
 ## Outcomes & retrospective
 
-The change delivers the accepted outcome: one `make test` invocation performs
-the nine locked, offline validations once, writes an invocation-scoped receipt,
-and all four Nextest passes reuse it while the Cargo home, manifests, and
-lockfiles match. In the real detached run the nine setup scripts in the first
-preparation pass passed in 0.306 s to 1.993 s each with no revalidation; the
-same nine took 1,817,675 ms (30m18s) in the owner's validation on the loaded
-host. The online prefetch took 809,238 ms and 2,713,572 ms in the two runs, and
-the detached validation took 1,817,675 ms; all figures include the host's
-package-cache lock and compile-admission waits and exclude nested fixture
-compilation and the timed tests. No fourfold saving is claimed.
+The implementation delivers the accepted outcome: one `make test` invocation
+performs the nine locked, offline validations once, writes an invocation-scoped
+receipt, and all four Nextest passes reuse it while the Cargo home, manifests,
+and lockfiles match. In the real detached run the nine setup scripts in the
+first preparation pass passed in 0.306 s to 1.993 s each with no revalidation;
+the same nine took 1,817,675 ms (30m18s) in the owner's validation on the
+loaded host. The online prefetch took 809,238 ms and 2,713,572 ms in the two
+runs, and the detached validation took 1,817,675 ms; all figures include the
+host's package-cache lock and compile-admission waits and exclude nested
+fixture compilation and the timed tests. No fourfold saving is claimed;
+delivery is pending the merge lifecycle while this plan remains in progress.
 
 A standalone `cargo nextest run` is unchanged in effect: no receipt is present,
 so every setup command runs the same locked offline fetch. The command-trace
@@ -567,7 +568,7 @@ Evidence collected so far:
   `test_validate_fixture_cache.py`, and the Makefile contract module: 32 passed.
 - `tests/workflow_contracts/fixture_cache_handoff_test.py` and the updated
   offline contract: 16 passed.
-- Full workflow contract gate: 457 passed.
+- Full workflow contract gate: 459 passed.
 - `make check-fmt`, `make markdownlint`, and `make spelling`: pass.
 
 Milestones:
