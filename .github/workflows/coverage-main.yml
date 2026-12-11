@@ -714,8 +714,9 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      # The parallel frontend, held equal to the pull-request lane's. mold is a
-      # Linux linker. An assigned RUSTFLAGS displaces `.cargo/config.toml`.
+      # The parallel frontend, held equal to the pull-request lane's. The
+      # linker flag is Linux-only. An assigned RUSTFLAGS displaces
+      # `.cargo/config.toml`.
       RUSTFLAGS: -D warnings -Zthreads=8
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
