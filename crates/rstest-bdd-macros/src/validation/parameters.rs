@@ -5,7 +5,7 @@
 
 use proc_macro2::TokenStream;
 
-use crate::utils::{errors::error_to_tokens, pattern::ident_matches_normalized};
+use crate::utils::pattern::ident_matches_normalized;
 
 /// Returns whether a function argument matches an Examples header.
 fn parameter_matches_header(arg: &syn::FnArg, header: &str) -> bool {
@@ -29,10 +29,11 @@ fn find_matching_parameter<'a>(
         .position(|arg| parameter_matches_header(arg, header))
     {
         sig.inputs.iter_mut().nth(pos).ok_or_else(|| {
-            error_to_tokens(&syn::Error::new(
+            syn::Error::new(
                 proc_macro2::Span::call_site(),
                 "position from earlier search exists",
-            ))
+            )
+            .into_compile_error()
         })
     } else {
         Err(create_parameter_mismatch_error(sig, header))
@@ -78,7 +79,7 @@ fn create_parameter_mismatch_error(sig: &syn::Signature, header: &str) -> TokenS
         "parameter `{header}` not found for scenario outline column. Available parameters: [{}]",
         available_params.join(", ")
     );
-    error_to_tokens(&syn::Error::new_spanned(sig, msg))
+    syn::Error::new_spanned(sig, msg).into_compile_error()
 }
 
 /// Process scenario outline examples and modify function parameters.
@@ -97,7 +98,7 @@ pub(crate) fn process_scenario_outline_examples(
                 proc_macro2::Span::call_site(),
                 format!("Duplicate header '{header}' found in examples table"),
             );
-            return Err(error_to_tokens(&err));
+            return Err(err.into_compile_error());
         }
     }
 

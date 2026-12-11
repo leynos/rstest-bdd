@@ -3,7 +3,6 @@
 //! Gathering them here keeps `try_scenario` from growing and keeps the
 //! `rstest` rule in one place.
 
-use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 
 use super::args::ScenarioArgs;
@@ -20,7 +19,7 @@ use super::args::ScenarioArgs;
 pub(super) fn build_scenario_diagnostics(
     args: &ScenarioArgs,
     item_fn: &syn::ItemFn,
-) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream> {
+) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream2> {
     let facts = crate::codegen::ScenarioFacts {
         is_async: item_fn.sig.asyncness.is_some(),
         attributes: crate::codegen::UserAttributes {
@@ -32,7 +31,7 @@ pub(super) fn build_scenario_diagnostics(
     // This rejection predates the diagnostics and is an error, so it must be
     // decided before either channel speaks (decision D9).
     if facts.is_async && args.harness.is_some() {
-        return Err(crate::codegen::scenario::reject_async_harness_error().into());
+        return Err(crate::codegen::scenario::reject_async_harness_error());
     }
     let resolutions =
         crate::codegen::SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
@@ -41,7 +40,7 @@ pub(super) fn build_scenario_diagnostics(
             facts,
         });
     if let Some(errors) = resolutions.errors() {
-        return Err(errors.into());
+        return Err(errors);
     }
     let warnings = resolutions.warning_tokens();
     Ok((resolutions, warnings))
