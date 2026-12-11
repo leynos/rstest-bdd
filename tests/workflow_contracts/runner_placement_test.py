@@ -225,8 +225,13 @@ def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
     The expectations are derived from the file, and the values compared are read
     out of the workflows, so moving the pin without moving a lane fails here.
     """
-    include = _job("ci.yml", "build-test")["strategy"]["matrix"]["include"]
-    in_ci = {row["rust-toolchain"] for row in include}
+    strategy = _job("ci.yml", "build-test").get("strategy")
+    assert isinstance(strategy, dict), "ci.yml:build-test must declare strategy"
+    matrix = strategy.get("matrix")
+    assert isinstance(matrix, dict), "ci.yml:build-test must declare a matrix"
+    include = matrix.get("include")
+    assert isinstance(include, list), "ci.yml:build-test matrix must declare include"
+    in_ci = {row["rust-toolchain"] for row in include if isinstance(row, dict)}
     assert in_ci == {PINNED_CHANNEL, WINDOWS_TOOLCHAIN}, (
         f"ci.yml:build-test names {sorted(in_ci)}; rust-toolchain.toml pins "
         f"{PINNED_CHANNEL}"
@@ -236,10 +241,15 @@ def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
             encoding="utf-8"
         )
     )
+    assert isinstance(coverage, dict), "coverage-main.yml must parse to a mapping"
+    jobs = coverage.get("jobs")
+    assert isinstance(jobs, dict), "coverage-main.yml must declare jobs"
     named = {
         job["env"]["RUST_TOOLCHAIN"]
-        for job in coverage["jobs"].values()
-        if "RUST_TOOLCHAIN" in (job.get("env") or {})
+        for job in jobs.values()
+        if isinstance(job, dict)
+        and isinstance(job.get("env"), dict)
+        and "RUST_TOOLCHAIN" in job["env"]
     }
     assert named, "coverage-main.yml must name its toolchain through RUST_TOOLCHAIN"
     assert named <= {PINNED_CHANNEL, WINDOWS_TOOLCHAIN}, (
