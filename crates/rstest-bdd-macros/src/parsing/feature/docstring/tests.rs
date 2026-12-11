@@ -27,41 +27,26 @@ const INVALID_TOKEN_CHARS: &[char] = &[
 
 /// Parse a one-step feature and return the step's raw `gherkin` docstring.
 ///
+/// `body` is inserted after the delimiter line and closed by the literal
+/// `"""` line. When it is `None`, the delimiter line is emitted alone, which
+/// covers same-line docstrings.
+///
 /// # Errors
 ///
 /// Returns a diagnostic string when the generated feature does not parse
 /// or the step carries no docstring.
-fn parse_docstring(delimiter_line: &str, body: &str) -> Result<String, String> {
+fn parse_docstring(delimiter_line: &str, body: Option<&str>) -> Result<String, String> {
+    let content = body.map_or_else(String::new, |body| format!("{body}      \"\"\"\n"));
     let source = format!(
         concat!(
             "Feature: f\n",
             "  Scenario: s\n",
             "    Given a step\n",
             "      {delimiter_line}\n",
-            "{body}",
-            "      \"\"\"\n",
+            "{content}",
         ),
         delimiter_line = delimiter_line,
-        body = body,
-    );
-    first_docstring(&parse_feature(&source)?)
-}
-
-/// Parse a one-step feature whose docstring opens and closes on one line.
-///
-/// # Errors
-///
-/// Returns a diagnostic string when the generated feature does not parse
-/// or the step carries no docstring.
-fn parse_same_line_docstring(delimiter_line: &str) -> Result<String, String> {
-    let source = format!(
-        concat!(
-            "Feature: f\n",
-            "  Scenario: s\n",
-            "    Given a step\n",
-            "      {delimiter_line}\n",
-        ),
-        delimiter_line = delimiter_line,
+        content = content,
     );
     first_docstring(&parse_feature(&source)?)
 }
@@ -93,8 +78,8 @@ fn annotated_docstrings_match_bare_ones(
     #[case] delimiter_line: &str,
     #[case] body: &str,
 ) -> Result<(), String> {
-    let bare = parse_docstring("\"\"\"", body)?;
-    let annotated = parse_docstring(delimiter_line, body)?;
+    let bare = parse_docstring("\"\"\"", Some(body))?;
+    let annotated = parse_docstring(delimiter_line, Some(body))?;
     assert!(
         bare.starts_with('\n') && bare.ends_with('\n'),
         "the bare form must start and end with a newline: {bare:?}"
@@ -152,8 +137,8 @@ fn other_first_lines_are_kept(#[case] first_line: &str) {
 
 #[test]
 fn same_line_annotation_matches_the_same_line_bare_form() -> Result<(), String> {
-    let bare = parse_same_line_docstring("\"\"\"\"\"\"")?;
-    let annotated = parse_same_line_docstring("\"\"\"json\"\"\"")?;
+    let bare = parse_docstring("\"\"\"\"\"\"", None)?;
+    let annotated = parse_docstring("\"\"\"json\"\"\"", None)?;
     assert_eq!(
         bare, "",
         "the same-line bare docstring must be empty: {bare:?}"
@@ -183,9 +168,9 @@ proptest! {
         } else {
             format!("\"\"\"{token}; {parameters}")
         };
-        let bare = parse_docstring("\"\"\"", BODY)
+        let bare = parse_docstring("\"\"\"", Some(BODY))
             .expect("the bare form must parse");
-        let annotated = parse_docstring(&delimiter_line, BODY)
+        let annotated = parse_docstring(&delimiter_line, Some(BODY))
             .expect("the annotated form must parse");
         prop_assert_eq!(
             annotated,
