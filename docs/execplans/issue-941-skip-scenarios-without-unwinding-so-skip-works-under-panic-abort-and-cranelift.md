@@ -212,8 +212,8 @@ in the normal unwinding test suite.
   override were dropped, leaving the lane vacuously green. With
   `--include-ignored` the unwind build runs the guard and fails it, while the
   normal suite leaves the ignored test alone.
-- Tolerance review: the final code change measured 2637 net lines against the
-  900-line tolerance, and documentation 397 net lines against 350. The excess
+- Tolerance review: the final code change measured 2625 net lines against the
+  900-line tolerance, and documentation 398 net lines against 350. The excess
   is acceptance-driven coverage added after the estimate: the async
   returned-skip scenario, the hinted-return coverage, the collector parity
   rows, the language-server argument seam, the harness and outline abort
@@ -234,10 +234,10 @@ reports 21 passed under abort semantics, including the
 the async wrapper and the parser-neutral runner. The policy matrix runs all
 eight `fail_on_skipped`/`@allow_skipped`/route combinations, the property tests
 vary predicate outcomes, reasons and every `StepError` variant, and trybuild
-pins the new `skip_unless` compile-time surface. Stable rustdoc does not
-enforce `compile_fail` error numbers, so `make test-doc-compile-fail` checks
-the two E0034 examples with the pinned nightly rustdoc, and the Linux tools
-lane runs it. The opt-in Cranelift smoke lane passes.
+pins the new `skip_unless` compile-time surface. Stable rustdoc does not enforce
+`compile_fail` error numbers, so `make test-doc-compile-fail` checks the two
+E0034 examples with the pinned nightly rustdoc, and the Linux tools lane runs
+it. The opt-in Cranelift smoke lane passes.
 
 CodeRabbit's pre-merge checks drove the final round: migration-guide and
 CHANGELOG entries, developers'-guide bridge and ordering notes, property tests,

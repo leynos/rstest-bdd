@@ -220,53 +220,53 @@ pub(super) fn assemble_test_tokens_with_harness(
     let tag_literals = &literals.tag_literals;
 
     quote! {
-        #constants
+            #constants
 
-        #precondition_prelude
+            #precondition_prelude
 
-        let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
-            __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
-            __RSTEST_BDD_SCENARIO_LINE,
-            vec![#(#tag_literals.to_string()),*],
-        );
-
-// The body is written once, in async form. The harness chooses how
-        // to drive it and reports that choice as the run mode, which the step
-        // loop passes to each step so that a harness which awaits the body
-        // runs async steps natively.
-        let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
-            move |
-                __rstest_bdd_harness_context: #harness_context_ty,
-                __rstest_bdd_run_mode: #harness_crate::RunMode,
-            | async move {
-                #closure_body
-            }
-        );
-
-        let __rstest_bdd_request = #harness_crate::ScenarioRunRequest::new(
-            __rstest_bdd_harness_metadata,
-            __rstest_bdd_runner,
-        );
-
-        let __rstest_bdd_harness = <#harness_path as Default>::default();
-        <#harness_path as #harness_crate::HarnessAdapter>::run(
-            &__rstest_bdd_harness,
-            __rstest_bdd_request,
-        )
-        .unwrap_or_else(|err| {
-            let feature_path = __RSTEST_BDD_FEATURE_PATH;
-            let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
-            let harness_type = std::any::type_name::<#harness_path>();
-            let err = err.with_scenario_context(feature_path, scenario_name);
-            #harness_crate::tracing::error!(
-                %harness_type,
-                %feature_path,
-                %scenario_name,
-                %err,
-                "harness failed to initialize scenario"
+            let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
+                __RSTEST_BDD_FEATURE_PATH,
+                __RSTEST_BDD_SCENARIO_NAME,
+                __RSTEST_BDD_SCENARIO_LINE,
+                vec![#(#tag_literals.to_string()),*],
             );
-            panic!("harness failed to initialize scenario: {err}")
-        })
-    }
+
+    // The body is written once, in async form. The harness chooses how
+            // to drive it and reports that choice as the run mode, which the step
+            // loop passes to each step so that a harness which awaits the body
+            // runs async steps natively.
+            let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
+                move |
+                    __rstest_bdd_harness_context: #harness_context_ty,
+                    __rstest_bdd_run_mode: #harness_crate::RunMode,
+                | async move {
+                    #closure_body
+                }
+            );
+
+            let __rstest_bdd_request = #harness_crate::ScenarioRunRequest::new(
+                __rstest_bdd_harness_metadata,
+                __rstest_bdd_runner,
+            );
+
+            let __rstest_bdd_harness = <#harness_path as Default>::default();
+            <#harness_path as #harness_crate::HarnessAdapter>::run(
+                &__rstest_bdd_harness,
+                __rstest_bdd_request,
+            )
+            .unwrap_or_else(|err| {
+                let feature_path = __RSTEST_BDD_FEATURE_PATH;
+                let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
+                let harness_type = std::any::type_name::<#harness_path>();
+                let err = err.with_scenario_context(feature_path, scenario_name);
+                #harness_crate::tracing::error!(
+                    %harness_type,
+                    %feature_path,
+                    %scenario_name,
+                    %err,
+                    "harness failed to initialize scenario"
+                );
+                panic!("harness failed to initialize scenario: {err}")
+            })
+        }
 }

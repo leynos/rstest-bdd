@@ -151,11 +151,8 @@ pub(super) fn generate_code_components_outline(
 ) -> CodeComponents {
     let common = generate_common_components(driver, return_kind, scope, skip_unless);
     let guard_with_skip = skip_unless.is_some();
-    let step_executor_loop = generate_step_executor_loop_outline(
-        &driver.step_call(),
-        all_rows_steps,
-        guard_with_skip,
-    );
+    let step_executor_loop =
+        generate_step_executor_loop_outline(&driver.step_call(), all_rows_steps, guard_with_skip);
     let precondition_steps = if skip_unless.is_some() {
         generate_outline_steps_declaration(all_rows_steps)
     } else {

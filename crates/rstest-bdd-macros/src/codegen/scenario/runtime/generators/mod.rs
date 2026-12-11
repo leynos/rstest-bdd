@@ -13,10 +13,7 @@ mod scenario;
 mod step;
 mod step_loop;
 
-pub(super) use outline::{
-    generate_outline_steps_declaration,
-    generate_step_executor_loop_outline,
-};
+pub(super) use outline::{generate_outline_steps_declaration, generate_step_executor_loop_outline};
 pub(super) use scenario::{
     PassRecording,
     generate_scenario_guard,

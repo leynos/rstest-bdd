@@ -11,7 +11,6 @@ use quote::quote;
 use super::step_loop::{StepCall, generate_step_result_handler};
 use crate::codegen::scenario::helpers::ProcessedStepTokens;
 
-
 /// Generates the per-row step arrays shared by the loop and declaration forms.
 fn generate_row_arrays(all_rows_steps: &[ProcessedStepTokens]) -> Vec<TokenStream2> {
     all_rows_steps
