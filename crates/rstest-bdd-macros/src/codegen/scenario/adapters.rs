@@ -77,3 +77,25 @@ pub(super) fn generate_trait_assertions(
         #attributes_assertion
     }
 }
+
+/// Generate a sibling assertion constraining the `skip_unless` predicate.
+///
+/// The test function itself is only type-checked when the test harness
+/// compiles it, so a predicate with the wrong signature could otherwise pass a
+/// non-test build. This sibling function takes the predicate's return type
+/// directly, forcing the compiler to check `fn() -> Result<(), E>` with
+/// `E: Display` wherever the scenario is expanded.
+pub(super) fn generate_skip_unless_assertion(predicate: Option<&syn::Path>) -> TokenStream2 {
+    let Some(predicate) = predicate else {
+        return TokenStream2::new();
+    };
+    quote! {
+        const _: () = {
+            fn __assert_skip_unless<T: ::core::fmt::Display>(
+                _skip_unless: fn() -> ::core::result::Result<(), T>,
+            ) {
+            }
+            fn __call() { __assert_skip_unless(#predicate); }
+        };
+    }
+}

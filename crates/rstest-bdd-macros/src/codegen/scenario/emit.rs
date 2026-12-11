@@ -11,7 +11,12 @@ use std::borrow::Cow;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{ScenarioConfig, boundary::finalize_scenario_signature, runtime::ScenarioMetadata};
+use super::{
+    ScenarioConfig,
+    adapters::generate_skip_unless_assertion,
+    boundary::finalize_scenario_signature,
+    runtime::ScenarioMetadata,
+};
 use crate::codegen::SharedPolicyDiagnostics;
 
 /// Project the per-scenario metadata both generators feed to the runtime.
@@ -71,12 +76,14 @@ pub(super) fn emit_scenario_test(
     } = emit;
     let (trait_assertions, test_attrs, underscore_expect, body) =
         finalize_scenario_signature(config, resolutions, signature, body);
+    let skip_unless_assertion = generate_skip_unless_assertion(config.skip_unless);
     let fallback_diagnostics = config.fallback_diagnostics;
     let attrs = config.attrs;
     let vis = config.vis;
     quote! {
         #fallback_diagnostics
         #trait_assertions
+        #skip_unless_assertion
         #test_attrs
         #(#case_attrs)*
         #(#attrs)*

@@ -1,11 +1,19 @@
 error[E0308]: mismatched types
+  --> tests/fixtures_macros/scenario_skip_unless_wrong_signature.rs:16:50
+   |
+16 | #[scenario(path = "basic.feature", skip_unless = available)]
+   | -------------------------------------------------^^^^^^^^^--
+   | |                                                |
+   | |                                                expected fn pointer, found fn item
+   | arguments to this function are incorrect
+   |
+   = note: expected fn pointer `fn() -> Result<(), _>`
+                 found fn item `fn() -> bool {available}`
+note: function defined here
   --> tests/fixtures_macros/scenario_skip_unless_wrong_signature.rs:16:1
    |
 16 | #[scenario(path = "basic.feature", skip_unless = available)]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bool`, found `Result<_, _>`
-   |
-   = note: expected type `bool`
-              found enum `Result<_, _>`
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 For more information about this error, try `rustc --explain E0308`.
