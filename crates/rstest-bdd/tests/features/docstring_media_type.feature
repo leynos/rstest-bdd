@@ -1,6 +1,14 @@
 Feature: Docstring media types
   A media type after the opening delimiter is not part of the docstring.
 
+  Background:
+    Given the background docstring is journalled
+      """json
+      {
+        "id": 7
+      }
+      """
+
   Scenario: Annotated docstrings match bare ones
     Given the bare docstring is journalled
       """

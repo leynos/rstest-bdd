@@ -1,9 +1,10 @@
 //! Compile-time fixture validating media-type annotated docstrings expand.
 //!
 //! The scenario parses one feature containing bare, `"""json` and
-//! `"""application/json; charset=utf-8` docstrings. Macro expansion runs
-//! `strip_media_type` over each of them, so a successful compile proves the
-//! annotated forms produce the same expansion shape as the bare form.
+//! `"""application/json; charset=utf-8` docstrings, so a successful compile
+//! proves the annotated forms do not break macro expansion. Runtime
+//! equivalence with the bare form is asserted by the behavioural test
+//! `tests/docstring_media_type.rs`; this fixture does not observe the value.
 use rstest_bdd_macros::{given, scenario};
 
 #[given("a docstring is journalled")]

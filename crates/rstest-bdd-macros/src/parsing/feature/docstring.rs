@@ -38,23 +38,24 @@ use gherkin::{Feature, GherkinEnv, Step};
 /// form. Bare delimiters, closing delimiters, description lines, and body
 /// content are left untouched.
 ///
-/// When the source does not parse, it is returned unchanged so the caller's
-/// parse reports the original diagnostic.
+/// # Errors
+///
+/// Returns the parser error when `source` is not valid Gherkin. The caller
+/// reports it with the feature path and runs the Examples validation over the
+/// original source.
 ///
 /// # Examples
 ///
 /// ```rust,ignore
 /// let source = "Given a step\n  \"\"\"json\n  body\n  \"\"\"\n";
 /// assert_eq!(
-///     strip_media_type_from_source(source),
+///     strip_media_type_from_source(source)?,
 ///     "Given a step\n  \"\"\"\n  body\n  \"\"\"\n",
 ///     "the annotation is removed and the body is left for gherkin to dedent"
 /// );
 /// ```
-pub(crate) fn strip_media_type_from_source(source: &str) -> String {
-    let Ok(feature) = Feature::parse(source, GherkinEnv::default()) else {
-        return source.to_owned();
-    };
+pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
+    let feature = Feature::parse(source, GherkinEnv::default())?;
     let annotated = annotated_opener_lines(&feature);
     let mut output = String::with_capacity(source.len());
     for (index, raw) in source.split_inclusive('\n').enumerate() {
@@ -66,7 +67,7 @@ pub(crate) fn strip_media_type_from_source(source: &str) -> String {
             output.push_str(raw);
         }
     }
-    output
+    Ok(output)
 }
 
 /// Line numbers of docstring openers that carry a media-type annotation.

@@ -3973,7 +3973,10 @@ remains content.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
-the parser computed from their original content.
+the parser computed from their original content. The rewrite returns the parser
+error rather than a silently unchanged string; the loader maps it to the
+diagnostic that names the feature file, after running the Examples validation
+over the original source.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

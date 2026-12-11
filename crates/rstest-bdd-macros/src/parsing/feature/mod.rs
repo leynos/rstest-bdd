@@ -133,6 +133,39 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
     }
 }
 
+/// Build the diagnostic for a feature file that cannot be read.
+fn read_diagnostic(feature_path: &Path, error: &std::io::Error) -> proc_macro2::TokenStream {
+    let msg = format!(
+        "failed to parse feature file {}: {error}",
+        feature_path.display()
+    );
+    error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
+}
+
+/// Build the diagnostic for a feature source that does not parse.
+///
+/// Surfaces the Examples validation over the original source first, because
+/// that diagnostic is more specific than the parser's.
+fn parse_diagnostic(
+    feature_path: &Path,
+    source: &str,
+    error: &gherkin::ParseError,
+) -> proc_macro2::TokenStream {
+    #[cfg(feature = "compile-time-validation")]
+    {
+        if let Err(validation_err) = validate_examples_in_feature_text(FeatureText::new(source)) {
+            return validation_err;
+        }
+    }
+    #[cfg(not(feature = "compile-time-validation"))]
+    let _ = source;
+    let msg = format!(
+        "failed to parse feature file {}: {error}",
+        feature_path.display()
+    );
+    error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
+}
+
 /// Parse and load a feature file from the given path.
 ///
 /// Emits a compile-time error (as tokens) when the feature path does not exist
@@ -163,29 +196,12 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
-    let source = std::fs::read_to_string(&feature_path).map_err(|err| {
-        let msg = format!(
-            "failed to parse feature file {}: {err}",
-            feature_path.display()
-        );
-        error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
-    })?;
-    let rewritten = docstring::strip_media_type_from_source(&source);
-    let feature = Feature::parse(&rewritten, GherkinEnv::default()).map_err(|err| {
-        #[cfg(feature = "compile-time-validation")]
-        {
-            if let Err(validation_err) =
-                validate_examples_in_feature_text(FeatureText::new(&source))
-            {
-                return validation_err;
-            }
-        }
-        let msg = format!(
-            "failed to parse feature file {}: {err}",
-            feature_path.display()
-        );
-        error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
-    })?;
+    let source = std::fs::read_to_string(&feature_path)
+        .map_err(|err| read_diagnostic(&feature_path, &err))?;
+    let rewritten = docstring::strip_media_type_from_source(&source)
+        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
+    let feature = Feature::parse(&rewritten, GherkinEnv::default())
+        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
 
     let key = canonical.unwrap_or_else(|| feature_path.clone());
     // Recover from a poisoned lock: the cache only holds parsed features,
