@@ -31,7 +31,7 @@ mod resolver;
 
 // Re-exported so callers keep naming the boundary module; the resolver is a
 // child so neither file crosses the line budget on its own.
-pub(super) use resolver::{canonical_path, requires_directory};
+pub(super) use resolver::{canonical_path, requires_directory, split_volume};
 
 /// The number of symbolic links one path may traverse.
 ///
@@ -86,95 +86,140 @@ pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
 ///
 /// Returns the operating system's error when the directory cannot be created
 /// or opened.
-pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> { create_below_ancestor(path) }
+pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> { create_components(path) }
 
-/// Create `path` and every missing component beneath the nearest open handle.
+/// Create `path` component by component beneath the volume capability.
 ///
-/// The search climbs from `path` until a directory opens, then creates each
-/// missing component relative to the handle it reached and descends into it.
-/// No step names an ambient path: the only ambient moment is opening the
-/// nearest existing ancestor, which is the boundary's whole purpose.
+/// Each component is opened when it exists and created when it does not, so a
+/// later `..` ascends through a directory that exists by construction. This is
+/// the ordered semantics `std::fs::create_dir_all` has, including a missing
+/// component before `..`: `/tmp/missing/../stamp` creates `missing` and returns
+/// `/tmp/stamp`. No step names an ambient path after the volume root is
+/// opened.
 ///
 /// # Errors
 ///
-/// As [`create_dir_all`]. A path that cannot be made absolute, or a component
-/// that exists as a file, is reported rather than skipped.
-fn create_below_ancestor(path: &Path) -> io::Result<Dir> {
-    let (mut directory, mut missing) = nearest_existing_ancestor(path)?;
-    for name in missing.drain(..) {
-        directory = create_and_enter(&directory, &name)?;
+/// As [`create_dir_all`]. A component that exists as a file is reported as
+/// `NotADirectory` rather than skipped.
+fn create_components(path: &Path) -> io::Result<Dir> {
+    let absolute = std::path::absolute(path)?;
+    let Some((volume, components)) = split_volume(&absolute) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path {} has no volume root", absolute.display()),
+        ));
+    };
+    let mut creation = Creation {
+        resolved: volume.clone(),
+        directory: open_dir(&volume)?,
+    };
+    for component in components {
+        creation.step(&component)?;
     }
-    Ok(directory)
+    Ok(creation.directory)
 }
 
-/// Open the nearest existing ancestor of `path`, with the names to create.
-///
-/// The names are returned outermost first, the order they must be created in.
-///
-/// # Errors
-///
-/// As [`create_dir_all`]: a path with no root to climb to, or a fault other
-/// than absence, is reported rather than skipped.
-fn nearest_existing_ancestor(path: &Path) -> io::Result<(Dir, Vec<OsString>)> {
-    let mut missing = Vec::new();
-    let mut current = path.to_path_buf();
-    loop {
-        match open_dir(&current) {
-            Ok(directory) => {
-                missing.reverse();
-                return Ok((directory, missing));
-            }
-            Err(error) => {
-                let (parent, name) = climb_step(&current, error)?;
-                missing.push(name);
-                current = parent;
-            }
+/// One component-by-component creation, holding the handle reached so far.
+struct Creation {
+    /// The resolved prefix, used to reopen a parent after `..`.
+    resolved: PathBuf,
+    /// The capability on `resolved`.
+    directory: Dir,
+}
+
+impl Creation {
+    /// Apply one component in order.
+    ///
+    /// A symbolic link is followed with the operating system's own rules
+    /// before it is entered: the capability refuses an absolute target, and
+    /// the link's filesystem meaning is what a later `..` must step from.
+    ///
+    /// # Errors
+    ///
+    /// As [`create_dir_all`].
+    fn step(&mut self, component: &OsStr) -> io::Result<()> {
+        if component == OsStr::new("..") {
+            return self.ascend();
+        }
+        if component == OsStr::new(".") {
+            return Ok(());
+        }
+        let logical = self.resolved.join(component);
+        if self.is_symlink(component)? {
+            return self.follow(&logical);
+        }
+        self.directory = open_or_create(&self.directory, component)?;
+        self.resolved = logical;
+        Ok(())
+    }
+
+    /// Whether `component` below the current directory is a symbolic link.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read error when the entry cannot be examined.
+    fn is_symlink(&self, component: &OsStr) -> io::Result<bool> {
+        match self.directory.symlink_metadata(component) {
+            Ok(metadata) => Ok(metadata.file_type().is_symlink()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
         }
     }
+
+    /// Follow a symbolic link to the directory it names.
+    ///
+    /// # Errors
+    ///
+    /// Returns the resolution error for a dangling link, and
+    /// [`io::ErrorKind::NotADirectory`] when the target is not a directory.
+    fn follow(&mut self, logical: &Path) -> io::Result<()> {
+        let target = canonical_path(logical)?;
+        self.directory = open_dir(&target)?;
+        self.resolved = target;
+        Ok(())
+    }
+
+    /// Apply a `..` from the filesystem meaning of the resolved path.
+    ///
+    /// `resolved` is canonical after a followed link, so its parent is the
+    /// parent the operating system would name; a lexical pop of the link's
+    /// spelling would step from the wrong directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error when the parent cannot be opened.
+    fn ascend(&mut self) -> io::Result<()> {
+        let Some(parent) = self.resolved.parent() else {
+            // The volume root is the one `..` that names itself.
+            return Ok(());
+        };
+        self.directory = open_dir(parent)?;
+        self.resolved = parent.to_path_buf();
+        Ok(())
+    }
 }
 
-/// The parent spelling and missing name for one step of the ancestor climb.
-///
-/// A fault other than absence, a path with no final name, or a path with no
-/// parent is returned unchanged: the climb has nothing left to try.
+/// Open `name` below `directory`, creating it first when it is absent.
 ///
 /// # Errors
 ///
-/// Returns `error` when the step cannot be taken.
-fn climb_step(current: &Path, error: io::Error) -> io::Result<(PathBuf, OsString)> {
-    if error.kind() != io::ErrorKind::NotFound {
-        return Err(error);
+/// Returns the operating system's error when the entry exists but is not a
+/// directory, or when creation and the reopen both fail.
+fn open_or_create(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
+    match directory.open_dir(name) {
+        Ok(child) => Ok(child),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match directory.create_dir(name) {
+                Ok(()) => (),
+                // Another creator won the race; the directory is what was
+                // wanted.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(error),
+            }
+            directory.open_dir(name)
+        }
+        Err(error) => Err(error),
     }
-    let Some(name) = current.file_name().map(OsStr::to_os_string) else {
-        return Err(error);
-    };
-    let Some(parent) = current.parent() else {
-        return Err(error);
-    };
-    // A one-component relative path has an empty parent, which names this
-    // process's directory; the operating system cannot open "".
-    let parent = if parent.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        parent.to_path_buf()
-    };
-    Ok((parent, name))
-}
-
-/// Create `name` below `directory` and open what it created.
-///
-/// # Errors
-///
-/// Returns the operating system's error when the name cannot be created (for
-/// instance because a file is in the way) or reopened.
-fn create_and_enter(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
-    match directory.create_dir(name) {
-        Ok(()) => (),
-        // Another creator won the race; the directory is what was wanted.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(error) => return Err(error),
-    }
-    directory.open_dir(name)
 }
 
 /// The metadata of `path`, following symbolic links with the operating
@@ -223,6 +268,8 @@ pub(super) fn read_to_string(path: &Path) -> io::Result<String> {
     parent.read_to_string(&name)
 }
 
+#[cfg(test)]
+mod create_tests;
 #[cfg(test)]
 mod prop_tests;
 #[cfg(test)]

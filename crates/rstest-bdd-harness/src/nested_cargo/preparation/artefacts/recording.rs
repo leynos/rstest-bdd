@@ -13,6 +13,7 @@
 //! recoverable from the other, which is why both are recorded.
 
 use std::{
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
@@ -154,7 +155,19 @@ fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<Str
         .collect();
     for unit in layout::record_directories_within(&opened, store)? {
         let unit_path = store.join(&unit);
-        let entries = layout::names_in(&opened.open_dir(&unit)?)?;
+        let entries = match opened.open_dir(&unit) {
+            Ok(directory) => layout::names_in(&directory)?,
+            // The store listed a symbolic link whose directory lies outside
+            // itself; the capability refuses to follow it. The baseline read
+            // the records through that link, so the authority boundary
+            // resolves it rather than declaring the store unreadable. The
+            // target text is read through the listing capability; only a
+            // relative target needs the store's logical path.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                outward_record_entries(&opened, &unit, &unit_path)?
+            }
+            Err(error) => return Err(error),
+        };
         names.extend(
             entries
                 .iter()
@@ -162,6 +175,25 @@ fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<Str
         );
     }
     Ok(names)
+}
+
+/// The record entries an outward-linked record directory holds.
+///
+/// The link's target text is read through the store capability that listed it,
+/// so a replaced profile cannot substitute a different link; only a relative
+/// target needs the store's logical path to resolve it.
+///
+/// # Errors
+///
+/// Returns the link read error, or the read error from the target listing.
+fn outward_record_entries(opened: &Dir, unit: &OsStr, unit_path: &Path) -> io::Result<Vec<String>> {
+    let link = opened.read_link_contents(unit)?;
+    let target = if link.is_absolute() {
+        link
+    } else {
+        unit_path.join(link)
+    };
+    layout::names_in(&authority::open_dir(&target)?)
 }
 
 /// Record the artefact names a freshly prepared family vouches for.

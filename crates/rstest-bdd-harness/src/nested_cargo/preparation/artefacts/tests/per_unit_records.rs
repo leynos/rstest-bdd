@@ -69,3 +69,108 @@ fn removing_one_record_from_a_per_unit_store_fails_the_gate() -> std::io::Result
     );
     Ok(())
 }
+
+/// A unit record in the profile root itself is listed.
+///
+/// A `.d` file directly in the profile makes the discovery walk record the
+/// profile as a unit directory. The relative path below the profile handle is
+/// then empty, and reopening it must mean the root handle rather than an empty
+/// name the operating system rejects.
+#[test]
+fn a_unit_record_in_the_profile_root_is_listed() -> std::io::Result<()> {
+    let profile = tempfile::tempdir()?;
+    fs::write(profile.path().join("unit.d"), b"dep-info")?;
+    fs::write(profile.path().join("libunit.rlib"), b"unit")?;
+    let root = super::super::super::authority::open_dir(profile.path())?;
+    let layout = super::super::super::layout::Layout {
+        units: vec![profile.path().to_path_buf()],
+        fingerprints: Vec::new(),
+    };
+
+    let names = super::super::recording::recorded_names(&root, profile.path(), &layout, &[])?;
+
+    assert!(
+        names.contains(&"libunit.rlib".to_owned()),
+        "a root-level unit's output must be recorded: {names:?}"
+    );
+    Ok(())
+}
+
+/// A record directory linked to another tree is read through the boundary.
+///
+/// Discovery accepts a symbolic link whose target is a directory, including
+/// one outside the store. The store capability refuses to follow that link, so
+/// recording must resolve it through the authority boundary, as the baseline
+/// did, instead of declaring the store unreadable.
+#[cfg(unix)]
+#[test]
+fn an_outward_record_directory_link_is_read_through_the_boundary() -> std::io::Result<()> {
+    let outside = tempfile::tempdir()?;
+    let profile = tempfile::tempdir()?;
+    let store = profile.path().join(".fingerprint");
+    fs::create_dir_all(&store)?;
+    let records = outside.path().join("unit-0123456789abcdef");
+    fs::create_dir_all(&records)?;
+    fs::write(records.join("lib-unit"), b"record")?;
+    std::os::unix::fs::symlink(&records, store.join("unit-0123456789abcdef"))?;
+    let root = super::super::super::authority::open_dir(profile.path())?;
+    let layout = super::super::super::layout::Layout {
+        units: Vec::new(),
+        fingerprints: vec![store],
+    };
+
+    let names = super::super::recording::recorded_names(&root, profile.path(), &layout, &[])?;
+
+    assert!(
+        names.contains(&".fingerprint/unit-0123456789abcdef/lib-unit".to_owned()),
+        "a record reached through an outward link must be recorded: {names:?}"
+    );
+    Ok(())
+}
+
+/// An outward record link is read from the handle that listed it.
+///
+/// The profile is moved after its handle is opened and a replacement is put at
+/// the logical path. Recording through the handle must list the original
+/// tree's link target; reopening the logical path would read the replacement.
+#[cfg(unix)]
+#[test]
+fn an_outward_record_link_is_read_from_the_handle_that_listed_it() -> std::io::Result<()> {
+    let outside = tempfile::tempdir()?;
+    let original = outside.path().join("original");
+    fs::create_dir_all(&original)?;
+    fs::write(original.join("lib-original"), b"record")?;
+    let replacement = outside.path().join("replacement");
+    fs::create_dir_all(&replacement)?;
+    fs::write(replacement.join("lib-replacement"), b"record")?;
+
+    let profile = tempfile::tempdir()?;
+    let store = profile.path().join(".fingerprint");
+    fs::create_dir_all(&store)?;
+    std::os::unix::fs::symlink(&original, store.join("unit-0123456789abcdef"))?;
+    let root = super::super::super::authority::open_dir(profile.path())?;
+    let layout = super::super::super::layout::Layout {
+        units: Vec::new(),
+        fingerprints: vec![store],
+    };
+
+    let moved = outside.path().join("moved-profile");
+    fs::rename(profile.path(), &moved)?;
+    fs::create_dir_all(profile.path().join(".fingerprint"))?;
+    std::os::unix::fs::symlink(
+        &replacement,
+        profile.path().join(".fingerprint/unit-0123456789abcdef"),
+    )?;
+
+    let names = super::super::recording::recorded_names(&root, profile.path(), &layout, &[])?;
+
+    assert!(
+        names.contains(&".fingerprint/unit-0123456789abcdef/lib-original".to_owned()),
+        "the link in the listed tree must be read: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.contains("lib-replacement")),
+        "the replacement profile must not contribute: {names:?}"
+    );
+    Ok(())
+}

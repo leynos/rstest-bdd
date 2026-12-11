@@ -183,14 +183,31 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       all valid and repaired. Recording now carries the profile capability into
       the unit and fingerprint listings, reopening every discovered directory
       relative to the same handle, so a replaced profile cannot mix trees.
-      Stamp-directory creation climbs to the nearest directory that opens and
-      creates the missing components beneath that handle instead of calling an
-      ambient `create_dir_all`. On Windows the resolver asks
+      Stamp-directory creation walks the path's components beneath the volume
+      capability, creating each missing component in order, instead of calling
+      an ambient `create_dir_all`. On Windows the resolver asks
       `GetFinalPathNameByHandleW` for the open handle's normalized final path,
       reproducing the on-disk case and 8.3 long names the component walk cannot;
       `windows-sys` is a Windows-only dependency, and the unsafe calls are
       scoped by one item-level `expect` and SAFETY comments. The property
       strategy now generates paths through the fixture symlink.
+- [x] 2026-12-11: the follow-up issue assessment found the first repair round
+      introduced three regressions, all valid and repaired. An outward
+      fingerprint-record link is read through the authority boundary when the
+      store capability refuses it; a unit record in the profile root is listed
+      through the profile handle itself instead of an empty relative name; and
+      stamp-directory creation now walks components in order, so a missing
+      component before `..` is created as `std::fs::create_dir_all` did. The
+      record-directory symlink probe asks the listing capability first, falling
+      back to the boundary only for an outward target. Each case has a
+      regression test.
+- [x] 2026-12-11: the next assessment round confirmed the earlier repairs and
+      found two deeper defects, both fixed. Creation follows a symlinked
+      component to the directory it names and steps `..` from that target, with
+      regressions for an absolute link component and `link/../stamp`; outward
+      record links are read with `Dir::read_link_contents` through the listing
+      capability, and a regression moves the profile after its handle is opened
+      and checks the listed tree's link is the one read.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

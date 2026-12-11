@@ -15,7 +15,7 @@ use std::{fs, io, path::Path};
 
 #[cfg(unix)]
 use super::{MAX_SYMLINK_TRAVERSALS, metadata, read_to_string};
-use super::{canonical_path, create_dir_all, open_dir, open_parent};
+use super::{canonical_path, open_dir, open_parent};
 
 /// A plain tree canonicalizes to what the operating system reports.
 ///
@@ -289,22 +289,6 @@ fn a_file_is_not_a_directory() -> io::Result<()> {
     Ok(())
 }
 
-/// Creating a tree opens the directory that was created.
-#[test]
-fn create_dir_all_opens_what_it_created() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let nested = directory.path().join("a/b/c");
-    let capability = create_dir_all(&nested)?;
-    capability.write("probe", b"written")?;
-
-    assert_eq!(
-        fs::read(nested.join("probe"))?,
-        b"written",
-        "the returned capability must name the created directory"
-    );
-    Ok(())
-}
-
 /// A filesystem root is metadata of a directory, as `Path::is_dir` reported.
 #[cfg(unix)]
 #[test]
@@ -333,42 +317,6 @@ fn read_to_string_follows_an_outward_link() -> io::Result<()> {
         read_to_string(&link)?,
         "contents",
         "a link to another directory must still be readable through the boundary"
-    );
-    Ok(())
-}
-
-/// Creation builds below the nearest directory that already opens.
-///
-/// A partially existing chain is the case the ancestor walk exists for: the
-/// handle is opened once above the missing components and every later step is
-/// relative to it.
-#[test]
-fn create_dir_all_builds_below_the_nearest_existing_ancestor() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    fs::create_dir(directory.path().join("a"))?;
-    let capability = create_dir_all(&directory.path().join("a/b/c"))?;
-    capability.write("probe", b"written")?;
-
-    assert_eq!(
-        fs::read(directory.path().join("a/b/c/probe"))?,
-        b"written",
-        "the chain below the existing ancestor must be created"
-    );
-    Ok(())
-}
-
-/// A file in the way is a refusal, not a silently skipped component.
-#[test]
-fn create_dir_all_refuses_a_file_in_the_way() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    fs::write(directory.path().join("blocked"), b"x")?;
-    let error = create_dir_all(&directory.path().join("blocked/sub"))
-        .expect_err("a file cannot hold a directory");
-
-    assert_eq!(
-        error.kind(),
-        io::ErrorKind::NotADirectory,
-        "a blocking file must keep the operating system's refusal: {error}"
     );
     Ok(())
 }

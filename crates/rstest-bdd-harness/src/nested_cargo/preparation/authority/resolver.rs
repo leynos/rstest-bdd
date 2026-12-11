@@ -201,7 +201,18 @@ impl Resolver {
     fn enter(&mut self, component: &OsStr) -> io::Result<()> {
         self.resolved.push(component);
         if !self.pending.is_empty() {
-            self.directory = self.directory.open_dir(component)?;
+            self.directory = match self.directory.open_dir(component) {
+                Ok(directory) => directory,
+                // `std::fs::canonicalize` reports a missing descendant of a
+                // file as absence on Windows, while opening that file as a
+                // directory reports `NotADirectory`. Match the operating
+                // system's kind; the failure is a refusal either way.
+                #[cfg(windows)]
+                Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
+                    return Err(io::Error::new(io::ErrorKind::NotFound, error));
+                }
+                Err(error) => return Err(error),
+            };
         }
         Ok(())
     }
@@ -331,7 +342,9 @@ fn verbatim_spelling(path: PathBuf) -> PathBuf {
 /// above it: `/` on Unix, `C:\` or a UNC share root on Windows. `None` means
 /// the path is not rooted, which [`std::path::absolute`] makes impossible for
 /// the paths this function is given.
-fn split_volume(absolute: &Path) -> Option<(PathBuf, Vec<OsString>)> {
+pub(in crate::nested_cargo::preparation) fn split_volume(
+    absolute: &Path,
+) -> Option<(PathBuf, Vec<OsString>)> {
     let mut root = PathBuf::new();
     let mut rest = Vec::new();
     let mut components = absolute.components();

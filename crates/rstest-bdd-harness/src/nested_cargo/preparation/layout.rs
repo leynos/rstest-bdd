@@ -153,6 +153,12 @@ pub(super) fn open_below(root: &Dir, profile: &Path, path: &Path) -> io::Result<
             ),
         )
     })?;
+    // A `.d` file directly in the profile makes the profile itself a recorded
+    // unit directory, so the relative path is empty; the root handle is that
+    // directory.
+    if relative.as_os_str().is_empty() {
+        return root.try_clone();
+    }
     root.open_dir(relative)
 }
 
@@ -216,13 +222,14 @@ pub(super) fn record_directories_within(
         let entry = entry?;
         let name = entry.file_name();
         // `Path::is_dir` follows a symbolic link, so a record directory
-        // reached through one has always been walked as a directory. A
-        // capability refuses to follow a link out of itself, so the authority
-        // helper resolves the link instead, and an entry that cannot be
+        // reached through one has always been walked as a directory. The
+        // link's target is asked of the listing capability first, which keeps
+        // the answer tied to the tree that was listed; only a target outside
+        // it needs the authority boundary, and an entry that cannot be
         // examined is skipped exactly as `is_dir` skipped it.
         let is_directory = match entry.file_type() {
             Ok(file_type) if file_type.is_symlink() => {
-                authority::metadata(&store_path.join(&name)).is_ok_and(|metadata| metadata.is_dir())
+                is_directory_target(store, &name, store_path)
             }
             Ok(file_type) => file_type.is_dir(),
             Err(_) => false,
@@ -233,6 +240,38 @@ pub(super) fn record_directories_within(
     }
     directories.sort();
     Ok(directories)
+}
+
+/// Whether the entry a symlink `name` points at is a directory.
+///
+/// The listing capability answers while the target stays inside it. A target
+/// outside the store is the documented authority expansion, because the walk
+/// accepted it through `Path::is_dir`; a dangling or unreadable link is
+/// skipped, as `is_dir` skipped it.
+fn is_directory_target(store: &Dir, name: &OsStr, store_path: &Path) -> bool {
+    match store.metadata(name) {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            outward_target_is_directory(store, name, store_path)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Whether an outward link's target is a directory.
+///
+/// The link's target text is read through the capability that listed it; only
+/// a relative target needs the store's logical path to resolve it.
+fn outward_target_is_directory(store: &Dir, name: &OsStr, store_path: &Path) -> bool {
+    let Ok(target) = store.read_link_contents(name) else {
+        return false;
+    };
+    let target = if target.is_absolute() {
+        target
+    } else {
+        store_path.join(target)
+    };
+    authority::metadata(&target).is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// Split a dep-info file name into its unit stem.
