@@ -10,7 +10,12 @@ mod tests;
 mod types;
 
 use body::{BlockPlacement, wrap_scenario_block};
-use components::{ComponentConfig, generate_code_components, generate_code_components_outline};
+use components::{
+    ComponentConfig,
+    generate_code_components,
+    generate_code_components_outline,
+    generate_precondition_prelude,
+};
 use generators::generate_scenario_guard_instance;
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
 use proc_macro2::TokenStream as TokenStream2;
@@ -151,15 +156,14 @@ fn assemble_test_tokens(
         tag_literals,
     } = literals;
 
+    let precondition_prelude = generate_precondition_prelude(&components, &allow_literal);
     let CodeComponents {
         step_executor,
         skip_extractor,
         scenario_guard,
         step_executor_loop,
         skip_handler,
-        skip_precondition,
-        precondition_apply,
-        precondition_steps: _,
+        ..
     } = components;
     let scenario_guard_instance = generate_scenario_guard_instance();
 
@@ -177,6 +181,7 @@ fn assemble_test_tokens(
         #scenario_guard
 
         let __rstest_bdd_allow_skipped: bool = #allow_literal;
+        #precondition_prelude
         #(#ctx_prelude)*
         let mut ctx = {
             let mut ctx = #path::StepContext::default();
@@ -187,8 +192,6 @@ fn assemble_test_tokens(
         #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #skip_precondition
-        #precondition_apply
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*

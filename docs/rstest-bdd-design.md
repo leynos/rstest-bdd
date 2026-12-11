@@ -1461,9 +1461,12 @@ the step loop. An `Err` feeds its `Display` text into the same skip handler that
 are unchanged. A precondition skip has no executed step, so diagnostics record
 every scenario step as bypassed by treating the absent skip index as "before
 step 0". The predicate takes no fixtures and runs once per generated test,
-including each outline row. When a harness adapter is configured, the predicate
-is evaluated before the adapter runs, and a rejected scenario records its skip
-through the same handler without constructing the adapter.
+including each outline row. It is evaluated before the generated fixture
+prelude, so a rejected predicate records a skip even when a fixture would
+return an error; a passing predicate leaves the fixture error to propagate.
+When a harness adapter is configured, the predicate is evaluated before the
+adapter runs, and a rejected scenario records its skip through the same handler
+without constructing the adapter.
 
 The second is a returned skip. `StepError` gains a `Skipped { message }`
 variant, and `rstest_bdd::skipped("reason")` constructs it as a `StepResult`.

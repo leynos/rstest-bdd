@@ -14,9 +14,9 @@ use super::{
         StepDataSlices,
         generate_outline_steps_declaration,
         generate_scenario_guard,
+        generate_scenario_guard_instance,
         generate_skip_extractor,
         generate_skip_handler,
-        generate_skip_precondition_apply,
         generate_skip_precondition_binding,
         generate_step_executor_loop,
         generate_step_executor_loop_outline,
@@ -61,8 +61,6 @@ struct CommonComponents {
     skip_handler: TokenStream2,
     /// Precondition binding for `skip_unless`.
     skip_precondition: TokenStream2,
-    /// Plain-assembly application of the precondition binding.
-    precondition_apply: TokenStream2,
 }
 
 impl CommonComponents {
@@ -79,7 +77,6 @@ impl CommonComponents {
             step_executor_loop,
             skip_handler: self.skip_handler,
             skip_precondition: self.skip_precondition,
-            precondition_apply: self.precondition_apply,
             precondition_steps,
         }
     }
@@ -97,7 +94,6 @@ fn generate_common_components(config: &ComponentConfig<'_>) -> CommonComponents 
         scenario_guard: generate_scenario_guard(config.driver.pass_recording()),
         skip_handler: generate_skip_handler(config.return_kind),
         skip_precondition: generate_skip_precondition_binding(config.skip_unless),
-        precondition_apply: generate_skip_precondition_apply(config.skip_unless),
     }
 }
 
@@ -176,4 +172,49 @@ pub(super) fn generate_code_components_outline(
     };
 
     common.with_loop(step_executor_loop, precondition_steps)
+}
+
+/// Records a rejected precondition before the fixture prelude or adapter.
+///
+/// The branch reuses the shared skip handler, so reporting, bypassed-step
+/// diagnostics and `fail_on_skipped` behave exactly as they do for a step
+/// skip. It runs in the test body's scope, before fixtures and any adapter.
+pub(super) fn generate_precondition_branch(
+    components: &CodeComponents,
+    allow_literal: &syn::LitBool,
+) -> TokenStream2 {
+    if components.skip_precondition.is_empty() {
+        return TokenStream2::new();
+    }
+    let skip_handler = &components.skip_handler;
+    let scenario_guard_instance = generate_scenario_guard_instance();
+    quote! {
+        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
+            __rstest_bdd_precondition_skip
+        {
+            let __rstest_bdd_allow_skipped: bool = #allow_literal;
+            #scenario_guard_instance
+            let mut __rstest_bdd_skipped: ::core::option::Option<
+                ::core::option::Option<String>,
+            > = ::core::option::Option::Some(__rstest_bdd_precondition_message);
+            let __rstest_bdd_skipped_at: ::core::option::Option<usize> =
+                ::core::option::Option::None;
+            #skip_handler
+        }
+    }
+}
+
+/// Emits the precondition binding, step declaration, and rejection branch.
+pub(super) fn generate_precondition_prelude(
+    components: &CodeComponents,
+    allow_literal: &syn::LitBool,
+) -> TokenStream2 {
+    let binding = &components.skip_precondition;
+    let steps = &components.precondition_steps;
+    let branch = generate_precondition_branch(components, allow_literal);
+    quote! {
+        #binding
+        #steps
+        #branch
+    }
 }

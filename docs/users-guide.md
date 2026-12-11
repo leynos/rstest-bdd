@@ -2467,13 +2467,14 @@ fn scaleway_lifecycle() {}
 ```
 
 The predicate runs once per generated test, so each row of a scenario outline
-decides independently. It takes no fixtures, and scenario fixtures are
-constructed before the generated test body runs, so a fixture that fails during
-construction still fails the scenario before the predicate is evaluated. A gate
-that needs fixture state should decide inside a step and use the returned-skip
-route instead. When the scenario delegates to a harness adapter, the predicate
-runs before the adapter is constructed, so a rejected scenario never
-initializes the harness.
+decides independently. It takes no fixtures and is evaluated before the
+generated fixture prelude, so a rejected predicate records a skip even when a
+fixture would return an error; a passing predicate leaves the fixture error to
+propagate. An outer `rstest` attribute may still prepare its own arguments
+before the test body runs. A gate that needs fixture state should decide inside
+a step and use the returned-skip route instead. When the scenario delegates to
+a harness adapter, the predicate runs before the adapter is constructed, so a
+rejected scenario never initializes the harness.
 
 A fallible step decides partway through execution. A step declared to return
 `StepResult<T>` may return `rstest_bdd::skipped("reason")`; the generated

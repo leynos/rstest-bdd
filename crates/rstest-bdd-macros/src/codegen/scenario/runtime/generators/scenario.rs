@@ -23,9 +23,9 @@ pub(in crate::codegen::scenario::runtime) enum PassRecording {
 
 /// Generates a local holding the `skip_unless` precondition outcome.
 ///
-/// The binding lets the harness assembly evaluate the predicate before the
-/// adapter runs, then decide whether to construct the harness at all. The
-/// plain assembly follows it with [`generate_skip_precondition_apply`].
+/// The binding lets the assembly evaluate the predicate before the generated
+/// fixture prelude or the harness adapter runs, then decide whether to record
+/// a skip and return.
 pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
     predicate: Option<&syn::Path>,
 ) -> TokenStream2 {
@@ -42,28 +42,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
                     ))
                 }
             };
-    }
-}
-
-/// Seeds the skip state from the precondition binding.
-///
-/// An `Err` from the predicate seeds the same skip state that a step skip
-/// writes, so the ordinary skip handler records the scenario and the guarded
-/// step loop never runs a step. `Ok(())` emits no runtime action.
-pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_apply(
-    predicate: Option<&syn::Path>,
-) -> TokenStream2 {
-    if predicate.is_none() {
-        return TokenStream2::new();
-    }
-    quote! {
-        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
-            __rstest_bdd_precondition_skip
-        {
-            __rstest_bdd_skipped = ::core::option::Option::Some(
-                __rstest_bdd_precondition_message,
-            );
-        }
     }
 }
 

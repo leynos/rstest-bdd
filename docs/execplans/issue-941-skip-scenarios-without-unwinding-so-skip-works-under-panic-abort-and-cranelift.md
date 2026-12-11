@@ -75,6 +75,10 @@ in the normal unwinding test suite.
   did not prove that the two examples fail with E0034. Added
   `make test-doc-compile-fail`, which runs them with the pinned nightly
   rustdoc, and wired it into the Linux tools lane.
+- [x] (2026-12-11) Closed the fourth assessment round. The plain assembly now
+  evaluates `skip_unless` before the generated fixture prelude and records a
+  rejection before fixture errors can propagate. Added a regression with an
+  `Err` fixture for both a rejecting and a passing predicate.
 - [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
@@ -158,6 +162,12 @@ in the normal unwinding test suite.
   inherent method wins for a skip even under a caller blanket trait; for
   non-skip shapes a caller blanket trait makes method resolution ambiguous at
   compile time instead of silently classifying the value.
+- Fixture prelude ordering: the Coding Plan places the predicate before the
+  generated fixture prelude, not only before the harness adapter. A `Result`
+  fixture's `?` otherwise returns before a rejecting predicate can record its
+  skip. The plain assembly now emits the same binding/steps/branch prelude as
+  the harness path before the fixture prelude; the later apply step became
+  redundant because the rejection branch returns immediately.
 - Process-safety incident: a `kill -TERM -<pgid>` was issued to a
   `make prepare-nested-fixtures` after matching only its command name; its
   `/proc/<pid>/cwd` showed another worktree. Identify gates by
@@ -201,6 +211,11 @@ in the normal unwinding test suite.
   defeat the precondition. The rejected path reuses the generated report guard
   and skip handler outside the adapter closure, with the steps declared in that
   scope for bypassed-step diagnostics.
+- Decision: evaluate `skip_unless` before the generated fixture prelude in the
+  plain assembly, not only before the harness adapter. Rationale: the Coding
+  Plan requires the predicate before fixture setup, and a rejected precondition
+  must record a skip even when an `Err` fixture would otherwise return first.
+  An outer `rstest` attribute may still prepare its own arguments first.
 - Decision: the abort proof is an opt-in Make target run on the Linux CI lane
   with the pinned nightly already installed for rustfmt, rather than a
   workspace-wide `panic = "abort"` test profile. Rationale: the workspace suite
@@ -212,8 +227,8 @@ in the normal unwinding test suite.
   override were dropped, leaving the lane vacuously green. With
   `--include-ignored` the unwind build runs the guard and fails it, while the
   normal suite leaves the ignored test alone.
-- Tolerance review: the final code change measured 2670 net lines against the
-  900-line tolerance, and documentation 398 net lines against 350. The excess
+- Tolerance review: the final code change measured 2757 net lines against the
+  900-line tolerance, and documentation 402 net lines against 350. The excess
   is acceptance-driven coverage added after the estimate: the async
   returned-skip scenario, the hinted-return coverage, the collector parity
   rows, the language-server argument seam, the harness and outline abort
@@ -231,10 +246,13 @@ harness-construction, outline-row and bypassed-diagnostics coverage; the
 untagged companion reports 4 passed. `make test-skip-abort` runs both and
 reports 21 passed under abort semantics, including the
 `abort_profile_is_active` guard. The returned-skip route also passes through
-the async wrapper and the parser-neutral runner. The policy matrix runs all
-eight `fail_on_skipped`/`@allow_skipped`/route combinations, the property tests
-vary predicate outcomes, reasons and every `StepError` variant, and trybuild
-pins the new `skip_unless` compile-time surface. Stable rustdoc does not enforce
+the async wrapper and the parser-neutral runner.
+`skip_precondition_fixture_order` proves that a rejecting predicate records its
+skip before a failing `Result` fixture and that a passing predicate propagates
+the fixture error. The policy matrix runs all eight
+`fail_on_skipped`/`@allow_skipped`/route combinations, the property tests vary
+predicate outcomes, reasons and every `StepError` variant, and trybuild pins
+the new `skip_unless` compile-time surface. Stable rustdoc does not enforce
 `compile_fail` error numbers, so `make test-doc-compile-fail` checks the two
 E0034 examples with the pinned nightly rustdoc, and the Linux tools lane runs
 it. The opt-in Cranelift smoke lane passes.

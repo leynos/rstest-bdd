@@ -16,6 +16,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
 use super::{
+    components::generate_precondition_prelude,
     generators::generate_scenario_guard_instance,
     types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
 };
@@ -126,51 +127,6 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         // is what stops an abandoned scenario from being recorded as passed.
         let __rstest_bdd_scenario_outcome = #block;
         __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
-    }
-}
-
-/// Records a rejected precondition before the harness adapter is constructed.
-///
-/// The branch reuses the shared skip handler, so reporting, bypassed-step
-/// diagnostics and `fail_on_skipped` behave exactly as they do for a step
-/// skip. It runs in the test body's scope, outside the adapter closure.
-fn generate_harness_precondition_branch(
-    components: &CodeComponents,
-    allow_literal: &syn::LitBool,
-) -> TokenStream2 {
-    if components.skip_precondition.is_empty() {
-        return TokenStream2::new();
-    }
-    let skip_handler = &components.skip_handler;
-    let scenario_guard_instance = generate_scenario_guard_instance();
-    quote! {
-        if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
-            __rstest_bdd_precondition_skip
-        {
-            let __rstest_bdd_allow_skipped: bool = #allow_literal;
-            #scenario_guard_instance
-            let mut __rstest_bdd_skipped: ::core::option::Option<
-                ::core::option::Option<String>,
-            > = ::core::option::Option::Some(__rstest_bdd_precondition_message);
-            let __rstest_bdd_skipped_at: ::core::option::Option<usize> =
-                ::core::option::Option::None;
-            #skip_handler
-        }
-    }
-}
-
-/// Emits the precondition binding, step declaration, and rejection branch.
-fn generate_precondition_prelude(
-    components: &CodeComponents,
-    allow_literal: &syn::LitBool,
-) -> TokenStream2 {
-    let binding = &components.skip_precondition;
-    let steps = &components.precondition_steps;
-    let branch = generate_harness_precondition_branch(components, allow_literal);
-    quote! {
-        #binding
-        #steps
-        #branch
     }
 }
 

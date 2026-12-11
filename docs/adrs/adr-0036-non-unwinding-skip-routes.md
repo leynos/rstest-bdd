@@ -83,12 +83,12 @@ Authoring a custom error type remains possible; such a step simply cannot use
 the marker.
 
 The precondition is a separate route rather than a special step because it must
-run before any step executes. Fixture parameters are resolved and inserted into
-the context first, so a failing fixture still fails the scenario before the
-predicate runs; the precondition protects against steps that need an
-unavailable service or a fixture absent from the context, not against fixture
-construction errors. A predicate taking no arguments is enough for the
-commonest case, an environment or credentials gate.
+run before any step executes. It is evaluated before the generated fixture
+prelude, so a rejected predicate records a skip even when a fixture would
+return an error; a passing predicate leaves the fixture error to propagate. An
+outer `rstest` attribute may still prepare its own arguments first. A predicate
+taking no arguments is enough for the commonest case, an environment or
+credentials gate.
 
 ## Consequences
 

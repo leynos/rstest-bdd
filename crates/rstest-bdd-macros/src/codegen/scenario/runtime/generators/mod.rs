@@ -19,7 +19,6 @@ pub(super) use scenario::{
     generate_scenario_guard,
     generate_scenario_guard_instance,
     generate_skip_handler,
-    generate_skip_precondition_apply,
     generate_skip_precondition_binding,
 };
 pub(super) use step::{
