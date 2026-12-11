@@ -5026,8 +5026,8 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   rather than skipping. The owner, setup mode, and effect boundary are separate
   modules (`validate_fixture_cache.py`, `fixture_cache_setup.py`, and
   `fixture_cache_reporting.py`) joined by the injected context in
-  `fixture_cache_context.py`; receipt persistence, watcher launch, and the
-  receipt removal after a failed launch enter through the context's
+  `fixture_cache_context.py`; receipt persistence and the watcher launch live in
+  `fixture_cache_effects.py` and enter through the context's
   `PublicationEffects`, and the launcher, clock, and sleep are parameters.
   Every build or test Cargo command the suite runs after the prefetch passes
   `--offline` explicitly, because `.cargo/config.toml`'s `[env]` default does

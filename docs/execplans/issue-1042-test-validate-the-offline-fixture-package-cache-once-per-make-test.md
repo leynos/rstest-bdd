@@ -280,6 +280,11 @@ excluded from every size budget.
       The Windows probe tests moved to their own module to keep the line
       budget. The property tests reuse one mutation strategy and the snapshot
       tests share a validation helper.
+- [x] (2026-12-11) The next review asked for a further split of the effect
+      boundary. Persistence, the cleanup launch, and the typed failures moved
+      to `fixture_cache_effects.py`; `fixture_cache_reporting.py` now only
+      renders. The effects tests split to match, and the production publication
+      defaults import the new module.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -442,8 +447,9 @@ excluded from every size budget.
   write fingerprint covers them too, and the receipt schema rises to version 3.
 - **D15: the effect boundary is three composed units.** Persisting the receipt,
   launching and awaiting the cleanup watcher, and reporting the outcome are
-  separate functions; `validate_all` composes them. The writer, launcher, and
-  receipt disposer enter through the context's `PublicationEffects`, the
+  separate functions in `fixture_cache_effects.py`; `validate_all` composes
+  them, and `fixture_cache_reporting.py` only renders. The writer, launcher,
+  and receipt disposer enter through the context's `PublicationEffects`, the
   launcher's clock and sleep are grouped in `CleanupEffects`, and the setup
   mode and injected context live in `fixture_cache_setup.py` and
   `fixture_cache_context.py`.

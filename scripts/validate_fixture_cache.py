@@ -45,6 +45,7 @@ import typing as typ
 from pathlib import Path
 
 from fixture_cache_context import ValidationContext
+from fixture_cache_effects import ValidationFailure, run_validation
 from fixture_cache_inputs import (
     InputFingerprint,
     cargo_config_digest,
@@ -62,13 +63,11 @@ from fixture_cache_receipt import (
     workspace_digest,
 )
 from fixture_cache_reporting import (
-    ValidationFailure,
     report,
     report_cleanup_failure,
     report_failed_validation,
     report_receipt_write_failure,
     report_validation_success,
-    run_validation,
 )
 from fixture_cache_setup import setup_command
 from fixture_lockfile_cargo import fetch_fixture_dependencies_offline

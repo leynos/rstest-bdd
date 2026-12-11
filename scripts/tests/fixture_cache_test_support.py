@@ -25,7 +25,7 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
-    from fixture_cache_reporting import Runner
+    from fixture_cache_context import Runner
 
 
 class RecordingRunner:

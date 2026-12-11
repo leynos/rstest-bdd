@@ -32,7 +32,7 @@ from validate_fixture_cache import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from fixture_cache_reporting import ValidationFailure
+    from fixture_cache_effects import ValidationFailure
 
 
 def validate_root(

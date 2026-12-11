@@ -120,8 +120,9 @@ truth for requirements, design rationale, process notes, and planning.
   scripts. The locked, offline fixture-cache validation one `make test`
   invocation performs lives in `scripts/validate_fixture_cache.py`, with its
   Nextest setup mode in `scripts/fixture_cache_setup.py`, the injected effects
-  in `scripts/fixture_cache_context.py`, the invocation-scoped evidence in
-  `scripts/fixture_cache_receipt.py`, its inputs in
+  in `scripts/fixture_cache_context.py`, the receipt persistence and cleanup
+  launch in `scripts/fixture_cache_effects.py`, the invocation-scoped evidence
+  in `scripts/fixture_cache_receipt.py`, its inputs in
   `scripts/fixture_cache_inputs.py`, its JSON boundary in
   `scripts/fixture_cache_receipt_io.py`, and the failure/interrupt cleanup
   watcher in `scripts/receipt_cleanup.py`; see

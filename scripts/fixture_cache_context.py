@@ -44,7 +44,7 @@ class PublicationEffects:
 
 def production_publication_effects() -> PublicationEffects:
     """Return the effects that write, watch, and remove a receipt."""
-    from fixture_cache_reporting import (  # avoid an import cycle
+    from fixture_cache_effects import (  # avoid an import cycle
         launch_cleanup,
         persist_receipt,
         unlink_receipt,

@@ -12,6 +12,7 @@ import sys
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_effects import run_validation
 from fixture_cache_receipt import (
     RECEIPT_ENV_VAR,
     cache_environment,
@@ -23,7 +24,6 @@ from fixture_cache_reporting import (
     display_path,
     report,
     report_validation_failure,
-    run_validation,
 )
 from fixture_lockfile_reporting import FixtureLockfileError
 
