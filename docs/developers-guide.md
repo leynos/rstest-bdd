@@ -797,9 +797,9 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
 but not GNU Make, which `make publish-check` needs on every lane, so the
 Windows lane installs it before anything else. The matrix pins
-`stable-x86_64-pc-windows-msvc`; relying on the runner's default Rust host can
-select the GNU toolchain, whose distribution lacks the profiler runtime
-required by coverage.
+`nightly-2026-12-02-x86_64-pc-windows-msvc`; relying on the runner's default
+Rust host can select the GNU toolchain, whose distribution lacks the profiler
+runtime required by coverage.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in
@@ -1535,8 +1535,10 @@ rustup toolchain install nightly-2026-08-07 --profile minimal --component rustfm
 The Makefile sets `FMT_TOOLCHAIN` to `nightly-2026-08-07` and runs
 `$(CARGO) +$(FMT_TOOLCHAIN) fmt`. Use `make fmt` to apply formatting and
 `make check-fmt` to verify it. Editor integrations and format-on-save must
-invoke the same dated nightly `rustfmt`, rather than the stable formatter
-selected by `rust-toolchain.toml`.
+invoke the same dated nightly `rustfmt`. `rust-toolchain.toml` pins a different
+nightly, `nightly-2026-12-02`, for builds, tests and Clippy, so an editor that
+follows it formats with a different `rustfmt` from the one `make check-fmt`
+runs.
 
 CI installs this toolchain explicitly and runs `make check-fmt` in the tools
 lane. Keep the installation command, `FMT_TOOLCHAIN`, and editor configuration
@@ -2397,7 +2399,7 @@ pkg-config
 
 Continuous Integration installs these packages only in the explicitly gated
 `Run published GPUI end-to-end scenario` step; they are not prerequisites for
-the ordinary stable-Rust workspace checks.
+the ordinary workspace checks.
 
 Its target first stages the packaged crates, then invokes the fixture from its
 own directory:
