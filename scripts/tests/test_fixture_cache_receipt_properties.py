@@ -181,42 +181,18 @@ def test_a_matching_environment_and_entry_are_accepted(
     assert reason is None, "matching global evidence and entry must be reusable"
 
 
-@st.composite
-def changed_global_case(
-    draw: st.DrawFn,
-) -> tuple[CacheReceipt, CacheEnvironment, ManifestDigest]:
-    """Draw a receipt with a non-empty subset of global fields changed."""
-    recorded = draw(_RECEIPT)
-    assume(bool(recorded.manifests))
-    fields = draw(st.lists(_GLOBAL_FIELDS, min_size=1, max_size=4, unique=True))
-    environment = environment_for(recorded)
-    for field in fields:
-        if field == "cargo_home":
-            other = draw(
-                _RELATIVE.map(lambda name: str(Path(name) / "other")).filter(
-                    different_from(str(environment.cargo_home))
-                )
-            )
-            environment = dataclasses.replace(environment, cargo_home=Path(other))
-        else:
-            original = getattr(recorded, field)
-            changed = draw(
-                st.text(min_size=1, max_size=20).filter(different_from(original))
-            )
-            environment = dataclasses.replace(environment, **{field: changed})
-    return recorded, environment, recorded.manifests[0]
-
-
-@given(changed_global_case())
+@given(mutated_receipt())
 def test_a_changed_global_field_rejects_reuse(
-    case: tuple[CacheReceipt, CacheEnvironment, ManifestDigest],
+    case: tuple[CacheReceipt, CacheReceipt],
 ) -> None:
     """Per-command reuse is refused when global evidence differs."""
-    recorded, environment, wanted = case
+    recorded, changed = case
+    assume(bool(recorded.manifests))
+    wanted = recorded.manifests[0]
 
-    assert manifest_receipt_mismatch(recorded, environment, wanted) is not None, (
-        "a changed global field must reject this command's reuse"
-    )
+    reason = manifest_receipt_mismatch(changed, environment_for(recorded), wanted)
+
+    assert reason is not None, "a changed global field must reject this command's reuse"
 
 
 @st.composite

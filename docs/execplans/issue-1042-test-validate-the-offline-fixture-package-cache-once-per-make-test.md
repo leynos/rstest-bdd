@@ -271,6 +271,15 @@ excluded from every size budget.
       directory, and `resolve_cargo_home` resolves relative paths under that
       root without expanding `~`. Hypothesis tests cover the receipt boundary,
       round-trip, and matching invariants.
+- [x] (2026-12-11) The second re-review asked for typed failures, a shared
+      readiness marker with a real handshake test, and platform-correct Cargo
+      home resolution. `ValidationFailure` replaces synthetic
+      `CompletedProcess` values; `fixture_cache_ready.py` owns the marker and
+      the watcher writes it; a real-watcher test checks the complete marker;
+      Windows prefers `USERPROFILE`; readiness-path preparation fails closed.
+      The Windows probe tests moved to their own module to keep the line
+      budget. The property tests reuse one mutation strategy and the snapshot
+      tests share a validation helper.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 

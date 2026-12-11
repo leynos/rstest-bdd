@@ -16,6 +16,7 @@ Cargo run, and keeps each module inside the repository's 400-line budget.
 
 import dataclasses
 import hashlib
+import os
 import typing as typ
 from pathlib import Path
 
@@ -83,14 +84,18 @@ class CacheEnvironment:
     config_sha256: str
 
 
-def resolve_cargo_home(env: cabc.Mapping[str, str], root: Path) -> Path:
-    """Return the package-cache home Cargo resolves from *env*.
+def resolve_cargo_home(
+    env: cabc.Mapping[str, str], root: Path, *, is_windows: bool | None = None
+) -> Path:
+    r"""Return the package-cache home Cargo resolves from *env*.
 
     Cargo reads ``CARGO_HOME`` when it is set and otherwise ``$HOME/.cargo``
-    (``%USERPROFILE%`` on Windows). A relative value resolves against *root*,
-    the directory Cargo runs in, and a leading ``~`` is a literal directory
-    name because Cargo does not expand it. The receipt records this resolved
-    path, because a different cache cannot answer the validated resolution.
+    (``%USERPROFILE%\.cargo`` on Windows). A relative value resolves against
+    *root*, the directory Cargo runs in, and a leading ``~`` is a literal
+    directory name because Cargo does not expand it. The receipt records this
+    resolved path, because a different cache cannot answer the validated
+    resolution. *is_windows* defaults to the running platform and exists so the
+    Windows branch is testable without rebinding the process's path flavour.
 
     Returns
     -------
@@ -101,7 +106,8 @@ def resolve_cargo_home(env: cabc.Mapping[str, str], root: Path) -> Path:
     if configured:
         path = Path(configured)
         return (path if path.is_absolute() else root / path).resolve()
-    home = env.get("HOME") or env.get("USERPROFILE")
+    windows = os.name == "nt" if is_windows is None else is_windows
+    home = (env.get("USERPROFILE") or env.get("HOME")) if windows else env.get("HOME")
     base = Path(home).expanduser() if home else Path.home()
     return (base / ".cargo").resolve()
 

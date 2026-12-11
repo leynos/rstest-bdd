@@ -26,6 +26,20 @@ def test_the_cargo_home_defaults_under_home(tmp_path: Path) -> None:
     )
 
 
+def test_windows_uses_userprofile_for_the_default_home(tmp_path: Path) -> None:
+    r"""Cargo's Windows default is `%USERPROFILE%\.cargo`, not HOME."""
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "USERPROFILE": str(tmp_path / "profile"),
+    }
+
+    resolved = resolve_cargo_home(env, tmp_path, is_windows=True)
+
+    assert resolved == (tmp_path / "profile" / ".cargo").resolve(), (
+        "Windows must prefer USERPROFILE over HOME"
+    )
+
+
 def test_a_relative_cargo_home_resolves_under_the_working_directory(
     tmp_path: Path,
 ) -> None:

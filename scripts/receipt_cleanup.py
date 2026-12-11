@@ -33,6 +33,8 @@ import time
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_ready import CLEANUP_READY_MARKER
+
 if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
     import collections.abc as cabc
 
@@ -191,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.ready_path is not None:
         # The owner treats this file as proof the wait loop is about to run;
         # write it only after detaching so a failed detach cannot acknowledge.
-        args.ready_path.write_text("ready\n", encoding="utf-8")
+        args.ready_path.write_text(CLEANUP_READY_MARKER, encoding="utf-8")
     watch(production_watcher(args.parent_pid, args.receipt, args.lifetime_seconds))
     return 0
 

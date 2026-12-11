@@ -13,18 +13,15 @@ import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the process test runs this repository's own scripts.
 import sys
 import time
-import types
 from pathlib import Path
-from unittest import mock
 
 import pytest
-import receipt_cleanup
+from fixture_cache_ready import CLEANUP_READY_MARKER
 from receipt_cleanup import (
     DEFAULT_LIFETIME_SECONDS,
     POLL_SECONDS,
     Watcher,
     _detach,
-    _windows_process_alive,
     main,
     parse_args,
     process_alive,
@@ -164,6 +161,47 @@ def test_a_real_watcher_removes_the_receipt_when_its_parent_exits(
         )
 
 
+def marker_written(ready: Path) -> bool:
+    """Return whether *ready* holds the complete shared marker."""
+    try:
+        return ready.read_text(encoding="utf-8") == CLEANUP_READY_MARKER
+    except OSError, UnicodeDecodeError:
+        return False
+
+
+def test_the_real_watcher_writes_the_shared_marker(tmp_path: Path) -> None:
+    """The readiness file carries exactly the marker the owner accepts."""
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text("{}\n", encoding="utf-8")
+    ready = tmp_path / "receipt.json.ready"
+    with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed interpreter argv.
+        [
+            sys.executable,
+            str(SYSTEM_CLEANUP),
+            "--parent-pid",
+            str(os.getpid()),
+            "--receipt",
+            str(receipt),
+            "--ready-path",
+            str(ready),
+            "--lifetime-seconds",
+            "60",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as watcher:
+        try:
+            deadline = time.monotonic() + 10
+            while not marker_written(ready) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert marker_written(ready), "the watcher must write its readiness marker"
+            assert ready.read_text(encoding="utf-8") == CLEANUP_READY_MARKER, (
+                "the owner must accept exactly the shared marker"
+            )
+        finally:
+            terminate_and_wait(watcher)
+
+
 def test_process_alive_reports_the_current_process() -> None:
     """The liveness probe accepts a process this user owns."""
     assert process_alive(os.getpid()), "the current process must be alive"
@@ -199,98 +237,6 @@ def test_process_alive_treats_permission_denied_as_alive(
     monkeypatch.setattr("receipt_cleanup.os.kill", denied)
 
     assert process_alive(1), "a permission-denied probe must count as alive"
-
-
-class FakeKernel32:
-    """A stand-in for the Win32 functions the Windows probe calls."""
-
-    def __init__(self, handle: int, wait_result: int) -> None:
-        """Answer OpenProcess with *handle* and the wait call with *wait_result*."""
-        self.wait_result = wait_result
-        self.opened: list[int] = []
-        self.closed: list[int] = []
-
-        def open_process(_access: object, _inherit: object, pid: int) -> int:
-            """Record the probed PID and answer the configured handle."""
-            self.opened.append(pid)
-            return handle
-
-        def wait_for_single_object(_handle: object, _milliseconds: object) -> int:
-            """Answer the configured wait state."""
-            return wait_result
-
-        def close_handle(handle_value: int) -> None:
-            """Record the closed handle."""
-            self.closed.append(handle_value)
-
-        # Instance-assigned functions keep the argtypes attributes the probe
-        # sets on them; a bound method would reject those assignments.
-        self.OpenProcess = open_process
-        self.WaitForSingleObject = wait_for_single_object
-        self.CloseHandle = close_handle
-
-
-def fake_ctypes(kernel32: FakeKernel32) -> types.SimpleNamespace:
-    """Return a ctypes stand-in whose WinDLL answers *kernel32*."""
-    return types.SimpleNamespace(
-        c_uint32=object,
-        c_int=object,
-        c_void_p=object,
-        WinDLL=lambda *_args, **_kwargs: kernel32,
-    )
-
-
-def test_the_windows_probe_reports_an_unopenable_process() -> None:
-    """A null process handle means the process is gone."""
-    kernel32 = FakeKernel32(handle=0, wait_result=0)
-
-    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
-        alive = _windows_process_alive(4242)
-
-    assert not alive, "an unopenable process must be reported as gone"
-    assert kernel32.opened == [4242], "the probe must open the requested PID"
-    assert not kernel32.closed, "a null handle must not be closed"
-
-
-def test_the_windows_probe_reports_a_live_process() -> None:
-    """A wait timeout means the process still runs, and the handle is closed."""
-    kernel32 = FakeKernel32(handle=7, wait_result=0x00000102)
-
-    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
-        alive = _windows_process_alive(4242)
-
-    assert alive, "a wait timeout must report a live process"
-    assert kernel32.closed == [7], "the probe must close the process handle"
-
-
-def test_the_windows_probe_reports_an_exited_process() -> None:
-    """A signalled wait means the process has exited."""
-    kernel32 = FakeKernel32(handle=7, wait_result=0)
-
-    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
-        alive = _windows_process_alive(4242)
-
-    assert not alive, "a signalled wait must report an exit"
-    assert kernel32.closed == [7], "the probe must close the process handle"
-
-
-def test_process_alive_uses_the_windows_probe_on_windows() -> None:
-    """Windows liveness goes through the Win32 probe, not ``os.kill``."""
-    seen: list[int] = []
-
-    def windows_probe(pid: int) -> bool:
-        """Record the probe and answer for PID 7."""
-        seen.append(pid)
-        return pid == 7
-
-    with (
-        mock.patch.object(receipt_cleanup.os, "name", "nt"),
-        mock.patch.object(receipt_cleanup, "_windows_process_alive", windows_probe),
-    ):
-        assert process_alive(7), "the Windows probe must decide liveness"
-        assert not process_alive(8), "the Windows probe's answer must be returned"
-
-    assert seen == [7, 8], "every probe must reach the Windows implementation"
 
 
 def test_parse_args_defaults_the_lifetime(tmp_path: Path) -> None:

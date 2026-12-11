@@ -17,6 +17,7 @@ import time
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_ready import CLEANUP_READY_MARKER
 from fixture_cache_receipt import RECEIPT_SCHEMA_VERSION, CacheReceipt
 from fixture_cache_receipt_io import write_receipt
 from fixture_lockfile_cargo import cargo_offline_fetch_command
@@ -33,9 +34,6 @@ CLEANUP_READY_TIMEOUT_SECONDS = 10.0
 
 #: How often the owner checks for the acknowledgement or a child exit.
 CLEANUP_READY_POLL_SECONDS = 0.05
-
-#: The exact marker the cleanup watcher writes before its wait loop.
-CLEANUP_READY_MARKER = "ready\n"
 
 #: A process launcher; the production default is :class:`subprocess.Popen`.
 type ProcessLauncher = cabc.Callable[..., subprocess.Popen[bytes]]
@@ -67,39 +65,38 @@ def report(stream: typ.TextIO, message: str) -> None:
     print(message, file=stream, flush=True)
 
 
-def run_validation(runner: Runner, manifest: Path) -> subprocess.CompletedProcess[str]:
-    """Run *runner* for *manifest*, turning an unstartable Cargo into failure.
+@dataclasses.dataclass(frozen=True, slots=True)
+class ValidationFailure:
+    """One manifest that could not be validated.
+
+    A failed process carries its captured result; an evidence or launch
+    failure carries only a message, so non-process failures never masquerade
+    as Cargo invocations.
+    """
+
+    manifest: Path
+    message: str = ""
+    result: subprocess.CompletedProcess[str] | None = None
+
+
+def run_validation(runner: Runner, manifest: Path) -> ValidationFailure | None:
+    """Run *runner* for *manifest*, returning a typed failure or None.
 
     The validation loop visits every manifest, so one Cargo that cannot start
-    is that manifest's failure rather than an aborted run. The synthetic result
-    carries no argv, and the report falls back to the command the manifest
-    would have run.
+    is that manifest's failure rather than an aborted run.
 
     Returns
     -------
-    subprocess.CompletedProcess[str]
-        The runner's result, or a failed synthetic result.
+    ValidationFailure | None
+        The process failure, or None when the fetch succeeded.
     """
     try:
-        return runner(manifest)
+        result = runner(manifest)
     except FixtureLockfileError as error:
-        return _failed_result(error)
-
-
-def error_result(message: str) -> subprocess.CompletedProcess[str]:
-    """Return a failed synthetic invocation carrying *message*.
-
-    Returns
-    -------
-    subprocess.CompletedProcess[str]
-        A failed result with no argv and the message on stderr.
-    """
-    return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=message)
-
-
-def _failed_result(error: FixtureLockfileError) -> subprocess.CompletedProcess[str]:
-    """Return a failed invocation carrying *error*'s message."""
-    return error_result(f"{error}\n")
+        return ValidationFailure(manifest, message=str(error))
+    if result.returncode != 0:
+        return ValidationFailure(manifest, result=result)
+    return None
 
 
 def _is_string_argv(argv: object) -> bool:
@@ -119,6 +116,11 @@ def failing_command(
     return cargo_offline_fetch_command(manifest)
 
 
+def _failure_banner(root: Path, manifest: Path) -> str:
+    """Return the one failure heading for *manifest*."""
+    return f"failed to validate fixture package cache: {display_path(root, manifest)}"
+
+
 def report_failure(
     stream: typ.TextIO,
     root: Path,
@@ -126,14 +128,22 @@ def report_failure(
     result: subprocess.CompletedProcess[str],
 ) -> None:
     """Report one failed manifest with the command and Cargo's output."""
-    report(
-        stream,
-        f"failed to validate fixture package cache: {display_path(root, manifest)}",
-    )
+    report(stream, _failure_banner(root, manifest))
     report(stream, f"command: {' '.join(failing_command(result, manifest))}")
     output = (result.stderr or result.stdout).strip()
     report(stream, "cargo output:")
     report(stream, output or "(no output)")
+
+
+def report_validation_failure(
+    stream: typ.TextIO, root: Path, failure: ValidationFailure
+) -> None:
+    """Report one typed validation failure without inventing a process result."""
+    if failure.result is not None:
+        report_failure(stream, root, failure.manifest, failure.result)
+        return
+    report(stream, _failure_banner(root, failure.manifest))
+    report(stream, failure.message or "(no failure detail)")
 
 
 def print_metrics(stream: typ.TextIO, total: int, failed: int, elapsed_ms: int) -> None:
@@ -150,7 +160,7 @@ def print_metrics(stream: typ.TextIO, total: int, failed: int, elapsed_ms: int) 
 
 def report_failed_validation(
     root: Path,
-    failures: cabc.Sequence[tuple[Path, subprocess.CompletedProcess[str]]],
+    failures: cabc.Sequence[ValidationFailure],
     evidence: CacheReceipt,
     elapsed_ms: int,
 ) -> int:
@@ -161,8 +171,8 @@ def report_failed_validation(
     int
         One.
     """
-    for manifest, result in failures:
-        report_failure(sys.stderr, root, manifest, result)
+    for failure in failures:
+        report_validation_failure(sys.stderr, root, failure)
     total = len(evidence.manifests)
     report(
         sys.stderr,
@@ -201,7 +211,10 @@ def launch_cleanup(
     """
     script = Path(__file__).with_name("receipt_cleanup.py")
     ready_path = receipt_path.with_name(f"{receipt_path.name}.ready")
-    ready_path.unlink(missing_ok=True)
+    try:
+        ready_path.unlink(missing_ok=True)
+    except OSError:
+        return False
     try:
         # The watcher must outlive this process; a context manager would wait
         # for it, so its ownership is deliberately detached.

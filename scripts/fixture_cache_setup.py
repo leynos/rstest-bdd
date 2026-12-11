@@ -22,7 +22,7 @@ from fixture_cache_receipt_io import ReceiptError, load_receipt
 from fixture_cache_reporting import (
     display_path,
     report,
-    report_failure,
+    report_validation_failure,
     run_validation,
 )
 from fixture_lockfile_reporting import FixtureLockfileError
@@ -84,8 +84,8 @@ def setup_command(context: ValidationContext, manifest: Path) -> int:
             f"fixture-cache receipt not reused: {reason}; "
             f"validating {relative} offline",
         )
-    result = run_validation(context.runner, manifest)
-    if result.returncode != 0:
-        report_failure(sys.stderr, context.root, manifest, result)
+    failure = run_validation(context.runner, manifest)
+    if failure is not None:
+        report_validation_failure(sys.stderr, context.root, failure)
         return 1
     return 0

@@ -32,6 +32,21 @@ from validate_fixture_cache import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from fixture_cache_reporting import ValidationFailure
+
+
+def validate_root(
+    synthetic_repo: Path, cargo_home: str, evidence: CacheReceipt
+) -> ValidationFailure | None:
+    """Validate the synthetic root with the standard recording runner."""
+    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
+    return _validate_one(
+        context,
+        synthetic_repo / "Cargo.toml",
+        evidence,
+        input_fingerprint(synthetic_repo, Path(cargo_home)),
+    )
+
 
 def test_validate_one_refuses_a_missing_before_snapshot(
     synthetic_repo: Path, cargo_home: str
@@ -39,18 +54,12 @@ def test_validate_one_refuses_a_missing_before_snapshot(
     """A manifest that disappears before its fetch is a failed validation."""
     evidence = receipt_for(synthetic_repo, cargo_home)
     (synthetic_repo / "Cargo.lock").unlink()
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
 
-    result = _validate_one(
-        context,
-        synthetic_repo / "Cargo.toml",
-        evidence,
-        input_fingerprint(synthetic_repo, Path(cargo_home)),
-    )
+    failure = validate_root(synthetic_repo, cargo_home, evidence)
 
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a missing pre-fetch snapshot must fail"
-    assert "Cargo.lock" in result.stderr, (
+    assert failure is not None, "the validation must return a failure"
+    assert failure.result is None, "an evidence failure is not a process result"
+    assert "Cargo.lock" in failure.message, (
         "the failure must name the input that could not be read"
     )
 
@@ -59,19 +68,15 @@ def test_validate_one_refuses_evidence_that_omits_the_manifest(
     synthetic_repo: Path, cargo_home: str
 ) -> None:
     """Evidence recorded for other manifests cannot vouch for this one."""
-    evidence = receipt_for(synthetic_repo, cargo_home)
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
-
-    result = _validate_one(
-        context,
-        synthetic_repo / "Cargo.toml",
-        dataclasses.replace(evidence, manifests=()),
-        input_fingerprint(synthetic_repo, Path(cargo_home)),
+    evidence = dataclasses.replace(
+        receipt_for(synthetic_repo, cargo_home), manifests=()
     )
 
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "evidence that omits the manifest must fail"
-    assert "does not cover" in result.stderr, (
+    failure = validate_root(synthetic_repo, cargo_home, evidence)
+
+    assert failure is not None, "the validation must return a failure"
+    assert failure.result is None, "an evidence failure is not a process result"
+    assert "does not cover" in failure.message, (
         "the failure must say why the evidence cannot vouch for the manifest"
     )
 
@@ -98,16 +103,16 @@ def test_validate_one_refuses_an_input_that_disappears_during_the_fetch(
     evidence = receipt_for(synthetic_repo, cargo_home)
     context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, removing_runner)
 
-    result = _validate_one(
+    failure = _validate_one(
         context,
         synthetic_repo / "Cargo.toml",
         evidence,
         input_fingerprint(synthetic_repo, Path(cargo_home)),
     )
 
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a vanished input must fail the manifest"
-    assert diagnostic in result.stderr, (
+    assert failure is not None, "the validation must return a failure"
+    assert failure.result is None, "an evidence failure is not a process result"
+    assert diagnostic in failure.message, (
         "the failure must carry the read or discovery error rather than escape it"
     )
 

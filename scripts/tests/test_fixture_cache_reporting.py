@@ -7,6 +7,7 @@ is driven by a stepping clock rather than a wall-clock wait.
 """
 
 import json
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - the test builds a stand-in result.
 import sys
 import typing as typ
 from pathlib import Path
@@ -18,6 +19,7 @@ from fixture_cache_reporting import (
     METRICS_PREFIX,
     CleanupEffects,
     display_path,
+    failing_command,
     launch_cleanup,
     persist_receipt,
     report_cleanup_failure,
@@ -25,6 +27,7 @@ from fixture_cache_reporting import (
     report_validation_success,
 )
 from fixture_cache_test_support import SteppingClock, receipt_for
+from fixture_lockfile_cargo import cargo_offline_fetch_command
 
 if typ.TYPE_CHECKING:
     import pytest
@@ -36,6 +39,18 @@ def test_display_path_falls_back_to_the_absolute_path() -> None:
 
     assert display_path(Path("/root"), outside) == str(outside), (
         "a manifest outside the root must be reported by its absolute path"
+    )
+
+
+def test_a_failure_without_argv_uses_the_manifest_fetch_command(
+    tmp_path: Path,
+) -> None:
+    """A failed result without argv falls back to the validating fetch."""
+    manifest = tmp_path / "Cargo.toml"
+    result = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="")
+
+    assert failing_command(result, manifest) == cargo_offline_fetch_command(manifest), (
+        "a result without argv must fall back to the manifest's fetch command"
     )
 
 
@@ -115,7 +130,7 @@ def test_launch_cleanup_waits_for_the_complete_marker(tmp_path: Path) -> None:
     assert launcher.argv[0] == sys.executable, (
         "the watcher must run under the validating interpreter"
     )
-    assert launcher.argv[1].endswith("receipt_cleanup.py"), (
+    assert Path(launcher.argv[1]).name == "receipt_cleanup.py", (
         "the watcher must run the cleanup script"
     )
     assert launcher.argv[2:4] == ["--parent-pid", "4242"], (
@@ -192,6 +207,26 @@ def test_launch_cleanup_reports_a_launcher_error(tmp_path: Path) -> None:
     )
 
     assert not ready, "a failed launch must not report readiness"
+
+
+def test_launch_cleanup_rejects_an_unusable_ready_path(tmp_path: Path) -> None:
+    """A readiness path that cannot be cleared fails before launching."""
+    receipt_path = tmp_path / "receipt.json"
+    ready_path_for(receipt_path).mkdir()
+    launcher = RecordingLauncher(None, fake_watcher())
+
+    ready = launch_cleanup(
+        receipt_path,
+        4242,
+        CleanupEffects(
+            launcher=launcher,
+            clock=SteppingClock(),
+            sleep=lambda _seconds: None,
+        ),
+    )
+
+    assert not ready, "an unusable readiness path must fail the launch"
+    assert not launcher.argv, "the launcher must not run after a failed preparation"
 
 
 def test_report_receipt_write_failure_names_the_error(
