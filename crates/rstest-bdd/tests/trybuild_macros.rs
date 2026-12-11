@@ -169,12 +169,16 @@ fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
     ] {
         t.compile_fail(ui_fixture(case).as_std_path());
     }
-    compile_fail_with_normalized_output(
-        ui_fixture(UiFixtureCase::from(
-            "step_return_alias_error_not_display.rs",
-        )),
-        &[normalize_conditional_trait_help],
-    )
+    for fixture in [
+        "step_return_alias_error_not_display.rs",
+        "step_return_direct_error_not_display.rs",
+    ] {
+        compile_fail_with_normalized_output(
+            ui_fixture(UiFixtureCase::from(fixture)),
+            &[normalize_conditional_trait_help],
+        )?;
+    }
+    Ok(())
 }
 
 fn run_lint_ui_tests() -> io::Result<()> {

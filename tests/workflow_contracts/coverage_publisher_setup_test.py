@@ -155,7 +155,13 @@ def test_each_publisher_job_declares_the_gates_pins(
     Every tool pin feeds a cache key, so a publisher pin one version behind
     the gate's restores a different archive, or none.
     """
-    gate = _scopes(PR_WORKFLOW, GATE_JOB, row)["env"]
+    gate_scopes = _scopes(PR_WORKFLOW, GATE_JOB, row)
+    # A job-scope value may name a matrix entry (the lane's `RUSTFLAGS` does),
+    # so compare it as the leg resolves it.
+    gate = {
+        key: resolve(value, gate_scopes) if isinstance(value, str) else value
+        for key, value in gate_scopes["env"].items()
+    }
     publisher = _scopes(PUBLISHER, job_name, {})["env"]
 
     missing = sorted(set(gate) - set(publisher))

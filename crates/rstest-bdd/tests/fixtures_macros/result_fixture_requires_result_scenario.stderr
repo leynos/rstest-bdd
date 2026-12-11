@@ -1,3 +1,11 @@
+warning: step registry has no definitions for crate ID '$CRATE'. This may indicate a registry issue.
+ --> tests/fixtures_macros/result_fixture_requires_result_scenario.rs:6:1
+  |
+6 | #[scenario(path = "basic.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this warning originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 error: scenarios with fallible fixtures (`Result<T, E>` or `StepResult<T, E>`) must return `Result<(), E>` or `StepResult<(), E>` to propagate fixture initialization errors
  --> tests/fixtures_macros/result_fixture_requires_result_scenario.rs:6:1
   |
@@ -5,6 +13,14 @@ error: scenarios with fallible fixtures (`Result<T, E>` or `StepResult<T, E>`) m
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
   = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: step registry has no definitions for crate ID '$CRATE'. This may indicate a registry issue.
+ --> tests/fixtures_macros/result_fixture_requires_result_scenario.rs:9:1
+  |
+9 | #[scenario(path = "basic.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this warning originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error: scenarios with fallible fixtures (`Result<T, E>` or `StepResult<T, E>`) must return `Result<(), E>` or `StepResult<(), E>` to propagate fixture initialization errors
  --> tests/fixtures_macros/result_fixture_requires_result_scenario.rs:9:1

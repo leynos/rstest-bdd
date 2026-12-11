@@ -223,7 +223,10 @@ project:
     `build-python` prerequisite runs `uv sync`. The formatter runs on nightly
     because `.rustfmt.toml` enables unstable options. The workspace Cargo steps
     in `make test`, and the Clippy and rustdoc steps in `make lint`, use the
-    stable toolchain from `rust-toolchain.toml`; the Whitaker Dylint step in
+    pinned nightly from `rust-toolchain.toml` with `-Zthreads=8` and, on Linux,
+    `mold`; the `msrv` CI job and `cargo +<version>` calls alone use stable
+    toolchains, with `RUSTFLAGS` set so they do not inherit `-Zthreads`; the
+    Whitaker Dylint step in
     `make lint` runs on the nightly that the installed lint suite pins;
     `make dev-build`, `make dev-test` and the published-GPUI end-to-end fixture
     use their own nightly toolchains, and the fixture lockfile check in

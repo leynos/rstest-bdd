@@ -39,16 +39,18 @@ This repository's `Cargo.lock` pins v0.3.2, which builds with 1.88. The
 [v0.7.0 migration guide][v0-7-0-migration-guide] repeats the caveat for
 downstream consumers.
 
-`rstest-bdd` builds, tests, and lints on stable Rust. The repository pins that
-toolchain through `rust-toolchain.toml`, so ordinary `cargo` and Clippy
-commands use stable Rust.
+`rstest-bdd` builds on stable Rust from its declared minimum (the `msrv` CI job
+checks it). The repository's own builds, tests, and lints use the dated nightly
+pinned in `rust-toolchain.toml`, with the parallel `rustc` frontend and, on
+Linux, the `mold` linker, so ordinary `cargo` and Clippy commands inside a
+checkout use that nightly.
 
 ### Formatting toolchain
 
 The workspace's `.rustfmt.toml` uses unstable formatting options. `make fmt` and
 `make check-fmt` therefore select the dated nightly formatter named by
-`FMT_TOOLCHAIN` in the Makefile, while every other Cargo invocation stays on
-stable. Install the matching formatter after installing the stable toolchain:
+`FMT_TOOLCHAIN` in the Makefile, an earlier date than the build pin so that
+moving the pin cannot reformat the tree. Install the matching formatter:
 
 ```sh
 rustup toolchain install nightly-2026-08-07 --profile minimal --component rustfmt

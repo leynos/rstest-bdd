@@ -12,10 +12,15 @@ opt-level = 1          # default is 0; 1 shrinks a bit without killing compile t
 debug = 0              # Keep development artefacts free of debug information
 incremental = false
 
-# The development build standard: the mold linker is the default on Linux. The
-# pin is the floating `stable` channel, so the parallel frontend and the
-# Cranelift backend (both nightly-only) do not apply. The mold linker ships for
-# Linux only, so the flag lives in a Linux-only table. The gate recipes restate it where
-# they assign `RUSTFLAGS`, which replaces every `rustflags` source.
+# The development build standard: the parallel `rustc` frontend on every target
+# and the mold linker on Linux. The pin is a dated nightly, which is what makes
+# `-Zthreads` available; the Cranelift backend is not used. Cargo selects one
+# `rustflags` source rather than merging them, so the Linux table repeats the
+# `[build]` flag. The mold linker ships for Linux only, so its flag lives in the
+# Linux-only table. The gate recipes restate both where they assign
+# `RUSTFLAGS`, which replaces every `rustflags` source.
+[build]
+rustflags = ["-Zthreads=8"]
+
 [target.'cfg(target_os = "linux")']
-rustflags = ["-Clink-arg=-fuse-ld=mold"]
+rustflags = ["-Zthreads=8", "-Clink-arg=-fuse-ld=mold"]

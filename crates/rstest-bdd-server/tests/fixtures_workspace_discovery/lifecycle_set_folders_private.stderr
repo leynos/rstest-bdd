@@ -1,0 +1,10 @@
+error[E0624]: method `set_folders` is private
+  --> tests/fixtures_workspace_discovery/lifecycle_set_folders_private.rs:14:15
+   |
+14 |     lifecycle.set_folders(Vec::new());
+   |               ^^^^^^^^^^^ private method
+   |
+  ::: src/server/lifecycle.rs
+   |
+   |     pub(super) fn set_folders(&mut self, folders: Vec<WorkspaceFolder>) { self.folders = folders; }
+   |     ------------------------------------------------------------------- private method defined here

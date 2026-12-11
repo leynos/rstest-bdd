@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `Wrong: TryFrom<Vec<Vec<String>>>` is not satisfied
+error[E0277]: the trait bound `Wrong: From<Vec<Vec<String>>>` is not satisfied
   --> tests/ui_macros/datatable_wrong_type.rs:11:1
    |
 11 | #[given("a step with wrong table type")]
