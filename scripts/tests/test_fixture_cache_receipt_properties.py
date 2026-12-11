@@ -7,7 +7,6 @@ compares matches. Hypothesis drives both over generated documents, multi-field
 mutations, and manifest-set changes.
 """
 
-import contextlib
 import dataclasses
 import json
 import tempfile
@@ -77,8 +76,14 @@ def test_load_receipt_raises_only_receipt_errors(value: object) -> None:
         path = Path(directory) / "receipt.json"
         path.write_text(json.dumps(value), encoding="utf-8")
 
-        with contextlib.suppress(ReceiptError):
-            load_receipt(path)
+        try:
+            receipt = load_receipt(path)
+        except ReceiptError:
+            pass
+        else:
+            assert isinstance(receipt, CacheReceipt), (
+                "a successful load must return a CacheReceipt"
+            )
 
 
 @given(_RECEIPT)

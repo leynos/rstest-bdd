@@ -3675,7 +3675,7 @@ it is driven. `request.run(context)` drives it on the current thread;
 `request.run_async(context)` returns a future for the harness to await on its
 own executor. The runner reports the choice to the body as a `RunMode`, and the
 generated body uses it to select each step's synchronous or native async handler
-([ADR-0034](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
+([ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
 
 - A harness with no async runtime calls `run`. `StdHarness` and `GpuiHarness`
   do this.
