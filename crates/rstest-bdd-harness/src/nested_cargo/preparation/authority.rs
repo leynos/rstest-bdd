@@ -1,0 +1,276 @@
+//! The preparation module's single point of ambient-authority access.
+//!
+//! Every other module in `preparation` names its filesystem work below a
+//! capability — a [`Dir`] opened at a root the caller named, with paths passed
+//! relative to it. A capability cannot be inherited from nowhere, so the opens
+//! themselves use the process's ambient authority, and they live here.
+//!
+//! [`canonical_path`] belongs here for a second reason: the operating system,
+//! not a single directory, defines its behaviour. The input walk uses it for the
+//! two questions a capability cannot answer — the identity it compares its
+//! ancestor stack against, and the target of a symbolic link whose destination
+//! lies outside the directory holding the link.
+//!
+//! Keeping that here is what makes the expansion auditable: a caller that has
+//! to leave its capability must name this function, and the function documents
+//! why. Everything else in the module can only act on names below a handle it
+//! was given.
+
+use std::{
+    ffi::{OsStr, OsString},
+    io,
+    path::{Path, PathBuf},
+};
+
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, Metadata},
+};
+
+mod resolver;
+
+// Re-exported so callers keep naming the boundary module; the resolver is a
+// child so neither file crosses the line budget on its own.
+pub(super) use resolver::{canonical_path, requires_directory, split_volume};
+
+/// The number of symbolic links one path may traverse.
+///
+/// The bound is the conventional `ELOOP` limit: a link chain longer than this
+/// is a loop rather than a spelling, and refusing it keeps the resolver finite.
+pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 40;
+
+/// Open `path` as a directory capability.
+///
+/// # Errors
+///
+/// Returns the operating system's error when `path` cannot be opened as a
+/// directory. A missing path is [`io::ErrorKind::NotFound`] and a regular file
+/// is [`io::ErrorKind::NotADirectory`], on both Unix and Windows.
+pub(super) fn open_dir(path: &Path) -> io::Result<Dir> {
+    Dir::open_ambient_dir(path, ambient_authority())
+}
+
+/// Open `path`'s containing directory as a capability, with its final name.
+///
+/// The name is returned separately because a capability cannot be asked about
+/// its own path; callers pass the name to the capability's methods and keep the
+/// original path only for diagnostics.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] when `path` has no final component,
+/// and otherwise as [`open_dir`].
+pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
+    let name = path.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path {} has no final component", path.display()),
+        )
+    })?;
+    // A single-component relative path has an empty parent, which names this
+    // process's directory; passing "" to the operating system would fail.
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok((open_dir(parent)?, name.to_os_string()))
+}
+
+/// Create `path` and every missing ancestor, then open it as a capability.
+///
+/// A `Dir` cannot create the directory it is opened on, so creation reaches
+/// through the parent's authority first. The stamp's directory is the one
+/// place the preparation creates a tree before writing into it.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the directory cannot be created
+/// or opened.
+pub(super) fn create_dir_all(path: &Path) -> io::Result<Dir> { create_components(path) }
+
+/// Create `path` component by component beneath the volume capability.
+///
+/// Each component is opened when it exists and created when it does not, so a
+/// later `..` ascends through a directory that exists by construction. This is
+/// the ordered semantics `std::fs::create_dir_all` has, including a missing
+/// component before `..`: `/tmp/missing/../stamp` creates `missing` and returns
+/// `/tmp/stamp`. No step names an ambient path after the volume root is
+/// opened.
+///
+/// # Errors
+///
+/// As [`create_dir_all`]. A component that exists as a file is reported as
+/// `NotADirectory` rather than skipped.
+fn create_components(path: &Path) -> io::Result<Dir> {
+    let absolute = std::path::absolute(path)?;
+    let Some((volume, components)) = split_volume(&absolute) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path {} has no volume root", absolute.display()),
+        ));
+    };
+    let mut creation = Creation {
+        resolved: volume.clone(),
+        directory: open_dir(&volume)?,
+    };
+    for component in components {
+        creation.step(&component)?;
+    }
+    Ok(creation.directory)
+}
+
+/// One component-by-component creation, holding the handle reached so far.
+struct Creation {
+    /// The resolved prefix, used to reopen a parent after `..`.
+    resolved: PathBuf,
+    /// The capability on `resolved`.
+    directory: Dir,
+}
+
+impl Creation {
+    /// Apply one component in order.
+    ///
+    /// A symbolic link is followed with the operating system's own rules
+    /// before it is entered: the capability refuses an absolute target, and
+    /// the link's filesystem meaning is what a later `..` must step from.
+    ///
+    /// # Errors
+    ///
+    /// As [`create_dir_all`].
+    fn step(&mut self, component: &OsStr) -> io::Result<()> {
+        if component == OsStr::new("..") {
+            return self.ascend();
+        }
+        if component == OsStr::new(".") {
+            return Ok(());
+        }
+        let logical = self.resolved.join(component);
+        if self.is_symlink(component)? {
+            return self.follow(&logical);
+        }
+        self.directory = open_or_create(&self.directory, component)?;
+        self.resolved = logical;
+        Ok(())
+    }
+
+    /// Whether `component` below the current directory is a symbolic link.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read error when the entry cannot be examined.
+    fn is_symlink(&self, component: &OsStr) -> io::Result<bool> {
+        match self.directory.symlink_metadata(component) {
+            Ok(metadata) => Ok(metadata.file_type().is_symlink()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Follow a symbolic link to the directory it names.
+    ///
+    /// # Errors
+    ///
+    /// Returns the resolution error for a dangling link, and
+    /// [`io::ErrorKind::NotADirectory`] when the target is not a directory.
+    fn follow(&mut self, logical: &Path) -> io::Result<()> {
+        let target = canonical_path(logical)?;
+        self.directory = open_dir(&target)?;
+        self.resolved = target;
+        Ok(())
+    }
+
+    /// Apply a `..` from the filesystem meaning of the resolved path.
+    ///
+    /// `resolved` is canonical after a followed link, so its parent is the
+    /// parent the operating system would name; a lexical pop of the link's
+    /// spelling would step from the wrong directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error when the parent cannot be opened.
+    fn ascend(&mut self) -> io::Result<()> {
+        let Some(parent) = self.resolved.parent() else {
+            // The volume root is the one `..` that names itself.
+            return Ok(());
+        };
+        self.directory = open_dir(parent)?;
+        self.resolved = parent.to_path_buf();
+        Ok(())
+    }
+}
+
+/// Open `name` below `directory`, creating it first when it is absent.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the entry exists but is not a
+/// directory, or when creation and the reopen both fail.
+fn open_or_create(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
+    match directory.open_dir(name) {
+        Ok(child) => Ok(child),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match directory.create_dir(name) {
+                Ok(()) => (),
+                // Another creator won the race; the directory is what was
+                // wanted.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(error),
+            }
+            directory.open_dir(name)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The metadata of `path`, following symbolic links with the operating
+/// system's rules.
+///
+/// A capability's own `metadata` follows a link too, but refuses one whose
+/// target lies outside it. A configuration file or a record directory linked
+/// to another tree would then be misreported as absent or skipped. This
+/// resolves the path first and asks the target's parent, which is the module's
+/// documented re-anchoring.
+///
+/// # Errors
+///
+/// As [`canonical_path`] for the resolution, and as [`Dir::metadata`] for the
+/// final lookup. A missing path is [`io::ErrorKind::NotFound`].
+pub(super) fn metadata(path: &Path) -> io::Result<Metadata> {
+    let target = canonical_path(path)?;
+    match open_parent(&target) {
+        Ok((parent, name)) => parent.metadata(&name),
+        // A filesystem root has no final component, but it is a directory.
+        // The record-directory scan accepted it through `Path::is_dir`, so
+        // the capability lookup has to answer the same way.
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            let directory = open_dir(&target)?;
+            directory.metadata(".")
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Read `path` as text, following a symbolic link out of its directory.
+///
+/// A capability refuses a link whose target lies outside it, while the stamp
+/// read before the conversion followed such a link with
+/// [`std::fs::read_to_string`]. Resolving the path first is this module's
+/// documented re-anchoring, and keeps a stamp reached through an outward link
+/// readable.
+///
+/// # Errors
+///
+/// As [`canonical_path`] for the resolution, and as [`Dir::read_to_string`]
+/// for the final read. A missing path is [`io::ErrorKind::NotFound`].
+pub(super) fn read_to_string(path: &Path) -> io::Result<String> {
+    let target = canonical_path(path)?;
+    let (parent, name) = open_parent(&target)?;
+    parent.read_to_string(&name)
+}
+
+#[cfg(test)]
+mod create_tests;
+#[cfg(test)]
+mod prop_tests;
+#[cfg(test)]
+mod tests;

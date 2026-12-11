@@ -1,10 +1,10 @@
 //! Unit tests for the sorted walk, which the property tests cannot see.
 //!
-//! Exercises [`hash_sorted`] from the parent [`input_hash`](super) module
-//! against an entry sequence supplied by hand, and [`input_hash`] over small
-//! trees on disk. The sort is the reason this module exists: `read_dir`
-//! exposes no portable order, so no sequence of file creations can force the
-//! unsorted order a property test would need. That is true of every
+//! Exercises [`hash_sorted`] and [`hash_names`] from the parent
+//! [`input_hash`](super) module against sequences supplied by hand, and
+//! [`input_hash`] over small trees on disk. The sort is the reason this module
+//! exists: `read_dir` exposes no portable order, so no sequence of file
+//! creations can force the unsorted order a property test would need. That is true of every
 //! filesystem rather than of any one of them — a directory may be linear, may
 //! be hash-indexed, and is free to change between runs — and it is the actual
 //! reason the sequence here is supplied by hand.
@@ -16,9 +16,18 @@
 //! link back to an ancestor has to fail by hanging rather than by asserting,
 //! and that is not a shape a generated tree can be trusted to produce.
 
-use std::{collections::hash_map::DefaultHasher, fs, hash::Hasher};
+use std::{
+    collections::hash_map::DefaultHasher,
+    ffi::OsString,
+    fs,
+    hash::Hasher,
+    io,
+    path::PathBuf,
+};
 
-use super::{hash_sorted, input_hash};
+use cap_std::{ambient_authority, fs::Dir};
+
+use super::{Walk, hash_names, hash_sorted, input_hash};
 
 /// The same entries hash the same whatever order the directory listed
 /// them in.
@@ -60,6 +69,51 @@ fn entries_hash_in_sorted_order_not_listing_order() {
         sorted.finish(),
         "the walk must sort: a directory listing is the filesystem's order"
     );
+}
+
+/// The production sort sees a listing's names, not paths a caller ordered.
+///
+/// [`hash_sorted`] sorts the paths a test hands it before opening anything, so
+/// it cannot fail if `hash_names` loses its own sort. This case passes the same
+/// directory's names in two different orders with one capability handle, which
+/// is the shape the walk itself supplies; removing `names.sort()` makes the two
+/// digests diverge.
+#[test]
+fn hash_names_sorts_a_listing_whatever_order_it_arrives_in() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("alpha"), b"first")?;
+    fs::write(directory.path().join("beta"), b"second")?;
+    let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
+
+    let mut listed = DefaultHasher::new();
+    {
+        let mut ancestors = Vec::new();
+        let mut walk = Walk::new(&mut listed, &mut ancestors);
+        hash_names(
+            &capability,
+            directory.path(),
+            vec![OsString::from("beta"), OsString::from("alpha")],
+            &mut walk,
+        )?;
+    }
+    let mut sorted = DefaultHasher::new();
+    {
+        let mut ancestors = Vec::new();
+        let mut walk = Walk::new(&mut sorted, &mut ancestors);
+        hash_names(
+            &capability,
+            directory.path(),
+            vec![OsString::from("alpha"), OsString::from("beta")],
+            &mut walk,
+        )?;
+    }
+
+    assert_eq!(
+        listed.finish(),
+        sorted.finish(),
+        "a listing must hash in sorted order whatever order it arrived in"
+    );
+    Ok(())
 }
 
 /// Build output is skipped wherever it appears in the sequence, including
@@ -175,6 +229,92 @@ fn the_same_names_nested_differently_hash_differently() {
         input_hash(&[beside]).expect("beside hash again"),
         "the hash must stay reproducible for one tree"
     );
+}
+
+/// Relocating a named symlink root keeps the hash.
+///
+/// The digest predates the capability conversion and is required to stay
+/// byte-for-byte the same, so a link contributes its name and target contents
+/// only. The directory a Cargo configuration file lives in does resolve its
+/// relative path-valued keys, so this is a known limitation rather than a
+/// safeguard: two links with the same name, target and bytes in different
+/// directories can select different tools and still hash the same. Only an
+/// ordinary named file records its own path as provenance.
+///
+/// The links are created through the two directories' capabilities. Both carry
+/// the same absolute target, which `Dir::symlink_contents` permits and
+/// `Dir::symlink` refuses, so the only difference between them is the
+/// directory holding the link.
+#[test]
+#[cfg(unix)]
+fn relocating_a_named_symlink_root_keeps_the_hash() -> io::Result<()> {
+    let first = tempfile::tempdir()?;
+    let second = tempfile::tempdir()?;
+    let first_dir = Dir::open_ambient_dir(first.path(), ambient_authority())?;
+    let second_dir = Dir::open_ambient_dir(second.path(), ambient_authority())?;
+    let target = first.path().join("shared-config.toml");
+    first_dir.write(
+        "shared-config.toml",
+        b"[profile.dev]\nincremental = false\n",
+    )?;
+    first_dir.symlink_contents(&target, "config.toml")?;
+    second_dir.symlink_contents(&target, "config.toml")?;
+
+    assert_eq!(
+        input_hash(&[first.path().join("config.toml")])?,
+        input_hash(&[second.path().join("config.toml")])?,
+        "a named symlink root hashes its name and target, not the directory holding it"
+    );
+    Ok(())
+}
+
+/// A root spelled as a file with a trailing separator is refused.
+///
+/// `Path::file_name` drops the separator, so splitting a root into a parent
+/// and a name before classifying it would hash the file. The operating system
+/// refuses `file/` and `file/.`, and the walk has always reported that
+/// refusal; both spellings must keep it.
+#[test]
+fn a_root_spelled_as_a_directory_refuses_a_file() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("input");
+    fs::write(&file, b"Feature: one")?;
+    for spelling in [
+        format!("{}/", file.display()),
+        format!("{}/.", file.display()),
+    ] {
+        let error = input_hash(&[PathBuf::from(&spelling)])
+            .expect_err("a file spelled as a directory must not hash");
+        assert_eq!(
+            error.kind(),
+            io::ErrorKind::NotADirectory,
+            "a file spelled `{spelling}` must keep the operating system's refusal: {error}"
+        );
+    }
+    Ok(())
+}
+
+/// A directory root spelled with a trailing separator hashes as before.
+#[test]
+fn a_directory_root_spelled_as_a_directory_hashes_the_same() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("input"), b"Feature: one")?;
+    let plain = directory.path().to_path_buf();
+    let slashed = PathBuf::from(format!("{}/", directory.path().display()));
+    let dotted = PathBuf::from(format!("{}/.", directory.path().display()));
+
+    let expected = input_hash(std::slice::from_ref(&plain))?;
+    assert_eq!(
+        input_hash(&[slashed])?,
+        expected,
+        "a trailing separator names the same directory"
+    );
+    assert_eq!(
+        input_hash(&[dotted])?,
+        expected,
+        "a final `.` names the same directory"
+    );
+    Ok(())
 }
 
 /// A link back into a directory the walk is already inside terminates.

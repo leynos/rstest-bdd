@@ -19,13 +19,19 @@
 //! directory, and it must hold at least one non-empty fingerprint store — the
 //! directory Cargo reads to decide those units are still current.
 
+mod walk;
+
 use std::{
     collections::BTreeSet,
-    ffi::OsStr,
-    fs,
+    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
 };
+
+use cap_std::fs::Dir;
+pub(super) use walk::discover_within;
+
+use super::authority;
 
 /// Cargo's incremental-compilation cache.
 ///
@@ -54,14 +60,6 @@ const PER_UNIT_STORE: &str = "fingerprint";
 /// gains a level is still discovered; it exists only to keep the walk away from
 /// a symlinked cycle, which would otherwise not terminate.
 const MAX_DEPTH: usize = 6;
-
-/// One directory's entry names and its immediate subdirectories.
-struct Listing {
-    /// Every entry name, sorted.
-    names: Vec<String>,
-    /// The entries that are directories, in listing order.
-    subdirectories: Vec<PathBuf>,
-}
 
 /// The directories a profile actually holds its work in.
 #[derive(Debug, Default)]
@@ -98,118 +96,17 @@ impl Layout {
 /// directory must refuse the preparation rather than be read as an empty one,
 /// which is the unsafe direction: it would let a tree that cannot be inspected
 /// pass as a prepared tree.
+#[cfg(test)]
 pub(super) fn discover(profile: &Path) -> io::Result<Layout> {
-    let mut layout = Layout::default();
-    let mut pending = vec![(profile.to_path_buf(), 0_usize)];
-    while let Some((directory, depth)) = pending.pop() {
-        // `depth == 0` is the profile itself, so its children are the level
-        // Cargo's incremental cache lives at.
-        let Some(listing) = list_or_absent(&directory, depth == 0)? else {
-            // Only the profile itself can be legitimately absent.
-            return Ok(layout);
-        };
-        classify(&directory, &listing, &mut layout);
-        if depth < MAX_DEPTH {
-            pending.extend(
-                listing
-                    .subdirectories
-                    .into_iter()
-                    .map(|subdirectory| (subdirectory, depth + 1)),
-            );
-        }
-    }
-    // Sorted so the record built from these paths — and therefore the stamp
-    // written from it — is stable across runs. `read_dir` order is the
-    // filesystem's, and an unsorted list would rewrite the stamp every time.
-    layout.units.sort();
-    layout.fingerprints.sort();
-    Ok(layout)
-}
-
-/// List `directory`, reporting an absent profile as `None`.
-///
-/// Absence is only tolerated at the profile itself; a missing subdirectory
-/// mid-walk is a read fault, because a tree that changed under the walk cannot
-/// be vouched for.
-///
-/// # Errors
-///
-/// As [`listing_of`], for every failure other than an absent profile.
-fn list_or_absent(directory: &Path, is_profile: bool) -> io::Result<Option<Listing>> {
-    match listing_of(directory, is_profile) {
-        Ok(listing) => Ok(Some(listing)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound && is_profile => Ok(None),
+    // The capability is opened here, once, and everything below it is named
+    // relative to the handle. Absence is tolerated only at the profile itself:
+    // a missing subdirectory mid-walk is a read fault, because a tree that
+    // changed under the walk cannot be vouched for.
+    match authority::open_dir(profile) {
+        Ok(root) => discover_within(&root, profile),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Layout::default()),
         Err(error) => Err(error),
     }
-}
-
-/// Record what `directory` contributes to `layout`.
-///
-/// Two independent questions, neither of which can shorten the other: whether
-/// the directory holds units, and whether it is a populated fingerprint store.
-fn classify(directory: &Path, listing: &Listing, layout: &mut Layout) {
-    if listing
-        .names
-        .iter()
-        .any(|name| dep_info_stem(name).is_some())
-    {
-        layout.units.push(directory.to_path_buf());
-    }
-    if is_fingerprint_store(directory) && !listing.names.is_empty() {
-        layout.fingerprints.push(directory.to_path_buf());
-    }
-}
-
-/// Whether `entry` is a directory the walk should descend into.
-///
-/// Split out of [`listing_of`] as its own predicate so the loop body stays one
-/// branch: the Whitaker suite's `conditional_max_n_branches` refuses an
-/// `if` that nests three tests, and naming the rule makes it checkable.
-///
-/// `prune_incremental` is only true for the profile's own children, so the
-/// cache is excluded at the one level Cargo keeps it and nowhere else.
-///
-/// # Errors
-///
-/// Returns the read error when the entry's file type cannot be read.
-fn is_walkable(entry: &fs::DirEntry, prune_incremental: bool) -> io::Result<bool> {
-    if !entry.file_type()?.is_dir() {
-        return Ok(false);
-    }
-    Ok(!(prune_incremental && entry.file_name() == INCREMENTAL))
-}
-
-/// Read one directory's entry names and its immediate subdirectories.
-///
-/// Every iteration step is propagated with `?`. `read_dir` yields its entries
-/// lazily, so a fault partway through the listing arrives from the loop rather
-/// than from the call, and it must refuse the preparation rather than be
-/// counted as an entry — the same fail-open direction the caller's error arm
-/// guards.
-///
-/// Subdirectories are identified by the entry's own file type, without a second
-/// `stat`: a profile can hold thousands of entries and this runs once per
-/// preparation.
-///
-/// # Errors
-///
-/// Returns the read error when the directory cannot be listed, or an entry's
-/// type or name cannot be read.
-fn listing_of(directory: &Path, prune_incremental: bool) -> io::Result<Listing> {
-    let mut names = Vec::new();
-    let mut subdirectories = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        if is_walkable(&entry, prune_incremental)? {
-            subdirectories.push(entry.path());
-        }
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    names.sort();
-    Ok(Listing {
-        names,
-        subdirectories,
-    })
 }
 
 /// Whether `directory` is named as one of Cargo's fingerprint stores.
@@ -229,33 +126,73 @@ fn is_fingerprint_store(directory: &Path) -> bool {
 ///
 /// Returns the read error when the directory cannot be listed or an entry
 /// cannot be named.
+#[cfg(test)]
 pub(super) fn entries_of(directory: &Path) -> io::Result<Vec<String>> {
-    let mut names: Vec<String> = fs::read_dir(directory)?
+    names_in(&authority::open_dir(directory)?)
+}
+
+/// Open `path`, which must lie below `profile`, through `root`.
+///
+/// Recording uses this to name every discovered directory relative to the
+/// profile handle the discovery walk used, instead of reopening the ambient
+/// path. A path outside the profile is a programming fault rather than a
+/// filesystem state, and is reported as such.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] when `path` is not below `profile`,
+/// and otherwise as [`Dir::open_dir`].
+pub(super) fn open_below(root: &Dir, profile: &Path, path: &Path) -> io::Result<Dir> {
+    let relative = path.strip_prefix(profile).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is not below the profile {}",
+                path.display(),
+                profile.display()
+            ),
+        )
+    })?;
+    // A `.d` file directly in the profile makes the profile itself a recorded
+    // unit directory, so the relative path is empty; the root handle is that
+    // directory.
+    if relative.as_os_str().is_empty() {
+        return root.try_clone();
+    }
+    root.open_dir(relative)
+}
+
+/// The entry names in an open directory, sorted.
+///
+/// # Errors
+///
+/// Returns the read error when the directory cannot be listed or an entry
+/// cannot be named.
+pub(super) fn names_in(directory: &Dir) -> io::Result<Vec<String>> {
+    let mut names: Vec<String> = directory
+        .entries()?
         .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
         .collect::<io::Result<_>>()?;
     names.sort();
     Ok(names)
 }
 
-/// The records a per-unit store holds directly, sorted.
+/// The records an open per-unit `store` holds directly, sorted.
 ///
-/// Cargo 1.100.0 gives each unit a store of its own,
-/// `build/<pkg>/<hash>/fingerprint`, and writes that unit's records straight
-/// into it, with no directory per unit beneath. Reading only
-/// [`record_directories`] recorded nothing for such a store, so a record
-/// removed from it left the stamp matching while Cargo rebuilt the unit. A
-/// profile-level `.fingerprint` yields nothing here; see that function.
+/// `store_path` is the logical path the handle was opened on; it is read only
+/// for the store's own name, which decides whether Cargo writes loose records
+/// here at all.
 ///
 /// # Errors
 ///
 /// Returns the read error when the store cannot be listed or an entry's type
 /// cannot be read.
-pub(super) fn loose_records(store: &Path) -> io::Result<Vec<String>> {
-    if store.file_name() != Some(OsStr::new(PER_UNIT_STORE)) {
+pub(super) fn loose_records_within(store: &Dir, store_path: &Path) -> io::Result<Vec<String>> {
+    if store_path.file_name() != Some(OsStr::new(PER_UNIT_STORE)) {
         return Ok(Vec::new());
     }
     let mut names = Vec::new();
-    for entry in fs::read_dir(store)? {
+    for entry in store.entries()? {
         let entry = entry?;
         if entry.file_type()?.is_file() {
             names.push(entry.file_name().to_string_lossy().into_owned());
@@ -265,32 +202,76 @@ pub(super) fn loose_records(store: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// The per-unit record directories `store` holds, sorted.
+/// The per-unit record directories an open `store` holds, by name, sorted.
 ///
-/// Cargo files each unit's records under `<store>/<unit>-<hash>/` and reads only
-/// the record belonging to the unit it is considering, so the record has to be
-/// named per unit. A store whose directories survive with their contents
-/// removed looks populated from above while holding nothing Cargo can read, and
-/// every unit whose record went is one Cargo rebuilds.
-///
-/// A profile-level store's own loose entries are not records: Cargo writes
-/// those beside the unit directories for its own bookkeeping, and requiring
-/// them would refuse a tree Cargo considers warm. A per-unit store is the
-/// opposite case, and is read by [`loose_records`].
+/// `store_path` names the same directory for the symlink probe and for
+/// diagnostics; all listing and descent return to the handle. The names are
+/// kept rather than paths so [`recording`](super::artefacts) can open each
+/// through the same capability instead of reopening an ambient path.
 ///
 /// # Errors
 ///
 /// Returns the read error when the store cannot be listed or an entry's type
 /// cannot be read.
-pub(super) fn record_directories(store: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut directories: Vec<PathBuf> = fs::read_dir(store)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<io::Result<Vec<PathBuf>>>()?
-        .into_iter()
-        .filter(|path| path.is_dir())
-        .collect();
+pub(super) fn record_directories_within(
+    store: &Dir,
+    store_path: &Path,
+) -> io::Result<Vec<OsString>> {
+    let mut directories = Vec::new();
+    for entry in store.entries()? {
+        let entry = entry?;
+        let name = entry.file_name();
+        // `Path::is_dir` follows a symbolic link, so a record directory
+        // reached through one has always been walked as a directory. The
+        // link's target is asked of the listing capability first, which keeps
+        // the answer tied to the tree that was listed; only a target outside
+        // it needs the authority boundary, and an entry that cannot be
+        // examined is skipped exactly as `is_dir` skipped it.
+        let is_directory = match entry.file_type() {
+            Ok(file_type) if file_type.is_symlink() => {
+                is_directory_target(store, &name, store_path)
+            }
+            Ok(file_type) => file_type.is_dir(),
+            Err(_) => false,
+        };
+        if is_directory {
+            directories.push(name);
+        }
+    }
     directories.sort();
     Ok(directories)
+}
+
+/// Whether the entry a symlink `name` points at is a directory.
+///
+/// The listing capability answers while the target stays inside it. A target
+/// outside the store is the documented authority expansion, because the walk
+/// accepted it through `Path::is_dir`; a dangling or unreadable link is
+/// skipped, as `is_dir` skipped it.
+fn is_directory_target(store: &Dir, name: &OsStr, store_path: &Path) -> bool {
+    match store.metadata(name) {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            outward_target_is_directory(store, name, store_path)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Whether an outward link's target is a directory.
+///
+/// The link's target text is read through the capability that listed it; only
+/// a relative target needs the store's logical path to resolve it.
+fn outward_target_is_directory(store: &Dir, name: &OsStr, store_path: &Path) -> bool {
+    let Ok(target) = store.read_link_contents(name) else {
+        return false;
+    };
+    let target = if target.is_absolute() {
+        target
+    } else {
+        store_path.join(target)
+    };
+    authority::metadata(&target).is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// Split a dep-info file name into its unit stem.
@@ -381,13 +362,21 @@ fn collect_outputs_of(stem: &str, sorted: &[&str], outputs: &mut BTreeSet<String
 /// # Errors
 ///
 /// Returns the read error when the directory cannot be listed.
+#[cfg(test)]
 pub(super) fn outputs_in(directory: &Path) -> io::Result<Vec<String>> {
-    let present = entries_of(directory)?;
-    // The listing is sorted once, and every lookup below is a slice of it.
-    // `entries_of` returns names in directory order, so sorting here is what
-    // makes the prefix range meaningful.
-    let mut sorted: Vec<&str> = present.iter().map(String::as_str).collect();
-    sorted.sort_unstable();
+    outputs_in_within(&authority::open_dir(directory)?)
+}
+
+/// The outputs an open unit directory's dep-info records describe.
+///
+/// # Errors
+///
+/// Returns the read error when the directory cannot be listed or an entry
+/// cannot be named.
+pub(super) fn outputs_in_within(directory: &Dir) -> io::Result<Vec<String>> {
+    let present = names_in(directory)?;
+    // Every lookup below is a slice of the sorted listing.
+    let sorted: Vec<&str> = present.iter().map(String::as_str).collect();
 
     let mut outputs: BTreeSet<String> = BTreeSet::new();
     for stem in sorted.iter().filter_map(|name| dep_info_stem(name)) {

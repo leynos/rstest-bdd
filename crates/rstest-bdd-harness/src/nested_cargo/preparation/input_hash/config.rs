@@ -17,7 +17,6 @@
 
 use std::{
     ffi::OsStr,
-    fs,
     io,
     path::{Path, PathBuf},
 };
@@ -28,6 +27,8 @@ mod home;
 // re-rooted, and the preparation's own cases exercise that rule directly.
 pub(crate) use home::resolve_cargo_home;
 use home::{cargo_home, platform_home};
+
+use super::super::authority;
 
 /// Paths of the Cargo configuration files that apply at `workspace_root`.
 ///
@@ -207,7 +208,12 @@ const CONFIG_ENTRIES: [&str; 2] = ["config.toml", "config"];
 ///
 /// Returns every error other than [`io::ErrorKind::NotFound`], unchanged.
 fn config_entry_is_present(path: &Path) -> io::Result<bool> {
-    match fs::metadata(path) {
+    // The authority module follows a symbolic link with the operating system's
+    // rules, so a configuration committed as a link to another tree is
+    // inspected instead of being refused by the link's capability. A missing
+    // path — including a dangling link — is "no configuration here"; every
+    // other fault must reach the caller.
+    match authority::metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
@@ -307,7 +313,7 @@ fn split_at_existing_prefix(absolute: &Path) -> Option<(PathBuf, Vec<&OsStr>)> {
     let mut remainder: Vec<&OsStr> = Vec::new();
     let mut prefix = absolute;
     loop {
-        if let Ok(resolved) = fs::canonicalize(prefix) {
+        if let Ok(resolved) = authority::canonical_path(prefix) {
             return Some((resolved, remainder));
         }
         let parent = prefix.parent()?;

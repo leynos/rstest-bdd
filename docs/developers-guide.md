@@ -2918,6 +2918,35 @@ running, so test callers that spawn real builds should enable the feature —
 stays opt-in so fixture crates that depend on this crate do not compile
 `process-wrap` inside the timed tests it protects.
 
+### Capability-scoped filesystem access in the nested-Cargo preparation
+
+`nested_cargo::preparation` opens and traverses prepared trees only through
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module:
+
+- `canonical_path` resolves `.`, `..` and symbolic links component by
+  component. `Dir::canonicalize` cannot answer this: it refuses an absolute
+  link target and any `..` above its own root, both of which occur in fixture
+  trees. The input walk uses the result for the identity it compares its
+  ancestor stack against, and for the target of a link whose destination lies
+  outside the directory holding it — which a capability deliberately refuses to
+  follow. The link's own contents are read through the capability that listed
+  it, so the target hashed belongs to the directory that was enumerated; only
+  the target's resolution, which may leave that directory, names a path.
+
+Every other module names its work below a capability: the stamp is read,
+written and removed relative to `Preparation::directory`, the discovery walk
+descends with `Dir::open_dir` from the profile it was given, and the input hash
+holds one capability per directory it walks. New filesystem work in this module
+follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and the working-directory check in
+`preparation/lifecycle/staged.rs` ask whether a path is a file or a directory;
+both are discovery of the compiler or the directory the child will run in, not
+access to a prepared tree, and they are the remaining `std::path` predicates.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a

@@ -133,6 +133,66 @@ fn a_written_stamp_is_found_and_a_missing_one_is_not() {
     );
 }
 
+/// A stamp reached through an outward link still matches.
+///
+/// The preparation directory can hold the stamp as a symbolic link to another
+/// tree, and `fs::read_to_string` followed it before the capability
+/// conversion. A capability refuses to follow a link out of its root, so the
+/// read must fall back to the authority boundary; otherwise a matching stamp
+/// becomes unreadable and changes the admission outcome.
+#[cfg(unix)]
+#[test]
+fn a_stamp_reached_through_an_outward_link_matches() {
+    let preparation = tempfile::tempdir().expect("preparation directory");
+    let shared = tempfile::tempdir().expect("shared directory");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let target = shared.path().join("stamp");
+    write_stamp(
+        &target,
+        &render(&fingerprint, &[vec!["liba.rlib".to_owned()]]),
+    )
+    .expect("write the shared stamp");
+    let link = preparation.path().join(".unit.rstest-bdd-prepared");
+    std::os::unix::fs::symlink(&target, &link).expect("link the stamp");
+
+    let found = matching_stamp(&link, &fingerprint)
+        .expect("a readable stamp is not a read failure")
+        .expect("the linked stamp must match");
+
+    assert_eq!(
+        found.recorded,
+        vec![vec!["liba.rlib".to_owned()]],
+        "the linked stamp must contribute its recorded names"
+    );
+}
+
+/// Writing a stamp creates the directory chain that will hold it.
+///
+/// A cold preparation stamps a directory that does not exist yet, and a
+/// capability cannot create the directory it is opened on. This case pins that
+/// the nested chain is created and the stamp lands at the requested path — the
+/// behaviour `write_stamp` had when it called `std::fs::create_dir_all`.
+#[test]
+fn writing_a_stamp_creates_its_missing_directory() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let stamp = directory.path().join("a/b/c/.unit.rstest-bdd-prepared");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+
+    write_stamp(&stamp, &render(&fingerprint, &[])).expect("write the stamp");
+
+    assert!(
+        stamp.is_file(),
+        "the stamp must be written at the nested path: {}",
+        stamp.display()
+    );
+    assert!(
+        matching_stamp(&stamp, &fingerprint)
+            .expect("the written stamp is readable")
+            .is_some(),
+        "the stamp created with its directory must read back as a match"
+    );
+}
+
 /// An unreadable stamp reports its cause rather than passing as absent.
 #[cfg(unix)]
 #[test]

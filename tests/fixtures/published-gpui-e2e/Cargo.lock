@@ -4938,6 +4938,7 @@ dependencies = [
 name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
+ "cap-std",
  "cargo_metadata",
  "fluent",
  "i18n-embed",
@@ -4946,6 +4947,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "unic-langid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

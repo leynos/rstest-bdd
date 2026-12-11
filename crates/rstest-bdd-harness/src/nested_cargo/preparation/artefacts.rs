@@ -175,7 +175,7 @@ fn eviction_of(
     if let Some(reason) = state.absence_reason() {
         return Ok(Some(Eviction::whole(directory, reason)));
     }
-    let Some(layout) = state.layout() else {
+    let State::Present(root, layout) = state else {
         // Absence refused both states without a layout above, so this is
         // unreachable rather than a case with an answer of its own.
         return Ok(None);
@@ -187,7 +187,7 @@ fn eviction_of(
         // was legitimately empty and stays admissible; a section naming
         // artefacts that are all gone is an eviction, and the empty presence
         // list makes every recorded name missing without a second rule.
-        let present = recording::recorded_names(directory, layout, owned)?;
+        let present = recording::recorded_names(root, directory, layout, owned)?;
         let missing = missing_names(recorded, &present);
         if missing.is_empty() {
             // The exact comparison refuses only what the section names, so a

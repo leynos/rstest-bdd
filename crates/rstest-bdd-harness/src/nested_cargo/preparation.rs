@@ -37,6 +37,7 @@
 //! would otherwise honour. What a caller needs is re-exported here.
 
 mod artefacts;
+mod authority;
 mod deadline;
 mod input_hash;
 mod invalidate;
