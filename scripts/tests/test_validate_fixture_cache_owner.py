@@ -6,6 +6,7 @@ keep that mode separate from the setup-command tests so each module stays
 inside the repository's 400-line budget.
 """
 
+import dataclasses
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the racing runner builds a stand-in result.
 import typing as typ
@@ -244,14 +245,16 @@ def test_validate_all_removes_the_receipt_when_cleanup_cannot_start(
     synthetic_repo: Path,
     cargo_home: str,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A receipt without a cleanup watcher must not survive the owner."""
-    monkeypatch.setattr(
-        "validate_fixture_cache.launch_cleanup",
-        lambda *_args, **_kwargs: False,
-    )
     context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
+    context = dataclasses.replace(
+        context,
+        publication=dataclasses.replace(
+            context.publication,
+            launcher=lambda *_args, **_kwargs: False,
+        ),
+    )
     receipt_path = synthetic_repo.parent / "receipt.json"
 
     status = validate_all(context, receipt_path, invocation_pid=4242)

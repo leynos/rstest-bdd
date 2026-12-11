@@ -442,10 +442,11 @@ excluded from every size budget.
   write fingerprint covers them too, and the receipt schema rises to version 3.
 - **D15: the effect boundary is three composed units.** Persisting the receipt,
   launching and awaiting the cleanup watcher, and reporting the outcome are
-  separate functions; `validate_all` composes them. The launcher, clock, and
-  sleep are grouped in `CleanupEffects` and default only at the composition
-  point, and the setup mode and injected context live in
-  `fixture_cache_setup.py` and `fixture_cache_context.py`.
+  separate functions; `validate_all` composes them. The writer, launcher, and
+  receipt disposer enter through the context's `PublicationEffects`, the
+  launcher's clock and sleep are grouped in `CleanupEffects`, and the setup
+  mode and injected context live in `fixture_cache_setup.py` and
+  `fixture_cache_context.py`.
 - **D16: the receipt boundary is property-tested.** `load_receipt` must return a
   receipt or raise `ReceiptError` for any JSON document, a written receipt must
   round-trip, and reuse must be accepted exactly when the compared fields

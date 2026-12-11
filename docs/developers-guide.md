@@ -5026,11 +5026,12 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   rather than skipping. The owner, setup mode, and effect boundary are separate
   modules (`validate_fixture_cache.py`, `fixture_cache_setup.py`, and
   `fixture_cache_reporting.py`) joined by the injected context in
-  `fixture_cache_context.py`; receipt persistence, watcher launch, and
-  reporting compose explicitly, with the launcher, clock, and sleep passed as
-  parameters. Every build or test Cargo command the suite runs after the
-  prefetch passes `--offline` explicitly, because `.cargo/config.toml`'s
-  `[env]` default does not apply to the outer Cargo. The validation emits a
+  `fixture_cache_context.py`; receipt persistence, watcher launch, and the
+  receipt removal after a failed launch enter through the context's
+  `PublicationEffects`, and the launcher, clock, and sleep are parameters.
+  Every build or test Cargo command the suite runs after the prefetch passes
+  `--offline` explicitly, because `.cargo/config.toml`'s `[env]` default does
+  not apply to the outer Cargo. The validation emits a
   `fixture-cache-validation-metrics:` record whose `elapsed_ms` covers only
   that validation, not nested compilation, compile admission, or the test runs.
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a

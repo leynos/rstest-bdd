@@ -191,6 +191,11 @@ def persist_receipt(evidence: CacheReceipt, receipt_path: Path) -> OSError | Non
     return None
 
 
+def unlink_receipt(receipt_path: Path) -> None:
+    """Remove the receipt if it exists."""
+    receipt_path.unlink(missing_ok=True)
+
+
 def launch_cleanup(
     receipt_path: Path,
     invocation_pid: int,

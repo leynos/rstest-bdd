@@ -36,6 +36,7 @@ written. Both modes leave an unreusable receipt unwritten or untouched.
 """
 
 import argparse
+import dataclasses
 import functools
 import os
 import sys
@@ -62,8 +63,6 @@ from fixture_cache_receipt import (
 )
 from fixture_cache_reporting import (
     ValidationFailure,
-    launch_cleanup,
-    persist_receipt,
     report,
     report_cleanup_failure,
     report_failed_validation,
@@ -289,25 +288,33 @@ def validate_all(
             "fixture cache inputs changed during validation; no receipt written",
         )
         return 1
-    return _publish_receipt(evidence, receipt_path, elapsed_ms, invocation_pid)
+    request = PublicationRequest(evidence, receipt_path, elapsed_ms, invocation_pid)
+    return _publish_receipt(context, request)
 
 
-def _publish_receipt(
-    evidence: CacheReceipt,
-    receipt_path: Path,
-    elapsed_ms: int,
-    invocation_pid: int | None,
-) -> int:
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublicationRequest:
+    """The evidence and timing the owner publishes."""
+
+    evidence: CacheReceipt
+    receipt_path: Path
+    elapsed_ms: int
+    invocation_pid: int | None
+
+
+def _publish_receipt(context: ValidationContext, request: PublicationRequest) -> int:
     """Persist the receipt, start its cleanup watcher, and report the outcome."""
-    write_error = persist_receipt(evidence, receipt_path)
+    write_error = context.publication.writer(request.evidence, request.receipt_path)
     if write_error is not None:
         report_receipt_write_failure(write_error)
         return 1
-    if invocation_pid is not None and not launch_cleanup(receipt_path, invocation_pid):
-        receipt_path.unlink(missing_ok=True)
+    if request.invocation_pid is not None and not context.publication.launcher(
+        request.receipt_path, request.invocation_pid
+    ):
+        context.publication.disposer(request.receipt_path)
         report_cleanup_failure()
         return 1
-    report_validation_success(evidence, elapsed_ms)
+    report_validation_success(request.evidence, request.elapsed_ms)
     return 0
 
 
