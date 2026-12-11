@@ -50,7 +50,14 @@ fn preparation_for(profiles: &[&std::path::Path]) -> io::Result<Preparation> {
     let target = root
         .parent()
         .ok_or_else(|| io::Error::other("a profile must have a target directory"))?;
-    let environment = env_from_vars(Vec::new(), Some(target), ProfileDestination::Caller)?;
+    let environment = env_from_vars(
+        vec![(
+            "CARGO_HOME".into(),
+            target.join("cargo-home").into_os_string(),
+        )],
+        Some(target),
+        ProfileDestination::Caller,
+    )?;
     let mut preparation = Preparation::new(
         Sources::new("unit", "v", "hash"),
         Directories::new(root.to_path_buf(), root.to_path_buf()),

@@ -86,7 +86,10 @@ fn family_preparation(
     fs::create_dir_all(&store)?;
 
     let environment = nested_cargo::env_from_vars(
-        Vec::new(),
+        vec![(
+            "CARGO_HOME".into(),
+            scratch.join("cargo-home").into_os_string(),
+        )],
         Some(&target),
         nested_cargo::ProfileDestination::Caller,
     )?;
