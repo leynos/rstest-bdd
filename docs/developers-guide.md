@@ -3494,7 +3494,9 @@ docstring is byte-identical to the same docstring with a bare delimiter.
   docstrings in codegen or validation modules.
 - **Composition rules:** normalize the source, not the parsed value. The
   parser has already emptied whitespace-only lines whose content influenced its
-  dedent prefix, so a second dedent cannot recover them.
+  dedent prefix, so a second dedent cannot recover them. Only a multiline
+  opener is rewritten; a same-line docstring such as `"""json"""` is content
+  and is left unchanged.
 - **Fallibility:** the rewrite returns
   `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
   a string-returning transform. `parse_and_load_feature` is the only consumer.
