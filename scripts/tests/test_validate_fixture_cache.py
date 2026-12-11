@@ -24,7 +24,7 @@ from fixture_cache_test_support import (
     receipt_for,
 )
 from fixture_lockfile_cargo import cargo_offline_fetch_command
-from validate_fixture_cache import setup_command
+from validate_fixture_cache import main, parse_args, setup_command
 
 
 def test_a_valid_receipt_skips_the_setup_fetch(
@@ -195,3 +195,64 @@ def test_the_offline_fetch_argv_is_locked_and_offline() -> None:
         "--manifest-path",
         str(manifest),
     ], "fixture cache validation must never fetch unlocked or online"
+
+
+def test_parse_args_requires_a_receipt() -> None:
+    """Validation has nowhere to write its evidence without a path."""
+    with pytest.raises(SystemExit):
+        parse_args(["--validate-all"])
+
+
+def test_parse_args_requires_a_manifest() -> None:
+    """A setup command must name the manifest it covers."""
+    with pytest.raises(SystemExit):
+        parse_args(["--setup-command"])
+
+
+def test_main_routes_validate_all(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The CLI forwards the receipt and invocation PID to the owner."""
+    calls: list[dict[str, object]] = []
+
+    def fake_validate_all(*_args: object, **kwargs: object) -> int:
+        """Record the owner call and answer with a sentinel status."""
+        calls.append(kwargs)
+        return 7
+
+    monkeypatch.setattr("validate_fixture_cache.validate_all", fake_validate_all)
+    receipt = tmp_path / "receipt.json"
+
+    status = main([
+        "--validate-all",
+        "--receipt",
+        str(receipt),
+        "--invocation-pid",
+        "9",
+    ])
+
+    assert status == 7, "the owner's status must reach the caller"
+    assert calls[0]["invocation_pid"] == 9, (
+        "the invocation PID must reach the cleanup watcher"
+    )
+
+
+def test_main_resolves_a_relative_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A setup command resolves its manifest against the repository root."""
+    seen: list[Path] = []
+
+    def fake_setup(_context: object, manifest: Path) -> int:
+        """Record the manifest and answer success."""
+        seen.append(manifest)
+        return 0
+
+    monkeypatch.setattr("validate_fixture_cache.setup_command", fake_setup)
+
+    status = main(["--setup-command", "--manifest-path", "Cargo.toml"])
+
+    assert status == 0, "the setup command's status must reach the caller"
+    assert seen, "the setup command must run"
+    assert seen[0].is_absolute(), (
+        "the relative manifest must resolve against the repository root"
+    )
+    assert seen[0].name == "Cargo.toml", "the resolved manifest must keep its file name"

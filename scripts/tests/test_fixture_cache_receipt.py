@@ -21,6 +21,7 @@ from fixture_cache_receipt import (
     manifest_digest,
     manifest_receipt_mismatch,
     receipt_mismatch,
+    resolve_cargo_home,
 )
 from fixture_cache_receipt_io import ReceiptError, load_receipt, write_receipt
 from fixture_cache_test_support import environment_for, receipt_for
@@ -297,6 +298,55 @@ def test_a_malformed_manifests_field_is_reported(
 
     with pytest.raises(ReceiptError, match=match):
         load_receipt(path)
+
+
+def test_the_cargo_home_defaults_under_home(tmp_path: Path) -> None:
+    """Without CARGO_HOME, Cargo uses $HOME/.cargo."""
+    home = tmp_path / "home"
+    home.mkdir()
+
+    resolved = resolve_cargo_home({"HOME": str(home)})
+
+    assert resolved == (home / ".cargo").resolve(), (
+        "the default Cargo home must resolve under HOME"
+    )
+
+
+def test_a_recorded_schema_version_change_invalidates_the_receipt(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A receipt from a different schema is not interpreted as current."""
+    expected = receipt_for(synthetic_repo, cargo_home)
+    older = dataclasses.replace(expected, schema_version=RECEIPT_SCHEMA_VERSION - 1)
+
+    reason = receipt_mismatch(older, expected)
+
+    assert reason is not None, "a schema mismatch must invalidate the receipt"
+    assert "schema version" in reason, "the reason must name the schema"
+
+
+def test_per_manifest_evidence_rejects_a_changed_manifest(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """A manifest edit after validation invalidates its own entry."""
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    manifest = synthetic_repo / "fixtures/alpha/Cargo.toml"
+    manifest.write_text(manifest.read_text() + "# edit\n", encoding="utf-8")
+
+    reason = manifest_receipt_mismatch(
+        recorded,
+        environment_for(synthetic_repo, cargo_home),
+        manifest_digest(synthetic_repo, manifest),
+    )
+
+    assert reason is not None, "a changed manifest must invalidate its entry"
+    assert "manifest" in reason, "the reason must name the changed input"
+
+
+def test_a_receipt_that_cannot_be_read_is_reported(tmp_path: Path) -> None:
+    """A directory is not a receipt, and the error names it."""
+    with pytest.raises(ReceiptError, match="could not be read"):
+        load_receipt(tmp_path)
 
 
 def test_the_receipt_uses_repository_relative_posix_paths(

@@ -237,6 +237,12 @@ excluded from every size budget.
 - GitHub API polling exhausted the shared hourly quota twice during CI
   observation; `gh run watch` at its 3 s default is a heavy poller, so the
   watcher was restarted at a 60 s interval and reads were batched.
+- The first strengthened head failed the Linux type check on the CI-pinned
+  `ty` 0.0.74 (a plain racing runner where the helper declared
+  `RecordingRunner`), and the next failed the Python coverage ratchet by 1.2
+  points because the new modules were under-tested. The helper now accepts the
+  production `Runner` type, and error-path, cleanup, reporting, and CLI tests
+  raise the new modules to 99% line coverage.
 
 ## Decision log
 

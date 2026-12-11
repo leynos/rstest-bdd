@@ -310,9 +310,7 @@ def _content_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | N
     """Return the first manifest or lockfile digest that differs, or None."""
     recorded_by_path = {entry.manifest: entry for entry in recorded.manifests}
     for wanted in expected.manifests:
-        found = recorded_by_path.get(wanted.manifest)
-        if found is None:
-            return f"manifest set changed; missing [{wanted.manifest!r}]"
+        found = recorded_by_path[wanted.manifest]
         if found.manifest_sha256 != wanted.manifest_sha256:
             return f"manifest {wanted.manifest} changed"
         if found.lockfile_sha256 != wanted.lockfile_sha256:

@@ -8,6 +8,7 @@ that a real watcher survives the parent's termination and unlinks the file.
 """
 
 import os
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the process test runs this repository's own scripts.
 import sys
 import time
@@ -18,6 +19,10 @@ from receipt_cleanup import (
     DEFAULT_LIFETIME_SECONDS,
     POLL_SECONDS,
     Watcher,
+    _detach,
+    main,
+    parse_args,
+    process_alive,
     unlink_receipt,
     watch,
 )
@@ -143,3 +148,105 @@ def test_a_real_watcher_removes_the_receipt_when_its_parent_exits(
                 parent.kill()
             if watcher.poll() is None:
                 watcher.kill()
+
+
+def test_process_alive_reports_the_current_process() -> None:
+    """The liveness probe accepts a process this user owns."""
+    assert process_alive(os.getpid()), "the current process must be alive"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process semantics")
+def test_process_alive_reports_a_terminated_child() -> None:
+    """A process that has exited is reported as gone."""
+    with subprocess.Popen([
+        sys.executable,
+        "-c",
+        "import time; time.sleep(60)",
+    ]) as child:
+        try:
+            child.terminate()
+            child.wait(timeout=10)
+            assert not process_alive(child.pid), "a reaped child must be dead"
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def test_process_alive_treats_permission_denied_as_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process this user cannot signal still exists."""
+
+    def denied(_pid: int, _signal: int) -> None:
+        """Raise as a process this user cannot signal."""
+        raise PermissionError
+
+    monkeypatch.setattr("receipt_cleanup.os.kill", denied)
+
+    assert process_alive(1), "a permission-denied probe must count as alive"
+
+
+def test_parse_args_defaults_the_lifetime(tmp_path: Path) -> None:
+    """The CLI accepts the required inputs and defaults the lifetime."""
+    args = parse_args([
+        "--parent-pid",
+        "1",
+        "--receipt",
+        str(tmp_path / "receipt.json"),
+    ])
+
+    assert args.parent_pid == 1, "the parent PID must be parsed"
+    assert args.lifetime_seconds == DEFAULT_LIFETIME_SECONDS, (
+        "the lifetime must default to the bounded value"
+    )
+
+
+def test_parse_args_requires_its_inputs() -> None:
+    """The watcher cannot run without a parent and a receipt."""
+    with pytest.raises(SystemExit):
+        parse_args([])
+
+
+def test_main_runs_a_production_watcher(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The CLI detaches and then executes the watch loop."""
+    seen: list[Watcher] = []
+    monkeypatch.setattr("receipt_cleanup._detach", lambda: None)
+    monkeypatch.setattr("receipt_cleanup.watch", seen.append)
+    receipt = tmp_path / "receipt.json"
+
+    status = main([
+        "--parent-pid",
+        "1",
+        "--receipt",
+        str(receipt),
+        "--lifetime-seconds",
+        "5",
+    ])
+
+    assert status == 0, "a normal run must exit zero"
+    assert len(seen) == 1, "main must build exactly one watcher"
+    assert seen[0].parent_pid == 1, "the watcher must monitor the given PID"
+    assert seen[0].receipt_path == receipt, "the watcher must target the receipt"
+    assert seen[0].lifetime_seconds == 5, "the lifetime must reach the watcher"
+
+
+def test_detach_ignores_signals_and_tolerates_a_failed_setsid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A detached watcher survives the terminal and a repeated setsid."""
+    handled: list[int] = []
+    monkeypatch.setattr(
+        signal, "signal", lambda signum, _handler: handled.append(signum)
+    )
+
+    def fail_setsid() -> None:
+        """Raise as a process that is already a session leader."""
+        raise OSError
+
+    monkeypatch.setattr(os, "setsid", fail_setsid)
+
+    _detach()
+
+    assert len(handled) == 3, "the watcher must ignore interrupt, term, and hup"
