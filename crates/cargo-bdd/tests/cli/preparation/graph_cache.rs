@@ -56,6 +56,18 @@ impl FixtureGraph {
     #[must_use]
     pub(super) fn into_closure(self) -> Vec<String> { self.closure }
 
+    /// A graph with only a closure, for regressions that inject acquisition.
+    ///
+    /// The metadata is left as an empty document because these regressions
+    /// exercise the deadline composition, not the evidence's contents.
+    #[cfg(test)]
+    pub(super) fn synthetic(closure: Vec<String>) -> Self {
+        Self {
+            closure,
+            metadata_json: "{\"packages\":[]}".to_owned(),
+        }
+    }
+
     /// Parse the cached independent metadata evidence.
     ///
     /// The evidence is read from the same record the closure comes from, but
@@ -121,8 +133,15 @@ pub(super) fn load_or_refresh(
     under_nextest: bool,
 ) -> Result<FixtureGraph> {
     let target_root = utf8_root(&inputs.1)?;
-    load_or_resolve(&target_root, &record_key(inputs)?, under_nextest, || {
-        live::resolve_live(&inputs.0, budget)
+    let key = record_key(inputs)?;
+    load_or_resolve(&target_root, &key, under_nextest, || {
+        let graph = live::resolve_live(&inputs.0, budget)?;
+        // The queries ran after the caller hashed the inputs. If an edit
+        // landed in between, `graph` describes the new inputs while `key`
+        // names the old ones; publishing it would let the old key later
+        // admit the wrong graph. Recompute before the store below.
+        record::ensure_key_stable(&key, inputs)?;
+        Ok(graph)
     })
 }
 

@@ -16,7 +16,11 @@ use rstest::rstest;
 use rstest_bdd_harness::nested_cargo;
 
 use super::{
-    super::{live::metadata_command, record_key},
+    super::{
+        live::metadata_command,
+        record::{HOST_ENV, ensure_key_stable},
+        record_key,
+    },
     fixture_root,
     inputs_with_target,
     scratch,
@@ -47,11 +51,40 @@ fn the_record_key_names_the_host_identity() -> eyre::Result<()> {
     // host's closure, so the host is part of the key even when the target
     // variable is unset.
     let key = record_key(&inputs_with_target(None)?)?;
-    let host = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    let host = format!(
+        "{}/{}/{HOST_ENV}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
 
     assert!(
         key.contains(&format!("host={host}")),
         "the key must name the host identity {host}: {key}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_key_changed_during_resolution_is_refused() -> eyre::Result<()> {
+    // The graph queries run after the caller hashed the inputs. An edit in
+    // that window would let the resolved graph be stored under the older key,
+    // and a later return to the older inputs would then admit the newer
+    // graph. The guard recomputes the key before publication and refuses a
+    // mismatch.
+    let inputs = inputs_with_target(None)?;
+    let current = record_key(&inputs)?;
+    ensure_key_stable(&current, &inputs)?;
+
+    let error = ensure_key_stable("a-key-from-before-an-edit", &inputs)
+        .expect_err("a changed key must refuse publication");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("changed while their graph was being resolved"),
+        "the refusal must name the race: {text}"
+    );
+    assert!(
+        text.contains("make prepare-nested-fixtures"),
+        "the refusal must name the remedy: {text}"
     );
     Ok(())
 }

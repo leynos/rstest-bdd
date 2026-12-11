@@ -44,6 +44,22 @@ const FORMAT_VERSION: u32 = 1;
 /// race the rename; the counter gives each write its own sibling.
 static TEMPORARY_WRITES: AtomicU64 = AtomicU64::new(0);
 
+/// The compiler target environment the test binary was built for.
+///
+/// The operating system and architecture do not distinguish `windows-gnu`
+/// from `windows-msvc`, and a target-gated fixture dependency can resolve
+/// differently between them. Cargo does not give crate code the full triple,
+/// but `target_env` names the ABI that changes such a dependency's presence.
+pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
+    "msvc"
+} else if cfg!(target_env = "gnu") {
+    "gnu"
+} else if cfg!(target_env = "musl") {
+    "musl"
+} else {
+    "none"
+};
+
 /// The on-disk record, with the inputs it was written for.
 #[derive(Debug, Serialize, Deserialize)]
 struct GraphRecord {
@@ -128,13 +144,13 @@ pub(in crate::preparation) fn store(
 /// host's target unless `CARGO_BUILD_TARGET` names another, so the same files
 /// can resolve different closures under two selections. When no target is
 /// named, the host the test binary was built for is part of the key, because a
-/// target root reused under another host architecture must not admit a graph
-/// resolved for the first. When that variable names a target-specification
-/// file, the file's contents are part of the key too: editing the
-/// specification changes the graph without changing its path. The build stamp
-/// already records the variable as part of the build environment; the graph
-/// key must agree, or a target change could pair a new stamp with an old
-/// declaration and leave the new target's packages unowned.
+/// target root reused under another host architecture or ABI must not admit a
+/// graph resolved for the first. When that variable names a
+/// target-specification file, the file's contents are part of the key too:
+/// editing the specification changes the graph without changing its path. The
+/// build stamp already records the variable as part of the build environment;
+/// the graph key must agree, or a target change could pair a new stamp with an
+/// old declaration and leave the new target's packages unowned.
 ///
 /// # Errors
 ///
@@ -146,7 +162,11 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
         .get("CARGO_BUILD_TARGET")
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let host = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    let host = format!(
+        "{}/{}/{HOST_ENV}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let specification = target_specification(&inputs.0)?;
     Ok(specification.map_or_else(
         || format!("{}|target={target}|host={host}", inputs.2),
@@ -187,6 +207,27 @@ fn target_specification(environment: &nested_cargo::NestedCargoEnv) -> Result<Op
     nested_cargo::input_hash(&[resolved])
         .map(Some)
         .map_err(Into::into)
+}
+
+/// Refuse to publish a graph whose key no longer describes `inputs`.
+///
+/// The graph queries run after the caller hashed the inputs. If an edit lands
+/// in between, the resolved graph describes the new inputs while the key names
+/// the old ones; publishing it would let the old key later admit the new
+/// graph. Recomputing the key after resolution closes that window: a mismatch
+/// is refused and the next preparation starts again from a fresh hash.
+///
+/// # Errors
+///
+/// Returns the recomputation error, or the mismatch error naming the remedy.
+pub(in crate::preparation) fn ensure_key_stable(expected: &str, inputs: &Inputs) -> Result<()> {
+    if record_key(inputs)? == expected {
+        return Ok(());
+    }
+    Err(eyre::eyre!(concat!(
+        "the CLI fixture inputs changed while their graph was being resolved, so the ",
+        "resolved graph was not cached. Re-run `make prepare-nested-fixtures`."
+    )))
 }
 
 /// The refusal a timed test produces when nextest finds no current record.

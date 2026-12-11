@@ -196,7 +196,31 @@ pub(super) fn timed_preparation(
 ) -> Result<(Described, graph_cache::FixtureGraph)> {
     let budget = Budget::starting_now(period);
     let inputs = cli_preparation()?;
-    let graph = graph_cache::load_or_refresh(&inputs, budget, under_nextest)?;
+    timed_preparation_with(inputs, budget, |inputs, budget| {
+        graph_cache::load_or_refresh(inputs, budget, under_nextest)
+    })
+}
+
+/// Describe the timed family from an acquisition the caller supplies.
+///
+/// Production reaches this through [`timed_preparation`] with the cached-graph
+/// loader. A regression supplies a slow or refusing acquisition and drives the
+/// same deadline composition: the acquisition is charged against `budget` by
+/// its own implementation, and the description and probes then receive that
+/// same deadline rather than a fresh allowance.
+///
+/// # Errors
+///
+/// As `acquire` and [`described_from_units`].
+pub(super) fn timed_preparation_with<A>(
+    inputs: Inputs,
+    budget: Budget,
+    acquire: A,
+) -> Result<(Described, graph_cache::FixtureGraph)>
+where
+    A: FnOnce(&Inputs, Budget) -> Result<graph_cache::FixtureGraph>,
+{
+    let graph = acquire(&inputs, budget)?;
     let described = described_from_units(inputs, budget, owned_units(graph.closure().to_vec()))?;
     Ok((described, graph))
 }

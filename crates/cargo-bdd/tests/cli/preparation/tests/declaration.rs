@@ -20,20 +20,23 @@ use crate::workspace_root;
 
 #[test]
 fn a_spent_gate_budget_refuses_before_the_closure_query_starts() {
-    // The lazy cache-miss path creates one deadline and charges both graph
-    // queries and both identity probes against it. The failure this pins is the
-    // one a per-command bound alone could not: a query that *succeeds* just
-    // inside its own limit used to hand the probes a budget already spent, and
-    // the runner killed the test before either reported. A budget that is spent
-    // before the query has even started must be refused for the same reason,
-    // and the refusal must name the query so a reader knows which command never
-    // ran.
+    // The production composition (`timed_preparation_with`) creates one
+    // deadline for the graph acquisition and both identity probes. The failure
+    // this pins is the one a per-command bound alone could not: a query that
+    // *succeeds* just inside its own limit used to hand the probes a budget
+    // already spent, and the runner killed the test before either reported. A
+    // budget that is spent before the query has even started must be refused
+    // for the same reason, and the refusal must name the query so a reader
+    // knows which command never ran.
     let inputs = super::cli_preparation().expect("the family's inputs should resolve");
     let gate_budget = Budget {
         deadline: nested_cargo::Deadline::starting_now(std::time::Duration::ZERO),
         query_limit: super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
     };
-    let error = budget::described_from(inputs, gate_budget, |_bound| {
+    let error = budget::timed_preparation_with(inputs, gate_budget, |_inputs, budget| {
+        budget
+            .deadline
+            .cap(budget.query_limit, "the fixture dependency closure")?;
         panic!("a spent budget must not start the closure query")
     })
     .expect_err("a spent budget must not start the closure query");
@@ -253,21 +256,27 @@ fn the_owned_packages_cover_the_whole_dependency_closure_and_reach_the_gate() {
 
 #[test]
 fn the_closure_query_is_charged_against_the_budget_the_gate_receives() {
-    // The hand-off the lazy cache-miss path depends on. `described_from` pays
-    // for the injected query and returns the deadline the probes are then
-    // charged against, so what it returns must be the budget it was given less
-    // the query — not a fresh allowance. The query is injected rather than the
-    // production one so a cache hit, which runs no query, cannot make this
-    // comparison vacuous; the sleep is what makes its cost observable without
-    // taking the shared package-cache lock.
+    // The hand-off the lazy cache-miss path depends on, driven through the
+    // production composition. `timed_preparation_with` pays for the injected
+    // acquisition and returns the deadline the probes are then charged
+    // against, so what it returns must be the budget it was given less the
+    // query — not a fresh allowance. The acquisition is injected rather than
+    // the production loader so a cache hit, which runs no query, cannot make
+    // this comparison vacuous; the sleep is what makes its cost observable
+    // without taking the shared package-cache lock.
     let inputs = super::cli_preparation().expect("the family's inputs should resolve");
     let period = super::closure::TIMED_GRAPH_QUERY_TIMEOUT;
     let gate_budget = Budget::starting_now(period);
     let started = std::time::Instant::now();
-    let (_preparation, _environment, handed_on) =
-        budget::described_from(inputs, gate_budget, |_bound| {
+    let ((_preparation, _environment, handed_on), _graph) =
+        budget::timed_preparation_with(inputs, gate_budget, |_inputs, budget| {
+            budget
+                .deadline
+                .cap(budget.query_limit, "the fixture dependency closure")?;
             std::thread::sleep(std::time::Duration::from_millis(50));
-            Ok(vec!["rstest-bdd".to_owned()])
+            Ok(super::graph_cache::FixtureGraph::synthetic(vec![
+                "rstest-bdd".to_owned(),
+            ]))
         })
         .expect("the description should resolve");
     let spent = started.elapsed();
