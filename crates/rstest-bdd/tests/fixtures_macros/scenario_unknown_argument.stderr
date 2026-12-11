@@ -1,0 +1,5 @@
+error: expected `path`, `index`, `name`, `tags`, `harness`, `attributes`, `libraries`, or `skip_unless`
+  --> tests/fixtures_macros/scenario_unknown_argument.rs:14:46
+   |
+14 | #[scenario(path = "basic.feature", unknown = "value")]
+   |                                              ^^^^^^^
