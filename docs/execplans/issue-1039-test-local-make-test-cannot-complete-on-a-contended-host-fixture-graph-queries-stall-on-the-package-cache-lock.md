@@ -201,6 +201,12 @@ by that evidence and by the measured diff.
   31 tests, 0 failed.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli preparation::` with the
   ownership and warm-up cases skipped passed 52 tests, 0 failed.
+- [x] (2026-12-12) Rebased onto `main` (`94d22dbb`), resolving the
+  `docs/contents.md` conflict by keeping main's ADR-0034 and renumbering this
+  change's ADR to 0035.
+- [x] (2026-12-12) `make prefetch-fixture-deps` passed: 9 of 9 fixtures
+  prefetched in 581 s while a concurrent `make test` in another worktree held
+  the package cache.
 - [ ] Prepared warm-up and timed Nextest lane green.
 - [ ] `make check-fmt`, `make lint`, `make markdownlint` green.
 - [ ] `make check-prepared-fixture-workflow` green.
