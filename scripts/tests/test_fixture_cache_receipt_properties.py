@@ -1,6 +1,6 @@
 """Property tests for the fixture-cache receipt boundary and matching.
 
-Two invariants are easy to break with hand-written examples: loading any JSON
+Two invariants are easy to break with handwritten examples: loading any JSON
 document must either return a receipt or raise ``ReceiptError`` (never another
 exception), and a receipt must be reusable exactly when every field the command
 compares matches. Hypothesis drives both over generated documents, multi-field
