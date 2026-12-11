@@ -21,9 +21,33 @@ use super::{
         generate_step_executor_loop,
         generate_step_executor_loop_outline,
     },
-    types::{CodeComponents, ProcessedSteps},
+    types::{CodeComponents, ProcessedSteps, ScenarioMetadata},
 };
 use crate::codegen::scenario::{ScenarioReturnKind, helpers::ProcessedStepTokens};
+
+/// Shared execution settings for the regular and outline component generators.
+pub(super) struct ComponentConfig<'a> {
+    /// Driver that selects the step executor for this scenario shape.
+    driver: StepDriver<'a>,
+    /// Return shape expected from the scenario body.
+    return_kind: ScenarioReturnKind,
+    /// Closed step-library scope.
+    scope: &'a TokenStream2,
+    /// Optional precondition guard.
+    skip_unless: Option<&'a syn::Path>,
+}
+
+impl<'config> ComponentConfig<'config> {
+    /// Project the shared settings from scenario metadata.
+    pub(super) fn from_metadata(metadata: &'config ScenarioMetadata<'_>) -> Self {
+        Self {
+            driver: StepDriver::for_scenario(metadata),
+            return_kind: metadata.return_kind,
+            scope: &metadata.scope,
+            skip_unless: metadata.skip_unless,
+        }
+    }
+}
 
 /// Runtime components shared by the regular and outline scenario shapes.
 struct CommonComponents {
@@ -66,19 +90,14 @@ impl CommonComponents {
 /// Extracts `step_executor`, `skip_extractor`, `scenario_guard`, and
 /// `skip_handler` to avoid duplicating these generators in both
 /// `generate_code_components` and `generate_code_components_outline`.
-fn generate_common_components(
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
-) -> CommonComponents {
+fn generate_common_components(config: &ComponentConfig<'_>) -> CommonComponents {
     CommonComponents {
-        step_executor: driver.step_executor(scope),
+        step_executor: config.driver.step_executor(config.scope),
         skip_extractor: generate_skip_extractor(),
-        scenario_guard: generate_scenario_guard(driver.pass_recording()),
-        skip_handler: generate_skip_handler(return_kind),
-        skip_precondition: generate_skip_precondition_binding(skip_unless),
-        precondition_apply: generate_skip_precondition_apply(skip_unless),
+        scenario_guard: generate_scenario_guard(config.driver.pass_recording()),
+        skip_handler: generate_skip_handler(config.return_kind),
+        skip_precondition: generate_skip_precondition_binding(config.skip_unless),
+        precondition_apply: generate_skip_precondition_apply(config.skip_unless),
     }
 }
 
@@ -109,21 +128,18 @@ fn generate_precondition_steps(
 /// Generate the executor-loop components for a regular scenario.
 pub(super) fn generate_code_components(
     processed_steps: &ProcessedSteps,
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
+    config: &ComponentConfig<'_>,
 ) -> CodeComponents {
-    let common = generate_common_components(driver, return_kind, scope, skip_unless);
+    let common = generate_common_components(config);
     let ProcessedSteps {
         keyword_tokens,
         values,
         docstrings,
         tables,
     } = processed_steps;
-    let guard_with_skip = skip_unless.is_some();
+    let guard_with_skip = config.skip_unless.is_some();
     let step_executor_loop = generate_step_executor_loop(
-        &driver.step_call(),
+        &config.driver.step_call(),
         StepDataSlices {
             keyword_tokens,
             values,
@@ -132,7 +148,7 @@ pub(super) fn generate_code_components(
         },
         guard_with_skip,
     );
-    let precondition_steps = generate_precondition_steps(processed_steps, skip_unless);
+    let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
 
     common.with_loop(step_executor_loop, precondition_steps)
 }
@@ -144,16 +160,16 @@ pub(super) fn generate_code_components(
 /// row) and produces a loop executor that iterates over rows at runtime.
 pub(super) fn generate_code_components_outline(
     all_rows_steps: &[ProcessedStepTokens],
-    driver: StepDriver<'_>,
-    return_kind: ScenarioReturnKind,
-    scope: &TokenStream2,
-    skip_unless: Option<&syn::Path>,
+    config: &ComponentConfig<'_>,
 ) -> CodeComponents {
-    let common = generate_common_components(driver, return_kind, scope, skip_unless);
-    let guard_with_skip = skip_unless.is_some();
-    let step_executor_loop =
-        generate_step_executor_loop_outline(&driver.step_call(), all_rows_steps, guard_with_skip);
-    let precondition_steps = if skip_unless.is_some() {
+    let common = generate_common_components(config);
+    let guard_with_skip = config.skip_unless.is_some();
+    let step_executor_loop = generate_step_executor_loop_outline(
+        &config.driver.step_call(),
+        all_rows_steps,
+        guard_with_skip,
+    );
+    let precondition_steps = if config.skip_unless.is_some() {
         generate_outline_steps_declaration(all_rows_steps)
     } else {
         TokenStream2::new()

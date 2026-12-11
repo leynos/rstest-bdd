@@ -174,6 +174,78 @@ fn generate_precondition_prelude(
     }
 }
 
+/// Parameters for generating the harness invocation around the runner closure.
+#[derive(Clone, Copy)]
+struct HarnessInvocation<'a> {
+    /// Tokens naming the harness API crate.
+    harness_crate: &'a TokenStream2,
+    /// The user-supplied adapter type.
+    harness_path: &'a syn::Path,
+    /// Tokens naming the adapter's context type.
+    harness_context_ty: &'a TokenStream2,
+    /// The generated async runner body.
+    closure_body: &'a TokenStream2,
+    /// Literal tags for the scenario metadata.
+    tag_literals: &'a [syn::LitStr],
+}
+
+/// Generates the adapter construction and invocation around the runner closure.
+fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
+    let HarnessInvocation {
+        harness_crate,
+        harness_path,
+        harness_context_ty,
+        closure_body,
+        tag_literals,
+    } = params;
+    quote! {
+        let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
+            __RSTEST_BDD_FEATURE_PATH,
+            __RSTEST_BDD_SCENARIO_NAME,
+            __RSTEST_BDD_SCENARIO_LINE,
+            vec![#(#tag_literals.to_string()),*],
+        );
+
+        // The body is written once, in async form. The harness chooses how
+        // to drive it and reports that choice as the run mode, which the step
+        // loop passes to each step so that a harness which awaits the body
+        // runs async steps natively.
+        let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
+            move |
+                __rstest_bdd_harness_context: #harness_context_ty,
+                __rstest_bdd_run_mode: #harness_crate::RunMode,
+            | async move {
+                #closure_body
+            }
+        );
+
+        let __rstest_bdd_request = #harness_crate::ScenarioRunRequest::new(
+            __rstest_bdd_harness_metadata,
+            __rstest_bdd_runner,
+        );
+
+        let __rstest_bdd_harness = <#harness_path as Default>::default();
+        <#harness_path as #harness_crate::HarnessAdapter>::run(
+            &__rstest_bdd_harness,
+            __rstest_bdd_request,
+        )
+        .unwrap_or_else(|err| {
+            let feature_path = __RSTEST_BDD_FEATURE_PATH;
+            let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
+            let harness_type = std::any::type_name::<#harness_path>();
+            let err = err.with_scenario_context(feature_path, scenario_name);
+            #harness_crate::tracing::error!(
+                %harness_type,
+                %feature_path,
+                %scenario_name,
+                %err,
+                "harness failed to initialize scenario"
+            );
+            panic!("harness failed to initialize scenario: {err}")
+        })
+    }
+}
+
 /// The resolved harness paths threaded through harness token assembly.
 ///
 /// Grouping the adapter type path with the harness API crate path keeps them
@@ -187,6 +259,7 @@ pub(super) struct HarnessAssemblyPaths<'a> {
     /// Tokens naming the harness API crate the adapter's traits resolve in.
     pub(super) harness_crate: &'a TokenStream2,
 }
+
 /// Assembles test tokens with harness delegation.
 pub(super) fn assemble_test_tokens_with_harness(
     literals: &ScenarioLiterals,
@@ -217,56 +290,19 @@ pub(super) fn assemble_test_tokens_with_harness(
     });
     let precondition_prelude = generate_precondition_prelude(components, &literals.allow_literal);
 
-    let tag_literals = &literals.tag_literals;
+    let invocation = generate_harness_invocation(HarnessInvocation {
+        harness_crate,
+        harness_path,
+        harness_context_ty: &harness_context_ty,
+        closure_body: &closure_body,
+        tag_literals: &literals.tag_literals,
+    });
 
     quote! {
-            #constants
+        #constants
 
-            #precondition_prelude
+        #precondition_prelude
 
-            let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
-                __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
-                __RSTEST_BDD_SCENARIO_LINE,
-                vec![#(#tag_literals.to_string()),*],
-            );
-
-    // The body is written once, in async form. The harness chooses how
-            // to drive it and reports that choice as the run mode, which the step
-            // loop passes to each step so that a harness which awaits the body
-            // runs async steps natively.
-            let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
-                move |
-                    __rstest_bdd_harness_context: #harness_context_ty,
-                    __rstest_bdd_run_mode: #harness_crate::RunMode,
-                | async move {
-                    #closure_body
-                }
-            );
-
-            let __rstest_bdd_request = #harness_crate::ScenarioRunRequest::new(
-                __rstest_bdd_harness_metadata,
-                __rstest_bdd_runner,
-            );
-
-            let __rstest_bdd_harness = <#harness_path as Default>::default();
-            <#harness_path as #harness_crate::HarnessAdapter>::run(
-                &__rstest_bdd_harness,
-                __rstest_bdd_request,
-            )
-            .unwrap_or_else(|err| {
-                let feature_path = __RSTEST_BDD_FEATURE_PATH;
-                let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
-                let harness_type = std::any::type_name::<#harness_path>();
-                let err = err.with_scenario_context(feature_path, scenario_name);
-                #harness_crate::tracing::error!(
-                    %harness_type,
-                    %feature_path,
-                    %scenario_name,
-                    %err,
-                    "harness failed to initialize scenario"
-                );
-                panic!("harness failed to initialize scenario: {err}")
-            })
-        }
+        #invocation
+    }
 }

@@ -10,8 +10,7 @@ mod tests;
 mod types;
 
 use body::{BlockPlacement, wrap_scenario_block};
-use components::{generate_code_components, generate_code_components_outline};
-use driver::StepDriver;
+use components::{ComponentConfig, generate_code_components, generate_code_components_outline};
 use generators::generate_scenario_guard_instance;
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
 use proc_macro2::TokenStream as TokenStream2;
@@ -57,10 +56,7 @@ impl ScenarioTestConfig for TestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components(
             &self.processed_steps,
-            StepDriver::for_scenario(&self.metadata),
-            self.metadata.return_kind,
-            &self.metadata.scope,
-            self.metadata.skip_unless,
+            &ComponentConfig::from_metadata(&self.metadata),
         )
     }
 
@@ -71,10 +67,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
-            StepDriver::for_scenario(&self.metadata),
-            self.metadata.return_kind,
-            &self.metadata.scope,
-            self.metadata.skip_unless,
+            &ComponentConfig::from_metadata(&self.metadata),
         )
     }
 
