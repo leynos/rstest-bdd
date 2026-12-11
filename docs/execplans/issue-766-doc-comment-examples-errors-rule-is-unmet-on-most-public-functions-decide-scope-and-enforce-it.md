@@ -28,7 +28,7 @@ Observable outcomes:
    example, so the debt list can only shrink.
 3. `clippy::missing_errors_doc` is denied workspace-wide; every public
    `Result`-returning function documents its failure conditions.
-4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0031 state the same scope.
+4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0035 state the same scope.
 
 ## Context and orientation
 
@@ -94,7 +94,7 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-08: renamed the branch, set the Lody session title, and linked the
   session from issue #766.
 - [x] 2026-12-08: Phase 1, documented the scope in `AGENTS.md`,
-  `docs/developers-guide.md`, ADR-0031, and `docs/contents.md`.
+  `docs/developers-guide.md`, ADR-0035, and `docs/contents.md`.
 - [ ] 2026-12-08: Phase 2, add `# Errors` sections to every documented
   `Result`-returning public function.
 - [ ] 2026-12-08: Phase 3, deny `clippy::missing_errors_doc` and pass
