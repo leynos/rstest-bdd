@@ -349,8 +349,8 @@ conflict in `Decision log`, and escalate.
   files, 3,918 insertions, and 545 deletions, so **3,373 net added lines**. The
   assessment-repair revision measured 40 files, 4,033 insertions, and 545
   deletions, so **3,488 net added lines**. The second assessment round measured
-  40 files, 4,208 insertions, and 545 deletions, so **3,663 net added lines**.
-  That exceeds the 3,000-line tolerance by 663 lines (22.1%); see D24.
+  40 files, 4,200 insertions, and 545 deletions, so **3,655 net added lines**.
+  That exceeds the 3,000-line tolerance by 655 lines (21.8%); see D24.
 - [x] (2026-12-11) ExecPlan assessment round. CodeRabbit's completeness and
   correctness assessment on `34a57bdc` found one documentation defect and three
   evidence gaps: the guides promised a plan path for every step failure although
@@ -815,9 +815,9 @@ conflict in `Decision log`, and escalate.
   lines. The review-repair commit measured 40 files, 3,918 insertions, and 545
   deletions, so 3,373 net added lines; the assessment-repair revision measured
   40 files, 4,033 insertions, and 545 deletions, so 3,488 net added lines; the
-  second assessment round measured 40 files, 4,208 insertions, and 545
-  deletions, so 3,663 net added lines. The file count is at, not over, the
-  40-file tolerance; the line count exceeds 3,000 by 663 (22.1%). CodeRabbit's
+  second assessment round measured 40 files, 4,200 insertions, and 545
+  deletions, so 3,655 net added lines. The file count is at, not over, the
+  40-file tolerance; the line count exceeds 3,000 by 655 (21.8%). CodeRabbit's
   review measured 3,043 net lines at an earlier revision; the CodeScene-driven
   module split and the repair rounds added the remainder. The breach is real
   and is not explained away: the plan's tolerance was to be re-measured at
