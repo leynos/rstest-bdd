@@ -232,6 +232,7 @@ def test_main_runs_a_production_watcher(
     assert seen[0].lifetime_seconds == 5, "the lifetime must reach the watcher"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="os.setsid is POSIX-only")
 def test_detach_ignores_signals_and_tolerates_a_failed_setsid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

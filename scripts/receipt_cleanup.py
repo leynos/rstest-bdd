@@ -109,13 +109,21 @@ def production_watcher(
 
 
 def _detach() -> None:
-    """Detach from the terminal and ignore interactive stop signals."""
+    """Detach from the terminal and ignore interactive stop signals.
+
+    ``setsid`` is POSIX-only; on Windows the launcher's new process group is
+    the only detachment available, and the watcher still polls normally.
+    """
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-        signal.signal(getattr(signal, name), signal.SIG_IGN)
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            with contextlib.suppress(OSError, ValueError):
+                signal.signal(signum, signal.SIG_IGN)
     # The launcher already put us in a new session; failure to repeat it is
     # harmless.
-    with contextlib.suppress(OSError):
-        os.setsid()
+    if hasattr(os, "setsid"):
+        with contextlib.suppress(OSError):
+            os.setsid()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
