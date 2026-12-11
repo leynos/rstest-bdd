@@ -1607,12 +1607,14 @@ profile stays on LLVM. The opt-in `make dev-build` and `make dev-test` targets
 above are the supported route to Cranelift, on their own pinned nightly.
 
 The default build standard is the parallel `rustc` frontend (`-Zthreads=8`) on
-every target and the `mold` linker on Linux. Both are defaults in
-`.cargo/config.toml`: the frontend in `[build]` and again in the Linux-only
-table, because Cargo selects one `rustflags` source rather than merging them,
-and the linker in the Linux-only table alone. The frontend is nightly-only,
-which is why `rust-toolchain.toml` pins `nightly-2026-12-02`; the explicit
-toolchain names in the CI matrix and in `coverage-main.yml` follow it, and
+every target and the `mold` linker on Linux;
+[ADR 0033](adrs/adr-0033-pinned-nightly-build-toolchain.md) records the
+decision. Both are defaults in `.cargo/config.toml`: the frontend in `[build]`
+and again in the Linux-only table, because Cargo selects one `rustflags` source
+rather than merging them, and the linker in the Linux-only table alone. The
+frontend is nightly-only, which is why `rust-toolchain.toml` pins
+`nightly-2026-12-02`; the explicit toolchain names in the CI matrix and in
+`coverage-main.yml` follow it, and
 `tests/workflow_contracts/runner_placement_test.py` reads the pin from the
 file. Stable survives only in the `msrv` job and in `cargo +<version>` calls,
 which blank `RUSTFLAGS` because a stable compiler rejects `-Zthreads`. Install
@@ -4600,9 +4602,10 @@ before any of this repository's code is checked. Naming the suite fixes the
 lint set to this repository's intent instead of to installer bookkeeping. See
 leynos/whitaker#565 for the upstream pruning defect.
 
-The repository's ordinary build, test, and Clippy commands remain on the stable
-toolchain. The pinned nightly used by the Dylint driver is managed by
-`whitaker-installer` and scoped to lint runs.
+The repository's ordinary build, test, and Clippy commands use the
+`nightly-2026-12-02` pin from `rust-toolchain.toml`; stable remains only in the
+`msrv` job and in `cargo +<version>` calls. The nightly the Dylint driver uses
+is a separate one: `whitaker-installer` manages it and scopes it to lint runs.
 
 Cognitive complexity is not gated by Clippy. Clippy's `cognitive_complexity`
 scores code after macro expansion, so it counts branching a macro generated,

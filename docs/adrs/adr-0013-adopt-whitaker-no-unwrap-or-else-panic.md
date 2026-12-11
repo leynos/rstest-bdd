@@ -478,3 +478,10 @@ surfaces. `.expect(...)` and `panic!(...)` are allowed in recognized tests,
 while `.unwrap()` remains denied. The playbook form is chosen because it
 satisfies the non-test policy surfaces together, not because Whitaker enforces
 shadowing or `.expect(...)` directly.
+
+## Addendum - 2026-12-11
+
+The repository toolchain changed from stable to `nightly-2026-12-02` under
+[ADR 0033](adr-0033-pinned-nightly-build-toolchain.md). The decision above
+stands: Whitaker still runs on the nightly its installer manages, separate from
+the repository's own pin.

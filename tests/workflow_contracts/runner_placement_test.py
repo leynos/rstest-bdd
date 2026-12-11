@@ -220,11 +220,31 @@ def test_linux_coverage_is_the_only_all_features_linux_test_execution() -> None:
 
 
 def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
-    """The Linux lanes request the toolchain that rust-toolchain.toml pins."""
-    linux = EXPECTED_BUILD_MATRIX[0]["rust-toolchain"]
-    assert linux == PINNED_CHANNEL, (
-        "the Linux lanes request the pinned channel explicitly; the cache keys "
-        "and the pinned channel must not disagree"
+    """Every toolchain a workflow names comes from ``rust-toolchain.toml``.
+
+    The expectations are derived from the file, and the values compared are read
+    out of the workflows, so moving the pin without moving a lane fails here.
+    """
+    include = _job("ci.yml", "build-test")["strategy"]["matrix"]["include"]
+    in_ci = {row["rust-toolchain"] for row in include}
+    assert in_ci == {PINNED_CHANNEL, WINDOWS_TOOLCHAIN}, (
+        f"ci.yml:build-test names {sorted(in_ci)}; rust-toolchain.toml pins "
+        f"{PINNED_CHANNEL}"
+    )
+    coverage = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "coverage-main.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    named = {
+        job["env"]["RUST_TOOLCHAIN"]
+        for job in coverage["jobs"].values()
+        if "RUST_TOOLCHAIN" in (job.get("env") or {})
+    }
+    assert named, "coverage-main.yml must name its toolchain through RUST_TOOLCHAIN"
+    assert named <= {PINNED_CHANNEL, WINDOWS_TOOLCHAIN}, (
+        f"coverage-main.yml names {sorted(named)}; rust-toolchain.toml pins "
+        f"{PINNED_CHANNEL}"
     )
 
 
