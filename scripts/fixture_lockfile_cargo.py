@@ -158,20 +158,73 @@ def cargo_fetch_command(manifest: Path) -> list[str]:
 
     Examples
     --------
+    >>> from pathlib import Path
     >>> cargo_fetch_command(Path("fixtures/minimal/Cargo.toml"))
     ['cargo', 'fetch', '--locked', '--manifest-path', 'fixtures/minimal/Cargo.toml']
     """
     return [CARGO, "fetch", "--locked", "--manifest-path", str(manifest)]
 
 
+def cargo_offline_fetch_command(manifest: Path) -> list[str]:
+    """Build the locked, offline ``cargo fetch`` command for *manifest*.
+
+    This is the Nextest setup scripts' validating fetch: it proves every
+    package the committed lockfile names is already in the cache, and it fails
+    rather than reaching the network when one is not.
+
+    Returns
+    -------
+    list[str]
+        The locked, offline ``cargo fetch`` argv for *manifest*.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> cargo_offline_fetch_command(Path("fixtures/minimal/Cargo.toml")) == [
+    ...     "cargo", "fetch", "--locked", "--offline",
+    ...     "--manifest-path", "fixtures/minimal/Cargo.toml",
+    ... ]
+    True
+    """
+    return [
+        CARGO,
+        "fetch",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        str(manifest),
+    ]
+
+
+def fetch_fixture_dependencies_offline(
+    manifest: Path, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Validate *manifest*'s locked dependencies without using the network.
+
+    The prefetch fills the cache; this command only checks that the prefetch
+    left everything the lockfile names. A cold cache is a hard failure with
+    Cargo's own diagnostic, which the caller reports before any test starts.
+    *cwd* is the directory Cargo runs in, so its configuration discovery and
+    a relative ``CARGO_HOME`` match the evidence the caller recorded.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The completed invocation; errors per :func:`run_cargo_command`.
+    """
+    return run_cargo_command(cargo_offline_fetch_command(manifest), manifest, cwd=cwd)
+
+
 def run_cargo_command(
-    command: list[str], manifest: Path
+    command: list[str], manifest: Path, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run a Cargo command for *manifest* and return the captured result.
 
     Every gate invocation uses the same plumbing: a fixed argv (no shell),
     captured output, and a non-raising return code so stale lockfiles are
-    reported per fixture instead of aborting the whole run.
+    reported per fixture instead of aborting the whole run. Passing *cwd* makes
+    Cargo's configuration discovery, and a relative ``CARGO_HOME``, independent
+    of the caller's own working directory.
 
     Returns
     -------
@@ -185,7 +238,7 @@ def run_cargo_command(
     """
     try:
         return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - argv carries a fixed command plus the manifest path; no shell.
-            command, capture_output=True, text=True, check=False
+            command, capture_output=True, text=True, check=False, cwd=cwd
         )
     except OSError as error:
         raise FixtureLockfileError(

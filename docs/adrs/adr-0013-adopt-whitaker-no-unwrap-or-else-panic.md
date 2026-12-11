@@ -482,6 +482,6 @@ shadowing or `.expect(...)` directly.
 ## Addendum - 2026-12-11
 
 The repository toolchain changed from stable to `nightly-2026-12-02` under
-[ADR 0034](adr-0034-pinned-nightly-build-toolchain.md). The decision above
+[ADR 0035](adr-0035-pinned-nightly-build-toolchain.md). The decision above
 stands: Whitaker still runs on the nightly its installer manages, separate from
 the repository's own pin.

@@ -11,6 +11,7 @@ This module is test support: it holds no tests, and the assertion failures it
 raises are the diagnostic channel the surrounding tests expect.
 """
 
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes the trusted repository Makefile with fixed arguments.
 from pathlib import Path
@@ -42,6 +43,19 @@ DEEP_QUEUE_OPT_IN = "DEEP_QUEUE_PREPARE=1"
 #: The anchored filter that selects the preparation tests.
 PREPARATION_FILTER = "-E 'test(/nested_fixture_preparation$/)'"
 
+#: A target-specific variable assignment, such as
+#: ``test: export RECEIPT := path``. It shares the ``target:`` prefix with the
+#: rule that follows it, so recipe discovery must skip it.
+_TARGET_VARIABLE = re.compile(
+    r"^[A-Za-z0-9_./%$-]+:[ \t]+(?:export[ \t]+)?"
+    r"[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:::=|::=|:=|\?=|\+=|!=|=)"
+)
+
+
+def _is_target_variable(line: str) -> bool:
+    """Return whether *line* assigns a target-specific Make variable."""
+    return bool(_TARGET_VARIABLE.match(line))
+
 
 def recipe(target: str) -> list[str]:
     """Return the recipe lines of *target* in the repository Makefile.
@@ -60,7 +74,9 @@ def recipe(target: str) -> list[str]:
     """
     lines = MAKEFILE.read_text(encoding="utf-8").splitlines()
     starts = [
-        index for index, line in enumerate(lines) if line.startswith(f"{target}:")
+        index
+        for index, line in enumerate(lines)
+        if line.startswith(f"{target}:") and not _is_target_variable(line)
     ]
     assert len(starts) == 1, f"expected exactly one {target} target, got {starts!r}"
     start = starts[0] + 1

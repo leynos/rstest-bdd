@@ -119,6 +119,23 @@ clean: ## Remove build artefacts
 	$(CARGO) clean
 	rm -rf .uv-cache .uv-tools
 
+# One `make test` invocation owns the locked, offline validation of the nine
+# manifests its Nextest setup scripts cover. The receipt names the resolved
+# Cargo home, the invocation token, the digest of every workspace and
+# path-dependency manifest, and every covered manifest and lockfile. The
+# children reuse it only while all of those inputs match. The token makes a
+# receipt left by a failed run unusable by a later invocation, and a detached
+# watcher removes it when this make process exits.
+#
+# The path is unique to this invocation: the shell PID is captured at parse
+# time and exported to recursive `make`, and the receipt is removed after the
+# suite. The assignments are attached to the `test` target, so a standalone
+# `make prepare-nested-fixtures` or `make nextest-run` neither exports a path
+# nor makes its setup commands report a missing receipt. See
+# `scripts/validate_fixture_cache.py`.
+test: export RSTEST_BDD_FIXTURE_CACHE_RECEIPT := $(CURDIR)/target/fixture-cache/receipt.$(shell echo $$$$).json
+test: export RSTEST_BDD_FIXTURE_CACHE_TOKEN := $(or $(shell od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n'),$(shell echo $$$$))
+
 test: build-python prefetch-fixture-deps ## Run tests with warnings treated as errors
 	# Warm the package cache first, failing the target if it cannot be warmed, so
 	# nested builds in the tests resolve nothing under the shared cache lock.
@@ -126,16 +143,27 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 	# fixture manifest; this line keeps the guard visible here and stays a no-op
 	# on a warm cache.
 	$(CARGO) fetch --locked
-	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build --bin $(APP) --bin todo-cli $(BUILD_JOBS)
+	# Every Cargo command from here on is offline: the prefetch above is the
+	# only step allowed to reach the network. `--offline` is explicit because
+	# `.cargo/config.toml`'s `[env]` table applies to Cargo's children, not to
+	# the outer Cargo whose build or test is running.
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build --offline --bin $(APP) --bin todo-cli $(BUILD_JOBS)
+	# Validate the offline fixture package cache once for this invocation. The
+	# receipt is handed to all four Nextest children below through the exported
+	# variable and token, so their setup commands do not each repeat the nine
+	# fetches. A failed validation writes no receipt and stops here. The
+	# invocation PID lets the validator start a watcher that removes the receipt
+	# if a later step fails or the suite is interrupted.
+	$(PROJECT_PYTHON) scripts/validate_fixture_cache.py --validate-all --receipt "$(RSTEST_BDD_FIXTURE_CACHE_RECEIPT)" --invocation-pid "$$PPID"
 	# Prepare the nested-Cargo fixtures outside the timed pass, with exactly the
 	# pass's package selection and features (see `prepare-nested-fixtures`).
 	$(MAKE) prepare-nested-fixtures
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local $(CARGO_FLAGS) $(BUILD_JOBS); \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local --offline $(CARGO_FLAGS) $(BUILD_JOBS); \
 	else \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(CARGO_FLAGS) $(BUILD_JOBS); \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(CARGO_FLAGS) $(BUILD_JOBS); \
 	fi
-	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --doc --workspace --all-features $(BUILD_JOBS)
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --doc --offline --workspace --all-features $(BUILD_JOBS)
 	# D4: the parser-neutral runner's outcome carries a complete step sequence
 	# whether or not `diagnostics` is on, deliberately diverging from the
 	# generated loop, which computes bypassed steps only under
@@ -157,13 +185,16 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 	# pass's preparation warms nothing here: prepare it with its own flags.
 	$(MAKE) prepare-nested-fixtures PREPARE_FLAGS="-p rstest-bdd --all-targets --no-default-features"
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local -p rstest-bdd --all-targets --no-default-features $(BUILD_JOBS); \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local --offline -p rstest-bdd --all-targets --no-default-features $(BUILD_JOBS); \
 	else \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test -p rstest-bdd --all-targets --no-default-features $(BUILD_JOBS); \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline -p rstest-bdd --all-targets --no-default-features $(BUILD_JOBS); \
 	fi
 	$(MAKE) check-fixture-lockfiles
 	# Exercise the Python documentation helpers alongside the Rust suite.
 	$(UV_ENV) $(UV) run pytest scripts/tests
+	# The receipt is scoped to this invocation; a later `make test` derives a
+	# new path. Removing it leaves no persistent "cache warm" marker behind.
+	rm -f -- "$(RSTEST_BDD_FIXTURE_CACHE_RECEIPT)"
 
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)
@@ -422,10 +453,10 @@ PREPARE_PROFILE := local
 endif
 prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before a test pass
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile $(PREPARE_PROFILE) --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E 'test(/nested_fixture_preparation$$/)'; \
 	else \
-		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(PREPARE_FLAGS) $(BUILD_JOBS) \
+		RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --offline $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			nested_fixture_preparation; \
 	fi
 
@@ -451,7 +482,7 @@ prepare-nested-fixtures: ## Prepare the nested-Cargo fixture build trees before 
 # `test(=name)` operator avoids it.
 nextest-run: ## Run a filtered nextest selection in the preparation's build environment
 	$(if $(EXPR),,$(error nextest-run: set EXPR to a nextest filter expression, e.g. EXPR='test(=list_steps_runs)'))
-	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local $(CARGO_FLAGS) $(BUILD_JOBS) \
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --profile local --offline $(CARGO_FLAGS) $(BUILD_JOBS) \
 		-E '$(EXPR)'
 
 # Prove the two halves above compose, as a runnable target rather than a

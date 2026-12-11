@@ -1,4 +1,4 @@
-"""Contract that every test route fetches its packages before it runs.
+"""Contract that every test route validates its packages before it runs.
 
 A test that spawns Cargo against a cold cache reaches the network, so a
 run that is meant to prove the suite needs no network can only do so if
@@ -9,9 +9,13 @@ coverage action starts the suite.
 
 The setup-script list is written out literally in ``.config/nextest.toml``
 rather than generated, because Nextest reads a static configuration file.
-This module is the parity check that keeps the literal list equal to the
-manifests the repository actually spawns Cargo against, so a new fixture
-cannot be added without a matching prefetch.
+Each script now calls the shared cache validator, which reuses the receipt
+one ``make test`` invocation writes and otherwise runs the same locked,
+offline fetch the script used to run. This module is the parity check that
+keeps the literal list equal to the manifests the repository actually spawns
+Cargo against, so a new fixture cannot be added without a matching prefetch;
+``fixture_cache_handoff_test.py`` runs the configured commands and observes
+the Cargo argv they launch.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -21,6 +25,7 @@ import re
 import sys
 import tomllib
 import typing as typ
+from pathlib import Path
 
 import pytest
 from workflow_support import ROOT, jobs, repository_file, steps
@@ -29,15 +34,6 @@ if typ.TYPE_CHECKING:
     import types
 
 SCRIPTS_DIR = ROOT / "scripts"
-
-#: The workspace manifest, which the ordinary build resolves but which the
-#: fixture gate deliberately excludes.
-ROOT_MANIFEST = "Cargo.toml"
-
-#: A fixture no test spawns Cargo against: ``make check-published-gpui``
-#: checks it, and that target is not a test. Prefetching it would cost a
-#: network round trip for a package nothing under test needs.
-UNSPAWNED_FIXTURE = "tests/fixtures/published-gpui-0-2-2/Cargo.toml"
 
 PREFETCH_STEP = "Prefetch fixture dependencies"
 PREFETCH_COMMAND = "make prefetch-fixture-deps"
@@ -57,27 +53,28 @@ def nextest_configuration() -> dict[str, typ.Any]:
 
 @pytest.fixture(scope="module")
 def expected_manifests() -> set[str]:
-    """Return the manifests a test route must have fetched before it runs.
+    """Return the manifests a test route must have validated before it runs.
 
     The set is derived from the repository rather than restated, so a new
-    standalone fixture enters it as soon as it is discoverable.
+    standalone fixture enters it as soon as it is discoverable. The shared
+    helper is the same one the cache validator uses, so the literal Nextest
+    list, the prefetch, and the one-per-invocation validation cannot disagree
+    about which manifests they cover.
 
     Returns
     -------
     set[str]
-        The workspace root manifest plus every discovered fixture manifest,
-        excluding the one fixture no test route builds.
+        The workspace root manifest plus every spawned fixture manifest.
     """
-    discovery = _discovery_module()
-    discovered = {
+    discovery = _scripts_module("fixture_lockfile_discovery")
+    return {
         path.relative_to(ROOT).as_posix()
-        for path in discovery.discover_fixture_manifests(ROOT)
+        for path in discovery.discover_prefetched_manifests(ROOT)
     }
-    return {ROOT_MANIFEST} | (discovered - {UNSPAWNED_FIXTURE})
 
 
-def _discovery_module() -> types.ModuleType:
-    """Import the fixture-discovery helper from ``scripts/``.
+def _scripts_module(name: str) -> types.ModuleType:
+    """Import *name* from ``scripts/``.
 
     Extended at call time rather than at module scope, because the import must
     follow the path change; ``importlib`` is what lets the type checker resolve
@@ -87,11 +84,11 @@ def _discovery_module() -> types.ModuleType:
     Returns
     -------
     types.ModuleType
-        The imported ``fixture_lockfile_discovery`` module.
+        The imported module.
     """
     if str(SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPTS_DIR))
-    return importlib.import_module("fixture_lockfile_discovery")
+    return importlib.import_module(name)
 
 
 def _setup_scripts(
@@ -175,10 +172,16 @@ def test_nextest_opts_into_setup_scripts(
     )
 
 
-def test_every_setup_script_fetches_offline(
+def test_every_setup_script_runs_the_shared_validator(
     nextest_configuration: dict[str, typ.Any],
 ) -> None:
-    """Each setup script is a locked, offline fetch of one manifest."""
+    """Each setup script delegates one manifest to the shared validator.
+
+    The validator owns the locked, offline fetch; it reuses a matching
+    per-invocation receipt and otherwise runs that fetch. The script text must
+    name the validator and exactly one manifest, so the trace contract can
+    execute the configured command verbatim.
+    """
     scripts = _setup_scripts(nextest_configuration)
     assert scripts, "nextest.toml must declare at least one setup script"
 
@@ -187,18 +190,33 @@ def test_every_setup_script_fetches_offline(
         assert isinstance(command, list), (
             f"setup script {name!r} must declare a command"
         )
-        assert command[:4] == ["cargo", "fetch", "--locked", "--offline"], (
-            f"setup script {name!r} must fetch with --locked --offline, got "
-            f"{command}: an unlocked or online fetch would resolve a different "
-            "graph, or reach the network, before the tests start"
+        assert "--offline" in command, (
+            f"setup script {name!r} must launch an offline interpreter, got "
+            f"{command}: uv would otherwise be allowed to download one"
         )
-        assert command[4] == "--manifest-path", (
-            f"setup script {name!r} must name its manifest with "
-            f"--manifest-path, got {command}"
+        assert command[-4] == "scripts/validate_fixture_cache.py", (
+            f"setup script {name!r} must run the shared cache validator, got {command}"
         )
-        assert len(command) == 6, (
-            f"setup script {name!r} must name exactly one manifest, got {command}"
-        )
+        assert command[-3:] == [
+            "--setup-command",
+            "--manifest-path",
+            command[-1],
+        ], f"setup script {name!r} must validate exactly one manifest, got {command}"
+
+
+def test_the_validator_fetches_locked_and_offline() -> None:
+    """The validator's own fetch carries the contract's locked flags."""
+    cargo = _scripts_module("fixture_lockfile_cargo")
+    manifest = Path("crates/cargo-bdd/tests/fixtures/minimal/Cargo.toml")
+
+    assert cargo.cargo_offline_fetch_command(manifest) == [
+        "cargo",
+        "fetch",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        str(manifest),
+    ], "the setup route must never validate unlocked or online"
 
 
 def test_setup_scripts_cover_every_spawned_manifest(
@@ -207,7 +225,7 @@ def test_setup_scripts_cover_every_spawned_manifest(
 ) -> None:
     """The literal setup-script list matches the manifests tests spawn."""
     declared = {
-        script["command"][5]
+        script["command"][-1]
         for script in _setup_scripts(nextest_configuration).values()
     }
 
