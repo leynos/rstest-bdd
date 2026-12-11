@@ -216,6 +216,13 @@ excluded from every size budget.
       injecting the failure for discovery's second manifest. Teardown is now
       registered with an `ExitStack` immediately after each launch, and the
       command is selected by the failing manifest's root-relative path.
+- [x] (2026-12-11) The confirmation CLI pass asked for three refinements: use
+      scoped `unittest.mock.patch.object` rather than `monkeypatch` for the new
+      probe stubs, assert that `_detach` actually attempts `setsid`, and narrow
+      ADR-0033's claim so it promises only the changes its three snapshots can
+      observe. All three are applied; a transient edit that begins and ends
+      between the per-manifest snapshots is now stated as unobservable rather
+      than claimed to be caught.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 

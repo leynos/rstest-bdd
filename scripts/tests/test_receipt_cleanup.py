@@ -15,6 +15,7 @@ import sys
 import time
 import types
 from pathlib import Path
+from unittest import mock
 
 import pytest
 import receipt_cleanup
@@ -239,45 +240,41 @@ def fake_ctypes(kernel32: FakeKernel32) -> types.SimpleNamespace:
     )
 
 
-def test_the_windows_probe_reports_an_unopenable_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_windows_probe_reports_an_unopenable_process() -> None:
     """A null process handle means the process is gone."""
     kernel32 = FakeKernel32(handle=0, wait_result=0)
-    monkeypatch.setattr(receipt_cleanup, "ctypes", fake_ctypes(kernel32))
 
-    assert not _windows_process_alive(4242), (
-        "an unopenable process must be reported as gone"
-    )
+    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
+        alive = _windows_process_alive(4242)
+
+    assert not alive, "an unopenable process must be reported as gone"
     assert kernel32.opened == [4242], "the probe must open the requested PID"
     assert not kernel32.closed, "a null handle must not be closed"
 
 
-def test_the_windows_probe_reports_a_live_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_windows_probe_reports_a_live_process() -> None:
     """A wait timeout means the process still runs, and the handle is closed."""
     kernel32 = FakeKernel32(handle=7, wait_result=0x00000102)
-    monkeypatch.setattr(receipt_cleanup, "ctypes", fake_ctypes(kernel32))
 
-    assert _windows_process_alive(4242), "a wait timeout must report a live process"
+    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
+        alive = _windows_process_alive(4242)
+
+    assert alive, "a wait timeout must report a live process"
     assert kernel32.closed == [7], "the probe must close the process handle"
 
 
-def test_the_windows_probe_reports_an_exited_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_windows_probe_reports_an_exited_process() -> None:
     """A signalled wait means the process has exited."""
     kernel32 = FakeKernel32(handle=7, wait_result=0)
-    monkeypatch.setattr(receipt_cleanup, "ctypes", fake_ctypes(kernel32))
 
-    assert not _windows_process_alive(4242), "a signalled wait must report an exit"
+    with mock.patch.object(receipt_cleanup, "ctypes", fake_ctypes(kernel32)):
+        alive = _windows_process_alive(4242)
+
+    assert not alive, "a signalled wait must report an exit"
     assert kernel32.closed == [7], "the probe must close the process handle"
 
 
-def test_process_alive_uses_the_windows_probe_on_windows(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_process_alive_uses_the_windows_probe_on_windows() -> None:
     """Windows liveness goes through the Win32 probe, not ``os.kill``."""
     seen: list[int] = []
 
@@ -286,11 +283,13 @@ def test_process_alive_uses_the_windows_probe_on_windows(
         seen.append(pid)
         return pid == 7
 
-    monkeypatch.setattr(receipt_cleanup.os, "name", "nt")
-    monkeypatch.setattr(receipt_cleanup, "_windows_process_alive", windows_probe)
+    with (
+        mock.patch.object(receipt_cleanup.os, "name", "nt"),
+        mock.patch.object(receipt_cleanup, "_windows_process_alive", windows_probe),
+    ):
+        assert process_alive(7), "the Windows probe must decide liveness"
+        assert not process_alive(8), "the Windows probe's answer must be returned"
 
-    assert process_alive(7), "the Windows probe must decide liveness"
-    assert not process_alive(8), "the Windows probe's answer must be returned"
     assert seen == [7, 8], "every probe must reach the Windows implementation"
 
 
@@ -346,12 +345,14 @@ def test_detach_ignores_signals_and_tolerates_a_failed_setsid(
 ) -> None:
     """A detached watcher survives the terminal and a repeated setsid."""
     handled: list[int] = []
+    setsid_calls: list[None] = []
     monkeypatch.setattr(
         signal, "signal", lambda signum, _handler: handled.append(signum)
     )
 
     def fail_setsid() -> None:
-        """Raise as a process that is already a session leader."""
+        """Record the attempt and raise as an existing session leader."""
+        setsid_calls.append(None)
         raise OSError
 
     monkeypatch.setattr(os, "setsid", fail_setsid)
@@ -359,3 +360,4 @@ def test_detach_ignores_signals_and_tolerates_a_failed_setsid(
     _detach()
 
     assert len(handled) == 3, "the watcher must ignore interrupt, term, and hup"
+    assert setsid_calls, "detaching must attempt to start a new session"
