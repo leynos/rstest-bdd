@@ -68,8 +68,12 @@ fn read_error_names_the_feature_path() {
         err.contains("failed to parse feature file"),
         "the diagnostic must keep the parse prefix: {err}"
     );
+    // The token stream renders the path as a Rust literal, so a Windows
+    // separator appears escaped. Compare against the same rendering.
+    let rendered = format!("{path:?}");
+    let rendered = rendered.trim_matches('"');
     assert!(
-        err.contains(path.to_string_lossy().as_ref()),
+        err.contains(rendered),
         "the diagnostic must name the feature path: {err}"
     );
 }
