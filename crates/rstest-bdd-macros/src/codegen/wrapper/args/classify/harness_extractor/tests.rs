@@ -14,15 +14,20 @@ use super::{
     ParamLabel,
 };
 
-/// Parse and classify a one-parameter step, returning the accumulated state.
-pub(super) fn extract(source: &str, placeholders: &[&str]) -> ExtractedArgs {
+/// Parse and classify a one-parameter step.
+fn classify_step(source: &str, placeholders: &[&str]) -> syn::Result<ExtractedArgs> {
     let mut func: syn::ItemFn = match syn::parse_str(source) {
         Ok(func) => func,
         Err(err) => panic!("test source should parse as a function: {err}"),
     };
     let mut placeholders: HashSet<String> =
         placeholders.iter().map(|name| (*name).to_owned()).collect();
-    match extract_args(&mut func, &mut placeholders) {
+    extract_args(&mut func, &mut placeholders)
+}
+
+/// Parse and classify a one-parameter step, returning the accumulated state.
+pub(super) fn extract(source: &str, placeholders: &[&str]) -> ExtractedArgs {
+    match classify_step(source, placeholders) {
         Ok(args) => args,
         Err(err) => panic!("classification should succeed: {err}"),
     }
@@ -167,39 +172,53 @@ fn non_extractor_shapes_are_ordinary_fixtures(#[case] written: &str) {
     assert!(harness.is_none(), "no harness request is recorded");
 }
 
-#[test]
-fn extractor_behind_a_reference_is_rejected() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s(cx: &Harness<Ctx>) {}
-    );
-    let mut placeholders = HashSet::new();
-
-    let err: syn::Error = match extract_args(&mut func, &mut placeholders) {
+/// Classify a one-parameter step and return its rejection diagnostic.
+pub(super) fn extract_error(source: &str, placeholders: &[&str]) -> syn::Error {
+    match classify_step(source, placeholders) {
         Err(err) => err,
-        Ok(_) => panic!("a reference to an extractor must be rejected"),
-    };
-
-    assert!(
-        err.to_string().contains("taken by value"),
-        "the diagnostic should explain the by-value form: {err}"
-    );
+        Ok(_) => panic!("expected a diagnostic for {source}"),
+    }
 }
 
-#[test]
-fn extractor_behind_a_mutable_reference_is_rejected() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s(cx: &mut HarnessMut<Ctx>) {}
-    );
-    let mut placeholders = HashSet::new();
-
-    let err: syn::Error = match extract_args(&mut func, &mut placeholders) {
-        Err(err) => err,
-        Ok(_) => panic!("a mutable reference to an extractor must be rejected"),
-    };
-
+#[rstest]
+#[case::shared_reference("fn s(cx: &Harness<Ctx>) {}", &[], "taken by value")]
+#[case::mutable_reference(
+    "fn s(cx: &mut HarnessMut<Ctx>) {}",
+    &[],
+    "taken by value"
+)]
+#[case::placeholder_bound("fn s(cx: Harness<Ctx>) {}", &["cx"], "placeholder")]
+#[case::harness_context_attribute(
+    "fn s(#[harness_context] cx: Harness<Ctx>) {}",
+    &[],
+    "cannot be combined"
+)]
+#[case::step_args_attribute(
+    "fn s(#[step_args] cx: Harness<Ctx>) {}",
+    &[],
+    "cannot be combined"
+)]
+#[case::datatable_attribute(
+    "fn s(#[datatable] cx: Harness<Ctx>) {}",
+    &[],
+    "cannot be combined"
+)]
+#[case::reserved_from(
+    "fn s(#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>) {}",
+    &[],
+    "cannot be combined"
+)]
+#[case::reserved_name("fn s(datatable: Harness<Ctx>) {}", &[], "reserved")]
+#[case::reserved_docstring("fn s(docstring: Harness<Ctx>) {}", &[], "reserved")]
+fn rejected_signatures_report_the_expected_diagnostic(
+    #[case] source: &str,
+    #[case] placeholders: &[&str],
+    #[case] expected: &str,
+) {
+    let message = extract_error(source, placeholders).to_string();
     assert!(
-        err.to_string().contains("taken by value"),
-        "the diagnostic should explain the by-value form: {err}"
+        message.contains(expected),
+        "the diagnostic should contain `{expected}`: {message}"
     );
 }
 
@@ -230,71 +249,6 @@ fn from_opt_out_makes_an_ordinary_fixture(#[case] parameter: &str) {
     };
     assert_eq!(ty, &expected_ty, "the opt-out keeps the written type");
     assert!(harness.is_none(), "an opt-out never records a request");
-}
-
-#[rstest]
-#[case("#[harness_context] cx: Harness<Ctx>")]
-#[case("#[step_args] cx: Harness<Ctx>")]
-#[case("#[datatable] cx: Harness<Ctx>")]
-#[case("#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>")]
-fn reserved_attribute_combinations_are_rejected(#[case] parameter: &str) {
-    let source = format!("fn s({parameter}) {{}}");
-    let mut func: syn::ItemFn = match syn::parse_str(&source) {
-        Ok(func) => func,
-        Err(err) => panic!("test source should parse: {err}"),
-    };
-    let mut placeholders = HashSet::new();
-
-    let err: syn::Error = match extract_args(&mut func, &mut placeholders) {
-        Err(err) => err,
-        Ok(_) => panic!("{parameter} must be rejected"),
-    };
-
-    let message = err.to_string();
-    assert!(
-        message.contains("cannot be combined"),
-        "the diagnostic should name the combination: {message}"
-    );
-}
-
-#[test]
-fn extractor_bound_to_a_placeholder_is_rejected() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s(cx: Harness<Ctx>) {}
-    );
-    let mut placeholders = HashSet::from(["cx".to_owned()]);
-
-    let err: syn::Error = match extract_args(&mut func, &mut placeholders) {
-        Err(err) => err,
-        Ok(_) => panic!("an extractor cannot bind a placeholder"),
-    };
-
-    assert!(
-        err.to_string().contains("placeholder"),
-        "the diagnostic should name the placeholder: {err}"
-    );
-}
-
-#[rstest]
-#[case("datatable")]
-#[case("docstring")]
-fn reserved_parameter_names_are_rejected(#[case] name: &str) {
-    let source = format!("fn s({name}: Harness<Ctx>) {{}}");
-    let mut func: syn::ItemFn = match syn::parse_str(&source) {
-        Ok(func) => func,
-        Err(err) => panic!("test source should parse: {err}"),
-    };
-    let mut placeholders = HashSet::new();
-
-    let err: syn::Error = match extract_args(&mut func, &mut placeholders) {
-        Err(err) => err,
-        Ok(_) => panic!("the reserved name {name} must be rejected"),
-    };
-
-    assert!(
-        err.to_string().contains("reserved"),
-        "the diagnostic should say the name is reserved: {err}"
-    );
 }
 
 #[test]
