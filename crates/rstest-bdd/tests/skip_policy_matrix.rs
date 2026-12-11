@@ -225,7 +225,7 @@ fn assert_bypassed_set(case: &RouteCase) {
         );
     }
     #[cfg(not(feature = "diagnostics"))]
-    let _ = case;
+    let _ = case.expected_bypassed;
 }
 
 /// Assert which steps executed for the case's route.
