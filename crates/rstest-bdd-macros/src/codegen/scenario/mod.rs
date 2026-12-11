@@ -1,7 +1,7 @@
 //! Code generation for scenario tests.
 //!
 //! This module coordinates code generation for a BDD scenario or outline across
-//! eight focused sub-modules:
+//! nine focused sub-modules:
 //!
 //! - [`adapters`] — resolves adapter APIs and fallback diagnostics once per expansion boundary.
 //! - [`boundary`] — applies shared adapter decisions at the macro-expansion boundary.
@@ -9,6 +9,7 @@
 //! - [`emit`] — the metadata projection and item assembler shared by both scenario shapes.
 //! - [`helpers`] — step-processing utilities and case-attribute generators.
 //! - [`metadata`] — feature-path and scenario-name wrappers for generated code.
+//! - [`outline`] — per-row step substitution, rendered titles, and indexed cases.
 //! - [`runtime`] — async wrapper and harness-orchestrated runtime tokens.
 //! - [`test_attrs`] — ADR-0008 attribute-policy resolution, translating harness and runtime-mode
 //!   hints into the correct set of test attributes (`#[rstest::rstest]`, `#[tokio::test]`,
@@ -35,24 +36,20 @@ mod helpers;
 
 mod metadata;
 
+mod outline;
+
 mod runtime;
 
 pub(crate) mod test_attrs;
 
 use adapters::resolve_scenario_adapters;
-pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
+use helpers::generate_case_attrs;
 pub(crate) use helpers::process_steps;
-use helpers::{
-    generate_case_attrs,
-    generate_indexed_case_attrs,
-    process_steps_substituted,
-    row_has_values,
-};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
+use outline::assemble_outline_scenario;
 use runtime::{
     ContextIterators,
-    OutlineTestTokensConfig,
     ProcessedSteps,
     ScenarioMetadata,
     TestTokensConfig,
@@ -193,9 +190,14 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
-    let is_outline_with_placeholders =
-        config.examples.is_some() && steps_contain_placeholders(&config.steps);
-    let item = if is_outline_with_placeholders {
+    // An outline needs per-row assembly when either its steps or its title
+    // contain placeholders. Checking the title separately is what lets a
+    // title-only template render each row's display name even though no step
+    // mentions a placeholder.
+    let is_substituted_outline = config.examples.is_some()
+        && (steps_contain_placeholders(&config.steps)
+            || contains_placeholders(config.scenario_name.as_str()));
+    let item = if is_substituted_outline {
         match assemble_outline_scenario(config, metadata, ctx) {
             Ok(item) => item,
             Err(error) => return error,
@@ -293,83 +295,6 @@ where
         case_attrs,
         body,
     }
-}
-
-/// Substitute each Examples row's placeholders into the scenario's steps.
-///
-/// Rows without values are skipped rather than rejected: a blank Examples line
-/// is how a table stays readable between groups, and Gherkin itself does not
-/// give it meaning. The first failing row aborts the whole outline, because a
-/// partially generated `#[rstest]` case list would bind later cases to the
-/// wrong row.
-fn substituted_outline_steps<'a>(
-    config: &'a ScenarioConfig<'_>,
-) -> Option<(
-    &'a crate::parsing::examples::ExampleTable,
-    Result<Vec<helpers::ProcessedStepTokens>, TokenStream2>,
-)> {
-    let examples = config.examples.as_ref()?;
-    let headers = ExampleHeaders::new(examples.headers.clone());
-    let substituted = examples
-        .rows
-        .iter()
-        .filter(|row| row_has_values(row))
-        .map(|row| {
-            let row = ExampleRow::new(row.clone());
-            process_steps_substituted(&config.steps, &headers, &row)
-        })
-        .collect();
-
-    Some((examples, substituted))
-}
-
-/// Assemble the body, signature, and case attributes for a scenario outline.
-///
-/// An outline substitutes each Examples row into the steps and prepends the
-/// hidden case-index parameter, so the generated test can select the row's
-/// substituted step array at runtime.
-fn assemble_outline_scenario<'a, P, I, Q>(
-    config: &'a ScenarioConfig<'_>,
-    metadata: ScenarioMetadata<'a>,
-    ctx: ContextConfig<P, I, Q>,
-) -> Result<ScenarioItem<'a>, TokenStream2>
-where
-    P: Iterator<Item = TokenStream2>,
-    I: Iterator<Item = TokenStream2>,
-    Q: Iterator<Item = TokenStream2>,
-{
-    let Some((examples, substituted)) = substituted_outline_steps(config) else {
-        let error = syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Scenario outline examples missing",
-        );
-        return Err(error.into_compile_error());
-    };
-    let all_rows_steps = substituted?;
-
-    let outline_config = OutlineTestTokensConfig {
-        all_rows_steps,
-        metadata,
-    };
-    let case_attrs = generate_indexed_case_attrs(examples);
-    let body = generate_test_tokens(
-        &outline_config,
-        ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
-    );
-
-    // The hidden index parameter must come first so each `#[case(...)]` can
-    // carry the row index ahead of the row's own values.
-    let mut signature: Cow<'a, syn::Signature> = Cow::Owned(config.sig.clone());
-    let case_idx_param: syn::FnArg = syn::parse_quote! {
-        #[case] __rstest_bdd_case_idx: usize
-    };
-    signature.to_mut().inputs.insert(0, case_idx_param);
-
-    Ok(ScenarioItem {
-        signature,
-        case_attrs,
-        body,
-    })
 }
 
 #[cfg(test)]

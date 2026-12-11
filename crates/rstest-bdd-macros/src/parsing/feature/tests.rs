@@ -106,3 +106,58 @@ fn parsed_step_equality_ignores_span() {
     };
     assert_ne!(b, c, "different keywords must not be equal");
 }
+
+#[test]
+fn tag_filter_retains_whole_example_records() {
+    use crate::parsing::{
+        examples::{ExampleRowRecord, ExampleTable},
+        tags::TagExpression,
+    };
+
+    let mut data = ScenarioData {
+        name: "Accept the <plan> plan".into(),
+        steps: Vec::new(),
+        examples: Some(ExampleTable {
+            headers: vec!["plan".into()],
+            rows: vec![
+                ExampleRowRecord {
+                    values: vec!["basic".into()],
+                    tags: vec!["@slow".into()],
+                    display_name: "Accept the basic plan".into(),
+                },
+                ExampleRowRecord {
+                    values: vec!["pro".into()],
+                    tags: vec!["@fast".into()],
+                    display_name: "Accept the pro plan".into(),
+                },
+            ],
+        }),
+        tags: Vec::new(),
+        line: 1,
+    };
+
+    let expr = TagExpression::parse("@fast").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expr),
+        "the filter should retain the @fast row"
+    );
+
+    let examples = data.examples.expect("filtered examples should remain");
+    assert_eq!(
+        examples.rows.len(),
+        1,
+        "only the matching row should remain"
+    );
+    let Some(row) = examples.rows.first() else {
+        panic!("the filtered examples should retain a row");
+    };
+    assert_eq!(
+        row.values,
+        ["pro"],
+        "the retained values must belong to the matching row"
+    );
+    assert_eq!(
+        row.display_name, "Accept the pro plan",
+        "the retained display name must belong to the retained row",
+    );
+}

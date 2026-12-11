@@ -20,9 +20,6 @@ fn cell_to_lit(value: &str) -> syn::LitStr {
     syn::LitStr::new(value, proc_macro2::Span::call_site())
 }
 
-/// Returns true when an Examples row contains at least one non-empty cell.
-pub(crate) fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
-
 /// Returns true when any parameter uses an underscore-prefixed identifier.
 ///
 /// The single underscore `_` pattern is ignored. Only identifier patterns are

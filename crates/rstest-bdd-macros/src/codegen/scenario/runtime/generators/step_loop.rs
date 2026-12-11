@@ -41,7 +41,7 @@ pub(super) fn generate_step_result_handler(callee: &TokenStream2, is_async: bool
                 __rstest_bdd_table,
                 &mut ctx,
                 __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_scenario_name,
             ).await
         }
     } else {
@@ -54,7 +54,7 @@ pub(super) fn generate_step_result_handler(callee: &TokenStream2, is_async: bool
                 __rstest_bdd_table,
                 &mut ctx,
                 __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_scenario_name,
             )
         }
     };

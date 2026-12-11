@@ -5,6 +5,7 @@ use rstest::rstest;
 use super::{
     ScenarioLiteralsInput,
     create_scenario_literals,
+    generate_scenario_name_binding,
     generators::{generate_async_step_executor, generate_skip_extractor, generate_step_executor},
 };
 use crate::codegen::scenario::ScenarioReturnKind;
@@ -270,6 +271,7 @@ fn feature_path_literal_is_manifest_relative_in_the_generated_metadata() {
     let input = ScenarioLiteralsInput {
         feature_path: &feature_path,
         scenario_name: &scenario_name,
+        display_names: None,
         scenario_line: 1,
         allow_skipped: false,
         tags: &[],
@@ -291,5 +293,72 @@ fn feature_path_literal_is_manifest_relative_in_the_generated_metadata() {
         absolute_literals.feature_literal.value(),
         "/elsewhere/x.feature",
         "a path outside the manifest stays absolute per Decision D3"
+    );
+}
+
+#[test]
+fn regular_name_binding_uses_the_declaration_title() {
+    let feature_path = crate::codegen::scenario::FeaturePath::new("feature.feature".to_owned());
+    let scenario_name = crate::codegen::scenario::ScenarioName::new("Whole expansion".to_owned());
+    let literals = create_scenario_literals(ScenarioLiteralsInput {
+        feature_path: &feature_path,
+        scenario_name: &scenario_name,
+        display_names: None,
+        scenario_line: 1,
+        allow_skipped: false,
+        tags: &[],
+    });
+
+    let binding = generate_scenario_name_binding(&literals).to_string();
+
+    assert!(
+        binding.contains("let __rstest_bdd_scenario_name"),
+        "the runtime must expose the shared local binding: {binding}"
+    );
+    assert!(
+        binding.contains("Whole expansion"),
+        "a regular scenario binds the declaration title: {binding}"
+    );
+    assert!(
+        !binding.contains("__RSTEST_BDD_SCENARIO_NAMES"),
+        "a regular scenario needs no per-row name array: {binding}"
+    );
+}
+
+#[test]
+fn outline_name_binding_indexes_rendered_literals() {
+    let feature_path = crate::codegen::scenario::FeaturePath::new("feature.feature".to_owned());
+    let scenario_name =
+        crate::codegen::scenario::ScenarioName::new("Accept the <plan> plan".to_owned());
+    let display_names = [
+        "Accept the basic plan".to_owned(),
+        "Accept the pro plan".to_owned(),
+    ];
+    let literals = create_scenario_literals(ScenarioLiteralsInput {
+        feature_path: &feature_path,
+        scenario_name: &scenario_name,
+        display_names: Some(&display_names),
+        scenario_line: 1,
+        allow_skipped: false,
+        tags: &[],
+    });
+
+    let binding = generate_scenario_name_binding(&literals).to_string();
+
+    assert!(
+        binding.contains("__RSTEST_BDD_SCENARIO_NAMES"),
+        "an outline must emit the per-row name array: {binding}"
+    );
+    assert!(
+        binding.contains("Accept the basic plan") && binding.contains("Accept the pro plan"),
+        "the array must carry every rendered name: {binding}"
+    );
+    assert!(
+        binding.contains("__rstest_bdd_case_idx"),
+        "the binding must select the retained row by case index: {binding}"
+    );
+    assert!(
+        !binding.contains("<plan>"),
+        "the template must never be selected at runtime: {binding}"
     );
 }

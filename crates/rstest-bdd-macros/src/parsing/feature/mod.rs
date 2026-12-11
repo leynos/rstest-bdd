@@ -298,19 +298,12 @@ impl ScenarioData {
 
 /// Keep only the example rows whose tags satisfy `expr`.
 ///
-/// Returns `false`, leaving `examples` untouched, when no row matches.
+/// Filtering operates on whole records, so a retained row keeps the values,
+/// tags, and rendered display name derived from the same source row. Returns
+/// `false` when no row matches; callers treat that as "generate no scenario".
 fn retain_matching_rows(examples: &mut ExampleTable, expr: &TagExpression) -> bool {
-    let (retained_rows, retained_tags): (Vec<_>, Vec<_>) = examples
+    examples
         .rows
-        .iter()
-        .cloned()
-        .zip(examples.row_tags.iter().cloned())
-        .filter(|(_, tags)| expr.evaluate(tags.iter().map(String::as_str)))
-        .unzip();
-    if retained_rows.is_empty() {
-        return false;
-    }
-    examples.rows = retained_rows;
-    examples.row_tags = retained_tags;
-    true
+        .retain(|row| expr.evaluate(row.tags.iter().map(String::as_str)));
+    !examples.rows.is_empty()
 }

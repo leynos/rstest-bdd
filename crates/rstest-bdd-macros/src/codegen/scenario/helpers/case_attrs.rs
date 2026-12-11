@@ -2,13 +2,13 @@
 //!
 //! Regular scenarios emit `#[case(...)]` from each row's cells. Scenario
 //! outlines prepend the row index so the generated test can select the
-//! matching substituted step array at runtime. Both forms share the same
-//! cell-literal construction.
+//! matching substituted step array and rendered display name at runtime. Both
+//! forms share the same cell-literal construction.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{cell_to_lit, row_has_values};
+use super::cell_to_lit;
 
 /// Generate attributes for rstest cases based on examples.
 pub(crate) fn generate_case_attrs(
@@ -25,11 +25,11 @@ fn generate_case_attrs_internal(
     examples
         .rows
         .iter()
+        .filter(|row| row.has_values())
         .enumerate()
-        .filter(|(_, row)| row_has_values(row))
         .map(|(idx, row)| {
-            let cells = row.iter().map(|v| {
-                let lit = cell_to_lit(v);
+            let cells = row.values.iter().map(|value| {
+                let lit = cell_to_lit(value);
                 quote! { #lit }
             });
             if prepend_index {
@@ -45,8 +45,11 @@ fn generate_case_attrs_internal(
 
 /// Generate case attributes with a prepended case index for scenario outlines.
 ///
-/// Each `#[case(...)]` attribute includes the row index as its first argument,
-/// enabling the generated test to select the correct substituted step array.
+/// Each `#[case(...)]` attribute includes the retained row index as its first
+/// argument, enabling the generated test to select the correct substituted
+/// step array and rendered display name. Indices are compacted over rows that
+/// contain values, so a blank separator row cannot make the index select
+/// another row's data.
 ///
 /// # Examples
 ///
