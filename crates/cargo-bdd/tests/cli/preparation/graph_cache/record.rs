@@ -281,25 +281,11 @@ pub(super) fn cache_miss(target_root: &Utf8Path) -> eyre::Report {
 /// Returns the read error for a target root or record that exists but cannot
 /// be read, and the parse error for a record that is not valid JSON.
 fn read_record(target_root: &Utf8Path) -> Result<Option<GraphRecord>> {
-    let directory = match Dir::open_ambient_dir(target_root, ambient_authority()) {
-        Ok(directory) => directory,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(error)
-                .wrap_err_with(|| format!("opening the CLI fixture target root {target_root}"));
-        }
+    let Some(directory) = open_root(target_root)? else {
+        return Ok(None);
     };
-    let text = match directory.read_to_string(GRAPH_FILE) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(error).wrap_err_with(|| {
-                format!(
-                    "reading the cached fixture graph {}",
-                    record_path(target_root)
-                )
-            });
-        }
+    let Some(text) = read_text(&directory, target_root)? else {
+        return Ok(None);
     };
     serde_json::from_str(&text).map(Some).map_err(|error| {
         eyre::eyre!(
@@ -311,6 +297,38 @@ fn read_record(target_root: &Utf8Path) -> Result<Option<GraphRecord>> {
             error
         )
     })
+}
+
+/// Open the target root, reporting only its absence as `None`.
+///
+/// # Errors
+///
+/// Returns the open error for a root that exists but cannot be opened.
+fn open_root(target_root: &Utf8Path) -> Result<Option<Dir>> {
+    match Dir::open_ambient_dir(target_root, ambient_authority()) {
+        Ok(directory) => Ok(Some(directory)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error)
+            .wrap_err_with(|| format!("opening the CLI fixture target root {target_root}")),
+    }
+}
+
+/// Read the record file, reporting only its absence as `None`.
+///
+/// # Errors
+///
+/// Returns the read error for a record that exists but cannot be read.
+fn read_text(directory: &Dir, target_root: &Utf8Path) -> Result<Option<String>> {
+    match directory.read_to_string(GRAPH_FILE) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).wrap_err_with(|| {
+            format!(
+                "reading the cached fixture graph {}",
+                record_path(target_root)
+            )
+        }),
+    }
 }
 
 /// The record's full path, for diagnostics.
