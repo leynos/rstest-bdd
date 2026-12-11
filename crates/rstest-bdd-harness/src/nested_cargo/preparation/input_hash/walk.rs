@@ -107,10 +107,12 @@ struct Entry<'a> {
 /// descend it without a special path type.
 fn open_entry(path: &Path) -> io::Result<(Dir, OsString)> {
     // Splitting a root into its parent and final name would forget that the
-    // caller spelled it as a directory. The operating system refuses `file/`
-    // and `file/.` before the walk classifies anything, and it follows a link
-    // spelled that way to the directory it names; resolving the whole path
-    // keeps both answers. The no-final-component case (a root ending in `..`)
+    // caller spelled it as a directory. On Unix the operating system refuses
+    // both `file/` and `file/.`; Windows refuses `file/` but cancels a final
+    // `.` lexically and accepts `file/.` as the file. Either way a link spelled
+    // with a trailing separator is followed to the directory it names, so
+    // resolving the whole path keeps those answers. The no-final-component case
+    // (a root ending in `..`)
     // needs the same treatment.
     if path.file_name().is_some() && !authority::requires_directory(path) {
         return authority::open_parent(path);

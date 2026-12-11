@@ -153,7 +153,7 @@ fn utf8_selector(value: Option<&OsStr>) -> Option<&OsStr> {
 fn default_compiler() -> PathBuf {
     let name = compiler_name();
     let beside_cargo = Path::new(env!("CARGO")).with_file_name(&name);
-    if beside_cargo.is_file() {
+    if super::super::authority::is_file(&beside_cargo) {
         beside_cargo
     } else {
         PathBuf::from(name)

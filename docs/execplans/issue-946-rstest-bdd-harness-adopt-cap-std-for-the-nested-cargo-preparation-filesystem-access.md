@@ -24,7 +24,9 @@ named root (the stamp directory, an artefact profile, an input root), and the
 module has exactly one place that deliberately re-anchors ambient authority: a
 private helper module that opens those roots and resolves symbolic links the
 way the operating system does. Public APIs, the stamp version and grammar, the
-gate's decisions and the eviction outcomes stay byte-for-byte the same.
+gate's decisions and the eviction outcomes stay byte-for-byte the same, except
+for the single relative-outward-record-link case recorded under **Recorded
+compatibility exception (AC-4)** below.
 
 ## Requirements traced from the issue
 
@@ -35,8 +37,36 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
 - `AC-3`: `cargo nextest run -p rstest-bdd-harness --lib --all-features` passes
   unchanged.
 - `AC-4`: no stamp-format, digest or eviction-outcome change for equivalent
-  inputs. The regressions in `preparation/tests/` and the module-level tests
-  stay as they are.
+  inputs, with one recorded exception forced by `AC-2` (see **Recorded
+  compatibility exception** below). The regressions in `preparation/tests/` and
+  the module-level tests stay as they are.
+
+### Recorded compatibility exception (AC-4)
+
+A fingerprint record directory reached through a **relative** outward symbolic
+link is no longer followed; it contributes no records. Every other case keeps
+the baseline outcome: an absolute outward link is still read, and a missing
+target, a regular file, an unreadable link or a symlink loop is still skipped as
+`Path::is_dir` skipped it.
+
+The base followed a relative target through `Path::is_dir`, which resolves it
+against wherever the store currently sits. Reproducing that inside the
+capability model would require reopening the store's logical path after its
+identity was checked, which is the check-then-reopen race, or reading an open
+directory's path through `std::fs` or `/proc` — both barred by `AC-2`, the
+latter being Linux-only. The exception is therefore deliberate and scoped.
+
+Stamp impact: for a tree whose record store links a unit directory by a
+relative path, an existing stamp can report that record missing, and a newly
+written stamp can omit it, so removing such a record is no longer detected
+through the stamp. This can let `ensure_prepared_building_reported` report
+`Reused` where the base rebuilt, so a later Cargo invocation may be the first
+to observe the missing record: the gate can no longer *guarantee* that
+eviction, and the change is a lost early-rebuild signal rather than a
+proven-safe one. Trees with absolute outward links, no links, or links within
+the same directory are unaffected.
+`docs/adrs/adr-0039-capability-scoped-preparation-filesystem-access.md` records
+the decision and its rationale.
 
 ## Constraints
 
@@ -183,14 +213,168 @@ gate's decisions and the eviction outcomes stay byte-for-byte the same.
       all valid and repaired. Recording now carries the profile capability into
       the unit and fingerprint listings, reopening every discovered directory
       relative to the same handle, so a replaced profile cannot mix trees.
-      Stamp-directory creation climbs to the nearest directory that opens and
-      creates the missing components beneath that handle instead of calling an
-      ambient `create_dir_all`. On Windows the resolver asks
+      Stamp-directory creation walks the path's components beneath the volume
+      capability, creating each missing component in order, instead of calling
+      an ambient `create_dir_all`. On Windows the resolver asks
       `GetFinalPathNameByHandleW` for the open handle's normalized final path,
       reproducing the on-disk case and 8.3 long names the component walk cannot;
       `windows-sys` is a Windows-only dependency, and the unsafe calls are
       scoped by one item-level `expect` and SAFETY comments. The property
       strategy now generates paths through the fixture symlink.
+- [x] 2026-12-11: the follow-up issue assessment found the first repair round
+      introduced three regressions, all valid and repaired. An outward
+      fingerprint-record link is read through the authority boundary when the
+      store capability refuses it; a unit record in the profile root is listed
+      through the profile handle itself instead of an empty relative name; and
+      stamp-directory creation now walks components in order, so a missing
+      component before `..` is created as `std::fs::create_dir_all` did. The
+      record-directory symlink probe asks the listing capability first, falling
+      back to the boundary only for an outward target. Each case has a
+      regression test.
+- [x] 2026-12-11: the next assessment round confirmed the earlier repairs and
+      found two deeper defects, both fixed. Creation follows a symlinked
+      component to the directory it names and steps `..` from that target, with
+      regressions for an absolute link component and `link/../stamp`; outward
+      record links are read with `Dir::read_link_contents` through the listing
+      capability, and a regression moves the profile after its handle is opened
+      and checks the listed tree's link is the one read.
+- [x] 2026-12-11: the next round found the relative-target base wrong (the link
+      path rather than the store) and the probe unresolved against a moved
+      profile. Relative targets now resolve through the profile handle from the
+      store's position, so a link and target inside the profile stay bound to
+      the listed tree; a relative target that escapes the profile is refused
+      rather than resolved from the logical path. Regressions cover a stable
+      relative link, a relative link after profile replacement, and the
+      fail-safe escape.
+- [x] 2026-12-13: rebased onto `a9b9ae45`, which carries the merged #1043
+      fixture-graph cache and six further `main` commits. The replay was clean:
+      all 13 branch commits reapply unchanged (`range-diff` reports every pair
+      `=`), the only overlapping paths are `Cargo.lock`, `docs/contents.md` and
+      `docs/developers-guide.md`, and both documentation files compose without
+      loss. Our capability ADR is 0038, above the range `main` has now claimed
+      (0033--0037), so no further renumbering was needed. `main` touched
+      `rstest-bdd-harness/src/localization.rs` only, a different harness
+      module. The root lockfile keeps main's resolution plus this branch's one
+      `windows-sys` edge; every standalone fixture lockfile still validates
+      with `cargo metadata --locked`.
+- [x] 2026-12-13: the rebased head passes `make check-fmt`, `make lint` (Clippy,
+      rustdoc, Whitaker and the Python and script steps) and `make typecheck`
+      in full. `make test` reached the `prepare-nested-fixtures` pre-pass and
+      prepared six of the seven families, including `trybuild_macros` (4,590 s)
+      and the GPUI `macro_compile` (1,467 s), before
+      `rstest-bdd-harness-tokio::macro_compile` expired. The cause is not this
+      change: the `nested cargo exceeded its 1500 s wall-clock bound` failure
+      comes from `PREPARATION_COMMAND_TIMEOUT`, which is byte-identical on
+      `main` and this branch, and the shared admission queue held over a hundred
+      requests at a host load average near 40 on six cores throughout — the
+      exact condition its own documentation is sized for. The hosted lanes run
+      the preparation on their own runners, where the same test took 31 s. The
+      local run is recorded here as an environment bound, not as a candidate
+      defect.
+- [x] 2026-12-13: the seventh assessment round found two real defects, both
+      repaired by anchoring record-link resolution at the listing store handle
+      rather than a logical path. The first was a behaviour change: the
+      previous head refused any relative target above the profile with
+      `PermissionDenied`, while the baseline followed a stable outward link. The
+      second was that resolution reconstructed the store position from the
+      caller's logical spelling, so a store moved within the profile with a
+      replacement left behind could read the wrong tree. `authority::handle_path`
+      now reports the absolute path of an open directory (the `/proc` descriptor
+      path on Unix; the existing Windows handle query, which the branch already
+      used for 8.3 names). `records::open_link_target` resolves a link target
+      from that path, so an outward or climbing target stays bound to the tree
+      that was listed and a stable one is read as the baseline read it. The
+      refusal test, whose premise was wrong, is replaced by
+      `an_outward_record_link_above_the_profile_is_read`; a new
+      `a_moved_store_resolves_its_relative_link_from_the_handle` pins the store
+      identity. The head passes the harness suite (328 of 328), Clippy,
+      `make check-fmt`, a per-file CodeScene 10.0, and `cs delta a9b9ae45` clear.
+- [x] 2026-12-13: the eighth round rejected that fix on three counts, all valid,
+      and the design changed to satisfy AC-2 rather than work around it. (1)
+      Reading an open directory's path from `/proc/self/fd` called `std::fs` in
+      production code; (2) `/proc` is Linux-only, so every other Unix target
+      would have failed even for absolute links; (3) a link to a missing path or
+      a regular file propagated an error instead of being skipped as
+      `Path::is_dir` skipped it. The `handle_path` idea is removed. Record links
+      are now resolved through `authority::resolve_outward`, which reuses the
+      capability-only `canonical_path` resolver and the module's existing
+      `std::path::absolute`, never `std::fs`. An absolute target is resolved
+      from itself; a relative target is resolved from the store's logical path,
+      but only after `same_directory` confirms that path still denotes the
+      opened handle (device and inode on Unix, volume serial and file index on
+      Windows), so a replaced store is refused rather than read. A relative
+      target under a replaced profile, which no portable check can tie to the
+      moved tree, now fails safe: its link is omitted and the replacement is
+      never read. `outward_record_links_that_are_not_directories_are_skipped`,
+      `an_outward_record_link_above_the_profile_is_read`,
+      `a_moved_store_resolves_its_relative_link_from_the_handle` and
+      `a_relative_record_link_after_replacement_never_reads_the_replacement`
+      cover the cases. The head passes the harness suite (329 of 329), Clippy,
+      `make check-fmt`, and per-file CodeScene 10.0.
+- [x] 2026-12-14: the ninth round found that the fix still used ambient access:
+      `Path::is_dir` on the probe, which reopens a path, and a check-then-reopen
+      race in the store binding. With AC-2 barring `std::fs` and `/proc`, no
+      portable capability-only method can bind a *relative* outward target to an
+      opened handle, so the design stops trying. An absolute outward target is
+      opened and probed at the authority boundary, whose metadata is
+      capability-based (`authority::metadata`); a relative outward target is
+      skipped. That is the assessment's sanctioned fail-safe (omit rather than
+      read a replacement), and it matches `Path::is_dir`'s answer for every
+      non-directory outcome. Every `is_dir` left in the changed code is on
+      `cap_std` metadata or `FileType`, never a path. Tests:
+      `an_absolute_outward_record_link_above_the_profile_is_read`,
+      `a_relative_outward_record_link_is_skipped`,
+      `a_moved_store_never_reads_the_replacement`,
+      `a_relative_record_link_after_replacement_never_reads_the_replacement`
+      and `outward_record_links_that_are_not_directories_are_skipped`. The head
+      passes the harness suite (329 of 329), Clippy, `make check-fmt`, and
+      per-file CodeScene 10.0.
+- [x] 2026-12-14: the tenth round found the two remaining ambient probes
+      (`toolchain::probe_directory` and `lifecycle/staged.rs`) and asked for the
+      stable in-profile relative link to be restored. `authority::is_dir` now
+      backs both probes with capability metadata. Relative outward targets are
+      resolved through the *profile handle* the discovery walk holds, not the
+      store's logical path, so a stable `.fingerprint/unit -> ../shared-records`
+      link records as the baseline did without reopening a path a replacement
+      could occupy. Only a relative target that escapes the profile is skipped;
+      that single divergence from `Path::is_dir` is recorded in ADR 0038 and in
+      the `resolve_link` documentation. Tests read the stable in-profile link,
+      skip the escaping one, and assert the replacement profile never
+      contributes. The head passes the harness suite (329 of 329), Clippy,
+      `make check-fmt`, and per-file CodeScene 10.0.
+- [x] 2026-12-14: the eleventh round asked for the remaining ambient file
+      probe, a race-free store binding, and a real-directory test for the
+      recorded exception. `authority::is_file` now backs the `beside_cargo`
+      check (capability metadata, `false` on error). A race-free, capability-only
+      binding of a *relative* outward target does not exist on a portable target
+      without reopening a path, which AC-2 forbids and `/proc` cannot supply off
+      Linux, so every relative outward target is skipped and the exception is
+      recorded in ADR 0038 as the one departure from `Path::is_dir`. The
+      exception test now uses a real directory holding a record, not a file.
+      The head passes the harness suite (328 of 328), Clippy, `make check-fmt`,
+      and per-file CodeScene 10.0.
+- [x] 2026-12-14: the hosted Windows lanes caught a defect the Linux gates
+      cannot:
+      `use std::path::Path` in `per_unit_records.rs` is used only by `#[cfg(unix)]`
+      helpers, so it was an unused import on Windows, where the strict profile's
+      `-D warnings` fails the build. The import is now `#[cfg(unix)]`. The
+      Windows-target cross-check of the crate (`cargo check --target
+      x86_64-pc-windows-msvc --all-features --all-targets`) reports no unused
+      imports, and the strict `RUSTFLAGS=-D warnings` cross-check is clean.
+- [x] 2026-12-14: the next hosted Windows run, past the unused-import fix,
+      failed one behavioural test: `input_hash::tests::a_root_spelled_as_a_
+      directory_refuses_a_file` asserted the Unix refusal (`NotADirectory` for
+      `file/` and `file/.`) on every platform. Hosted Windows reports
+      `NotADirectory` (code 267) for `file/`, so that spelling is refused on
+      both platforms; only `file/.` differs, because Win32 cancels a final `.`
+      lexically and hashes the file, as the base's `symlink_metadata` on the raw
+      spelling did. The test now asserts the `file/` refusal on both platforms
+      and, for `file/.`, the refusal on Unix and a successful hash on Windows.
+      Verified with the Linux `input_hash` tests (22 of 22) and the hosted
+      Windows lanes. A later hosted Windows run showed `file/.` hashes to a
+      *different* digest than plain `file`, because a named root records its full
+      spelling as provenance; the test now asserts only that the hash succeeds
+      there, which is what the base did.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -291,8 +475,9 @@ the input hash keeps one capability per directory. The `preparation/authority`
 module (the boundary file and its `resolver` child) is the only ambient
 boundary, and it re-anchors deliberately for the two operations the operating
 system defines: canonical resolution and following a link out of its directory.
-Public APIs, the stamp grammar, the fingerprint digest and the admission and
-eviction decisions are unchanged.
+Public APIs, the stamp grammar and the fingerprint digest are unchanged. The
+admission and eviction decisions are unchanged except for the recorded
+relative-outward-record-link exception.
 
 Evidence at revision `101b2e87`:
 

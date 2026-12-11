@@ -79,3 +79,19 @@ fn a_unc_path_respells_verbatim() {
         "a UNC path gains the verbatim UNC prefix"
     );
 }
+
+/// A final `.` is cancelled lexically, so it does not require a directory.
+///
+/// `std::fs::canonicalize(r"file\.")` names the file on Windows; the resolver
+/// must not impose the Unix directory requirement there.
+#[test]
+fn a_final_dot_does_not_require_a_directory() {
+    assert!(
+        !super::super::requires_directory(Path::new(r"file\.")),
+        "a final `.` is removed by Win32 path normalization"
+    );
+    assert!(
+        !super::super::requires_directory(Path::new("file/.")),
+        "both separators are equivalent on Windows"
+    );
+}

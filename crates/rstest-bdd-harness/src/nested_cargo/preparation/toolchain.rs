@@ -274,13 +274,13 @@ fn probe(
 /// the command in the inherited directory: that is the last resort it used to
 /// be for every cold run, not the rule.
 pub(super) fn probe_directory(working_directory: &Path) -> Option<PathBuf> {
-    if working_directory.is_dir() {
+    if super::authority::is_dir(working_directory) {
         return Some(working_directory.to_path_buf());
     }
     working_directory
         .ancestors()
         .skip(1)
-        .find(|ancestor| ancestor.is_dir())
+        .find(|ancestor| super::authority::is_dir(ancestor))
         .map(Path::to_path_buf)
 }
 

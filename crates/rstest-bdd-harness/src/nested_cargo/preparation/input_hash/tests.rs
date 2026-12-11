@@ -268,27 +268,43 @@ fn relocating_a_named_symlink_root_keeps_the_hash() -> io::Result<()> {
     Ok(())
 }
 
-/// A root spelled as a file with a trailing separator is refused.
+/// A root spelled as a file with a trailing separator follows the platform.
 ///
-/// `Path::file_name` drops the separator, so splitting a root into a parent
-/// and a name before classifying it would hash the file. The operating system
-/// refuses `file/` and `file/.`, and the walk has always reported that
-/// refusal; both spellings must keep it.
+/// `Path::file_name` drops the separator, so splitting a root into a parent and
+/// a name before classifying it would lose the caller's spelling. `file/` asks
+/// the operating system for a directory on both platforms and is refused with
+/// `NotADirectory` (Windows code 267), so the walk must keep that refusal.
+/// `file/.` is refused on Unix, but Win32 cancels a final `.` lexically before
+/// the filesystem sees it, so there the file is hashed exactly as the base
+/// hashed it.
 #[test]
-fn a_root_spelled_as_a_directory_refuses_a_file() -> io::Result<()> {
+fn a_root_spelled_as_a_directory_follows_the_platform() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let file = directory.path().join("input");
     fs::write(&file, b"Feature: one")?;
-    for spelling in [
-        format!("{}/", file.display()),
-        format!("{}/.", file.display()),
-    ] {
-        let error = input_hash(&[PathBuf::from(&spelling)])
-            .expect_err("a file spelled as a directory must not hash");
+
+    let trailing = format!("{}/", file.display());
+    let error = input_hash(&[PathBuf::from(&trailing)])
+        .expect_err("a file spelled with a trailing separator must not hash");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotADirectory,
+        "a file spelled `{trailing}` must keep the operating system's refusal: {error}"
+    );
+
+    let dot = format!("{}/.", file.display());
+    let result = input_hash(&[PathBuf::from(&dot)]);
+    if cfg!(windows) {
+        // Win32 cancels a final `.`, so the file is hashed. A named root also
+        // records its full spelling as provenance, so `file\.` legitimately
+        // differs from plain `file`; only the success is asserted here.
+        result.expect("Win32 cancels a final `.`, so the file is hashed");
+    } else {
+        let error = result.expect_err("a file spelled `file/.` must not hash on Unix");
         assert_eq!(
             error.kind(),
             io::ErrorKind::NotADirectory,
-            "a file spelled `{spelling}` must keep the operating system's refusal: {error}"
+            "a file spelled `{dot}` must keep the operating system's refusal: {error}"
         );
     }
     Ok(())
