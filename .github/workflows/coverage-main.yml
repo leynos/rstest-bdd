@@ -259,6 +259,9 @@ jobs:
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
+      - name: Provide unzip for cargo-binstall
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust
         # Merged shared-actions PR #421 cache-provider revision. No compiler
         # cache on this job: see the job comment.
@@ -569,6 +572,9 @@ jobs:
           key: ${{ env.SCCACHE_CACHE_KEY }}
           restore-keys: ${{ env.SCCACHE_CACHE_RESTORE_PREFIX }}
 
+      - name: Provide unzip for cargo-binstall
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust
         # `use-sccache: 'false'` is load-bearing here exactly as in the merge
         # gate: the action's sccache wiring clobbers the Actions cache
@@ -868,6 +874,9 @@ jobs:
           key: ${{ env.SCCACHE_CACHE_KEY }}
           restore-keys: ${{ env.SCCACHE_CACHE_RESTORE_PREFIX }}
 
+      - name: Provide unzip for cargo-binstall
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust
         # Merged shared-actions PR #421 cache-provider revision.
         #
