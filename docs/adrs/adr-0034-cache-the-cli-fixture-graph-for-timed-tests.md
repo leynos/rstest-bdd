@@ -35,7 +35,8 @@ assertion about the candidate, but it still failed the local commit gate.
 - A timed assertion must not depend on the shared package-cache lock for a
   condition unrelated to the change under test.
 - A cached graph must never be used for inputs it was not resolved for; a
-  source, lockfile or Cargo configuration edit must make it stale.
+  source, lockfile or Cargo configuration edit, or a target-selection change,
+  must make it stale.
 - Existing target directories must acquire the record without a migration or
   a manually run command; the next successful preparation writes it.
 - The preparation lane's budgets and the Nextest periods must not grow.
@@ -52,18 +53,22 @@ assertion about the candidate, but it still failed the local commit gate.
    configuration that feature selection and path overrides read. A lockfile key
    would admit a graph resolved before such an edit, which is the stale
    declaration the ownership test exists to catch.
-3. **Cache keyed by the preparation input hash.** Accepted. It is the same
-   hash the build stamp records, so the record and the stamp share one
-   staleness policy, and a matching record describes exactly the inputs a warm
-   stamp describes.
+3. **Cache keyed by the preparation input hash and target selection.**
+   Accepted. The hash is the same one the build stamp records, so the record
+   and the stamp share one staleness policy, and a matching record describes
+   exactly the inputs a warm stamp describes. The target selection is part of
+   the key because `cargo tree` filters the graph by the host target unless
+   `CARGO_BUILD_TARGET` names another; the stamp already records that variable
+   as part of the build environment.
 
 ## Decision outcome
 
 The preparation test resolves the fixture's tree closure and its
 `cargo metadata` evidence under its own budget and stores both in a record
-under the target root. The record is keyed by the family input hash and carries
-a format version; a record with another key or format is treated as absent, and
-one that cannot be parsed is reported rather than read as absent.
+under the target root. The record is keyed by the family input hash together
+with the target selection the queries used, and carries a format version; a
+record with another key or format is treated as absent, and one that cannot be
+parsed is reported rather than read as absent.
 
 The timed gate and the ownership regression read the record. Under nextest a
 miss is refused with the preparation command, because a timed test in its own
