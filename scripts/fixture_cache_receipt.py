@@ -170,6 +170,48 @@ def workspace_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+#: The relative path, size, modification time, and change time of one input.
+type InputFingerprint = tuple[tuple[str, int, int, int], ...]
+
+
+def input_fingerprint(root: Path) -> InputFingerprint:
+    """Return the write metadata of every manifest and lockfile Cargo may read.
+
+    Content digests cannot see an edit that starts and ends between two reads.
+    Size and the nanosecond modification and change times move on any write, so
+    comparing this fingerprint around a fetch detects an edit that reverts to
+    its earlier content before the next digest is taken.
+
+    Returns
+    -------
+    InputFingerprint
+        Sorted ``(relative path, size, mtime_ns, ctime_ns)`` entries.
+    """
+    recorded: dict[str, tuple[int, int, int]] = {}
+    for manifest in iter_cargo_manifests(root):
+        for path in (manifest, manifest.parent / "Cargo.lock"):
+            if not path.is_file():
+                continue
+            metadata = path.stat()
+            recorded[path.relative_to(root).as_posix()] = (
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                metadata.st_ctime_ns,
+            )
+    return tuple(
+        (name, size, modified, changed)
+        for name, (size, modified, changed) in sorted(recorded.items())
+    )
+
+
+def manifest_entry(receipt: CacheReceipt, relative: str) -> ManifestDigest | None:
+    """Return the entry *receipt* records for *relative*, or None."""
+    return next(
+        (entry for entry in receipt.manifests if entry.manifest == relative),
+        None,
+    )
+
+
 def cache_environment(root: Path, env: cabc.Mapping[str, str]) -> CacheEnvironment:
     """Return the current invocation's global evidence.
 
@@ -324,10 +366,13 @@ __all__ = [
     "RECEIPT_SCHEMA_VERSION",
     "CacheEnvironment",
     "CacheReceipt",
+    "InputFingerprint",
     "ManifestDigest",
     "cache_environment",
     "expected_receipt",
+    "input_fingerprint",
     "manifest_digest",
+    "manifest_entry",
     "manifest_receipt_mismatch",
     "receipt_for_manifests",
     "receipt_mismatch",

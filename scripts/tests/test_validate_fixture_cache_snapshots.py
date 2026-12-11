@@ -11,10 +11,16 @@ validated. The command-mode tests live in
 """
 
 import dataclasses
+import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the racing runner builds a stand-in result.
 import typing as typ
 
-from fixture_cache_receipt import CacheReceipt, receipt_for_manifests
+from fixture_cache_receipt import (
+    CacheReceipt,
+    InputFingerprint,
+    input_fingerprint,
+    receipt_for_manifests,
+)
 from fixture_cache_test_support import RecordingRunner, context_for, receipt_for
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from validate_fixture_cache import (
@@ -39,7 +45,12 @@ def test_validate_one_refuses_a_missing_before_snapshot(
     (synthetic_repo / "Cargo.lock").unlink()
     context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
 
-    result = _validate_one(context, synthetic_repo / "Cargo.toml", evidence)
+    result = _validate_one(
+        context,
+        synthetic_repo / "Cargo.toml",
+        evidence,
+        input_fingerprint(synthetic_repo),
+    )
 
     assert result is not None, "the validation must return a result"
     assert result.returncode == 1, "a missing pre-fetch snapshot must fail"
@@ -59,6 +70,7 @@ def test_validate_one_refuses_evidence_that_omits_the_manifest(
         context,
         synthetic_repo / "Cargo.toml",
         dataclasses.replace(evidence, manifests=()),
+        input_fingerprint(synthetic_repo),
     )
 
     assert result is not None, "the validation must return a result"
@@ -82,7 +94,12 @@ def test_validate_one_refuses_a_disappearing_after_snapshot(
     evidence = receipt_for(synthetic_repo, cargo_home)
     context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, removing_runner)
 
-    result = _validate_one(context, synthetic_repo / "Cargo.toml", evidence)
+    result = _validate_one(
+        context,
+        synthetic_repo / "Cargo.toml",
+        evidence,
+        input_fingerprint(synthetic_repo),
+    )
 
     assert result is not None, "the validation must return a result"
     assert result.returncode == 1, "a vanishing post-fetch snapshot must fail"
@@ -102,7 +119,12 @@ def test_validate_one_reports_a_fixture_set_that_disappears(
     evidence = receipt_for(synthetic_repo, cargo_home)
     context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, removing_runner)
 
-    result = _validate_one(context, synthetic_repo / "Cargo.toml", evidence)
+    result = _validate_one(
+        context,
+        synthetic_repo / "Cargo.toml",
+        evidence,
+        input_fingerprint(synthetic_repo),
+    )
 
     assert result is not None, "the validation must return a result"
     assert result.returncode == 1, "a vanished fixture set must fail the manifest"
@@ -159,7 +181,7 @@ def test_validate_all_refuses_inputs_changed_after_the_initial_read(
     def prepare_then_edit(
         context: ValidationContext,
         manifests: cabc.Sequence[Path] | None,
-    ) -> tuple[list[Path], CacheReceipt] | None:
+    ) -> tuple[list[Path], CacheReceipt, InputFingerprint] | None:
         """Read the initial evidence, then change a fixture lockfile to B."""
         prepared = real_prepare(context, manifests)
         if prepared is not None:
@@ -182,6 +204,37 @@ def test_validate_all_refuses_inputs_changed_after_the_initial_read(
     assert not receipt_path.exists(), "no receipt may describe unvalidated inputs"
     assert "changed before this manifest was validated" in capsys.readouterr().err, (
         "the failure must name the changed input"
+    )
+
+
+def test_validate_all_refuses_an_edit_that_reverts_during_the_fetch(
+    synthetic_repo: Path,
+    cargo_home: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A → B → A inside the fetch leaves the digest but not the write metadata."""
+    manifest = synthetic_repo / "Cargo.toml"
+    original = manifest.read_text(encoding="utf-8")
+    before = manifest.stat()
+
+    def reverting_runner(_manifest: Path) -> subprocess.CompletedProcess[str]:
+        """Change the root manifest, restore its content, and move its mtime."""
+        manifest.write_text(f"{original}# B\n", encoding="utf-8")
+        manifest.write_text(original, encoding="utf-8")
+        # A normal edit already moves mtime and ctime; pin a different mtime so
+        # the test does not depend on the filesystem clock's tick.
+        os.utime(manifest, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, reverting_runner)
+    receipt_path = synthetic_repo.parent / "receipt.json"
+
+    status = validate_all(context, receipt_path, manifests=[manifest])
+
+    assert status == 1, "a reverted edit during the fetch must fail the owner"
+    assert not receipt_path.exists(), "no receipt may describe a reverted edit"
+    assert "changed while this manifest was validated" in capsys.readouterr().err, (
+        "the failure must identify the fetch-time change"
     )
 
 

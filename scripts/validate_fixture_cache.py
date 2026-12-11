@@ -47,9 +47,12 @@ from fixture_cache_receipt import (
     INVOCATION_TAG_ENV_VAR,
     RECEIPT_ENV_VAR,
     CacheReceipt,
+    InputFingerprint,
     ManifestDigest,
     cache_environment,
+    input_fingerprint,
     manifest_digest,
+    manifest_entry,
     manifest_receipt_mismatch,
     receipt_for_manifests,
     workspace_digest,
@@ -140,16 +143,14 @@ def _covered_manifests(
 
 def _prepare_evidence(
     context: ValidationContext, manifests: cabc.Sequence[Path] | None
-) -> tuple[list[Path], CacheReceipt] | None:
-    """Return the covered manifests and their evidence, or report and None.
-
-    The evidence is read before any fetch, so a manifest edited while the run
-    is fetching records its pre-run digest and the child revalidates.
+) -> tuple[list[Path], CacheReceipt, InputFingerprint] | None:
+    """Return the covered manifests and the evidence read before any fetch.
 
     Returns
     -------
-    tuple[list[Path], CacheReceipt] | None
-        The covered manifests and evidence, or None after reporting.
+    tuple[list[Path], CacheReceipt, InputFingerprint] | None
+        The covered manifests, evidence, and input fingerprint, or None after
+        reporting.
     """
     if not context.env.get(INVOCATION_TAG_ENV_VAR):
         report(
@@ -160,7 +161,11 @@ def _prepare_evidence(
         return None
     try:
         covered = _covered_manifests(context, manifests)
-        return covered, receipt_for_manifests(context.root, context.env, covered)
+        return (
+            covered,
+            receipt_for_manifests(context.root, context.env, covered),
+            input_fingerprint(context.root),
+        )
     except (OSError, FixtureLockfileError, ValueError) as error:
         report(sys.stderr, f"fixture cache evidence could not be read: {error}")
         return None
@@ -168,25 +173,18 @@ def _prepare_evidence(
 
 def _evidence_snapshot(
     context: ValidationContext, manifest: Path
-) -> tuple[ManifestDigest, str]:
-    """Return the evidence that decides *manifest*'s resolution.
+) -> tuple[ManifestDigest, str, InputFingerprint]:
+    """Return the digests and write metadata that decide *manifest*.
 
     Returns
     -------
-    tuple[ManifestDigest, str]
-        The manifest's digest and the workspace digest, read together.
+    tuple[ManifestDigest, str, InputFingerprint]
+        The manifest and workspace digests plus every input's write metadata.
     """
-    return manifest_digest(context.root, manifest), workspace_digest(context.root)
-
-
-def _covered_entry(
-    evidence: CacheReceipt, manifest: Path, root: Path
-) -> ManifestDigest | None:
-    """Return the initial evidence for *manifest*, or None when absent."""
-    relative = manifest.relative_to(root).as_posix()
-    return next(
-        (entry for entry in evidence.manifests if entry.manifest == relative),
-        None,
+    return (
+        manifest_digest(context.root, manifest),
+        workspace_digest(context.root),
+        input_fingerprint(context.root),
     )
 
 
@@ -194,23 +192,24 @@ def _validate_one(
     context: ValidationContext,
     manifest: Path,
     evidence: CacheReceipt,
+    fingerprint: InputFingerprint,
 ) -> subprocess.CompletedProcess[str] | None:
     """Validate *manifest* against the evidence to be published.
 
-    Both snapshots consume the same evidence the owner will write, so a change
-    from A to B after the initial read fails this manifest even when A returns
-    before the final read.
+    Both snapshots compare with the evidence and write metadata read before any
+    fetch, so a change that reverts to its earlier content after the fetch
+    still moves the fingerprint and fails this manifest.
 
     Returns
     -------
     subprocess.CompletedProcess[str] | None
-        The failing result, or None when the fetch succeeded on the initial
-        evidence.
+        The failing result, or None when the fetch succeeded.
     """
-    expected_entry = _covered_entry(evidence, manifest, context.root)
+    relative = manifest.relative_to(context.root).as_posix()
+    expected_entry = manifest_entry(evidence, relative)
     if expected_entry is None:
         return error_result(f"fixture cache evidence does not cover {manifest}\n")
-    expected = (expected_entry, evidence.workspace_sha256)
+    expected = (expected_entry, evidence.workspace_sha256, fingerprint)
     try:
         before = _evidence_snapshot(context, manifest)
     except (OSError, ValueError, FixtureLockfileError) as error:
@@ -235,6 +234,7 @@ def _validation_failures(
     context: ValidationContext,
     manifests: cabc.Sequence[Path],
     evidence: CacheReceipt,
+    fingerprint: InputFingerprint,
 ) -> list[tuple[Path, subprocess.CompletedProcess[str]]]:
     """Return every manifest that could not be validated on stable inputs.
 
@@ -245,7 +245,7 @@ def _validation_failures(
     """
     failures: list[tuple[Path, subprocess.CompletedProcess[str]]] = []
     for manifest in manifests:
-        failure = _validate_one(context, manifest, evidence)
+        failure = _validate_one(context, manifest, evidence, fingerprint)
         if failure is not None:
             failures.append((manifest, failure))
     return failures
@@ -279,9 +279,8 @@ def validate_all(
 ) -> int:
     """Validate every covered manifest offline, then write the receipt.
 
-    A failed manifest never stops the loop, and no receipt is written unless
-    every manifest validated on stable inputs, so a partial or racing run
-    leaves nothing reusable.
+    No receipt is written unless every manifest validated on stable inputs, so
+    a partial or racing run leaves nothing reusable.
 
     Returns
     -------
@@ -291,9 +290,9 @@ def validate_all(
     prepared = _prepare_evidence(context, manifests)
     if prepared is None:
         return 1
-    covered, evidence = prepared
+    covered, evidence, fingerprint = prepared
     started = context.clock()
-    failures = _validation_failures(context, covered, evidence)
+    failures = _validation_failures(context, covered, evidence, fingerprint)
     elapsed_ms = round((context.clock() - started) * 1000)
     if failures:
         return report_failed_validation(context.root, failures, evidence, elapsed_ms)

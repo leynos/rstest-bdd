@@ -223,6 +223,14 @@ excluded from every size budget.
       observe. All three are applied; a transient edit that begins and ends
       between the per-manifest snapshots is now stated as unobservable rather
       than claimed to be caught.
+- [x] (2026-12-11) The hosted assessment on `1cb5dc45` found two remaining
+      gaps. An A→B→A edit wholly inside a fetch is invisible to content
+      digests, and `_start_cleanup` ignored the child's exit after `Popen`.
+      The owner now compares a size/mtime/ctime fingerprint of every manifest
+      and lockfile at the same three points, with a regression test that
+      rewrites and restores the root manifest during the fetch. The watcher
+      writes a readiness file after detaching; the owner waits for it or for
+      the child to exit, kills an unacknowledged child, and fails closed.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -346,14 +354,20 @@ excluded from every size budget.
   path; the receipt records it, and a setup command requires a match. The owner
   also starts a detached watcher that removes the receipt when the make process
   exits, so a failed or interrupted run leaves no usable file. If the watcher
-  cannot start, the owner removes the receipt and fails closed.
+  cannot start, the owner removes the receipt and fails closed. A successful
+  `Popen` only proves an interpreter started, so the watcher writes a readiness
+  file after detaching and the owner waits for it; a child that exits first is
+  treated as a failed launch.
 - **D11: evidence must equal the evidence to be published around each
   fetch.** The owner reads the manifest and workspace digests immediately
   before and after every fetch and compares both with the initial evidence it
   will write, then recomputes the whole set before writing. This closes the
   race where the inputs change to B after the initial read and return to A
   before the final read: the fetch still saw B, and the receipt must not
-  describe A.
+  describe A. Content alone cannot see an edit that changes to B and restores A
+  entirely inside the fetch, so a fingerprint of every manifest's and
+  lockfile's size, modification time, and change time is compared at the same
+  three points; a write-and-revert moves it and fails the manifest.
 - **D12: every test-time outer Cargo command is explicitly offline.**
   `.cargo/config.toml`'s `[env]` table reaches Cargo's children, not the outer
   Cargo; without `--offline` on the build, Nextest, `cargo test`, and doctest

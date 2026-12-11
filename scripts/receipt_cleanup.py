@@ -12,9 +12,13 @@ The watcher is started in its own session and ignores interactive signals, so a
 Ctrl-C that ends ``make`` does not end the cleanup with it. A lifetime bound
 stops it from outliving a lost parent indefinitely.
 
+When the owner supplies ``--ready-path``, the watcher writes that file after
+detaching and before the wait loop. The owner treats the acknowledgement, not a
+successful interpreter launch, as proof that cleanup is running.
+
 Usage::
 
-    scripts/receipt_cleanup.py --parent-pid PID --receipt PATH
+    scripts/receipt_cleanup.py --parent-pid PID --receipt PATH [--ready-path PATH]
 
 Exit codes: 0 when the receipt was removed or the parent was already gone.
 """
@@ -166,7 +170,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     Returns
     -------
     argparse.Namespace
-        The parent PID, receipt path, and lifetime.
+        The parent PID, receipt path, lifetime, and readiness path.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parent-pid", type=int, required=True)
@@ -176,6 +180,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=float,
         default=DEFAULT_LIFETIME_SECONDS,
     )
+    parser.add_argument("--ready-path", type=Path, default=None)
     return parser.parse_args(argv)
 
 
@@ -183,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     """Watch for the parent's exit and remove the receipt."""
     args = parse_args(argv)
     _detach()
+    if args.ready_path is not None:
+        # The owner treats this file as proof the wait loop is about to run;
+        # write it only after detaching so a failed detach cannot acknowledge.
+        args.ready_path.write_text("ready\n", encoding="utf-8")
     watch(production_watcher(args.parent_pid, args.receipt, args.lifetime_seconds))
     return 0
 

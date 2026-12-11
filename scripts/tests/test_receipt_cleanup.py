@@ -306,6 +306,7 @@ def test_parse_args_defaults_the_lifetime(tmp_path: Path) -> None:
     assert args.lifetime_seconds == DEFAULT_LIFETIME_SECONDS, (
         "the lifetime must default to the bounded value"
     )
+    assert args.ready_path is None, "readiness is optional outside the owner"
 
 
 def test_parse_args_requires_its_inputs() -> None:
@@ -317,11 +318,12 @@ def test_parse_args_requires_its_inputs() -> None:
 def test_main_runs_a_production_watcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The CLI detaches and then executes the watch loop."""
+    """The CLI detaches, acknowledges readiness, and runs the watch loop."""
     seen: list[Watcher] = []
     monkeypatch.setattr("receipt_cleanup._detach", lambda: None)
     monkeypatch.setattr("receipt_cleanup.watch", seen.append)
     receipt = tmp_path / "receipt.json"
+    ready = tmp_path / "receipt.json.ready"
 
     status = main([
         "--parent-pid",
@@ -330,9 +332,12 @@ def test_main_runs_a_production_watcher(
         str(receipt),
         "--lifetime-seconds",
         "5",
+        "--ready-path",
+        str(ready),
     ])
 
     assert status == 0, "a normal run must exit zero"
+    assert ready.exists(), "the watcher must acknowledge readiness before polling"
     assert len(seen) == 1, "main must build exactly one watcher"
     assert seen[0].parent_pid == 1, "the watcher must monitor the given PID"
     assert seen[0].receipt_path == receipt, "the watcher must target the receipt"

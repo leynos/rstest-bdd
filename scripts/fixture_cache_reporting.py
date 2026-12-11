@@ -14,6 +14,7 @@ import collections.abc as cabc
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the failure path reports Cargo's captured result.
 import sys
+import time
 import typing as typ
 from pathlib import Path
 
@@ -24,6 +25,12 @@ from fixture_lockfile_reporting import FixtureLockfileError
 
 #: Prefix of the one machine-readable validation record a run emits.
 METRICS_PREFIX = "fixture-cache-validation-metrics: "
+
+#: How long the owner waits for the watcher's readiness acknowledgement.
+CLEANUP_READY_TIMEOUT_SECONDS = 10.0
+
+#: How often the owner checks for the acknowledgement or a child exit.
+CLEANUP_READY_POLL_SECONDS = 0.05
 
 #: One locked, offline validation, returning Cargo's captured result.
 type Runner = cabc.Callable[[Path], subprocess.CompletedProcess[str]]
@@ -186,14 +193,20 @@ def write_validated_receipt(
 
 
 def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
-    """Start a detached watcher that removes *receipt_path* with its owner.
+    """Start a detached watcher and wait for it to acknowledge readiness.
+
+    A successful ``Popen`` only proves an interpreter started. The watcher
+    writes *ready_path* after detaching and before its wait loop, so the owner
+    waits for that acknowledgement or for the child to exit first.
 
     Returns
     -------
     bool
-        True when the watcher was launched, False when it could not be.
+        True when the watcher acknowledged readiness, False otherwise.
     """
     script = Path(__file__).with_name("receipt_cleanup.py")
+    ready_path = receipt_path.with_name(f"{receipt_path.name}.ready")
+    ready_path.unlink(missing_ok=True)
     try:
         # The watcher must outlive this process; a context manager would wait
         # for it, so its ownership is deliberately detached.
@@ -206,19 +219,45 @@ def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
                 str(invocation_pid),
                 "--receipt",
                 str(receipt_path),
+                "--ready-path",
+                str(ready_path),
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        # The watcher deliberately outlives this process; polling once records
-        # that ownership without waiting for it.
-        watcher.poll()
     except OSError as error:
         report(
             sys.stderr,
             f"fixture cache cleanup watcher could not start: {error}",
         )
         return False
-    return True
+    return _await_ready(watcher, ready_path)
+
+
+def _await_ready(watcher: subprocess.Popen[bytes], ready_path: Path) -> bool:
+    """Return whether *watcher* acknowledged readiness before exiting.
+
+    A watcher that never acknowledged is killed and reaped, so a failed launch
+    leaves neither a usable receipt nor an unowned process.
+
+    Returns
+    -------
+    bool
+        True when the acknowledgement arrived while the child still ran.
+    """
+    deadline = time.monotonic() + CLEANUP_READY_TIMEOUT_SECONDS
+    acknowledged = False
+    while time.monotonic() < deadline:
+        if ready_path.exists():
+            acknowledged = watcher.poll() is None
+            break
+        if watcher.poll() is not None:
+            break
+        time.sleep(CLEANUP_READY_POLL_SECONDS)
+    if not acknowledged and watcher.poll() is None:
+        watcher.kill()
+        watcher.wait()
+    ready_path.unlink(missing_ok=True)
+    return acknowledged
