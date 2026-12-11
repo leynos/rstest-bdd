@@ -7,18 +7,26 @@ use rstest::rstest;
 mod support;
 
 use support::{
+    BACKGROUND_SOURCE,
     BODY,
+    COMMENT_SOURCE,
+    CRLF_SOURCE,
+    DESCRIPTION_SOURCE,
     DocstringCase,
     FirstLine,
     INVALID_TOKEN_CHARS,
     Parameters,
+    RULE_SOURCE,
     SameLineCase,
     Separator,
     Source,
+    SourceCase,
     TAB_ONLY_BODY,
     Token,
     all_step_docstrings,
+    assert_annotation_removed,
     parse_docstring,
+    rewrite_and_compare,
 };
 
 use super::strip_media_type_from_source;
@@ -34,6 +42,18 @@ use super::strip_media_type_from_source;
 #[case::tab_only_whitespace_line(DocstringCase {
     delimiter_line: "\"\"\"json",
     body: Some(TAB_ONLY_BODY),
+})]
+#[case::padded_before(DocstringCase {
+    delimiter_line: "\"\"\" json",
+    body: Some(BODY),
+})]
+#[case::padded_after(DocstringCase {
+    delimiter_line: "\"\"\"json ",
+    body: Some(BODY),
+})]
+#[case::padded_parameterized(DocstringCase {
+    delimiter_line: "\"\"\" application/json ; charset=utf-8",
+    body: Some(BODY),
 })]
 fn annotated_docstrings_match_bare_ones(
     #[case] case: DocstringCase<'static>,
@@ -79,6 +99,11 @@ fn bare_docstrings_are_unchanged() {
 #[case::prose(FirstLine("not a token\n"))]
 #[case::punctuated(FirstLine("{\"inline\": true}\n"))]
 #[case::parameters_without_media_type(FirstLine("; charset=utf-8\n"))]
+#[case::leading_dash(FirstLine("-json\n"))]
+#[case::leading_dot(FirstLine(".hidden\n"))]
+#[case::leading_plus(FirstLine("+1\n"))]
+#[case::leading_underscore(FirstLine("_x\n"))]
+#[case::leading_slash(FirstLine("/a\n"))]
 fn other_first_lines_are_kept(#[case] first_line: FirstLine<'static>) {
     let source = format!(
         concat!(
@@ -199,10 +224,11 @@ proptest! {
         first in "[A-Za-z0-9]".prop_map(Token),
         middle in "[A-Za-z0-9.+/_-]{0,8}".prop_map(Token),
         invalid in prop::sample::select(INVALID_TOKEN_CHARS.to_vec()),
+        leading in prop::sample::select(vec!['-', '.', '+', '_', '/']),
         at_start in any::<bool>(),
     ) {
         let token = if at_start {
-            format!("{invalid}{}", middle.0)
+            format!("{leading}{}", middle.0)
         } else {
             format!("{}{}{invalid}tail", first.0, middle.0)
         };
@@ -219,99 +245,27 @@ proptest! {
     }
 }
 
-#[test]
-fn comment_containing_a_delimiter_does_not_close_the_docstring() -> Result<(), String> {
-    let annotated = concat!(
-        "Feature: f\n",
-        "  Scenario: s\n",
-        "    Given a step\n",
-        "      \"\"\"json\n",
-        "      body\n",
-        "      # \"\"\"\n",
-        "      \"\"\"\n",
-        "    And a second step\n",
-        "      \"\"\"json\n",
-        "      body\n",
-        "      \"\"\"\n",
-    );
-    let bare = annotated.replace("\"\"\"json", "\"\"\"");
-    assert_eq!(
-        all_step_docstrings(Source(annotated))?,
-        all_step_docstrings(Source(&bare))?,
-        concat!(
-            "a delimiter inside a comment must not close the docstring ",
-            "or hide the next annotation"
-        )
-    );
-    Ok(())
-}
-
-#[test]
-fn description_line_with_a_delimiter_is_not_an_opener() -> Result<(), String> {
-    let annotated = concat!(
-        "Feature: f\n",
-        "  \"\"\"example\n",
-        "  Scenario: s\n",
-        "    Given a step\n",
-        "      \"\"\"json\n",
-        "      body\n",
-        "      \"\"\"\n",
-    );
-    let bare = annotated.replace("\"\"\"json", "\"\"\"");
-    assert_eq!(
-        all_step_docstrings(Source(annotated))?,
-        all_step_docstrings(Source(&bare))?,
-        "a delimiter-prefixed description line must not be treated as an opener"
-    );
-    Ok(())
-}
-
-#[test]
-fn background_annotations_match_the_bare_form() -> Result<(), String> {
-    let annotated = concat!(
-        "Feature: f\n",
-        "  Background:\n",
-        "    Given a background step\n",
-        "      \"\"\"json\n",
-        "      body\n",
-        "      \"\"\"\n",
-        "  Scenario: s\n",
-        "    Given a scenario step\n",
-        "      \"\"\"\n",
-        "      body\n",
-        "      \"\"\"\n",
-    );
-    let bare = annotated.replace("\"\"\"json", "\"\"\"");
-    assert_eq!(
-        all_step_docstrings(Source(annotated))?,
-        all_step_docstrings(Source(&bare))?,
-        "an annotated background docstring must parse to the bare form"
-    );
-    Ok(())
-}
-
-#[test]
-fn rule_annotations_match_the_bare_form() -> Result<(), String> {
-    let annotated = concat!(
-        "Feature: f\n",
-        "  Rule: r\n",
-        "    Background:\n",
-        "      Given a rule background step\n",
-        "        \"\"\"json\n",
-        "        body\n",
-        "        \"\"\"\n",
-        "    Scenario: s\n",
-        "      Given a rule scenario step\n",
-        "        \"\"\"json\n",
-        "        body\n",
-        "        \"\"\"\n",
-    );
-    let bare = annotated.replace("\"\"\"json", "\"\"\"");
-    assert_eq!(
-        all_step_docstrings(Source(annotated))?,
-        all_step_docstrings(Source(&bare))?,
-        "annotated rule background and scenario docstrings must parse to the bare form"
-    );
+#[rstest]
+#[case::comment(SourceCase { annotated: COMMENT_SOURCE, kept: None })]
+#[case::description(SourceCase {
+    annotated: DESCRIPTION_SOURCE,
+    kept: Some("  \"\"\"example\n"),
+})]
+#[case::crlf(SourceCase {
+    annotated: CRLF_SOURCE,
+    kept: Some("      \"\"\"\r\n"),
+})]
+#[case::background(SourceCase { annotated: BACKGROUND_SOURCE, kept: None })]
+#[case::rule(SourceCase { annotated: RULE_SOURCE, kept: None })]
+fn source_edges_rewrite_to_the_bare_form(#[case] case: SourceCase<'static>) -> Result<(), String> {
+    let rewritten = rewrite_and_compare(case.annotated)?;
+    if let Some(kept) = case.kept {
+        assert!(
+            rewritten.contains(kept),
+            "the rewritten source must keep {kept:?}: {rewritten:?}"
+        );
+    }
+    assert_annotation_removed(&rewritten);
     Ok(())
 }
 
