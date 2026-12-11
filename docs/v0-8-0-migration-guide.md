@@ -19,6 +19,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Required if called | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
 | Required if called | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
 | Optional           | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
+| Optional           | Non-unwinding skips         | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                  |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -108,6 +109,72 @@ startup folders through `rstest_bdd_server::handlers::handle_initialise`, whose
 returns `ServerError::AlreadyInitialised` when the server has already been
 initialized, so call it once during startup and treat a repeat as an error.
 
+## 3. Move skips that must not unwind to the new routes
+
+`skip!` records a skip by raising a panic payload that a generated step wrapper
+catches. A test profile compiled with `panic = "abort"`, or the Cranelift
+backend shipped by rustup, cannot unwind, so `skip!` aborts the test process
+instead of recording a skip. The new routes record the skip without a panic;
+`skip!` remains the ergonomic default wherever unwinding is available.
+
+### Before: skipping with a panic
+
+```rust
+#[given("credentials are configured")]
+fn credentials_configured() {
+    if std::env::var_os("SCALEWAY_ACCESS_KEY").is_none() {
+        skip!("Scaleway credentials are not configured");
+    }
+}
+```
+
+### After: a precondition or a returned skip
+
+A prerequisite decided before any step runs is a `skip_unless` predicate:
+
+```rust
+use rstest_bdd::prelude::*;
+
+fn scaleway_available() -> Result<(), String> {
+    if std::env::var_os("SCALEWAY_ACCESS_KEY").is_some_and(|value| !value.is_empty()) {
+        Ok(())
+    } else {
+        Err("Scaleway credentials are not configured".to_owned())
+    }
+}
+
+#[scenario(
+    path = "tests/features/scaleway.feature",
+    skip_unless = scaleway_available,
+)]
+fn scaleway_lifecycle() {}
+```
+
+A skip decided partway through a step returns `rstest_bdd::skipped` from a
+`StepResult`:
+
+```rust
+use rstest_bdd::{StepResult, given, skipped};
+
+fn permission_granted() -> bool { true }
+
+#[given("the caller has permission")]
+fn caller_has_permission() -> StepResult<()> {
+    if permission_granted() {
+        Ok(())
+    } else {
+        return skipped("permissions denied");
+    }
+}
+```
+
+Both routes honour `fail_on_skipped` and `@allow_skipped` exactly as `skip!`
+does. A skip without `@allow_skipped` still fails when `fail_on_skipped` is
+enabled; under `panic = "abort"` that deliberate failure terminates the build,
+which is the retained contract rather than a regression. See the
+[users' guide section](users-guide.md#skipping-without-unwinding) for the full
+rules.
+
 ## What does not need to change
 
 - The `rstest-bdd-lsp` command-line flags, help text, precedence, and
@@ -133,6 +200,8 @@ initialized, so call it once during startup and treat a repeat as an error.
 - [ ] Move startup folder selection to `handlers::handle_initialise`, or remove
       the `set_workspace_folders` call.
 - [ ] Re-run the command or embedding that previously used the removed API.
+- [ ] Move skip sites that run under `panic = "abort"` or Cranelift to
+      `skip_unless` or a returned `StepResult`.
 
 ## Common errors and fixes
 
@@ -148,6 +217,8 @@ initialized, so call it once during startup and treat a repeat as an error.
 
 - [Users' guide](users-guide.md) for routine use and the
   [cargo-bdd configuration rules](users-guide.md#diagnostic-tooling).
+- [Skipping without unwinding](users-guide.md#skipping-without-unwinding) for
+  the precondition and returned-skip forms.
 - [Developers' guide](developers-guide.md) for the internal ownership model and
   the `WorkspaceLifecycle` composition rules.
 - [Design document](rstest-bdd-design.md#36a-cargo-bdd-configuration-boundary-adr-0026)

@@ -3338,6 +3338,27 @@ wrappers around `Result` values opaque, and keep nested `Result` and
 `#[doc(hidden)]`, changing or removing this bridge is a breaking change for
 existing step macro expansions.
 
+The bridge also carries the returned-skip marker. `StepSkipProbe<'a, T>` is a
+borrowing probe whose inherent method applies only to `Result<T, StepError>`;
+the blanket `StepSkipPayload` implementation answers "not a skip" for every
+other return shape. `StepReturnOutcome` exposes the resulting decision as
+`Continue`, `Failure`, or `Skip`. Keep the probe's inherent method on that
+concrete shape and keep both probe traits' methods taking `self` by value: a
+by-value caller trait is resolved before an inherent method taking `&self`, so
+an `&self` receiver would let caller code intercept skip classification.
+Generated wrappers do not call the probe directly; they invoke the
+`__rstest_bdd_skip_payload!` macro, which defines a hygienic local probe and
+fallback. That local type is unnameable by callers, so a caller trait cannot
+collide with the fallback for plain values or unrelated error types.
+
+`StepError::Skipped { message }` and `rstest_bdd::skipped(reason)` are the
+author-facing form of that marker. They add no `Any`, `'static`, `Send`, or
+`Error` bound to step error types. Generated wrappers map the variant to
+`StepExecution::Skipped` before failure classification, so
+`runner/outcome/failure.rs` never treats it as a failure. The parser-neutral
+runner applies the same mapping, which is why the matrix and the generated
+scenario loop agree.
+
 ### Shared scenario-token assembly
 
 The private `ScenarioTestConfig` trait in
@@ -3352,6 +3373,14 @@ materializes the context iterators, creates scenario literals, wraps the user
 block for its return and async semantics, and selects the harness or
 non-harness assembly path. Keep behaviour shared here when it applies to both
 scenario shapes.
+
+`ComponentConfig` and `CodeComponents` carry the `skip_unless` precondition
+binding, its plain-assembly application, and a steps declaration for the
+harness branch. The binding is evaluated once per generated test, including
+each outline row, before the step loop. In a harness scenario the assembler
+emits it before `HarnessAdapter::run`, so a rejected precondition never
+constructs the adapter; the plain assembler applies it to the skip state and
+guards only the `for` loop, keeping the steps array in scope for diagnostics.
 
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
@@ -4310,6 +4339,12 @@ entry point were removed; generated code and manual callers must use the
 descriptor form. With the `diagnostics` feature disabled, the function remains
 callable and drops the iterator without iterating it, keeping generated
 wrappers feature-independent.
+
+A `skip_unless` precondition skip has no executed step. The generated skip
+handler treats the absent skip index as "before step 0", so it records every
+scenario step as bypassed and uses the predicate's `Display` text as the
+reason. A step-returned skip keeps its step index and therefore bypasses only
+the steps after the step that requested it.
 
 ## cargo-bdd configuration boundary
 

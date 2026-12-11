@@ -54,7 +54,13 @@ in the normal unwinding test suite.
   tests pass.
 - [x] (2026-12-10) Moved the `skip_unless` evaluation ahead of harness adapter
   construction and added harness-init and outline-row coverage. The focused
-  skip binary now reports 15 passed tests in the normal profile.
+  skip binary now reports 16 passed tests in the normal profile.
+- [x] (2026-12-11) Answered the pre-merge documentation and testing checks:
+  migration-guide and CHANGELOG entries, developers'-guide bridge and ordering
+  notes, property tests for both routes, an eight-case policy matrix, and
+  trybuild fixtures for the new compile-time surface. Generated wrappers now
+  classify through a hygienic skip-payload macro, so caller traits cannot
+  collide with the fallback for unrelated returns.
 - [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
@@ -131,6 +137,16 @@ in the normal unwinding test suite.
   binary cannot name `dump_registry` in that lane.
 - That gate pushed `skip_without_unwinding.rs` to 401 lines. Rewrapping the
   module note keeps the binary at exactly 400 lines and satisfies the gate.
+- The blanket skip fallback for non-`StepError` returns could be ambiguous
+  with a caller trait of the same name. Generated wrappers now invoke a
+  hygienic macro whose local probe type is unnameable by callers, so caller
+  traits cannot collide; the regression covers a skip, an unrelated error, and
+  a plain value.
+- Process-safety incident: a `kill -TERM -<pgid>` was issued to a
+  `make prepare-nested-fixtures` after matching only its command name; its
+  `/proc/<pid>/cwd` showed another worktree. Identify gates by
+  `/proc/<pid>/cwd` or a recorded PID file before signalling, and never signal
+  a process group that has not been checked that way.
 - A caller trait with a by-value method of the same name can intercept a probe
   whose inherent method takes `&self`, because method resolution reaches the
   by-value trait candidate before the autoref inherent candidate. Both probes
@@ -197,18 +213,23 @@ tests in the normal profile, including harness-construction, outline-row and
 bypassed-diagnostics coverage; `make test-skip-abort` reports 17 passed under
 abort semantics and includes the `abort_profile_is_active` guard. The
 returned-skip route also passes through the async wrapper and the
-parser-neutral runner. The opt-in Cranelift smoke lane passes, and local
-CodeRabbit reviews of the rebased candidate raised only assertion diagnostics
-and documentation-accuracy findings, all repaired. Hosted CI found two delivery
-defects, both fixed: the new `skip_unless` snapshot still carried
-`insert_value` after the rebase, and mdtablefix wanted to reflow the ExecPlan.
+parser-neutral runner. The policy matrix runs all eight
+`fail_on_skipped`/`@allow_skipped`/route combinations, the property tests vary
+predicate outcomes, reasons and every `StepError` variant, and trybuild pins
+the new `skip_unless` compile-time surface. The opt-in Cranelift smoke lane
+passes.
+
+CodeRabbit's pre-merge checks drove the final round: migration-guide and
+CHANGELOG entries, developers'-guide bridge and ordering notes, property tests,
+the policy matrix, and trybuild fixtures. Its caller-trait finding also led to
+the hygienic `__rstest_bdd_skip_payload!` macro, which keeps a caller trait
+from colliding with the fallback for plain values and unrelated error types.
 Hosted CI on the final head and the merge remain in Milestone 4.
 
-Lesson: the correctness of the skip probe is established by the compile-time
-type-identity selection plus the negative tests for other error types, so the
-abort lane is free to focus on the absence of unwinding rather than re-testing
-classification. The environment's shared compile queue, not the change, was the
-dominant cost; gates should be started once and allowed to queue.
+Lesson: every route needs all four policy combinations and an exact bypass set,
+not just one permitted and one forced example. The skip probe also needs a
+call-site shape that caller traits cannot name: a macro-local probe is the
+stable-Rust way to keep method resolution out of user code.
 
 ## Context and orientation
 
