@@ -173,7 +173,7 @@ impl ScenarioFailure {
     pub(super) fn render_with(&self, path: Option<&str>) -> String {
         match self {
             Self::Step { index, error } => {
-                let rendered = crate::localization::with_loader(|loader| {
+                let rendered = crate::localization::render_or_fallback(|loader| {
                     error.format_with_loader_at(loader, path)
                 });
                 format!("scenario failed at step {index}: {rendered}")
