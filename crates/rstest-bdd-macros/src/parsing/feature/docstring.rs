@@ -57,13 +57,13 @@ pub(crate) fn strip_media_type_from_source(source: &str) -> String {
     };
     let annotated = annotated_opener_lines(&feature);
     let mut output = String::with_capacity(source.len());
-    for (index, line) in source.split_inclusive('\n').enumerate() {
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
         if annotated.contains(&(index + 1))
-            && let Some(rewritten) = rewrite_marked_line(line)
+            && let Some(rewritten) = Line::new(raw).rewrite_marked()
         {
             output.push_str(&rewritten);
         } else {
-            output.push_str(line);
+            output.push_str(raw);
         }
     }
     output
@@ -94,53 +94,135 @@ fn annotated_opener_lines(feature: &Feature) -> BTreeSet<usize> {
 /// Record the opener line after each step whose docstring is annotated.
 fn collect_annotated_steps(steps: &[Step], lines: &mut BTreeSet<usize>) {
     for step in steps {
-        if step.docstring.as_deref().is_some_and(is_annotation_value) {
+        if step
+            .docstring
+            .as_deref()
+            .is_some_and(|docstring| Line::new(docstring).is_annotation_value())
+        {
             lines.insert(step.position.line + 1);
         }
     }
 }
 
-/// Return whether a parsed docstring begins with a media-type annotation.
-///
-/// A bare multiline docstring starts with the newline ending its delimiter
-/// line, so its first line is empty and never matches. A bare same-line
-/// docstring likewise parses to an empty (or non-token) value.
-fn is_annotation_value(docstring: &str) -> bool {
-    is_media_type(
-        docstring
+/// A line of feature source.
+#[derive(Clone, Copy)]
+struct Line<'a>(&'a str);
+
+impl<'a> Line<'a> {
+    /// Wrap a line of source text.
+    fn new(text: &'a str) -> Self { Self(text) }
+
+    /// Split the line into its content and its line ending.
+    fn split_ending(self) -> (Self, &'a str) {
+        if let Some(body) = self.0.strip_suffix("\r\n") {
+            return (Self(body), "\r\n");
+        }
+        self.0
+            .strip_suffix('\n')
+            .map_or((self, ""), |body| (Self(body), "\n"))
+    }
+
+    /// Split the line into indentation, delimiter, trailing text, and ending.
+    ///
+    /// Returns `None` when the line does not open a docstring.
+    fn parts(self) -> Option<Parts<'a>> {
+        let (body, ending) = self.split_ending();
+        let indent_length = body.0.len() - body.0.trim_start_matches([' ', '\t']).len();
+        let indent = body.0.get(..indent_length)?;
+        let delimiter = Delimiter::opening(Self(body.0.get(indent_length..)?))?;
+        let after = body.0.get(indent_length + delimiter.text().len()..)?;
+        Some(Parts {
+            indent: Self(indent),
+            delimiter,
+            after: Self(after),
+            ending,
+        })
+    }
+
+    /// Rewrite a marked opener line, or return `None` to leave it unchanged.
+    fn rewrite_marked(self) -> Option<String> {
+        let parts = self.parts()?;
+        parts.same_line_content().map_or_else(
+            || Some(parts.without_annotation()),
+            |content| content.is_media_type().then(|| parts.bare_same_line()),
+        )
+    }
+
+    /// Return whether the line is a single media-type token at its start.
+    fn is_media_type(self) -> bool {
+        let token = self
+            .0
+            .split_once(';')
+            .map_or(self.0, |(media_type, _)| media_type)
+            .trim_matches(|ch: char| ch.is_ascii_whitespace());
+        token
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_alphanumeric())
+            && token
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '+' | '-' | '_' | '/'))
+    }
+
+    /// Return whether a parsed docstring begins with a media-type annotation.
+    ///
+    /// A bare multiline docstring starts with the newline ending its delimiter
+    /// line, so its first line is empty and never matches. A bare same-line
+    /// docstring likewise parses to an empty (or non-token) value.
+    fn is_annotation_value(self) -> bool {
+        self.0
             .split_once('\n')
-            .map_or(docstring, |(first, _)| first),
-    )
+            .map_or(self, |(first, _)| Self(first))
+            .is_media_type()
+    }
 }
 
-/// Rewrite a marked opener line, or return `None` to leave it unchanged.
-fn rewrite_marked_line(line: &str) -> Option<String> {
-    let (body, ending) = split_line_ending(line);
-    let indent_length = body.len() - body.trim_start_matches([' ', '\t']).len();
-    let indent = body.get(..indent_length)?;
-    let delimiter = Delimiter::opening(body.get(indent_length..)?)?;
-    let after = body.get(indent_length + delimiter.text().len()..)?;
-    same_line_content(after, delimiter).map_or_else(
-        || Some(without_annotation(indent, delimiter, after, ending, line)),
-        |content| {
-            is_media_type(content)
-                .then(|| format!("{indent}{}{}{ending}", delimiter.text(), delimiter.text()))
-        },
-    )
-}
-
-/// Remove an annotation from an opening delimiter line, when present.
-fn without_annotation(
-    indent: &str,
+/// A delimiter line split into its parts.
+struct Parts<'a> {
+    /// Indentation before the delimiter.
+    indent: Line<'a>,
+    /// The delimiter that opens the docstring.
     delimiter: Delimiter,
-    after: &str,
-    ending: &str,
-    line: &str,
-) -> String {
-    if is_media_type(after) {
-        format!("{indent}{}{ending}", delimiter.text())
-    } else {
-        line.to_owned()
+    /// Text after the delimiter, up to the line ending.
+    after: Line<'a>,
+    /// The line ending.
+    ending: &'a str,
+}
+
+impl<'a> Parts<'a> {
+    /// The text between the opening and closing delimiter on one line.
+    ///
+    /// Returns `None` when no closing delimiter follows, or when anything but
+    /// whitespace follows it, which keeps the original line untouched.
+    fn same_line_content(&self) -> Option<Line<'a>> {
+        let (content, tail) = self.after.0.split_once(self.delimiter.text())?;
+        tail.trim().is_empty().then(|| Line::new(content))
+    }
+
+    /// The same-line form with the content removed.
+    fn bare_same_line(&self) -> String {
+        format!(
+            "{}{}{}{}",
+            self.indent.0,
+            self.delimiter.text(),
+            self.delimiter.text(),
+            self.ending
+        )
+    }
+
+    /// The line with any annotation after the delimiter removed.
+    fn without_annotation(&self) -> String {
+        if self.after.is_media_type() {
+            format!("{}{}{}", self.indent.0, self.delimiter.text(), self.ending)
+        } else {
+            format!(
+                "{}{}{}{}",
+                self.indent.0,
+                self.delimiter.text(),
+                self.after.0,
+                self.ending
+            )
+        }
     }
 }
 
@@ -154,11 +236,11 @@ enum Delimiter {
 }
 
 impl Delimiter {
-    /// Return the delimiter that opens `text`, when `text` starts with one.
-    fn opening(text: &str) -> Option<Self> {
-        if text.starts_with(Self::Quotes.text()) {
+    /// Return the delimiter that opens `line`, when it starts with one.
+    fn opening(line: Line<'_>) -> Option<Self> {
+        if line.0.starts_with(Self::Quotes.text()) {
             Some(Self::Quotes)
-        } else if text.starts_with(Self::Backticks.text()) {
+        } else if line.0.starts_with(Self::Backticks.text()) {
             Some(Self::Backticks)
         } else {
             None
@@ -172,49 +254,6 @@ impl Delimiter {
             Self::Backticks => "```",
         }
     }
-}
-
-/// Split `line` into its content and its line ending.
-fn split_line_ending(line: &str) -> (&str, &str) {
-    if let Some(body) = line.strip_suffix("\r\n") {
-        return (body, "\r\n");
-    }
-    line.strip_suffix('\n')
-        .map_or((line, ""), |body| (body, "\n"))
-}
-
-/// Return the text between an opening and a closing delimiter on one line.
-///
-/// Returns `None` when no closing delimiter follows, or when anything but
-/// whitespace follows it, which keeps the original line untouched.
-fn same_line_content(after: &str, delimiter: Delimiter) -> Option<&str> {
-    let (content, tail) = after.split_once(delimiter.text())?;
-    tail.trim().is_empty().then_some(content)
-}
-
-/// Return whether `line` consists of a single media-type token, optionally
-/// followed by `;`-separated parameters, which are not validated.
-fn is_media_type(line: &str) -> bool {
-    let token = trim_ascii_whitespace(
-        line.split_once(';')
-            .map_or(line, |(media_type, _)| media_type),
-    );
-    token
-        .chars()
-        .next()
-        .is_some_and(|first| first.is_ascii_alphanumeric())
-        && token
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '+' | '-' | '_' | '/'))
-}
-
-/// Trim leading and trailing ASCII whitespace.
-///
-/// Gherkin trims the annotation; ASCII whitespace is the part a media-type
-/// annotation can carry without introducing a non-token character in the
-/// middle.
-fn trim_ascii_whitespace(text: &str) -> &str {
-    text.trim_matches(|ch: char| ch.is_ascii_whitespace())
 }
 
 #[cfg(test)]
