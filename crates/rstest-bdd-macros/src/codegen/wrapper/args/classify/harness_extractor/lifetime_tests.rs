@@ -80,21 +80,36 @@ fn extractor_shape_sees_through_references() {
     );
 }
 
-#[test]
-fn elided_outer_lifetime_is_inserted_in_the_user_signature() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s(cx: Harness<Ctx>) {}
-    );
+#[rstest]
+#[case::elided(
+    "fn s(cx: Harness<Ctx>) {}",
+    "Harness < '_ , Ctx >",
+    "Harness<'_ , Ctx>"
+)]
+#[case::named(
+    "fn s<'a>(cx: Harness<'a, Ctx>) {}",
+    "Harness < 'a , Ctx >",
+    "Harness<'a, Ctx>"
+)]
+fn the_reemitted_signature_keeps_the_authored_outer_lifetime(
+    #[case] source: &str,
+    #[case] spaced: &str,
+    #[case] compact: &str,
+) {
+    let mut func: syn::ItemFn = match syn::parse_str(source) {
+        Ok(func) => func,
+        Err(err) => panic!("test source should parse: {err}"),
+    };
     let mut placeholders = HashSet::new();
     let _ = match extract_args(&mut func, &mut placeholders) {
         Ok(args) => args,
-        Err(err) => panic!("the elided spelling should classify: {err}"),
+        Err(err) => panic!("the signature should classify: {err}"),
     };
 
     let rendered = quote::quote!(#func).to_string();
     assert!(
-        rendered.contains("Harness < '_ , Ctx >") || rendered.contains("Harness<'_ , Ctx>"),
-        "the re-emitted signature should carry `'_`, got {rendered}"
+        rendered.contains(spaced) || rendered.contains(compact),
+        "the re-emitted signature should keep the outer lifetime, got {rendered}"
     );
 }
 
@@ -134,24 +149,6 @@ fn binding_patterns_are_reemitted_verbatim() {
         "extraction must not rewrite any binding pattern"
     );
     assert_eq!(args.args.len(), 4, "all four parameters are fixtures");
-}
-
-#[test]
-fn named_outer_lifetime_is_left_as_written() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s<'a>(cx: Harness<'a, Ctx>) {}
-    );
-    let mut placeholders = HashSet::new();
-    let _ = match extract_args(&mut func, &mut placeholders) {
-        Ok(args) => args,
-        Err(err) => panic!("a named outer lifetime should classify: {err}"),
-    };
-
-    let rendered = quote::quote!(#func).to_string();
-    assert!(
-        rendered.contains("Harness < 'a , Ctx >") || rendered.contains("Harness<'a, Ctx>"),
-        "the author's named lifetime must be preserved, got {rendered}"
-    );
 }
 
 #[test]

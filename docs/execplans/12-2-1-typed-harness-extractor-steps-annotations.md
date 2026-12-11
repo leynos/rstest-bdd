@@ -16,11 +16,13 @@ carries an "Accepted" note in the Decision log.
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
 `d170154dbfb81804b3832fd1f18bd2640bd32ae2` on 2026-12-07, to
-`05b913f5367b13d1a723e79ea4aa56e48094c33b` on 2026-12-09, and to
-`21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10 (see Progress). The
-estate prover infrastructure was surveyed at `leynos/rust-prover-tools`
-`4d0c6d45`, `leynos/whitaker` `c0336f10`, `leynos/ortho-config` `fb7620d4`,
-`leynos/netsuke` `95267a9a`, and `leynos/shared-actions` `a9e83dc3`.
+`05b913f5367b13d1a723e79ea4aa56e48094c33b` on 2026-12-09, to
+`21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10, and to
+`eec8a919c9884576f2dd1a0c3cbd8e24e8975335` on 2026-12-10 after four further
+main pull requests (see Progress). The estate prover infrastructure was
+surveyed at `leynos/rust-prover-tools` `4d0c6d45`, `leynos/whitaker` `c0336f10`,
+`leynos/ortho-config` `fb7620d4`, `leynos/netsuke` `95267a9a`, and
+`leynos/shared-actions` `a9e83dc3`.
 
 ## Purpose / big picture
 
@@ -565,6 +567,36 @@ Budgets, with the survey that justifies them in `Context and orientation`
   order. A narrower probe selection made the installer resolve a freshly
   calibrated suite rather than the pinned one, so the gate target itself
   re-runs instead (see Surprises).
+- [x] (2026-12-10) After the first gate run, `main` advanced again (#932
+  rule-owned scenarios, #953 GPUI adapter dependency severing, #1032, #1033
+  server-state split, #1040 snapshot seams). The branch was rebased onto
+  `eec8a919` with the implementation already committed. Ten files overlapped;
+  nine auto-merged and the v0.7.0 migration checklist took the only conflict,
+  resolved by keeping upstream's localization item and this plan's extractor
+  items. The replay reproduces upstream's delta exactly for each overlapping
+  file, and the branch's own 108-file delta is byte-identical to the pre-rebase
+  delta. The pinned gate suite re-runs on the rebased candidate.
+- [x] (2026-12-10) The hosted CodeScene check failed the candidate, and the
+  local `cs delta eec8a919` reproduced eleven files of introduced findings.
+  Repairs: `classify_argument` split into request, label, and ident helpers;
+  `classify_harness_extractor` and `gen_harness_extractor_decl` take grouped
+  request/ident values; lifetime-argument folding moved into `fold_arguments`;
+  the signature checks became methods on `SignatureContext`;
+  `check_verus_kernel_bridge.py` splits its import and contract checks; the
+  five duplicate rejection tests and the two lifetime-rendering tests became
+  `rstest` tables; the compile-fail fixture's separated conflict now uses four
+  parameters, and its snapshot span moved with it. Two findings carry dated
+  last-resort `@codescene` exceptions: the seeded N2 control must mirror the
+  kernel's nested scan, and the verified scan keeps its invariants and lemma
+  calls beside the loop state after the conflict proof moved into
+  `lemma_conflict_contract`. One scoped rule-weight override covers the
+  table-driven classifier tests, whose data is Rust type spellings, in
+  `.codescene/code-health-rules.json`. `cs delta eec8a919` then reports no
+  issues; the configuration count below gains that file.
+- [x] (2026-12-11) The workspace's module-length lint flagged `extract.rs` at
+  404 lines once the CodeScene helpers landed. Its inline test module moved to
+  `extract_tests.rs` through a `#[path]` child declaration, leaving 289 lines,
+  and `cs delta eec8a919` still reports no issues.
 - [ ] EP-M0 orientation and green baseline.
   - [x] (2026-12-07) Rebased onto target `d170154d` (PRs #752, #754, #782,
     #784). PR #782 landed, so new classifier tests use its split layout; PRs
@@ -1294,24 +1326,25 @@ supersedes one, a dated annotation follows it.
   (deleting controls, witnesses, or the extracted lemma) would weaken the
   verification evidence the plan requires.
 - D32. Decision: accept and record the code-budget overage, re-measured at
-  EP-M9 on 2026-12-10 with the tolerance's classification. Code is 6,602 net
-  lines in 74 files against 5,200 lines and 70 files. Method: working-tree
+  EP-M9 on 2026-12-10 with the tolerance's classification. Code is 6,674 net
+  lines in 75 files against 5,200 lines and 70 files. Method: working-tree
   changes from `git status --porcelain -uall` plus `git diff --numstat HEAD`,
   with untracked files counted in full (the implementation delta against the
   approved-plan commit). Configuration named by the tolerance
-  (`.github/workflows/proofs.yml`, `Cargo.toml`, `.gitignore`, and the `tools/`
-  pins) is 80 lines in 6 files, within 220 lines and 12 files. Documentation
-  other than ExecPlans is 935 net lines in 15 Markdown files, within 1,300
-  lines and 18 files; the ExecPlan's own 613 net lines are excluded by the
-  tolerance. The 10 generated `.snap` and `.stderr` files (270 lines) are
-  within the 16-file limit. Two `.feature` test-data files (24 lines) are
-  reported separately and not counted in either budget. The overruns are the
-  Verus tree (D31), the exhaustive signature tables and property tests, the six
-  committed controls, and the compile and behavioural fixtures, all required by
-  the plan's verification section. Production Rust stays within its 1,500-line
-  sub-budget. No feature outside the approved scope was added. Date/Author:
-  2026-12-10, implementer. Requires approval at review; the alternative is to
-  delete required verification evidence.
+  (`.github/workflows/proofs.yml`, `Cargo.toml`, `.gitignore`,
+  `.codescene/code-health-rules.json`, and the `tools/` pins) is 95 lines in 7
+  files, within 220 lines and 12 files. Documentation other than ExecPlans is
+  935 net lines in 15 Markdown files, within 1,300 lines and 18 files; the
+  ExecPlan's own 689 net lines are excluded by the tolerance. The 10 generated
+  `.snap` and `.stderr` files (270 lines) are within the 16-file limit. Two
+  `.feature` test-data files (24 lines) are reported separately and not counted
+  in either budget. The overruns are the Verus tree (D31), the exhaustive
+  signature tables and property tests, the six committed controls, and the
+  compile and behavioural fixtures, all required by the plan's verification
+  section. Production Rust stays within its 1,500-line sub-budget. No feature
+  outside the approved scope was added. Date/Author: 2026-12-10, implementer.
+  Requires approval at review; the alternative is to delete required
+  verification evidence.
 - D33. Decision: the proofs workflow sets the shared installer's
   `z3-install-dir` to `.cache/z3/4.16.0`, the path `prover-tools z3 install`
   writes locally, so `--z3 pinned` in `make verus` resolves in CI as it does on
@@ -1381,6 +1414,21 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   suite on unqueued runners and is the recorded verification for `make test`;
   pull request #886 carries its result. The only post-gate change is this
   Outcomes record, and the Markdown gates were re-run over it.
+- Gates after the second rebase: on 2026-12-11, on the rebased candidate,
+  `make check-fmt`, `make typecheck`, `make lint` (Clippy, rustdoc, the
+  Whitaker suite, the Python linters, and the eight repository script checks),
+  `make markdownlint`, `make nixie`, `make test-workflow-contracts` (451
+  passed), `make verus` (43 verified, 0 errors), `make verus-negative` (N0-N5
+  each matched), `make verus-trust-audit` (0 trusted items) passed on the
+  frozen candidate at revision `42f7e1c134849cfea0cbe84518ebed4c37cb3d40` (tree
+  hash `2bd293d6e66cdbf4f2a1c607d7eef850dcc63bc868296866b977a887d77fcc81`),
+  which was unchanged at the end of the run. The Whitaker step ran through the
+  repository target with `WHITAKER` overridden to the gate's pinned released
+  library, because the shared installer had flipped to an experimental source
+  build (see Surprises). `make test DEEP_QUEUE_PREPARE=1` remains delegated to
+  hosted CI under the queue deviation recorded above. This run followed the
+  CodeScene repairs and the `extract.rs` test split; the only post-gate change
+  is this record, and the Markdown gates were re-run over it.
 
 ### Mutation evidence
 
@@ -1662,11 +1710,17 @@ documentation.
 ## Conformance basis
 
 Upstream artefacts, rechecked at target `origin/main` commit
-`21657c46db5b8cb06035e719e3a6490ed894cc71`, the branch's merge base after the
-2026-12-10 rebase. The earlier revisions cited `544f8aba`, then `d170154d`, then
-`05b913f5`; the intervening PRs did not change this item's roadmap entry, the
-cited ADRs, or the testing strategy. Their design, users', and developers'
-guide edits are attribute-path, nested-preparation, `ortho_config`, and
+`eec8a919c9884576f2dd1a0c3cbd8e24e8975335`, the branch's merge base after the
+second 2026-12-10 rebase. The earlier revisions cited `544f8aba`, then
+`d170154d`, then `05b913f5`, then `21657c46`; the intervening PRs did not
+change this item's roadmap entry (the one roadmap hunk elsewhere repoints an
+i18n catalogue path), the cited ADRs, or the testing strategy. #953 amends
+ADR-0027 to give the harness core the shared localization catalogue and panic
+renderer; that record's adapter-crate split and macro integration model are
+unchanged, and this plan does not build on the localization surface. The design
+section this plan extends, section 2.7.6.5, is untouched. Their design, users',
+and developers' guide edits are attribute-path, nested-preparation,
+`ortho_config`, rule-owned-scenario, server-state, snapshot-seam, and
 step-return work outside the sections this plan builds on. #1037 is the only
 one that touches a file this plan edits
 (`crates/rstest-bdd/src/context/mod.rs`), and the two changes are disjoint: it

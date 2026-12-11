@@ -85,6 +85,12 @@ pub struct BorrowConflict {
 /// once, and otherwise the earliest incompatible parameter together with the
 /// first harness request it conflicts with. Ordinary parameters do not affect
 /// the decision.
+// @codescene(disable:"Complex Method", disable:"Large Method") The scan keeps
+// its Verus loop invariants and the lemma calls that discharge them beside the
+// state they describe. The conflict proof already moved into
+// `lemma_conflict_contract`; extracting more would duplicate the loop state as
+// explicit contracts, so the remaining length and branches are the verified
+// decision procedure itself (2026-12-10).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures
         crate::spec::kernel_contract(requests@, result),

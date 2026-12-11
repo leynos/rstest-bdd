@@ -1,0 +1,115 @@
+//! Unit tests for extracting wrapper argument metadata.
+
+use syn::parse_quote;
+
+use super::*;
+
+fn parse_fn(src: &str) -> syn::ItemFn {
+    match syn::parse_str(src) {
+        Ok(func) => func,
+        Err(err) => panic!("test input should parse: {err}"),
+    }
+}
+
+fn first_input(func: syn::ItemFn) -> syn::FnArg {
+    let Some(input) = func.sig.inputs.into_iter().next() else {
+        panic!("test input should contain one argument");
+    };
+    input
+}
+
+#[test]
+fn classify_step_or_fixture_reports_pattern_in_error() {
+    let mut extracted = ExtractedArgs::default();
+    let mut placeholders = HashSet::new();
+    let mut ctx = ClassificationContext::new(&mut extracted, &mut placeholders);
+    let mut arg: syn::PatType = parse_quote!((value, other): usize);
+
+    let Err(err) = classify_step_or_fixture(&mut ctx, &mut arg) else {
+        panic!("non-identifier patterns must error");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains("unsupported parameter pattern"));
+    assert!(msg.contains("value"));
+    assert!(msg.contains("other"));
+}
+
+#[test]
+fn next_typed_argument_reports_pattern_in_error() {
+    let src = "fn step((a, b): (i32, i32)) {}";
+    let func = parse_fn(src);
+    let mut input = first_input(func);
+
+    let err = next_typed_argument(&mut input).expect_err("tuple patterns must error");
+
+    let msg = err.to_string();
+    assert!(
+        msg.contains("unsupported parameter pattern"),
+        "unexpected: {msg}"
+    );
+    assert!(msg.contains('a'), "unexpected: {msg}");
+    assert!(msg.contains('b'), "unexpected: {msg}");
+
+    let Some(expected_start) = src.find("(a, b)") else {
+        panic!("test input should contain tuple pattern");
+    };
+    assert_eq!(err.span().start().line, 1);
+    assert_eq!(err.span().start().column, expected_start);
+}
+
+/// Helper to assert that `span_for_pattern` covers the expected region in source.
+fn assert_span_covers_pattern(src: &str, expected_pattern: &str, pattern_description: &str) {
+    let func = parse_fn(src);
+    let arg = first_input(func);
+    let syn::FnArg::Typed(pat_ty) = arg else {
+        panic!("test input should contain a typed argument");
+    };
+
+    let span = span_for_pattern(&pat_ty.pat);
+    let Some(expected_start) = src.find(expected_pattern) else {
+        panic!("test input should contain {pattern_description}");
+    };
+    assert_eq!(span.start().line, 1);
+    assert_eq!(span.end().line, 1);
+    assert_eq!(span.start().column, expected_start);
+    assert!(
+        span.end().column > span.start().column,
+        "unexpected span end: {:?}",
+        span.end()
+    );
+}
+
+#[test]
+fn span_for_pattern_handles_single_and_multi_token_patterns() {
+    assert_span_covers_pattern("fn step(value: i32) {}", "value", "identifier");
+    assert_span_covers_pattern(
+        "fn step((value, other): (i32, i32)) {}",
+        "(value, other)",
+        "tuple pattern",
+    );
+}
+
+#[test]
+fn span_for_pattern_points_to_full_destructuring_pattern() {
+    let src = "fn step(User { name }: User) {}";
+    let func = parse_fn(src);
+    let mut input = first_input(func);
+
+    let err =
+        next_typed_argument(&mut input).expect_err("struct destructuring patterns must error");
+
+    let Some(pattern_start) = src.find("{ name }") else {
+        panic!("test input should contain struct destructuring group");
+    };
+    assert_eq!(err.span().start().line, 1);
+    assert_eq!(err.span().start().column, pattern_start);
+    assert!(
+        err.span().end().column >= pattern_start + "{ name }".len(),
+        "expected span to cover the destructuring group, got {:?}",
+        err.span()
+    );
+    assert!(
+        err.span().end().column > err.span().start().column,
+        "expected span to cover at least one token"
+    );
+}
