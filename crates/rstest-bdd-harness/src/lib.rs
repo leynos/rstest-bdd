@@ -21,6 +21,7 @@ pub mod nested_cargo;
 mod panic_message;
 mod policy;
 pub mod policy_conformance;
+mod run_mode;
 mod runner;
 mod std_harness;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub use error::{HarnessError, HarnessResult};
 #[cfg(feature = "localization")]
 pub use panic_message::panic_message;
 pub use policy::{AttributePolicy, DefaultAttributePolicy, TestAttribute};
+pub use run_mode::RunMode;
 pub use runner::{
     ScenarioMetadata,
     ScenarioRunRequest,

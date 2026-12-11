@@ -5,7 +5,12 @@ use rstest::rstest;
 use super::{
     ScenarioLiteralsInput,
     create_scenario_literals,
-    generators::{generate_async_step_executor, generate_skip_extractor, generate_step_executor},
+    generators::{
+        generate_async_step_executor,
+        generate_harness_step_executor,
+        generate_skip_extractor,
+        generate_step_executor,
+    },
 };
 use crate::codegen::scenario::ScenarioReturnKind;
 
@@ -166,6 +171,52 @@ fn step_executor_delegates_to_runtime(#[case] executor_type: ExecutorType) {
     assert_step_executor_delegates_to_runtime(
         executor_type.generate(),
         executor_type.expectation(),
+    );
+}
+
+/// Verify that the harness step executor follows the run mode the harness reports.
+///
+/// A harness that awaits the scenario body must reach the native async
+/// handler, and one that drives it synchronously must reach the synchronous
+/// handler. Swapping the two branches would send every awaited step back
+/// through the synchronous wrapper, so each branch is checked for its own call.
+#[test]
+fn harness_step_executor_follows_the_run_mode() {
+    let scope = quote::quote!(::rstest_bdd::StepScope::global());
+    let harness_crate = quote::quote!(::rstest_bdd_harness);
+    let file: syn::File = syn::parse2(generate_harness_step_executor(&scope, &harness_crate))
+        .expect("harness step executor parses as a file");
+    let item = find_function_by_name(&file, "__rstest_bdd_process_harness_step");
+    assert!(
+        item.sig.asyncness.is_some(),
+        "the harness step executor must be async so an awaited step can suspend"
+    );
+
+    let Some(syn::Stmt::Expr(syn::Expr::If(dispatch), None)) = item.block.stmts.last() else {
+        panic!("the harness step executor should end by dispatching on the run mode");
+    };
+    let condition = quote::ToTokens::to_token_stream(&dispatch.cond).to_string();
+    assert_eq!(
+        condition, "run_mode . is_async ()",
+        "the dispatch should ask the run mode whether the harness awaits the body"
+    );
+
+    let awaited = find_call_in_block(&dispatch.then_branch, RuntimeFunction::ExecuteStepAsync)
+        .expect("the awaited branch should call execute_step_async");
+    assert_path_is_execution_execute_step_async(extract_path(awaited.func.as_ref()));
+
+    let Some((_, else_branch)) = &dispatch.else_branch else {
+        panic!("the dispatch should have a blocking branch");
+    };
+    let syn::Expr::Block(blocking_block) = else_branch.as_ref() else {
+        panic!("the blocking branch should be a block");
+    };
+    let blocking = find_call_in_block(&blocking_block.block, RuntimeFunction::ExecuteStep)
+        .expect("the blocking branch should call execute_step");
+    assert_path_is_execution_execute_step(extract_path(blocking.func.as_ref()));
+    assert!(
+        find_call_in_block(&blocking_block.block, RuntimeFunction::ExecuteStepAsync).is_none(),
+        "the blocking branch must not reach the async handler"
     );
 }
 

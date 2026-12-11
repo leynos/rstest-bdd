@@ -2,9 +2,12 @@
 //!
 //! When a harness adapter type is specified via the `harness` parameter, the
 //! runtime portion of the test (context setup, step executor loop, skip handler,
-//! postlude, and user block) is wrapped in a closure passed to
-//! `HarnessAdapter::run()`. Item definitions (constants, inner functions,
-//! structs) remain outside the closure because they are Rust items visible by
+//! postlude, and user block) is wrapped in an async scenario body passed to
+//! `HarnessAdapter::run()`. The harness decides how that body is driven: a
+//! harness that awaits it runs each step through its native async handler,
+//! and one that drives it synchronously runs each step through its
+//! synchronous handler. Item definitions (constants, inner functions,
+//! structs) remain outside the body because they are Rust items visible by
 //! name resolution, not captured variables.
 
 use proc_macro2::TokenStream as TokenStream2;
@@ -118,7 +121,11 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         #step_executor_loop
         #skip_handler
         #(#ctx_postlude)*
-        #block
+        // A harness may drop this body at a suspension point. Reporting
+        // completion here, after the last thing that can suspend or fail,
+        // is what stops an abandoned scenario from being recorded as passed.
+        let __rstest_bdd_scenario_outcome = #block;
+        __rstest_bdd_scenario_guard.complete(__rstest_bdd_scenario_outcome)
     }
 }
 
@@ -176,8 +183,15 @@ pub(super) fn assemble_test_tokens_with_harness(
             vec![#(#tag_literals.to_string()),*],
         );
 
-        let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new(
-            move |__rstest_bdd_harness_context: <#harness_path as #harness_crate::HarnessAdapter>::Context| {
+        // The body is written once, in async form. The harness chooses how
+        // to drive it and reports that choice as the run mode, which the step
+        // loop passes to each step so that a harness which awaits the body
+        // runs async steps natively.
+        let __rstest_bdd_runner = #harness_crate::ScenarioRunner::new_async(
+            move |
+                __rstest_bdd_harness_context: #harness_context_ty,
+                __rstest_bdd_run_mode: #harness_crate::RunMode,
+            | async move {
                 #closure_body
             }
         );

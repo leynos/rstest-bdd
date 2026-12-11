@@ -174,6 +174,9 @@
 - [ADR 0032: attributed DocStrings and caller-owned decoding][adr-0032]
   proposes source-backed annotation metadata, explicit caller conversion, and
   the low-level handler migration required to carry that metadata.
+- [ADR 0033: await scenario bodies through the harness boundary][adr-0033]
+  records the async scenario body, the blocking and awaited run modes, and the
+  decision that `TokioHarness` awaits steps without draining detached tasks.
 
 ## Execution plans
 
@@ -206,6 +209,7 @@
 [adr-0030]: adrs/adr-0030-offline-nested-cargo-test-contract.md
 [adr-0031]: adrs/adr-0031-resolve-the-rstest-attribute-path.md
 [adr-0032]: adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md
+[adr-0033]: adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

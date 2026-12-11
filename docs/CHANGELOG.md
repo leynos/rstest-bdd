@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- `TokioHarness` now awaits `async fn` steps until they complete. A step that
+  suspends, for example on a timer, a channel, a socket, or a spawned task's
+  `JoinHandle`, is resumed by the harness runtime instead of failing with
+  `async step yielded Pending inside a harness-provided runtime`. The same
+  applies to `scenarios!` with `runtime = "tokio-current-thread"`, which
+  resolves to `TokioHarness`. The harness guarantees completion only of the
+  work a step awaits; it does not wait for detached tasks. See ADR-0033 and
+  issue 820.
+
+- `rstest-bdd-harness` gained `ScenarioRunner::new_async`,
+  `ScenarioRunner::run_async`, `ScenarioRunRequest::run_async`, and `RunMode`,
+  which the first-party adapter crates re-export. A harness that owns an async
+  runtime awaits `run_async` to run the scenario body, and with it each async
+  step, on that runtime. The addition is backwards compatible:
+  `ScenarioRunner::new`, `ScenarioRunRequest::run`, and `HarnessAdapter::run`
+  are unchanged, and a harness that calls `run` behaves as before. A scenario
+  whose future a harness drops before it completes is not recorded as passed.
+
+- The error an `async fn` step reports when it suspends while being run
+  synchronously inside an active Tokio runtime now says so, and names the
+  remedy: a harness that awaits the scenario body. The previous wording
+  recommended `runtime = "tokio-current-thread"`, which was the configuration
+  that produced it.
+
 - `rstest-bdd-harness::macrotest_support::snapshot_refresh_is_enabled`, a
   `#[doc(hidden)]` test-support function, now returns `io::Result<bool>`. A
   failure to spawn `cargo expand --version` is returned as an error instead of

@@ -84,8 +84,9 @@ async fn sync_wrapper_refuses_to_create_nested_runtime() {
     };
 
     assert!(
-        err.to_string().contains("harness-provided runtime"),
-        "expected harness-provided runtime diagnostic, got: {err}"
+        err.to_string()
+            .contains("was run synchronously, so nothing can resume it"),
+        "expected the active-runtime diagnostic, got: {err}"
     );
 }
 

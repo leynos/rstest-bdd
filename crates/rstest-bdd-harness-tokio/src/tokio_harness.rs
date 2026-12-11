@@ -8,19 +8,22 @@ use crate::tokio_context::TokioTestContext;
 /// [`LocalSet`](tokio::task::LocalSet).
 ///
 /// `TokioHarness` builds a new single-threaded Tokio runtime and a `LocalSet`
-/// per scenario invocation, then blocks on the runner closure. The closure is
-/// synchronous (`FnOnce() -> T`); the Tokio runtime and `LocalSet` are
-/// active on the current thread so that `tokio::runtime::Handle::current()`,
-/// `tokio::spawn`, and `tokio::task::spawn_local` are all available inside
-/// step functions.
+/// per scenario invocation, then awaits the scenario body on them through
+/// [`ScenarioRunRequest::run_async`]. An `async fn` step is therefore polled
+/// until it completes, exactly as any other future awaited on the runtime: a
+/// step that awaits a timer, a channel, a socket, or a spawned task suspends
+/// and is resumed. The runtime and `LocalSet` are active on the current
+/// thread, so `tokio::runtime::Handle::current()`, `tokio::spawn`, and
+/// `tokio::task::spawn_local` are all available inside step functions.
 ///
-/// After the runner returns, the harness performs a single
-/// `tokio::task::yield_now().await` tick before returning. This is enough to
-/// drive simple `spawn_local` tasks that complete in one poll, but it is not a
-/// full drain of the `LocalSet` queue. Multi-poll tasks (for example, tasks
-/// awaiting timers or additional wakeups) may still be pending when
-/// `TokioHarness::run` returns. Prefer explicit `.await`-based coordination
-/// inside step functions when completion is required.
+/// The harness completes work that a step explicitly awaits; it does not wait
+/// for detached tasks. After the scenario body returns, the harness performs a
+/// single `tokio::task::yield_now().await` tick before returning. This is
+/// enough to drive simple `spawn_local` tasks that complete in one poll, but
+/// it is not a drain of the `LocalSet` queue: a detached task that needs
+/// further wake-ups may still be pending when `TokioHarness::run` returns, and
+/// is dropped with the runtime. Await a task's `JoinHandle` inside a step when
+/// its completion is part of the scenario.
 ///
 /// # Examples
 ///
@@ -63,10 +66,13 @@ impl HarnessAdapter for TokioHarness {
         let local_set = tokio::task::LocalSet::new();
         Ok(local_set.block_on(&runtime, async {
             let context = TokioTestContext::from_current();
-            let result = request.run(context);
+            // Awaiting the body keeps the native async step path authoritative:
+            // a step that suspends is resumed by this runtime rather than
+            // polled once from synchronous code.
+            let result = request.run_async(context).await;
             // Run one cooperative tick so tasks queued via `spawn_local` can
             // make progress. This is intentionally a single tick rather than a
-            // full `LocalSet` drain.
+            // `LocalSet` drain: detached tasks are the caller's to complete.
             tokio::task::yield_now().await;
             result
         }))

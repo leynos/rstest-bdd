@@ -1,21 +1,20 @@
 //! Helpers that generate the runtime scaffolding for scenario tests.
 
 mod body;
+mod driver;
 mod generators;
 mod harness;
 #[cfg(test)]
 mod tests;
 mod types;
 
-use body::wrap_scenario_block;
+use body::{BlockPlacement, wrap_scenario_block};
+use driver::StepDriver;
 use generators::{
-    generate_async_step_executor,
-    generate_async_step_executor_loop,
-    generate_async_step_executor_loop_outline,
+    StepDataSlices,
     generate_scenario_guard,
     generate_skip_extractor,
     generate_skip_handler,
-    generate_step_executor,
     generate_step_executor_loop,
     generate_step_executor_loop_outline,
 };
@@ -64,7 +63,7 @@ impl ScenarioTestConfig for TestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components(
             &self.processed_steps,
-            self.metadata.is_async,
+            StepDriver::for_scenario(&self.metadata),
             self.metadata.return_kind,
             &self.metadata.scope,
         )
@@ -77,7 +76,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
-            self.metadata.is_async,
+            StepDriver::for_scenario(&self.metadata),
             self.metadata.return_kind,
             &self.metadata.scope,
         )
@@ -149,20 +148,14 @@ fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiteral
 /// duplicating these generators in both `generate_code_components` and
 /// `generate_code_components_outline`.
 fn generate_common_components(
-    is_async: bool,
+    driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
 ) -> (TokenStream2, TokenStream2, TokenStream2, TokenStream2) {
-    let step_executor = if is_async {
-        generate_async_step_executor(scope)
-    } else {
-        generate_step_executor(scope)
-    };
-
     (
-        step_executor,
+        driver.step_executor(scope),
         generate_skip_extractor(),
-        generate_scenario_guard(),
+        generate_scenario_guard(driver.pass_recording()),
         generate_skip_handler(return_kind),
     )
 }
@@ -170,12 +163,12 @@ fn generate_common_components(
 /// Generate the executor-loop components for a regular scenario.
 fn generate_code_components(
     processed_steps: &ProcessedSteps,
-    is_async: bool,
+    driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
 ) -> CodeComponents {
     let (step_executor, skip_extractor, scenario_guard, skip_handler) =
-        generate_common_components(is_async, return_kind, scope);
+        generate_common_components(driver, return_kind, scope);
     let ProcessedSteps {
         keyword_tokens,
         values,
@@ -183,11 +176,15 @@ fn generate_code_components(
         tables,
     } = processed_steps;
 
-    let step_executor_loop = if is_async {
-        generate_async_step_executor_loop(keyword_tokens, values, docstrings, tables)
-    } else {
-        generate_step_executor_loop(keyword_tokens, values, docstrings, tables)
-    };
+    let step_executor_loop = generate_step_executor_loop(
+        &driver.step_call(),
+        StepDataSlices {
+            keyword_tokens,
+            values,
+            docstrings,
+            tables,
+        },
+    );
 
     CodeComponents {
         step_executor,
@@ -289,7 +286,11 @@ where
 
     let literals = create_scenario_literals(literals_input);
 
-    let block_tokens = wrap_scenario_block(block, return_kind, is_async);
+    let block_tokens = wrap_scenario_block(
+        block,
+        return_kind,
+        BlockPlacement::for_scenario(is_async, harness.is_some()),
+    );
     let context =
         TokenAssemblyContext::new(&ctx_prelude, &ctx_inserts, &ctx_postlude, &block_tokens);
 
@@ -333,17 +334,14 @@ where
 /// and produces a loop executor that iterates over rows at runtime.
 fn generate_code_components_outline(
     all_rows_steps: &[ProcessedStepTokens],
-    is_async: bool,
+    driver: StepDriver<'_>,
     return_kind: ScenarioReturnKind,
     scope: &TokenStream2,
 ) -> CodeComponents {
     let (step_executor, skip_extractor, scenario_guard, skip_handler) =
-        generate_common_components(is_async, return_kind, scope);
-    let step_executor_loop = if is_async {
-        generate_async_step_executor_loop_outline(all_rows_steps)
-    } else {
-        generate_step_executor_loop_outline(all_rows_steps)
-    };
+        generate_common_components(driver, return_kind, scope);
+    let step_executor_loop =
+        generate_step_executor_loop_outline(&driver.step_call(), all_rows_steps);
 
     CodeComponents {
         step_executor,

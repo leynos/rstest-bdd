@@ -1,0 +1,220 @@
+//! Tests for the scenario body a harness-driven scenario hands to its harness.
+//!
+//! A harness decides how the body is driven, so the generated body must be
+//! the async form and must pass the harness's run mode to every step. A
+//! scenario without a harness must keep its direct synchronous or awaited
+//! executor. These tests pin that selection for both scenario shapes, because
+//! the regular and outline paths build their step loops separately.
+
+use rstest::rstest;
+
+use super::{
+    FeaturePath,
+    ParsedStep,
+    RuntimeMode,
+    ScenarioConfig,
+    ScenarioName,
+    ScenarioReturnKind,
+    blank,
+    generate_scenario_code,
+};
+use crate::parsing::examples::ExampleTable;
+
+/// The scenario shapes whose step loops are generated separately.
+#[derive(Debug, Clone, Copy)]
+enum Shape {
+    /// A scenario with no Examples table.
+    Regular,
+    /// A scenario outline whose steps carry placeholders.
+    Outline,
+}
+
+/// Render a scenario of the given shape, optionally under a harness.
+fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let block: syn::Block = syn::parse_quote!({});
+    let tags = Vec::new();
+    let (sig, text, examples): (syn::Signature, &str, Option<ExampleTable>) = match shape {
+        Shape::Regular => (syn::parse_quote!(fn rendered()), "a step", None),
+        Shape::Outline => (
+            syn::parse_quote!(fn rendered(count: usize)),
+            "I have <count> items",
+            Some(ExampleTable {
+                headers: vec!["count".to_owned()],
+                rows: vec![vec!["1".to_owned()]],
+                row_tags: vec![Vec::new()],
+            }),
+        ),
+    };
+    let config = ScenarioConfig {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: FeaturePath::new("tests/features/harness_body.feature".to_owned()),
+        scenario_name: ScenarioName::new("harness body".to_owned()),
+        steps: vec![ParsedStep {
+            text: text.to_owned(),
+            ..blank()
+        }],
+        examples,
+        allow_skipped: false,
+        line: 3,
+        tags: &tags,
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness,
+        attributes: None,
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
+
+    generate_scenario_code(
+        &config,
+        std::iter::empty(),
+        std::iter::empty(),
+        std::iter::empty(),
+    )
+    .to_string()
+}
+
+#[rstest]
+#[case::regular(Shape::Regular)]
+#[case::outline(Shape::Outline)]
+fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness::StdHarness);
+    let output = render(shape, Some(&harness));
+
+    assert!(
+        output.contains("ScenarioRunner :: new_async"),
+        "{shape:?}: the harness must receive the async body form: {output}"
+    );
+    assert!(
+        !output.contains("ScenarioRunner :: new ("),
+        "{shape:?}: a blocking-only body would deny the harness the awaited path: {output}"
+    );
+    assert!(
+        output.contains("__rstest_bdd_run_mode : :: rstest_bdd_harness :: RunMode"),
+        "{shape:?}: the body must accept the run mode from the harness API crate: {output}"
+    );
+    assert!(
+        output.contains("__rstest_bdd_process_harness_step (__rstest_bdd_run_mode ,"),
+        "{shape:?}: every step must be dispatched with the harness's run mode: {output}"
+    );
+    assert!(
+        output.contains("__RSTEST_BDD_SCENARIO_NAME ,) . await"),
+        "{shape:?}: the step call must be awaited so an async step can suspend: {output}"
+    );
+    assert!(
+        !output.contains("fn __rstest_bdd_execute_single_step"),
+        concat!(
+            "{shape:?}: the direct synchronous executor must not be emitted beside the ",
+            "harness one: {output}",
+        ),
+        shape = shape,
+        output = output,
+    );
+}
+
+#[rstest]
+#[case::regular(Shape::Regular)]
+#[case::outline(Shape::Outline)]
+fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: Shape) {
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness::StdHarness);
+    let output = render(shape, Some(&harness));
+
+    assert!(
+        output.contains(
+            "if self . completed && ! self . recorded && ! std :: thread :: panicking ()"
+        ),
+        "{shape:?}: dropping the guard at a suspension point must not record a pass: {output}"
+    );
+    assert!(
+        output.contains("__rstest_bdd_scenario_guard . complete (__rstest_bdd_scenario_outcome) }"),
+        "{shape:?}: completion must be the last thing the body reports: {output}"
+    );
+}
+
+#[rstest]
+#[case::regular(Shape::Regular)]
+#[case::outline(Shape::Outline)]
+fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
+    let output = render(shape, None);
+
+    assert!(
+        output.contains("fn __rstest_bdd_execute_single_step"),
+        "{shape:?}: a synchronous scenario should call the synchronous executor: {output}"
+    );
+    assert!(
+        !output.contains("__rstest_bdd_run_mode"),
+        "{shape:?}: no run mode exists without a harness to report one: {output}"
+    );
+    assert!(
+        !output.contains("ScenarioRunner"),
+        "{shape:?}: no runner should be built without a harness: {output}"
+    );
+    assert!(
+        output.contains("if ! self . recorded && ! std :: thread :: panicking ()"),
+        "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
+    );
+}
+
+#[test]
+fn harness_body_keeps_the_user_block_in_a_synchronous_closure() {
+    // The generated body is an async future, so a bare block would make
+    // `.await` legal in a scenario function the author declared without
+    // `async`. Wrapping the block in a synchronous closure keeps that
+    // rejection: the expansion must contain `(|| { <block> })()` and must not
+    // contain the block unwrapped inside the async body.
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let block: syn::Block = syn::parse_quote!({
+        async {}.await;
+    });
+    let tags = Vec::new();
+    let sig: syn::Signature = syn::parse_quote!(fn rendered());
+    let harness: syn::Path = syn::parse_quote!(rstest_bdd_harness_tokio::TokioHarness);
+    let config = ScenarioConfig {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: FeaturePath::new("tests/features/harness_body.feature".to_owned()),
+        scenario_name: ScenarioName::new("harness body".to_owned()),
+        steps: vec![ParsedStep {
+            text: "a step".to_owned(),
+            ..blank()
+        }],
+        examples: None,
+        allow_skipped: false,
+        line: 3,
+        tags: &tags,
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness: Some(&harness),
+        attributes: None,
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
+    let output = generate_scenario_code(
+        &config,
+        std::iter::empty(),
+        std::iter::empty(),
+        std::iter::empty(),
+    )
+    .to_string();
+
+    assert!(
+        output.contains("(|| { async { } . await ; }) ()"),
+        "the user block must stay inside a synchronous closure: {output}"
+    );
+    assert!(
+        !output.contains("async move { async { } . await ; }"),
+        "the user block must not be placed directly in the async body: {output}"
+    );
+}
