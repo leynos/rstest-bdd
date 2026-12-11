@@ -350,7 +350,10 @@ conflict in `Decision log`, and escalate.
   assessment-repair revision measured 40 files, 4,033 insertions, and 545
   deletions, so **3,488 net added lines**. The second assessment round measured
   40 files, 4,227 insertions, and 545 deletions, so **3,682 net added lines**.
-  That exceeds the 3,000-line tolerance by 682 lines (22.7%); see D24.
+  The formal-review round measured 42 files, 4,262 insertions, and 547
+  deletions, so **3,715 net added lines**. That exceeds the 3,000-line
+  tolerance by 715 lines (23.8%) and the 40-file tolerance by two files; see
+  D24.
 - [x] (2026-12-11) ExecPlan assessment round. CodeRabbit's completeness and
   correctness assessment on `34a57bdc` found one documentation defect and three
   evidence gaps: the guides promised a plan path for every step failure although
@@ -369,6 +372,12 @@ conflict in `Decision log`, and escalate.
   projection taken from a real run, and the rendering decoys fold. The
   CodeScene duplication finding on `rendering.rs` is answered by one shared
   assertion helper; `cs review` scores the file 10.0.
+- [x] (2026-12-11) Formal review round. The first review of the complete head
+  raised one inline design-guide finding and three pre-merge rows: the design
+  guide's line-zero justification, the §3.11.1 module map, the missing v0.7.0
+  migration-guide section and CHANGELOG entry, and trybuild coverage for the
+  compile-time tripwire. The first three are repaired; the trybuild decision is
+  recorded in D28 and the PR description.
 - [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
   repairs passed the local gates; hosted checks and review convergence are
   recorded on the pull request.
@@ -816,21 +825,23 @@ conflict in `Decision log`, and escalate.
   deletions, so 3,373 net added lines; the assessment-repair revision measured
   40 files, 4,033 insertions, and 545 deletions, so 3,488 net added lines; the
   second assessment round measured 40 files, 4,227 insertions, and 545
-  deletions, so 3,682 net added lines. The file count is at, not over, the
-  40-file tolerance; the line count exceeds 3,000 by 682 (22.7%). CodeRabbit's
-  review measured 3,043 net lines at an earlier revision; the CodeScene-driven
-  module split and the repair rounds added the remainder. The breach is real
-  and is not explained away: the plan's tolerance was to be re-measured at
-  every milestone boundary, and the first recorded measurement is this one.
-  Decision: escalate to the user in the PR body and the final report, and
-  continue delivery under the user's standing instruction to take the PR to
-  equilibrium. No scope cut is taken now: the excess is the evidence the plan
-  mandates (the executed-run matrix, the located property dimension with its
-  controls and witnesses, the compile-time tripwire, and the module splits
-  those gates required), so trimming it would remove acceptance evidence rather
-  than spare work. If the user's review of the escalation requires a smaller
-  deliverable, the property dimension is the separable piece; nothing in the
-  runtime change depends on it.
+  deletions, so 3,682 net added lines; the formal-review round measured 42
+  files, 4,262 insertions, and 547 deletions, so 3,715 net added lines. The
+  file count exceeds the 40-file tolerance by two (the migration guide and the
+  crate CHANGELOG the pre-merge check requires), and the line count exceeds
+  3,000 by 715 (23.8%). CodeRabbit's review measured 3,043 net lines at an
+  earlier revision; the CodeScene-driven module split and the repair rounds
+  added the remainder. The breach is real and is not explained away: the plan's
+  tolerance was to be re-measured at every milestone boundary, and the first
+  recorded measurement is this one. Decision: escalate to the user in the PR
+  body and the final report, and continue delivery under the user's standing
+  instruction to take the PR to equilibrium. No scope cut is taken now: the
+  excess is the evidence the plan mandates (the executed-run matrix, the
+  located property dimension with its controls and witnesses, the compile-time
+  tripwire, and the module splits those gates required), so trimming it would
+  remove acceptance evidence rather than spare work. If the user's review of
+  the escalation requires a smaller deliverable, the property dimension is the
+  separable piece; nothing in the runtime change depends on it.
 
 - D25. Review-repair round on `81c9d2d8`. (a) The tripwire's four named
   helpers and their address-taking test are replaced by anonymous `const _`
@@ -881,6 +892,25 @@ conflict in `Decision log`, and escalate.
   per-commit `make test` deviation recorded in D21 is confirmed as an
   evidential limit, with the hosted Linux lane as the full-suite evidence; the
   close gates rerun on this revision.
+
+- D28. The first formal review of the complete head (`6067ac5c`). (a) The
+  design guide claimed `SourceLocation`'s line-zero rule existed because the
+  value is rendered as `path:line`; the line is not rendered, so the
+  justification is dropped and the rule kept. (b) The §3.11.1 module map now
+  matches the code: `outcome/mod.rs` re-exports the skip types, a new
+  `outcome/skip.rs` entry lists `SkipPolicyRecord`, `SkipRecord`, and
+  `ScenarioSkip`, and `runner/source.rs` lists the crate-private
+  `ScenarioIdentity`. (c) The v0.7.0 migration guide gains "Parser-neutral
+  runner outcomes" (opaque `ScenarioFailure`, `FailureSite`, the accessors, and
+  a link to the users' guide), and the crate CHANGELOG's Unreleased section
+  records the runner change. (d) Trybuild coverage: the tripwire is an in-crate
+  check, not an external one, because `ExecutionError` is `#[non_exhaustive]`;
+  a downstream fixture must include a wildcard and `..`, so it cannot observe
+  an added field or variant whatever the tripwire does. The crate's own
+  `shape_tests` patterns are compiled by every test and lint gate, and EP-M1
+  recorded E0027/E0004 when a field and a variant were added. The PR
+  description records that decision instead of adding a trybuild case that
+  would pin the `non_exhaustive` boundary rather than the tripwire.
 
 ## Outcomes & retrospective
 
@@ -1843,3 +1873,10 @@ rendering decoy carries a failed step record with no source; the stage-removal
 claim is limited to the record, terminal, and fold checks; and the scope
 measurement is refreshed (3,682 net added lines, 682 over). Effect on remaining
 work: none beyond the close gates and the hosted results.
+
+2026-12-11, revision 15: formal-review round. Changed: the design guide's
+line-zero justification is corrected and its §3.11.1 module map matches the
+code; the v0.7.0 migration guide and crate CHANGELOG describe the runner
+outcomes; and the trybuild decision for the in-crate tripwire is recorded
+(D28). Effect on remaining work: the pre-merge rows are reconciled on the PR;
+the hosted gates rerun on the new head.

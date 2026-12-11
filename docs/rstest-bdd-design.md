@@ -1594,8 +1594,7 @@ The surface is four groups of types and two functions.
   the frontend, not a filesystem path the runner will open. It is an enum with a
   `Static` and a `Shared` variant rather than a bare `Cow`, so the common
   compile-time case clones by copy. `SourceLocation` adds a one-based line and
-  an optional column, and its constructor rejects line zero in every profile
-  because the value reaches an outcome as a rendered `path:line`.
+  an optional column, and its constructor rejects line zero in every profile.
 - **The plan** — `ScenarioPlan`, its `StepInvocation` entries, and
   `ScenarioPlanBuilder`, the single construction path. A plan is `Clone` and
   `'static`; step text and tags are `Cow<'static, str>` so the macro path
@@ -4085,6 +4084,7 @@ comparable without sharing a loop:
 - `runner/source.rs` — frontend-supplied source identity:
   - `SourcePath`
   - `SourceLocation`
+  - `ScenarioIdentity` (crate-private: a path and an optional scenario line)
 
 - `runner/plan.rs` — the plan and its step invocations:
   - `ScenarioPlan`
@@ -4096,6 +4096,11 @@ comparable without sharing a loop:
 - `runner/outcome/mod.rs` — the terminal outcome:
   - `ScenarioOutcome`
   - `ScenarioStatus`
+  - re-exports of the skip types from `outcome/skip.rs`
+
+- `runner/outcome/skip.rs` — the terminal skip records:
+  - `SkipPolicyRecord`
+  - `SkipRecord`
   - `ScenarioSkip`
 
 - `runner/outcome/step.rs` — per-invocation records:
