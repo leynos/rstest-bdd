@@ -207,7 +207,13 @@ by that evidence and by the measured diff.
 - [x] (2026-12-12) `make prefetch-fixture-deps` passed: 9 of 9 fixtures
   prefetched in 581 s while a concurrent `make test` in another worktree held
   the package cache.
-- [ ] Prepared warm-up and timed Nextest lane green.
+- [x] (2026-12-12)
+      `make prepare-nested-fixtures PREPARE_FLAGS='-p cargo-bdd --test cli --all-features'`
+      passed: the warm-up took 554 s (842 s including
+      the nine setup validations). The record written under the gate
+      environment carries a 135-package closure and the `cargo`/`rustc`
+      identities in its key.
+- [ ] Timed Nextest lane green.
 - [ ] `make check-fmt`, `make lint`, `make markdownlint` green.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
