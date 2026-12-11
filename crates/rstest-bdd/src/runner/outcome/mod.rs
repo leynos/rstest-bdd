@@ -213,7 +213,11 @@ impl ScenarioOutcome {
     /// let failure = outcome
     ///     .into_harness_result()
     ///     .expect_err("an empty plan must not fold to a pass");
-    /// assert_eq!(failure.scenario_path(), "notes/empty.md");
+    /// assert_eq!(
+    ///     failure.scenario_path(),
+    ///     "notes/empty.md",
+    ///     "the failure must name the scenario's document",
+    /// );
     /// ```
     pub fn into_harness_result(self) -> Result<(), ScenarioFailure> {
         let Self {

@@ -5510,10 +5510,12 @@ do. Every `ScenarioOutcome` carries a crate-private `ScenarioIdentity` built
 once from the plan, and `ScenarioFailure` is opaque: a step failure stores the
 failing invocation's `SourceLocation`, a forced skip stores the whole
 `ScenarioSkip`, and both expose `step_source()`. `scenario_path()` and
-`scenario_line()` are on both types. `Display` renders the step location's path
-when present and the scenario path otherwise; neither reads a path out of an
-`ExecutionError`, and no accessor derives one by parsing an error string.
-Branch on `failure.site()` when the kind of failure matters.
+`scenario_line()` are on both types. `Display` renders a step failure's step
+path when present and the scenario path otherwise; a forced skip or an empty
+plan renders no path, so read the document from `scenario_path()`. Neither
+`Display` reads a path out of an `ExecutionError`, and no accessor derives one
+by parsing an error string. Branch on `failure.site()` when the kind of failure
+matters.
 
 `crates/rstest-bdd/src/execution/error/shape_tests.rs` destructures every
 released runtime-error shape without `..`. If it fails to compile, a variant or
@@ -5532,10 +5534,13 @@ cargo nextest run -p rstest-bdd -E 'test(/runner::/)'
 ```
 
 `runner_sources` holds the executed-run tables and the source-identity
-behavioural scenarios; `runner_sequence_props` holds the SRC-1..SRC-10
-properties and their corruption controls; the `runner::` filter covers the
-fold, rendering, and contract unit tests. The property suite pins its case
-budget and seed, so its classification floors are exact rather than statistical.
+behavioural scenarios; `runner_sequence_props` holds the SRC-1..SRC-6, SRC-9,
+and SRC-10 properties and their corruption controls; the `runner::` filter
+covers the fold, rendering, and contract unit tests. SRC-7 is policed by the
+tripwire and `runner/tests/surface.rs`, and SRC-8 by the executed-run table and
+the fold-source unit tests. The source properties pin their case budget and
+seed, so their classification floors are exact rather than statistical; the
+sequence suite's `named_witnesses` floors are measured, not deterministic.
 
 ### Why runner tests are integration tests (D21)
 

@@ -333,6 +333,20 @@ conflict in `Decision log`, and escalate.
   `docs/contents.md` is unchanged because execution plans are indexed by
   directory rather than individually. The mutation sweep and the close gates
   are the remaining acceptance evidence.
+- [x] (2026-12-11) Hosted-review repair round. The first CodeRabbit review on
+  `81c9d2d8` raised eight open findings after its two Major file-splitting
+  findings were already addressed: the tripwire's address-only references, four
+  message-less assertions in the assembler tests, message-less doctests in
+  `outcome/mod.rs` and `outcome/failure.rs`, message-less assertions in the two
+  fold-source test files, two developers'-guide claims (the SRC coverage list
+  and the fixed-seed scope), the users'-guide/design-guide promise that every
+  rendered failure names a path, and the absent scope-tolerance measurement.
+  All are repaired in this round; D24 records the scope breach and D25 the
+  repairs. Scope re-measured on `81c9d2d8` against the post-rebase merge-base
+  `d170154d`: 40 files changed, 3,796 insertions, 543 deletions, so **3,253 net
+  added lines** excluding this plan. The repair commit then measured 40 files,
+  3,918 insertions, and 545 deletions, so **3,373 net added lines**. That
+  exceeds the 3,000-line tolerance by 373 lines (12.4%); see D24.
 - [ ] EP-M4: documentation, roadmap, and close.
 
 ## Surprises & discoveries
@@ -770,6 +784,43 @@ conflict in `Decision log`, and escalate.
   example lies outside the `tested-example` region that roadmap item 10.3.3
   enforces, as D17(d) anticipated; `documentation_examples` still passes, and
   the example is written against the public API.
+
+- D24. The scope tolerance is breached, and how it is escalated. Measured on
+  `81c9d2d8` against the post-rebase merge-base `d170154d`, excluding this
+  plan: 40 files changed, 3,796 insertions, 543 deletions, so 3,253 net added
+  lines. The review-repair commit measures 40 files, 3,918 insertions, and 545
+  deletions, so 3,373 net added lines. The file count is at, not over, the
+  40-file tolerance; the line count exceeds 3,000 by 373 (12.4%). CodeRabbit's
+  review measured 3,043 net lines at an earlier revision; the CodeScene-driven
+  module split and this repair round added the remainder. The breach is real
+  and is not explained away: the plan's tolerance was to be re-measured at
+  every milestone boundary, and the first recorded measurement is this one.
+  Decision: escalate to the user in the PR body and the final report, and
+  continue delivery under the user's standing instruction to take the PR to
+  equilibrium. No scope cut is taken now: the excess is the evidence the plan
+  mandates (the executed-run matrix, the located property dimension with its
+  controls and witnesses, the compile-time tripwire, and the module splits
+  those gates required), so trimming it would remove acceptance evidence rather
+  than spare work. If the user's review of the escalation requires a smaller
+  deliverable, the property dimension is the separable piece; nothing in the
+  runtime change depends on it.
+
+- D25. Review-repair round on `81c9d2d8`. (a) The tripwire's four named
+  helpers and their address-taking test are replaced by anonymous `const _`
+  items holding non-capturing closures coerced to `fn` pointers. The item is
+  compiled and its exhaustive patterns checked without a test, which removes
+  the artificial references the coding guidelines forbid. (b) Message-less
+  assertions in `policy_tests/assemble.rs`,
+  `runner/tests/outcome/fold_source.rs`, `runner_sources/fold.rs`, and the two
+  outcome doctests now state the failed expectation. (c) The developers' guide
+  now names the property suite's actual SRC coverage (SRC-1..SRC-6, SRC-9,
+  SRC-10), says where SRC-7 and SRC-8 are checked, and limits the exact-floor
+  claim to the source properties; the sequence suite's `named_witnesses` floors
+  are measured. (d) The users', developers', and design guides no longer
+  promise a path in every rendered failure: a step failure renders its step's
+  path or the scenario's, while a forced skip or an empty plan renders none, and
+  `scenario_path()` is the accessor for the document. (e) The scope
+  measurement and its escalation are recorded in `Progress` and D24.
 
 ## Outcomes & retrospective
 
@@ -1701,3 +1752,11 @@ the boxed-representation decision recorded; EP-M3 added the located property
 dimension, controls, distribution, and the scoped mutation sweep; EP-M4 updated
 the users', design, and developers' guides and the roadmap. D21 records the
 host-bound full-suite constraint and D22-D23 the implementation notes.
+
+2026-12-11, revision 11: hosted-review repairs. Changed: the tripwire is now
+four anonymous `const _` items (D25a); message-less assertions and doctests
+named by review carry diagnostics (D25b); the guides' SRC-coverage, fixed-seed,
+and rendered-path claims are corrected (D25c-D25d); and the scope measurement,
+its 373-line breach, and its escalation are recorded in `Progress` and D24.
+Effect on remaining work: no behaviour change; delivery continues to review
+equilibrium.

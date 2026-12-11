@@ -145,8 +145,15 @@ pub enum FailureSite {
 /// let failure = outcome
 ///     .into_harness_result()
 ///     .expect_err("an empty plan must not fold to a pass");
-/// assert!(failure.error().is_none());
-/// assert_eq!(format!("{:?}", failure.site()), "EmptyPlan");
+/// assert!(
+///     failure.error().is_none(),
+///     "an empty-plan failure carries no step error",
+/// );
+/// assert_eq!(
+///     format!("{:?}", failure.site()),
+///     "EmptyPlan",
+///     "the empty plan must project to the empty-plan site",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioFailure {
@@ -267,7 +274,11 @@ impl ScenarioFailure {
     /// let failure = outcome
     ///     .into_harness_result()
     ///     .expect_err("an empty plan must not fold to a pass");
-    /// assert_eq!(failure.site(), FailureSite::EmptyPlan);
+    /// assert_eq!(
+    ///     failure.site(),
+    ///     FailureSite::EmptyPlan,
+    ///     "an empty plan must project to the empty-plan site",
+    /// );
     /// ```
     #[must_use]
     pub fn site(&self) -> FailureSite {
@@ -294,7 +305,10 @@ impl ScenarioFailure {
     /// let failure = outcome
     ///     .into_harness_result()
     ///     .expect_err("an empty plan must not fold to a pass");
-    /// assert!(failure.error().is_none());
+    /// assert!(
+    ///     failure.error().is_none(),
+    ///     "an empty-plan failure carries no step error",
+    /// );
     /// ```
     #[must_use]
     pub fn error(&self) -> Option<&ExecutionError> {

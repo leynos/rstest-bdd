@@ -13,9 +13,9 @@
 //! what the attribute says, which is exactly why the tripwire is a source
 //! pattern rather than a runtime assertion.
 //!
-//! The module lives under `execution/` because that module owns the types. The
-//! functions are the tripwire; the single test that takes their addresses is
-//! what keeps the compiler from reporting them as dead code.
+//! Each pattern is installed in an anonymous `const _` item. The item is
+//! compiled even though its value is discarded, so the tripwire needs neither a
+//! test nor an address-taking reference to keep a helper alive.
 
 use crate::{
     StepError,
@@ -27,55 +27,61 @@ use crate::{
 /// A new variant leaves the `match` non-exhaustive (E0004), and a new field on
 /// any variant leaves its pattern incomplete (E0027). Both are compile errors,
 /// so neither can ship unnoticed.
-fn execution_error_shape(error: &ExecutionError) -> &'static str {
-    match error {
-        ExecutionError::Skip { message: _ } => "skip",
-        ExecutionError::StepNotFound {
-            index: _,
-            keyword: _,
-            text: _,
+const _: fn(&ExecutionError) -> &'static str = |error| match error {
+    ExecutionError::Skip { message: _ } => "skip",
+    ExecutionError::StepNotFound {
+        index: _,
+        keyword: _,
+        text: _,
+        feature_path: _,
+        scenario_name: _,
+    } => "step_not_found",
+    ExecutionError::StepAmbiguous { message: _ } => "step_ambiguous",
+    ExecutionError::MissingFixtures(details) => {
+        let MissingFixturesDetails {
+            step_pattern: _,
+            step_location: _,
+            required: _,
+            missing: _,
+            missing_requirements: _,
+            available: _,
+            has_suggestion: _,
             feature_path: _,
             scenario_name: _,
-        } => "step_not_found",
-        ExecutionError::StepAmbiguous { message: _ } => "step_ambiguous",
-        ExecutionError::MissingFixtures(details) => {
-            missing_fixtures_shape(details);
-            "missing_fixtures"
-        }
-        ExecutionError::HandlerFailed {
-            index: _,
-            keyword: _,
-            text: _,
-            error: _,
-            feature_path: _,
-            scenario_name: _,
-        } => "handler_failed",
+        } = details.as_ref();
+        "missing_fixtures"
     }
-}
+    ExecutionError::HandlerFailed {
+        index: _,
+        keyword: _,
+        text: _,
+        error: _,
+        feature_path: _,
+        scenario_name: _,
+    } => "handler_failed",
+};
 
 /// Match every [`StepError`] variant, destructuring each without `..`.
-fn step_error_shape(error: &StepError) -> &'static str {
-    match error {
-        StepError::MissingFixture {
-            name: _,
-            ty: _,
-            step: _,
-        } => "missing_fixture",
-        StepError::ExecutionError {
-            pattern: _,
-            function: _,
-            message: _,
-        } => "execution_error",
-        StepError::PanicError {
-            pattern: _,
-            function: _,
-            message: _,
-        } => "panic_error",
-    }
-}
+const _: fn(&StepError) -> &'static str = |error| match error {
+    StepError::MissingFixture {
+        name: _,
+        ty: _,
+        step: _,
+    } => "missing_fixture",
+    StepError::ExecutionError {
+        pattern: _,
+        function: _,
+        message: _,
+    } => "execution_error",
+    StepError::PanicError {
+        pattern: _,
+        function: _,
+        message: _,
+    } => "panic_error",
+};
 
 /// Destructure every field of [`MissingFixturesDetails`] without `..`.
-fn missing_fixtures_shape(details: &MissingFixturesDetails) {
+const _: fn(&MissingFixturesDetails) = |details: &MissingFixturesDetails| {
     let MissingFixturesDetails {
         step_pattern: _,
         step_location: _,
@@ -87,13 +93,13 @@ fn missing_fixtures_shape(details: &MissingFixturesDetails) {
         feature_path: _,
         scenario_name: _,
     } = details;
-}
+};
 
 /// Destructure every field of [`StepExecutionRequest`] without `..`.
 ///
 /// `scope` is named deliberately: it arrived from main's step-library work and
 /// is part of the released shape this item must not disturb.
-fn step_execution_request_shape(request: &StepExecutionRequest<'_>) {
+const _: for<'a> fn(&StepExecutionRequest<'a>) = |request: &StepExecutionRequest<'_>| {
     let StepExecutionRequest {
         index: _,
         keyword: _,
@@ -104,18 +110,4 @@ fn step_execution_request_shape(request: &StepExecutionRequest<'_>) {
         scenario_name: _,
         scope: _,
     } = request;
-}
-
-/// Take each tripwire function's address so none is dead code.
-///
-/// The assertion is the compilation of the functions above, not this test's
-/// body. Taking the addresses is the shortest way to make the compiler check
-/// them without inventing values for five error variants in a test that would
-/// then assert nothing about them.
-#[test]
-fn the_runtime_error_shape_is_pinned() {
-    let _ = execution_error_shape as fn(&ExecutionError) -> &'static str;
-    let _ = step_error_shape as fn(&StepError) -> &'static str;
-    let _ = missing_fixtures_shape as fn(&MissingFixturesDetails);
-    let _ = step_execution_request_shape as for<'a> fn(&StepExecutionRequest<'a>);
-}
+};

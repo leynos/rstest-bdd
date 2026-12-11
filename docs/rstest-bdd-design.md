@@ -1640,12 +1640,13 @@ rather than a public enum. A step failure stores the failing invocation's own
 skipping step's location; an empty plan stores none. The read surface is
 `step_source`, `skip`, `scenario_path`, and `scenario_line`, with `FailureSite`
 as the matchable projection and `FailureKind` as the classification. `Display`
-renders the step location's path when present and the scenario path otherwise,
-and never reads a source out of an `ExecutionError`: locations are carried by
-the outcome, not inferred from error text. The step index is the documented
-join key for a frontend's richer source map, and it names
-`plan.steps()[index]`. The runtime error types are unchanged, and
-`execution/error/shape_tests.rs` is a compile-time tripwire that stops the
+renders a step failure's step path when present and the scenario path
+otherwise; a forced skip or an empty plan renders no path, and a reporter reads
+the document from `scenario_path`. It never reads a source out of an
+`ExecutionError`: locations are carried by the outcome, not inferred from error
+text. The step index is the documented join key for a frontend's richer source
+map, and it names `plan.steps()[index]`. The runtime error types are unchanged,
+and `execution/error/shape_tests.rs` is a compile-time tripwire that stops the
 build if any of them gains a variant or field.
 
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)

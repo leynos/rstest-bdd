@@ -94,7 +94,11 @@ fn a_folded_step_failure_keeps_its_location_and_identity() {
     let Err(folded) = outcome.into_harness_result() else {
         panic!("a failing step must fold to a failure");
     };
-    assert_eq!(folded.site(), FailureSite::Step(0));
+    assert_eq!(
+        folded.site(),
+        FailureSite::Step(0),
+        "the fold must site the failure at the failing step",
+    );
     assert_eq!(
         folded.error(),
         Some(&error),
@@ -105,8 +109,16 @@ fn a_folded_step_failure_keeps_its_location_and_identity() {
         Some(&source),
         "the failing invocation's location survives the fold",
     );
-    assert_eq!(folded.scenario_path(), PATH);
-    assert_eq!(folded.scenario_line(), Some(41));
+    assert_eq!(
+        folded.scenario_path(),
+        PATH,
+        "the fold must keep the scenario's document",
+    );
+    assert_eq!(
+        folded.scenario_line(),
+        Some(41),
+        "the fold must keep the scenario line",
+    );
 }
 
 /// A folded forced skip keeps both the location and the skip record (SRC-4).
@@ -125,7 +137,11 @@ fn a_folded_forced_skip_keeps_its_location_and_skip() {
     let Err(folded) = outcome.into_harness_result() else {
         panic!("a forced skip must fold to a failure");
     };
-    assert_eq!(folded.site(), FailureSite::ForcedSkip(0));
+    assert_eq!(
+        folded.site(),
+        FailureSite::ForcedSkip(0),
+        "the fold must site the failure at the skipping step",
+    );
     assert_eq!(
         folded.skip().map(ScenarioSkip::at),
         Some(0),
@@ -136,8 +152,16 @@ fn a_folded_forced_skip_keeps_its_location_and_skip() {
         Some(&source),
         "the skipping invocation's location survives the fold",
     );
-    assert_eq!(folded.error(), None);
-    assert_eq!(folded.scenario_path(), PATH);
+    assert_eq!(
+        folded.error(),
+        None,
+        "a forced-skip failure carries no step error",
+    );
+    assert_eq!(
+        folded.scenario_path(),
+        PATH,
+        "the fold must keep the scenario's document",
+    );
 }
 
 /// A folded empty plan names its document and has no step location (SRC-4).
@@ -154,14 +178,26 @@ fn a_folded_empty_plan_names_its_document() {
     let Err(folded) = outcome.into_harness_result() else {
         panic!("an empty plan must fold to a failure");
     };
-    assert_eq!(folded.site(), FailureSite::EmptyPlan);
+    assert_eq!(
+        folded.site(),
+        FailureSite::EmptyPlan,
+        "the fold must site the failure at the empty plan",
+    );
     assert_eq!(
         folded.step_source(),
         None,
         "there is no invocation to locate"
     );
-    assert_eq!(folded.scenario_path(), PATH);
-    assert_eq!(folded.scenario_line(), Some(30));
+    assert_eq!(
+        folded.scenario_path(),
+        PATH,
+        "the fold must keep the scenario's document",
+    );
+    assert_eq!(
+        folded.scenario_line(),
+        Some(30),
+        "the fold must keep the scenario line",
+    );
 }
 
 /// A permitted skip folds to `Ok`, and its location is still on the outcome.
@@ -187,8 +223,16 @@ fn a_permitted_skip_folds_to_ok() {
         scenario: identity(),
     });
 
-    assert_eq!(outcome.terminal_source(), Some(&source));
-    assert_eq!(outcome.into_harness_result(), Ok(()));
+    assert_eq!(
+        outcome.terminal_source(),
+        Some(&source),
+        "the permitted skip still reports the skipping step's location",
+    );
+    assert_eq!(
+        outcome.into_harness_result(),
+        Ok(()),
+        "a permitted skip must fold to a clean pass",
+    );
 }
 
 /// Which copy of a location `terminal_source` reports (SRC-3).

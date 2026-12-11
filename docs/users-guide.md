@@ -2639,10 +2639,11 @@ logged as a warning instead, because an outcome with two failure channels would
 leave no way to tell which was primary.
 
 `ScenarioFailure` implements `Display` and `std::error::Error`, so the
-`println!` above is the whole of what a reporter needs. Both it and
-`ScenarioOutcome` render the plan's own path — the failing step's when it has
-one, the scenario's otherwise — and never read a path back out of a runtime
-error.
+`println!` above is the whole of what a reporter needs for a failed step. Both
+it and `ScenarioOutcome` render the failing step's path when it has one, and
+the scenario's path otherwise. A forced skip or an empty plan renders no path;
+read the document from the source-identity accessors below. Neither ever reads
+a path back out of a runtime error.
 
 ### Reading a failure's source identity
 

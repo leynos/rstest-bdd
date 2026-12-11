@@ -66,7 +66,11 @@ fn a_refused_skip_stores_no_failure_but_folds_to_one() {
     let Err(failure) = outcome.into_harness_result() else {
         panic!("a refused skip must fail the suite");
     };
-    assert_eq!(failure.site(), FailureSite::ForcedSkip(0));
+    assert_eq!(
+        failure.site(),
+        FailureSite::ForcedSkip(0),
+        "a refused skip is sited at the skipping step",
+    );
     assert_eq!(
         failure.skip().map(crate::runner::ScenarioSkip::at),
         Some(0),
@@ -141,7 +145,11 @@ fn a_failure_stores_the_step_failure() {
             outcome.failure()
         );
     };
-    assert_eq!(failure.site(), FailureSite::Step(0));
+    assert_eq!(
+        failure.site(),
+        FailureSite::Step(0),
+        "the failure is sited at the failing step",
+    );
     assert_eq!(
         failure.error(),
         Some(&error),
@@ -212,8 +220,15 @@ fn an_empty_plan_is_passed_but_folds_to_a_failure() {
     let Err(failure) = outcome.into_harness_result() else {
         panic!("an empty plan must not fold to a clean pass");
     };
-    assert_eq!(failure.site(), FailureSite::EmptyPlan);
-    assert!(failure.step_source().is_none());
+    assert_eq!(
+        failure.site(),
+        FailureSite::EmptyPlan,
+        "an empty plan folds to the empty-plan site",
+    );
+    assert!(
+        failure.step_source().is_none(),
+        "an empty-plan failure has no step source",
+    );
 }
 
 /// The insertion fate reaches the outcome untouched.
