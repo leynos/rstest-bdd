@@ -331,17 +331,21 @@ fn the_closure_query_runs_in_the_environment_it_is_given() -> std::io::Result<()
         "a cold cache must be told its remedy, got: {text}"
     );
 
-    // The control: the family environment resolved the same graph during
-    // preparation, and that record is what the timed tests read. A live
-    // control query would take the shared package-cache lock again, which is
-    // the exposure this cache exists to remove; under nextest a missing record
-    // is refused by name, and under `cargo test` the lazy path resolves it.
-    let cached = fixture_graph(nested_cargo::Deadline::starting_now(
-        TIMED_GRAPH_QUERY_TIMEOUT,
-    ))?;
-    assert!(
-        !cached.closure().is_empty(),
-        "the family environment must resolve the fixture graph; the cached record is empty"
+    // The control: the query command must carry the environment it was
+    // given. A cached non-empty closure cannot prove that — it shows only that
+    // an earlier resolution succeeded — and a live control query would take
+    // the shared package-cache lock again, which is the exposure this cache
+    // exists to remove.
+    let command = super::closure::closure_command(&isolated);
+    let variables: std::collections::BTreeMap<_, _> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_owned(), value.map(std::ffi::OsStr::to_owned)))
+        .collect();
+    assert_eq!(
+        variables.get(std::ffi::OsStr::new("CARGO_HOME")),
+        Some(&Some(empty_home.path().as_os_str().to_owned())),
+        "the query command must carry the empty Cargo home it was given, or it could read this \
+         process's cache instead"
     );
     Ok(())
 }

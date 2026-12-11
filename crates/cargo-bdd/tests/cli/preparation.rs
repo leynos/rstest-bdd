@@ -217,8 +217,8 @@ fn owned_units(mut closure: Vec<String>) -> Vec<String> {
 /// repaired with a live query: `cargo tree` and `cargo metadata` both take the
 /// shared package-cache lock, and a lock wait that outlasts this binary's
 /// period would kill the test for a condition unrelated to its subject. Under
-/// plain `cargo test` the miss resolves live, matching the lazy preparation
-/// those runs already use.
+/// plain `cargo test` the graph is always resolved live, matching the lazy
+/// preparation those runs already use.
 pub(super) fn ensure_cli_prepared() -> Result<()> {
     budget::gate_within(
         closure::TIMED_GRAPH_QUERY_TIMEOUT,

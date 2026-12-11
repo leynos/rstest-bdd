@@ -13,9 +13,10 @@ use super::fixture_dir;
 
 /// Bound on the live graph query when a timed CLI test has no cached graph.
 ///
-/// The timed gate reads the record the preparation wrote; it spawns a graph
-/// query only on a cache miss under plain `cargo test`, where lazy
-/// preparation is the documented path. That query still takes the shared
+/// The timed gate reads the record the preparation wrote under nextest. In
+/// the plain `cargo test` path it always spawns a graph query, because no
+/// stamp check precedes that read and the resolved toolchain is not part of
+/// the cache key. That query still takes the shared
 /// package-cache lock, so it waits rather than fails while another Cargo
 /// process holds it. `.config/nextest.toml` gives this binary 180 s, so the
 /// preparation budget of twenty-five minutes would always lose: nextest would
@@ -30,7 +31,7 @@ use super::fixture_dir;
 /// bound has to cover a queue position as well as the work.
 ///
 /// This figure is also the whole gate's budget, not only the query's. A
-/// cache-miss gate creates one [`nested_cargo::Deadline`] from it and charges
+/// live-resolution gate creates one [`nested_cargo::Deadline`] from it and charges
 /// both halves of the live resolution — the tree query and the metadata
 /// query — against it before handing back what is left for the two identity
 /// probes. So a query that *succeeds* after 119 s leaves the probes a second
@@ -59,6 +60,32 @@ pub(super) const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not 
      then `make prepare-nested-fixtures`. A relative `CARGO_HOME` names a different directory \
      from each working directory, so the fetch would warm a cache this query never reads: \
      use an absolute one.";
+
+/// Build the `cargo tree` command in the fixture build's environment.
+///
+/// Split from the query so a regression can assert the environment the query
+/// is given without spawning Cargo. The child starts from an empty environment
+/// and receives exactly the filtered fixture environment, so a `CARGO_HOME`,
+/// registry setting or toolchain override the build is given also applies to
+/// this query. `--frozen` is set before `apply_to`, so no environment variable
+/// can revoke the offline resolution.
+pub(super) fn closure_command(environment: &nested_cargo::NestedCargoEnv) -> std::process::Command {
+    let fixture = fixture_dir();
+    // The Cargo that resolves the graph has to be the one the fixture build
+    // runs, and that is `env!("CARGO")` rather than a `PATH` lookup: a host
+    // with several toolchains would otherwise measure one Cargo's resolution
+    // and hand the result to another's build.
+    let mut command = std::process::Command::new(env!("CARGO"));
+    command
+        .args(["tree", "--prefix", "none", "--frozen"])
+        .current_dir(&fixture);
+    // The fixture build's own environment, not this process's. The query has
+    // to resolve the graph the nested build resolves, and a `CARGO_HOME`,
+    // registry setting or toolchain override the build is given changes that
+    // graph without changing anything the test process can see.
+    environment.apply_to(&mut command);
+    command
+}
 
 /// The workspace crates preparing this fixture compiles.
 ///
@@ -106,23 +133,8 @@ pub(super) fn fixture_dependency_closure(
     timeout: Duration,
 ) -> Result<Vec<String>> {
     let fixture = fixture_dir();
-    let mut command = std::process::Command::new(env!("CARGO"));
-    // `--frozen` is set before the environment is handed to `apply_to`: no
-    // environment variable revokes it, so the query stays offline whatever the
-    // fixture build's environment holds.
-    command
-        .args(["tree", "--prefix", "none", "--frozen"])
-        .current_dir(&fixture);
-    // The fixture build's own environment, not this process's. The query has
-    // to resolve the graph the nested build resolves, and a `CARGO_HOME`,
-    // registry setting or toolchain override the build is given changes that
-    // graph without changing anything the test process can see.
-    environment.apply_to(&mut command);
-    // The Cargo that resolves the graph has to be the one the fixture build
-    // runs, and that is `env!("CARGO")` rather than a `PATH` lookup: a host
-    // with several toolchains would otherwise measure one Cargo's resolution
-    // and hand the result to another's build. Bounded for the same reason the
-    // nested builds are — `cargo tree` takes the package-cache lock, so it can
+    let mut command = closure_command(environment);
+    // Bounded because `cargo tree` takes the package-cache lock, so it can
     // wait behind another process rather than fail, and a stall should name
     // itself instead of hanging the test. `--offline` stays: the fixture
     // commits its lockfile, so resolution needs no registry, and a probe that

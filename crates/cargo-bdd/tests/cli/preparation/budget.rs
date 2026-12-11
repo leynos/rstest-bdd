@@ -1,10 +1,12 @@
 //! The timed gate's one budget, from a cache-miss resolution to the probes.
 //!
 //! The timed CLI gate normally reads the fixture graph the preparation
-//! cached, which costs one local file read and no budget at all. On a cache
-//! miss under plain `cargo test` it resolves the graph live instead: the
-//! fixture's dependency-closure query, the metadata query that gives the
-//! ownership case its independent evidence, and the two toolchain probes.
+//! cached, which costs one local file read and no budget at all. Outside
+//! nextest it always resolves the graph live, even when a record matches: no
+//! stamp check precedes that read, so a cached closure could otherwise stand
+//! in for a different toolchain. The live resolution runs the fixture's
+//! dependency-closure query, the metadata query that gives the ownership case
+//! its independent evidence, and the two toolchain probes.
 //! They share one [`nested_cargo::Deadline`], so a query that succeeds late
 //! leaves the probes only what remains rather than a fresh allowance each. The
 //! functions here are that hand-off. Each takes the query as a parameter, and
@@ -113,10 +115,10 @@ fn describe(
 
 /// Describe the timed family from the cached graph, resolving only on a miss.
 ///
-/// This is the timed default: a cache hit is a local file read and spends no
-/// budget, so the probes receive the whole period. A miss is refused by name
-/// under nextest and resolved live under plain `cargo test`, where the two
-/// queries are charged against the returned deadline.
+/// This is the timed default: under nextest a cache hit is a local file read
+/// and spends no budget, so the probes receive the whole period, and a miss is
+/// refused by name. Outside nextest the graph is always resolved live, with
+/// both queries charged against the returned deadline.
 ///
 /// The graph is returned beside the description because the ownership
 /// regression compares the declaration against the same record the gate used.
