@@ -1587,7 +1587,7 @@ policy instead: an untagged skip is recorded without forcing a failure, and it
 stops both the steps that follow it and the scenario body. Keep both binaries
 free of `#[should_panic]`, `catch_unwind`, and deliberate panics.
 
-`make test-skip-cranelift` runs the same binary through the opt-in Cranelift
+`make test-skip-cranelift` runs the same binaries through the opt-in Cranelift
 configuration (`DEV_FAST_TOOLCHAIN` and `DEV_FAST_CONFIG`). Continuous
 integration does not install the Cranelift component, so this is the local
 smoke proof for the other backend that cannot unwind. It runs without

@@ -326,10 +326,12 @@ Verification methods:
   harness adapter that must not initialize after rejection and an outline row
   whose skip must bypass every step. The registry dump proves the precondition
   skip records every step as bypassed, and a caller-trait regression test
-  proves the skip probe cannot be intercepted.
+  proves the skip probe cannot be intercepted. The companion
+  `skip_without_unwinding_untagged.rs` covers untagged skips with the default
+  policy and asserts that later steps and the scenario body stay clear.
 - A parser-neutral runner test that runs a plan whose step returns
   `rstest_bdd::skipped(...)` and asserts `ScenarioStatus::Skipped`.
-- `make test-skip-abort`, which runs the same binary under
+- `make test-skip-abort`, which runs both binaries under
   `CARGO_PROFILE_TEST_PANIC=abort` on nightly and includes a
   `cfg(panic = "abort")` guard.
 - Non-vacuity: the return-value test fails if the wrapper maps the variant to
