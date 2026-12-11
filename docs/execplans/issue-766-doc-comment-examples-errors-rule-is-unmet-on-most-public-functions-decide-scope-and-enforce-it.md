@@ -112,14 +112,17 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   satisfies the byte-identical requirement.
 - 2026-12-08: a corrected text scan found 9 `pub fn` items returning a generic
   `Result<...>` without `# Errors` in library sources (3 macros, 6 harness),
-  not the audit's 57. Requiring the generic argument avoids false positives
-  such as `InitializeResult`, a struct. The audit counted every nominal
+  not the audit's 57. One harness match, `instruments_within`, was a false
+  positive: its `Result` appears inside a returned closure type and the
+  function itself is infallible. That leaves 8 real items. Requiring the
+  generic argument avoids false positives such as `InitializeResult`, a
+  struct. The audit counted every nominal
   `pub fn`, including restricted visibility, private modules, test support, and
   binary-crate internals.
 - 2026-12-08: Clippy's `missing_errors_doc` lints only exported functions and
   returns early when any parent item carries `#[doc(hidden)]`
   (`clippy_lints/src/doc/missing_headers.rs`, checked against the master
-  source). The 9 measured `pub fn` items are therefore not currently
+  source). The 8 real `pub fn` items are therefore not currently
   lint-flagged: three live in private modules and six in `#[doc(hidden)]`
   modules. `missing_errors_doc` is in the `pedantic` group, which the workspace
   already enables, so Phase 3's explicit `deny` hardens the policy rather than
@@ -127,7 +130,7 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - 2026-12-08: a scan that included `pub(crate)` and `pub(super)` roles found
   108 items without `# Errors` in the five audit crates. That exceeds the
   plan's estimate by more than the 20-item tolerance, so Phase 2 is re-scoped
-  to the 9 exact `pub fn` items; internal helpers remain documented by
+  to the 8 exact `pub fn` items; internal helpers remain documented by
   `missing_docs` and are outside the error-contract policy.
 
 ## Decision log
@@ -141,11 +144,11 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - 2026-12-08: The checker checks functions rather than every item because
   `AGENTS.md` states the rule for function documentation and the issue measures
   `pub fn` counts.
-- 2026-12-08: Phase 2 re-scoped from the audit's approximate 57 to the 9 exact
+- 2026-12-08: Phase 2 re-scoped from the audit's approximate 57 to the 8 exact
   `pub fn` items. The tolerance was triggered by the 108-item
   restricted-visibility count; the policy states `# Errors` for public
   functions, and Clippy flags none of the current reachable functions. Fixing
-  the 9 closes the nominal public gap without adding ceremonial sections to
+  the 8 closes the nominal public gap without adding ceremonial sections to
   private helpers.
 - 2026-12-08: Error documentation uses Clippy's `missing_errors_doc` rather than
   a bespoke checker because the compiler already resolves reachability.
