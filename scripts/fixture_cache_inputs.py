@@ -97,16 +97,22 @@ def input_fingerprint(root: Path, cargo_home: Path) -> InputFingerprint:
     """
     recorded: dict[str, tuple[int, int, int]] = {}
     for label, path in cargo_config_paths(root, cargo_home):
-        if path.is_file():
-            recorded[label] = _write_metadata(path)
+        _record(recorded, label, path)
     for manifest in iter_cargo_manifests(root):
-        for path in (manifest, manifest.parent / "Cargo.lock"):
-            if path.is_file():
-                recorded[path.relative_to(root).as_posix()] = _write_metadata(path)
+        relative = manifest.relative_to(root)
+        _record(recorded, relative.as_posix(), manifest)
+        lockfile = manifest.parent / "Cargo.lock"
+        _record(recorded, (relative.parent / "Cargo.lock").as_posix(), lockfile)
     return tuple(
         (name, size, modified, changed)
         for name, (size, modified, changed) in sorted(recorded.items())
     )
+
+
+def _record(recorded: dict[str, tuple[int, int, int]], label: str, path: Path) -> None:
+    """Record *path*'s write metadata under *label* when the file exists."""
+    if path.is_file():
+        recorded[label] = _write_metadata(path)
 
 
 def _write_metadata(path: Path) -> tuple[int, int, int]:

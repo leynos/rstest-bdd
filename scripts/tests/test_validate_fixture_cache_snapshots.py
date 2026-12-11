@@ -16,6 +16,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - the racing run
 import typing as typ
 from pathlib import Path
 
+import pytest
 from fixture_cache_inputs import InputFingerprint, input_fingerprint
 from fixture_cache_receipt import CacheReceipt, receipt_for_manifests
 from fixture_cache_test_support import RecordingRunner, context_for, receipt_for
@@ -30,8 +31,6 @@ from validate_fixture_cache import (
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-
-    import pytest
 
 
 def test_validate_one_refuses_a_missing_before_snapshot(
@@ -77,15 +76,23 @@ def test_validate_one_refuses_evidence_that_omits_the_manifest(
     )
 
 
-def test_validate_one_refuses_a_disappearing_after_snapshot(
-    synthetic_repo: Path, cargo_home: str
+@pytest.mark.parametrize(
+    ("lockfile", "diagnostic"),
+    [
+        ("Cargo.lock", "Cargo.lock"),
+        ("fixtures/alpha/Cargo.lock", "no standalone fixture manifests found"),
+    ],
+    ids=["root-lockfile", "only-fixture-lockfile"],
+)
+def test_validate_one_refuses_an_input_that_disappears_during_the_fetch(
+    synthetic_repo: Path, cargo_home: str, lockfile: str, diagnostic: str
 ) -> None:
-    """An input removed by the fetch itself fails the manifest."""
-    lockfile = synthetic_repo / "Cargo.lock"
+    """A lockfile removed by the fetch fails with the read or discovery error."""
+    removed = synthetic_repo / lockfile
 
     def removing_runner(_manifest: Path) -> subprocess.CompletedProcess[str]:
-        """Remove the lockfile and report a successful fetch."""
-        lockfile.unlink()
+        """Remove the selected lockfile and report a successful fetch."""
+        removed.unlink()
         return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
 
     evidence = receipt_for(synthetic_repo, cargo_home)
@@ -99,34 +106,9 @@ def test_validate_one_refuses_a_disappearing_after_snapshot(
     )
 
     assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a vanishing post-fetch snapshot must fail"
-
-
-def test_validate_one_reports_a_fixture_set_that_disappears(
-    synthetic_repo: Path, cargo_home: str
-) -> None:
-    """Losing the last fixture lockfile fails the manifest, not the process."""
-    lockfile = synthetic_repo / "fixtures/alpha/Cargo.lock"
-
-    def removing_runner(_manifest: Path) -> subprocess.CompletedProcess[str]:
-        """Remove the only fixture lockfile and report a successful fetch."""
-        lockfile.unlink()
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
-
-    evidence = receipt_for(synthetic_repo, cargo_home)
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, removing_runner)
-
-    result = _validate_one(
-        context,
-        synthetic_repo / "Cargo.toml",
-        evidence,
-        input_fingerprint(synthetic_repo, Path(cargo_home)),
-    )
-
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a vanished fixture set must fail the manifest"
-    assert "no standalone fixture manifests found" in result.stderr, (
-        "the failure must carry the discovery error rather than escape it"
+    assert result.returncode == 1, "a vanished input must fail the manifest"
+    assert diagnostic in result.stderr, (
+        "the failure must carry the read or discovery error rather than escape it"
     )
 
 

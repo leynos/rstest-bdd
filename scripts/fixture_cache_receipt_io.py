@@ -136,19 +136,24 @@ def load_receipt(path: Path) -> CacheReceipt:
         The file is missing, unreadable, not valid JSON, or not the expected
         shape.
     """
+    text = _read_receipt_text(path)
     try:
-        text = path.read_text(encoding="utf-8")
+        document = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ReceiptError(ReceiptError.invalid_json_message(path, error)) from error
+    return _receipt_from_document(document, path)
+
+
+def _read_receipt_text(path: Path) -> str:
+    """Return *path*'s UTF-8 text, or raise :class:`ReceiptError`."""
+    try:
+        return path.read_text(encoding="utf-8")
     except FileNotFoundError as error:
         raise ReceiptError(ReceiptError.missing_message(path)) from error
     except UnicodeDecodeError as error:
         raise ReceiptError(ReceiptError.unreadable_message(path, error)) from error
     except OSError as error:
         raise ReceiptError(ReceiptError.unreadable_message(path, error)) from error
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ReceiptError(ReceiptError.invalid_json_message(path, error)) from error
-    return _receipt_from_document(document, path)
 
 
 def write_receipt(receipt: CacheReceipt, path: Path) -> None:
