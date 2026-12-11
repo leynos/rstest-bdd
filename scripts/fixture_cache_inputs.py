@@ -86,6 +86,10 @@ def cargo_config_digest(root: Path, cargo_home: Path) -> str:
 def input_fingerprint(root: Path, cargo_home: Path) -> InputFingerprint:
     """Return write metadata for every manifest, lockfile, and config file.
 
+    The validator compares this fingerprint around each fetch as a best-effort
+    detector of a reverted edit; coarse filesystem timestamps or a writer that
+    restores the timestamps can hide one.
+
     Returns
     -------
     InputFingerprint

@@ -124,21 +124,23 @@ host and uv cannot download an interpreter during validation. The Makefile
 already requires both tools for `prefetch-fixture-deps`.
 
 The owner compares each manifest's pre- and post-fetch evidence with the exact
-evidence it intends to publish, and compares a fingerprint of every manifest's
-and lockfile's size, modification time, and change time around each fetch, then
-recomputes the whole content set and the fingerprint before writing. A change
-from A to B after the initial read fails even if B persists through the fetch
-and A returns before the final read; an edit that changes to B and restores A
-inside the fetch still moves the fingerprint and fails. The fingerprint's bound
-is its source: a writer that restores the content and every recorded timestamp
-on a filesystem whose timestamps it can set can evade it. On POSIX the change
-time cannot be restored by user code, so a normal edit and revert is caught;
-the owner does not claim a proof against a writer that can rewrite filesystem
-metadata. A token-less invocation is refused, and the owner reports success
-only after the detached watcher writes a readiness acknowledgement. A watcher
-that cannot start or exits before acknowledging leaves the receipt removed and
-the validation failed. The watcher uses a platform-appropriate liveness probe;
-on Windows it uses the Win32 wait API rather than signal 0.
+evidence it intends to publish, and compares a fingerprint of every manifest's,
+lockfile's, and configuration file's size, modification time, and change time
+around each fetch, then recomputes the whole content set and the fingerprint
+before writing. A change from A to B after the initial read fails even if B
+persists through the fetch and A returns before the final read; an edit that
+changes to B and restores A inside the fetch usually moves the fingerprint and
+fails. Detection is best-effort: filesystem timestamps can be coarse enough to
+hide a rapid edit and revert, and a writer that restores the content and every
+recorded timestamp on a filesystem whose metadata it can rewrite can evade it.
+On POSIX the change time cannot be restored by user code, so an ordinary edit
+and revert is caught; the owner does not claim a proof against a writer that
+can rewrite filesystem metadata. A token-less invocation is refused, and the
+owner reports success only after the detached watcher writes a readiness
+acknowledgement. A watcher that cannot start or exits before acknowledging
+leaves the receipt removed and the validation failed. The watcher uses a
+platform-appropriate liveness probe; on Windows it uses the Win32 wait API
+rather than signal 0.
 
 Every Cargo build or test the suite runs after the prefetch passes `--offline`
 explicitly. `.cargo/config.toml`'s `[env]` default applies to Cargo's children,

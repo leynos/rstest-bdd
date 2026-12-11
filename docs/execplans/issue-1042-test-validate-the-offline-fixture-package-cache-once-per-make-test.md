@@ -390,13 +390,14 @@ excluded from every size budget.
   describe A. Content alone cannot see an edit that changes to B and restores A
   entirely inside the fetch, so a fingerprint of every manifest's and
   lockfile's size, modification time, and change time is compared at the same
-  three points; a write-and-revert moves it and fails the manifest. The final
-  recomputation rechecks the fingerprint as well as the content, so a write
-  after the last fetch fails even when no content changed. The bound is
-  explicit: a writer that restores the content and every timestamp on a
-  filesystem whose metadata it can rewrite can evade the fingerprint; on POSIX
-  the change time is not user-restorable, so an ordinary edit and revert is
-  caught.
+  three points; a write-and-revert usually moves it and fails the manifest,
+  with coarse filesystem timestamps and metadata-restoring writers the
+  documented bounds. The final recomputation rechecks the fingerprint as well
+  as the content, so a write after the last fetch fails even when no content
+  changed. The bound is explicit: a writer that restores the content and every
+  timestamp on a filesystem whose metadata it can rewrite can evade the
+  fingerprint; on POSIX the change time is not user-restorable, so an ordinary
+  edit and revert is caught.
 - **D12: every test-time outer Cargo command is explicitly offline.**
   `.cargo/config.toml`'s `[env]` table reaches Cargo's children, not the outer
   Cargo; without `--offline` on the build, Nextest, `cargo test`, and doctest
