@@ -3781,11 +3781,10 @@ trailing newlines. When the text after the opening delimiter is a single
 media-type token (ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`),
 that text is removed. The token may carry parameters, as in
 `"""application/json; charset=utf-8`; the whole annotation, parameters
-included, is removed. A token on its own body line is content and is
-preserved. A same-line annotation such
-as `"""json"""` yields the same empty string as the same-line bare form
-`""""""`; the multiline form `"""json` followed by a closing delimiter still
-keeps its leading newline.
+included, is removed. A token on its own body line is content and is preserved.
+A same-line annotation such as `"""json"""` yields the same empty string as the
+same-line bare form `""""""`; the multiline form `"""json` followed by a
+closing delimiter still keeps its leading newline.
 
 ## Limitations and roadmap
 
