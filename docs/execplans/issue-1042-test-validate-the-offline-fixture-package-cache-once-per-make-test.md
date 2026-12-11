@@ -237,6 +237,14 @@ excluded from every size budget.
       `ReceiptError` for invalid UTF-8. The ADR now states the real reuse
       condition, and the reader translates invalid bytes into the documented
       error; a test writes non-UTF-8 bytes and requires that error.
+- [x] (2026-12-11) The assessment on `65392ac3` accepted the watcher but asked
+      for the final recomputation to recheck the fingerprint, not only content.
+      `_current_evidence` now returns both and `validate_all` compares the
+      pair; `test_validate_all_refuses_inputs_touched_after_the_last_fetch`
+      moves a manifest's mtime after the last fetch and requires failure. The
+      remaining ask, a guarantee against a writer that restores content and
+      every timestamp, is documented as the fingerprint's bound rather than
+      claimed.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -373,7 +381,13 @@ excluded from every size budget.
   describe A. Content alone cannot see an edit that changes to B and restores A
   entirely inside the fetch, so a fingerprint of every manifest's and
   lockfile's size, modification time, and change time is compared at the same
-  three points; a write-and-revert moves it and fails the manifest.
+  three points; a write-and-revert moves it and fails the manifest. The final
+  recomputation rechecks the fingerprint as well as the content, so a write
+  after the last fetch fails even when no content changed. The bound is
+  explicit: a writer that restores the content and every timestamp on a
+  filesystem whose metadata it can rewrite can evade the fingerprint; on POSIX
+  the change time is not user-restorable, so an ordinary edit and revert is
+  caught.
 - **D12: every test-time outer Cargo command is explicitly offline.**
   `.cargo/config.toml`'s `[env]` table reaches Cargo's children, not the outer
   Cargo; without `--offline` on the build, Nextest, `cargo test`, and doctest

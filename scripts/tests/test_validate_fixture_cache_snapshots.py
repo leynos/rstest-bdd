@@ -25,6 +25,7 @@ from fixture_cache_test_support import RecordingRunner, context_for, receipt_for
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from validate_fixture_cache import (
     ValidationContext,
+    _current_evidence,
     _prepare_evidence,
     _validate_one,
     validate_all,
@@ -204,6 +205,37 @@ def test_validate_all_refuses_inputs_changed_after_the_initial_read(
     assert not receipt_path.exists(), "no receipt may describe unvalidated inputs"
     assert "changed before this manifest was validated" in capsys.readouterr().err, (
         "the failure must name the changed input"
+    )
+
+
+def test_validate_all_refuses_inputs_touched_after_the_last_fetch(
+    synthetic_repo: Path,
+    cargo_home: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A write after the last fetch moves the fingerprint, not the content."""
+    manifest = synthetic_repo / "Cargo.toml"
+    real = _current_evidence
+
+    def touch_then_read(
+        context: ValidationContext, manifests: cabc.Sequence[Path]
+    ) -> tuple[CacheReceipt, InputFingerprint] | None:
+        """Move the manifest's mtime after validation, then read the evidence."""
+        before = manifest.stat()
+        os.utime(manifest, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+        return real(context, manifests)
+
+    monkeypatch.setattr("validate_fixture_cache._current_evidence", touch_then_read)
+    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
+    receipt_path = synthetic_repo.parent / "receipt.json"
+
+    status = validate_all(context, receipt_path, manifests=[manifest])
+
+    assert status == 1, "a post-fetch write must fail the owner"
+    assert not receipt_path.exists(), "no receipt may describe a touched input"
+    assert "changed during validation" in capsys.readouterr().err, (
+        "the failure must name the final evidence change"
     )
 
 

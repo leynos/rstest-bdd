@@ -149,8 +149,7 @@ def _prepare_evidence(
     Returns
     -------
     tuple[list[Path], CacheReceipt, InputFingerprint] | None
-        The covered manifests, evidence, and input fingerprint, or None after
-        reporting.
+        The covered manifests, evidence, and fingerprint, or None on failure.
     """
     if not context.env.get(INVOCATION_TAG_ENV_VAR):
         report(
@@ -253,16 +252,19 @@ def _validation_failures(
 
 def _current_evidence(
     context: ValidationContext, manifests: cabc.Sequence[Path]
-) -> CacheReceipt | None:
+) -> tuple[CacheReceipt, InputFingerprint] | None:
     """Return the post-validation evidence, or None after reporting.
 
     Returns
     -------
-    CacheReceipt | None
-        The current evidence, or None when it could not be read.
+    tuple[CacheReceipt, InputFingerprint] | None
+        The current evidence and fingerprint, or None when unreadable.
     """
     try:
-        return receipt_for_manifests(context.root, context.env, manifests)
+        return (
+            receipt_for_manifests(context.root, context.env, manifests),
+            input_fingerprint(context.root),
+        )
     except (OSError, FixtureLockfileError, ValueError) as error:
         report(
             sys.stderr,
@@ -279,8 +281,7 @@ def validate_all(
 ) -> int:
     """Validate every covered manifest offline, then write the receipt.
 
-    No receipt is written unless every manifest validated on stable inputs, so
-    a partial or racing run leaves nothing reusable.
+    No receipt is written unless every manifest validated on stable inputs.
 
     Returns
     -------
@@ -299,7 +300,7 @@ def validate_all(
     final = _current_evidence(context, covered)
     if final is None:
         return 1
-    if final != evidence:
+    if final != (evidence, fingerprint):
         report(
             sys.stderr,
             "fixture cache inputs changed during validation; no receipt written",

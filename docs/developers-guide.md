@@ -5013,19 +5013,20 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   only while those inputs and its own entry still match; the owner compares
   each manifest's pre- and post-fetch evidence and a size/modification/change
   fingerprint of every manifest and lockfile with the values it intends to
-  publish, and writes nothing unless the whole set matches. The Makefile also
-  exports the token, generates it per invocation, and starts a watcher that
-  removes the receipt when make exits, so a failed run leaves nothing reusable;
-  the watcher must acknowledge readiness before the owner reports success, and
-  a watcher that cannot start or exits first removes the receipt and fails the
-  run. A direct `cargo nextest run`, the coverage lanes, and the mutation lane
-  have no receipt, so their setup commands run the same locked, offline fetch
-  as before. A missing, unreadable, or mismatched receipt revalidates offline
-  rather than skipping. Every build or test Cargo command the suite runs after
-  the prefetch passes `--offline` explicitly, because `.cargo/config.toml`'s
-  `[env]` default does not apply to the outer Cargo. The validation emits a
-  `fixture-cache-validation-metrics:` record whose `elapsed_ms` covers only
-  that validation, not nested compilation, compile admission, or the test runs.
+  publish, rechecks both at the end, and writes nothing unless the whole set
+  matches. The Makefile also exports the token, generates it per invocation,
+  and starts a watcher that removes the receipt when make exits, so a failed
+  run leaves nothing reusable; the watcher must acknowledge readiness before
+  the owner reports success, and a watcher that cannot start or exits first
+  removes the receipt and fails the run. A direct `cargo nextest run`, the
+  coverage lanes, and the mutation lane have no receipt, so their setup
+  commands run the same locked, offline fetch as before. A missing, unreadable,
+  or mismatched receipt revalidates offline rather than skipping. Every build
+  or test Cargo command the suite runs after the prefetch passes `--offline`
+  explicitly, because `.cargo/config.toml`'s `[env]` default does not apply to
+  the outer Cargo. The validation emits a `fixture-cache-validation-metrics:`
+  record whose `elapsed_ms` covers only that validation, not nested
+  compilation, compile admission, or the test runs.
 - Keep the two mechanisms apart: `make check-fixture-lockfiles` proves a
   lockfile still resolves against a full, online registry view and never passes
   `--offline` (a lockfile that only resolves from a partial cache would hide
