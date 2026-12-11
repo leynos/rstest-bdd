@@ -284,17 +284,15 @@ fn run_generated_test(
     fs::create_dir_all(&tests_dir)?;
     let path = tests_dir.join(format!("{name}.rs"));
     fs::write(&path, source)?;
-    // Build into a target of this check's own, not the shared trybuild target:
-    // a preparation family stamps the whole trybuild tree, so writing build
-    // directories there would invalidate a sibling family's stamp. A dedicated
-    // target also keeps the nested-rebuild suite's `cargo clean -p` in the
-    // workspace target from evicting this graph mid-check. The preparation
-    // compiles both sources here, so the timed assertions start from a warm
-    // graph rather than rebuilding it inside their deadline.
-    let Some(workspace_target) = root.parent().and_then(Path::parent).and_then(Path::parent) else {
-        return Err(std::io::Error::other("the generated crate has no workspace target").into());
-    };
-    let target_dir = workspace_target.join("tests").join("generated-check");
+    // Build into the sibling target the family's stamp vouches for. It is
+    // outside the shared trybuild tree, so writing check-mode units there
+    // would invalidate a sibling family's stamp; it is also outside the
+    // workspace target, so the nested-rebuild suite's `cargo clean -p` cannot
+    // evict it. The preparation compiles both sources here, and the stamp
+    // records the target's outputs, so an eviction refuses admission and the
+    // preparation rebuilds rather than the timed assertion paying for a cold
+    // graph.
+    let target_dir = preparation::check_target_root()?;
     let mut command = Command::new(env!("CARGO"));
     // The filtered environment drops `CARGO_MAKEFLAGS`, whose jobserver a
     // nested process cannot open, and the outer crate's `CARGO_PKG_*` values.
@@ -326,12 +324,11 @@ fn run_generated_test(
 
 /// Compile both generated scenarios in test mode and check the outcomes.
 ///
-/// The preparation calls this to warm the check's target, which is separate
-/// from the shared trybuild and workspace targets, and to fail early when the
-/// generated crate's test-mode graph is unusable; it passes its own longer
-/// command bound because that build may be cold. The timed test calls it
-/// again for the same assertions with [`CHECK_TIMEOUT`], which a warm graph
-/// meets comfortably.
+/// The preparation calls this to warm the check's target, which this family's
+/// stamp also records, and to fail early when the generated crate's test-mode
+/// graph is unusable; it passes its own longer command bound because that
+/// build may be cold. The timed test calls it again for the same assertions
+/// with [`CHECK_TIMEOUT`], which a warm graph meets comfortably.
 fn compile_generated_test_mode(
     root: &Path,
     timeout: Duration,

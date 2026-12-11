@@ -13,11 +13,14 @@
 //! preparation fails immediately naming the preparation command rather than
 //! spending its deadline on a cold build.
 //!
-//! The same preparation compiles the two test-mode sources into the dedicated
-//! target the test-mode assertion uses. That target is neither the shared
-//! trybuild tree nor the workspace target, so warming it here cannot disturb a
-//! sibling family's stamp or be disturbed by the nested-rebuild suite's
-//! `cargo clean -p`.
+//! The same preparation compiles the two test-mode sources into a sibling
+//! target that the family's stamp also records. Naming it in the tree's
+//! artefact directories is what makes an eviction refuse admission — and the
+//! unconditional preparation run its closure again — instead of letting the
+//! timed assertion rebuild the graph inside its deadline. The target is
+//! outside the shared trybuild tree, so a sibling family's stamp is untouched,
+//! and outside the workspace target, so the nested-rebuild suite's
+//! `cargo clean -p` cannot evict it.
 
 use std::io;
 
@@ -58,6 +61,13 @@ const PROBE: &str = "tests/fixtures_macros/scenario_attributes_tokio.rs";
 /// trust.
 const COMPILE_FAIL_PROBE: &str = "tests/fixtures_macros/scenario_harness_tokio_async_rejected.rs";
 
+/// Name of the target the test-mode check compiles into.
+///
+/// The sibling-target rule resolves this beside the shared trybuild root, so
+/// the timed case and the family's stamp describe `<target>/tests/<name>`
+/// without either spelling the workspace target's layout.
+const CHECK_TARGET_NAME: &str = "generated-check";
+
 /// The trybuild tree this test binary prepares.
 pub(super) fn tree() -> TrybuildTree {
     TrybuildTree::new(
@@ -66,11 +76,25 @@ pub(super) fn tree() -> TrybuildTree {
         FAMILY,
         variant(),
     )
+    .vouching_for_sibling_target(CHECK_TARGET_NAME)
 }
 
 /// The generated crate's directory under the shared trybuild root.
 pub(super) fn generated_crate_root() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
     tree().generated_crate_root()
+}
+
+/// The target the generated test-mode sources compile into.
+///
+/// This is the sibling target the family's stamp also vouches for, so the
+/// timed check and the admission gate name the same directory.
+pub(super) fn check_target_root() -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let Some(root) = tree().sibling_target_root()? else {
+        return Err(
+            std::io::Error::other("the Tokio trybuild tree declares no sibling target").into(),
+        );
+    };
+    Ok(root)
 }
 
 /// The feature selection this binary was built with.
@@ -113,7 +137,9 @@ pub(super) fn prepare() -> io::Result<PreparationSummary> {
     // Warm the target the test-mode assertion compiles into, so that assertion
     // never folds a cold build of the generated crate's graph into its own
     // deadline. Running the same checks here also proves the graph usable
-    // before the timed test is admitted.
+    // before the timed test is admitted, and the stamp written afterwards
+    // records those outputs, so an eviction refuses admission instead of
+    // reaching the assertion.
     let generated_root =
         generated_crate_root().map_err(|error| io::Error::other(error.to_string()))?;
     super::compile_generated_test_mode(&generated_root, nested_cargo::PREPARATION_COMMAND_TIMEOUT)
