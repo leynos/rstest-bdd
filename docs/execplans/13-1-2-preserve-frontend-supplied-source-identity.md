@@ -6,9 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: IMPLEMENTED — EP-M1 to EP-M4 are complete and committed on
-`13-1-2-preserve-frontend-supplied-source-identity`, and the closing gate runs
-and PR babysit are in progress. Approved by the user on 2026-12-08; revised
+Status: COMPLETE — EP-M1 to EP-M4 are implemented, committed, and validated on
+`13-1-2-preserve-frontend-supplied-source-identity`; the close evidence is
+recorded in `Progress` and the decision log, and the hosted and review checks
+are recorded on the pull request. Approved by the user on 2026-12-08; revised
 after the expert-panel review (D12) and rebased onto `origin/main` at
 `d170154d` (D14-D20).
 
@@ -344,10 +345,23 @@ conflict in `Decision log`, and escalate.
   All are repaired in this round; D24 records the scope breach and D25 the
   repairs. Scope re-measured on `81c9d2d8` against the post-rebase merge-base
   `d170154d`: 40 files changed, 3,796 insertions, 543 deletions, so **3,253 net
-  added lines** excluding this plan. The repair commit then measured 40 files,
-  3,918 insertions, and 545 deletions, so **3,373 net added lines**. That
-  exceeds the 3,000-line tolerance by 373 lines (12.4%); see D24.
-- [ ] EP-M4: documentation, roadmap, and close.
+  added lines** excluding this plan. The review-repair commit measured 40
+  files, 3,918 insertions, and 545 deletions, so **3,373 net added lines**. The
+  assessment-repair revision measured 40 files, 4,033 insertions, and 545
+  deletions, so **3,488 net added lines**. That exceeds the 3,000-line
+  tolerance by 488 lines (16.3%); see D24.
+- [x] (2026-12-11) ExecPlan assessment round. CodeRabbit's completeness and
+  correctness assessment on `34a57bdc` found one documentation defect and three
+  evidence gaps: the guides promised a plan path for every step failure although
+  `StepAmbiguous` renders its stored registry message; the corruption controls
+  called the predicates directly rather than the composed checker; SRC-7's
+  folded-failure and unlocated-step rendering decoys and SRC-8's non-ASCII path
+  row were missing; and the ambiguous fixture's `FailureKind` did not pin the
+  error variant. D26 records the repairs; the PR body records D24's scope
+  escalation.
+- [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
+  repairs passed the local gates; hosted checks and review convergence are
+  recorded on the pull request.
 
 ## Surprises & discoveries
 
@@ -788,22 +802,23 @@ conflict in `Decision log`, and escalate.
 - D24. The scope tolerance is breached, and how it is escalated. Measured on
   `81c9d2d8` against the post-rebase merge-base `d170154d`, excluding this
   plan: 40 files changed, 3,796 insertions, 543 deletions, so 3,253 net added
-  lines. The review-repair commit measures 40 files, 3,918 insertions, and 545
-  deletions, so 3,373 net added lines. The file count is at, not over, the
-  40-file tolerance; the line count exceeds 3,000 by 373 (12.4%). CodeRabbit's
-  review measured 3,043 net lines at an earlier revision; the CodeScene-driven
-  module split and this repair round added the remainder. The breach is real
-  and is not explained away: the plan's tolerance was to be re-measured at
-  every milestone boundary, and the first recorded measurement is this one.
-  Decision: escalate to the user in the PR body and the final report, and
-  continue delivery under the user's standing instruction to take the PR to
-  equilibrium. No scope cut is taken now: the excess is the evidence the plan
-  mandates (the executed-run matrix, the located property dimension with its
-  controls and witnesses, the compile-time tripwire, and the module splits
-  those gates required), so trimming it would remove acceptance evidence rather
-  than spare work. If the user's review of the escalation requires a smaller
-  deliverable, the property dimension is the separable piece; nothing in the
-  runtime change depends on it.
+  lines. The review-repair commit measured 40 files, 3,918 insertions, and 545
+  deletions, so 3,373 net added lines; the assessment-repair revision measured
+  40 files, 4,033 insertions, and 545 deletions, so 3,488 net added lines. The
+  file count is at, not over, the 40-file tolerance; the line count exceeds
+  3,000 by 488 (16.3%). CodeRabbit's review measured 3,043 net lines at an
+  earlier revision; the CodeScene-driven module split and the two repair rounds
+  added the remainder. The breach is real and is not explained away: the plan's
+  tolerance was to be re-measured at every milestone boundary, and the first
+  recorded measurement is this one. Decision: escalate to the user in the PR
+  body and the final report, and continue delivery under the user's standing
+  instruction to take the PR to equilibrium. No scope cut is taken now: the
+  excess is the evidence the plan mandates (the executed-run matrix, the
+  located property dimension with its controls and witnesses, the compile-time
+  tripwire, and the module splits those gates required), so trimming it would
+  remove acceptance evidence rather than spare work. If the user's review of
+  the escalation requires a smaller deliverable, the property dimension is the
+  separable piece; nothing in the runtime change depends on it.
 
 - D25. Review-repair round on `81c9d2d8`. (a) The tripwire's four named
   helpers and their address-taking test are replaced by anonymous `const _`
@@ -821,6 +836,20 @@ conflict in `Decision log`, and escalate.
   path or the scenario's, while a forced skip or an empty plan renders none, and
   `scenario_path()` is the accessor for the document. (e) The scope
   measurement and its escalation are recorded in `Progress` and D24.
+
+- D26. The ExecPlan assessment's findings and their repairs. (a) The guides
+  now record that an ambiguous-step failure renders the registry's stored
+  message and names no plan path, which is D14's exception; the users' guide's
+  rendered-coordinate sentence says the same. (b) `source_controls` now pairs
+  one real forced-skip run with projections corrupted in one dimension each and
+  runs them through `check_sourced` and `check_fold`, asserting the
+  stage-specific message so a removed or miswired stage fails the control;
+  `check_fold` is crate-visible for that control. (c) `rendering.rs` gains the
+  folded-failure and unlocated-step decoy rows SRC-7 names. (d) The SRC-8
+  verbatim table gains a non-ASCII path row. (e) The ambiguous fixture row now
+  asserts `ExecutionError::StepAmbiguous` as well as `FailureKind::Other`. (f)
+  The PR body records D24's scope escalation. (g) EP-M4 is checked and the
+  status is COMPLETE after these repairs passed the local gates.
 
 ## Outcomes & retrospective
 
@@ -1757,6 +1786,14 @@ host-bound full-suite constraint and D22-D23 the implementation notes.
 four anonymous `const _` items (D25a); message-less assertions and doctests
 named by review carry diagnostics (D25b); the guides' SRC-coverage, fixed-seed,
 and rendered-path claims are corrected (D25c-D25d); and the scope measurement,
-its 373-line breach, and its escalation are recorded in `Progress` and D24.
+its 488-line breach, and its escalation are recorded in `Progress` and D24.
 Effect on remaining work: no behaviour change; delivery continues to review
 equilibrium.
+
+2026-12-11, revision 12: assessment repairs. Changed: the guides record the
+ambiguous-step exception to rendered paths; the source controls run corrupted
+projections through the composed checker; SRC-7's folded-failure and
+unlocated-step decoys and SRC-8's non-ASCII path row are added; and the
+ambiguous fixture pins `ExecutionError::StepAmbiguous` (D26). Effect on
+remaining work: EP-M4 is checked and the status is COMPLETE after these repairs
+passed the local gates; the PR body carries D24's scope escalation.

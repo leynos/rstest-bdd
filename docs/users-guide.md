@@ -2641,9 +2641,11 @@ leave no way to tell which was primary.
 `ScenarioFailure` implements `Display` and `std::error::Error`, so the
 `println!` above is the whole of what a reporter needs for a failed step. Both
 it and `ScenarioOutcome` render the failing step's path when it has one, and
-the scenario's path otherwise. A forced skip or an empty plan renders no path;
-read the document from the source-identity accessors below. Neither ever reads
-a path back out of a runtime error.
+the scenario's path otherwise. An ambiguous-step failure is the exception: its
+stored registry message is rendered unchanged and names no plan path. A forced
+skip or an empty plan renders no path either; read the document from
+`terminal_source()` or `scenario_path()` below. Neither ever reads a path back
+out of a runtime error.
 
 ### Reading a failure's source identity
 
@@ -2705,8 +2707,9 @@ destructuring it. `FailureSite::Step(index)` and
 `FailureSite::ForcedSkip(index)` name `plan.steps()[index]`, which is the join
 key for a frontend that keeps a richer source map — byte ranges, for example —
 without forcing that map into `SourceLocation`. Rendered messages carry the
-path but not the line or column until the source-neutral message lands; read
-the accessors for coordinates.
+step or scenario path but not the line or column until the source-neutral
+message lands; an ambiguous-step message carries no plan path at all, so read
+the accessors for every coordinate.
 
 ### Deciding whether a run passes a suite
 

@@ -175,7 +175,10 @@ fn check_identity(case: &LocatedCase, outcome: &ScenarioOutcome) -> Result<(), T
 }
 
 /// SRC-4: the fold moves the terminal location and the identity onto the failure.
-fn check_fold(case: &LocatedCase, outcome: &ScenarioOutcome) -> Result<(), TestCaseError> {
+pub(crate) fn check_fold(
+    case: &LocatedCase,
+    outcome: &ScenarioOutcome,
+) -> Result<(), TestCaseError> {
     let Err(failure) = outcome.clone().into_harness_result() else {
         return Ok(());
     };

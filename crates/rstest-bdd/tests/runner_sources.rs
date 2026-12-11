@@ -121,6 +121,16 @@ fn assert_classification(outcome: &ScenarioOutcome, terminal: Terminal, case: Ca
             eq(Some(kind))
         );
     }
+    if terminal == Terminal::Ambiguous {
+        let error = outcome.failure().and_then(ScenarioFailure::error);
+        assert!(
+            matches!(
+                error,
+                Some(rstest_bdd::ExecutionError::StepAmbiguous { .. })
+            ),
+            "the ambiguous fixture must resolve to StepAmbiguous, not merely to a failure classified `Other` ({case:?}): {error:?}",
+        );
+    }
 }
 
 /// Assert every record keeps the coordinate its own invocation supplied.
@@ -235,14 +245,15 @@ fn both_runners_produce_equal_outcomes(
 ///
 /// The `.feature` path is the row a normalizing implementation is most tempted
 /// to treat specially; the `./` and backslash rows catch separator rewriting;
-/// the spaces and the URN catch an implementation that assumes a filesystem
-/// name. The coordinates at the boundaries catch a renumbering from zero or a
-/// saturation to a smaller width.
+/// the spaces, the non-ASCII path, and the URN catch an implementation that
+/// assumes an ASCII filesystem name. The coordinates at the boundaries catch a
+/// renumbering from zero or a saturation to a smaller width.
 #[rstest]
 #[case::feature_path("tests/features/legacy.feature", 1, Some(1))]
 #[case::dot_relative("./notes/./demo.md", 7, Some(3))]
 #[case::backslashes("notes\\windows\\demo.md", 12, None)]
 #[case::spaces("notes/a file with spaces.md", 43, Some(9))]
+#[case::non_ascii_path("notes/日本語-é.md", 8, Some(2))]
 #[case::urn("urn:example:doc-7", u32::MAX, Some(u32::MAX))]
 fn paths_and_columns_are_preserved_verbatim(
     #[case] path: &'static str,

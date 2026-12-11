@@ -312,3 +312,45 @@ fn the_rendered_failure_takes_its_path_from_the_plan_not_the_error() {
         "and it does not carry the error's own copy, which is the source INV-7 forbids reading back — `{rendered}`",
     );
 }
+
+/// A folded failure's rendering takes the plan's path, not the error's (SRC-7).
+///
+/// The outcome test above covers a failure read through `ScenarioOutcome`. The
+/// fold hands the caller a `ScenarioFailure` directly, and that is the value a
+/// harness renders when `into_harness_result` fails, so the same decoy has to
+/// be refused there too.
+#[test]
+fn the_rendered_folded_failure_takes_its_path_from_the_plan_not_the_error() {
+    let failure = ScenarioFailure::step(identity(), 0, decoy_error(0), Some(at(SPEC_PATH, 7)));
+
+    let rendered = format!("{failure}");
+    assert!(
+        rendered.contains(SPEC_PATH),
+        "the folded failure renders the plan's path — `{rendered}`",
+    );
+    assert!(
+        !rendered.contains(DECOY_PATH),
+        "and never the error's own copy — `{rendered}`",
+    );
+}
+
+/// A failure with no step location renders the scenario's path (SRC-7).
+///
+/// `terminal_source()` is `None` here, so the fallback is the scenario
+/// identity's document. The decoy error is the control: a rendering that read
+/// the error instead would print its path, and one that printed nothing would
+/// fail the first assertion.
+#[test]
+fn the_rendered_failure_without_a_step_location_names_the_scenario() {
+    let failure = ScenarioFailure::step(identity(), 0, decoy_error(0), None);
+
+    let rendered = format!("{failure}");
+    assert!(
+        rendered.contains(PROSE_PATH),
+        "the folded failure falls back to the scenario's path — `{rendered}`",
+    );
+    assert!(
+        !rendered.contains(DECOY_PATH),
+        "and never the error's own copy — `{rendered}`",
+    );
+}

@@ -5511,11 +5511,12 @@ once from the plan, and `ScenarioFailure` is opaque: a step failure stores the
 failing invocation's `SourceLocation`, a forced skip stores the whole
 `ScenarioSkip`, and both expose `step_source()`. `scenario_path()` and
 `scenario_line()` are on both types. `Display` renders a step failure's step
-path when present and the scenario path otherwise; a forced skip or an empty
-plan renders no path, so read the document from `scenario_path()`. Neither
-`Display` reads a path out of an `ExecutionError`, and no accessor derives one
-by parsing an error string. Branch on `failure.site()` when the kind of failure
-matters.
+path when present and the scenario path otherwise; an ambiguous-step failure is
+the exception, rendering the registry's stored message with no plan path. A
+forced skip or an empty plan renders no path, so read the document from
+`scenario_path()`. Neither `Display` reads the plan's path out of an
+`ExecutionError`, and no accessor derives one by parsing an error string.
+Branch on `failure.site()` when the kind of failure matters.
 
 `crates/rstest-bdd/src/execution/error/shape_tests.rs` destructures every
 released runtime-error shape without `..`. If it fails to compile, a variant or
