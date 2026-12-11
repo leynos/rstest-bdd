@@ -81,8 +81,9 @@ absent, and one that cannot be parsed is reported rather than read as absent.
 The timed gate and the ownership regression read the record. Under nextest a
 miss is refused with the preparation command, because a timed test in its own
 process cannot prepare without paying the cost the preparation exists to keep
-out of it. Under plain `cargo test` the miss resolves both queries live and
-stores the result, matching that runner's documented lazy preparation.
+out of it. Under plain `cargo test` the graph is always resolved live: no stamp
+check precedes that read, and the resolved toolchain is not part of the key, so
+a cached closure must not stand in for the current compiler.
 `make prepare-nested-fixtures` is unchanged: it runs the same preparation test,
 which now also writes the record.
 

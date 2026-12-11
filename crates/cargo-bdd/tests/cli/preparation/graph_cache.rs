@@ -121,28 +121,33 @@ where
     Ok(graph)
 }
 
-/// Admit or resolve the graph from the family's resolved inputs.
+/// Admit the graph under nextest, or always resolve it under `cargo test`.
+///
+/// Under nextest the preparation test has already written the record and a
+/// stale stamp refuses the assertion, so a cache hit is safe. Under plain
+/// `cargo test` no stamp check precedes this read, and the toolchain identity
+/// is not part of the key: a global rustup default change would otherwise let
+/// a cached closure describe the new toolchain to a preparation that then
+/// stamps it. Resolving live costs two bounded queries on a runner with no
+/// assertion period, which is the safety that path can afford.
 ///
 /// # Errors
 ///
-/// As [`load_or_resolve`], [`utf8_root`], and [`live::resolve_live`]'s errors
-/// on the lazy path.
+/// As [`load_or_resolve`], [`refresh`], [`utf8_root`], and
+/// [`live::resolve_live`]'s errors.
 pub(super) fn load_or_refresh(
     inputs: &Inputs,
     budget: Budget,
     under_nextest: bool,
 ) -> Result<FixtureGraph> {
-    let target_root = utf8_root(&inputs.1)?;
-    let key = record_key(inputs)?;
-    load_or_resolve(&target_root, &key, under_nextest, || {
-        let graph = live::resolve_live(&inputs.0, budget)?;
-        // The queries ran after the caller hashed the inputs. If an edit
-        // landed in between, `graph` describes the new inputs while `key`
-        // names the old ones; publishing it would let the old key later
-        // admit the wrong graph. Recompute before the store below.
-        record::ensure_key_stable(&key, inputs)?;
-        Ok(graph)
-    })
+    if under_nextest {
+        let target_root = utf8_root(&inputs.1)?;
+        let key = record_key(inputs)?;
+        return load_or_resolve(&target_root, &key, true, || {
+            live::resolve_live(&inputs.0, budget)
+        });
+    }
+    refresh(inputs, budget)
 }
 
 /// Resolve the graph live and store it, without consulting the cache.
