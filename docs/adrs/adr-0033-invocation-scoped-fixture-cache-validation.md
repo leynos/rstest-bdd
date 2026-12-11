@@ -5,8 +5,8 @@
 Accepted (2026-12-10): one `make test` invocation validates the locked, offline
 fixture package cache once and hands its Nextest children an invocation-scoped
 receipt. Setup commands reuse the receipt only while the resolved Cargo home,
-every covered manifest, and every covered lockfile still match; every other
-case revalidates offline.
+the Cargo configuration, every covered manifest, and every covered lockfile
+still match; every other case revalidates offline.
 
 ## Date
 
@@ -75,9 +75,13 @@ every consumer compares it with the inputs it is about to rely on.
 its first Nextest invocation, by running the locked offline fetch for each and
 then writing an atomic JSON receipt. The receipt records a schema version, the
 resolved Cargo home, a random per-invocation token, a digest over every
-workspace and local path-dependency manifest, and, for each covered manifest,
-the repository-relative POSIX path and SHA-256 digest of both the manifest and
-its sibling `Cargo.lock`.
+workspace and local path-dependency manifest, a digest of the repository's and
+Cargo home's configuration files, and, for each covered manifest, the
+repository-relative POSIX path and SHA-256 digest of both the manifest and its
+sibling `Cargo.lock`. The configuration matters because source replacement,
+registry, and environment settings can change how the same locked package set
+is fetched; ignoring it would let a receipt vouch for a resolution the changed
+configuration no longer supports.
 
 The Makefile derives one receipt path and one random token per invocation and
 attaches both to the `test` target as target-specific exported variables.
@@ -93,16 +97,17 @@ the same token.
 Each of the nine Nextest setup commands now invokes
 `scripts/validate_fixture_cache.py --setup-command --manifest-path <manifest>`.
 The validator loads the receipt named by `RSTEST_BDD_FIXTURE_CACHE_RECEIPT` and
-compares the recorded Cargo home, invocation token, and workspace digest, then
-the entry for the one manifest the command covers: its path, its digest, and
-its sibling lockfile's path and digest. On a match it exits without launching
-Cargo. On absence, malformation, or any mismatch it prints the reason and runs
-the same `cargo fetch --locked --offline --manifest-path <manifest>` the setup
-script ran before. A changed entry for a different manifest does not affect
-this command, because that manifest's own setup command owns its evidence; the
-owner compares the whole set before it writes the receipt, so a partial
-validation cannot produce one. No path through the validator skips that fetch
-without matching evidence, and no path reaches the network.
+compares the recorded Cargo home, invocation token, workspace digest, and
+configuration digest, then the entry for the one manifest the command covers:
+its path, its digest, and its sibling lockfile's path and digest. On a match it
+exits without launching Cargo. On absence, malformation, or any mismatch it
+prints the reason and runs the same
+`cargo fetch --locked --offline --manifest-path <manifest>` the setup script
+ran before. A changed entry for a different manifest does not affect this
+command, because that manifest's own setup command owns its evidence; the owner
+compares the whole set before it writes the receipt, so a partial validation
+cannot produce one. No path through the validator skips that fetch without
+matching evidence, and no path reaches the network.
 
 The manifest set is `discover_prefetched_manifests` in
 `fixture_lockfile_discovery.py`: the workspace root plus every discovered

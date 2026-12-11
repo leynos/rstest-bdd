@@ -5008,18 +5008,19 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   receipt (`scripts/validate_fixture_cache.py`,
   [ADR-0033](adrs/adr-0033-invocation-scoped-fixture-cache-validation.md)). The
   receipt records the resolved Cargo home, a random per-invocation token, a
-  digest over every workspace and local path-dependency manifest, and the
-  SHA-256 of every covered manifest and lockfile. Each setup command reuses it
-  only while those inputs and its own entry still match; the owner compares
-  each manifest's pre- and post-fetch evidence and a size/modification/change
-  fingerprint of every manifest and lockfile with the values it intends to
-  publish, rechecks both at the end, and writes nothing unless the whole set
-  matches. The Makefile also exports the token, generates it per invocation,
-  and starts a watcher that removes the receipt when make exits, so a failed
-  run leaves nothing reusable; the watcher must acknowledge readiness before
-  the owner reports success, and a watcher that cannot start or exits first
-  removes the receipt and fails the run. A direct `cargo nextest run`, the
-  coverage lanes, and the mutation lane have no receipt, so their setup
+  digest over every workspace and local path-dependency manifest, a digest of
+  the repository's and Cargo home's configuration files, and the SHA-256 of
+  every covered manifest and lockfile. Each setup command reuses it only while
+  those inputs and its own entry still match; the owner compares each
+  manifest's pre- and post-fetch evidence and a size/modification/change
+  fingerprint of every manifest, lockfile, and config file with the values it
+  intends to publish, rechecks both at the end, and writes nothing unless the
+  whole set matches. The Makefile also exports the token, generates it per
+  invocation, and starts a watcher that removes the receipt when make exits, so
+  a failed run leaves nothing reusable; the watcher must acknowledge readiness
+  before the owner reports success, and a watcher that cannot start or exits
+  first removes the receipt and fails the run. A direct `cargo nextest run`,
+  the coverage lanes, and the mutation lane have no receipt, so their setup
   commands run the same locked, offline fetch as before. A missing, unreadable,
   or mismatched receipt revalidates offline rather than skipping. Every build
   or test Cargo command the suite runs after the prefetch passes `--offline`

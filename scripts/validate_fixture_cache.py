@@ -43,18 +43,23 @@ import time
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_inputs import (
+    InputFingerprint,
+    cargo_config_digest,
+    covered_manifests,
+    input_fingerprint,
+)
 from fixture_cache_receipt import (
     INVOCATION_TAG_ENV_VAR,
     RECEIPT_ENV_VAR,
     CacheReceipt,
-    InputFingerprint,
     ManifestDigest,
     cache_environment,
-    input_fingerprint,
     manifest_digest,
     manifest_entry,
     manifest_receipt_mismatch,
     receipt_for_manifests,
+    resolve_cargo_home,
     workspace_digest,
 )
 from fixture_cache_receipt_io import ReceiptError, load_receipt
@@ -70,7 +75,6 @@ from fixture_cache_reporting import (
     write_validated_receipt,
 )
 from fixture_lockfile_cargo import fetch_fixture_dependencies_offline
-from fixture_lockfile_discovery import discover_prefetched_manifests
 from fixture_lockfile_reporting import FixtureLockfileError
 
 if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
@@ -124,23 +128,6 @@ def reusable_receipt(
     return (recorded, "") if reason is None else (None, reason)
 
 
-def _covered_manifests(
-    context: ValidationContext, manifests: cabc.Sequence[Path] | None
-) -> list[Path]:
-    """Return the manifests this run validates, in discovery order.
-
-    Returns
-    -------
-    list[Path]
-        The covered manifests.
-    """
-    return (
-        list(manifests)
-        if manifests is not None
-        else discover_prefetched_manifests(context.root)
-    )
-
-
 def _prepare_evidence(
     context: ValidationContext, manifests: cabc.Sequence[Path] | None
 ) -> tuple[list[Path], CacheReceipt, InputFingerprint] | None:
@@ -159,11 +146,12 @@ def _prepare_evidence(
         )
         return None
     try:
-        covered = _covered_manifests(context, manifests)
+        covered = covered_manifests(context.root, manifests)
+        cargo_home = resolve_cargo_home(context.env)
         return (
             covered,
             receipt_for_manifests(context.root, context.env, covered),
-            input_fingerprint(context.root),
+            input_fingerprint(context.root, cargo_home),
         )
     except (OSError, FixtureLockfileError, ValueError) as error:
         report(sys.stderr, f"fixture cache evidence could not be read: {error}")
@@ -172,18 +160,21 @@ def _prepare_evidence(
 
 def _evidence_snapshot(
     context: ValidationContext, manifest: Path
-) -> tuple[ManifestDigest, str, InputFingerprint]:
+) -> tuple[ManifestDigest, str, str, InputFingerprint]:
     """Return the digests and write metadata that decide *manifest*.
 
     Returns
     -------
-    tuple[ManifestDigest, str, InputFingerprint]
-        The manifest and workspace digests plus every input's write metadata.
+    tuple[ManifestDigest, str, str, InputFingerprint]
+        The manifest, workspace, and Cargo configuration digests plus every
+        input's write metadata.
     """
+    cargo_home = resolve_cargo_home(context.env)
     return (
         manifest_digest(context.root, manifest),
         workspace_digest(context.root),
-        input_fingerprint(context.root),
+        cargo_config_digest(context.root, cargo_home),
+        input_fingerprint(context.root, cargo_home),
     )
 
 
@@ -208,7 +199,12 @@ def _validate_one(
     expected_entry = manifest_entry(evidence, relative)
     if expected_entry is None:
         return error_result(f"fixture cache evidence does not cover {manifest}\n")
-    expected = (expected_entry, evidence.workspace_sha256, fingerprint)
+    expected = (
+        expected_entry,
+        evidence.workspace_sha256,
+        evidence.config_sha256,
+        fingerprint,
+    )
     try:
         before = _evidence_snapshot(context, manifest)
     except (OSError, ValueError, FixtureLockfileError) as error:
@@ -263,7 +259,7 @@ def _current_evidence(
     try:
         return (
             receipt_for_manifests(context.root, context.env, manifests),
-            input_fingerprint(context.root),
+            input_fingerprint(context.root, resolve_cargo_home(context.env)),
         )
     except (OSError, FixtureLockfileError, ValueError) as error:
         report(

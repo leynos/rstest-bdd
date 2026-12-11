@@ -245,6 +245,15 @@ excluded from every size budget.
       remaining ask, a guarantee against a writer that restores content and
       every timestamp, is documented as the fingerprint's bound rather than
       claimed.
+- [x] (2026-12-11) The final CLI pass found that Cargo configuration was not
+      receipt evidence: a `.cargo/config.toml` or Cargo home config edit could
+      leave a receipt reusable although source replacement or registry
+      settings had changed. A new `fixture_cache_inputs.py` owns the
+      configuration digest, the shared file digest, the write fingerprint, and
+      the covered-manifest query. The receipt records `config_sha256` (schema
+      version 3), setup commands reject a configuration mismatch, the
+      fingerprint covers config files, and tests cover repository and home
+      configuration changes end to end.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -399,6 +408,11 @@ excluded from every size budget.
   `OpenProcess(SYNCHRONIZE)` and `WaitForSingleObject` there, behind the same
   `process_alive` interface, and the Linux tests drive the Win32 path with a
   fake kernel32 so the branch is exercised on every platform.
+- **D14: the Cargo configuration is receipt evidence.** The repository's
+  `.cargo/config.toml`/`config` and the Cargo home's equivalents can change
+  source replacement, registries, and environment defaults, so the receipt
+  records their digest and a setup command rejects a mismatch. The write
+  fingerprint covers them too, and the receipt schema rises to version 3.
 
 ## Outcomes & retrospective
 

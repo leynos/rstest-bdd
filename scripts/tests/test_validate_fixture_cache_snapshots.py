@@ -14,13 +14,10 @@ import dataclasses
 import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the racing runner builds a stand-in result.
 import typing as typ
+from pathlib import Path
 
-from fixture_cache_receipt import (
-    CacheReceipt,
-    InputFingerprint,
-    input_fingerprint,
-    receipt_for_manifests,
-)
+from fixture_cache_inputs import InputFingerprint, input_fingerprint
+from fixture_cache_receipt import CacheReceipt, receipt_for_manifests
 from fixture_cache_test_support import RecordingRunner, context_for, receipt_for
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from validate_fixture_cache import (
@@ -33,7 +30,6 @@ from validate_fixture_cache import (
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
     import pytest
 
@@ -50,7 +46,7 @@ def test_validate_one_refuses_a_missing_before_snapshot(
         context,
         synthetic_repo / "Cargo.toml",
         evidence,
-        input_fingerprint(synthetic_repo),
+        input_fingerprint(synthetic_repo, Path(cargo_home)),
     )
 
     assert result is not None, "the validation must return a result"
@@ -71,7 +67,7 @@ def test_validate_one_refuses_evidence_that_omits_the_manifest(
         context,
         synthetic_repo / "Cargo.toml",
         dataclasses.replace(evidence, manifests=()),
-        input_fingerprint(synthetic_repo),
+        input_fingerprint(synthetic_repo, Path(cargo_home)),
     )
 
     assert result is not None, "the validation must return a result"
@@ -99,7 +95,7 @@ def test_validate_one_refuses_a_disappearing_after_snapshot(
         context,
         synthetic_repo / "Cargo.toml",
         evidence,
-        input_fingerprint(synthetic_repo),
+        input_fingerprint(synthetic_repo, Path(cargo_home)),
     )
 
     assert result is not None, "the validation must return a result"
@@ -124,7 +120,7 @@ def test_validate_one_reports_a_fixture_set_that_disappears(
         context,
         synthetic_repo / "Cargo.toml",
         evidence,
-        input_fingerprint(synthetic_repo),
+        input_fingerprint(synthetic_repo, Path(cargo_home)),
     )
 
     assert result is not None, "the validation must return a result"

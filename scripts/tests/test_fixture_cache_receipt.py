@@ -128,6 +128,26 @@ def test_a_changed_workspace_manifest_invalidates_the_per_manifest_evidence(
     assert "workspace" in reason, "the reason must name the dependency input"
 
 
+def test_a_changed_cargo_config_invalidates_the_evidence(
+    synthetic_repo: Path, cargo_home: str
+) -> None:
+    """Source replacement and registry settings are part of the resolution."""
+    config = synthetic_repo / ".cargo" / "config.toml"
+    config.parent.mkdir()
+    config.write_text("[net]\noffline = true\n", encoding="utf-8")
+    recorded = receipt_for(synthetic_repo, cargo_home)
+    wanted = manifest_digest(synthetic_repo, synthetic_repo / "Cargo.toml")
+    config.write_text("[net]\noffline = false\n", encoding="utf-8")
+
+    reason = manifest_receipt_mismatch(
+        recorded, environment_for(synthetic_repo, cargo_home), wanted
+    )
+
+    assert reason == "Cargo configuration changed", (
+        "a changed Cargo configuration must invalidate the receipt"
+    )
+
+
 def test_a_changed_invocation_token_invalidates_the_evidence(
     synthetic_repo: Path, cargo_home: str
 ) -> None:
@@ -276,6 +296,7 @@ def test_a_receipt_without_a_cargo_home_is_reported(tmp_path: Path) -> None:
             "schema_version": RECEIPT_SCHEMA_VERSION,
             "invocation_token": "token",
             "workspace_sha256": "0" * 64,
+            "config_sha256": "0" * 64,
             "manifests": [],
         }),
         encoding="utf-8",
@@ -300,6 +321,7 @@ def test_a_malformed_manifests_field_is_reported(
             "invocation_token": "token",
             "cargo_home": str(tmp_path / "cargo-home"),
             "workspace_sha256": "0" * 64,
+            "config_sha256": "0" * 64,
             "manifests": manifests,
         }),
         encoding="utf-8",

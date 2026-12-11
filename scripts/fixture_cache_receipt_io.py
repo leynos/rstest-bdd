@@ -115,6 +115,7 @@ def _receipt_from_document(document: object, path: Path) -> CacheReceipt:
         invocation_token=_string_field(document, "invocation_token", path),
         cargo_home=_string_field(document, "cargo_home", path),
         workspace_sha256=_string_field(document, "workspace_sha256", path),
+        config_sha256=_string_field(document, "config_sha256", path),
         manifests=tuple(
             _manifest_digest_from_document(entry, path) for entry in manifests
         ),

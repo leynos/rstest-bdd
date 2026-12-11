@@ -19,6 +19,7 @@ import hashlib
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_inputs import cargo_config_digest, file_sha256
 from fixture_lockfile_discovery import (
     discover_fixture_manifests,
     discover_prefetched_manifests,
@@ -39,7 +40,7 @@ RECEIPT_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_RECEIPT"
 INVOCATION_TAG_ENV_VAR = "RSTEST_BDD_FIXTURE_CACHE_TOKEN"
 
 #: Schema version of the receipt; bump it when a field's meaning changes.
-RECEIPT_SCHEMA_VERSION = 2
+RECEIPT_SCHEMA_VERSION = 3
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -64,6 +65,7 @@ class CacheReceipt:
     invocation_token: str
     cargo_home: str
     workspace_sha256: str
+    config_sha256: str
     manifests: tuple[ManifestDigest, ...]
 
 
@@ -78,6 +80,7 @@ class CacheEnvironment:
     cargo_home: Path
     invocation_token: str
     workspace_sha256: str
+    config_sha256: str
 
 
 def resolve_cargo_home(env: cabc.Mapping[str, str]) -> Path:
@@ -101,15 +104,6 @@ def resolve_cargo_home(env: cabc.Mapping[str, str]) -> Path:
     return (base / ".cargo").resolve()
 
 
-def _digest(path: Path) -> str:
-    """Return the SHA-256 hex digest of *path*'s bytes."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def manifest_digest(root: Path, manifest: Path) -> ManifestDigest:
     """Return the digest of *manifest* and its sibling ``Cargo.lock``.
 
@@ -129,9 +123,9 @@ def manifest_digest(root: Path, manifest: Path) -> ManifestDigest:
     lockfile = manifest.parent / "Cargo.lock"
     return ManifestDigest(
         manifest=manifest.relative_to(root).as_posix(),
-        manifest_sha256=_digest(manifest),
+        manifest_sha256=file_sha256(manifest),
         lockfile=lockfile.relative_to(root).as_posix(),
-        lockfile_sha256=_digest(lockfile),
+        lockfile_sha256=file_sha256(lockfile),
     )
 
 
@@ -165,43 +159,9 @@ def workspace_digest(root: Path) -> str:
     for path in workspace_manifest_paths(root):
         digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(_digest(path).encode("ascii"))
+        digest.update(file_sha256(path).encode("ascii"))
         digest.update(b"\0")
     return digest.hexdigest()
-
-
-#: The relative path, size, modification time, and change time of one input.
-type InputFingerprint = tuple[tuple[str, int, int, int], ...]
-
-
-def input_fingerprint(root: Path) -> InputFingerprint:
-    """Return the write metadata of every manifest and lockfile Cargo may read.
-
-    Content digests cannot see an edit that starts and ends between two reads.
-    Size and the nanosecond modification and change times move on any write, so
-    comparing this fingerprint around a fetch detects an edit that reverts to
-    its earlier content before the next digest is taken.
-
-    Returns
-    -------
-    InputFingerprint
-        Sorted ``(relative path, size, mtime_ns, ctime_ns)`` entries.
-    """
-    recorded: dict[str, tuple[int, int, int]] = {}
-    for manifest in iter_cargo_manifests(root):
-        for path in (manifest, manifest.parent / "Cargo.lock"):
-            if not path.is_file():
-                continue
-            metadata = path.stat()
-            recorded[path.relative_to(root).as_posix()] = (
-                metadata.st_size,
-                metadata.st_mtime_ns,
-                metadata.st_ctime_ns,
-            )
-    return tuple(
-        (name, size, modified, changed)
-        for name, (size, modified, changed) in sorted(recorded.items())
-    )
 
 
 def manifest_entry(receipt: CacheReceipt, relative: str) -> ManifestDigest | None:
@@ -218,12 +178,14 @@ def cache_environment(root: Path, env: cabc.Mapping[str, str]) -> CacheEnvironme
     Returns
     -------
     CacheEnvironment
-        The resolved Cargo home, invocation token, and workspace digest.
+        The resolved Cargo home, token, workspace digest, and config digest.
     """
+    cargo_home = resolve_cargo_home(env)
     return CacheEnvironment(
-        cargo_home=resolve_cargo_home(env),
+        cargo_home=cargo_home,
         invocation_token=env.get(INVOCATION_TAG_ENV_VAR, ""),
         workspace_sha256=workspace_digest(root),
+        config_sha256=cargo_config_digest(root, cargo_home),
     )
 
 
@@ -237,6 +199,7 @@ def receipt_for_manifests(
         invocation_token=environment.invocation_token,
         cargo_home=str(environment.cargo_home),
         workspace_sha256=environment.workspace_sha256,
+        config_sha256=environment.config_sha256,
         manifests=tuple(manifest_digest(root, manifest) for manifest in manifests),
     )
 
@@ -272,6 +235,8 @@ def _global_mismatch(
         )
     if recorded.workspace_sha256 != environment.workspace_sha256:
         return "workspace or path-dependency manifests changed"
+    if recorded.config_sha256 != environment.config_sha256:
+        return "Cargo configuration changed"
     return None
 
 
@@ -279,9 +244,9 @@ def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | No
     """Return why *recorded* cannot vouch for *expected*, or None.
 
     Every input that decides whether the warmed cache still answers the same
-    locked resolution is compared: the Cargo home, the covered manifest set,
-    and each manifest and lockfile digest. A reason is always a bounded,
-    human-readable phrase naming the input that changed.
+    locked resolution is compared: the Cargo home, the configuration files,
+    the covered manifest set, and each manifest and lockfile digest. A reason
+    is always a bounded, human-readable phrase naming the input that changed.
 
     Returns
     -------
@@ -292,6 +257,7 @@ def receipt_mismatch(recorded: CacheReceipt, expected: CacheReceipt) -> str | No
         cargo_home=Path(expected.cargo_home),
         invocation_token=expected.invocation_token,
         workspace_sha256=expected.workspace_sha256,
+        config_sha256=expected.config_sha256,
     )
     reason = _global_mismatch(recorded, environment)
     if reason is not None:
@@ -366,11 +332,9 @@ __all__ = [
     "RECEIPT_SCHEMA_VERSION",
     "CacheEnvironment",
     "CacheReceipt",
-    "InputFingerprint",
     "ManifestDigest",
     "cache_environment",
     "expected_receipt",
-    "input_fingerprint",
     "manifest_digest",
     "manifest_entry",
     "manifest_receipt_mismatch",
