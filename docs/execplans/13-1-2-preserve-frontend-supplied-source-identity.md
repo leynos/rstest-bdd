@@ -378,6 +378,14 @@ conflict in `Decision log`, and escalate.
   migration-guide section and CHANGELOG entry, and trybuild coverage for the
   compile-time tripwire. The first three are repaired; the trybuild decision is
   recorded in D28 and the PR description.
+- [x] (2026-12-11) Rebased onto `origin/main` at `3702257b` (19 commits,
+  `d170154d..3702257b`), because the base moved and the PR became
+  `CONFLICTING`, which stopped GitHub creating CI runs on the merge ref. One
+  conflict in `docs/v0-7-0-migration-guide.md` (main's Tokio-harness section
+  and this plan's runner section shared an anchor) was resolved by keeping
+  both; Weave auto-resolved `runner/engine/drive.rs`. Scope re-measured against
+  the post-rebase merge-base `3702257b`: 42 files, 4,264 insertions, 547
+  deletions, 3,717 net added lines. All 27 commits replay without loss.
 - [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
   repairs passed the local gates; hosted checks and review convergence are
   recorded on the pull request.
@@ -829,7 +837,9 @@ conflict in `Decision log`, and escalate.
   files, 4,264 insertions, and 547 deletions, so 3,717 net added lines. The
   file count exceeds the 40-file tolerance by two (the migration guide and the
   crate CHANGELOG the pre-merge check requires), and the line count exceeds
-  3,000 by 717 (23.9%). CodeRabbit's review measured 3,043 net lines at an
+  3,000 by 717 (23.9%). After the rebase onto `3702257b` (D29), the post-rebase
+  merge-base is that commit and the re-measured figures are unchanged: 42 files
+  and 3,717 net added lines. CodeRabbit's review measured 3,043 net lines at an
   earlier revision; the CodeScene-driven module split and the repair rounds
   added the remainder. The breach is real and is not explained away: the plan's
   tolerance was to be re-measured at every milestone boundary, and the first
@@ -915,6 +925,16 @@ conflict in `Decision log`, and escalate.
   before the test target, so the variant experiment is not claimed as a
   tripwire observation. The PR description records the decision; CodeRabbit
   assessed the row as PASS on that basis.
+
+- D29. The rebase onto `3702257b`. The PR became `CONFLICTING` after #1007
+  merged, and GitHub stopped creating CI runs for the new heads
+  (dependabot-automerge reacted to each push; CI did not), so the two
+  documentation-only pushes have no CI run of their own. The branch was rebased
+  onto the live base: one conflict in the v0.7.0 migration guide (two sections
+  added at the same anchor) kept both, and Weave auto-resolved
+  `runner/engine/drive.rs`. All 27 commits replay without loss. The scope
+  measured against the post-rebase merge-base is unchanged at 42 files and
+  3,717 net added lines; the hosted lanes rerun on the rebased head.
 
 ## Outcomes & retrospective
 
@@ -1884,3 +1904,10 @@ code; the v0.7.0 migration guide and crate CHANGELOG describe the runner
 outcomes; and the trybuild decision for the in-crate tripwire is recorded
 (D28). Effect on remaining work: the pre-merge rows are reconciled on the PR;
 the hosted gates rerun on the new head.
+
+2026-12-11, revision 16: rebase onto the live base. Changed: the branch is
+replayed onto `origin/main` at `3702257b` (19 commits), with the migration
+guide conflict resolved by keeping both added sections and `drive.rs`
+auto-resolved by Weave; the scope is re-measured against the post-rebase
+merge-base and unchanged (D29). Effect on remaining work: the hosted lanes
+rerun on the rebased head, and the queued review resume covers the latest head.
