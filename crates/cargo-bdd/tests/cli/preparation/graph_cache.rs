@@ -269,12 +269,10 @@ pub(super) fn record_key(inputs: &Inputs) -> Result<String> {
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
     let specification = target_specification(&inputs.0)?;
-    Ok(match specification {
-        Some(specification) => {
-            format!("{}|target={target}|specification={specification}", inputs.2)
-        }
-        None => format!("{}|target={target}", inputs.2),
-    })
+    Ok(specification.map_or_else(
+        || format!("{}|target={target}", inputs.2),
+        |specification| format!("{}|target={target}|specification={specification}", inputs.2),
+    ))
 }
 
 /// Hash the target-specification file named by `CARGO_BUILD_TARGET`, if any.
