@@ -147,13 +147,19 @@ def test_a_changed_input_revalidates_through_the_setup_command(
     )
 
 
+@pytest.mark.parametrize("location", ["repository", "ancestor"])
 def test_a_changed_cargo_config_revalidates_through_the_setup_command(
     synthetic_repo: Path,
     cargo_home: str,
     capsys: pytest.CaptureFixture[str],
+    location: str,
 ) -> None:
-    """A configuration edit invalidates the reusable receipt."""
-    config = synthetic_repo / ".cargo" / "config.toml"
+    """A configuration edit at either location invalidates the receipt."""
+    config = (
+        synthetic_repo / ".cargo" / "config.toml"
+        if location == "repository"
+        else synthetic_repo.parent / ".cargo" / "config.toml"
+    )
     config.parent.mkdir()
     config.write_text("[net]\noffline = true\n", encoding="utf-8")
     receipt_path = synthetic_repo.parent / "receipt.json"
@@ -172,7 +178,7 @@ def test_a_changed_cargo_config_revalidates_through_the_setup_command(
     assert status == 0, "the fallback must revalidate rather than fail the run"
     assert runner.calls == [manifest], "changed configuration must not skip validation"
     assert "Cargo configuration changed" in capsys.readouterr().err, (
-        "the fallback must name the changed configuration"
+        f"the fallback must name the changed {location} configuration"
     )
 
 

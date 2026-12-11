@@ -254,6 +254,13 @@ excluded from every size budget.
       version 3), setup commands reject a configuration mismatch, the
       fingerprint covers config files, and tests cover repository and home
       configuration changes end to end.
+- [x] (2026-12-11) The assessment on `acfda00d` asked for Cargo's ancestor
+      configuration and a best-effort qualifier on `_validate_one`. The config
+      paths now walk the working directory and every ancestor before the Cargo
+      home, with digest and setup-revalidation tests for an ancestor edit; the
+      snapshot docstring matches the ADR's best-effort wording. CodeScene
+      flagged duplicated tests and `input_fingerprint`'s nested conditionals;
+      both were refactored, and `cs delta origin/main` reports no issues.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -409,11 +416,11 @@ excluded from every size budget.
   `OpenProcess(SYNCHRONIZE)` and `WaitForSingleObject` there, behind the same
   `process_alive` interface, and the Linux tests drive the Win32 path with a
   fake kernel32 so the branch is exercised on every platform.
-- **D14: the Cargo configuration is receipt evidence.** The repository's
-  `.cargo/config.toml`/`config` and the Cargo home's equivalents can change
-  source replacement, registries, and environment defaults, so the receipt
-  records their digest and a setup command rejects a mismatch. The write
-  fingerprint covers them too, and the receipt schema rises to version 3.
+- **D14: the Cargo configuration is receipt evidence.** The repository's,
+  its ancestors', and the Cargo home's `.cargo/config.toml`/`config` files can
+  change source replacement, registries, and environment defaults, so the
+  receipt records their digest and a setup command rejects a mismatch. The
+  write fingerprint covers them too, and the receipt schema rises to version 3.
 
 ## Outcomes & retrospective
 

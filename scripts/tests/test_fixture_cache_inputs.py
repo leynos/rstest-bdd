@@ -10,6 +10,7 @@ a newly written config file; the command-level reuse behaviour is covered by
 
 import typing as typ
 
+import pytest
 from fixture_cache_inputs import (
     cargo_config_digest,
     covered_manifests,
@@ -21,41 +22,27 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_cargo_config_digest_changes_with_repository_configuration(
-    tmp_path: Path,
+@pytest.mark.parametrize("location", ["repository", "ancestor", "cargo-home"])
+def test_cargo_config_digest_changes_with_each_configuration_location(
+    tmp_path: Path, location: str
 ) -> None:
-    """The repository's `.cargo` files are part of the resolution."""
+    """Cargo reads repository, ancestor, and Cargo home configuration."""
     root = tmp_path / "repo"
     home = tmp_path / "home"
     root.mkdir()
     home.mkdir()
-    config = root / ".cargo" / "config.toml"
-    config.parent.mkdir()
+    config = {
+        "repository": root / ".cargo" / "config.toml",
+        "ancestor": tmp_path / ".cargo" / "config.toml",
+        "cargo-home": home / "config.toml",
+    }[location]
+    config.parent.mkdir(parents=True, exist_ok=True)
     before = cargo_config_digest(root, home)
 
     config.write_text("[net]\noffline = true\n", encoding="utf-8")
 
     assert cargo_config_digest(root, home) != before, (
-        "writing the repository configuration must move the digest"
-    )
-
-
-def test_cargo_config_digest_changes_with_the_cargo_home_configuration(
-    tmp_path: Path,
-) -> None:
-    """The Cargo home's configuration is part of the resolution too."""
-    root = tmp_path / "repo"
-    home = tmp_path / "home"
-    root.mkdir()
-    home.mkdir()
-    config = home / "config.toml"
-    config.write_text("[net]\noffline = true\n", encoding="utf-8")
-    before = cargo_config_digest(root, home)
-
-    config.write_text("[net]\noffline = false\n", encoding="utf-8")
-
-    assert cargo_config_digest(root, home) != before, (
-        "a changed Cargo home configuration must move the digest"
+        f"writing the {location} configuration must move the digest"
     )
 
 

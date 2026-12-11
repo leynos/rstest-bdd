@@ -188,7 +188,8 @@ def _validate_one(
 
     Both snapshots compare with the evidence and write metadata read before any
     fetch, so a change that reverts to its earlier content after the fetch
-    still moves the fingerprint and fails this manifest.
+    usually moves the fingerprint and fails this manifest; coarse filesystem
+    timestamps or restored metadata can hide it.
 
     Returns
     -------

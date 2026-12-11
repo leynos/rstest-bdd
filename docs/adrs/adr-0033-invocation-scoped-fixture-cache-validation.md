@@ -75,13 +75,13 @@ every consumer compares it with the inputs it is about to rely on.
 its first Nextest invocation, by running the locked offline fetch for each and
 then writing an atomic JSON receipt. The receipt records a schema version, the
 resolved Cargo home, a random per-invocation token, a digest over every
-workspace and local path-dependency manifest, a digest of the repository's and
-Cargo home's configuration files, and, for each covered manifest, the
-repository-relative POSIX path and SHA-256 digest of both the manifest and its
-sibling `Cargo.lock`. The configuration matters because source replacement,
-registry, and environment settings can change how the same locked package set
-is fetched; ignoring it would let a receipt vouch for a resolution the changed
-configuration no longer supports.
+workspace and local path-dependency manifest, a digest of the repository's, its
+ancestors', and the Cargo home's configuration files, and, for each covered
+manifest, the repository-relative POSIX path and SHA-256 digest of both the
+manifest and its sibling `Cargo.lock`. The configuration matters because source
+replacement, registry, and environment settings can change how the same locked
+package set is fetched; ignoring it would let a receipt vouch for a resolution
+the changed configuration no longer supports.
 
 The Makefile derives one receipt path and one random token per invocation and
 attaches both to the `test` target as target-specific exported variables.

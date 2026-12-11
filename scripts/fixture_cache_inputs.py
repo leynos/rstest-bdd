@@ -51,17 +51,30 @@ def file_sha256(path: Path) -> str:
 def cargo_config_paths(root: Path, cargo_home: Path) -> tuple[tuple[str, Path], ...]:
     """Return the labels and paths of the Cargo configuration files.
 
+    Cargo merges `.cargo` configuration from the working directory and every
+    ancestor, then the Cargo home's. The repository root is the validator's
+    working directory, so its ancestors are part of the resolution too.
+
     Returns
     -------
     tuple[tuple[str, Path], ...]
-        The repository's `.cargo` files followed by the Cargo home's.
+        The repository's and ancestors' `.cargo` files followed by the Cargo
+        home's, with duplicates removed by path.
     """
-    return (
-        (".cargo/config.toml", root / ".cargo" / "config.toml"),
-        (".cargo/config", root / ".cargo" / "config"),
-        ("cargo-home/config.toml", cargo_home / "config.toml"),
-        ("cargo-home/config", cargo_home / "config"),
-    )
+    labelled: dict[Path, str] = {}
+    for directory in (root, *root.parents):
+        for name in ("config.toml", "config"):
+            path = directory / ".cargo" / name
+            label = (
+                path.relative_to(root).as_posix()
+                if path.is_relative_to(root)
+                else str(path)
+            )
+            labelled.setdefault(path, label)
+    for name in ("config.toml", "config"):
+        path = cargo_home / name
+        labelled.setdefault(path, f"cargo-home/{name}")
+    return tuple((label, path) for path, label in labelled.items())
 
 
 def cargo_config_digest(root: Path, cargo_home: Path) -> str:
