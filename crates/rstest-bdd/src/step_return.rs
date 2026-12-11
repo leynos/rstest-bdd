@@ -12,7 +12,10 @@
 //! requiring `Any`, `'static`, `Send` or `Error` bounds on step error types.
 //! Generated wrappers classify through the hygienic
 //! `__rstest_bdd_skip_payload!` macro, whose local probe type is unnameable
-//! by callers, so a caller trait cannot collide with the fallback method.
+//! by callers. A caller's blanket trait that defines the same method name
+//! cannot intercept a returned skip: the probe's inherent method wins. For
+//! every other return shape the same trait makes the call ambiguous at compile
+//! time, so the value is never silently classified as a skip.
 //!
 //! ## Invariants
 //!
@@ -32,10 +35,41 @@
 //!    Its fallback returns `None`, so any other return shape keeps the ordinary value or failure
 //!    mapping.
 //! 8. Generated wrappers must invoke `__rstest_bdd_skip_payload!`, not method syntax on the public
-//!    probe. The macro's hygienic local probe is what prevents a caller trait from colliding with
-//!    the fallback for non-`StepError` results and plain values.
+//!    probe. The macro's hygienic local probe keeps the skip arm inherent, so a caller's by-value
+//!    trait cannot intercept it. For non-`StepError` results and plain values the same-named caller
+//!    method makes the call ambiguous instead of silently classifying the value.
 //!
 //! `crates/rstest-bdd/tests/step_return_dispatch.rs` guards these invariants.
+//!
+//! ## Caller traits
+//!
+//! A caller's blanket trait cannot reclassify a plain value or an unrelated
+//! error as a skip: the call fails to compile with a multiple-applicable-items
+//! error, so no classification is chosen. These examples pin that behaviour.
+//!
+//! ```compile_fail,E0034
+//! trait OverrideSkip {
+//!     fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>;
+//! }
+//! impl<T> OverrideSkip for T {
+//!     fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> { None }
+//! }
+//!
+//! let value = 7_u8;
+//! let _ = rstest_bdd::__rstest_bdd_skip_payload!(value);
+//! ```
+//!
+//! ```compile_fail,E0034
+//! trait OverrideSkip {
+//!     fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>;
+//! }
+//! impl<T> OverrideSkip for T {
+//!     fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> { None }
+//! }
+//!
+//! let error: Result<(), &'static str> = Err("boom");
+//! let _ = rstest_bdd::__rstest_bdd_skip_payload!(error);
+//! ```
 
 use core::{any::Any, fmt::Display};
 
@@ -96,8 +130,9 @@ pub fn skip_payload_of<T>(value: &Result<T, StepError>) -> Option<Option<String>
 ///
 /// Generated wrappers invoke this macro instead of calling [`StepSkipProbe`]
 /// directly. The macro defines its probe and fallback inside the invocation's
-/// hygiene context, so a caller trait cannot name that type and collide with
-/// the fallback method.
+/// hygiene context, so a caller trait cannot name that type. A same-named
+/// blanket caller trait cannot intercept the inherent skip arm; for other
+/// return shapes it makes the call ambiguous at compile time.
 #[macro_export]
 #[doc(hidden)]
 macro_rules! __rstest_bdd_skip_payload {

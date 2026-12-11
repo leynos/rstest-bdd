@@ -59,8 +59,17 @@ in the normal unwinding test suite.
   migration-guide and CHANGELOG entries, developers'-guide bridge and ordering
   notes, property tests for both routes, an eight-case policy matrix, and
   trybuild fixtures for the new compile-time surface. Generated wrappers now
-  classify through a hygienic skip-payload macro, so caller traits cannot
-  collide with the fallback for unrelated returns.
+  classify through a hygienic skip-payload macro, so a caller's blanket trait
+  cannot intercept a returned skip; for other return shapes it makes the call
+  ambiguous at compile time rather than misclassifying the value.
+- [x] (2026-12-11) Closed the second assessment round. A generated wrapper
+  under a blanket caller trait keeps the genuine skip reason
+  (`tests/skip_probe_caller_trait.rs`); `compile_fail` examples in the
+  `step_return` module pin the ambiguous plain-value and unrelated-error
+  shapes. Added untagged, policy-off abort cases for both routes with a later
+  step and a scenario-body flag, and extended `make test-skip-abort` and
+  `make test-skip-cranelift` to run the new `skip_without_unwinding_untagged`
+  binary.
 - [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
@@ -210,23 +219,25 @@ in the normal unwinding test suite.
 ## Outcomes & Retrospective
 
 The two non-unwinding skip routes are implemented and verified in the normal
-profile and under `panic = "abort"`. The focused skip binary reports 16 passed
-tests in the normal profile, including harness-construction, outline-row and
-bypassed-diagnostics coverage; `make test-skip-abort` reports 17 passed under
-abort semantics and includes the `abort_profile_is_active` guard. The
-returned-skip route also passes through the async wrapper and the
-parser-neutral runner. The policy matrix runs all eight
-`fail_on_skipped`/`@allow_skipped`/route combinations, the property tests vary
-predicate outcomes, reasons and every `StepError` variant, and trybuild pins
-the new `skip_unless` compile-time surface. The opt-in Cranelift smoke lane
-passes.
+profile and under `panic = "abort"`. The tagged skip binary reports 16 passed
+tests and one ignored abort guard in the normal profile, including
+harness-construction, outline-row and bypassed-diagnostics coverage; the
+untagged companion reports 4 passed. `make test-skip-abort` runs both and
+reports 21 passed under abort semantics, including the
+`abort_profile_is_active` guard. The returned-skip route also passes through
+the async wrapper and the parser-neutral runner. The policy matrix runs all
+eight `fail_on_skipped`/`@allow_skipped`/route combinations, the property tests
+vary predicate outcomes, reasons and every `StepError` variant, and trybuild
+pins the new `skip_unless` compile-time surface. The opt-in Cranelift smoke
+lane passes.
 
 CodeRabbit's pre-merge checks drove the final round: migration-guide and
 CHANGELOG entries, developers'-guide bridge and ordering notes, property tests,
 the policy matrix, and trybuild fixtures. Its caller-trait finding also led to
-the hygienic `__rstest_bdd_skip_payload!` macro, which keeps a caller trait
-from colliding with the fallback for plain values and unrelated error types.
-Hosted CI on the final head and the merge remain in Milestone 4.
+the hygienic `__rstest_bdd_skip_payload!` macro, which keeps a blanket caller
+trait from intercepting a skip; the plain-value and unrelated-error shapes
+become an E0034 ambiguity instead of a silent misclassification. Hosted CI on
+the final head and the merge remain in Milestone 4.
 
 Lesson: every route needs all four policy combinations and an exact bypass set,
 not just one permitted and one forced example. The skip probe also needs a

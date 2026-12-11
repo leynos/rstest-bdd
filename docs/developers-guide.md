@@ -1574,13 +1574,18 @@ behave as documented.
 `make test-skip-abort` proves that the non-unwinding skip routes work in a
 build that aborts on panic. Cargo cannot apply `panic = "abort"` to a test
 target on stable, so the target sets `CARGO_PROFILE_TEST_PANIC=abort` and runs
-the dedicated `skip_without_unwinding` test binary with nightly
-`-Z panic-abort-tests`. It reuses the pinned `FMT_TOOLCHAIN` nightly;
-`ABORT_TEST_TOOLCHAIN` overrides it. The Linux continuous-integration tools
-lane runs the target after installing that nightly for formatting. The lane is
-deliberately narrow: the workspace suite contains `#[should_panic]` and
-`catch_unwind` tests that require unwinding, so the whole suite must not move
-to abort semantics.
+two dedicated test binaries with nightly `-Z panic-abort-tests`. It reuses the
+pinned `FMT_TOOLCHAIN` nightly; `ABORT_TEST_TOOLCHAIN` overrides it. The Linux
+continuous-integration tools lane runs the target after installing that
+nightly for formatting. The lane is deliberately narrow: the workspace suite
+contains `#[should_panic]` and `catch_unwind` tests that require unwinding, so
+the whole suite must not move to abort semantics.
+
+`skip_without_unwinding` covers the tagged, `@allow_skipped` routes with
+`fail_on_skipped` enabled. `skip_without_unwinding_untagged` covers the default
+policy instead: an untagged skip is recorded without forcing a failure, and it
+stops both the steps that follow it and the scenario body. Keep both binaries
+free of `#[should_panic]`, `catch_unwind`, and deliberate panics.
 
 `make test-skip-cranelift` runs the same binary through the opt-in Cranelift
 configuration (`DEV_FAST_TOOLCHAIN` and `DEV_FAST_CONFIG`). Continuous
@@ -3350,7 +3355,10 @@ Generated wrappers do not call the probe directly; they invoke the
 `__rstest_bdd_skip_payload!` macro, which defines a hygienic local probe and
 fallback. The probe's inherent method wins for a skip even under a caller
 blanket trait; a blanket trait makes non-skip shapes ambiguous at compile time
-instead of silently classifying them.
+instead of silently classifying them. `tests/skip_probe_caller_trait.rs`
+exercises the skip shape through a generated wrapper under a blanket trait,
+and the `step_return` module's `compile_fail` examples pin the ambiguous plain
+value and unrelated error shapes.
 
 `StepError::Skipped { message }` and `rstest_bdd::skipped(reason)` are the
 author-facing form of that marker. They add no `Any`, `'static`, `Send`, or
