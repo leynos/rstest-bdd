@@ -75,6 +75,8 @@ pub use sources::{Directories, PreparationSummary, Sources, env_for_directory};
 mod fingerprint_props;
 #[cfg(test)]
 mod prop_tests;
+#[cfg(all(test, unix))]
+mod test_shims;
 #[cfg(test)]
 mod tests;
 

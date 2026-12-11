@@ -23,7 +23,7 @@ use super::{
     identity_from,
     probe_bound,
     probe_directory,
-    resolve_compiler_path,
+    selection::resolve_compiler_path,
 };
 use crate::nested_cargo::Deadline;
 
@@ -322,16 +322,15 @@ mod hand_off {
     //! between them would leave green. The shims are shell scripts, so this is
     //! Unix-only; the rule it pins is not.
 
-    use std::{fs, io, os::unix::fs::PermissionsExt as _, path::Path, time::Duration};
+    use std::{fs, io, time::Duration};
 
     use super::super::{Scene, identity_with};
-    use crate::nested_cargo::{Deadline, ProfileDestination, env_from_vars};
-
-    /// Write an executable shell script at `path`.
-    fn write_script(path: &Path, body: &str) -> io::Result<()> {
-        fs::write(path, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755))
-    }
+    use crate::nested_cargo::{
+        Deadline,
+        ProfileDestination,
+        env_from_vars,
+        preparation::test_shims::write_script,
+    };
 
     #[test]
     fn a_slow_successful_cargo_probe_leaves_the_compiler_probe_only_the_remainder() -> io::Result<()>
@@ -382,3 +381,6 @@ mod hand_off {
         Ok(())
     }
 }
+
+#[cfg(unix)]
+mod selection;
