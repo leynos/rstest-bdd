@@ -56,9 +56,10 @@ use gherkin::{Feature, GherkinEnv, Step};
 /// ```
 pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
     let feature = Feature::parse(source, GherkinEnv::default())?;
-    let annotated = annotated_opener_lines(&feature);
+    let lines = source.split_inclusive('\n').collect::<Vec<_>>();
+    let annotated = annotated_opener_lines(&feature, &lines);
     let mut output = String::with_capacity(source.len());
-    for (index, raw) in source.split_inclusive('\n').enumerate() {
+    for (index, raw) in lines.iter().enumerate() {
         if annotated.contains(&(index + 1))
             && let Some(rewritten) = Line::new(raw).rewrite_marked()
         {
@@ -71,8 +72,8 @@ pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherk
 }
 
 /// Line numbers of docstring openers that carry a media-type annotation.
-fn annotated_opener_lines(feature: &Feature) -> BTreeSet<usize> {
-    let mut lines = BTreeSet::new();
+fn annotated_opener_lines(feature: &Feature, lines: &[&str]) -> BTreeSet<usize> {
+    let mut openers = BTreeSet::new();
     let backgrounds = feature.background.iter().chain(
         feature
             .rules
@@ -80,30 +81,52 @@ fn annotated_opener_lines(feature: &Feature) -> BTreeSet<usize> {
             .filter_map(|rule| rule.background.as_ref()),
     );
     for background in backgrounds {
-        collect_annotated_steps(&background.steps, &mut lines);
+        collect_annotated_steps(&background.steps, lines, &mut openers);
     }
     let scenarios = feature
         .scenarios
         .iter()
         .chain(feature.rules.iter().flat_map(|rule| &rule.scenarios));
     for scenario in scenarios {
-        collect_annotated_steps(&scenario.steps, &mut lines);
+        collect_annotated_steps(&scenario.steps, lines, &mut openers);
     }
-    lines
+    openers
 }
 
 /// Record the opener line after each step whose docstring is annotated.
-fn collect_annotated_steps(steps: &[Step], lines: &mut BTreeSet<usize>) {
+fn collect_annotated_steps(steps: &[Step], lines: &[&str], openers: &mut BTreeSet<usize>) {
     for step in steps {
         if step
             .docstring
             .as_deref()
             .is_some_and(|docstring| Line::new(docstring).is_annotation_value())
+            && let Some(opener) = find_opener(lines, step.position.line)
         {
-            lines.insert(step.position.line + 1);
+            openers.insert(opener);
         }
     }
 }
+
+/// Return the 1-based line number of the docstring opener after `step_line`.
+///
+/// Blank, whitespace-only and comment lines between the step and its
+/// docstring are skipped: `gherkin` accepts them before the delimiter.
+fn find_opener(lines: &[&str], step_line: usize) -> Option<usize> {
+    for (index, raw) in lines.iter().enumerate().skip(step_line) {
+        let body = trim_line_ending(raw);
+        let content = body.trim_start_matches([' ', '\t']);
+        if content.is_empty() || content.starts_with('#') {
+            continue;
+        }
+        return Delimiter::opening(Line::new(content))
+            .is_some()
+            .then_some(index + 1);
+    }
+    None
+}
+
+/// Strip a trailing line ending from `line`.
+fn trim_line_ending(line: &str) -> &str { line.trim_end_matches(['\n', '\r']) }
 
 /// A line of feature source.
 #[derive(Clone, Copy)]
@@ -141,13 +164,7 @@ impl<'a> Line<'a> {
     }
 
     /// Rewrite a marked opener line, or return `None` to leave it unchanged.
-    fn rewrite_marked(self) -> Option<String> {
-        let parts = self.parts()?;
-        parts.same_line_content().map_or_else(
-            || Some(parts.without_annotation()),
-            |content| content.is_media_type().then(|| parts.bare_same_line()),
-        )
-    }
+    fn rewrite_marked(self) -> Option<String> { Some(self.parts()?.without_annotation()) }
 
     /// Return whether the line is a single media-type token at its start.
     fn is_media_type(self) -> bool {
@@ -167,14 +184,13 @@ impl<'a> Line<'a> {
 
     /// Return whether a parsed docstring begins with a media-type annotation.
     ///
-    /// A bare multiline docstring starts with the newline ending its delimiter
-    /// line, so its first line is empty and never matches. A bare same-line
-    /// docstring likewise parses to an empty (or non-token) value.
+    /// A bare docstring starts with the newline ending its delimiter line, so
+    /// its first line is empty. A same-line docstring has no newline at all
+    /// and is content, not an annotation.
     fn is_annotation_value(self) -> bool {
         self.0
             .split_once('\n')
-            .map_or(self, |(first, _)| Self(first))
-            .is_media_type()
+            .is_some_and(|(first, _)| Self(first).is_media_type())
     }
 }
 
@@ -190,27 +206,7 @@ struct Parts<'a> {
     ending: &'a str,
 }
 
-impl<'a> Parts<'a> {
-    /// The text between the opening and closing delimiter on one line.
-    ///
-    /// Returns `None` when no closing delimiter follows, or when anything but
-    /// whitespace follows it, which keeps the original line untouched.
-    fn same_line_content(&self) -> Option<Line<'a>> {
-        let (content, tail) = self.after.0.split_once(self.delimiter.text())?;
-        tail.trim().is_empty().then(|| Line::new(content))
-    }
-
-    /// The same-line form with the content removed.
-    fn bare_same_line(&self) -> String {
-        format!(
-            "{}{}{}{}",
-            self.indent.0,
-            self.delimiter.text(),
-            self.delimiter.text(),
-            self.ending
-        )
-    }
-
+impl Parts<'_> {
     /// The line with any annotation after the delimiter removed.
     fn without_annotation(&self) -> String {
         if self.after.is_media_type() {
