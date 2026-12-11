@@ -54,6 +54,82 @@ pub(super) struct SameLineCase<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct Separator<'a>(pub(super) &'a str);
 
+/// A source whose annotations must rewrite to the bare form.
+#[derive(Clone, Copy)]
+pub(super) struct SourceCase<'a> {
+    /// The annotated feature source.
+    pub(super) annotated: &'a str,
+    /// Text the rewritten source must still contain, when present.
+    pub(super) kept: Option<&'a str>,
+}
+
+/// A comment line containing a delimiter does not close the docstring.
+pub(super) const COMMENT_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\n",
+    "      # \"\"\"\n",
+    "      \"\"\"\n",
+    "    And a second step\n",
+    "      \"\"\"json\n",
+    "      body\n",
+    "      \"\"\"\n",
+);
+
+/// A delimiter-prefixed feature description is not an opener.
+pub(super) const DESCRIPTION_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  \"\"\"example\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\n",
+    "      \"\"\"\n",
+);
+
+/// An annotated docstring with CRLF line endings.
+pub(super) const CRLF_SOURCE: &str = concat!(
+    "Feature: f\r\n",
+    "  Scenario: s\r\n",
+    "    Given a step\r\n",
+    "      \"\"\"json\r\n",
+    "      body\r\n",
+    "      \"\"\"\r\n",
+);
+
+/// A feature Background with an annotated docstring.
+pub(super) const BACKGROUND_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Background:\n",
+    "    Given a background step\n",
+    "      \"\"\"json\n",
+    "      body\n",
+    "      \"\"\"\n",
+    "  Scenario: s\n",
+    "    Given a scenario step\n",
+    "      \"\"\"\n",
+    "      body\n",
+    "      \"\"\"\n",
+);
+
+/// A Rule background and scenario with annotated docstrings.
+pub(super) const RULE_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Rule: r\n",
+    "    Background:\n",
+    "      Given a rule background step\n",
+    "        \"\"\"json\n",
+    "        body\n",
+    "        \"\"\"\n",
+    "    Scenario: s\n",
+    "      Given a rule scenario step\n",
+    "        \"\"\"json\n",
+    "        body\n",
+    "        \"\"\"\n",
+);
+
 /// A first line written after the opening delimiter.
 #[derive(Clone, Copy)]
 pub(super) struct FirstLine<'a>(pub(super) &'a str);
@@ -144,4 +220,31 @@ pub(super) fn all_step_docstrings(source: Source<'_>) -> Result<Vec<Option<Strin
 /// Append each step's docstring to `docstrings`.
 fn push_docstrings(steps: &[gherkin::Step], docstrings: &mut Vec<Option<String>>) {
     docstrings.extend(steps.iter().map(|step| step.docstring.clone()));
+}
+
+/// Rewrite `annotated` and assert it parses like the bare form.
+///
+/// Returns the rewritten source for tests that inspect it.
+///
+/// # Errors
+///
+/// Returns a diagnostic when the rewrite or either parse fails.
+pub(super) fn rewrite_and_compare(annotated: &str) -> Result<String, String> {
+    let bare = annotated.replace("\"\"\"json", "\"\"\"");
+    let rewritten = strip_media_type_from_source(annotated)
+        .map_err(|error| format!("feature should parse: {error}"))?;
+    assert_eq!(
+        all_step_docstrings(Source(annotated))?,
+        all_step_docstrings(Source(&bare))?,
+        "the annotated docstring must parse to the bare form"
+    );
+    Ok(rewritten)
+}
+
+/// Assert that the rewritten source no longer carries the annotation.
+pub(super) fn assert_annotation_removed(rewritten: &str) {
+    assert!(
+        !rewritten.contains("\"\"\"json"),
+        "the annotation must be removed: {rewritten:?}"
+    );
 }

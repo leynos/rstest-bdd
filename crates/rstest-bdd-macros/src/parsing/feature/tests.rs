@@ -78,6 +78,38 @@ fn read_error_names_the_feature_path() {
     );
 }
 
+#[cfg(feature = "compile-time-validation")]
+#[test]
+fn malformed_examples_diagnostic_wins_over_parse_failure() {
+    use std::io::Write;
+
+    use tempfile::NamedTempFile;
+    super::clear_feature_cache();
+    let mut tf = NamedTempFile::new().expect("create temp feature");
+    tf.write_all(
+        concat!(
+            "Feature: f\n",
+            "  Scenario Outline: s\n",
+            "    Given a step <x>\n",
+            "      \"\"\"json\n",
+            "      unclosed\n",
+            "  Examples:\n",
+            "    | x | y |\n",
+            "    | 1 |\n",
+        )
+        .as_bytes(),
+    )
+    .expect("write feature");
+    let Err(err) = parse_and_load_feature(tf.path()) else {
+        panic!("expected the malformed feature to fail");
+    };
+    let err = err.to_string();
+    assert!(
+        err.contains("Malformed Examples table"),
+        "the Examples diagnostic must win over the parse error: {err}"
+    );
+}
+
 #[test]
 fn reports_requested_index_and_available_count_on_oob() {
     let feature = FeatureBuilder::new("demo").with_scenario(
