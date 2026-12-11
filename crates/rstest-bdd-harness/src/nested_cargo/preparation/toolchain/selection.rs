@@ -12,7 +12,7 @@
 //! `rustc` shipped beside the Cargo being run. That fallback is the probe's own
 //! choice for identifying a normal installation; it is not a claim about
 //! Cargo's general selection, which resolves a bare `rustc` through `PATH`
-//! (subject to its rustup optimisation). Probing the sibling while the build
+//! (subject to its rustup optimization). Probing the sibling while the build
 //! runs a compiler selected by one of the mechanisms above would leave a stamp
 //! naming a compiler the build never used, so replacing the real compiler at
 //! its path leaves the recorded identity unchanged — the unsoundness this
