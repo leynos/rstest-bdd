@@ -95,7 +95,6 @@ jobs:
       # The pull-request lane takes this from its matrix. Stated once here,
       # and held equal to the matrix value by the contract, so the two lanes
       # cannot restore different Cargo generations.
-      RUST_TOOLCHAIN: nightly-2026-12-02
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -200,10 +199,10 @@ jobs:
         env:
           LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           DYLINT_HASH: ${{ hashFiles('dylint.toml') }}
-          TOOLCHAIN: ${{ env.RUST_TOOLCHAIN }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
@@ -271,7 +270,6 @@ jobs:
         # cache on this job: see the job comment.
         uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
           cache-provider: external
           use-sccache: 'false'
           install-mold: 'true'
@@ -455,7 +453,6 @@ jobs:
       GITHUB_WINDOWS_VCPUS: '4'
       SCCACHE_DIR: ${{ github.workspace }}/.sccache
       SCCACHE_CACHE_SIZE: 4G
-      RUST_TOOLCHAIN: nightly-2026-12-02
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -522,10 +519,10 @@ jobs:
         env:
           LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           DYLINT_HASH: ${{ hashFiles('dylint.toml') }}
-          TOOLCHAIN: ${{ env.RUST_TOOLCHAIN }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
@@ -590,7 +587,6 @@ jobs:
         # Ubicloud. Do not set this to 'true'.
         uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
           cache-provider: external
           use-sccache: 'false'
           install-mold: 'true'
@@ -748,7 +744,6 @@ jobs:
       # The pull-request lane takes this from its matrix. Held equal to the
       # Windows matrix value by the contract, so the two cannot restore
       # different Cargo generations.
-      RUST_TOOLCHAIN: nightly-2026-12-02-x86_64-pc-windows-msvc
     steps:
       # GitHub-hosted Windows images do not include GNU Make. This job runs no
       # `make publish-check`, but the Python coverage suite drives Makefile
@@ -820,10 +815,10 @@ jobs:
         env:
           LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           DYLINT_HASH: ${{ hashFiles('dylint.toml') }}
-          TOOLCHAIN: ${{ env.RUST_TOOLCHAIN }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
@@ -900,7 +895,6 @@ jobs:
         # ubicloud-standard-2. Do not set this to 'true'.
         uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
           cache-provider: external
           use-sccache: 'false'
           install-mold: 'true'

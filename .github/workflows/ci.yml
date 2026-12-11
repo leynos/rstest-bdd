@@ -89,7 +89,6 @@ jobs:
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             platform: linux
             feature-set: 'default features'
-            rust-toolchain: nightly-2026-12-02
             rustflags: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
             coverage: true
             features: ''
@@ -99,7 +98,6 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: 'default features'
-            rust-toolchain: nightly-2026-12-02-x86_64-pc-windows-msvc
             rustflags: -D warnings -Zthreads=8
             coverage: true
             features: ''
@@ -111,7 +109,6 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: strict-compile-time-validation
-            rust-toolchain: nightly-2026-12-02-x86_64-pc-windows-msvc
             rustflags: -D warnings -Zthreads=8
             coverage: true
             features: strict-compile-time-validation
@@ -233,10 +230,10 @@ jobs:
         env:
           LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           DYLINT_HASH: ${{ hashFiles('dylint.toml') }}
-          TOOLCHAIN: ${{ matrix.rust-toolchain }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
@@ -276,10 +273,10 @@ jobs:
         shell: bash
         env:
           LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          TOOLCHAIN: ${{ matrix.rust-toolchain }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
         run: |
           set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           {
             printf 'SCCACHE_PUBLISH_CACHE_KEY=sccache-publish-v1-%s-%s-%s\n' \
@@ -405,7 +402,6 @@ jobs:
         # ubicloud-standard-2. Do not set this to 'true'.
         uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
         with:
-          toolchain: ${{ matrix.rust-toolchain }}
           cache-provider: external
           use-sccache: 'false'
           install-mold: 'true'

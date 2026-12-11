@@ -4,7 +4,6 @@ repository = "leynos/rstest-bdd"
 [[pairing]]
 lane = "ci.yml:build-test:Test and Measure Coverage (Linux)"
 publisher = "coverage-main.yml:coverage-upload:Test and Measure Coverage"
-differs = ["RUST_TOOLCHAIN"]
 guards = ["runner.os == 'Linux'"]
 [pairing.matrix]
 rustflags = "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
@@ -13,7 +12,6 @@ rustflags = "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
 [[pairing]]
 lane = "ci.yml:build-test:Test and Measure Coverage (Windows, default features)"
 publisher = "coverage-main.yml:coverage-baseline-windows:Test and Measure Coverage"
-differs = ["RUST_TOOLCHAIN"]
 guards = ["runner.os == 'Windows'", "matrix.features == ''"]
 [pairing.matrix]
 rustflags = "-D warnings -Zthreads=8"
@@ -24,7 +22,7 @@ use-nextest = "false"
 [[pairing]]
 lane = "ci.yml:build-test:Test and Measure Coverage (Windows, strict validation)"
 publisher = "coverage-main.yml:coverage-baseline-windows:Test and Measure Coverage"
-differs = ["features", "with-default-features", "RUST_TOOLCHAIN"]
+differs = ["features", "with-default-features"]
 guards = ["runner.os == 'Windows'", "matrix.features != ''"]
 [pairing.matrix]
 rustflags = "-D warnings -Zthreads=8"

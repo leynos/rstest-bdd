@@ -34,9 +34,10 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 #: Job-scope variables the publisher may declare beyond the gate's: the
-#: toolchain the gate takes from its matrix. The CodeScene credential is not
+#: gate lacks. There are none now: both read the toolchain from
+#: ``rust-toolchain.toml``. The CodeScene credential is not
 #: one of them; it is in no ``env`` at all (the shared CV-005 token clause holds this).
-PUBLISHER_ONLY_ENV = frozenset({"RUST_TOOLCHAIN"})
+PUBLISHER_ONLY_ENV: frozenset[str] = frozenset()
 #: Setup every publisher job must repeat. Named, so deleting a step is a
 #: failure rather than one fewer comparison.
 REQUIRED_SETUP = frozenset({
