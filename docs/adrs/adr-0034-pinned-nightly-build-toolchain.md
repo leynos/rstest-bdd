@@ -39,10 +39,12 @@ Unlike repositories whose coverage is a separate measurement, the coverage
 lanes here take the frontend flag (and `mold` on Linux), because coverage is
 the test lane. The CV-005 pairings carry the matching `rustflags` matrix key.
 
-The `msrv` job and every `cargo +<version>` call stay on stable, and blank
-`RUSTFLAGS` so the nightly-only flag never reaches a stable compiler. The
-formatter keeps its own `FMT_TOOLCHAIN`, and Whitaker keeps the nightly its
-installer manages. Cranelift stays out of the default profile.
+The `msrv` job and every `cargo +<version>` call stay on stable. The job exports
+`-D warnings -Clink-arg=-fuse-ld=mold`, the standard flags without
+`-Zthreads`, so the nightly-only flag never reaches a stable compiler while the
+linker flag survives the `RUSTFLAGS` assignment. The formatter keeps its own
+`FMT_TOOLCHAIN`, and Whitaker keeps the nightly its installer manages.
+Cranelift stays out of the default profile.
 
 ## Consequences
 

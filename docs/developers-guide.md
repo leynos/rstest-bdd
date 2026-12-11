@@ -1617,15 +1617,17 @@ rather than merging them, and the linker in the Linux-only table alone. The
 frontend is nightly-only, which is why `rust-toolchain.toml` pins
 `nightly-2026-12-02`; the explicit toolchain names in the CI matrix and in
 `coverage-main.yml` follow it, and
-`tests/workflow_contracts/runner_placement_test.py` reads the pin from the
-file. Stable survives only in the `msrv` job and in `cargo +<version>` calls,
-which blank `RUSTFLAGS` because a stable compiler rejects `-Zthreads`. Install
-`mold` before a default Linux build (for example `sudo apt-get install mold`,
-or a release from the `mold` project): without it `cargo build` and `make test`
-fail at link time. To build without it for a one-off, assign `RUSTFLAGS`
-yourself, which replaces the configuration
-(`RUSTFLAGS="-D warnings" cargo build`), or run the gates with
-`make test STANDARD_RUSTFLAGS=`. Assigning `RUSTFLAGS` replaces every
+`tests/workflow_contracts/pinned_toolchain_test.py` reads the pin from the file
+and compares the workflows against it. Stable survives only in the `msrv` job
+and in `cargo +<version>` calls. The `msrv` job exports
+`-D warnings -Clink-arg=-fuse-ld=mold`, the standard flags without `-Zthreads`,
+because a stable compiler rejects that flag and a bare `-D warnings` would
+replace the Cargo configuration and drop the linker flag. Install `mold` before
+a default Linux build (for example `sudo apt-get install mold`, or a release
+from the `mold` project): without it `cargo build` and `make test` fail at link
+time. To build without it for a one-off, assign `RUSTFLAGS` yourself, which
+replaces the configuration (`RUSTFLAGS="-D warnings" cargo build`), or run the
+gates with `make test STANDARD_RUSTFLAGS=`. Assigning `RUSTFLAGS` replaces every
 `rustflags` source, so the gate recipes in the `Makefile` add the frontend and
 linker flags through `STANDARD_RUSTFLAGS`; the Whitaker route takes none of it.
 The coverage lanes state the same flags through the job-level `RUSTFLAGS` (the
