@@ -2708,8 +2708,8 @@ destructuring it. `FailureSite::Step(index)` and
 key for a frontend that keeps a richer source map — byte ranges, for example —
 without forcing that map into `SourceLocation`. Rendered messages carry the
 step or scenario path but not the line or column until the source-neutral
-message lands; an ambiguous-step message carries no plan path at all, so read
-the accessors for every coordinate.
+message lands; an ambiguous-step message, a forced skip, and an empty plan
+carry no plan path at all, so read the accessors for every coordinate.
 
 ### Deciding whether a run passes a suite
 

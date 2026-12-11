@@ -313,20 +313,15 @@ fn the_rendered_failure_takes_its_path_from_the_plan_not_the_error() {
     );
 }
 
-/// A folded failure's rendering takes the plan's path, not the error's (SRC-7).
+/// Assert a rendering names `path` and never the decoy's copy.
 ///
-/// The outcome test above covers a failure read through `ScenarioOutcome`. The
-/// fold hands the caller a `ScenarioFailure` directly, and that is the value a
-/// harness renders when `into_harness_result` fails, so the same decoy has to
-/// be refused there too.
-#[test]
-fn the_rendered_folded_failure_takes_its_path_from_the_plan_not_the_error() {
-    let failure = ScenarioFailure::step(identity(), 0, decoy_error(0), Some(at(SPEC_PATH, 7)));
-
-    let rendered = format!("{failure}");
+/// The two folded-failure rows below differ only in the failure they fold and
+/// the path they expect; sharing the assertion keeps the decoy claim in one
+/// place, so a third rendering route can reuse it rather than restating it.
+fn assert_renders_path(rendered: &str, path: &str) {
     assert!(
-        rendered.contains(SPEC_PATH),
-        "the folded failure renders the plan's path — `{rendered}`",
+        rendered.contains(path),
+        "the rendering carries the plan's path — `{rendered}`",
     );
     assert!(
         !rendered.contains(DECOY_PATH),
@@ -334,23 +329,63 @@ fn the_rendered_folded_failure_takes_its_path_from_the_plan_not_the_error() {
     );
 }
 
+/// A folded failure's rendering takes the plan's path, not the error's (SRC-7).
+///
+/// The outcome test above covers a failure read through `ScenarioOutcome`. The
+/// fold hands the caller a `ScenarioFailure` directly, and that is the value a
+/// harness renders when `into_harness_result` fails, so the same decoy has to
+/// be refused there too. The outcome is folded rather than building the
+/// failure directly, so the test exercises the route a reporter actually takes.
+#[test]
+fn the_rendered_folded_failure_takes_its_path_from_the_plan_not_the_error() {
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![StepOutcome::failed(
+            0,
+            &test_invocation(
+                StepKeyword::Given,
+                "an undefined step",
+                Some(&at(SPEC_PATH, 7)),
+            ),
+            decoy_error(0),
+        )],
+        skip: None,
+        failure: Some(ScenarioFailure::step(
+            identity(),
+            0,
+            decoy_error(0),
+            Some(at(SPEC_PATH, 7)),
+        )),
+        scenario: identity(),
+    });
+    let Err(failure) = outcome.into_harness_result() else {
+        panic!("a failing step must fold to a failure");
+    };
+
+    let rendered = format!("{failure}");
+    assert_renders_path(&rendered, SPEC_PATH);
+}
+
 /// A failure with no step location renders the scenario's path (SRC-7).
 ///
 /// `terminal_source()` is `None` here, so the fallback is the scenario
-/// identity's document. The decoy error is the control: a rendering that read
-/// the error instead would print its path, and one that printed nothing would
-/// fail the first assertion.
+/// identity's document. The outcome is folded rather than building the failure
+/// directly. The decoy error is the control: a rendering that read the error
+/// instead would print its path, and one that printed nothing would fail the
+/// first assertion.
 #[test]
 fn the_rendered_failure_without_a_step_location_names_the_scenario() {
-    let failure = ScenarioFailure::step(identity(), 0, decoy_error(0), None);
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: Vec::new(),
+        skip: None,
+        failure: Some(ScenarioFailure::step(identity(), 0, decoy_error(0), None)),
+        scenario: identity(),
+    });
+    let Err(failure) = outcome.into_harness_result() else {
+        panic!("a stored failure must fold even with no step record");
+    };
 
     let rendered = format!("{failure}");
-    assert!(
-        rendered.contains(PROSE_PATH),
-        "the folded failure falls back to the scenario's path — `{rendered}`",
-    );
-    assert!(
-        !rendered.contains(DECOY_PATH),
-        "and never the error's own copy — `{rendered}`",
-    );
+    assert_renders_path(&rendered, PROSE_PATH);
 }
