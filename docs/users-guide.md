@@ -1676,9 +1676,12 @@ awaited by a later one, and a skip, a panic, or a returned error behaves as it
 does in an `async fn` scenario.
 
 The harness guarantees completion of the work a step awaits. It does not wait
-for detached tasks: a task that is spawned and never awaited may still be
-pending when the scenario ends, and is dropped with the runtime. Await the
-task's `JoinHandle` in a step when its completion is part of the scenario.
+for detached tasks. After the scenario body returns, the harness performs a
+single `tokio::task::yield_now().await` tick before the runtime is dropped, so
+a simple detached task may still finish there; a task that needs further
+wake-ups may still be pending when the scenario ends, and is dropped with the
+runtime. Await the task's `JoinHandle` in a step when its completion is part of
+the scenario.
 
 The same holds for the legacy `runtime = "tokio-current-thread"` argument to
 `scenarios!`, which resolves to `TokioHarness`.
