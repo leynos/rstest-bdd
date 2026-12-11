@@ -235,6 +235,15 @@ def test_a_malformed_receipt_is_reported(tmp_path: Path) -> None:
         load_receipt(path)
 
 
+def test_a_receipt_that_is_not_utf8_is_reported(tmp_path: Path) -> None:
+    """Invalid bytes are a receipt error, not a raw decoding failure."""
+    path = tmp_path / "receipt.json"
+    path.write_bytes(b"\xff\xfe{}")
+
+    with pytest.raises(ReceiptError, match="could not be read"):
+        load_receipt(path)
+
+
 def test_a_wrong_schema_version_is_reported(
     synthetic_repo: Path, cargo_home: str, tmp_path: Path
 ) -> None:

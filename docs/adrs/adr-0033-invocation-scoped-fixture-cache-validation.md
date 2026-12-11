@@ -86,8 +86,9 @@ targets such as `make prepare-nested-fixtures` and `make nextest-run` do not,
 so their setup commands report no receipt and validate as before. The `test`
 recipe removes the receipt after its last gate, and the validator starts a
 detached watcher that removes it when the owning make process exits, so a
-failed or interrupted run does not leave evidence behind. A leftover receipt is
-also unusable without the invocation token, which is never persisted.
+failed or interrupted run does not leave evidence behind. The receipt records
+the invocation token, so a leftover file is reusable only by a run that exports
+the same token.
 
 Each of the nine Nextest setup commands now invokes
 `scripts/validate_fixture_cache.py --setup-command --manifest-path <manifest>`.

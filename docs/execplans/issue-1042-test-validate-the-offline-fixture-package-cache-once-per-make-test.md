@@ -231,6 +231,12 @@ excluded from every size budget.
       rewrites and restores the root manifest during the fetch. The watcher
       writes a readiness file after detaching; the owner waits for it or for
       the child to exit, kills an unacknowledged child, and fails closed.
+- [x] (2026-12-11) The final CLI pass found two last defects: ADR-0033 said
+      the invocation token was never persisted although the receipt records it,
+      and `load_receipt` let `UnicodeDecodeError` escape instead of raising
+      `ReceiptError` for invalid UTF-8. The ADR now states the real reuse
+      condition, and the reader translates invalid bytes into the documented
+      error; a test writes non-UTF-8 bytes and requires that error.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 

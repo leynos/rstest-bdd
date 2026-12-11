@@ -38,7 +38,7 @@ class ReceiptError(RuntimeError):
         return f"fixture cache receipt does not exist: {path}"
 
     @staticmethod
-    def unreadable_message(path: Path, error: OSError) -> str:
+    def unreadable_message(path: Path, error: OSError | UnicodeDecodeError) -> str:
         """Return the message for a receipt that could not be read."""
         return f"fixture cache receipt could not be read: {path}: {error}"
 
@@ -139,6 +139,8 @@ def load_receipt(path: Path) -> CacheReceipt:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as error:
         raise ReceiptError(ReceiptError.missing_message(path)) from error
+    except UnicodeDecodeError as error:
+        raise ReceiptError(ReceiptError.unreadable_message(path, error)) from error
     except OSError as error:
         raise ReceiptError(ReceiptError.unreadable_message(path, error)) from error
     try:
