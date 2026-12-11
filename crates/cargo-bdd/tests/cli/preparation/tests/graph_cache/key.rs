@@ -12,13 +12,14 @@ use std::{
 };
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
+use proptest::prelude::*;
 use rstest::rstest;
 use rstest_bdd_harness::nested_cargo;
 
 use super::{
     super::{
         live::metadata_command,
-        record::{HOST_ENV, ensure_key_stable_with},
+        record::{HOST_ENV, compose_key, ensure_key_stable_with},
         record_key,
     },
     fixture_root,
@@ -213,4 +214,54 @@ fn the_metadata_command_carries_the_fixture_environment(
         "the query must name the fixture manifest: {arguments:?}"
     );
     Ok(())
+}
+
+proptest! {
+    /// Distinct source digests must never compose the same key.
+    #[test]
+    fn distinct_source_digests_never_share_a_key(
+        first in "[0-9a-f]{0,16}",
+        second in "[0-9a-f]{0,16}",
+    ) {
+        prop_assume!(first != second);
+        prop_assert_ne!(
+            compose_key(&first, "host", "linux/x86_64/gnu", None),
+            compose_key(&second, "host", "linux/x86_64/gnu", None)
+        );
+    }
+
+    /// A separator in a value must not be able to forge another value's key.
+    #[test]
+    fn distinct_target_selections_never_share_a_key(
+        first in ".{0,32}",
+        second in ".{0,32}",
+    ) {
+        prop_assume!(first != second);
+        prop_assert_ne!(
+            compose_key("inputs", &first, "linux/x86_64/gnu", None),
+            compose_key("inputs", &second, "linux/x86_64/gnu", None)
+        );
+    }
+
+    /// Distinct specification hashes must never compose the same key.
+    #[test]
+    fn distinct_specifications_never_share_a_key(
+        first in ".{0,32}",
+        second in ".{0,32}",
+    ) {
+        prop_assume!(first != second);
+        prop_assert_ne!(
+            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&first)),
+            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&second))
+        );
+    }
+
+    /// A specification must always change the key, and its absence is distinct.
+    #[test]
+    fn a_specification_always_changes_the_key(specification in ".{0,32}") {
+        prop_assert_ne!(
+            compose_key("inputs", "host", "linux/x86_64/gnu", None),
+            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&specification))
+        );
+    }
 }

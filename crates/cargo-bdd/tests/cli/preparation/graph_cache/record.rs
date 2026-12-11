@@ -172,16 +172,42 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
         std::env::consts::ARCH
     );
     let specification = target_specification(&inputs.0)?;
-    Ok(specification.map_or_else(
-        || format!("{}|target={target}|host={host}", inputs.2),
-        |specification| {
-            format!(
-                "{}|target={target}|host={host}|specification={specification}",
-                inputs.2
-            )
-        },
+    Ok(compose_key(
+        &inputs.2,
+        &target,
+        &host,
+        specification.as_deref(),
     ))
 }
+
+/// Compose the admission key from its parts, escaping each one.
+///
+/// The escaping is what makes the composition injective: without it, a target
+/// of `a|host=b` with host `z` would compose the same key as a target of `a`
+/// with host `y|host=z`. A key collision would let one selection's graph be
+/// admitted for another, which is the stale-declaration defect the key exists
+/// to prevent.
+pub(in crate::preparation) fn compose_key(
+    inputs: &str,
+    target: &str,
+    host: &str,
+    specification: Option<&str>,
+) -> String {
+    let mut key = format!(
+        "{}|target={}|host={}",
+        escape_key_component(inputs),
+        escape_key_component(target),
+        escape_key_component(host)
+    );
+    if let Some(specification) = specification {
+        key.push_str("|specification=");
+        key.push_str(&escape_key_component(specification));
+    }
+    key
+}
+
+/// Escape a key component so a separator inside it cannot forge a boundary.
+fn escape_key_component(value: &str) -> String { value.replace('\\', "\\\\").replace('|', "\\|") }
 
 /// Hash the target-specification file named by `CARGO_BUILD_TARGET`, if any.
 ///
