@@ -19,16 +19,25 @@
 //! directory, and it must hold at least one non-empty fingerprint store — the
 //! directory Cargo reads to decide those units are still current.
 
+mod records;
 mod walk;
-
 use std::{
     collections::BTreeSet,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
 
 use cap_std::fs::Dir;
+#[cfg(test)]
+pub(super) use records::entries_of;
+pub(super) use records::{
+    is_outward,
+    loose_records_within,
+    names_in,
+    record_directories_within,
+    resolve_link,
+};
 pub(super) use walk::discover_within;
 
 use super::authority;
@@ -126,11 +135,6 @@ fn is_fingerprint_store(directory: &Path) -> bool {
 ///
 /// Returns the read error when the directory cannot be listed or an entry
 /// cannot be named.
-#[cfg(test)]
-pub(super) fn entries_of(directory: &Path) -> io::Result<Vec<String>> {
-    names_in(&authority::open_dir(directory)?)
-}
-
 /// Open `path`, which must lie below `profile`, through `root`.
 ///
 /// Recording uses this to name every discovered directory relative to the
@@ -153,86 +157,13 @@ pub(super) fn open_below(root: &Dir, profile: &Path, path: &Path) -> io::Result<
             ),
         )
     })?;
+    // A `.d` file directly in the profile makes the profile itself a recorded
+    // unit directory, so the relative path is empty; the root handle is that
+    // directory.
+    if relative.as_os_str().is_empty() {
+        return root.try_clone();
+    }
     root.open_dir(relative)
-}
-
-/// The entry names in an open directory, sorted.
-///
-/// # Errors
-///
-/// Returns the read error when the directory cannot be listed or an entry
-/// cannot be named.
-pub(super) fn names_in(directory: &Dir) -> io::Result<Vec<String>> {
-    let mut names: Vec<String> = directory
-        .entries()?
-        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
-        .collect::<io::Result<_>>()?;
-    names.sort();
-    Ok(names)
-}
-
-/// The records an open per-unit `store` holds directly, sorted.
-///
-/// `store_path` is the logical path the handle was opened on; it is read only
-/// for the store's own name, which decides whether Cargo writes loose records
-/// here at all.
-///
-/// # Errors
-///
-/// Returns the read error when the store cannot be listed or an entry's type
-/// cannot be read.
-pub(super) fn loose_records_within(store: &Dir, store_path: &Path) -> io::Result<Vec<String>> {
-    if store_path.file_name() != Some(OsStr::new(PER_UNIT_STORE)) {
-        return Ok(Vec::new());
-    }
-    let mut names = Vec::new();
-    for entry in store.entries()? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// The per-unit record directories an open `store` holds, by name, sorted.
-///
-/// `store_path` names the same directory for the symlink probe and for
-/// diagnostics; all listing and descent return to the handle. The names are
-/// kept rather than paths so [`recording`](super::artefacts) can open each
-/// through the same capability instead of reopening an ambient path.
-///
-/// # Errors
-///
-/// Returns the read error when the store cannot be listed or an entry's type
-/// cannot be read.
-pub(super) fn record_directories_within(
-    store: &Dir,
-    store_path: &Path,
-) -> io::Result<Vec<OsString>> {
-    let mut directories = Vec::new();
-    for entry in store.entries()? {
-        let entry = entry?;
-        let name = entry.file_name();
-        // `Path::is_dir` follows a symbolic link, so a record directory
-        // reached through one has always been walked as a directory. A
-        // capability refuses to follow a link out of itself, so the authority
-        // helper resolves the link instead, and an entry that cannot be
-        // examined is skipped exactly as `is_dir` skipped it.
-        let is_directory = match entry.file_type() {
-            Ok(file_type) if file_type.is_symlink() => {
-                authority::metadata(&store_path.join(&name)).is_ok_and(|metadata| metadata.is_dir())
-            }
-            Ok(file_type) => file_type.is_dir(),
-            Err(_) => false,
-        };
-        if is_directory {
-            directories.push(name);
-        }
-    }
-    directories.sort();
-    Ok(directories)
 }
 
 /// Split a dep-info file name into its unit stem.

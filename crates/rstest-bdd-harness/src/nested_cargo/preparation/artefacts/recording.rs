@@ -13,6 +13,7 @@
 //! recoverable from the other, which is why both are recorded.
 
 use std::{
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
@@ -152,9 +153,9 @@ fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<Str
         .iter()
         .map(|file| recorded_name(profile, store, file))
         .collect();
-    for unit in layout::record_directories_within(&opened, store)? {
+    for unit in layout::record_directories_within(&opened)? {
         let unit_path = store.join(&unit);
-        let entries = layout::names_in(&opened.open_dir(&unit)?)?;
+        let entries = unit_entries(&opened, &unit)?;
         names.extend(
             entries
                 .iter()
@@ -162,6 +163,44 @@ fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<Str
         );
     }
     Ok(names)
+}
+
+/// The records one unit directory of `store` holds, by name.
+///
+/// The directory is opened through the store capability. The store may list a
+/// symbolic link whose directory lies outside itself, which the capability
+/// refuses to follow: an absolute target is opened at the authority boundary,
+/// so the records are read as the baseline read them, while a relative target
+/// contributes nothing, because its position cannot be bound to the listed tree
+/// without reopening a path that a replacement could occupy.
+///
+/// # Errors
+///
+/// Returns the listing error for a unit directory the capability cannot open
+/// and cannot classify as outward, and the authority's error for an absolute
+/// target it cannot open.
+fn unit_entries(opened: &Dir, unit: &OsStr) -> io::Result<Vec<String>> {
+    match opened.open_dir(unit) {
+        Ok(directory) => layout::names_in(&directory),
+        Err(error) if layout::is_outward(&error) => outward_record_directory(opened, unit)?
+            .map_or_else(|| Ok(Vec::new()), |directory| layout::names_in(&directory)),
+        Err(error) => Err(error),
+    }
+}
+
+/// The directory an outward-linked record entry names, when it is absolute.
+///
+/// `None` means the link's target is relative or does not name an openable
+/// directory, which contributes no records rather than reading a tree that may
+/// have been replaced. The target text is read through the store capability
+/// that listed it.
+///
+/// # Errors
+///
+/// Returns the link read error, and the authority's error when an absolute
+/// target cannot be opened.
+fn outward_record_directory(opened: &Dir, unit: &OsStr) -> io::Result<Option<Dir>> {
+    layout::resolve_link(opened, unit)
 }
 
 /// Record the artefact names a freshly prepared family vouches for.

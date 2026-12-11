@@ -44,10 +44,14 @@ are kept without giving every caller ambient access.
 
 - The capability root for the stamp is `Preparation::directory`. Reading,
   writing and removal open one `Dir` on it and name the stamp below it. The
-  write climbs to the nearest directory that already opens, holds that
-  capability, and creates each missing component beneath it; a `Dir` cannot
-  create the directory it is opened on, and the full path is never handed to an
-  ambient `create_dir_all`.
+  write walks the path's components beneath the volume capability, opening each
+  directory that exists and creating each one that does not. `.` and `..` are
+  applied in order, so `missing/../stamp` creates `missing` before it steps to
+  the parent, exactly as `std::fs::create_dir_all` does. A symlinked component
+  is followed to the directory it names with the operating system's rules, and
+  a following `..` steps from that target rather than from the link's lexical
+  spelling. No ambient `create_dir_all` names the full path, and a file in the
+  way is `NotADirectory`.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
   so the recorded names and the existing tests are unchanged. The profile
@@ -103,7 +107,10 @@ are kept without giving every caller ambient access.
   descriptors.
 - `canonical_path` records a trailing separator or a final `.` on the path or
   on a link's target and requires the final component to be a directory, because
-  `Path::components` normalizes both away and the operating system does not.
+  `Path::components` normalizes both away and Unix does not. Windows cancels a
+  final `.` lexically before the filesystem sees it, so there the resolver does
+  not impose the requirement; both answers are pinned against
+  `std::fs::canonicalize`.
 - A named symlink root does *not* record the directory holding it. Only an
   ordinary named file contributes path provenance, exactly as before the
   conversion: adding it to links changed the digest for the same tree, and the
@@ -133,6 +140,26 @@ are kept without giving every caller ambient access.
 - `authority::metadata` answers for a filesystem root, which has no final
   component, by opening the root and asking it for `.`. The record-directory
   scan previously accepted such a path through `Path::is_dir`.
+- A record directory that is a symbolic link is probed through the store
+  capability that listed it, so the answer belongs to the tree that was listed;
+  only a target outside the store falls back to the boundary. An outward link's
+  target text is read with `Dir::read_link_contents` through the same
+  capability before it is resolved, so a replaced profile cannot substitute a
+  different link. An **absolute** target is opened at the authority boundary:
+  its position is its own, so it stays bound to the listed tree and its records
+  are recorded as the baseline recorded them. A **relative** target is skipped.
+  Its position depends on where the store handle is now, and no portable,
+  capability-only check can bind that position to the opened handle without
+  reopening a path that a replacement could occupy (AC-2 forbids `std::fs`, and
+  `/proc` is Linux-only). This is the one recorded divergence from
+  `Path::is_dir`, which followed a relative target wherever it pointed. Every
+  other probe outcome — a missing target, a regular file, an unreadable link, a
+  symlink loop — answers "not a directory", exactly as `Path::is_dir` answered.
+  A record directory at the profile root is listed through the profile handle
+  itself. The compiler-probe checks in `toolchain.rs` and the staged
+  working-directory check in `lifecycle/staged.rs` ask `authority::is_dir` and
+  `authority::is_file`, which use capability metadata and answer `false` for
+  any error, exactly as `Path::is_dir`/`Path::is_file` did.
 - `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
   path past the traversal bound reports `io::Error::other` with the ELOOP
   message; the stable kinds callers distinguish are `NotFound` and

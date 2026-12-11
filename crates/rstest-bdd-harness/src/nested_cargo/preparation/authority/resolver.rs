@@ -81,9 +81,11 @@ impl Resolver {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
         // `Path::components` normalizes a trailing separator and a final `.`
-        // component away, but the operating system treats either as a
-        // requirement that the final component be a directory. The
-        // requirement is recorded before the path is taken apart and
+        // component away. On Unix the operating system treats either as a
+        // requirement that the final component be a directory; on Windows a
+        // trailing separator still refuses a file, while a final `.` is
+        // cancelled lexically. The requirement is recorded before the path is
+        // taken apart and
         // re-applied to every link target that ends in one.
         let wants_directory = requires_directory(path);
         let absolute = std::path::absolute(path)?;
@@ -201,7 +203,18 @@ impl Resolver {
     fn enter(&mut self, component: &OsStr) -> io::Result<()> {
         self.resolved.push(component);
         if !self.pending.is_empty() {
-            self.directory = self.directory.open_dir(component)?;
+            self.directory = match self.directory.open_dir(component) {
+                Ok(directory) => directory,
+                // `std::fs::canonicalize` reports a missing descendant of a
+                // file as absence on Windows, while opening that file as a
+                // directory reports `NotADirectory`. Match the operating
+                // system's kind; the failure is a refusal either way.
+                #[cfg(windows)]
+                Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
+                    return Err(io::Error::new(io::ErrorKind::NotFound, error));
+                }
+                Err(error) => return Err(error),
+            };
         }
         Ok(())
     }
@@ -263,9 +276,10 @@ impl Resolver {
 /// Whether `path` spells its final component in a way that requires a
 /// directory.
 ///
-/// A trailing separator and a final `.` component both ask the operating
+/// A trailing separator and (on Unix) a final `.` component ask the operating
 /// system for a directory, and [`Path::components`] normalizes both away, so
-/// the resolver records the requirement before taking the path apart. On
+/// the resolver records the requirement before taking the path apart. Windows
+/// cancels a final `.` lexically, so there it imposes no requirement. On
 /// Windows both separators count. A final `..` needs no record of its own: its
 /// preceding component is opened while other components remain, which refuses
 /// a file there with `NotADirectory` already. The input walk asks the same
@@ -282,6 +296,12 @@ pub(in crate::nested_cargo::preparation) fn requires_directory(path: &Path) -> b
         return true;
     }
     if last != b'.' {
+        return false;
+    }
+    // Win32 resolves a final `.` lexically before the filesystem sees it, so
+    // `file\.` names the file and canonicalize succeeds; Unix asks for a
+    // directory and refuses it.
+    if cfg!(windows) {
         return false;
     }
     // `None` here means the path is exactly `.`.
@@ -331,7 +351,9 @@ fn verbatim_spelling(path: PathBuf) -> PathBuf {
 /// above it: `/` on Unix, `C:\` or a UNC share root on Windows. `None` means
 /// the path is not rooted, which [`std::path::absolute`] makes impossible for
 /// the paths this function is given.
-fn split_volume(absolute: &Path) -> Option<(PathBuf, Vec<OsString>)> {
+pub(in crate::nested_cargo::preparation) fn split_volume(
+    absolute: &Path,
+) -> Option<(PathBuf, Vec<OsString>)> {
     let mut root = PathBuf::new();
     let mut rest = Vec::new();
     let mut components = absolute.components();
