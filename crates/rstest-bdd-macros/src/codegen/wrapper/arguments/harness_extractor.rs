@@ -12,7 +12,12 @@ use quote::{format_ident, quote};
 
 use super::{
     BoundFixtureArg,
-    fixtures::{FixtureDeclContext, gen_mut_ref_fixture_decl, gen_sized_ref_fixture_decl},
+    fixtures::{
+        DeclIdents,
+        FixtureDeclContext,
+        gen_mut_ref_fixture_decl,
+        gen_sized_ref_fixture_decl,
+    },
 };
 use crate::codegen::{rstest_bdd_path, wrapper::args::harness_borrow::HarnessAccess};
 
@@ -26,10 +31,10 @@ pub(super) fn gen_harness_extractor_decl(
     fixture: &BoundFixtureArg<'_>,
     context: &syn::Type,
     access: HarnessAccess,
-    ident: &syn::Ident,
-    ctx_ident: &proc_macro2::Ident,
+    idents: DeclIdents<'_>,
 ) -> TokenStream2 {
     let BoundFixtureArg { arg, binding } = *fixture;
+    let DeclIdents { ident, ctx_ident } = idents;
     let hidden = format_ident!("__rstest_bdd_harness_ref_{binding}");
     let hidden_ty: syn::Type = match access {
         HarnessAccess::Shared => syn::parse_quote! { &#context },

@@ -206,19 +206,24 @@ def check_declaration_pair(declarations: list[Declaration], name: str) -> None:
         raise BridgeError(msg)
 
 
-def check_bridge(root: Path) -> None:
+def _require_imported_kernel(root: Path) -> Path:
     """
-    Run every bridge and declaration check.
+    Return the kernel file the proof root imports, after checking it.
 
     Parameters
     ----------
     root : Path
         Repository root.
 
+    Returns
+    -------
+    Path
+        The imported kernel file.
+
     Raises
     ------
     BridgeError
-        Raised on the first failed check.
+        Raised when the proof root imports another file or it is missing.
     """
     imported = proof_module_path(root)
     expected = (root / KERNEL_PATH).resolve()
@@ -228,13 +233,46 @@ def check_bridge(root: Path) -> None:
     if not imported.is_file():
         msg = f"imported kernel file does not exist: {imported}"
         raise BridgeError(msg)
-    text = imported.read_text(encoding="utf-8")
+    return imported
+
+
+def _require_kernel_contract(text: str) -> None:
+    """
+    Check that the imported file declares the kernel and its contract.
+
+    Parameters
+    ----------
+    text : str
+        The imported kernel file's text.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the function or the contract is absent.
+    """
     if not re.search(r"\bfn\s+first_harness_conflict\b", text):
         msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
         raise BridgeError(msg)
     if "kernel_contract" not in text:
         msg = f"{KERNEL_PATH} does not carry the verified kernel contract"
         raise BridgeError(msg)
+
+
+def check_bridge(root: Path) -> None:
+    """
+    Run every bridge and declaration check.
+
+    The individual checks report a `BridgeError` through the helpers they
+    call.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root.
+    """
+    imported = _require_imported_kernel(root)
+    text = imported.read_text(encoding="utf-8")
+    _require_kernel_contract(text)
     declarations = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)

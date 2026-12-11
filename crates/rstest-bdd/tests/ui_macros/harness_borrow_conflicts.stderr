@@ -20,9 +20,9 @@ error: invalid step function signature: conflicting harness-context borrows: `la
 
          = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
 
-  --> tests/ui_macros/harness_borrow_conflicts.rs:33:5
+  --> tests/ui_macros/harness_borrow_conflicts.rs:32:5
    |
-33 |     last: HarnessMut<Ctx>,
+32 |     last: HarnessMut<Ctx>,
    |     ^^^^
 
 warning: unused imports: `HarnessMut` and `Harness`

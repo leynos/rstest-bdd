@@ -59,6 +59,20 @@ pub(super) fn parse(ty: &Type) -> Option<ExtractorShape> {
     else {
         return None;
     };
+    let (lifetime, context) = fold_arguments(args)?;
+    Some(ExtractorShape {
+        path: path.clone(),
+        lifetime,
+        context,
+        is_mut,
+    })
+}
+
+/// Split the generic arguments into the optional outer lifetime and the one
+/// context type, rejecting any other shape.
+fn fold_arguments(
+    args: &Punctuated<GenericArgument, syn::Token![,]>,
+) -> Option<(Option<Lifetime>, Type)> {
     let mut lifetime = None;
     let mut context = None;
     for argument in args {
@@ -70,12 +84,7 @@ pub(super) fn parse(ty: &Type) -> Option<ExtractorShape> {
             _ => return None,
         }
     }
-    Some(ExtractorShape {
-        path: path.clone(),
-        lifetime,
-        context: context?,
-        is_mut,
-    })
+    Some((lifetime, context?))
 }
 
 /// Rebuild the type with `outer` as its borrow lifetime.

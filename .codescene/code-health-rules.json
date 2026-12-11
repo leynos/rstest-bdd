@@ -1,0 +1,15 @@
+{
+  "usage": "Scoped CodeScene overrides. Each entry names the single file it covers and records why the default rule does not fit that file.",
+  "rule_sets": [
+    {
+      "matching_content_path": "crates/rstest-bdd-macros/src/codegen/wrapper/args/classify/harness_extractor/tests.rs",
+      "matching_content_path_doc": "Table-driven classifier tests: the module's data is Rust type spellings, so its arguments are necessarily strings. The rstest table replaced per-case helper functions to remove duplication, as the workspace testing policy requires.",
+      "rules": [
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
+    }
+  ]
+}

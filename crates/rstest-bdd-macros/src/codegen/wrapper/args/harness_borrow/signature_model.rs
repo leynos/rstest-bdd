@@ -160,51 +160,68 @@ pub(super) fn verify(letters: &[Letter]) -> Result<(), String> {
                 Err(err) => err,
                 Ok(_) => return Err(format!("conflicting signature {source} was accepted")),
             };
-            verify_names(&err.to_string(), letters, conflict, &source)?;
-            verify_span(&err, letters, &offsets, conflict, &source)
+            let check = SignatureContext {
+                letters,
+                source: &source,
+                offsets: &offsets,
+                conflict,
+            };
+            check.verify_names(&err.to_string())?;
+            check.verify_span(&err)
         }
     }
 }
 
-/// Require the diagnostic to name both conflicting parameters.
-fn verify_names(
-    message: &str,
-    letters: &[Letter],
+/// One rendered signature's diagnostic checks.
+struct SignatureContext<'a> {
+    /// The spellings that produced the signature.
+    letters: &'a [Letter],
+    /// The rendered function source.
+    source: &'a str,
+    /// The byte offset of each parameter's label.
+    offsets: &'a [usize],
+    /// The conflict the oracle expects.
     conflict: BorrowConflict,
-    source: &str,
-) -> Result<(), String> {
-    for index in [conflict.request, conflict.earlier] {
-        let expected = label(letters, index);
-        if !message.contains(&format!("`{expected}`")) {
+}
+
+impl SignatureContext<'_> {
+    /// Require the diagnostic to name both conflicting parameters.
+    fn verify_names(&self, message: &str) -> Result<(), String> {
+        for index in [self.conflict.request, self.conflict.earlier] {
+            let expected = label(self.letters, index);
+            if !message.contains(&format!("`{expected}`")) {
+                return Err(format!(
+                    "the diagnostic should name `{expected}` for {}: {message}",
+                    self.source
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Require the diagnostic to sit on the signature line, at the request's
+    /// label.
+    fn verify_span(&self, err: &syn::Error) -> Result<(), String> {
+        if err.span().start().line != 1 {
             return Err(format!(
-                "the diagnostic should name `{expected}` for {source}: {message}"
+                "the diagnostic should be on the signature line for {}",
+                self.source
             ));
         }
+        let expected_column = self
+            .offsets
+            .get(self.conflict.request)
+            .copied()
+            .unwrap_or(0);
+        if err.span().start().column != expected_column {
+            let request = label(self.letters, self.conflict.request);
+            return Err(format!(
+                "the diagnostic should be spanned at `{request}` (column \
+                 {expected_column}) for {}, got column {}",
+                self.source,
+                err.span().start().column
+            ));
+        }
+        Ok(())
     }
-    Ok(())
-}
-
-/// Require the diagnostic to sit on the signature line, at the request's label.
-fn verify_span(
-    err: &syn::Error,
-    letters: &[Letter],
-    offsets: &[usize],
-    conflict: BorrowConflict,
-    source: &str,
-) -> Result<(), String> {
-    if err.span().start().line != 1 {
-        return Err(format!(
-            "the diagnostic should be on the signature line for {source}"
-        ));
-    }
-    let expected_column = offsets.get(conflict.request).copied().unwrap_or(0);
-    if err.span().start().column != expected_column {
-        let request = label(letters, conflict.request);
-        return Err(format!(
-            "the diagnostic should be spanned at `{request}` (column \
-             {expected_column}) for {source}, got column {}",
-            err.span().start().column
-        ));
-    }
-    Ok(())
 }

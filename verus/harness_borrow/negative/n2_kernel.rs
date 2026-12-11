@@ -6,6 +6,9 @@ use vstd::view::View;
 pub use crate::real_kernel::{BorrowConflict, HarnessAccess};
 
 /// only adjacent parameters are compared
+// @codescene(disable:"Deep, Nested Complexity") Seeded negative control N2
+// copies the kernel's nested scan so its planted fault is the intended one;
+// flattening it would stop it mirroring the code it seeds (2026-12-10).
 #[cfg_attr(verus_keep_ghost, verus_spec(
     result => ensures crate::spec::kernel_contract(requests@, result),
 ))]

@@ -29,10 +29,9 @@ fn separated(
     first: Harness<Ctx>,
     one: &World,
     two: &World,
-    three: &World,
     last: HarnessMut<Ctx>,
 ) {
-    let _ = (first, one, two, three, last);
+    let _ = (first, one, two, last);
 }
 
 fn main() {}

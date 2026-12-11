@@ -24,6 +24,18 @@ pub(super) struct FixtureDeclContext<'a> {
     pub(super) ctx_ident: &'a proc_macro2::Ident,
 }
 
+/// The two identifiers every fixture declaration reuses.
+///
+/// Grouped so the extractor declaration generator takes one value rather than
+/// a widening argument list.
+#[derive(Copy, Clone)]
+pub(super) struct DeclIdents<'a> {
+    /// The user's step function identifier.
+    pub(super) ident: &'a syn::Ident,
+    /// The identifier bound to the step context inside the wrapper.
+    pub(super) ctx_ident: &'a proc_macro2::Ident,
+}
+
 /// Generate error for missing fixture.
 fn gen_missing_fixture_error(ctx: &FixtureDeclContext<'_>, fixture_ty: &syn::Type) -> TokenStream2 {
     let path = rstest_bdd_path();
@@ -237,8 +249,7 @@ pub(super) fn gen_fixture_decls(
                     harness_fixture,
                     inner,
                     request.access,
-                    ident,
-                    ctx_ident,
+                    DeclIdents { ident, ctx_ident },
                 );
             }
             match ty {

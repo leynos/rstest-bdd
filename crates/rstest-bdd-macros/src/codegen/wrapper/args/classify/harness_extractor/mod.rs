@@ -82,6 +82,17 @@ pub(crate) enum HarnessForm {
     Owned,
 }
 
+/// One extractor parameter's identifying data.
+///
+/// Grouped so the classifier stage takes one value per parameter rather than
+/// a widening argument list.
+pub(crate) struct ExtractorRequest {
+    /// The parameter's diagnostic label.
+    pub(crate) label: ParamLabel,
+    /// The borrow request the written type expresses.
+    pub(crate) request: HarnessRequest,
+}
+
 /// A classified request for the harness context.
 #[derive(Clone, PartialEq)]
 pub(crate) struct HarnessRequest {
@@ -249,10 +260,10 @@ pub(crate) fn reads_opt_out(arg: &syn::PatType) -> bool {
 pub(crate) fn classify_harness_extractor(
     st: &mut ExtractedArgs,
     arg: &mut syn::PatType,
-    label: ParamLabel,
     placeholders: &HashSet<String>,
-    request: HarnessRequest,
+    extractor: ExtractorRequest,
 ) -> syn::Result<()> {
+    let ExtractorRequest { label, request } = extractor;
     if matches!(
         request.form,
         HarnessForm::Reference | HarnessForm::MutReference
