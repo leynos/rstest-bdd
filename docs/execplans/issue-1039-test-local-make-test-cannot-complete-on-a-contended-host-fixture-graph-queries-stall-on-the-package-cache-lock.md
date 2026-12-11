@@ -213,7 +213,11 @@ by that evidence and by the measured diff.
       the nine setup validations). The record written under the gate
       environment carries a 135-package closure and the `cargo`/`rustc`
       identities in its key.
-- [ ] Timed Nextest lane green.
+- [x] (2026-12-12)
+      `make nextest-run EXPR='binary_id(cargo-bdd::cli)' CARGO_FLAGS='-p cargo-bdd --test cli --all-features'`
+      passed: 86 of 86 tests
+      in 462 s, including the nine setup validations; the warm-up reused the
+      record and stamp it had written.
 - [ ] `make check-fmt`, `make lint`, `make markdownlint` green.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
