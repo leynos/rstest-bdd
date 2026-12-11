@@ -207,13 +207,14 @@ in the normal unwinding test suite.
   override were dropped, leaving the lane vacuously green. With
   `--include-ignored` the unwind build runs the guard and fails it, while the
   normal suite leaves the ignored test alone.
-- Tolerance review: the code change measured 1281 net lines against the
-  900-line tolerance, and documentation 262 net lines against 350. The excess
+- Tolerance review: the final code change measured 2619 net lines against the
+  900-line tolerance, and documentation 390 net lines against 350. The excess
   is acceptance-driven coverage added after the estimate: the async
   returned-skip scenario, the hinted-return coverage, the collector parity
-  rows, the language-server argument seam, and the harness/outline abort
-  coverage. Production changes remain limited to the two documented routes and
-  their assembly, so the tolerance is recorded as exceeded with no scope
+  rows, the language-server argument seam, the harness and outline abort
+  coverage, the untagged policy-off abort binary, and the caller-trait
+  regressions. Production changes remain limited to the two documented routes
+  and their assembly, so the tolerance is recorded as exceeded with no scope
   reduction.
 
 ## Outcomes & Retrospective
