@@ -4,12 +4,13 @@
 //! package can be published without resolving Tokio harness dev-dependencies.
 
 use std::{
-    fs,
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
 };
 
+use camino::Utf8PathBuf;
+use cap_std::{ambient_authority, fs::Dir};
 use rstest_bdd_harness::{
     macrotest_support::{
         assert_snapshot_contains,
@@ -181,7 +182,11 @@ fn tokio_trybuild_crate_root() -> Result<PathBuf, Box<dyn std::error::Error>> {
 /// scenario fixture needs an integration-test target to prove the generated
 /// code compiles. These sources use the prepared trybuild crate as their
 /// dependency graph.
-const TEST_MODE_POSITIVE: &str = r#"
+const TEST_MODE_POSITIVE: &str = r#"//! Generated scenarios that must type-check in test mode.
+//!
+//! Each case proves the macro's generated `#[test]` body compiles under a
+//! harness that awaits the scenario body, including a third-party harness.
+
 use std::task::{Context, Poll, Waker};
 
 use rstest_bdd_harness::{
@@ -248,7 +253,11 @@ fn third_party_runner_surface_is_public() {
 "#;
 
 /// Generated scenario whose user block must be rejected in test mode.
-const TEST_MODE_AWAIT_REJECTED: &str = r#"
+const TEST_MODE_AWAIT_REJECTED: &str = r#"//! Generated scenario whose synchronous body must reject `.await`.
+//!
+//! The rejection proves the compile-time contract that a harness calling
+//! `request.run` runs the scenario body synchronously.
+
 use rstest_bdd_macros::{given, scenario, then, when};
 
 #[given("a precondition")]
@@ -280,10 +289,13 @@ fn run_generated_test(
     source: &str,
     timeout: Duration,
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
-    let tests_dir = root.join("tests");
-    fs::create_dir_all(&tests_dir)?;
-    let path = tests_dir.join(format!("{name}.rs"));
-    fs::write(&path, source)?;
+    // Create and remove the generated source through a capability on the
+    // prepared crate's directory, so this test writes only inside the tree
+    // `trybuild` owns. The relative source path is a UTF-8 value.
+    let crate_dir = Dir::open_ambient_dir(root, ambient_authority())?;
+    crate_dir.create_dir_all("tests")?;
+    let source_path = Utf8PathBuf::from(format!("tests/{name}.rs"));
+    crate_dir.write(&source_path, source)?;
     // Build into the sibling target the family's stamp vouches for. It is
     // outside the shared trybuild tree, so writing check-mode units there
     // would invalidate a sibling family's stamp; it is also outside the
@@ -307,7 +319,7 @@ fn run_generated_test(
         // building the package's compile-fail fixture bins.
         .args(["check", "--offline", "--locked", "--test", name]);
     let result = nested_cargo::run_bounded_with_timeout(&mut command, timeout);
-    let cleanup = fs::remove_file(&path);
+    let cleanup = crate_dir.remove_file(&source_path);
     match result {
         Ok(output) => {
             cleanup?;
