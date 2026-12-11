@@ -41,6 +41,22 @@ fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
 }
 
 #[rstest]
+fn the_record_key_names_the_host_identity() -> eyre::Result<()> {
+    // With no target selected, `cargo tree` filters by the host. A target
+    // root reused under another host architecture must not admit the earlier
+    // host's closure, so the host is part of the key even when the target
+    // variable is unset.
+    let key = record_key(&inputs_with_target(None)?)?;
+    let host = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
+
+    assert!(
+        key.contains(&format!("host={host}")),
+        "the key must name the host identity {host}: {key}"
+    );
+    Ok(())
+}
+
+#[rstest]
 fn the_record_key_covers_a_target_specification_edit(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {

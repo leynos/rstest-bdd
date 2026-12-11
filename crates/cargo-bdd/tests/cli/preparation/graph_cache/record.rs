@@ -126,12 +126,15 @@ pub(in crate::preparation) fn store(
 /// The family input hash covers the files the graph derives from; the target
 /// selection covers the graph's target filtering. `cargo tree` applies the
 /// host's target unless `CARGO_BUILD_TARGET` names another, so the same files
-/// can resolve different closures under two selections. When that variable
-/// names a target-specification file, the file's contents are part of the key
-/// too: editing the specification changes the graph without changing its path.
-/// The build stamp already records the variable as part of the build
-/// environment; the graph key must agree, or a target change could pair a new
-/// stamp with an old declaration and leave the new target's packages unowned.
+/// can resolve different closures under two selections. When no target is
+/// named, the host the test binary was built for is part of the key, because a
+/// target root reused under another host architecture must not admit a graph
+/// resolved for the first. When that variable names a target-specification
+/// file, the file's contents are part of the key too: editing the
+/// specification changes the graph without changing its path. The build stamp
+/// already records the variable as part of the build environment; the graph
+/// key must agree, or a target change could pair a new stamp with an old
+/// declaration and leave the new target's packages unowned.
 ///
 /// # Errors
 ///
@@ -143,10 +146,16 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
         .get("CARGO_BUILD_TARGET")
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let host = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
     let specification = target_specification(&inputs.0)?;
     Ok(specification.map_or_else(
-        || format!("{}|target={target}", inputs.2),
-        |specification| format!("{}|target={target}|specification={specification}", inputs.2),
+        || format!("{}|target={target}|host={host}", inputs.2),
+        |specification| {
+            format!(
+                "{}|target={target}|host={host}|specification={specification}",
+                inputs.2
+            )
+        },
     ))
 }
 
