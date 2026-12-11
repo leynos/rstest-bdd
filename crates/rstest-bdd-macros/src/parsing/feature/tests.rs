@@ -34,6 +34,47 @@ fn errors_when_feature_fails(#[case] rel_path: &str, #[case] expected_snippet: &
 }
 
 #[test]
+fn parse_error_names_the_feature_path() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rstest-bdd/tests/features/macros/empty.feature");
+    let Err(err) = parse_and_load_feature(&path) else {
+        panic!("expected the empty feature to fail parsing");
+    };
+    let err = err.to_string();
+    assert!(
+        err.contains("failed to parse feature file"),
+        "the diagnostic must keep the parse prefix: {err}"
+    );
+    assert!(
+        err.contains("empty.feature"),
+        "the diagnostic must name the feature path: {err}"
+    );
+}
+
+#[test]
+fn read_error_names_the_feature_path() {
+    use std::io::Write;
+
+    use tempfile::NamedTempFile;
+    super::clear_feature_cache();
+    let mut tf = NamedTempFile::new().expect("create temp feature");
+    tf.write_all(&[0xff, 0xfe]).expect("write invalid UTF-8");
+    let path = tf.path().to_owned();
+    let Err(err) = parse_and_load_feature(&path) else {
+        panic!("expected an unreadable feature to fail");
+    };
+    let err = err.to_string();
+    assert!(
+        err.contains("failed to parse feature file"),
+        "the diagnostic must keep the parse prefix: {err}"
+    );
+    assert!(
+        err.contains(path.to_string_lossy().as_ref()),
+        "the diagnostic must name the feature path: {err}"
+    );
+}
+
+#[test]
 fn reports_requested_index_and_available_count_on_oob() {
     let feature = FeatureBuilder::new("demo").with_scenario(
         "only",

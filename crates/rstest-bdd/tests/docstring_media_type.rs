@@ -9,6 +9,11 @@ use rstest_bdd_macros::{given, scenario};
 #[fixture]
 fn journal() -> RefCell<Vec<String>> { RefCell::default() }
 
+#[given("the background docstring is journalled")]
+fn background_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
+    journal.borrow_mut().push(docstring);
+}
+
 #[given("the bare docstring is journalled")]
 fn bare_docstring(journal: &RefCell<Vec<String>>, docstring: String) {
     journal.borrow_mut().push(docstring);
@@ -34,10 +39,10 @@ fn annotated_docstrings_match_bare_ones(journal: RefCell<Vec<String>>) {
     let expected = "\n{\n  \"id\": 7\n}\n";
     let received = journal.into_inner();
     assert_eq!(
-        received, [expected; 4],
+        received, [expected; 5],
         concat!(
-            "the bare, json, backtick and parameterized docstrings must all ",
-            "equal {:?}, including the boundary newlines; received {:?}"
+            "the background, bare, json, backtick and parameterized docstrings ",
+            "must all equal {:?}, including the boundary newlines; received {:?}"
         ),
         expected, received
     );

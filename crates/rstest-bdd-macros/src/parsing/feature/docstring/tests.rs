@@ -53,7 +53,8 @@ fn parse_docstring(delimiter_line: &str, body: Option<&str>) -> Result<String, S
 
 /// Rewrite the source and parse it.
 fn parse_feature(source: &str) -> Result<Feature, String> {
-    let rewritten = strip_media_type_from_source(source);
+    let rewritten = strip_media_type_from_source(source)
+        .map_err(|error| format!("feature should parse: {error}"))?;
     Feature::parse(&rewritten, GherkinEnv::default())
         .map_err(|error| format!("feature should parse: {error}"))
 }
@@ -105,9 +106,9 @@ fn bare_docstrings_are_unchanged() {
         "      body\n",
         "      \"\"\"\n",
     );
+    let rewritten = strip_media_type_from_source(source).expect("a bare feature must parse");
     assert_eq!(
-        strip_media_type_from_source(source),
-        source,
+        rewritten, source,
         "a bare docstring source must be returned unchanged"
     );
 }
@@ -128,9 +129,10 @@ fn other_first_lines_are_kept(#[case] first_line: &str) {
         ),
         first_line = first_line,
     );
+    let rewritten =
+        strip_media_type_from_source(&source).expect("the generated feature must parse");
     assert_eq!(
-        strip_media_type_from_source(&source),
-        source,
+        rewritten, source,
         "a non-media-type first line must be preserved: {first_line:?}"
     );
 }
@@ -196,26 +198,40 @@ proptest! {
         let source = format!(
             "Feature: f\n  Scenario: s\n    Given a step\n      \"\"\"{token}\n      body\n      \"\"\"\n"
         );
+        let rewritten = strip_media_type_from_source(&source)
+            .expect("the generated feature must parse");
         prop_assert_eq!(
-            strip_media_type_from_source(&source),
+            rewritten,
             source.clone(),
             "a suffix outside the media-type grammar must be preserved"
         );
     }
 }
 
-/// Return every step docstring in a single-scenario feature.
-fn all_docstrings(source: &str) -> Result<Vec<Option<String>>, String> {
+/// Return every step docstring, including backgrounds and rule scopes.
+fn all_step_docstrings(source: &str) -> Result<Vec<Option<String>>, String> {
     let feature = parse_feature(source)?;
-    let scenario = feature
-        .scenarios
-        .first()
-        .ok_or_else(|| "the feature should carry a scenario".to_owned())?;
-    Ok(scenario
-        .steps
-        .iter()
-        .map(|step| step.docstring.clone())
-        .collect())
+    let mut docstrings = Vec::new();
+    if let Some(background) = &feature.background {
+        push_docstrings(&background.steps, &mut docstrings);
+    }
+    for scenario in &feature.scenarios {
+        push_docstrings(&scenario.steps, &mut docstrings);
+    }
+    for rule in &feature.rules {
+        if let Some(background) = &rule.background {
+            push_docstrings(&background.steps, &mut docstrings);
+        }
+        for scenario in &rule.scenarios {
+            push_docstrings(&scenario.steps, &mut docstrings);
+        }
+    }
+    Ok(docstrings)
+}
+
+/// Append each step's docstring to `docstrings`.
+fn push_docstrings(steps: &[gherkin::Step], docstrings: &mut Vec<Option<String>>) {
+    docstrings.extend(steps.iter().map(|step| step.docstring.clone()));
 }
 
 #[test]
@@ -235,8 +251,8 @@ fn comment_containing_a_delimiter_does_not_close_the_docstring() -> Result<(), S
     );
     let bare = annotated.replace("\"\"\"json", "\"\"\"");
     assert_eq!(
-        all_docstrings(annotated)?,
-        all_docstrings(&bare)?,
+        all_step_docstrings(annotated)?,
+        all_step_docstrings(&bare)?,
         concat!(
             "a delimiter inside a comment must not close the docstring ",
             "or hide the next annotation"
@@ -258,9 +274,68 @@ fn description_line_with_a_delimiter_is_not_an_opener() -> Result<(), String> {
     );
     let bare = annotated.replace("\"\"\"json", "\"\"\"");
     assert_eq!(
-        all_docstrings(annotated)?,
-        all_docstrings(&bare)?,
+        all_step_docstrings(annotated)?,
+        all_step_docstrings(&bare)?,
         "a delimiter-prefixed description line must not be treated as an opener"
     );
     Ok(())
+}
+
+#[test]
+fn background_annotations_match_the_bare_form() -> Result<(), String> {
+    let annotated = concat!(
+        "Feature: f\n",
+        "  Background:\n",
+        "    Given a background step\n",
+        "      \"\"\"json\n",
+        "      body\n",
+        "      \"\"\"\n",
+        "  Scenario: s\n",
+        "    Given a scenario step\n",
+        "      \"\"\"\n",
+        "      body\n",
+        "      \"\"\"\n",
+    );
+    let bare = annotated.replace("\"\"\"json", "\"\"\"");
+    assert_eq!(
+        all_step_docstrings(annotated)?,
+        all_step_docstrings(&bare)?,
+        "an annotated background docstring must parse to the bare form"
+    );
+    Ok(())
+}
+
+#[test]
+fn rule_annotations_match_the_bare_form() -> Result<(), String> {
+    let annotated = concat!(
+        "Feature: f\n",
+        "  Rule: r\n",
+        "    Background:\n",
+        "      Given a rule background step\n",
+        "        \"\"\"json\n",
+        "        body\n",
+        "        \"\"\"\n",
+        "    Scenario: s\n",
+        "      Given a rule scenario step\n",
+        "        \"\"\"json\n",
+        "        body\n",
+        "        \"\"\"\n",
+    );
+    let bare = annotated.replace("\"\"\"json", "\"\"\"");
+    assert_eq!(
+        all_step_docstrings(annotated)?,
+        all_step_docstrings(&bare)?,
+        "annotated rule background and scenario docstrings must parse to the bare form"
+    );
+    Ok(())
+}
+
+#[test]
+fn unparsable_source_reports_the_parser_error() {
+    let error = strip_media_type_from_source("not a feature")
+        .expect_err("an unparsable source must return the parser error");
+    assert!(
+        !error.to_string().is_empty(),
+        "the parser error must carry a diagnostic: {error:?}"
+    );
 }
