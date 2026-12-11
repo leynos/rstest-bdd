@@ -90,6 +90,8 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
 ///
 /// A struct rather than five positional arguments: the parts belong together,
 /// and a positional call would make a target/host/environment swap compile.
+/// Every field is a shared string, so the struct is cheap to copy.
+#[derive(Clone, Copy)]
 pub(in crate::preparation) struct KeyParts<'a> {
     /// The family input hash.
     pub(in crate::preparation) inputs: &'a str,
