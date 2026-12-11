@@ -369,15 +369,20 @@ fn the_rendered_folded_failure_takes_its_path_from_the_plan_not_the_error() {
 /// A failure with no step location renders the scenario's path (SRC-7).
 ///
 /// `terminal_source()` is `None` here, so the fallback is the scenario
-/// identity's document. The outcome is folded rather than building the failure
-/// directly. The decoy error is the control: a rendering that read the error
-/// instead would print its path, and one that printed nothing would fail the
-/// first assertion.
+/// identity's document. The failed step record has no source, which is the
+/// shape a runner records for an unlocated invocation, and the outcome is
+/// folded rather than building the failure directly. The decoy error is the
+/// control: a rendering that read the error instead would print its path, and
+/// one that printed nothing would fail the first assertion.
 #[test]
 fn the_rendered_failure_without_a_step_location_names_the_scenario() {
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: ScenarioStatus::Failed,
-        steps: Vec::new(),
+        steps: vec![StepOutcome::failed(
+            0,
+            &test_invocation(StepKeyword::Given, "an undefined step", None),
+            decoy_error(0),
+        )],
         skip: None,
         failure: Some(ScenarioFailure::step(identity(), 0, decoy_error(0), None)),
         scenario: identity(),

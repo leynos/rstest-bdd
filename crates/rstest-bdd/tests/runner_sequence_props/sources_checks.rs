@@ -20,8 +20,10 @@
 //!
 //! `source_controls` corrupts, in turn, the failure's step location, a
 //! record's location, a column, and the folded failure's scenario line, and
-//! asserts the stage-specific message. A stage removed from
-//! [`check_projection`] therefore turns a control red rather than green.
+//! asserts the stage-specific message. Removing the record, terminal, or fold
+//! check from [`check_projection`] therefore turns a control red rather than
+//! green; the join-key, identity, and exclusivity checks are exercised by the
+//! properties, which the corruption controls do not replace.
 
 use std::cell::RefCell;
 

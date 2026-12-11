@@ -54,12 +54,29 @@ fn one_step_case(kind: Kind, allow_skipped: bool, fail_on_skipped: bool) -> Loca
     }
 }
 
-/// A one-step plan whose handler fails.
+/// A two-step plan whose second invocation fails, both steps located.
 ///
-/// A step failure stores the failure on the outcome itself, which is what the
-/// composed controls corrupt. A forced skip stores only the skip; its failure
-/// is derived by the fold and so cannot exercise the failure-location field.
-fn failing_case() -> LocatedCase { one_step_case(Kind::HandlerError, true, false) }
+/// The first record supplies a real neighbour: the neighbour control copies
+/// record 1's location onto record 0, which is the corruption the plan names.
+/// The failure is at index 1, so the terminal and join-key checks read the
+/// second invocation's supplied coordinate.
+fn two_step_case() -> LocatedCase {
+    let located = |kind: Kind, line: u32| LocatedStep {
+        step: Step {
+            kind,
+            keyword: kind.keyword(),
+            line,
+        },
+        shape: Shape::LineAndColumn,
+    };
+    LocatedCase {
+        steps: vec![located(Kind::Pass, 1), located(Kind::HandlerError, 2)],
+        arrangement: Arrangement::OneProbe,
+        scenario_line: Some(SCENARIO_LINE),
+        allow_skipped: true,
+        fail_on_skipped: false,
+    }
+}
 
 /// A one-step plan whose skip is forced to fail.
 ///
@@ -189,11 +206,13 @@ fn a_real_run_corrupted_in_each_source_field_is_rejected() {
 /// `check_sourced` calls them. These rows take a projection from one real run
 /// and corrupt exactly one field each — the failure's step location, a
 /// record's location, a column, and the folded failure's scenario line — then
-/// require the composed checker to fail with the message owned by the stage
-/// that should catch it. Removing or miswiring a stage turns a control red.
+/// require the composed checker to fail with the message owned by the record,
+/// terminal, or fold check. Removing one of those three checks turns its
+/// control red; the join-key, identity, and exclusivity checks have no
+/// dedicated corruption here and are exercised by the properties instead.
 #[test]
 fn the_composed_checker_rejects_each_corrupted_projection() {
-    let case = failing_case();
+    let case = two_step_case();
     let run = run_case_located(&case);
     check_sourced(&case, &run).expect("the real run is the invariant");
     let clean = Projection::of(&run);
@@ -208,10 +227,11 @@ fn the_composed_checker_rejects_each_corrupted_projection() {
     );
 
     let mut neighbour = clean.clone();
+    let neighbour_location = clean.records.get(1).cloned().flatten();
     let Some(record) = neighbour.records.first_mut() else {
-        panic!("the fixture has exactly one record");
+        panic!("the fixture has exactly two records");
     };
-    *record = Some(SourceLocation::new_static(SOURCE, 110, Some(4)));
+    *record = neighbour_location;
     let error = check_projection(&case, &neighbour)
         .expect_err("a record given its neighbour's location must be rejected");
     let rendered = format!("{error}");
@@ -222,7 +242,7 @@ fn the_composed_checker_rejects_each_corrupted_projection() {
 
     let mut dropped = clean.clone();
     let Some(record) = dropped.records.first_mut() else {
-        panic!("the fixture has exactly one record");
+        panic!("the fixture has exactly two records");
     };
     *record = Some(SourceLocation::new_static(SOURCE, 100, None));
     let error = check_projection(&case, &dropped)

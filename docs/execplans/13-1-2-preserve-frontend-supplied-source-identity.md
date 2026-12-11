@@ -349,8 +349,8 @@ conflict in `Decision log`, and escalate.
   files, 3,918 insertions, and 545 deletions, so **3,373 net added lines**. The
   assessment-repair revision measured 40 files, 4,033 insertions, and 545
   deletions, so **3,488 net added lines**. The second assessment round measured
-  40 files, 4,200 insertions, and 545 deletions, so **3,655 net added lines**.
-  That exceeds the 3,000-line tolerance by 655 lines (21.8%); see D24.
+  40 files, 4,227 insertions, and 545 deletions, so **3,682 net added lines**.
+  That exceeds the 3,000-line tolerance by 682 lines (22.7%); see D24.
 - [x] (2026-12-11) ExecPlan assessment round. CodeRabbit's completeness and
   correctness assessment on `34a57bdc` found one documentation defect and three
   evidence gaps: the guides promised a plan path for every step failure although
@@ -815,9 +815,9 @@ conflict in `Decision log`, and escalate.
   lines. The review-repair commit measured 40 files, 3,918 insertions, and 545
   deletions, so 3,373 net added lines; the assessment-repair revision measured
   40 files, 4,033 insertions, and 545 deletions, so 3,488 net added lines; the
-  second assessment round measured 40 files, 4,200 insertions, and 545
-  deletions, so 3,655 net added lines. The file count is at, not over, the
-  40-file tolerance; the line count exceeds 3,000 by 655 (21.8%). CodeRabbit's
+  second assessment round measured 40 files, 4,227 insertions, and 545
+  deletions, so 3,682 net added lines. The file count is at, not over, the
+  40-file tolerance; the line count exceeds 3,000 by 682 (22.7%). CodeRabbit's
   review measured 3,043 net lines at an earlier revision; the CodeScene-driven
   module split and the repair rounds added the remainder. The breach is real
   and is not explained away: the plan's tolerance was to be re-measured at
@@ -870,16 +870,17 @@ conflict in `Decision log`, and escalate.
   controls take one projection from a real failing run and corrupt, in turn,
   the failure's step location, a record's location (a neighbour's line), a
   column, and the folded failure's scenario line, asserting the stage-specific
-  message; removing a stage from `check_projection` fails a control. (b) The
-  two rendering decoys build outcomes with the decoy error and render the
-  failure returned by `into_harness_result`, so the fold is exercised rather
-  than bypassed. One `assert_renders_path` helper owns the decoy assertion and
-  answers CodeScene's duplication finding; `cs review` scores the file 10.0.
-  (c) The users' guide's rendered-coordinate sentence names forced skips and
-  empty plans alongside ambiguous steps. (d) The full per-commit `make test`
-  deviation recorded in D21 is confirmed as an evidential limit, with the
-  hosted Linux lane as the full-suite evidence; the close gates rerun on this
-  revision.
+  message; removing the record, terminal, or fold check fails its control,
+  while the join-key, identity, and exclusivity checks are exercised by the
+  properties. (b) The two rendering decoys build outcomes with the decoy error
+  and render the failure returned by `into_harness_result`, so the fold is
+  exercised rather than bypassed. One `assert_renders_path` helper owns the
+  decoy assertion and answers CodeScene's duplication finding; `cs review`
+  scores the file 10.0. (c) The users' guide's rendered-coordinate sentence
+  names forced skips and empty plans alongside ambiguous steps. (d) The full
+  per-commit `make test` deviation recorded in D21 is confirmed as an
+  evidential limit, with the hosted Linux lane as the full-suite evidence; the
+  close gates rerun on this revision.
 
 ## Outcomes & retrospective
 
@@ -1835,3 +1836,10 @@ and share one assertion helper, answering CodeScene's duplication finding; the
 users' guide names forced skips and empty plans in its rendered-coordinate
 sentence (D27). Effect on remaining work: none beyond the close gates, which
 rerun on this revision.
+
+2026-12-11, revision 14: third assessment round. Changed: the neighbour control
+now copies a real second record's location onto the first; the unlocated
+rendering decoy carries a failed step record with no source; the stage-removal
+claim is limited to the record, terminal, and fold checks; and the scope
+measurement is refreshed (3,682 net added lines, 682 over). Effect on remaining
+work: none beyond the close gates and the hosted results.
