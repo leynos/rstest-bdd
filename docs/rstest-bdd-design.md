@@ -455,6 +455,18 @@ Tag scope:
   apply to the expanded cases produced from that block.
 - Tag composition uses set union; duplicates are ignored. There is no implicit
   removal or override of inherited tags.
+- Each expanded case carries its own effective tag set into reporting and
+  harness metadata. The `@allow_skipped` skip policy is derived from that same
+  per-case set, so a tag on one `Examples:` block never grants permission to a
+  sibling block's rows.
+
+On the code-generation side, every Examples-bearing scenario uses the outline
+path, including outlines whose steps contain no placeholders. Placeholder-free
+outlines share one step table across their rows and vary only the per-row
+metadata and skip policy by the hidden case index. Case attributes, runtime
+step arrays, and per-row metadata all follow `ExampleTable::cases()`, the dense
+order that drops blank separator rows, so no consumer numbers rows
+independently.
 
 **Example:**
 
@@ -2911,10 +2923,14 @@ incrementally.
   (false). Scenarios tagged `@allow_skipped` never cause a failure when
   `fail_on_skipped` is enabled.
 
-  The initial implementation recognizes `@allow_skipped` on the feature or
-  scenario itself. Example-level tags are currently ignored because the runner
-  does not yet have case indices from `rstest`; once that metadata is available
-  the per-example override can be reinstated without altering public APIs.
+  The macro derives the skip decision from the effective tag set of the
+  generated case: feature and scenario tags plus the tags of the `Examples:`
+  block that produced that row. Generated cases use the hidden `rstest` case
+  index to select that row's tags for reporting and harness metadata, so
+  per-example overrides apply without altering public APIs and sibling blocks
+  cannot leak tags to one another. When macro execution migrates to
+  `ScenarioPlan`, the same per-row values populate `ScenarioPlanBuilder::tag`
+  and `::allow_skipped`.
 
   The runtime exposes a small `config` module so callers (and the CLI) can
   override the `fail_on_skipped` flag programmatically before falling back to
@@ -4123,6 +4139,14 @@ claim is bounded accordingly rather than overstated.
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.
+
+The test-support helper `run_bounded_with_timeout_and_output_limit` is additive
+and opt-in. It caps what the drain retains per stream while it keeps reading
+and discarding excess bytes; `run_bounded` and `run_bounded_with_timeout` keep
+whole streams, because a caller that parses structured output cannot recover a
+discarded record. An abandoned capped reader stops at its next read through a
+drop flag, so a surviving descendant cannot keep it draining. The change alters
+no existing public behaviour; the ExecPlan records the decision as D10.
 
 ### 3.14 Canonical poison-recovery lock helpers
 

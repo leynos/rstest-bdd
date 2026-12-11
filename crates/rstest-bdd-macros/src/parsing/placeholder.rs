@@ -97,6 +97,19 @@ pub fn substitute_placeholders(
 /// Checks if a text contains any placeholder tokens.
 ///
 /// Returns `true` if the text contains at least one `<placeholder>` pattern.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// assert!(
+///     contains_placeholders("I have <count> items"),
+///     "a named placeholder should be detected",
+/// );
+/// assert!(
+///     !contains_placeholders("I have 5 items"),
+///     "plain text should not be treated as a placeholder",
+/// );
+/// ```
 pub fn contains_placeholders(text: &str) -> bool { PLACEHOLDER_RE.is_match(text) }
 
 /// Extracts all placeholder names from a text.
@@ -199,17 +212,18 @@ mod tests {
         assert_eq!(result, "The 3 includes apples");
     }
 
-    #[test]
-    fn contains_placeholders_returns_true() {
-        assert!(contains_placeholders("I have <count> items"));
-        assert!(contains_placeholders("<a> and <b>"));
-    }
-
-    #[test]
-    fn contains_placeholders_returns_false() {
-        assert!(!contains_placeholders("I have 5 items"));
-        assert!(!contains_placeholders("No placeholders here"));
-        assert!(!contains_placeholders("Angle brackets < > without names"));
+    #[rstest]
+    #[case("I have <count> items", true)]
+    #[case("<a> and <b>", true)]
+    #[case("I have 5 items", false)]
+    #[case("No placeholders here", false)]
+    #[case("Angle brackets < > without names", false)]
+    fn contains_placeholders_matches_named_tokens(#[case] text: &str, #[case] expected: bool) {
+        assert_eq!(
+            contains_placeholders(text),
+            expected,
+            "placeholder detection for {text:?} should be {expected}",
+        );
     }
 
     #[test]

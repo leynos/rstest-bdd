@@ -1,52 +1,21 @@
 //! Case-attribute generation for Examples rows.
 //!
-//! Regular scenarios emit `#[case(...)]` from each row's cells. Scenario
-//! outlines prepend the row index so the generated test can select the
-//! matching substituted step array at runtime. Both forms share the same
-//! cell-literal construction.
+//! Every generated case carries the compact row index so the runtime can select
+//! that row's substituted steps, tags, and skip policy together. Both the
+//! index and the cell literals come from `ExampleTable::cases`, so blank
+//! separator rows cannot introduce gaps between the compile-time case list and
+//! the runtime metadata.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::{cell_to_lit, row_has_values};
+use super::cell_to_lit;
 
-/// Generate attributes for rstest cases based on examples.
-pub(crate) fn generate_case_attrs(
-    examples: &crate::parsing::examples::ExampleTable,
-) -> Vec<TokenStream2> {
-    generate_case_attrs_internal(examples, false)
-}
-
-/// Internal helper for generating case attributes with optional index prepending.
-fn generate_case_attrs_internal(
-    examples: &crate::parsing::examples::ExampleTable,
-    prepend_index: bool,
-) -> Vec<TokenStream2> {
-    examples
-        .rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row_has_values(row))
-        .map(|(idx, row)| {
-            let cells = row.iter().map(|v| {
-                let lit = cell_to_lit(v);
-                quote! { #lit }
-            });
-            if prepend_index {
-                let idx_lit =
-                    syn::LitInt::new(&format!("{idx}usize"), proc_macro2::Span::call_site());
-                quote! { #[case( #idx_lit, #(#cells),* )] }
-            } else {
-                quote! { #[case( #(#cells),* )] }
-            }
-        })
-        .collect()
-}
-
-/// Generate case attributes with a prepended case index for scenario outlines.
+/// Generate `#[case(...)]` attributes for a scenario outline.
 ///
-/// Each `#[case(...)]` attribute includes the row index as its first argument,
-/// enabling the generated test to select the correct substituted step array.
+/// Each attribute prepends the row index to the row's cells. The index is
+/// derived from the same filtered sequence as the runtime step and metadata
+/// arrays, which keeps all three aligned.
 ///
 /// # Examples
 ///
@@ -58,5 +27,16 @@ fn generate_case_attrs_internal(
 pub(crate) fn generate_indexed_case_attrs(
     examples: &crate::parsing::examples::ExampleTable,
 ) -> Vec<TokenStream2> {
-    generate_case_attrs_internal(examples, true)
+    examples
+        .cases()
+        .enumerate()
+        .map(|(idx, (row, _))| {
+            let cells = row.iter().map(|value| {
+                let lit = cell_to_lit(value);
+                quote! { #lit }
+            });
+            let idx_lit = syn::LitInt::new(&format!("{idx}usize"), proc_macro2::Span::call_site());
+            quote! { #[case( #idx_lit, #(#cells),* )] }
+        })
+        .collect()
 }

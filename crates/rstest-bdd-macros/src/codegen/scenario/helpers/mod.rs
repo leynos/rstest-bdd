@@ -12,16 +12,13 @@ use quote::quote;
 mod case_attrs;
 mod steps;
 
-pub(crate) use case_attrs::{generate_case_attrs, generate_indexed_case_attrs};
+pub(crate) use case_attrs::generate_indexed_case_attrs;
 pub(crate) use steps::{ProcessedStepTokens, process_steps, process_steps_substituted};
 
 /// Create a `LitStr` from an examples table cell.
 fn cell_to_lit(value: &str) -> syn::LitStr {
     syn::LitStr::new(value, proc_macro2::Span::call_site())
 }
-
-/// Returns true when an Examples row contains at least one non-empty cell.
-pub(crate) fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
 /// Returns true when any parameter uses an underscore-prefixed identifier.
 ///

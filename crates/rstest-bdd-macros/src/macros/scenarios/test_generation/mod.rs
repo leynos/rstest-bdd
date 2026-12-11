@@ -150,15 +150,19 @@ fn build_fixture_params(fixtures: &[FixtureSpec]) -> Vec<TokenStream2> {
 
 /// Builds example parameters for scenario outline test functions.
 fn build_example_params(examples: Option<&ExampleTable>) -> Vec<TokenStream2> {
-    examples.map_or_else(Vec::new, |ex| {
-        ex.headers
-            .iter()
-            .map(|h| {
-                let param_ident = format_ident!("{}", sanitize_ident(h));
-                quote! { #[case] #param_ident: &'static str }
-            })
-            .collect()
-    })
+    // A table with no surviving rows generates no cases, so it contributes no
+    // case parameters either.
+    examples
+        .filter(|ex| ex.cases().next().is_some())
+        .map_or_else(Vec::new, |ex| {
+            ex.headers
+                .iter()
+                .map(|h| {
+                    let param_ident = format_ident!("{}", sanitize_ident(h));
+                    quote! { #[case] #param_ident: &'static str }
+                })
+                .collect()
+        })
 }
 
 /// Combines fixture and example parameters into a single token stream.
@@ -283,7 +287,6 @@ pub(super) fn generate_scenario_test(
         tags,
         line,
     } = data;
-    let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&tags);
 
     let attrs = build_lint_attributes(ctx.fixtures);
     let ScenarioSignature {
@@ -319,7 +322,6 @@ pub(super) fn generate_scenario_test(
         scenario_name: ScenarioName::new(name),
         steps,
         examples,
-        allow_skipped,
         line,
         tags: &tags,
         runtime: effective_runtime,

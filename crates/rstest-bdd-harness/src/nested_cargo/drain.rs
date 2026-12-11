@@ -10,7 +10,11 @@
 
 use std::{
     io::Read,
-    sync::mpsc::{Receiver, RecvTimeoutError, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, channel},
+    },
     thread,
     time::Instant,
 };
@@ -22,33 +26,57 @@ const CHUNK: usize = 8 * 1024;
 pub(super) struct Drain {
     /// Chunks as they arrive; the sender drops when the pipe reaches EOF.
     chunks: Receiver<Vec<u8>>,
+    /// Set when this handle is dropped; the reader stops at its next read.
+    stop: Arc<AtomicBool>,
 }
 
 impl Drain {
-    /// Start draining `pipe` and return without waiting for output.
+    /// Start draining `pipe`, retaining at most `limit` bytes.
     ///
-    /// The reader thread is detached: it ends when the pipe reaches EOF or
-    /// when the receiver is dropped, and nothing here waits for either.
-    pub(super) fn spawn(pipe: impl Read + Send + 'static) -> Self {
+    /// Once the limit is reached the reader keeps consuming the pipe but
+    /// discards further bytes. Consuming to EOF matters: a child that writes
+    /// after the cap would otherwise block on a full pipe and never reach its
+    /// own exit. The retained output is what a caller can report; the bound
+    /// applies while the child runs, not only after collection returns.
+    ///
+    /// After the cap no chunk is sent, so the channel can no longer reveal that
+    /// the receiver was dropped. A shared flag, set by [`Drop`], stops the
+    /// reader instead; without it an abandoned drain would keep consuming a
+    /// descendant's output for as long as the descendant wrote, even though
+    /// nobody could read it.
+    pub(super) fn spawn_with_limit(pipe: impl Read + Send + 'static, limit: usize) -> Self {
         let (sender, chunks) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader_stop = Arc::clone(&stop);
         let _ = thread::spawn(move || {
             let mut pipe = pipe;
             let mut buffer = [0_u8; CHUNK];
+            let mut remaining = limit;
             loop {
+                if reader_stop.load(Ordering::Relaxed) {
+                    break;
+                }
                 match pipe.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
                     Ok(read) => {
                         let Some(chunk) = buffer.get(..read) else {
                             break;
                         };
-                        if sender.send(chunk.to_vec()).is_err() {
-                            break;
+                        let take = read.min(remaining);
+                        if take > 0 {
+                            let Some(retained) = chunk.get(..take) else {
+                                break;
+                            };
+                            if sender.send(retained.to_vec()).is_err() {
+                                break;
+                            }
+                            remaining -= take;
                         }
                     }
                 }
             }
         });
-        Self { chunks }
+        Self { chunks, stop }
     }
 
     /// Collect what the pipe has produced, stopping at EOF or at `stop`.
@@ -68,11 +96,16 @@ impl Drain {
     }
 }
 
+impl Drop for Drain {
+    /// Stop the reader at its next read once the receiver is abandoned.
+    fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); }
+}
+
 #[cfg(test)]
 mod tests {
     //! Draining behaviour that does not need a real child process.
     //!
-    //! Exercises [`Drain::spawn`] and [`Drain::collect_until`] from the parent
+    //! Exercises [`Drain::spawn_with_limit`] and [`Drain::collect_until`] from the parent
     //! [`drain`](super) module against an `std::io` pipe the case writes to
     //! itself, which is how the two halves of the contract are tested without a
     //! child: a reader that reaches EOF returns everything buffered, and one
@@ -86,16 +119,97 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use proptest::prelude::*;
+
     use super::Drain;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// The retained bytes are always the written prefix, for any chunking
+        /// and any limit, including one inside or on a chunk boundary.
+        #[test]
+        fn collect_until_retains_the_written_prefix(
+            chunk_sizes in prop::collection::vec(1usize..64, 0..8),
+            limit in 0usize..256,
+        ) {
+            let total: usize = chunk_sizes.iter().sum();
+            let data: Vec<u8> = (0..total)
+                .map(|index| u8::try_from(index & 0xff).unwrap_or(0))
+                .collect();
+            let (reader, mut writer) = std::io::pipe().expect("pipe");
+            let mut drain = Drain::spawn_with_limit(reader, limit);
+            let mut offset = 0;
+            for size in chunk_sizes {
+                let end = offset + size;
+                let chunk = data
+                    .get(offset..end)
+                    .expect("each chunk lies within the generated data");
+                writer.write_all(chunk).expect("write");
+                offset = end;
+            }
+            drop(writer);
+            let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
+            let retained = limit.min(total);
+            let expected = data
+                .get(..retained)
+                .expect("the retained prefix lies within the generated data");
+            prop_assert_eq!(collected.as_slice(), expected);
+        }
+    }
 
     #[test]
     fn collect_until_returns_buffered_output_at_eof() {
         let (reader, mut writer) = std::io::pipe().expect("pipe");
-        let mut drain = Drain::spawn(reader);
+        let mut drain = Drain::spawn_with_limit(reader, usize::MAX);
         writer.write_all(b"hello").expect("write");
         drop(writer);
         let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
         assert_eq!(collected, b"hello");
+    }
+
+    #[test]
+    fn collect_until_retains_at_most_the_configured_limit() {
+        let (reader, mut writer) = std::io::pipe().expect("pipe");
+        let mut drain = Drain::spawn_with_limit(reader, 5);
+        writer.write_all(b"hello world").expect("write");
+        drop(writer);
+        let collected = drain.collect_until(Instant::now() + Duration::from_secs(10));
+        assert_eq!(
+            collected, b"hello",
+            "the reader must retain only the configured prefix",
+        );
+    }
+
+    #[test]
+    fn dropping_an_abandoned_drain_stops_reading_a_surviving_writer() {
+        // The writer stays alive after the cap is reached, which is the state
+        // left by a descendant that outlives the direct child. Once the drain
+        // is abandoned, the reader must stop; writing past the pipe buffer
+        // then fails because no read end remains.
+        let (reader, mut writer) = std::io::pipe().expect("pipe");
+        let mut drain = Drain::spawn_with_limit(reader, 4);
+        writer.write_all(b"0123456789").expect("write");
+
+        let collected = drain.collect_until(Instant::now() + Duration::from_secs(5));
+        assert_eq!(
+            collected, b"0123",
+            "the reader must retain only the configured prefix",
+        );
+        drop(drain);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut closed = false;
+        while Instant::now() < deadline {
+            if writer.write_all(&[0_u8; 4096]).is_err() {
+                closed = true;
+                break;
+            }
+        }
+        assert!(
+            closed,
+            "an abandoned drain must close the read end so writes fail",
+        );
     }
 
     #[test]
@@ -113,7 +227,7 @@ mod tests {
         // open — does a second, bounded collection assert that nothing further
         // arrives and that the bound is prompt.
         let (reader, mut writer) = std::io::pipe().expect("pipe");
-        let mut drain = Drain::spawn(reader);
+        let mut drain = Drain::spawn_with_limit(reader, usize::MAX);
         writer.write_all(b"partial").expect("write");
 
         let collected = drain.collect_until(Instant::now() + Duration::from_secs(30));

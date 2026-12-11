@@ -43,12 +43,7 @@ use adapters::resolve_scenario_adapters;
 pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
 pub(crate) use helpers::process_steps;
-use helpers::{
-    generate_case_attrs,
-    generate_indexed_case_attrs,
-    process_steps_substituted,
-    row_has_values,
-};
+use helpers::{generate_indexed_case_attrs, process_steps_substituted};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use runtime::{
     ContextIterators,
@@ -62,7 +57,7 @@ use runtime::{
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
 use crate::{
     macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::placeholder::contains_placeholders,
+    parsing::{examples::ExampleTable, placeholder::contains_placeholders},
 };
 
 /// Return kinds supported by scenario bodies.
@@ -97,8 +92,6 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) steps: Vec<crate::parsing::feature::ParsedStep>,
     /// Examples table for scenario outlines.
     pub(crate) examples: Option<crate::parsing::examples::ExampleTable>,
-    /// Whether the scenario permits skipping without failing the suite.
-    pub(crate) allow_skipped: bool,
     /// Line number where the scenario is declared in the feature file.
     pub(crate) line: u32,
     /// Tags inherited from the feature and scenario declarations.
@@ -131,21 +124,29 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) postlude: Q,
 }
 
-/// Determine whether inherited scenario tags permit skipping the scenario.
+/// Determine whether a tag set permits skipping the scenario.
+///
+/// For a scenario outline row, callers pass that row's effective tags rather
+/// than the feature/scenario union, so an `@allow_skipped` tag on an Examples
+/// block applies only to that block's rows.
 pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
     tags.iter().any(|tag| tag == "@allow_skipped")
 }
 
-/// Checks if any step in the scenario contains placeholder tokens.
+/// Whether any step text, docstring, or table cell contains a placeholder.
+///
+/// Placeholder-free outlines share one step table across all cases; only
+/// outlines that substitute values need a table per row.
 fn steps_contain_placeholders(steps: &[crate::parsing::feature::ParsedStep]) -> bool {
     steps.iter().any(|step| {
         contains_placeholders(&step.text)
             || step
                 .docstring
                 .as_ref()
-                .is_some_and(|d| contains_placeholders(d))
-            || step.table.as_ref().is_some_and(|t| {
-                t.iter()
+                .is_some_and(|docstring| contains_placeholders(docstring))
+            || step.table.as_ref().is_some_and(|table| {
+                table
+                    .iter()
                     .any(|row| row.iter().any(|cell| contains_placeholders(cell)))
             })
     })
@@ -193,15 +194,25 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
-    let is_outline_with_placeholders =
-        config.examples.is_some() && steps_contain_placeholders(&config.steps);
-    let item = if is_outline_with_placeholders {
-        match assemble_outline_scenario(config, metadata, ctx) {
+    // Every Examples-bearing scenario with at least one surviving row runs
+    // through the outline path, even when its steps contain no placeholders.
+    // Each generated case needs its own tag set and skip policy, and that
+    // requires the hidden case index and the per-row arrays built there.
+    //
+    // A header-only table (or one whose rows are all blank separators) has no
+    // cases to index. It keeps the regular single-test shape, exactly as it had
+    // before per-row metadata existed; otherwise the generated `#[rstest]`
+    // would carry a case-index parameter with no `#[case]` to bind it.
+    let item = match config
+        .examples
+        .as_ref()
+        .filter(|examples| examples.cases().next().is_some())
+    {
+        Some(examples) => match assemble_outline_scenario(config, examples, metadata, ctx) {
             Ok(item) => item,
             Err(error) => return error,
-        }
-    } else {
-        assemble_regular_scenario(config, metadata, ctx)
+        },
+        None => assemble_regular_scenario(config, metadata, ctx),
     };
 
     let ScenarioItem {
@@ -279,10 +290,8 @@ where
         },
         metadata,
     };
-    let case_attrs = config
-        .examples
-        .as_ref()
-        .map_or_else(Vec::new, generate_case_attrs);
+    // Only scenario shapes without Examples reach this path, so there are no
+    // per-row case attributes to emit.
     let body = generate_test_tokens(
         &test_config,
         ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
@@ -290,7 +299,7 @@ where
 
     ScenarioItem {
         signature: Cow::Borrowed(config.sig),
-        case_attrs,
+        case_attrs: Vec::new(),
         body,
     }
 }
@@ -302,25 +311,18 @@ where
 /// give it meaning. The first failing row aborts the whole outline, because a
 /// partially generated `#[rstest]` case list would bind later cases to the
 /// wrong row.
-fn substituted_outline_steps<'a>(
-    config: &'a ScenarioConfig<'_>,
-) -> Option<(
-    &'a crate::parsing::examples::ExampleTable,
-    Result<Vec<helpers::ProcessedStepTokens>, TokenStream2>,
-)> {
-    let examples = config.examples.as_ref()?;
+fn substituted_outline_steps(
+    config: &ScenarioConfig<'_>,
+    examples: &ExampleTable,
+) -> Result<Vec<helpers::ProcessedStepTokens>, TokenStream2> {
     let headers = ExampleHeaders::new(examples.headers.clone());
-    let substituted = examples
-        .rows
-        .iter()
-        .filter(|row| row_has_values(row))
-        .map(|row| {
-            let row = ExampleRow::new(row.clone());
+    examples
+        .cases()
+        .map(|(row, _)| {
+            let row = ExampleRow::new(row.to_vec());
             process_steps_substituted(&config.steps, &headers, &row)
         })
-        .collect();
-
-    Some((examples, substituted))
+        .collect()
 }
 
 /// Assemble the body, signature, and case attributes for a scenario outline.
@@ -330,6 +332,7 @@ fn substituted_outline_steps<'a>(
 /// substituted step array at runtime.
 fn assemble_outline_scenario<'a, P, I, Q>(
     config: &'a ScenarioConfig<'_>,
+    examples: &ExampleTable,
     metadata: ScenarioMetadata<'a>,
     ctx: ContextConfig<P, I, Q>,
 ) -> Result<ScenarioItem<'a>, TokenStream2>
@@ -338,24 +341,35 @@ where
     I: Iterator<Item = TokenStream2>,
     Q: Iterator<Item = TokenStream2>,
 {
-    let Some((examples, substituted)) = substituted_outline_steps(config) else {
-        let error = syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Scenario outline examples missing",
-        );
-        return Err(error.into_compile_error());
-    };
-    let all_rows_steps = substituted?;
-
-    let outline_config = OutlineTestTokensConfig {
-        all_rows_steps,
-        metadata,
+    let body = if steps_contain_placeholders(&config.steps) {
+        let outline_config = OutlineTestTokensConfig {
+            all_rows_steps: substituted_outline_steps(config, examples)?,
+            metadata,
+        };
+        generate_test_tokens(
+            &outline_config,
+            ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
+        )
+    } else {
+        // A placeholder-free outline runs the same steps for every row, so one
+        // shared step table is enough; the hidden case index still selects the
+        // row's metadata and skip policy.
+        let (keyword_tokens, values, docstrings, tables) = process_steps(&config.steps);
+        let test_config = TestTokensConfig {
+            processed_steps: ProcessedSteps {
+                keyword_tokens,
+                values,
+                docstrings,
+                tables,
+            },
+            metadata,
+        };
+        generate_test_tokens(
+            &test_config,
+            ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
+        )
     };
     let case_attrs = generate_indexed_case_attrs(examples);
-    let body = generate_test_tokens(
-        &outline_config,
-        ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
-    );
 
     // The hidden index parameter must come first so each `#[case(...)]` can
     // carry the row index ahead of the row's own values.

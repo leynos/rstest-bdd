@@ -97,8 +97,6 @@ struct ResolvedScenario {
     runtime: RuntimeMode,
     /// Closed step-library scope tokens, empty when the macro named none.
     scope: proc_macro2::TokenStream,
-    /// Whether the scenario may be skipped without failing.
-    allow_skipped: bool,
 }
 
 /// Locate the scenario the macro arguments select, then validate its steps.
@@ -140,7 +138,6 @@ fn resolve_scenario(
     // Decision D3: the embedded feature path is manifest-relative within the
     // crate, absolute otherwise (see `manifest_relative_feature_path`).
     let feature_path = manifest_relative_feature_path(&path);
-    let allow_skipped = crate::codegen::scenario::scenario_allows_skip(&data.tags);
 
     validate_scenario_steps(&data, libraries.as_deref())?;
 
@@ -158,7 +155,6 @@ fn resolve_scenario(
         data,
         runtime,
         scope,
-        allow_skipped,
     })
 }
 
@@ -225,7 +221,6 @@ fn try_scenario(
         data: scenario_data,
         runtime,
         scope,
-        allow_skipped,
     } = resolve_scenario(args, &mut item_fn)?;
 
     // Diagnostics are built before the signature is borrowed mutably, and
@@ -260,7 +255,6 @@ fn try_scenario(
         scenario_name: ScenarioName::new(scenario_name),
         steps,
         examples,
-        allow_skipped,
         line,
         tags: &tags,
         runtime,

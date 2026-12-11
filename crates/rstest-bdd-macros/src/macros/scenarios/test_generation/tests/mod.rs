@@ -14,6 +14,7 @@ use super::{
         runtime_compatibility_alias,
     },
     ScenarioTestContext,
+    build_example_params,
     build_fixture_params,
     build_lint_attributes,
     build_test_signature,
@@ -22,7 +23,10 @@ use super::{
     resolve_fixture_error_type,
     resolve_harness_path,
 };
-use crate::{codegen::SharedPolicyDiagnostics, parsing::feature::ScenarioData};
+use crate::{
+    codegen::SharedPolicyDiagnostics,
+    parsing::{examples::ExampleTable, feature::ScenarioData},
+};
 
 mod naming;
 
@@ -370,4 +374,20 @@ fn scenario_facts() -> crate::codegen::ScenarioFacts {
         is_async: false,
         attributes: crate::codegen::UserAttributes::default(),
     }
+}
+
+#[test]
+fn an_empty_examples_table_contributes_no_case_parameters() {
+    let examples = ExampleTable {
+        headers: vec!["num".to_owned()],
+        rows: Vec::new(),
+        row_tags: Vec::new(),
+    };
+
+    let params = build_example_params(Some(&examples));
+
+    assert!(
+        params.is_empty(),
+        "a table with no surviving rows must not add case parameters",
+    );
 }

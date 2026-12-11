@@ -217,7 +217,6 @@ fn shared_scenario_generation_uses_the_boundary_resolution() {
         scenario_name: ScenarioName::new("renamed dependency".to_owned()),
         steps: vec![blank()],
         examples: None,
-        allow_skipped: false,
         line: 1,
         tags: &tags,
         runtime: RuntimeMode::Sync,

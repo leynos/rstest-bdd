@@ -29,6 +29,28 @@ pub(crate) struct ExampleTable {
     pub(crate) row_tags: Vec<Vec<String>>,
 }
 
+/// Returns true when an Examples row carries at least one non-empty cell.
+///
+/// A fully blank row separates groups visually and generates no test case.
+fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
+
+impl ExampleTable {
+    /// Iterate the rows that generate test cases, paired with their effective
+    /// tags.
+    ///
+    /// Blank separator rows generate no `#[case(...)]` attribute, so they are
+    /// skipped here. Every consumer that numbers cases uses this iterator, which
+    /// keeps compile-time case attributes, runtime step selection, and
+    /// per-row metadata on the same compact index.
+    pub(crate) fn cases(&self) -> impl Iterator<Item = (&[String], &[String])> + '_ {
+        self.rows
+            .iter()
+            .zip(self.row_tags.iter())
+            .filter(|(row, _)| row_has_values(row))
+            .map(|(row, tags)| (row.as_slice(), tags.as_slice()))
+    }
+}
+
 /// Provides the internal `should_process_outline` operation.
 fn should_process_outline(scenario: &gherkin::Scenario) -> bool {
     scenario.keyword == "Scenario Outline" || !scenario.examples.is_empty()
@@ -103,49 +125,5 @@ pub(crate) fn extract_examples(
 }
 
 #[cfg(test)]
-mod tests {
-    //! Tests for example table extraction.
-
-    use gherkin::{LineCol, Scenario, Span};
-
-    use super::get_first_examples_table;
-
-    fn empty_scenario() -> Scenario {
-        Scenario {
-            keyword: String::new(),
-            name: String::new(),
-            description: None,
-            steps: Vec::new(),
-            examples: Vec::new(),
-            tags: Vec::new(),
-            span: Span { start: 0, end: 0 },
-            position: LineCol { line: 0, col: 0 },
-        }
-    }
-
-    fn scenario_outline_without_examples(name: &str) -> Scenario {
-        Scenario {
-            keyword: "Scenario Outline".into(),
-            name: name.to_owned(),
-            ..empty_scenario()
-        }
-    }
-
-    #[test]
-    fn missing_examples_error_includes_scenario_name() {
-        let scenario = scenario_outline_without_examples("outline without examples");
-
-        let tokens =
-            get_first_examples_table(&scenario).expect_err("expected missing examples error");
-
-        let message = tokens.to_string();
-        assert!(
-            message.contains("Scenario Outline missing Examples table"),
-            "error message should mention missing examples; got: {message}",
-        );
-        assert!(
-            message.contains(&scenario.name),
-            "error message should include scenario name; got: {message}",
-        );
-    }
-}
+#[path = "examples/tests.rs"]
+mod tests;
