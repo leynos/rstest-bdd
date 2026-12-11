@@ -10,6 +10,9 @@
 //! shape by type identity, using the same inherent-method precedence, so the
 //! wrapper can emit [`StepReturnOutcome::Skip`] without a panic and without
 //! requiring `Any`, `'static`, `Send` or `Error` bounds on step error types.
+//! Generated wrappers classify through the hygienic
+//! [`__rstest_bdd_skip_payload!`] macro, whose local probe type is unnameable
+//! by callers, so a caller trait cannot collide with the fallback method.
 //!
 //! ## Invariants
 //!
@@ -28,6 +31,9 @@
 //! 7. [`StepSkipProbe`]'s inherent method must stay on `StepSkipProbe<'_, Result<T, StepError>>`.
 //!    Its fallback returns `None`, so any other return shape keeps the ordinary value or failure
 //!    mapping.
+//! 8. Generated wrappers must invoke [`__rstest_bdd_skip_payload!`], not method syntax on the
+//!    public probe. The macro's hygienic local probe is what prevents a caller trait from colliding
+//!    with the fallback for non-`StepError` results and plain values.
 //!
 //! `crates/rstest-bdd/tests/step_return_dispatch.rs` guards these invariants.
 
@@ -70,12 +76,54 @@ impl<T> StepSkipProbe<'_, Result<T, StepError>> {
     /// Only `StepError::Skipped` selects a skip; every other error variant
     /// keeps the ordinary failure mapping.
     #[must_use]
-    pub fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> {
-        match self.0 {
-            Err(StepError::Skipped { message }) => Some(message.clone()),
-            _ => None,
-        }
+    pub fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> { skip_payload_of(self.0) }
+}
+
+/// Return the optional skip message for a fallible step result.
+///
+/// This free function is the single classification implementation. The
+/// hygienic probe macro calls it so generated wrappers never need method
+/// resolution against a caller-visible type.
+#[must_use]
+pub fn skip_payload_of<T>(value: &Result<T, StepError>) -> Option<Option<String>> {
+    match value {
+        Err(StepError::Skipped { message }) => Some(message.clone()),
+        _ => None,
     }
+}
+
+/// Classify a returned value as a skip without exposing the probe type.
+///
+/// Generated wrappers invoke this macro instead of calling [`StepSkipProbe`]
+/// directly. The macro defines its probe and fallback inside the invocation's
+/// hygiene context, so a caller trait cannot name that type and collide with
+/// the fallback method.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __rstest_bdd_skip_payload {
+    ($value:expr) => {{
+        struct __RstestBddSkipProbe<'a, T: ?Sized>(&'a T);
+
+        impl<'a, T> __RstestBddSkipProbe<'a, ::core::result::Result<T, $crate::StepError>> {
+            fn __rstest_bdd_skip_payload(
+                &self,
+            ) -> ::core::option::Option<::core::option::Option<::std::string::String>> {
+                $crate::step_return::skip_payload_of(self.0)
+            }
+        }
+
+        trait __RstestBddSkipFallback {
+            fn __rstest_bdd_skip_payload(
+                &self,
+            ) -> ::core::option::Option<::core::option::Option<::std::string::String>> {
+                ::core::option::Option::None
+            }
+        }
+
+        impl<T: ?Sized> __RstestBddSkipFallback for __RstestBddSkipProbe<'_, T> {}
+
+        __RstestBddSkipProbe(&$value).__rstest_bdd_skip_payload()
+    }};
 }
 
 /// Fallback selector for every other step return shape.

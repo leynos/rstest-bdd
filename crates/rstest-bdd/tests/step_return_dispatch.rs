@@ -258,6 +258,50 @@ fn caller_trait_cannot_intercept_the_skip_probe() {
     );
 }
 
+/// The hygienic probe used by generated wrappers ignores caller traits.
+#[test]
+fn hygienic_probe_ignores_caller_traits() {
+    trait OverrideSkip {
+        #[expect(
+            clippy::option_option,
+            reason = "mirrors the probe API whose method resolution is under test"
+        )]
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>;
+    }
+
+    impl<T: ?Sized> OverrideSkip for StepSkipProbe<'_, T> {
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> {
+            Some(Some("intercepted".to_owned()))
+        }
+    }
+
+    let skip: StepResult<()> = skipped("permissions denied");
+    assert_eq!(
+        OverrideSkip::__rstest_bdd_skip_payload(StepSkipProbe(&skip)),
+        Some(Some("intercepted".to_owned())),
+        "the caller trait must remain explicitly callable",
+    );
+    assert_eq!(
+        rstest_bdd::__rstest_bdd_skip_payload!(skip),
+        Some(Some("permissions denied".to_owned())),
+        "the hygienic probe must classify a StepError skip",
+    );
+
+    let unrelated: Result<(), &'static str> = Err("boom");
+    assert_eq!(
+        rstest_bdd::__rstest_bdd_skip_payload!(unrelated),
+        None,
+        "an unrelated error type must not be treated as a skip",
+    );
+
+    let plain = 7_u8;
+    assert_eq!(
+        rstest_bdd::__rstest_bdd_skip_payload!(plain),
+        None,
+        "a plain value must not be treated as a skip",
+    );
+}
+
 /// A successful `StepResult` normalizes to a payload rather than a failure.
 #[test]
 fn result_normalization_continues_on_success() {

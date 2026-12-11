@@ -64,11 +64,9 @@ fn forced_value_outcome(path: &TokenStream2, call: &TokenStream2) -> TokenStream
 /// Normalize a `result`-hinted step, preserving a returned skip.
 fn forced_result_outcome(path: &TokenStream2, call: &TokenStream2) -> TokenStream2 {
     quote! {{
-        use #path::step_return::StepSkipPayload as _;
         let __rstest_bdd_step_return_value = #call;
         let __rstest_bdd_skip =
-            #path::step_return::StepSkipProbe(&__rstest_bdd_step_return_value)
-                .__rstest_bdd_skip_payload();
+            #path::__rstest_bdd_skip_payload!(__rstest_bdd_step_return_value);
         match __rstest_bdd_step_return_value {
             ::core::result::Result::Ok(value) => {
                 #path::step_return::StepReturnOutcome::Continue(
@@ -91,11 +89,9 @@ fn forced_result_outcome(path: &TokenStream2, call: &TokenStream2) -> TokenStrea
 fn dispatch_outcome(path: &TokenStream2, call: &TokenStream2) -> TokenStream2 {
     quote! {{
         use #path::step_return::StepReturnValueKind as _;
-        use #path::step_return::StepSkipPayload as _;
         let __rstest_bdd_step_return_value = #call;
         let __rstest_bdd_skip =
-            #path::step_return::StepSkipProbe(&__rstest_bdd_step_return_value)
-                .__rstest_bdd_skip_payload();
+            #path::__rstest_bdd_skip_payload!(__rstest_bdd_step_return_value);
         if let ::core::option::Option::Some(__rstest_bdd_message) = __rstest_bdd_skip {
             #path::step_return::StepReturnOutcome::Skip(__rstest_bdd_message)
         } else {
