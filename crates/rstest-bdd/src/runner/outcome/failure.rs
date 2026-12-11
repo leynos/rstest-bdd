@@ -246,7 +246,7 @@ impl ScenarioFailure {
                 let path = source
                     .as_ref()
                     .map_or_else(|| self.scenario.path(), SourceLocation::path);
-                let rendered = crate::localization::with_loader(|loader| {
+                let rendered = crate::localization::render_or_fallback(|loader| {
                     error.format_with_loader_at(loader, Some(path))
                 });
                 format!("scenario failed at step {index}: {rendered}")

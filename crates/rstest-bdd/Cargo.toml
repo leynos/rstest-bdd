@@ -59,7 +59,7 @@ rstest.workspace = true
 rstest-bdd = { path = ".", default-features = false, features = ["test-support"] }
 rstest-bdd-test-macros.workspace = true
 rstest-bdd-macros = { workspace = true, features = ["compile-time-validation"] }
-rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree"] }
+rstest-bdd-harness = { workspace = true, features = ["testing", "nested-cargo-process-tree", "test-support"] }
 rustversion.workspace = true
 trybuild.workspace = true
 proptest.workspace = true
