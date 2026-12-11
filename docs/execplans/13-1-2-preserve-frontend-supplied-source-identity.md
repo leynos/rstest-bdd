@@ -350,9 +350,9 @@ conflict in `Decision log`, and escalate.
   assessment-repair revision measured 40 files, 4,033 insertions, and 545
   deletions, so **3,488 net added lines**. The second assessment round measured
   40 files, 4,227 insertions, and 545 deletions, so **3,682 net added lines**.
-  The formal-review round measured 42 files, 4,262 insertions, and 547
-  deletions, so **3,715 net added lines**. That exceeds the 3,000-line
-  tolerance by 715 lines (23.8%) and the 40-file tolerance by two files; see
+  The formal-review round measured 42 files, 4,264 insertions, and 547
+  deletions, so **3,717 net added lines**. That exceeds the 3,000-line
+  tolerance by 717 lines (23.9%) and the 40-file tolerance by two files; see
   D24.
 - [x] (2026-12-11) ExecPlan assessment round. CodeRabbit's completeness and
   correctness assessment on `34a57bdc` found one documentation defect and three
@@ -826,10 +826,10 @@ conflict in `Decision log`, and escalate.
   40 files, 4,033 insertions, and 545 deletions, so 3,488 net added lines; the
   second assessment round measured 40 files, 4,227 insertions, and 545
   deletions, so 3,682 net added lines; the formal-review round measured 42
-  files, 4,262 insertions, and 547 deletions, so 3,715 net added lines. The
+  files, 4,264 insertions, and 547 deletions, so 3,717 net added lines. The
   file count exceeds the 40-file tolerance by two (the migration guide and the
   crate CHANGELOG the pre-merge check requires), and the line count exceeds
-  3,000 by 715 (23.8%). CodeRabbit's review measured 3,043 net lines at an
+  3,000 by 717 (23.9%). CodeRabbit's review measured 3,043 net lines at an
   earlier revision; the CodeScene-driven module split and the repair rounds
   added the remainder. The breach is real and is not explained away: the plan's
   tolerance was to be re-measured at every milestone boundary, and the first
@@ -903,14 +903,18 @@ conflict in `Decision log`, and escalate.
   `ScenarioIdentity`. (c) The v0.7.0 migration guide gains "Parser-neutral
   runner outcomes" (opaque `ScenarioFailure`, `FailureSite`, the accessors, and
   a link to the users' guide), and the crate CHANGELOG's Unreleased section
-  records the runner change. (d) Trybuild coverage: the tripwire is an in-crate
-  check, not an external one, because `ExecutionError` is `#[non_exhaustive]`;
-  a downstream fixture must include a wildcard and `..`, so it cannot observe
-  an added field or variant whatever the tripwire does. The crate's own
-  `shape_tests` patterns are compiled by every test and lint gate, and EP-M1
-  recorded E0027/E0004 when a field and a variant were added. The PR
-  description records that decision instead of adding a trybuild case that
-  would pin the `non_exhaustive` boundary rather than the tripwire.
+  records the runner change. (d) Trybuild coverage: `ExecutionError` is
+  `#[non_exhaustive]`, so a downstream match needs a wildcard arm and cannot
+  detect an added variant; its struct-like variants are not individually
+  non-exhaustive, so an external fixture could detect an added field. A
+  downstream field check would not test the in-crate tripwire, whose own
+  pattern was observed firing (removing `scenario_name: _` produced E0027 at
+  `shape_tests.rs:33`), and the tripwire is `#[cfg(test)]`, compiled by the
+  test and lint gates rather than ordinary library builds. EP-M1 recorded that
+  an added field and a scratch variant were rejected by the non-test library
+  before the test target, so the variant experiment is not claimed as a
+  tripwire observation. The PR description records the decision; CodeRabbit
+  assessed the row as PASS on that basis.
 
 ## Outcomes & retrospective
 

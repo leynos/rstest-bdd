@@ -19,9 +19,11 @@
   `FailureSite::EmptyPlan`) and read `step_source()`, `skip()`,
   `scenario_path()`, and `scenario_line()`. `ScenarioOutcome` carries the
   plan's scenario identity on every status, and `terminal_source()` reports the
-  terminal invocation's location. Rendered messages carry the step or scenario
-  path only; read the accessors for coordinates. See the users' guide section
-  "Reading a failure's source identity" and the v0.7.0 migration guide.
+  terminal invocation's location. Rendered messages usually carry the step or
+  scenario path, but an ambiguous-step message, a forced skip, and an empty
+  plan carry no plan path; read the accessors for coordinates. See the users'
+  guide section "Reading a failure's source identity" and the v0.7.0 migration
+  guide.
 - `StepContext::insert_value` now returns an `InsertOutcome` enum instead of
   `Option<Box<dyn Any>>`, distinguishing a recorded override (carrying any
   displaced previous override) from values dropped because no fixture matches
