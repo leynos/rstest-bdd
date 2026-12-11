@@ -40,6 +40,7 @@ mod reported_attributes;
 mod rstest_resolution;
 mod runtime_split;
 mod step_tokens;
+mod table_tokens;
 mod trait_assertions;
 
 fn kw(ts: &TokenStream2) -> syn::Result<crate::StepKeyword> {

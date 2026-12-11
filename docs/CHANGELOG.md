@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed Scenario Outlines whose steps (or whose feature's Background steps)
+  carry a data table failing to compile on stable Rust. The generated table
+  literals now use unsizing coercions instead of range indexing, which is not
+  allowed in the constant that holds every Examples row's steps.
+
 - `TokioHarness` now awaits `async fn` steps until they complete. A step that
   suspends, for example on a timer, a channel, a socket, or a spawned task's
   `JoinHandle`, is resumed by the harness runtime instead of failing with
