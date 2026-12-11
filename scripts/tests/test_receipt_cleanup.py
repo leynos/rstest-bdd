@@ -7,6 +7,7 @@ in-process tests drive the wait loop with fake effects; the process test proves
 that a real watcher survives the parent's termination and unlinks the file.
 """
 
+import contextlib
 import os
 import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the process test runs this repository's own scripts.
@@ -109,6 +110,13 @@ def test_unlinking_an_absent_receipt_is_a_no_op(tmp_path: Path) -> None:
     assert not receipt.exists(), "unlinking an absent receipt must not raise"
 
 
+def terminate_and_wait(process: subprocess.Popen[bytes]) -> None:
+    """Terminate *process* if it still runs, then reap it."""
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX process semantics")
 def test_a_real_watcher_removes_the_receipt_when_its_parent_exits(
     tmp_path: Path,
@@ -116,41 +124,43 @@ def test_a_real_watcher_removes_the_receipt_when_its_parent_exits(
     """The process boundary: a terminated parent's receipt disappears."""
     receipt = tmp_path / "receipt.json"
     receipt.write_text("{}\n", encoding="utf-8")
-    with (
-        subprocess.Popen([
-            sys.executable,
-            "-c",
-            "import time; time.sleep(60)",
-        ]) as parent,
-        subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed interpreter argv.
-            [
+    with contextlib.ExitStack() as stack:
+        parent = stack.enter_context(
+            subprocess.Popen([
                 sys.executable,
-                str(SYSTEM_CLEANUP),
-                "--parent-pid",
-                str(parent.pid),
-                "--receipt",
-                str(receipt),
-                "--lifetime-seconds",
-                "60",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ) as watcher,
-    ):
-        try:
-            parent.terminate()
-            parent.wait(timeout=10)
-            deadline = time.monotonic() + 10
-            while receipt.exists() and time.monotonic() < deadline:
-                time.sleep(0.1)
-            assert not receipt.exists(), (
-                "the watcher must remove the receipt after its parent exits"
+                "-c",
+                "import time; time.sleep(60)",
+            ])
+        )
+        # Register teardown before the watcher launch can fail; otherwise the
+        # parent's context manager would wait out its 60-second sleep.
+        stack.callback(terminate_and_wait, parent)
+        watcher = stack.enter_context(
+            subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed interpreter argv.
+                [
+                    sys.executable,
+                    str(SYSTEM_CLEANUP),
+                    "--parent-pid",
+                    str(parent.pid),
+                    "--receipt",
+                    str(receipt),
+                    "--lifetime-seconds",
+                    "60",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
-        finally:
-            if parent.poll() is None:
-                parent.kill()
-            if watcher.poll() is None:
-                watcher.kill()
+        )
+        stack.callback(terminate_and_wait, watcher)
+
+        parent.terminate()
+        parent.wait(timeout=10)
+        deadline = time.monotonic() + 10
+        while receipt.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not receipt.exists(), (
+            "the watcher must remove the receipt after its parent exits"
+        )
 
 
 def test_process_alive_reports_the_current_process() -> None:

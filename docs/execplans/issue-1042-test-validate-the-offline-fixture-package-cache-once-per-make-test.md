@@ -209,6 +209,13 @@ excluded from every size budget.
       test-workflow-contracts` (459, with `FORCE_COLOR` unset),
       `make markdownlint`, `make -B spelling`, and the gate-pinned `ty 0.0.74`
       all pass on this round.
+- [x] (2026-12-11) The next local CodeRabbit CLI pass found two test-robustness
+      defects: a failed watcher launch could leave the parent sleeping for 60
+      seconds before its context manager reaped it, and the hand-off contract
+      selected the failing setup command by a hard-coded `minimal` path while
+      injecting the failure for discovery's second manifest. Teardown is now
+      registered with an `ExitStack` immediately after each launch, and the
+      command is selected by the failing manifest's root-relative path.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 

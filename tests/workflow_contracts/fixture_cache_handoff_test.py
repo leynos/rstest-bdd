@@ -273,11 +273,10 @@ def test_a_missing_dependency_fails_the_setup_command(
     del stand_in_environment[RECEIPT_ENV_VAR]
     expected = expected_fetches()
     failing_manifest = expected[1][-1]
+    relative_manifest = Path(failing_manifest).relative_to(ROOT).as_posix()
     stand_in_environment["FAKE_CARGO_FAIL_MATCH"] = failing_manifest
     failing_command = next(
-        argv
-        for argv in setup_commands
-        if argv[-1] == "crates/cargo-bdd/tests/fixtures/minimal/Cargo.toml"
+        argv for argv in setup_commands if argv[-1] == relative_manifest
     )
 
     result = _run(failing_command, stand_in_environment)
