@@ -11,7 +11,7 @@
 //! wrapper can emit [`StepReturnOutcome::Skip`] without a panic and without
 //! requiring `Any`, `'static`, `Send` or `Error` bounds on step error types.
 //! Generated wrappers classify through the hygienic
-//! [`__rstest_bdd_skip_payload!`] macro, whose local probe type is unnameable
+//! `__rstest_bdd_skip_payload!` macro, whose local probe type is unnameable
 //! by callers, so a caller trait cannot collide with the fallback method.
 //!
 //! ## Invariants
@@ -31,9 +31,9 @@
 //! 7. [`StepSkipProbe`]'s inherent method must stay on `StepSkipProbe<'_, Result<T, StepError>>`.
 //!    Its fallback returns `None`, so any other return shape keeps the ordinary value or failure
 //!    mapping.
-//! 8. Generated wrappers must invoke [`__rstest_bdd_skip_payload!`], not method syntax on the
-//!    public probe. The macro's hygienic local probe is what prevents a caller trait from colliding
-//!    with the fallback for non-`StepError` results and plain values.
+//! 8. Generated wrappers must invoke `__rstest_bdd_skip_payload!`, not method syntax on the public
+//!    probe. The macro's hygienic local probe is what prevents a caller trait from colliding with
+//!    the fallback for non-`StepError` results and plain values.
 //!
 //! `crates/rstest-bdd/tests/step_return_dispatch.rs` guards these invariants.
 
