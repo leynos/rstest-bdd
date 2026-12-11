@@ -48,8 +48,26 @@ fn write_binary(profile: &Path, stem: &str, hash: &str) -> io::Result<()> {
 /// A scratch family below `scratch`, with `vars` as its nested environment.
 fn scratch_family(
     scratch: &Path,
-    vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 ) -> io::Result<nested_cargo::Preparation> {
+    // The preparation probe refuses an environment that names no Cargo home,
+    // because Cargo would read the child's account entry there. These cases
+    // build a snapshot from scratch, so give it an isolated home rather than
+    // this process's.
+    let has_home = vars.iter().any(|(key, _)| {
+        [
+            std::ffi::OsStr::new("CARGO_HOME"),
+            std::ffi::OsStr::new("HOME"),
+            std::ffi::OsStr::new("USERPROFILE"),
+        ]
+        .contains(&key.as_os_str())
+    });
+    if !has_home {
+        vars.push((
+            "CARGO_HOME".into(),
+            scratch.join("cargo-home").into_os_string(),
+        ));
+    }
     let environment = nested_cargo::env_from_vars(
         vars,
         Some(&scratch.join("target")),
