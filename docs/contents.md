@@ -177,6 +177,9 @@
 - [ADR 0033: await scenario bodies through the harness boundary][adr-0033]
   records the async scenario body, the blocking and awaited run modes, and the
   decision that `TokioHarness` awaits steps without draining detached tasks.
+- [ADR 0034: invocation-scoped fixture-cache validation][adr-0034] records the
+  invocation-scoped receipt that lets one `make test` validate the locked
+  offline cache once and reuse it across its four Nextest passes.
 
 ## Execution plans
 
@@ -210,6 +213,7 @@
 [adr-0031]: adrs/adr-0031-resolve-the-rstest-attribute-path.md
 [adr-0032]: adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md
 [adr-0033]: adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md
+[adr-0034]: adrs/adr-0034-invocation-scoped-fixture-cache-validation.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

@@ -353,91 +353,147 @@ run-wrapper = "no-network"
 [scripts.wrapper.no-network]
 command = ["unshare", "--net", "--map-current-user"]
 
-# One setup script per manifest a test spawns Cargo against. The list is
-# literal because Nextest reads a static file; `offline_test_contract_test.py`
-# keeps it equal to the manifests the repository actually spawns, so a new
-# fixture cannot be added without a matching prefetch. `--offline` makes a
-# cold cache a hard failure here, before any test starts, instead of a network
-# request from inside a test.
+# One setup script per manifest a test spawns Cargo against. Each calls the
+# shared validator, which reuses the receipt one `make test` invocation writes
+# when the Cargo home, manifests, and lockfiles still match. With no receipt --
+# a direct `cargo nextest run`, or the coverage lane -- the validator runs the
+# same locked, offline fetch the setup script used to run, so a cold cache is
+# still a hard failure before any test starts. The list is literal because
+# Nextest reads a static file; `offline_test_contract_test.py` keeps it equal
+# to the manifests the repository actually spawns, and
+# `fixture_cache_handoff_test.py` runs these exact commands and observes every
+# Cargo argv.
 [scripts.setup.root-workspace]
-command = ["cargo", "fetch", "--locked", "--offline", "--manifest-path", "Cargo.toml"]
+command = [
+    "uv",
+    "run",
+    "--no-project",
+    "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
+    "--manifest-path",
+    "Cargo.toml",
+]
 
 [scripts.setup.cargo-bdd-minimal]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/cargo-bdd/tests/fixtures/minimal/Cargo.toml",
 ]
 
 [scripts.setup.feature-addition]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/feature_addition/Cargo.toml",
 ]
 
 [scripts.setup.rebuild-invalidation]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/rebuild_invalidation/Cargo.toml",
 ]
 
 [scripts.setup.ui-lints]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/ui_lints/Cargo.toml",
 ]
 
 [scripts.setup.macros-direct]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/macros_direct/Cargo.toml",
 ]
 
 [scripts.setup.prelude-only]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/prelude_only/Cargo.toml",
 ]
 
 [scripts.setup.renamed-rstest]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/renamed_rstest/Cargo.toml",
 ]
 
 [scripts.setup.missing-rstest]
 command = [
-    "cargo",
-    "fetch",
-    "--locked",
+    "uv",
+    "run",
+    "--no-project",
     "--offline",
+    "--python",
+    "3.14",
+    "python",
+    "scripts/validate_fixture_cache.py",
+    "--setup-command",
     "--manifest-path",
     "crates/rstest-bdd/tests/fixtures/missing_rstest/Cargo.toml",
 ]

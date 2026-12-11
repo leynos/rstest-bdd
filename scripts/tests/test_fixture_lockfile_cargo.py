@@ -13,6 +13,7 @@ seeding can be proven to happen before resolution without a network or a build.
 """
 
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - tests build stand-in CompletedProcess values without running anything.
+import sys
 import typing as typ
 from pathlib import Path
 from unittest import mock
@@ -23,6 +24,7 @@ from fixture_lockfile_cargo import (
     cargo_metadata_command,
     cargo_resolve_command,
     fetch_fixture_dependencies,
+    fetch_fixture_dependencies_offline,
     refresh_lockfile,
     run_cargo_command,
     run_cargo_metadata,
@@ -58,6 +60,32 @@ def test_run_cargo_command_reports_a_missing_cargo_executable() -> None:
     )
     assert isinstance(excinfo.value.__cause__, OSError), (
         "the original launch failure must stay chained for debugging"
+    )
+
+
+def test_run_cargo_command_runs_in_the_given_directory(tmp_path: Path) -> None:
+    """The runner makes Cargo's working directory explicit."""
+    result = run_cargo_command(
+        [sys.executable, "-c", "import os; print(os.getcwd())"],
+        tmp_path / "Cargo.toml",
+        cwd=tmp_path,
+    )
+
+    assert Path(result.stdout.strip()) == tmp_path, (
+        "the runner must spawn Cargo in the requested directory"
+    )
+
+
+def test_fetch_fixture_dependencies_offline_passes_the_working_directory(
+    tmp_path: Path,
+) -> None:
+    """The offline fetch forwards the directory its evidence describes."""
+    manifest = tmp_path / "Cargo.toml"
+    with mock.patch("fixture_lockfile_cargo.run_cargo_command") as runner:
+        fetch_fixture_dependencies_offline(manifest, cwd=tmp_path)
+
+    assert runner.call_args.kwargs["cwd"] == tmp_path, (
+        "the offline fetch must forward the working directory"
     )
 
 
