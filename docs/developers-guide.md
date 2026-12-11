@@ -3348,8 +3348,9 @@ by-value caller trait is resolved before an inherent method taking `&self`, so
 an `&self` receiver would let caller code intercept skip classification.
 Generated wrappers do not call the probe directly; they invoke the
 `__rstest_bdd_skip_payload!` macro, which defines a hygienic local probe and
-fallback. That local type is unnameable by callers, so a caller trait cannot
-collide with the fallback for plain values or unrelated error types.
+fallback. The probe's inherent method wins for a skip even under a caller
+blanket trait; a blanket trait makes non-skip shapes ambiguous at compile time
+instead of silently classifying them.
 
 `StepError::Skipped { message }` and `rstest_bdd::skipped(reason)` are the
 author-facing form of that marker. They add no `Any`, `'static`, `Send`, or

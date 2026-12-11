@@ -138,10 +138,12 @@ in the normal unwinding test suite.
 - That gate pushed `skip_without_unwinding.rs` to 401 lines. Rewrapping the
   module note keeps the binary at exactly 400 lines and satisfies the gate.
 - The blanket skip fallback for non-`StepError` returns could be ambiguous
-  with a caller trait of the same name. Generated wrappers now invoke a
-  hygienic macro whose local probe type is unnameable by callers, so caller
-  traits cannot collide; the regression covers a skip, an unrelated error, and
-  a plain value.
+  with a caller trait of the same name, and a by-value caller method could be
+  selected before an inherent method taking `&self`. Generated wrappers now
+  invoke a hygienic macro whose probe methods take `self` by value, so the
+  inherent method wins for a skip even under a caller blanket trait; for
+  non-skip shapes a caller blanket trait makes method resolution ambiguous at
+  compile time instead of silently classifying the value.
 - Process-safety incident: a `kill -TERM -<pgid>` was issued to a
   `make prepare-nested-fixtures` after matching only its command name; its
   `/proc/<pid>/cwd` showed another worktree. Identify gates by

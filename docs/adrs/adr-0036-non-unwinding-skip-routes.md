@@ -62,9 +62,10 @@ runtime downcast. The same probe handles the `result` hint and the unhinted
 dispatch path, and the mapping lives in the shared wrapper emission, so
 `#[scenario]`, `scenarios!` and the parser-neutral runner behave identically.
 Generated wrappers classify through the hygienic `__rstest_bdd_skip_payload!`
-macro, whose local probe type cannot be named by caller code; this keeps a
-caller trait from colliding with the fallback for plain values and unrelated
-error types.
+macro, whose probe methods take `self` by value. The inherent method wins for a
+skip even under a caller blanket trait; for non-skip shapes a caller blanket
+trait makes method resolution ambiguous at compile time rather than silently
+classifying the value.
 
 ## Rationale
 

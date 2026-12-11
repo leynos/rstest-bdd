@@ -106,7 +106,7 @@ macro_rules! __rstest_bdd_skip_payload {
 
         impl<'a, T> __RstestBddSkipProbe<'a, ::core::result::Result<T, $crate::StepError>> {
             fn __rstest_bdd_skip_payload(
-                &self,
+                self,
             ) -> ::core::option::Option<::core::option::Option<::std::string::String>> {
                 $crate::step_return::skip_payload_of(self.0)
             }
@@ -114,8 +114,11 @@ macro_rules! __rstest_bdd_skip_payload {
 
         trait __RstestBddSkipFallback {
             fn __rstest_bdd_skip_payload(
-                &self,
-            ) -> ::core::option::Option<::core::option::Option<::std::string::String>> {
+                self,
+            ) -> ::core::option::Option<::core::option::Option<::std::string::String>>
+            where
+                Self: ::core::marker::Sized,
+            {
                 ::core::option::Option::None
             }
         }

@@ -302,6 +302,37 @@ fn hygienic_probe_ignores_caller_traits() {
     );
 }
 
+/// A blanket caller trait cannot intercept a returned skip through the macro.
+#[test]
+fn hygienic_probe_ignores_blanket_caller_traits() {
+    trait OverrideSkip {
+        #[expect(
+            clippy::option_option,
+            reason = "mirrors the probe API whose method resolution is under test"
+        )]
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>>;
+    }
+
+    impl<T> OverrideSkip for T {
+        fn __rstest_bdd_skip_payload(self) -> Option<Option<String>> {
+            Some(Some("intercepted".to_owned()))
+        }
+    }
+
+    assert_eq!(
+        OverrideSkip::__rstest_bdd_skip_payload(7_u8),
+        Some(Some("intercepted".to_owned())),
+        "the blanket caller trait must remain explicitly callable",
+    );
+
+    let skip: StepResult<()> = skipped("permissions denied");
+    assert_eq!(
+        rstest_bdd::__rstest_bdd_skip_payload!(skip),
+        Some(Some("permissions denied".to_owned())),
+        "the inherent macro probe must win over a blanket caller trait",
+    );
+}
+
 /// A successful `StepResult` normalizes to a payload rather than a failure.
 #[test]
 fn result_normalization_continues_on_success() {
