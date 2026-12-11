@@ -205,14 +205,18 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 #
 # `panic = "abort"` cannot be configured for a test target on stable, so the
 # profile's panic strategy is set through the environment and nightly's
-# `-Z panic-abort-tests` teaches the harness to run it. The test binary is
+# `-Z panic-abort-tests` teaches the harness to run it. The test binaries are
 # deliberately narrow: the workspace suite contains `#[should_panic]` and
-# `catch_unwind` tests that require unwinding.
+# `catch_unwind` tests that require unwinding. `skip_without_unwinding` covers
+# the tagged policy-on routes; `skip_without_unwinding_untagged` covers
+# untagged skips with the default policy off, including the steps and scenario
+# bodies that must not run.
 test-skip-abort: ## Prove non-unwinding skip routes under panic=abort
 	CARGO_PROFILE_TEST_PANIC=abort \
 	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
 	$(CARGO) +$(ABORT_TEST_TOOLCHAIN) test -Z panic-abort-tests --locked \
-		-p rstest-bdd --test skip_without_unwinding $(BUILD_JOBS) \
+		-p rstest-bdd --test skip_without_unwinding \
+		--test skip_without_unwinding_untagged $(BUILD_JOBS) \
 		-- --include-ignored
 
 # Prove the same routes under the opt-in Cranelift backend. CI does not
@@ -221,7 +225,8 @@ test-skip-abort: ## Prove non-unwinding skip routes under panic=abort
 test-skip-cranelift: ## Prove non-unwinding skip routes under Cranelift
 	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
 	$(CARGO) +$(DEV_FAST_TOOLCHAIN) --config "$(DEV_FAST_CONFIG)" test \
-		-p rstest-bdd --test skip_without_unwinding $(BUILD_JOBS)
+		-p rstest-bdd --test skip_without_unwinding \
+		--test skip_without_unwinding_untagged $(BUILD_JOBS)
 
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)

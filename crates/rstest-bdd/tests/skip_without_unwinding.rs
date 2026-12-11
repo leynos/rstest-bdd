@@ -1,11 +1,11 @@
 //! Behavioural coverage for the skip routes that do not unwind.
 //!
 //! `skip!` records a skip through a panic payload caught by `catch_unwind`;
-//! the precondition and returned-skip routes in this binary do not. The file
-//! is also the artefact run by `make test-skip-abort`, so it must contain no
-//! `#[should_panic]`, no `catch_unwind`, and no deliberate panic. The
-//! `abort_profile_is_active` runs in that lane via `--include-ignored` and
-//! fails if the override is dropped, so the proof cannot pass vacuously.
+//! the precondition and returned-skip routes here do not. This file is run by
+//! `make test-skip-abort`, so it must contain no `#[should_panic]`, no
+//! `catch_unwind`, and no deliberate panic; `abort_profile_is_active` proves
+//! the override via `--include-ignored`. The untagged, policy-off cases live
+//! in the companion `skip_without_unwinding_untagged.rs` binary.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

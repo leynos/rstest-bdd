@@ -23,3 +23,10 @@ Feature: Skipping without unwinding
       | row |
       | 1   |
       | 2   |
+
+  Scenario: an untagged precondition skip stops the scenario
+    Given a step that records execution
+
+  Scenario: an untagged returned skip stops later steps
+    Given a step returns a skip on demand
+    And a step that records execution
