@@ -71,7 +71,7 @@ fn substituted_step_populates_value_docstring_and_table_tokens() {
     );
     assert_tokens(
         table,
-        &quote! { Some(&[&["apples", "5"][..]][..]) },
+        &quote! { Some(&[&["apples", "5"] as &[&str]] as &[&[&str]]) },
         "table tokens carry the substituted cells",
     );
 }
