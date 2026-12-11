@@ -115,18 +115,17 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   not the audit's 57. One harness match, `instruments_within`, was a false
   positive: its `Result` appears inside a returned closure type and the
   function itself is infallible. That leaves 8 real items. Requiring the
-  generic argument avoids false positives such as `InitializeResult`, a
-  struct. The audit counted every nominal
-  `pub fn`, including restricted visibility, private modules, test support, and
-  binary-crate internals.
+  generic argument avoids false positives such as `InitializeResult`, a struct.
+  The audit counted every nominal `pub fn`, including restricted visibility,
+  private modules, test support, and binary-crate internals.
 - 2026-12-08: Clippy's `missing_errors_doc` lints only exported functions and
   returns early when any parent item carries `#[doc(hidden)]`
   (`clippy_lints/src/doc/missing_headers.rs`, checked against the master
-  source). The 8 real `pub fn` items are therefore not currently
-  lint-flagged: three live in private modules and six in `#[doc(hidden)]`
-  modules. `missing_errors_doc` is in the `pedantic` group, which the workspace
-  already enables, so Phase 3's explicit `deny` hardens the policy rather than
-  closing a live failure.
+  source). The 8 real `pub fn` items are therefore not currently lint-flagged:
+  three live in private modules and six in `#[doc(hidden)]` modules.
+  `missing_errors_doc` is in the `pedantic` group, which the workspace already
+  enables, so Phase 3's explicit `deny` hardens the policy rather than closing
+  a live failure.
 - 2026-12-08: a scan that included `pub(crate)` and `pub(super)` roles found
   108 items without `# Errors` in the five audit crates. That exceeds the
   plan's estimate by more than the 20-item tolerance, so Phase 2 is re-scoped
