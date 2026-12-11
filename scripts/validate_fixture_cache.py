@@ -70,7 +70,7 @@ from fixture_lockfile_cargo import fetch_fixture_dependencies_offline
 from fixture_lockfile_discovery import discover_prefetched_manifests
 from fixture_lockfile_reporting import FixtureLockfileError
 
-if typ.TYPE_CHECKING:
+if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
     import collections.abc as cabc
     import subprocess
 
@@ -161,7 +161,7 @@ def _prepare_evidence(
     try:
         covered = _covered_manifests(context, manifests)
         return covered, receipt_for_manifests(context.root, context.env, covered)
-    except (OSError, FixtureLockfileError) as error:
+    except (OSError, FixtureLockfileError, ValueError) as error:
         report(sys.stderr, f"fixture cache evidence could not be read: {error}")
         return None
 
@@ -179,31 +179,52 @@ def _evidence_snapshot(
     return manifest_digest(context.root, manifest), workspace_digest(context.root)
 
 
-def _validate_one(
-    context: ValidationContext, manifest: Path
-) -> subprocess.CompletedProcess[str] | None:
-    """Validate *manifest*, returning a failure result or None.
+def _covered_entry(
+    evidence: CacheReceipt, manifest: Path, root: Path
+) -> ManifestDigest | None:
+    """Return the initial evidence for *manifest*, or None when absent."""
+    relative = manifest.relative_to(root).as_posix()
+    return next(
+        (entry for entry in evidence.manifests if entry.manifest == relative),
+        None,
+    )
 
-    The evidence is read immediately before and after the fetch. A manifest or
-    workspace manifest edited during the fetch is reported as a failure even
-    when the fetch exits zero, so the receipt cannot describe an input Cargo
-    did not validate.
+
+def _validate_one(
+    context: ValidationContext,
+    manifest: Path,
+    evidence: CacheReceipt,
+) -> subprocess.CompletedProcess[str] | None:
+    """Validate *manifest* against the evidence to be published.
+
+    Both snapshots consume the same evidence the owner will write, so a change
+    from A to B after the initial read fails this manifest even when A returns
+    before the final read.
 
     Returns
     -------
     subprocess.CompletedProcess[str] | None
-        The failing result, or None when the fetch succeeded on stable inputs.
+        The failing result, or None when the fetch succeeded on the initial
+        evidence.
     """
+    expected_entry = _covered_entry(evidence, manifest, context.root)
+    if expected_entry is None:
+        return error_result(f"fixture cache evidence does not cover {manifest}\n")
+    expected = (expected_entry, evidence.workspace_sha256)
     try:
         before = _evidence_snapshot(context, manifest)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, FixtureLockfileError) as error:
         return error_result(f"{error}\n")
+    if before != expected:
+        return error_result(
+            "fixture cache inputs changed before this manifest was validated\n"
+        )
     result = run_validation(context.runner, manifest)
     try:
         after = _evidence_snapshot(context, manifest)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, FixtureLockfileError) as error:
         return error_result(f"{error}\n")
-    if before != after:
+    if after != expected:
         return error_result(
             "fixture cache inputs changed while this manifest was validated\n"
         )
@@ -211,7 +232,9 @@ def _validate_one(
 
 
 def _validation_failures(
-    context: ValidationContext, manifests: cabc.Sequence[Path]
+    context: ValidationContext,
+    manifests: cabc.Sequence[Path],
+    evidence: CacheReceipt,
 ) -> list[tuple[Path, subprocess.CompletedProcess[str]]]:
     """Return every manifest that could not be validated on stable inputs.
 
@@ -222,7 +245,7 @@ def _validation_failures(
     """
     failures: list[tuple[Path, subprocess.CompletedProcess[str]]] = []
     for manifest in manifests:
-        failure = _validate_one(context, manifest)
+        failure = _validate_one(context, manifest, evidence)
         if failure is not None:
             failures.append((manifest, failure))
     return failures
@@ -240,7 +263,7 @@ def _current_evidence(
     """
     try:
         return receipt_for_manifests(context.root, context.env, manifests)
-    except (OSError, FixtureLockfileError) as error:
+    except (OSError, FixtureLockfileError, ValueError) as error:
         report(
             sys.stderr,
             f"fixture cache evidence changed or could not be read: {error}",
@@ -270,7 +293,7 @@ def validate_all(
         return 1
     covered, evidence = prepared
     started = context.clock()
-    failures = _validation_failures(context, covered)
+    failures = _validation_failures(context, covered, evidence)
     elapsed_ms = round((context.clock() - started) * 1000)
     if failures:
         return report_failed_validation(context.root, failures, evidence, elapsed_ms)

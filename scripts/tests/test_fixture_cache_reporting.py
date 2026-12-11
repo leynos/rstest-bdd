@@ -68,7 +68,10 @@ def test_a_watcher_that_cannot_start_is_reported(
     ):
         status = write_validated_receipt(evidence, receipt_path, 0, 4242)
 
-    assert status == 0, "the receipt is still valid without a watcher"
+    assert status == 1, "a receipt without a cleanup watcher must fail closed"
+    assert not receipt_path.exists(), (
+        "the receipt must be removed when cleanup cannot be established"
+    )
     assert "cleanup watcher could not start" in capsys.readouterr().err, (
         "the failure must be reported so the missing cleanup is observable"
     )

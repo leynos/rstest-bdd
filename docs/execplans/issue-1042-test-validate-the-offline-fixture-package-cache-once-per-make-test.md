@@ -187,7 +187,29 @@ excluded from every size budget.
       pre/post-fetch stability checks; every outer test-time Cargo command
       passes `--offline`. The serialization moved to
       `fixture_cache_receipt_io.py` to stay inside the line budget.
-- [ ] Re-run the hosted CI for the fix head, obtain a substantive assessment
+- [x] (2026-12-11) The assessment follow-up's second round was applied: the
+      owner compares each pre/post-fetch snapshot with the evidence it will
+      publish (closing the A→B→A race), a watcher that cannot start removes the
+      receipt and fails the owner, and the cleanup watcher uses the Win32 wait
+      API on Windows. The Windows branch is covered by a fake kernel32 on
+      Linux.
+- [x] (2026-12-11) The local CodeRabbit CLI raised three further findings: a
+      POSIX-only `strerror` assertion, `\s`/missing `::=`/`!=` in the recipe
+      readers, and non-UTF-8 evidence escaping two `except` clauses. The
+      assertion now names `Cargo.lock`, both recipe readers accept horizontal
+      whitespace and every assignment operator, and the evidence handlers
+      catch `ValueError` (and `FixtureLockfileError` around snapshots).
+- [x] (2026-12-11) The snapshot and racing-evidence tests moved to
+      `test_validate_fixture_cache_snapshots.py`, keeping both owner modules
+      inside the 400-line budget. New tests cover evidence that omits a
+      manifest, a final evidence read that differs from what was validated, a
+      vanished fixture set, and the Windows probe's null/live/exited cases.
+      Focused coverage of the five fixture-cache modules is 100%.
+- [x] (2026-12-11) `make check-fmt`, `make lint-python`, `make
+      test-workflow-contracts` (459, with `FORCE_COLOR` unset),
+      `make markdownlint`, `make -B spelling`, and the gate-pinned `ty 0.0.74`
+      all pass on this round.
+- [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
 ## Surprises & discoveries
@@ -243,6 +265,13 @@ excluded from every size budget.
   points because the new modules were under-tested. The helper now accepts the
   production `Runner` type, and error-path, cleanup, reporting, and CLI tests
   raise the new modules to 99% line coverage.
+- A second assessment round found that per-fetch snapshots could agree with
+  each other while both differed from the evidence to be published (A to B
+  after the initial read, A restored before the final read), and that a
+  watcher-launch failure still reported success. The owner now compares each
+  snapshot with the initial evidence and fails closed by removing the receipt.
+  It also probes Windows process liveness with the Win32 wait API instead of
+  signal 0.
 
 ## Decision log
 
@@ -302,17 +331,26 @@ excluded from every size budget.
   Makefile generates a random token per invocation and exports it with the
   path; the receipt records it, and a setup command requires a match. The owner
   also starts a detached watcher that removes the receipt when the make process
-  exits, so a failed or interrupted run leaves no usable file.
-- **D11: evidence must be stable across each fetch.** The owner reads the
-  manifest and workspace digests immediately before and after every fetch,
-  refuses a manifest whose inputs changed, and recomputes the whole set before
-  writing. This closes the race where a fetch validates a changed input but the
-  receipt records the original.
+  exits, so a failed or interrupted run leaves no usable file. If the watcher
+  cannot start, the owner removes the receipt and fails closed.
+- **D11: evidence must equal the evidence to be published around each
+  fetch.** The owner reads the manifest and workspace digests immediately
+  before and after every fetch and compares both with the initial evidence it
+  will write, then recomputes the whole set before writing. This closes the
+  race where the inputs change to B after the initial read and return to A
+  before the final read: the fetch still saw B, and the receipt must not
+  describe A.
 - **D12: every test-time outer Cargo command is explicitly offline.**
   `.cargo/config.toml`'s `[env]` table reaches Cargo's children, not the outer
   Cargo; without `--offline` on the build, Nextest, `cargo test`, and doctest
   commands, a package missing from the validated cache could be downloaded. The
   lockfile gate remains online by design.
+- **D13: the cleanup watcher probes liveness with the platform's own API.**
+  `os.kill(pid, 0)` is a POSIX probe; on Windows signal zero can send a console
+  control event instead of testing existence. The watcher uses
+  `OpenProcess(SYNCHRONIZE)` and `WaitForSingleObject` there, behind the same
+  `process_alive` interface, and the Linux tests drive the Win32 path with a
+  fake kernel32 so the branch is exercised on every platform.
 
 ## Outcomes & retrospective
 

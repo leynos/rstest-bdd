@@ -21,7 +21,7 @@ from fixture_cache_receipt import (
     ManifestDigest,
 )
 
-if typ.TYPE_CHECKING:
+if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
     import collections.abc as cabc
 
 

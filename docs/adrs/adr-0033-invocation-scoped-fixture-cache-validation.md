@@ -117,11 +117,14 @@ The setup commands launch the repository's pinned Python 3.14 through
 host and uv cannot download an interpreter during validation. The Makefile
 already requires both tools for `prefetch-fixture-deps`.
 
-The owner reads each manifest's evidence immediately before and after its fetch
-and compares the workspace digest across the fetch. A change on either side of
-the fetch fails that manifest, and the owner recomputes the whole evidence set
-before writing; a receipt therefore describes only inputs Cargo actually
-validated. A token-less invocation is refused.
+The owner compares each manifest's pre- and post-fetch evidence with the exact
+evidence it intends to publish, then recomputes the whole set before writing. A
+change from A to B after the initial read fails even if B persists through the
+fetch and A returns before the final read; a receipt therefore describes only
+inputs Cargo actually validated. A token-less invocation is refused, and a
+watcher that cannot start removes the receipt and fails the validation rather
+than reporting success. The watcher uses a platform-appropriate liveness probe;
+on Windows it uses the Win32 wait API rather than signal 0.
 
 Every Cargo build or test the suite runs after the prefetch passes `--offline`
 explicitly. `.cargo/config.toml`'s `[env]` default applies to Cargo's children,

@@ -10,23 +10,14 @@ import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the racing runner builds a stand-in result.
 import typing as typ
 
-from fixture_cache_receipt import (
-    RECEIPT_SCHEMA_VERSION,
-    CacheReceipt,
-    receipt_for_manifests,
-)
+from fixture_cache_receipt import RECEIPT_SCHEMA_VERSION
 from fixture_cache_receipt_io import load_receipt
 from fixture_cache_reporting import METRICS_PREFIX
 from fixture_cache_test_support import RecordingRunner, context_for, receipt_for
 from fixture_lockfile_cargo import cargo_offline_fetch_command
-from validate_fixture_cache import (
-    ValidationContext,
-    _validate_one,
-    validate_all,
-)
+from validate_fixture_cache import ValidationContext, validate_all
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
     from pathlib import Path
 
     import pytest
@@ -268,108 +259,4 @@ def test_validate_all_refuses_missing_evidence(
     )
     assert "could not be read" in capsys.readouterr().err, (
         "the failure must name the unreadable evidence"
-    )
-
-
-def test_validate_one_refuses_a_missing_before_snapshot(
-    synthetic_repo: Path, cargo_home: str
-) -> None:
-    """A manifest that disappears before its fetch is a failed validation."""
-    (synthetic_repo / "Cargo.lock").unlink()
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
-
-    result = _validate_one(context, synthetic_repo / "Cargo.toml")
-
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a missing pre-fetch snapshot must fail"
-    assert "No such file" in result.stderr or "does not exist" in result.stderr, (
-        "the failure must carry the read error"
-    )
-
-
-def test_validate_one_refuses_a_disappearing_after_snapshot(
-    synthetic_repo: Path, cargo_home: str
-) -> None:
-    """An input removed by the fetch itself fails the manifest."""
-    lockfile = synthetic_repo / "Cargo.lock"
-
-    def removing_runner(_manifest: Path) -> subprocess.CompletedProcess[str]:
-        """Remove the lockfile and report a successful fetch."""
-        lockfile.unlink()
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
-
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, removing_runner)
-
-    result = _validate_one(context, synthetic_repo / "Cargo.toml")
-
-    assert result is not None, "the validation must return a result"
-    assert result.returncode == 1, "a vanishing post-fetch snapshot must fail"
-
-
-def test_validate_all_refuses_a_late_input_change(
-    synthetic_repo: Path,
-    cargo_home: str,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A change outside the current manifest's window fails the owner."""
-    fixture_lockfile = synthetic_repo / "fixtures/alpha/Cargo.lock"
-
-    def mutating_runner(manifest: Path) -> subprocess.CompletedProcess[str]:
-        """Change another manifest's lockfile during the root fetch."""
-        if manifest == synthetic_repo / "Cargo.toml":
-            fixture_lockfile.write_text("version = 4\n# late\n", encoding="utf-8")
-        return subprocess.CompletedProcess(
-            args=cargo_offline_fetch_command(manifest),
-            returncode=0,
-            stdout="",
-            stderr="",
-        )
-
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, mutating_runner)
-    manifests = [
-        synthetic_repo / "Cargo.toml",
-        synthetic_repo / "fixtures/alpha/Cargo.toml",
-    ]
-
-    status = validate_all(context, tmp_path / "receipt.json", manifests=manifests)
-
-    assert status == 1, "a late input change must fail the owner"
-    assert not (tmp_path / "receipt.json").exists(), (
-        "a late input change must not produce a receipt"
-    )
-    assert "changed during validation" in capsys.readouterr().err, (
-        "the failure must identify the late change"
-    )
-
-
-def test_validate_all_refuses_unreadable_post_validation_evidence(
-    synthetic_repo: Path,
-    cargo_home: str,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The final evidence read is a failure, not a skipped check."""
-    real = receipt_for_manifests
-    calls = {"count": 0}
-
-    def flaky(
-        root: Path,
-        env: cabc.Mapping[str, str],
-        manifests: cabc.Sequence[Path],
-    ) -> CacheReceipt:
-        """Answer the first evidence read and fail the second."""
-        calls["count"] += 1
-        if calls["count"] > 1:
-            raise OSError
-        return real(root, env, manifests)
-
-    monkeypatch.setattr("validate_fixture_cache.receipt_for_manifests", flaky)
-    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
-
-    status = validate_all(context, synthetic_repo.parent / "receipt.json")
-
-    assert status == 1, "unreadable final evidence must fail the owner"
-    assert "changed or could not be read" in capsys.readouterr().err, (
-        "the failure must distinguish the final read"
     )

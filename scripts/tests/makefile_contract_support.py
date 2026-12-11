@@ -47,8 +47,8 @@ PREPARATION_FILTER = "-E 'test(/nested_fixture_preparation$/)'"
 #: ``test: export RECEIPT := path``. It shares the ``target:`` prefix with the
 #: rule that follows it, so recipe discovery must skip it.
 _TARGET_VARIABLE = re.compile(
-    r"^[A-Za-z0-9_./%$-]+:\s+(?:export\s+)?"
-    r"[A-Za-z_][A-Za-z0-9_]*\s*(?::=|\?=|\+=|=)"
+    r"^[A-Za-z0-9_./%$-]+:[ \t]+(?:export[ \t]+)?"
+    r"[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:::=|::=|:=|\?=|\+=|!=|=)"
 )
 
 

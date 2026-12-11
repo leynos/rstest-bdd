@@ -25,7 +25,7 @@ from fixture_lockfile_discovery import (
     iter_cargo_manifests,
 )
 
-if typ.TYPE_CHECKING:
+if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
     import collections.abc as cabc
 
 #: The environment variable the Makefile exports to its Nextest children.

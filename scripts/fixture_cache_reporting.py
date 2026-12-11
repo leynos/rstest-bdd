@@ -172,16 +172,27 @@ def write_validated_receipt(
     except OSError as error:
         report(sys.stderr, f"fixture cache receipt could not be written: {error}")
         return 1
-    if invocation_pid is not None:
-        _start_cleanup(receipt_path, invocation_pid)
+    if invocation_pid is not None and not _start_cleanup(receipt_path, invocation_pid):
+        receipt_path.unlink(missing_ok=True)
+        report(
+            sys.stderr,
+            "fixture cache receipt removed because its cleanup watcher could not start",
+        )
+        return 1
     total = len(evidence.manifests)
     report(sys.stdout, f"validated fixture package cache for {total} manifest(s)")
     print_metrics(sys.stdout, total, 0, elapsed_ms)
     return 0
 
 
-def _start_cleanup(receipt_path: Path, invocation_pid: int) -> None:
-    """Start a detached watcher that removes *receipt_path* with its owner."""
+def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
+    """Start a detached watcher that removes *receipt_path* with its owner.
+
+    Returns
+    -------
+    bool
+        True when the watcher was launched, False when it could not be.
+    """
     script = Path(__file__).with_name("receipt_cleanup.py")
     try:
         # The watcher must outlive this process; a context manager would wait
@@ -209,3 +220,5 @@ def _start_cleanup(receipt_path: Path, invocation_pid: int) -> None:
             sys.stderr,
             f"fixture cache cleanup watcher could not start: {error}",
         )
+        return False
+    return True

@@ -21,6 +21,7 @@ Exit codes: 0 when the receipt was removed or the parent was already gone.
 
 import argparse
 import contextlib
+import ctypes
 import dataclasses
 import os
 import signal
@@ -28,7 +29,7 @@ import time
 import typing as typ
 from pathlib import Path
 
-if typ.TYPE_CHECKING:
+if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
     import collections.abc as cabc
 
 #: Stop polling after this long, even if the parent PID appears alive.
@@ -38,14 +39,47 @@ DEFAULT_LIFETIME_SECONDS = 24 * 60 * 60
 POLL_SECONDS = 1.0
 
 
+def _windows_process_alive(pid: int) -> bool:
+    """Probe *pid* with the Win32 wait API.
+
+    ``os.kill(pid, 0)`` is not a POSIX-style liveness probe on Windows: signal
+    zero can send a console control event. Opening the process with
+    ``SYNCHRONIZE`` and testing its wait state is the documented probe.
+
+    Returns
+    -------
+    bool
+        True while the process exists and has not exited.
+    """
+    synchronize = 0x00100000
+    wait_timeout = 0x00000102
+    # WinDLL is Windows-only, so the attribute is looked up at call time
+    # without upsetting the Linux type-check.
+    kernel32 = ctypes.__dict__["WinDLL"]("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(synchronize, 0, pid)
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def process_alive(pid: int) -> bool:
-    """Return whether *pid* names a process this user may signal.
+    """Return whether *pid* names a live process.
 
     Returns
     -------
     bool
         False only when the OS reports that the process does not exist.
     """
+    if os.name == "nt":
+        return _windows_process_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

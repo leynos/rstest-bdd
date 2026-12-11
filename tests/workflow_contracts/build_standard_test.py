@@ -85,7 +85,10 @@ def _recipe(makefile: str, target: str) -> str:
     str
         The recipe text that follows the rule line.
     """
-    not_a_variable = r"(?!\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*(?::=|\?=|\+=|=))"
+    not_a_variable = (
+        r"(?![ \t]*(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*"
+        r"(?:::=|::=|:=|\?=|\+=|!=|=))"
+    )
     pattern = (
         rf"^{re.escape(target)}:{not_a_variable}[^\n]*\n"
         rf"((?:\t[^\n]*\n|\n(?=\t))*)"
