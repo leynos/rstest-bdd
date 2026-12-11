@@ -214,20 +214,48 @@ fn target_specification(environment: &nested_cargo::NestedCargoEnv) -> Result<Op
 /// The graph queries run after the caller hashed the inputs. If an edit lands
 /// in between, the resolved graph describes the new inputs while the key names
 /// the old ones; publishing it would let the old key later admit the new
-/// graph. Recomputing the key after resolution closes that window: a mismatch
-/// is refused and the next preparation starts again from a fresh hash.
+/// graph. Rehashing the family roots after resolution and recomputing the rest
+/// of the key closes that window: a mismatch is refused and the next
+/// preparation starts again from a fresh hash.
 ///
 /// # Errors
 ///
 /// Returns the recomputation error, or the mismatch error naming the remedy.
 pub(in crate::preparation) fn ensure_key_stable(expected: &str, inputs: &Inputs) -> Result<()> {
-    if record_key(inputs)? == expected {
-        return Ok(());
+    ensure_key_stable_with(expected, inputs, super::super::family_inputs)
+}
+
+/// [`ensure_key_stable`] with the source digest supplied.
+///
+/// `source_digest` must hash the same roots the family hashed for `inputs.2`.
+/// Production passes the family's own hasher; a regression supplies a changed
+/// digest, because editing a real manifest is not something a test may do to
+/// the checkout it is running from.
+///
+/// # Errors
+///
+/// Returns the source digest's error, or the refusal when either the digest or
+/// the rest of the key no longer matches.
+pub(in crate::preparation) fn ensure_key_stable_with<F>(
+    expected: &str,
+    inputs: &Inputs,
+    source_digest: F,
+) -> Result<()>
+where
+    F: FnOnce() -> Result<String>,
+{
+    if source_digest()? != inputs.2 || record_key(inputs)? != expected {
+        return Err(key_changed());
     }
-    Err(eyre::eyre!(concat!(
+    Ok(())
+}
+
+/// The refusal produced when the inputs changed during resolution.
+fn key_changed() -> eyre::Report {
+    eyre::eyre!(concat!(
         "the CLI fixture inputs changed while their graph was being resolved, so the ",
         "resolved graph was not cached. Re-run `make prepare-nested-fixtures`."
-    )))
+    ))
 }
 
 /// The refusal a timed test produces when nextest finds no current record.

@@ -18,7 +18,7 @@ use rstest_bdd_harness::nested_cargo;
 use super::{
     super::{
         live::metadata_command,
-        record::{HOST_ENV, ensure_key_stable},
+        record::{HOST_ENV, ensure_key_stable_with},
         record_key,
     },
     fixture_root,
@@ -65,18 +65,21 @@ fn the_record_key_names_the_host_identity() -> eyre::Result<()> {
 }
 
 #[rstest]
-fn a_key_changed_during_resolution_is_refused() -> eyre::Result<()> {
-    // The graph queries run after the caller hashed the inputs. An edit in
-    // that window would let the resolved graph be stored under the older key,
-    // and a later return to the older inputs would then admit the newer
-    // graph. The guard recomputes the key before publication and refuses a
-    // mismatch.
+fn a_changed_source_digest_refuses_publication() -> eyre::Result<()> {
+    // The graph queries run after the caller hashed the family roots. An edit
+    // in that window would let the resolved graph be stored under the older
+    // digest, and a later return to the older inputs would then admit the
+    // newer graph. The guard rehashes the roots before publication; the
+    // digest is injected here because a test may not edit the checkout's real
+    // manifests.
     let inputs = inputs_with_target(None)?;
     let current = record_key(&inputs)?;
-    ensure_key_stable(&current, &inputs)?;
+    ensure_key_stable_with(&current, &inputs, || Ok(inputs.2.clone()))?;
 
-    let error = ensure_key_stable("a-key-from-before-an-edit", &inputs)
-        .expect_err("a changed key must refuse publication");
+    let error = ensure_key_stable_with(&current, &inputs, || {
+        Ok("a-digest-from-after-an-edit".to_owned())
+    })
+    .expect_err("a changed source digest must refuse publication");
     let text = format!("{error:#}");
     assert!(
         text.contains("changed while their graph was being resolved"),
@@ -85,6 +88,27 @@ fn a_key_changed_during_resolution_is_refused() -> eyre::Result<()> {
     assert!(
         text.contains("make prepare-nested-fixtures"),
         "the refusal must name the remedy: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_key_changed_during_resolution_is_refused() -> eyre::Result<()> {
+    // The source digest can match while the rest of the key changed: a target
+    // specification's contents are hashed into the key but not into the
+    // family roots. This branch pins that comparison.
+    let inputs = inputs_with_target(None)?;
+    let current = record_key(&inputs)?;
+    ensure_key_stable_with(&current, &inputs, || Ok(inputs.2.clone()))?;
+
+    let error = ensure_key_stable_with("a-key-from-before-an-edit", &inputs, || {
+        Ok(inputs.2.clone())
+    })
+    .expect_err("a changed key must refuse publication");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("changed while their graph was being resolved"),
+        "the refusal must name the race: {text}"
     );
     Ok(())
 }
