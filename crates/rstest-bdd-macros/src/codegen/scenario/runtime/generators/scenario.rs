@@ -5,11 +5,29 @@ use quote::quote;
 
 use crate::codegen::scenario::ScenarioReturnKind;
 
+/// When a scenario's report guard records the scenario as passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::codegen::scenario::runtime) enum PassRecording {
+    /// When the guard is dropped without a panic in progress.
+    ///
+    /// This suits a test function that runs to its end or unwinds: nothing
+    /// else can drop the guard.
+    OnDrop,
+    /// Only after the scenario body has reported that it completed.
+    ///
+    /// A harness-driven body is a future, and a harness may drop it at a
+    /// suspension point. Dropping the guard there must not record a pass for
+    /// a scenario that never finished.
+    OnCompletion,
+}
+
 /// Generates the `__RstestBddScenarioReportGuard` struct that records scenario
 /// results on drop if not already recorded.
 ///
 /// The generated struct implements a drop guard that records passed scenarios
-/// automatically when the test completes without explicit recording.
+/// automatically when the test completes without explicit recording. Under
+/// [`PassRecording::OnCompletion`] the guard also carries a `completed` flag
+/// and a `complete` method, and records a pass only once `complete` has run.
 ///
 /// # Generated code
 ///
@@ -33,11 +51,66 @@ use crate::codegen::scenario::ScenarioReturnKind;
 ///     fn drop(&mut self) { /* record if not already recorded */ }
 /// }
 /// ```
-pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard() -> TokenStream2 {
+pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard(
+    pass_recording: PassRecording,
+) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
+    let variant = guard_variant(pass_recording);
+    let definition = guard_definition(&path, &variant);
+    let drop_impl = guard_drop_impl(&path, &variant.is_pass);
+    quote! {
+        #definition
+        #drop_impl
+    }
+}
+
+/// The generated tokens that differ between the two pass-recording modes.
+struct GuardVariant {
+    /// The extra guard field; empty for [`PassRecording::OnDrop`].
+    completed_field: TokenStream2,
+    /// The initializer matching [`Self::completed_field`].
+    completed_init: TokenStream2,
+    /// The `complete` method; empty for [`PassRecording::OnDrop`].
+    complete_method: TokenStream2,
+    /// The condition under which the generated `Drop` records a pass.
+    is_pass: TokenStream2,
+}
+
+/// Selects the tokens that implement `pass_recording`.
+fn guard_variant(pass_recording: PassRecording) -> GuardVariant {
+    match pass_recording {
+        PassRecording::OnDrop => GuardVariant {
+            completed_field: TokenStream2::new(),
+            completed_init: TokenStream2::new(),
+            complete_method: TokenStream2::new(),
+            is_pass: quote! { !self.recorded && !std::thread::panicking() },
+        },
+        PassRecording::OnCompletion => GuardVariant {
+            completed_field: quote! { completed: bool, },
+            completed_init: quote! { completed: false, },
+            complete_method: quote! {
+                fn complete<T>(&mut self, outcome: T) -> T {
+                    self.completed = true;
+                    outcome
+                }
+            },
+            is_pass: quote! { self.completed && !self.recorded && !std::thread::panicking() },
+        },
+    }
+}
+
+/// Generates the guard struct and its inherent implementation.
+fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2 {
+    let GuardVariant {
+        completed_field,
+        completed_init,
+        complete_method,
+        ..
+    } = variant;
     quote! {
         struct __RstestBddScenarioReportGuard {
             recorded: bool,
+            #completed_field
             feature_path: &'static str,
             scenario_name: &'static str,
             line: u32,
@@ -55,6 +128,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard() -> TokenS
             ) -> Self {
                 Self {
                     recorded: false,
+                    #completed_init
                     feature_path,
                     scenario_name,
                     line,
@@ -67,6 +141,8 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard() -> TokenS
                 self.recorded = true;
             }
 
+            #complete_method
+
             fn tags(&self) -> &[String] {
                 self.tags.as_ref()
             }
@@ -75,10 +151,15 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard() -> TokenS
                 std::mem::take(&mut self.tags)
             }
         }
+    }
+}
 
+/// Generates the `Drop` implementation that records a completed pass.
+fn guard_drop_impl(path: &TokenStream2, is_pass: &TokenStream2) -> TokenStream2 {
+    quote! {
         impl Drop for __RstestBddScenarioReportGuard {
             fn drop(&mut self) {
-                if !self.recorded && !std::thread::panicking() {
+                if #is_pass {
                     let tags = self.take_tags();
                     let metadata = #path::reporting::ScenarioMetadata::new(
                         self.feature_path,

@@ -1,12 +1,13 @@
 //! BDD acceptance tests for the Tokio reminders example.
 //!
-//! These scenarios demonstrate that `TokioHarness` can drive immediate-ready
-//! `async fn` step definitions while the example queues local Tokio work.
+//! These scenarios demonstrate that `TokioHarness` awaits `async fn` step
+//! definitions to completion: the flush step spawns each queued reminder as a
+//! local Tokio task and suspends until every one has been delivered.
 
 use rstest::fixture;
 use rstest_bdd::prelude::*;
 use rstest_bdd_harness_tokio::TokioTestContext;
-use tokio_reminders::ReminderService;
+use tokio_reminders::{ReminderService, ReminderServiceError};
 
 #[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
@@ -26,6 +27,14 @@ fn a_reminder_service(service: &ReminderService) {
 #[when("I schedule a reminder for {recipient}")]
 async fn schedule_a_reminder(service: &ReminderService, recipient: String) {
     service.schedule_reminder(recipient);
+}
+
+#[when("I flush the reminders")]
+async fn flush_the_reminders(service: &ReminderService) -> Result<(), ReminderServiceError> {
+    // `flush` spawns each queued reminder with `spawn_local` and awaits its
+    // `JoinHandle`, so this step suspends until the harness's `LocalSet` has
+    // run every reminder.
+    service.flush().await
 }
 
 #[when("I reach the harness context through the marker")]
@@ -106,6 +115,13 @@ fn queues_a_scheduled_reminder(#[from(service)] _: ReminderService) {}
     harness = rstest_bdd_harness_tokio::TokioHarness,
 )]
 fn preserves_queue_order(#[from(service)] _: ReminderService) {}
+
+#[scenario(
+    path = "tests/features/reminders.feature",
+    name = "Flushing delivers every scheduled reminder",
+    harness = rstest_bdd_harness_tokio::TokioHarness,
+)]
+fn flushing_delivers_every_scheduled_reminder(#[from(service)] _: ReminderService) {}
 
 #[scenario(
     path = "tests/features/reminders.feature",

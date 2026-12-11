@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0033: pin the nightly build toolchain
+# Architectural decision record (ADR) 0034: pin the nightly build toolchain
 
 ## Status
 

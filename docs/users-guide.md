@@ -1206,12 +1206,14 @@ Use them in this order of preference:
 When `harness` is specified, the generated test body delegates scenario
 execution through the harness adapter. The macro wraps the runtime portion of
 the test (context setup, step executor loop, skip handler, and user block) in a
-`ScenarioRunner` closure, constructs a `ScenarioRunRequest` with metadata
-(feature path, scenario name, line number, and tags), and calls
-`HarnessAdapter::run()`. The harness is instantiated via
-`<HarnessType as Default>::default()`, so the harness type must implement both
-`HarnessAdapter` and `Default`. The built-in `StdHarness` satisfies both
-requirements and simply executes the closure directly. `StdHarness` behavioural
+`ScenarioRunner` body, constructs a `ScenarioRunRequest` with metadata (feature
+path, scenario name, line number, and tags), and calls `HarnessAdapter::run()`.
+The harness decides how the body is driven: a harness that owns an async
+runtime awaits it, so `async fn` steps run to completion on that runtime, and
+any other harness drives it on the current thread. The harness is instantiated
+via `<HarnessType as Default>::default()`, so the harness type must implement
+both `HarnessAdapter` and `Default`. The built-in `StdHarness` satisfies both
+requirements and simply executes the body directly. `StdHarness` behavioural
 tests cover three guarantees: metadata remains visible on the request passed to
 the harness boundary, the runner closure executes once, and runner panics
 propagate unchanged. If a harness cannot initialize its runtime or framework
@@ -1650,6 +1652,41 @@ fn queues_a_scheduled_reminder() {}
 
 Keep explicit `attributes = ...` only for overrides, attributes-only tests, or
 unrecognized paths where the default cannot be inferred.
+
+#### Async steps under the Tokio harness
+
+The scenario function stays synchronous, and step definitions may be `async fn`.
+`TokioHarness` awaits each async step on its current-thread runtime, so a step
+that suspends is resumed until it completes. A step may await a timer, a
+channel, a socket, or the `JoinHandle` of a task it spawned:
+
+```rust,no_run
+# use rstest_bdd::prelude::*;
+# struct Queue;
+# impl Queue {
+#     async fn flush(&self) {}
+# }
+#[when("the messages have been flushed")]
+async fn flush(queue: &Queue) {
+    queue.flush().await;
+}
+```
+
+Synchronous and asynchronous steps can be mixed in one scenario. Every step
+runs on the same runtime and `LocalSet`, so a task spawned by one step can be
+awaited by a later one, and a skip, a panic, or a returned error behaves as it
+does in an `async fn` scenario.
+
+The harness guarantees completion of the work a step awaits. It does not wait
+for detached tasks. After the scenario body returns, the harness performs a
+single `tokio::task::yield_now().await` tick before the runtime is dropped, so
+a simple detached task may still finish there; a task that needs further
+wake-ups may still be pending when the scenario ends, and is dropped with the
+runtime. Await the task's `JoinHandle` in a step when its completion is part of
+the scenario.
+
+The same holds for the legacy `runtime = "tokio-current-thread"` argument to
+`scenarios!`, which resolves to `TokioHarness`.
 
 ### Using the GPUI harness
 
@@ -2740,10 +2777,9 @@ compile-time warning. For new code, use the explicit harness form described in
 
 The deprecated `runtime = "tokio-current-thread"` syntax generates synchronous
 (not `async fn`) test functions executed via `TokioHarness`. Async step
-definitions (`async fn`) are not supported. For async scenario tests, use
-explicit `async fn` scenario tests with `#[tokio::test]` annotation, or use the
-explicit `harness = rstest_bdd_harness_tokio::TokioHarness` form with
-synchronous steps that drive async work via `tokio::spawn_local`.
+definitions (`async fn`) are supported and are awaited to completion, exactly
+as under the explicit `harness = rstest_bdd_harness_tokio::TokioHarness` form;
+see [Async steps under the Tokio harness](#async-steps-under-the-tokio-harness).
 
 ### Recommended patterns for async work in steps
 
@@ -2976,6 +3012,44 @@ assert_eq!(harness.run(request).expect("harness should not fail"), "ok");
 Harnesses that need framework resources can choose a non-unit context type and
 pass it through `request.run(context)`. For example, a GPUI harness can use
 `TestAppContext`, and a Bevy harness can use `bevy::ecs::World`.
+
+A harness that owns an async runtime should await `request.run_async(context)`
+on that runtime instead of calling `request.run(context)`. The scenario body
+then runs each `async fn` step through its native async handler, and a step
+that suspends is resumed by the harness's executor. The future is not `Send`,
+so it must be awaited on the thread that received the request. Await it inside a
+`LocalSet`, as `TokioHarness` does: a step may call
+`tokio::task::spawn_local`, and `block_on` alone does not establish the local
+task set that call needs:
+
+```rust,no_run
+use rstest_bdd_harness::{HarnessAdapter, HarnessError, HarnessResult, ScenarioRunRequest};
+
+#[derive(Default)]
+struct MyAsyncHarness;
+
+impl HarnessAdapter for MyAsyncHarness {
+    type Context = ();
+
+    fn run<T>(
+        &self,
+        request: ScenarioRunRequest<'_, Self::Context, T>,
+    ) -> HarnessResult<T> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(HarnessError::RuntimeBuildFailed)?;
+        let local_set = tokio::task::LocalSet::new();
+        Ok(local_set.block_on(&runtime, request.run_async(())))
+    }
+}
+```
+
+A harness that starts a Tokio runtime and still calls `request.run(context)`
+gives async steps no way to be resumed: a step that suspends fails with an
+error saying that it was run synchronously while a runtime was active.
+`request.run(context)` remains the right call for a harness with no async
+runtime, where an async step falls back to a runtime of its own.
 
 The built-in `StdHarness` implements the same trait and runs the closure
 synchronously without an async runtime or UI harness.

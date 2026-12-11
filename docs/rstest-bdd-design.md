@@ -1302,9 +1302,10 @@ The legacy `runtime = "tokio-current-thread"` argument to `scenarios!` is a
 compatibility alias (per ADR-0027) that resolves to
 `harness = rstest_bdd_harness_tokio::TokioHarness`. This generates synchronous
 (not `async fn`) scenario test functions executed via `TokioHarness`, which
-provides the Tokio current-thread runtime. Async step functions are not
-supported under this alias; use explicit `async fn` scenarios with
-`#[tokio::test]` or the explicit harness form for async step support.
+provides the Tokio current-thread runtime. Async step functions are awaited to
+completion under this alias, exactly as under the explicit harness form,
+because the harness awaits the scenario body
+([ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
 
 Sync step definitions are normalized into the async interface by wrapping their
 result in an immediately ready future. This allows mixed sync and async step
@@ -1403,11 +1404,13 @@ migration to the explicit form
 
 When the runtime compatibility alias is activated, the generated scenario test
 function is synchronous (not `async fn`), and the `TokioHarness` provides the
-Tokio current-thread runtime for step execution. Async step definitions are not
-supported under this mode; they will be rejected at runtime by the synchronous
-step wrapper's runtime detection check. Users requiring async step functions
-should use explicit `async fn` scenario tests with manual `#[tokio::test]`
-annotation instead.
+Tokio current-thread runtime for step execution. Async step definitions are
+awaited to completion under this mode, exactly as under the explicit harness
+form: the harness awaits the scenario body, and each async step runs through
+its native async handler
+([ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md)).
+Users no longer need to move such scenarios to manual `#[tokio::test]`
+bindings.
 
 #### 2.5.6 Unwind and skip handling
 
@@ -1717,16 +1720,18 @@ when the type does not implement the required trait.
 generated test body delegates scenario execution through the harness adapter.
 The macro wraps the runtime portion of the test (context setup, step executor
 loop, skip handler, context postlude, and user block) in a
-`ScenarioRunner<'_, T>` closure. Item definitions (constants, inner `fn` and
-`struct`) remain outside the closure because they are Rust items visible by
-name resolution, not captured variables.
+`ScenarioRunner<'_, C, T>` body. Item definitions (constants, inner `fn` and
+`struct`) remain outside the body because they are Rust items visible by name
+resolution, not captured variables.
 
 The generated delegation code:
 
 1. Constructs a `ScenarioMetadata` from compile-time constants (feature path,
    scenario name, line number, tags).
-2. Wraps the runtime execution in `ScenarioRunner::new(move |ctx| { ... })`,
-   where `ctx` has type `<HarnessType as HarnessAdapter>::Context`.
+2. Wraps the runtime execution in
+   `ScenarioRunner::new_async(move |ctx, run_mode| async move { ... })`, where
+   `ctx` has type `<HarnessType as HarnessAdapter>::Context` and `run_mode` is
+   the `RunMode` the harness selected.
 3. Bundles metadata and runner into `ScenarioRunRequest::new(metadata, runner)`.
 4. Instantiates the harness via `<HarnessType as Default>::default()`.
 5. Calls `<HarnessType as HarnessAdapter>::run(&harness, request)`
@@ -1744,6 +1749,28 @@ Macro-generated tests call `unwrap_or_else(|err| panic!(...))` at the harness
 boundary, preserving scenario-level `Result<(), E>` behaviour while surfacing
 harness initialization failures as fatal test infrastructure errors with the
 underlying `HarnessError` detail.
+
+**Run modes (ADR-0033).** The decision is recorded in
+[ADR-0033](adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md).
+The scenario body is generated once, in async form, and the harness chooses
+how to drive it. `ScenarioRunRequest::run` drives it on the current thread and
+passes `RunMode::Blocking`; `ScenarioRunRequest::run_async` returns it as a
+future for the harness to await and passes `RunMode::Async`. The generated
+`__rstest_bdd_process_harness_step` executor reads the mode for every step:
+under `Async` it awaits `execution::execute_step_async`, the same native async
+path an `async fn` scenario uses, and under `Blocking` it calls
+`execution::execute_step`, whose synchronous handlers never suspend. A body
+driven by `run` therefore completes on its first poll, and `run` panics rather
+than hangs if a handwritten body suspends. The user's block is placed in a
+synchronous closure inside the body, so a scenario function declared without
+`async` cannot use `.await`. Because a harness may drop the body's future at a
+suspension point, a harness-driven scenario's report guard records a pass only
+after the body has called `complete` on it, which is the body's last act; a
+scenario abandoned part-way records nothing. Three internal types keep this
+selection in one place: `StepDriver` chooses the executor for a scenario,
+`StepCall` describes the call the step loop makes to it, and `BlockPlacement`
+describes where the user's block sits. Regular and outline scenarios share
+them, so the two shapes cannot select different executors.
 
 A gauss migration on v0.6.0-beta3 showed that the outer generated GPUI test
 body did not consume a fallible scenario's `Result`, producing
@@ -1771,25 +1798,27 @@ This keeps context injection explicit and typed for GPUI and Bevy adapters.
 `StdHarness` and `TokioHarness` use `Context = ()`.
 
 **Async rejection.** Combining `harness` with `async fn` scenario signatures
-produces a `compile_error!` (`scenario.rs`). Two cases govern how async step
+produces a `compile_error!` (`scenario.rs`). Three cases govern how async step
 definitions interact with the runtime:
 
 1. **Async steps in async scenarios (no harness):** supported. The macro calls
    the async step wrapper directly within the async scenario context. No sync
    wrapper is involved.
-2. **Async steps in synchronous scenarios under `TokioHarness`:**
-   conditionally supported. The sync wrapper generated by
-   `generate_sync_wrapper_from_async` (`emit.rs`) checks whether a Tokio
-   runtime is already active. When it is, the wrapper polls the async step once
-   and succeeds only if the step is immediately ready. If the step yields
-   `Pending`, execution fails with a runtime error rather than silently
-   blocking. The fix is either to keep the harness and convert the step to a
-   synchronous function that drives async work via `tokio::spawn` /
-   `tokio::spawn_local`, or to move the scenario to an explicit async test
-   without harness delegation.
+2. **Async steps under a harness that awaits the scenario body:** supported.
+   `TokioHarness` awaits `ScenarioRunRequest::run_async`, so each async step
+   runs through its native async handler and is polled until it completes. No
+   sync wrapper is involved.
+3. **Async steps under a harness that drives the body with `run`:** the step
+   runs through the sync wrapper generated by `generate_sync_wrapper_from_async`
+   (`emit.rs`). With no Tokio runtime active, the wrapper builds one for the
+   step and drives it to completion, which is the `StdHarness` behaviour. With
+   a runtime already active, the wrapper cannot block on it again, so it polls
+   the step once: a step that is immediately ready succeeds, and one that yields
+   `Pending` fails with a runtime error naming the remedy, which is for the
+   harness to await `run_async`.
 
-The `TokioHarness` wraps synchronous scenario closures inside a Tokio runtime
-with a `LocalSet`, making `tokio::runtime::Handle::current()` and
+The `TokioHarness` awaits the scenario body inside a Tokio runtime with a
+`LocalSet`, making `tokio::runtime::Handle::current()` and
 `tokio::task::spawn_local` available in step functions without requiring
 `async fn` scenario signatures.
 
@@ -1802,12 +1831,14 @@ resolves it to `rstest_bdd_harness_tokio::TokioHarness` (activated in phase
 synchronous (not `async fn`), and the `TokioHarness` provides the Tokio
 current-thread runtime for step execution. The macro emits a deprecation
 warning recommending migration to the explicit form
-`harness = rstest_bdd_harness_tokio::TokioHarness`. Immediate-ready async step
-definitions remain available under the activated alias because they share the
-same one-poll wrapper contract as explicit `TokioHarness` usage. Steps that
-yield `Pending` still fail at runtime; users requiring multi-poll async
-coordination should use synchronous harness-driven steps plus external async
-validation or move the scenario to an explicit `async fn` test.
+`harness = rstest_bdd_harness_tokio::TokioHarness`. Async step definitions
+behave under the activated alias exactly as under explicit `TokioHarness`
+usage: the harness awaits them, so a step that yields `Pending` is resumed
+until it completes. A migration canary binds one feature whose steps perform
+local socket I/O through both spellings
+(`crates/rstest-bdd-harness-tokio/tests/runtime_alias_multi_poll.rs`); its Unix
+lanes use a filesystem-domain socket so the canary also runs under the
+network-denied coverage profile.
 
 **Attribute policy trust model (updated in 9.3.4).** The macro resolves an
 attribute policy and emits its test attributes during code generation. Because
@@ -2065,23 +2096,21 @@ The first official adapters and policies are:
   `AttributePolicy` and emits `#[rstest::rstest]` followed by
   `#[tokio::test(flavor = "current_thread")]`. The crate depends only on
   `rstest-bdd-harness` (workspace) and `tokio` (version "1", features = ["
-  rt"]), keeping the dependency footprint minimal per ADR-0027. Immediate-ready
-  async step *definitions* (`async fn` steps) do work inside `TokioHarness`,
-  but the generated sync wrapper only polls them once when a harness-provided
-  Tokio runtime is already active. If such a step yields `Pending`, execution
-  fails with an informative runtime error rather than silently blocking. Users
-  should therefore reserve harness-driven async steps for one-poll operations
-  and prefer synchronous steps plus external async validation when a scenario
-  needs multi-poll coordination. `TokioHarness::run` currently performs one
-  `tokio::task::yield_now()` tick after `request.run(())` returns; this
-  advances simple queued local tasks but does not guarantee full `LocalSet`
-  drain for multi-poll futures such as timer-driven work. The user-facing
-  demonstration crate under `examples/tokio-reminders` models a local reminder
-  queue whose BDD suite exercises `TokioHarness` with harness-led default
-  attributes end-to-end, while the crate's unit tests cover the explicit
-  `flush().await` coordination pattern. User-facing examples should therefore
-  lead with `harness = rstest_bdd_harness_tokio::TokioHarness` alone and reserve
-  `attributes = ...` for explicit overrides or attributes-only cases.
+  rt"]), keeping the dependency footprint minimal per ADR-0027. Async step
+  *definitions* (`async fn` steps) run natively inside `TokioHarness`: the
+  harness awaits `request.run_async(context)`, so a step that yields `Pending`
+  is resumed by the harness runtime until it completes (ADR-0033). The harness
+  guarantees completion only of the work a step awaits. `TokioHarness::run`
+  performs one `tokio::task::yield_now()` tick after the scenario body returns;
+  this advances simple queued local tasks but is deliberately not a `LocalSet`
+  drain, so a detached task that needs further wake-ups is dropped with the
+  runtime. The user-facing demonstration crate under `examples/tokio-reminders`
+  models a local reminder queue whose BDD suite exercises `TokioHarness` with
+  harness-led default attributes end-to-end, including a step that awaits
+  `flush()` until every queued reminder task has run. User-facing examples
+  should therefore lead with `harness = rstest_bdd_harness_tokio::TokioHarness`
+  alone and reserve `attributes = ...` for explicit overrides or
+  attributes-only cases.
 - `rstest-bdd-harness-gpui` (implemented, phase 9.4): provides `GpuiHarness`
   and `GpuiAttributePolicy`. `GpuiHarness` implements `HarnessAdapter` by
   running each `ScenarioRunRequest` inside `gpui::run_test`, building a
@@ -4063,6 +4092,9 @@ Delivered behaviour:
 - `HarnessAdapter::Context` provides the typed fixture-injection boundary
   selected by ADR-0007. Harness-backed scenarios store that context in
   `StepContext` under the reserved fixture key `rstest_bdd_harness_context`.
+- `ScenarioRunRequest::run_async` and `RunMode` let a harness that owns an
+  async runtime await the scenario body, so `TokioHarness` runs `async fn`
+  steps to completion through the native async step path (ADR-0033).
 - `rstest-bdd-harness` also owns the shared Fluent catalogue, the localized
   `panic_message` renderer, and the loader state behind the optional
   `localization` feature. `rstest-bdd` re-exports them at their existing paths,

@@ -1133,6 +1133,18 @@ remove the existing `StepContext`, harness, or macro surfaces.
   as historical, and confirmed the repository consumes the
   `whitaker-installer` flow (CI pins `WHITAKER_INSTALLER_VERSION` at `0.2.7`)
   rather than building a pinned Whitaker tag. See leynos/rstest-bdd#597.
+- [x] 11.2.6. A harness-driven Tokio scenario runs an `async fn` step that
+  yields `Pending` to completion, through the native async step path, under both
+  `harness = TokioHarness` and `runtime = "tokio-current-thread"`. Finish
+  line: behavioural tests cover a timer, a channel receive, an awaited spawned
+  task, and local socket I/O; a parity suite compares skip, panic, step-error,
+  and fixture behaviour with a native `async fn` scenario; the harness does not
+  drain detached tasks; and the guides no longer describe a one-poll
+  limitation. Design Doc: `docs/rstest-bdd-design.md` §§2.7.3, 2.7.5. Completed
+  2026-12-04 for leynos/rstest-bdd#820: the decision is recorded in
+  `docs/adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md`.
+  The v1 shape of the harness trait, including cancellation and `async fn`
+  scenario functions under a harness, remains with 12.2.6.
 
 ## 12. Pre-1.0.0 API consolidation: landed v0.7.0 implementation
 

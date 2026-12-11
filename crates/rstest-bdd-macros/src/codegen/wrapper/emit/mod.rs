@@ -70,10 +70,13 @@ fn generate_async_wrapper_from_sync(
 
 /// Generate a sync wrapper for an async step by blocking on the async wrapper.
 ///
-/// This supports executing async-only steps from synchronous scenarios.
-/// When a Tokio runtime is already active (e.g. provided by `TokioHarness`),
-/// the wrapper polls the future once — most async steps complete immediately
-/// without yielding. Multi-poll futures return an informative error.
+/// This supports executing async-only steps from synchronous callers. With no
+/// Tokio runtime active, the wrapper builds one and drives the step to
+/// completion. When a runtime is already active on the thread, blocking on it
+/// again is impossible, so the wrapper polls the future once: a step that
+/// completes without suspending succeeds, and one that suspends returns an
+/// informative error. A harness that awaits the scenario body, such as
+/// `TokioHarness`, never reaches this wrapper for an async step.
 ///
 /// # Examples
 ///
@@ -101,9 +104,9 @@ fn generate_sync_wrapper_from_async(
             __rstest_bdd_table: Option<&[&[&str]]>,
         ) -> Result<#path::StepExecution, #path::StepError> {
             if #path::__rstest_bdd_tokio::runtime::Handle::try_current().is_ok() {
-                // A Tokio runtime is already active (e.g. a harness provides
-                // one). Poll the future once — most async steps complete
-                // immediately without yielding Pending.
+                // A Tokio runtime is already active and this caller is
+                // synchronous, so the runtime cannot be blocked on again.
+                // Poll the future once: a step that never suspends completes.
                 let future = #async_wrapper_ident(
                     __rstest_bdd_ctx,
                     __rstest_bdd_text,
@@ -120,11 +123,13 @@ fn generate_sync_wrapper_from_async(
                             pattern: #pattern.to_string(),
                             function: stringify!(#ident).to_string(),
                             message: concat!(
-                                "async step yielded Pending inside a ",
-                                "harness-provided runtime; multi-poll async ",
-                                "steps are not supported under a harness \u{2014} use ",
-                                "`runtime = \"tokio-current-thread\"` or an ",
-                                "`async fn` scenario signature instead",
+                                "async step suspended while a Tokio runtime was ",
+                                "already active and the step was run synchronously, ",
+                                "so nothing can resume it \u{2014} run the scenario ",
+                                "through a harness that awaits the scenario body, such ",
+                                "as `rstest_bdd_harness_tokio::TokioHarness`, await ",
+                                "`ScenarioRunRequest::run_async` in a custom harness, or ",
+                                "use an `async fn` scenario signature instead",
                             ).to_string(),
                         })
                     }
