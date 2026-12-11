@@ -53,7 +53,7 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
 /// build stamp already records the variable as part of the build environment;
 /// the graph key must agree, or a target change could pair a new stamp with an
 /// old declaration and leave the new target's packages unowned. A digest of
-/// the filtered build environment is part of the key for the same reason: a
+/// the build-relevant environment is part of the key for the same reason: a
 /// different compiler or flags can change the resolved target's cfg set. A
 /// target-specification file referenced by a configuration's `build.target`
 /// is outside this computation; the configuration that names it is hashed, so
@@ -99,7 +99,7 @@ pub(in crate::preparation) struct KeyParts<'a> {
     pub(in crate::preparation) target: &'a str,
     /// The host identity the queries default to.
     pub(in crate::preparation) host: &'a str,
-    /// The filtered build environment's digest.
+    /// The build-relevant environment's digest.
     pub(in crate::preparation) environment: &'a str,
     /// The target-specification file's hash, when one is named.
     pub(in crate::preparation) specification: Option<&'a str>,

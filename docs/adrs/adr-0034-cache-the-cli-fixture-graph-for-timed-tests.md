@@ -64,7 +64,7 @@ assertion about the candidate, but it still failed the local commit gate.
    variable as part of the build environment. When the variable names a
    target-specification file, the file's contents are hashed into the key too,
    because editing the specification changes the graph without changing its
-   path. A digest of the filtered build environment is part of the key as well:
+   path. A digest of the build-relevant environment is part of the key as well:
    a different compiler or flags can change the resolved target's cfg set, and
    the workspace `rust-toolchain.toml` is hashed with the other build inputs.
 

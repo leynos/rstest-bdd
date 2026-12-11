@@ -286,11 +286,11 @@ both take the shared package-cache lock, and on a development host shared with
 other agents a lock wait can outlast the assertion's period while the
 declaration it checks is perfectly valid. The preparation resolves both under
 its own budget and caches them, keyed by the same input hash the stamp records,
-the host or target selection the queries used, and a digest of the filtered
-build environment, so a source, lockfile or target change makes the record
-stale together with the stamp. A timed read is a local file read; a miss under
-nextest is refused by name, and plain `cargo test` always resolves the graph
-live.
+the host or target selection the queries used, and a digest of the
+build-relevant environment, so a source, lockfile or target change makes the
+record stale together with the stamp. A timed read is a local file read; a miss
+under nextest is refused by name, and plain `cargo test` always resolves the
+graph live.
 
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do

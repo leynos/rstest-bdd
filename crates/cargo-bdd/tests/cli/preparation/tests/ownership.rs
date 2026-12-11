@@ -168,11 +168,11 @@ const REQUIRED_DEPENDENCIES: &[&str] = &[
 /// mechanism stays correct while a crate the manifest gains disappears from the
 /// declaration.
 ///
-/// The record is admitted against the same input hash the build stamp uses, so
-/// a source or lockfile edit makes it stale rather than letting an older graph
-/// speak for newer inputs. Under nextest a missing or stale record is refused
-/// by name, naming the preparation command; only plain `cargo test` resolves
-/// such a miss live.
+/// The record is admitted against the same inputs and build environment the
+/// build stamp records, so a source, lockfile, target or compiler change makes
+/// it stale rather than letting an older graph speak for newer inputs. Under
+/// nextest a missing or stale record is refused by name, naming the
+/// preparation command; plain `cargo test` always resolves the graph live.
 #[test]
 fn the_declaration_covers_the_fixtures_workspace_dependencies() {
     let deadline = nested_cargo::Deadline::starting_now(TIMED_GRAPH_QUERY_TIMEOUT);
