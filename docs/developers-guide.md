@@ -1091,7 +1091,7 @@ selectors and then the probe's identification fallback:
    reads.
 4. Otherwise the probe identifies the `rustc` shipped beside the `cargo` being
    run. That sibling rule is the probe's own; Cargo itself resolves a bare
-   `rustc` through `PATH`, subject to its rustup optimisation.
+   `rustc` through `PATH`, subject to its rustup optimization.
 
 A relative environment value resolves against the directory the nested build
 runs in. A relative configuration value resolves against the configuration's
