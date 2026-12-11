@@ -10,6 +10,7 @@ Run with:
 """
 
 import re
+import tomllib
 
 import yaml
 from feature_off_lane import unexpected_direct_workspace_test_steps
@@ -37,6 +38,14 @@ from workflow_support import (
     steps as _steps,
 )
 
+# The channel `rust-toolchain.toml` pins. The matrix names it explicitly, with a
+# host suffix on Windows, so the lanes read it from the file rather than repeat
+# a date that Dependabot moves.
+PINNED_CHANNEL = tomllib.loads(
+    (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
+)["toolchain"]["channel"]
+WINDOWS_TOOLCHAIN = f"{PINNED_CHANNEL}-x86_64-pc-windows-msvc"
+
 # One Linux lane on the recipe's starting shape, retained because the sampler
 # measured a peak far below the smaller shape's memory. One lane, because
 # `--all-features` enables
@@ -54,7 +63,8 @@ EXPECTED_BUILD_MATRIX = [
         "os": FORK_FALLBACK_LINUX_LABEL,
         "platform": "linux",
         "feature-set": "default features",
-        "rust-toolchain": "stable",
+        "rust-toolchain": PINNED_CHANNEL,
+        "rustflags": "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -65,7 +75,8 @@ EXPECTED_BUILD_MATRIX = [
         "os": GITHUB_HOSTED_WINDOWS,
         "platform": "windows",
         "feature-set": "default features",
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
+        "rust-toolchain": WINDOWS_TOOLCHAIN,
+        "rustflags": "-D warnings -Zthreads=8",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -76,7 +87,8 @@ EXPECTED_BUILD_MATRIX = [
         "os": GITHUB_HOSTED_WINDOWS,
         "platform": "windows",
         "feature-set": "strict-compile-time-validation",
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
+        "rust-toolchain": WINDOWS_TOOLCHAIN,
+        "rustflags": "-D warnings -Zthreads=8",
         "coverage": True,
         "features": "strict-compile-time-validation",
         "with-default-features": False,
@@ -204,15 +216,6 @@ def test_linux_coverage_is_the_only_all_features_linux_test_execution() -> None:
         "the coverage action is the only all-features workspace test "
         "execution, and the one permitted direct runner is the "
         f"--no-default-features leg; found {unexpected}"
-    )
-
-
-def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
-    """The Linux lanes request the toolchain that rust-toolchain.toml pins."""
-    toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
-    assert 'channel = "stable"' in toolchain, (
-        "the Linux lanes request 'stable' explicitly; the cache keys and the "
-        "pinned channel must not disagree"
     )
 
 

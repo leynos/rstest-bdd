@@ -284,12 +284,11 @@ mod tests {
                         }
                     }
                     DeferredSaveOperation::Take => {
-                        prop_assert_eq!(saves.take(), expected);
-                        expected = Vec::new();
+                        prop_assert_eq!(saves.take(), std::mem::take(&mut expected));
                     }
                     DeferredSaveOperation::Clear => {
                         saves.clear();
-                        expected = Vec::new();
+                        expected.clear();
                     }
                 }
 
@@ -353,12 +352,11 @@ mod tests {
                         }
                     }
                     DeferredSaveOperation::Take => {
-                        prop_assert_eq!(saves.take(), expected);
-                        expected = Vec::new();
+                        prop_assert_eq!(saves.take(), std::mem::take(&mut expected));
                     }
                     DeferredSaveOperation::Clear => {
                         saves.clear();
-                        expected = Vec::new();
+                        expected.clear();
                     }
                 }
                 assert_deferred_save_invariants(&saves);

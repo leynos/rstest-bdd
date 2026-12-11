@@ -1,0 +1,14 @@
+error[E0624]: method `begin` is private
+  --> tests/fixtures_workspace_discovery/lifecycle_begin_private.rs:14:15
+   |
+14 |       lifecycle.begin(Vec::new(), true);
+   |                 ^^^^^ private method
+   |
+  ::: src/server/lifecycle.rs
+   |
+   | /     pub(super) fn begin(
+   | |         &mut self,
+   | |         folders: Vec<WorkspaceFolder>,
+   | |         preparation_pending: bool,
+   | |     ) -> u64 {
+   | |____________- private method defined here

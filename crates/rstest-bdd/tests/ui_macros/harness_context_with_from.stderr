@@ -4,5 +4,6 @@ error: invalid step function signature: `#[harness_context]` cannot be combined 
 
  --> tests/ui_macros/harness_context_with_from.rs:8:5
   |
-8 |     #[from(rstest_bdd_harness_context)]
-  |     ^
+8 | /     #[from(rstest_bdd_harness_context)]
+9 | |     ctx: &Context,
+  | |_________________^

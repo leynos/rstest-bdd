@@ -39,7 +39,11 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: -D warnings
+      # The build standard: the parallel frontend everywhere and the mold linker
+      # on the Linux leg. An assigned RUSTFLAGS displaces `.cargo/config.toml`, so
+      # the matrix states each leg's value, which the coverage pairing compares
+      # with the publisher's.
+      RUSTFLAGS: ${{ matrix.rustflags }}
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
@@ -85,7 +89,8 @@ jobs:
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             platform: linux
             feature-set: 'default features'
-            rust-toolchain: stable
+            rust-toolchain: nightly-2026-12-02
+            rustflags: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
             coverage: true
             features: ''
             with-default-features: true
@@ -94,7 +99,8 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: 'default features'
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: nightly-2026-12-02-x86_64-pc-windows-msvc
+            rustflags: -D warnings -Zthreads=8
             coverage: true
             features: ''
             with-default-features: true
@@ -105,7 +111,8 @@ jobs:
           - os: windows-latest
             platform: windows
             feature-set: strict-compile-time-validation
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: nightly-2026-12-02-x86_64-pc-windows-msvc
+            rustflags: -D warnings -Zthreads=8
             coverage: true
             features: strict-compile-time-validation
             with-default-features: false

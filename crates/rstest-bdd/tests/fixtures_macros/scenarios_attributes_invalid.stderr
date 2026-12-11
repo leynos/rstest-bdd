@@ -1,3 +1,14 @@
+warning: step registry has no definitions for crate ID '$CRATE'. This may indicate a registry issue.
+  --> tests/fixtures_macros/scenarios_attributes_invalid.rs:7:1
+   |
+ 7 | / scenarios!(
+ 8 | |     "tests/features/auto",
+ 9 | |     attributes = NotAPolicy,
+10 | | );
+   | |_^
+   |
+   = note: this warning originates in the macro `scenarios` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 error[E0277]: the trait bound `NotAPolicy: AttributePolicy` is not satisfied
   --> tests/fixtures_macros/scenarios_attributes_invalid.rs:9:18
    |

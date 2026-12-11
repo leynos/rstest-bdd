@@ -6,6 +6,8 @@ lane = "ci.yml:build-test:Test and Measure Coverage (Linux)"
 publisher = "coverage-main.yml:coverage-upload:Test and Measure Coverage"
 differs = ["RUST_TOOLCHAIN"]
 guards = ["runner.os == 'Linux'"]
+[pairing.matrix]
+rustflags = "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
 
 # The Windows default-features lane ratchets against the Windows baseline job.
 [[pairing]]
@@ -14,6 +16,7 @@ publisher = "coverage-main.yml:coverage-baseline-windows:Test and Measure Covera
 differs = ["RUST_TOOLCHAIN"]
 guards = ["runner.os == 'Windows'", "matrix.features == ''"]
 [pairing.matrix]
+rustflags = "-D warnings -Zthreads=8"
 with-default-features = "true"
 use-nextest = "false"
 
@@ -24,6 +27,7 @@ publisher = "coverage-main.yml:coverage-baseline-windows:Test and Measure Covera
 differs = ["features", "with-default-features", "RUST_TOOLCHAIN"]
 guards = ["runner.os == 'Windows'", "matrix.features != ''"]
 [pairing.matrix]
+rustflags = "-D warnings -Zthreads=8"
 features = "strict-compile-time-validation"
 with-default-features = "false"
 use-nextest = "false"

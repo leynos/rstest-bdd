@@ -180,6 +180,9 @@
 - [ADR 0034: invocation-scoped fixture-cache validation][adr-0034] records the
   invocation-scoped receipt that lets one `make test` validate the locked
   offline cache once and reuse it across its four Nextest passes.
+- [ADR 0035: pin the nightly build toolchain][adr-0035] records the dated
+  nightly pin, the parallel frontend and `mold` defaults, and the stable MSRV
+  check.
 
 ## Execution plans
 
@@ -214,6 +217,7 @@
 [adr-0032]: adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md
 [adr-0033]: adrs/adr-0033-await-scenario-bodies-through-the-harness-boundary.md
 [adr-0034]: adrs/adr-0034-invocation-scoped-fixture-cache-validation.md
+[adr-0035]: adrs/adr-0035-pinned-nightly-build-toolchain.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

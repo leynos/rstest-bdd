@@ -60,7 +60,11 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: -D warnings
+      # The build standard, held equal to the pull-request lane's so the compiler
+      # cache entries it writes are the ones the lane reads: the parallel
+      # frontend and the mold linker. An assigned RUSTFLAGS displaces
+      # `.cargo/config.toml`, so the job states both.
+      RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
@@ -91,7 +95,7 @@ jobs:
       # The pull-request lane takes this from its matrix. Stated once here,
       # and held equal to the matrix value by the contract, so the two lanes
       # cannot restore different Cargo generations.
-      RUST_TOOLCHAIN: stable
+      RUST_TOOLCHAIN: nightly-2026-12-02
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -432,7 +436,11 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: -D warnings
+      # The build standard, held equal to the pull-request lane's so the compiler
+      # cache entries it writes are the ones the lane reads: the parallel
+      # frontend and the mold linker. An assigned RUSTFLAGS displaces
+      # `.cargo/config.toml`, so the job states both.
+      RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
@@ -447,7 +455,7 @@ jobs:
       GITHUB_WINDOWS_VCPUS: '4'
       SCCACHE_DIR: ${{ github.workspace }}/.sccache
       SCCACHE_CACHE_SIZE: 4G
-      RUST_TOOLCHAIN: stable
+      RUST_TOOLCHAIN: nightly-2026-12-02
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
@@ -706,7 +714,10 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
-      RUSTFLAGS: -D warnings
+      # The parallel frontend, held equal to the pull-request lane's. The
+      # linker flag is Linux-only. An assigned RUSTFLAGS displaces
+      # `.cargo/config.toml`.
+      RUSTFLAGS: -D warnings -Zthreads=8
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
@@ -737,7 +748,7 @@ jobs:
       # The pull-request lane takes this from its matrix. Held equal to the
       # Windows matrix value by the contract, so the two cannot restore
       # different Cargo generations.
-      RUST_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      RUST_TOOLCHAIN: nightly-2026-12-02-x86_64-pc-windows-msvc
     steps:
       # GitHub-hosted Windows images do not include GNU Make. This job runs no
       # `make publish-check`, but the Python coverage suite drives Makefile

@@ -797,9 +797,9 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
 but not GNU Make, which `make publish-check` needs on every lane, so the
 Windows lane installs it before anything else. The matrix pins
-`stable-x86_64-pc-windows-msvc`; relying on the runner's default Rust host can
-select the GNU toolchain, whose distribution lacks the profiler runtime
-required by coverage.
+`nightly-2026-12-02-x86_64-pc-windows-msvc`; relying on the runner's default
+Rust host can select the GNU toolchain, whose distribution lacks the profiler
+runtime required by coverage.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in
@@ -1535,8 +1535,10 @@ rustup toolchain install nightly-2026-08-07 --profile minimal --component rustfm
 The Makefile sets `FMT_TOOLCHAIN` to `nightly-2026-08-07` and runs
 `$(CARGO) +$(FMT_TOOLCHAIN) fmt`. Use `make fmt` to apply formatting and
 `make check-fmt` to verify it. Editor integrations and format-on-save must
-invoke the same dated nightly `rustfmt`, rather than the stable formatter
-selected by `rust-toolchain.toml`.
+invoke the same dated nightly `rustfmt`. `rust-toolchain.toml` pins a different
+nightly, `nightly-2026-12-02`, for builds, tests and Clippy, so an editor that
+follows it formats with a different `rustfmt` from the one `make check-fmt`
+runs.
 
 CI installs this toolchain explicitly and runs `make check-fmt` in the tools
 lane. Keep the installation command, `FMT_TOOLCHAIN`, and editor configuration
@@ -1600,25 +1602,41 @@ automatically to every build.
 
 ### Cranelift in default builds
 
-Exception: Cranelift is not the development-profile backend, because Cranelift
-requires a nightly toolchain and this repository pins the floating `stable`
-channel (recorded 2026-10-31; no measurement was taken, because a stable
-toolchain cannot select the backend). The opt-in `make dev-build` and
-`make dev-test` targets above are the supported route to Cranelift, on their
-own pinned nightly.
+Exception: Cranelift is not the development-profile backend. The repository
+pins a dated nightly, which would permit it, but the estate standard is LLVM
+(Cranelift is disabled estate-wide until its May 2027 review), so the default
+profile stays on LLVM. The opt-in `make dev-build` and `make dev-test` targets
+above are the supported route to Cranelift, on their own pinned nightly.
 
-The default build standard is the `mold` linker on Linux, in a Linux-only table
-in `.cargo/config.toml`. Install `mold` before a default Linux build (for
-example `sudo apt-get install mold`, or a release from the `mold` project):
-without it `cargo build` and `make test` fail at link time. To build without it
-for a one-off, assign `RUSTFLAGS` yourself, which replaces the configuration
-(`RUSTFLAGS="-D warnings" cargo build`), or run the gates with
-`make test STANDARD_RUSTFLAGS=`. Assigning `RUSTFLAGS` replaces every
-`rustflags` source, so the gate recipes in the `Makefile` add the linker flag
-through `STANDARD_RUSTFLAGS`; the Whitaker route and coverage builds take none
-of it. CI installs `mold` through `install-mold` on `setup-rust`, and
+The default build standard is the parallel `rustc` frontend (`-Zthreads=8`) on
+every target and the `mold` linker on Linux;
+[ADR 0035](adrs/adr-0035-pinned-nightly-build-toolchain.md) records the
+decision. Both are defaults in `.cargo/config.toml`: the frontend in `[build]`
+and again in the Linux-only table, because Cargo selects one `rustflags` source
+rather than merging them, and the linker in the Linux-only table alone. The
+frontend is nightly-only, which is why `rust-toolchain.toml` pins
+`nightly-2026-12-02`; the explicit toolchain names in the CI matrix and in
+`coverage-main.yml` follow it, and
+`tests/workflow_contracts/pinned_toolchain_test.py` reads the pin from the file
+and compares the workflows against it. Stable survives only in the `msrv` job
+and in `cargo +<version>` calls. The `msrv` job exports
+`-D warnings -Clink-arg=-fuse-ld=mold`, the standard flags without `-Zthreads`,
+because a stable compiler rejects that flag and a bare `-D warnings` would
+replace the Cargo configuration and drop the linker flag. Install `mold` before
+a default Linux build (for example `sudo apt-get install mold`, or a release
+from the `mold` project): without it `cargo build` and `make test` fail at link
+time. To build without it for a one-off, assign `RUSTFLAGS` yourself, which
+replaces the configuration (`RUSTFLAGS="-D warnings" cargo build`), or run the
+gates with `make test STANDARD_RUSTFLAGS=`. Assigning `RUSTFLAGS` replaces every
+`rustflags` source, so the gate recipes in the `Makefile` add the frontend and
+linker flags through `STANDARD_RUSTFLAGS`; the Whitaker route takes none of it.
+The coverage lanes state the same flags through the job-level `RUSTFLAGS` (the
+`rustflags` matrix entry in `ci.yml`), which the coverage pairing in
+`.github/cv005.toml` holds equal to the publisher's. CI installs `mold` through
+`install-mold` on `setup-rust`, and
 `tests/workflow_contracts/build_standard_test.py` holds the configuration and
-the recipes. Revisit the exception if the repository moves to a nightly pin.
+the recipes. Release and package builds are not development builds; they use
+the pinned nightly with the flags the release jobs assign.
 
 ## Development build footprint (`.cargo/config.toml`)
 
@@ -1629,9 +1647,9 @@ incremental compilation state and no debug information. The trade-off is that a
 debugger sees no symbols or line tables in a default development build and
 every rebuild recompiles whole crates. To debug, run with
 `CARGO_PROFILE_DEV_DEBUG=true`; to rebuild incrementally, set
-`CARGO_INCREMENTAL=1`. The pin is the floating `stable` channel, so the rule's
-unstable metadata key does not apply.
-`tests/workflow_contracts/build_footprint_test.py` holds both settings.
+`CARGO_INCREMENTAL=1`. This repository does not set the rule's unstable
+metadata key. `tests/workflow_contracts/build_footprint_test.py` holds both
+settings.
 
 ## nextest configuration (`.config/nextest.toml`)
 
@@ -2383,7 +2401,7 @@ pkg-config
 
 Continuous Integration installs these packages only in the explicitly gated
 `Run published GPUI end-to-end scenario` step; they are not prerequisites for
-the ordinary stable-Rust workspace checks.
+the ordinary workspace checks.
 
 Its target first stages the packaged crates, then invokes the fixture from its
 own directory:
@@ -2427,9 +2445,9 @@ mask it.
 ## Vendored GPUI test shim (`vendor/gpui`)
 
 `vendor/gpui` is a small, publish-excluded stand-in for the parts of GPUI the
-harness needs at runtime, so the workspace stays on stable Rust while the
-published end-to-end scenario exercises the real crate. It is organized by
-concern:
+harness needs at runtime, so the workspace builds without the real crate (and
+without the toolchain that crate's own fixture pins) while the published
+end-to-end scenario exercises it. It is organized by concern:
 
 - `lib.rs` holds the public boundary. `run_test` is what the generated GPUI
   test wrapper and `rstest_bdd_harness_gpui` call; it delegates to
@@ -4628,9 +4646,10 @@ before any of this repository's code is checked. Naming the suite fixes the
 lint set to this repository's intent instead of to installer bookkeeping. See
 leynos/whitaker#565 for the upstream pruning defect.
 
-The repository's ordinary build, test, and Clippy commands remain on the stable
-toolchain. The pinned nightly used by the Dylint driver is managed by
-`whitaker-installer` and scoped to lint runs.
+The repository's ordinary build, test, and Clippy commands use the
+`nightly-2026-12-02` pin from `rust-toolchain.toml`; stable remains only in the
+`msrv` job and in `cargo +<version>` calls. The nightly the Dylint driver uses
+is a separate one: `whitaker-installer` manages it and scopes it to lint runs.
 
 Cognitive complexity is not gated by Clippy. Clippy's `cognitive_complexity`
 scores code after macro expansion, so it counts branching a macro generated,
@@ -5347,8 +5366,12 @@ by the `proptest` transition invariants in
 `server/lifecycle/tests/properties.rs` (stale-finish rejection, clearing on
 `begin`, bounded queue admission through `WorkspaceLifecycle`, and identifier
 wrap-around). The `pub(super)` boundary is pinned by the
-`lifecycle_transaction_private` trybuild compile-fail fixture under
-`crates/rstest-bdd-server/tests/fixtures_workspace_discovery/`.
+`lifecycle_begin_private` and `lifecycle_set_folders_private` trybuild
+compile-fail fixtures under
+`crates/rstest-bdd-server/tests/fixtures_workspace_discovery/`. Each holds one
+error: the build standard's parallel frontend does not fix the order in which
+rustc reports errors from separate function bodies, so a snapshot holding
+several would compare unequal on some runs.
 
 ### Bounded indexing metrics
 

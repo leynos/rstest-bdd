@@ -16,20 +16,22 @@ export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(HOME)/.local/bin:$(PATH)
 APP ?= cargo-bdd
 CARGO ?= $(or $(shell command -v cargo 2>/dev/null),$(HOME)/.cargo/bin/cargo)
 # `.rustfmt.toml` enables unstable rustfmt options, which only a nightly
-# rustfmt understands. Formatting therefore runs on nightly while every other
-# Cargo invocation stays on the pinned stable toolchain. The nightly is pinned
-# to a date so that an upstream rustfmt change cannot reformat the tree out
-# from under unrelated pull requests.
+# rustfmt understands. Formatting keeps its own dated nightly, apart from the
+# build pin in rust-toolchain.toml, so that moving the build pin cannot
+# reformat the tree out from under unrelated pull requests. The date stays
+# fixed so that an upstream rustfmt change cannot do so either.
 FMT_TOOLCHAIN ?= nightly-2026-08-07
 CARGO_FMT ?= $(CARGO) +$(FMT_TOOLCHAIN) fmt
 BUILD_JOBS ?=
 RUST_FLAGS ?= -D warnings
 # The development build standard (concordat rule `rust-build-defaults`): the
-# mold linker on Linux. An assigned RUSTFLAGS replaces every `rustflags` table
-# in .cargo/config.toml, so each gate recipe that sets it adds the linker flag.
-# The pinned stable toolchain has no parallel frontend or Cranelift backend.
+# parallel `rustc` frontend on every host and the mold linker on Linux. The
+# pinned nightly provides the frontend. An assigned RUSTFLAGS replaces every
+# `rustflags` table in .cargo/config.toml, so each gate recipe that sets it adds
+# the standard's flags.
 BUILD_HOST_OS := $(shell uname -s)
-STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=mold)
+STANDARD_THREADS_FLAG ?= -Zthreads=8
+STANDARD_RUSTFLAGS := $(STANDARD_THREADS_FLAG) $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=mold)
 RUSTDOC_FLAGS ?= --cfg docsrs -D warnings
 CARGO_FLAGS ?= --workspace --all-targets --all-features
 CLIPPY_FLAGS ?= $(CARGO_FLAGS) -- $(RUST_FLAGS)

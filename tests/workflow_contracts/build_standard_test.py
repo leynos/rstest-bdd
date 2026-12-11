@@ -1,9 +1,10 @@
 """Contract test for the development build standard (rust-build-defaults).
 
-The Concordat ``rust-build-defaults`` rule needs the ``mold`` linker as a Linux
-default in ``.cargo/config.toml``, and needs every gate recipe that assigns
-``RUSTFLAGS`` in the ``Makefile`` to restate it, because an assigned
-``RUSTFLAGS`` replaces every ``rustflags`` source. The Whitaker route is the
+The Concordat ``rust-build-defaults`` rule needs the parallel ``rustc`` frontend
+as a default on every target and the ``mold`` linker as a Linux default in
+``.cargo/config.toml``, and needs every gate recipe that assigns ``RUSTFLAGS``
+in the ``Makefile`` to restate both, because an assigned ``RUSTFLAGS`` replaces
+every ``rustflags`` source. The Whitaker route is the
 exception: its installer-managed toolchain must not inherit the flag.
 
 Run via ``make test-workflow-contracts``.
@@ -19,6 +20,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 LINKER_FLAG = "-Clink-arg=-fuse-ld=mold"
+THREADS_FLAG = "-Zthreads=8"
 LINUX_TABLE = 'cfg(target_os = "linux")'
 
 #: Every Cargo invocation each gate target prints under ``make -n``, in order:
@@ -49,6 +51,22 @@ ANY_CARGO = re.compile(
 ASSIGNED_CARGO = re.compile(
     r'RUSTFLAGS="(?P<flags>[^"]*)"\s+\S*cargo\s+(?P<sub>nextest run|test --doc|\w+)'
 )
+
+
+def test_parallel_frontend_is_a_default_on_every_target() -> None:
+    """Every ``rustflags`` source carries the frontend flag; Cargo never merges."""
+    config = tomllib.loads((ROOT / ".cargo" / "config.toml").read_text("utf-8"))
+    sources = {
+        "[build]": config.get("build", {}).get("rustflags", []),
+        f"[target.{LINUX_TABLE}]": config
+        .get("target", {})
+        .get(LINUX_TABLE, {})
+        .get("rustflags", []),
+    }
+    missing = sorted(
+        name for name, flags in sources.items() if THREADS_FLAG not in flags
+    )
+    assert not missing, f"these rustflags sources lack {THREADS_FLAG}: {missing}"
 
 
 def test_linker_is_a_linux_only_default() -> None:
@@ -102,9 +120,12 @@ def test_gate_recipes_restate_the_linker_flag() -> None:
     """The test and typecheck recipes add the standard flags to RUSTFLAGS."""
     makefile = (ROOT / "Makefile").read_text("utf-8")
     assert (
-        f"STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),{LINKER_FLAG})"
-        in makefile
-    ), "STANDARD_RUSTFLAGS must carry the mold linker on Linux only"
+        f"STANDARD_RUSTFLAGS := $(STANDARD_THREADS_FLAG) "
+        f"$(if $(filter Linux,$(BUILD_HOST_OS)),{LINKER_FLAG})"
+    ) in makefile, "STANDARD_RUSTFLAGS must carry the mold linker on Linux only"
+    assert f"STANDARD_THREADS_FLAG ?= {THREADS_FLAG}" in makefile, (
+        "the parallel frontend must be on for every host"
+    )
     restated = 'RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)"'
     for target in ("test", "typecheck"):
         recipe = _recipe(makefile, target)
@@ -198,7 +219,7 @@ def _dry_run(target: str, host_os: str) -> str:
 def test_every_cargo_invocation_in_a_gate_target_restates_the_flags(
     target: str, host_os: str, *, expects_linker: bool
 ) -> None:
-    """Each Cargo call assigns the warning policy, plus the linker on Linux only.
+    """Each Cargo call assigns the warnings, the frontend and, on Linux, the linker.
 
     The host is controlled through ``BUILD_HOST_OS``, so both branches of
     ``STANDARD_RUSTFLAGS`` run on any machine. The enumeration is exact, so a
@@ -213,7 +234,9 @@ def test_every_cargo_invocation_in_a_gate_target_restates_the_flags(
     assert [sub for _, sub in found] == calls, (
         f"make {target} on {host_os} must assign RUSTFLAGS on every Cargo call"
     )
-    expected = ["-D", "warnings"] + ([LINKER_FLAG] if expects_linker else [])
+    expected = ["-D", "warnings", THREADS_FLAG] + (
+        [LINKER_FLAG] if expects_linker else []
+    )
     for flags, sub in found:
         assert flags.split() == expected, (
             f"make {target} on {host_os}: `cargo {sub}` must assign exactly {expected}"
