@@ -11,9 +11,6 @@ crates/rstest-bdd-macros/src/lib.rs:derive_step_args
 crates/rstest-bdd-macros/src/lib.rs:step_library
 crates/rstest-bdd-patterns/src/hint.rs:requires_quote_stripping
 crates/rstest-bdd/src/lib.rs:diagnostics_enabled
-crates/rstest-bdd/src/localization.rs:current_languages
-crates/rstest-bdd/src/localization.rs:install_localization_loader
-crates/rstest-bdd/src/localization.rs:select_localizations
 crates/rstest-bdd/src/placeholder.rs:extract_placeholders
 crates/rstest-bdd/src/registry/introspection.rs:duplicate_steps
 crates/rstest-bdd/src/registry/introspection.rs:unused_steps
