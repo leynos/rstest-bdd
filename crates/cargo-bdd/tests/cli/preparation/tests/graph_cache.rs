@@ -311,12 +311,42 @@ fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
     // variable, and the graph key must agree: a target change that reused the
     // old record would leave the new target's packages outside the
     // declaration, and their eviction would pass the gate.
-    let host = record_key(&inputs_with_target(None)?);
-    let selected = record_key(&inputs_with_target(Some("x86_64-unknown-linux-gnu"))?);
+    let host = record_key(&inputs_with_target(None)?)?;
+    let selected = record_key(&inputs_with_target(Some("x86_64-unknown-linux-gnu"))?)?;
 
     assert_ne!(
         host, selected,
         "the record key must change when the target selection changes"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn the_record_key_covers_a_target_specification_edit(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // A path-valued `CARGO_BUILD_TARGET` names a specification file, and
+    // Cargo resolves it against the fixture directory. Editing that file
+    // changes the graph without changing its path, so the key must cover the
+    // file's contents as well as the selection's spelling.
+    let scratch = scratch?;
+    let directory = Dir::open_ambient_dir(fixture_root(&scratch)?, ambient_authority())?;
+    directory.write(
+        "target.json",
+        br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
+    )?;
+    let specification = fixture_root(&scratch)?.join("target.json");
+    let first = record_key(&inputs_with_target(Some(specification.as_str()))?)?;
+
+    directory.write(
+        "target.json",
+        br#"{"llvm-target":"aarch64-unknown-linux-gnu"}"#,
+    )?;
+    let second = record_key(&inputs_with_target(Some(specification.as_str()))?)?;
+
+    assert_ne!(
+        first, second,
+        "the record key must change when a target specification's contents change"
     );
     Ok(())
 }

@@ -2,15 +2,16 @@
 
 ## Status
 
-Accepted (2026-12-09): the CLI preparation resolves the fixture's tree closure
+Accepted (2026-12-11): the CLI preparation resolves the fixture's tree closure
 and its `cargo metadata` evidence once, caches them under the target root, and
 the timed tests read that record instead of spawning a package-resolving Cargo.
-The record is admitted only for the input hash the build stamp records; a miss
-is refused by name under nextest and resolved lazily under `cargo test`.
+The record is admitted only for the input hash the build stamp records together
+with the target selection the queries used; a miss is refused by name under
+nextest and resolved lazily under `cargo test`.
 
 ## Date
 
-2026-12-09.
+2026-12-11.
 
 ## Context and problem statement
 
@@ -59,16 +60,20 @@ assertion about the candidate, but it still failed the local commit gate.
    exactly the inputs a warm stamp describes. The target selection is part of
    the key because `cargo tree` filters the graph by the host target unless
    `CARGO_BUILD_TARGET` names another; the stamp already records that variable
-   as part of the build environment.
+   as part of the build environment. When the variable names a
+   target-specification file, the file's contents are hashed into the key too,
+   because editing the specification changes the graph without changing its
+   path.
 
 ## Decision outcome
 
 The preparation test resolves the fixture's tree closure and its
 `cargo metadata` evidence under its own budget and stores both in a record
 under the target root. The record is keyed by the family input hash together
-with the target selection the queries used, and carries a format version; a
-record with another key or format is treated as absent, and one that cannot be
-parsed is reported rather than read as absent.
+with the target selection the queries used — including a named
+target-specification file's contents — and carries a format version; a record
+with another key or format is treated as absent, and one that cannot be parsed
+is reported rather than read as absent.
 
 The timed gate and the ownership regression read the record. Under nextest a
 miss is refused with the preparation command, because a timed test in its own

@@ -241,7 +241,7 @@ pub(super) fn load_or_refresh(
     under_nextest: bool,
 ) -> Result<FixtureGraph> {
     let target_root = utf8_root(&inputs.1)?;
-    load_or_resolve(&target_root, &record_key(inputs), under_nextest, || {
+    load_or_resolve(&target_root, &record_key(inputs)?, under_nextest, || {
         resolve_live(&inputs.0, budget)
     })
 }
@@ -251,17 +251,60 @@ pub(super) fn load_or_refresh(
 /// The family input hash covers the files the graph derives from; the target
 /// selection covers the graph's target filtering. `cargo tree` applies the
 /// host's target unless `CARGO_BUILD_TARGET` names another, so the same files
-/// can resolve different closures under two selections. The build stamp
-/// already records that variable as part of the build environment; the graph
-/// key must agree, or a target change could pair a new stamp with an old
-/// declaration and leave the new target's packages unowned.
-pub(super) fn record_key(inputs: &Inputs) -> String {
+/// can resolve different closures under two selections. When that variable
+/// names a target-specification file, the file's contents are part of the key
+/// too: editing the specification changes the graph without changing its path.
+/// The build stamp already records the variable as part of the build
+/// environment; the graph key must agree, or a target change could pair a new
+/// stamp with an old declaration and leave the new target's packages unowned.
+///
+/// # Errors
+///
+/// Returns the read error when a named target specification exists but cannot
+/// be read and hashed.
+pub(super) fn record_key(inputs: &Inputs) -> Result<String> {
     let target = inputs
         .0
         .get("CARGO_BUILD_TARGET")
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
-    format!("{}|target={target}", inputs.2)
+    let specification = target_specification(&inputs.0)?;
+    Ok(match specification {
+        Some(specification) => {
+            format!("{}|target={target}|specification={specification}", inputs.2)
+        }
+        None => format!("{}|target={target}", inputs.2),
+    })
+}
+
+/// Hash the target-specification file named by `CARGO_BUILD_TARGET`, if any.
+///
+/// Cargo resolves a path-valued target against the command's working
+/// directory, which for both graph queries is the fixture directory. A target
+/// triple names no file here and contributes nothing; a specification file is
+/// hashed by the harness helper, so its contents and provenance both reach the
+/// record key.
+///
+/// # Errors
+///
+/// Returns the read error when the specification path exists but cannot be
+/// read.
+fn target_specification(environment: &nested_cargo::NestedCargoEnv) -> Result<Option<String>> {
+    let Some(target) = environment.get("CARGO_BUILD_TARGET") else {
+        return Ok(None);
+    };
+    let target = Path::new(target);
+    let resolved = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        fixture_dir().join(target)
+    };
+    if !resolved.is_file() {
+        return Ok(None);
+    }
+    nested_cargo::input_hash(&[resolved])
+        .map(Some)
+        .map_err(Into::into)
 }
 
 /// The target root as a UTF-8 path, for the capability-scoped record I/O.
@@ -273,8 +316,10 @@ pub(super) fn record_key(inputs: &Inputs) -> String {
 fn utf8_root(target_root: &Path) -> Result<Utf8PathBuf> {
     Utf8PathBuf::from_path_buf(target_root.to_path_buf()).map_err(|path| {
         eyre::eyre!(
-            "the CLI fixture target root {} is not valid UTF-8, so the graph record cannot be \
-             named",
+            concat!(
+                "the CLI fixture target root {} is not valid UTF-8, so the graph record ",
+                "cannot be named"
+            ),
             path.display()
         )
     })
@@ -309,9 +354,12 @@ fn read_record(target_root: &Utf8Path) -> Result<Option<GraphRecord>> {
     };
     serde_json::from_str(&text).map(Some).map_err(|error| {
         eyre::eyre!(
-            "the cached fixture graph {} is not valid JSON: {error}; delete that file, then run \
-             `make prefetch-fixture-deps`, then `make prepare-nested-fixtures`",
-            record_path(target_root)
+            concat!(
+                "the cached fixture graph {} is not valid JSON: {}; delete that file, ",
+                "then run `make prefetch-fixture-deps`, then `make prepare-nested-fixtures`"
+            ),
+            record_path(target_root),
+            error
         )
     })
 }
@@ -319,9 +367,11 @@ fn read_record(target_root: &Utf8Path) -> Result<Option<GraphRecord>> {
 /// The refusal a timed test produces when nextest finds no current record.
 fn cache_miss(target_root: &Utf8Path) -> eyre::Report {
     eyre::eyre!(
-        "the cached CLI fixture graph {} was not written for the current inputs, so this timed \
-         test will not resolve the fixture live. Run `make prefetch-fixture-deps`, then \
-         `make prepare-nested-fixtures`.",
+        concat!(
+            "the cached CLI fixture graph {} was not written for the current inputs, so this ",
+            "timed test will not resolve the fixture live. Run `make prefetch-fixture-deps`, ",
+            "then `make prepare-nested-fixtures`."
+        ),
         record_path(target_root)
     )
 }
