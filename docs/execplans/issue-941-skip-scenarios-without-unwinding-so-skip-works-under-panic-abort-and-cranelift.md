@@ -70,6 +70,11 @@ in the normal unwinding test suite.
   step and a scenario-body flag, and extended `make test-skip-abort` and
   `make test-skip-cranelift` to run the new `skip_without_unwinding_untagged`
   binary.
+- [x] (2026-12-11) Closed the third assessment round. Stable rustdoc treats an
+  error number after `compile_fail` as plain text, so the stable doctest run
+  did not prove that the two examples fail with E0034. Added
+  `make test-doc-compile-fail`, which runs them with the pinned nightly
+  rustdoc, and wired it into the Linux tools lane.
 - [x] (2026-12-09) Milestone 3 verified: the parser-neutral runner test, the
   async returned-skip scenario, the precondition policy collector tests, and
   the abort-profile binary all pass. `make test-skip-abort` reports 9 passed
@@ -207,8 +212,8 @@ in the normal unwinding test suite.
   override were dropped, leaving the lane vacuously green. With
   `--include-ignored` the unwind build runs the guard and fails it, while the
   normal suite leaves the ignored test alone.
-- Tolerance review: the final code change measured 2619 net lines against the
-  900-line tolerance, and documentation 390 net lines against 350. The excess
+- Tolerance review: the final code change measured 2637 net lines against the
+  900-line tolerance, and documentation 397 net lines against 350. The excess
   is acceptance-driven coverage added after the estimate: the async
   returned-skip scenario, the hinted-return coverage, the collector parity
   rows, the language-server argument seam, the harness and outline abort
@@ -229,8 +234,10 @@ reports 21 passed under abort semantics, including the
 the async wrapper and the parser-neutral runner. The policy matrix runs all
 eight `fail_on_skipped`/`@allow_skipped`/route combinations, the property tests
 vary predicate outcomes, reasons and every `StepError` variant, and trybuild
-pins the new `skip_unless` compile-time surface. The opt-in Cranelift smoke
-lane passes.
+pins the new `skip_unless` compile-time surface. Stable rustdoc does not
+enforce `compile_fail` error numbers, so `make test-doc-compile-fail` checks
+the two E0034 examples with the pinned nightly rustdoc, and the Linux tools
+lane runs it. The opt-in Cranelift smoke lane passes.
 
 CodeRabbit's pre-merge checks drove the final round: migration-guide and
 CHANGELOG entries, developers'-guide bridge and ordering notes, property tests,
@@ -335,6 +342,9 @@ Verification methods:
 - `make test-skip-abort`, which runs both binaries under
   `CARGO_PROFILE_TEST_PANIC=abort` on nightly and includes a
   `cfg(panic = "abort")` guard.
+- `make test-doc-compile-fail`, which verifies the two `compile_fail,E0034`
+  examples with nightly rustdoc; stable rustdoc treats the error number as
+  plain text and so proves only that the examples fail to compile.
 - Non-vacuity: the return-value test fails if the wrapper maps the variant to
   `ExecutionError`; the abort guard fails if the profile is unwind; the
   precondition test's step panics if it is entered.

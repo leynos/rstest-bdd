@@ -1594,6 +1594,13 @@ smoke proof for the other backend that cannot unwind. It runs without
 `--include-ignored`: the `panic = "abort"` guard is ignored in an unwinding
 build and must not run there.
 
+`make test-doc-compile-fail` runs the `rstest-bdd` doctests with the pinned
+nightly rustdoc. Stable rustdoc treats an error number after `compile_fail` as
+plain text, so only nightly verifies that the skip probe's two examples fail
+with E0034, the ambiguous-method diagnostic, rather than for an unrelated
+reason. The Linux tools lane runs it after the abort proof;
+`DOC_COMPILE_FAIL_TOOLCHAIN` overrides the nightly.
+
 For documentation changes, run `make fmt`, `make markdownlint`,
 `make spellcheck`, and `make nixie`. `make markdownlint` also runs the spelling
 gate.

@@ -10,7 +10,7 @@ VALE ?= vale
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow
 .PHONY: test-workflow-contracts
-.PHONY: test-skip-abort test-skip-cranelift
+.PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(HOME)/.local/bin:$(PATH)
@@ -27,6 +27,9 @@ CARGO_FMT ?= $(CARGO) +$(FMT_TOOLCHAIN) fmt
 # which CI's tools lane already installs, so the abort proof needs no second
 # toolchain download.
 ABORT_TEST_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
+# Error-number annotations on `compile_fail` doctests are also nightly-only, so
+# the diagnostic check reuses the same pinned nightly.
+DOC_COMPILE_FAIL_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
 BUILD_JOBS ?=
 RUST_FLAGS ?= -D warnings
 # The development build standard (concordat rule `rust-build-defaults`): the
@@ -227,6 +230,14 @@ test-skip-cranelift: ## Prove non-unwinding skip routes under Cranelift
 	$(CARGO) +$(DEV_FAST_TOOLCHAIN) --config "$(DEV_FAST_CONFIG)" test \
 		-p rstest-bdd --test skip_without_unwinding \
 		--test skip_without_unwinding_untagged $(BUILD_JOBS)
+
+# Verify the `compile_fail,E0034` doctests. Stable rustdoc treats an error
+# number after `compile_fail` as plain text, so only the pinned nightly rustdoc
+# proves that the skip probe's examples fail with the ambiguous-method error.
+test-doc-compile-fail: ## Verify skip-probe compile-fail doctests on nightly
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
+	$(CARGO) +$(DOC_COMPILE_FAIL_TOOLCHAIN) test --doc --locked \
+		-p rstest-bdd --all-features $(BUILD_JOBS)
 
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)
