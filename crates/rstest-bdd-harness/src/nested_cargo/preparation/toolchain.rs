@@ -7,17 +7,16 @@
 //! run are visible as a single boundary here.
 //!
 //! Cargo's own identity is not enough. Cargo selects the compiler
-//! independently — `RUSTC`, a `build.rustc` configuration, and a `rustup`
-//! toolchain all choose it — and fingerprints that compiler separately, so a
-//! compiler that changes at a fixed path leaves `cargo -vV` reporting the same
-//! text. A stamp written before such a change would then admit a timed
-//! assertion whose first nested build recompiled the dependency graph inside
-//! its own deadline, which is the failure this module exists to prevent. The
-//! compiler is therefore probed in its own right.
+//! independently — `RUSTC`, `CARGO_BUILD_RUSTC`, a `build.rustc`
+//! configuration, and a `rustup` toolchain all choose it — and fingerprints
+//! that compiler separately, so a compiler that changes at a fixed path leaves
+//! `cargo -vV` reporting the same text. A stamp written before such a change
+//! would then admit a timed assertion whose first nested build recompiled the
+//! dependency graph inside its own deadline, which is the failure this module
+//! exists to prevent. The compiler is therefore probed in its own right, with
+//! the selector resolution Cargo applies; see [`selection`].
 
 use std::{
-    env,
-    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
     process::Command,
@@ -26,18 +25,14 @@ use std::{
 
 use super::{super::NestedCargoEnv, deadline::Deadline};
 
+mod selection;
+
+use selection::compiler_program;
+
 /// The Cargo probe's label.
 const CARGO: &str = "cargo";
 /// The compiler probe's label, and the compiler's file name.
 const RUSTC: &str = "rustc";
-/// The variable that selects the compiler the nested build invokes.
-///
-/// Kept apart from [`RUSTC`] because the two spell the name differently and
-/// [`NestedCargoEnv::get`] matches an environment key exactly: a lookup by the
-/// lowercase label never sees `RUSTC=/path/to/compiler`, so the override branch
-/// it guards would be unreachable. The label stays lowercase for the probe's
-/// messages and the sibling file name, which are case-sensitive on Unix.
-const RUSTC_KEY: &str = "RUSTC";
 
 /// Wall-clock bound on one `-vV` probe.
 ///
@@ -111,12 +106,8 @@ fn identity_with(
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
     let cargo = probe(CARGO, cargo, scene, deadline)?;
-    let compiler = probe(
-        RUSTC,
-        &compiler_program(scene.environment, scene.working_directory),
-        scene,
-        deadline,
-    )?;
+    let selected = compiler_program(scene.environment, scene.working_directory)?;
+    let compiler = probe(RUSTC, &selected, scene, deadline)?;
     Ok(compose_identity(&cargo, &compiler))
 }
 
@@ -127,88 +118,6 @@ fn identity_with(
 /// spellings of it.
 fn compose_identity(cargo: &str, compiler: &str) -> String {
     format!("{CARGO}: {cargo}\n{RUSTC}: {compiler}")
-}
-
-/// The compiler the nested build will invoke.
-///
-/// `RUSTC` wins when the child environment sets it, and that is the case the
-/// second probe exists for: a path recorded in the fingerprint whose binary is
-/// replaced in place is invisible to every other field.
-///
-/// Otherwise the compiler is the one shipped beside `env!("CARGO")`, which is
-/// the Cargo every nested command runs. Resolving it as a path rather than
-/// through the child's `PATH` matters because the child's `PATH` is part of
-/// what the fingerprint filters, so a fixture's synthetic value would decide
-/// which compiler was identified — and a test that never meant to probe a
-/// compiler at all would fail for want of one on `PATH`.
-///
-/// A Cargo with no sibling compiler falls back to the bare program name, the
-/// conventional packaging for a separately installed compiler. That name is
-/// searched in the environment the command inherits, so it is the last resort
-/// rather than the rule.
-///
-/// A relative `RUSTC` override is resolved against `working_directory`, the
-/// directory the nested build runs in, because that is how Cargo resolves it.
-/// [`probe`] spawns the compiler from that same directory, so the path handed
-/// back here and the process that resolves it agree: a compiler that exists
-/// only beneath the fixture is found, and a `rustup` shim picks the toolchain
-/// its directory's `rust-toolchain.toml` names rather than this crate's. An
-/// absolute override and a bare name are used unchanged: the first needs no
-/// resolution, and the second is looked up through the child's `PATH`.
-fn compiler_program(environment: &NestedCargoEnv, working_directory: &Path) -> PathBuf {
-    if let Some(configured) = environment.get(RUSTC_KEY) {
-        return resolve_compiler_path(configured, working_directory);
-    }
-    let name = compiler_name();
-    let beside_cargo = Path::new(env!("CARGO")).with_file_name(&name);
-    if beside_cargo.is_file() {
-        beside_cargo
-    } else {
-        PathBuf::from(name)
-    }
-}
-
-/// Resolve a `RUSTC` override the way Cargo does.
-///
-/// An absolute path is returned unchanged. A relative one that names an
-/// existing file beneath `working_directory` is joined to it, matching the
-/// directory Cargo runs the nested build in. A bare program name — one with no
-/// path separator, which Cargo also searches through `PATH` — is left alone so
-/// that lookup still happens in the environment the probe inherits rather than
-/// being turned into a path that does not exist.
-fn resolve_compiler_path(configured: &OsStr, working_directory: &Path) -> PathBuf {
-    let path = Path::new(configured);
-    if path.is_absolute() || !names_a_location(path) {
-        return path.to_path_buf();
-    }
-    working_directory.join(path)
-}
-
-/// Whether `path` names a location rather than a bare program name.
-///
-/// Cargo treats a `RUSTC` value with no path separator as a name to search for
-/// on `PATH`. `Path::parent` is empty for such a name and non-empty for
-/// `./tools/rustc` or `tools/rustc`, so it is the check that distinguishes the
-/// two without looking at the platform's separator.
-fn names_a_location(path: &Path) -> bool {
-    path.parent()
-        .is_some_and(|parent| !parent.as_os_str().is_empty())
-}
-
-/// The compiler's file name, carrying Cargo's own extension.
-///
-/// A Rust installation that ships `cargo.exe` ships `rustc.exe` beside it, so
-/// the sibling lookup has to apply the same extension. A bare `rustc` would
-/// never be a file on Windows, and every probe there would take the last-resort
-/// branch.
-fn compiler_name() -> OsString {
-    let cargo = Path::new(env!("CARGO"));
-    let mut name = OsString::from(RUSTC);
-    if let Some(extension) = cargo.extension() {
-        name.push(".");
-        name.push(extension);
-    }
-    name
 }
 
 /// The conditions a `-vV` probe runs under.

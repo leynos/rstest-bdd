@@ -173,6 +173,17 @@
   different request. An unchanged request reproduces its hash, which the
   nested-Cargo suites rely on after `cargo clean -p`. No API changed.
 
+- `rstest-bdd-harness::nested_cargo` now identifies the compiler Cargo
+  actually selects. The toolchain probe consults `RUSTC`, then
+  `CARGO_BUILD_RUSTC`, then `build.rustc` in the Cargo configuration the nested
+  build reads, in Cargo's precedence order and with its relative-path anchors.
+  Previously only `RUSTC` was consulted, so a compiler selected by either other
+  mechanism could be replaced in place without changing the preparation stamp,
+  and a timed assertion would then reuse artefacts built by a toolchain it
+  never identified. A configuration file that cannot be read or parsed, or whose
+  `build.rustc` is not a string, is now a preparation error rather than a
+  silent fallback to a different compiler.
+
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
   `find_step_with_mode` in favour of `lookup_step_with_metadata` and

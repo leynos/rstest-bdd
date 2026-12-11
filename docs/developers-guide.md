@@ -1082,21 +1082,37 @@ build-relevant environment, the toolchain identity and the workspace inputs.
 
 The toolchain identity is resolved by running `-vV` twice and keeping each
 result's `release:`, `commit-hash:` and `host:` lines. The first probe is
-`cargo -vV`; the second is the compiler Cargo will invoke — `RUSTC` from the
-nested environment when it is set, and otherwise the `rustc` shipped beside the
-`cargo` being run. Cargo selects and fingerprints its compiler independently,
-so a compiler replaced at a fixed `RUSTC` path leaves `cargo -vV` reporting the
-same text; without the second probe the stamp would admit a timed assertion
-whose first nested build then recompiled the dependency graph inside its own
-deadline. The two identities occupy separate lines, so a Cargo identity cannot
-be spelled to look like a compiler one.
+`cargo -vV`; the second is the compiler Cargo will invoke, chosen with Cargo's
+own precedence:
+
+1. `RUSTC` from the nested environment.
+2. `CARGO_BUILD_RUSTC`, the environment form of `build.rustc`.
+3. `build.rustc` in the nearest Cargo configuration file the nested build
+   reads.
+4. Otherwise the `rustc` shipped beside the `cargo` being run.
+
+A relative environment value resolves against the directory the nested build
+runs in. A relative configuration value resolves against the configuration's
+anchor, which is the parent of the directory holding the file: the project root
+for `.cargo/config.toml`, and the Cargo home's parent for
+`$CARGO_HOME/config.toml`. A bare name is searched on `PATH`. Cargo selects and
+fingerprints its compiler independently, so a compiler replaced at a fixed path
+leaves `cargo -vV` reporting the same text; without the second probe the stamp
+would admit a timed assertion whose first nested build then recompiled the
+dependency graph inside its own deadline. The two identities occupy separate
+lines, so a Cargo identity cannot be spelled to look like a compiler one.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would
 survive a toolchain change within the same process. Each probe overlays the
 nested environment onto the inherited one rather than clearing it, so the
-child's `RUSTC` and `RUSTUP_TOOLCHAIN` decide which compiler is identified
-while a `rustup` shim still finds its toolchains. A toolchain that cannot be
+child's `RUSTC`, `CARGO_BUILD_RUSTC` and `RUSTUP_TOOLCHAIN` decide which
+compiler is identified while a `rustup` shim still finds its toolchains. The
+configuration walk starts at the nested build's working directory and reads the
+child's `CARGO_HOME`, so a fixture that redirects either is identified against
+the compiler its build would actually run. A configuration file that cannot be
+parsed, or whose `build.rustc` is not a string, is a preparation error rather
+than a silent fallback to another compiler. A toolchain that cannot be
 identified is a preparation error rather than an `"unknown"` fingerprint field:
 that placeholder is identical on every host where identification fails, so a
 stamp written under it would survive a toolchain change, which is exactly the
