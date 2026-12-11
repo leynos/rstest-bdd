@@ -21,7 +21,6 @@ from fixture_cache_receipt import (
     manifest_digest,
     manifest_receipt_mismatch,
     receipt_mismatch,
-    resolve_cargo_home,
 )
 from fixture_cache_receipt_io import ReceiptError, load_receipt, write_receipt
 from fixture_cache_test_support import environment_for, receipt_for
@@ -329,18 +328,6 @@ def test_a_malformed_manifests_field_is_reported(
 
     with pytest.raises(ReceiptError, match=match):
         load_receipt(path)
-
-
-def test_the_cargo_home_defaults_under_home(tmp_path: Path) -> None:
-    """Without CARGO_HOME, Cargo uses $HOME/.cargo."""
-    home = tmp_path / "home"
-    home.mkdir()
-
-    resolved = resolve_cargo_home({"HOME": str(home)})
-
-    assert resolved == (home / ".cargo").resolve(), (
-        "the default Cargo home must resolve under HOME"
-    )
 
 
 def test_a_recorded_schema_version_change_invalidates_the_receipt(

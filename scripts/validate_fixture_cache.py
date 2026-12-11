@@ -36,13 +36,14 @@ written. Both modes leave an unreusable receipt unwritten or untouched.
 """
 
 import argparse
-import dataclasses
+import functools
 import os
 import sys
 import time
 import typing as typ
 from pathlib import Path
 
+from fixture_cache_context import ValidationContext
 from fixture_cache_inputs import (
     InputFingerprint,
     cargo_config_digest,
@@ -51,29 +52,26 @@ from fixture_cache_inputs import (
 )
 from fixture_cache_receipt import (
     INVOCATION_TAG_ENV_VAR,
-    RECEIPT_ENV_VAR,
     CacheReceipt,
     ManifestDigest,
-    cache_environment,
     manifest_digest,
     manifest_entry,
-    manifest_receipt_mismatch,
     receipt_for_manifests,
     resolve_cargo_home,
     workspace_digest,
 )
-from fixture_cache_receipt_io import ReceiptError, load_receipt
 from fixture_cache_reporting import (
-    Clock,
-    Runner,
-    display_path,
     error_result,
+    launch_cleanup,
+    persist_receipt,
     report,
+    report_cleanup_failure,
     report_failed_validation,
-    report_failure,
+    report_receipt_write_failure,
+    report_validation_success,
     run_validation,
-    write_validated_receipt,
 )
+from fixture_cache_setup import setup_command
 from fixture_lockfile_cargo import fetch_fixture_dependencies_offline
 from fixture_lockfile_reporting import FixtureLockfileError
 
@@ -85,77 +83,55 @@ if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ValidationContext:
-    """The repository, environment, and effects a validation depends on.
+class EvidenceError(RuntimeError):
+    """The evidence a validation depends on could not be prepared or re-read."""
 
-    Grouping these keeps the mode functions inside the argument budget and
-    makes the subprocess boundary and clock explicit for tests.
-    """
+    @staticmethod
+    def missing_token_message() -> str:
+        """Return the message for an invocation without its hand-off token."""
+        return (
+            f"fixture cache validation requires {INVOCATION_TAG_ENV_VAR}; "
+            "the Makefile supplies it per invocation"
+        )
 
-    root: Path
-    env: cabc.Mapping[str, str]
-    runner: Runner
-    clock: Clock
+    @staticmethod
+    def unreadable_message(error: object) -> str:
+        """Return the message for evidence that could not be read."""
+        return f"fixture cache evidence could not be read: {error}"
 
-
-def reusable_receipt(
-    context: ValidationContext, manifest: Path
-) -> tuple[CacheReceipt | None, str]:
-    """Return the receipt when it covers *manifest*, else a reason.
-
-    The configured path is read from ``RSTEST_BDD_FIXTURE_CACHE_RECEIPT``.
-    Absence, a malformed document, or a changed Cargo home, manifest, or
-    lockfile all answer with a reason and no receipt; no path through this
-    query reports success without comparing the evidence that decides this
-    command's manifest.
-
-    Returns
-    -------
-    tuple[CacheReceipt | None, str]
-        The receipt and an empty reason when reusable, or None and the reason.
-    """
-    configured = context.env.get(RECEIPT_ENV_VAR)
-    if not configured:
-        return None, f"{RECEIPT_ENV_VAR} is not set"
-    try:
-        recorded = load_receipt(Path(configured))
-        wanted = manifest_digest(context.root, manifest)
-        environment = cache_environment(context.root, context.env)
-    except (OSError, FixtureLockfileError, ReceiptError, ValueError) as error:
-        return None, str(error)
-    reason = manifest_receipt_mismatch(recorded, environment, wanted)
-    return (recorded, "") if reason is None else (None, reason)
+    @staticmethod
+    def changed_message(error: object) -> str:
+        """Return the message for evidence that changed or could not be read."""
+        return f"fixture cache evidence changed or could not be read: {error}"
 
 
 def _prepare_evidence(
     context: ValidationContext, manifests: cabc.Sequence[Path] | None
-) -> tuple[list[Path], CacheReceipt, InputFingerprint] | None:
+) -> tuple[list[Path], CacheReceipt, InputFingerprint]:
     """Return the covered manifests and the evidence read before any fetch.
 
     Returns
     -------
-    tuple[list[Path], CacheReceipt, InputFingerprint] | None
-        The covered manifests, evidence, and fingerprint, or None on failure.
+    tuple[list[Path], CacheReceipt, InputFingerprint]
+        The covered manifests, evidence, and fingerprint.
+
+    Raises
+    ------
+    EvidenceError
+        The invocation token is missing, or the evidence could not be read.
     """
     if not context.env.get(INVOCATION_TAG_ENV_VAR):
-        report(
-            sys.stderr,
-            f"fixture cache validation requires {INVOCATION_TAG_ENV_VAR}; "
-            "the Makefile supplies it per invocation",
-        )
-        return None
+        raise EvidenceError(EvidenceError.missing_token_message())
     try:
         covered = covered_manifests(context.root, manifests)
-        cargo_home = resolve_cargo_home(context.env)
+        cargo_home = resolve_cargo_home(context.env, context.root)
         return (
             covered,
             receipt_for_manifests(context.root, context.env, covered),
             input_fingerprint(context.root, cargo_home),
         )
     except (OSError, FixtureLockfileError, ValueError) as error:
-        report(sys.stderr, f"fixture cache evidence could not be read: {error}")
-        return None
+        raise EvidenceError(EvidenceError.unreadable_message(error)) from error
 
 
 def _evidence_snapshot(
@@ -169,7 +145,7 @@ def _evidence_snapshot(
         The manifest, workspace, and Cargo configuration digests plus every
         input's write metadata.
     """
-    cargo_home = resolve_cargo_home(context.env)
+    cargo_home = resolve_cargo_home(context.env, context.root)
     return (
         manifest_digest(context.root, manifest),
         workspace_digest(context.root),
@@ -249,25 +225,28 @@ def _validation_failures(
 
 def _current_evidence(
     context: ValidationContext, manifests: cabc.Sequence[Path]
-) -> tuple[CacheReceipt, InputFingerprint] | None:
-    """Return the post-validation evidence, or None after reporting.
+) -> tuple[CacheReceipt, InputFingerprint]:
+    """Return the post-validation evidence and fingerprint.
 
     Returns
     -------
-    tuple[CacheReceipt, InputFingerprint] | None
-        The current evidence and fingerprint, or None when unreadable.
+    tuple[CacheReceipt, InputFingerprint]
+        The current evidence and fingerprint.
+
+    Raises
+    ------
+    EvidenceError
+        The evidence could not be re-read.
     """
     try:
         return (
             receipt_for_manifests(context.root, context.env, manifests),
-            input_fingerprint(context.root, resolve_cargo_home(context.env)),
+            input_fingerprint(
+                context.root, resolve_cargo_home(context.env, context.root)
+            ),
         )
     except (OSError, FixtureLockfileError, ValueError) as error:
-        report(
-            sys.stderr,
-            f"fixture cache evidence changed or could not be read: {error}",
-        )
-        return None
+        raise EvidenceError(EvidenceError.changed_message(error)) from error
 
 
 def validate_all(
@@ -276,26 +255,30 @@ def validate_all(
     manifests: cabc.Sequence[Path] | None = None,
     invocation_pid: int | None = None,
 ) -> int:
-    """Validate every covered manifest offline, then write the receipt.
+    """Validate every covered manifest offline, then publish the receipt.
 
-    No receipt is written unless every manifest validated on stable inputs.
+    Persisting the receipt, launching its cleanup watcher, and reporting the
+    outcome are composed here so each effect stays a separate unit.
 
     Returns
     -------
     int
-        Zero when every manifest validated and the receipt was written.
+        Zero when every manifest validated and the receipt was published.
     """
-    prepared = _prepare_evidence(context, manifests)
-    if prepared is None:
+    try:
+        covered, evidence, fingerprint = _prepare_evidence(context, manifests)
+    except EvidenceError as error:
+        report(sys.stderr, str(error))
         return 1
-    covered, evidence, fingerprint = prepared
     started = context.clock()
     failures = _validation_failures(context, covered, evidence, fingerprint)
     elapsed_ms = round((context.clock() - started) * 1000)
     if failures:
         return report_failed_validation(context.root, failures, evidence, elapsed_ms)
-    final = _current_evidence(context, covered)
-    if final is None:
+    try:
+        final = _current_evidence(context, covered)
+    except EvidenceError as error:
+        report(sys.stderr, str(error))
         return 1
     if final != (evidence, fingerprint):
         report(
@@ -303,37 +286,25 @@ def validate_all(
             "fixture cache inputs changed during validation; no receipt written",
         )
         return 1
-    return write_validated_receipt(evidence, receipt_path, elapsed_ms, invocation_pid)
+    return _publish_receipt(evidence, receipt_path, elapsed_ms, invocation_pid)
 
 
-def setup_command(context: ValidationContext, manifest: Path) -> int:
-    """Validate *manifest* offline unless a matching receipt vouches for it.
-
-    This is the Nextest setup command. With a reusable receipt it does no
-    work. Without one it explains why (when the hand-off variable was set)
-    and runs the locked offline fetch the script ran before, so a standalone
-    run keeps its cold-cache guard and a broken hand-off revalidates instead
-    of skipping.
-
-    Returns
-    -------
-    int
-        Zero when the receipt was reused or the offline fetch succeeded.
-    """
-    relative = display_path(context.root, manifest)
-    receipt, reason = reusable_receipt(context, manifest)
-    if receipt is not None:
-        return 0
-    if RECEIPT_ENV_VAR in context.env:
-        report(
-            sys.stderr,
-            f"fixture-cache receipt not reused: {reason}; "
-            f"validating {relative} offline",
-        )
-    result = run_validation(context.runner, manifest)
-    if result.returncode != 0:
-        report_failure(sys.stderr, context.root, manifest, result)
+def _publish_receipt(
+    evidence: CacheReceipt,
+    receipt_path: Path,
+    elapsed_ms: int,
+    invocation_pid: int | None,
+) -> int:
+    """Persist the receipt, start its cleanup watcher, and report the outcome."""
+    write_error = persist_receipt(evidence, receipt_path)
+    if write_error is not None:
+        report_receipt_write_failure(write_error)
         return 1
+    if invocation_pid is not None and not launch_cleanup(receipt_path, invocation_pid):
+        receipt_path.unlink(missing_ok=True)
+        report_cleanup_failure()
+        return 1
+    report_validation_success(evidence, elapsed_ms)
     return 0
 
 
@@ -382,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     context = ValidationContext(
         REPO_ROOT,
         os.environ,
-        fetch_fixture_dependencies_offline,
+        functools.partial(fetch_fixture_dependencies_offline, cwd=REPO_ROOT),
         time.monotonic,
     )
     if args.validate_all:

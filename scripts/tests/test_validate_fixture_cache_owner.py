@@ -240,6 +240,31 @@ def _metrics_records(text: str) -> list[dict[str, object]]:
     ]
 
 
+def test_validate_all_removes_the_receipt_when_cleanup_cannot_start(
+    synthetic_repo: Path,
+    cargo_home: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receipt without a cleanup watcher must not survive the owner."""
+    monkeypatch.setattr(
+        "validate_fixture_cache.launch_cleanup",
+        lambda *_args, **_kwargs: False,
+    )
+    context = context_for(synthetic_repo, {"CARGO_HOME": cargo_home}, RecordingRunner())
+    receipt_path = synthetic_repo.parent / "receipt.json"
+
+    status = validate_all(context, receipt_path, invocation_pid=4242)
+
+    assert status == 1, "a failed cleanup launch must fail the owner"
+    assert not receipt_path.exists(), (
+        "the receipt must be removed when cleanup cannot be established"
+    )
+    assert "cleanup watcher could not start" in capsys.readouterr().err, (
+        "the failure must be reported so the missing cleanup is observable"
+    )
+
+
 def test_validate_all_refuses_missing_evidence(
     synthetic_repo: Path,
     cargo_home: str,

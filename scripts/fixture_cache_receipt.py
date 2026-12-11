@@ -83,13 +83,14 @@ class CacheEnvironment:
     config_sha256: str
 
 
-def resolve_cargo_home(env: cabc.Mapping[str, str]) -> Path:
+def resolve_cargo_home(env: cabc.Mapping[str, str], root: Path) -> Path:
     """Return the package-cache home Cargo resolves from *env*.
 
-    Cargo reads ``CARGO_HOME`` when it is set (relative values resolve against
-    the working directory) and otherwise ``$HOME/.cargo`` (``%USERPROFILE%``
-    on Windows). The receipt records this resolved path, because a different
-    cache cannot answer the resolution that was validated.
+    Cargo reads ``CARGO_HOME`` when it is set and otherwise ``$HOME/.cargo``
+    (``%USERPROFILE%`` on Windows). A relative value resolves against *root*,
+    the directory Cargo runs in, and a leading ``~`` is a literal directory
+    name because Cargo does not expand it. The receipt records this resolved
+    path, because a different cache cannot answer the validated resolution.
 
     Returns
     -------
@@ -98,7 +99,8 @@ def resolve_cargo_home(env: cabc.Mapping[str, str]) -> Path:
     """
     configured = env.get("CARGO_HOME", "")
     if configured:
-        return Path(configured).expanduser().resolve()
+        path = Path(configured)
+        return (path if path.is_absolute() else root / path).resolve()
     home = env.get("HOME") or env.get("USERPROFILE")
     base = Path(home).expanduser() if home else Path.home()
     return (base / ".cargo").resolve()
@@ -180,7 +182,7 @@ def cache_environment(root: Path, env: cabc.Mapping[str, str]) -> CacheEnvironme
     CacheEnvironment
         The resolved Cargo home, token, workspace digest, and config digest.
     """
-    cargo_home = resolve_cargo_home(env)
+    cargo_home = resolve_cargo_home(env, root)
     return CacheEnvironment(
         cargo_home=cargo_home,
         invocation_token=env.get(INVOCATION_TAG_ENV_VAR, ""),

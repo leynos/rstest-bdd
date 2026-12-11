@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Run and report the fixture-cache validation's effects.
 
-The validation has two kinds of work: deciding what evidence to record and
-whether a receipt covers a manifest, which lives in
-``fixture_cache_receipt.py`` and ``validate_fixture_cache.py``, and spawning
-Cargo and rendering the outcome, which lives here. Keeping the effect boundary
-in one module lets the commands stay inside the repository's 400-line budget
-and makes the exact argv, report wording, and success/failure streams testable
-without a Cargo run.
+This module owns the effect boundary: spawning the locked offline Cargo
+command, persisting the receipt, starting and awaiting the cleanup watcher, and
+rendering the progress, failure, and metrics records. Deciding what evidence to
+record lives in ``fixture_cache_receipt.py``; the owner and setup orchestration
+live in ``validate_fixture_cache.py`` and ``fixture_cache_setup.py``.
 """
 
 import collections.abc as cabc
+import dataclasses
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - the failure path reports Cargo's captured result.
 import sys
@@ -23,6 +22,9 @@ from fixture_cache_receipt_io import write_receipt
 from fixture_lockfile_cargo import cargo_offline_fetch_command
 from fixture_lockfile_reporting import FixtureLockfileError
 
+if typ.TYPE_CHECKING:  # pragma: no cover - annotations only
+    from fixture_cache_context import Clock, Runner
+
 #: Prefix of the one machine-readable validation record a run emits.
 METRICS_PREFIX = "fixture-cache-validation-metrics: "
 
@@ -32,11 +34,24 @@ CLEANUP_READY_TIMEOUT_SECONDS = 10.0
 #: How often the owner checks for the acknowledgement or a child exit.
 CLEANUP_READY_POLL_SECONDS = 0.05
 
-#: One locked, offline validation, returning Cargo's captured result.
-type Runner = cabc.Callable[[Path], subprocess.CompletedProcess[str]]
+#: The exact marker the cleanup watcher writes before its wait loop.
+CLEANUP_READY_MARKER = "ready\n"
 
-#: The monotonic clock a validation run's duration is measured with.
-type Clock = cabc.Callable[[], float]
+#: A process launcher; the production default is :class:`subprocess.Popen`.
+type ProcessLauncher = cabc.Callable[..., subprocess.Popen[bytes]]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class CleanupEffects:
+    """The process launcher, clock, and sleep the cleanup wait uses."""
+
+    launcher: ProcessLauncher = subprocess.Popen
+    clock: cabc.Callable[[], float] = time.monotonic
+    sleep: cabc.Callable[[float], None] = time.sleep
+
+
+#: The production launcher, clock, and sleep.
+PRODUCTION_CLEANUP_EFFECTS = CleanupEffects()
 
 
 def display_path(root: Path, manifest: Path) -> str:
@@ -157,47 +172,27 @@ def report_failed_validation(
     return 1
 
 
-def write_validated_receipt(
-    evidence: CacheReceipt,
-    receipt_path: Path,
-    elapsed_ms: int,
-    invocation_pid: int | None,
-) -> int:
-    """Write the receipt and report success, or report the write failure.
-
-    A supplied *invocation_pid* starts a detached watcher that removes the
-    receipt when the owning `make` process exits, so a failed or interrupted
-    run does not leave reusable evidence behind.
-
-    Returns
-    -------
-    int
-        Zero on success, one when the write failed.
-    """
+def persist_receipt(evidence: CacheReceipt, receipt_path: Path) -> OSError | None:
+    """Write the receipt atomically, returning the write error if any."""
     try:
         write_receipt(evidence, receipt_path)
     except OSError as error:
-        report(sys.stderr, f"fixture cache receipt could not be written: {error}")
-        return 1
-    if invocation_pid is not None and not _start_cleanup(receipt_path, invocation_pid):
-        receipt_path.unlink(missing_ok=True)
-        report(
-            sys.stderr,
-            "fixture cache receipt removed because its cleanup watcher could not start",
-        )
-        return 1
-    total = len(evidence.manifests)
-    report(sys.stdout, f"validated fixture package cache for {total} manifest(s)")
-    print_metrics(sys.stdout, total, 0, elapsed_ms)
-    return 0
+        return error
+    return None
 
 
-def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
-    """Start a detached watcher and wait for it to acknowledge readiness.
+def launch_cleanup(
+    receipt_path: Path,
+    invocation_pid: int,
+    effects: CleanupEffects = PRODUCTION_CLEANUP_EFFECTS,
+) -> bool:
+    """Start a detached watcher and await its readiness acknowledgement.
 
-    A successful ``Popen`` only proves an interpreter started. The watcher
-    writes *ready_path* after detaching and before its wait loop, so the owner
-    waits for that acknowledgement or for the child to exit first.
+    A successful launch only proves an interpreter started. The watcher writes
+    *ready_path* after detaching and before its wait loop, so the owner waits
+    for the complete marker or for the child to exit first. The launcher and
+    the clock and sleep effects are injected so tests need no real child or
+    wall-clock delay.
 
     Returns
     -------
@@ -211,7 +206,7 @@ def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
         # The watcher must outlive this process; a context manager would wait
         # for it, so its ownership is deliberately detached.
         # pylint: disable-next=consider-using-with
-        watcher = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv from the repository.
+        watcher = effects.launcher(
             [
                 sys.executable,
                 str(script),
@@ -227,37 +222,67 @@ def _start_cleanup(receipt_path: Path, invocation_pid: int) -> bool:
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-    except OSError as error:
-        report(
-            sys.stderr,
-            f"fixture cache cleanup watcher could not start: {error}",
-        )
+    except OSError:
         return False
-    return _await_ready(watcher, ready_path)
+    return _await_ready(watcher, ready_path, effects.clock, effects.sleep)
 
 
-def _await_ready(watcher: subprocess.Popen[bytes], ready_path: Path) -> bool:
+def _await_ready(
+    watcher: subprocess.Popen[bytes],
+    ready_path: Path,
+    clock: Clock,
+    sleep: cabc.Callable[[float], None],
+) -> bool:
     """Return whether *watcher* acknowledged readiness before exiting.
 
-    A watcher that never acknowledged is killed and reaped, so a failed launch
+    An incomplete or empty readiness file stays pending until the deadline. A
+    watcher that never acknowledged is killed and reaped, so a failed launch
     leaves neither a usable receipt nor an unowned process.
 
     Returns
     -------
     bool
-        True when the acknowledgement arrived while the child still ran.
+        True when the complete marker arrived while the child still ran.
     """
-    deadline = time.monotonic() + CLEANUP_READY_TIMEOUT_SECONDS
+    deadline = clock() + CLEANUP_READY_TIMEOUT_SECONDS
     acknowledged = False
-    while time.monotonic() < deadline:
-        if ready_path.exists():
+    while clock() < deadline:
+        if _ready_marker_present(ready_path):
             acknowledged = watcher.poll() is None
             break
         if watcher.poll() is not None:
             break
-        time.sleep(CLEANUP_READY_POLL_SECONDS)
+        sleep(CLEANUP_READY_POLL_SECONDS)
     if not acknowledged and watcher.poll() is None:
         watcher.kill()
         watcher.wait()
     ready_path.unlink(missing_ok=True)
     return acknowledged
+
+
+def _ready_marker_present(ready_path: Path) -> bool:
+    """Return whether *ready_path* holds the complete readiness marker."""
+    try:
+        return ready_path.read_text(encoding="utf-8") == CLEANUP_READY_MARKER
+    except OSError, UnicodeDecodeError:
+        return False
+
+
+def report_receipt_write_failure(error: OSError) -> None:
+    """Report that the receipt could not be written."""
+    report(sys.stderr, f"fixture cache receipt could not be written: {error}")
+
+
+def report_cleanup_failure() -> None:
+    """Report that the receipt was removed because cleanup could not start."""
+    report(
+        sys.stderr,
+        "fixture cache receipt removed because its cleanup watcher could not start",
+    )
+
+
+def report_validation_success(evidence: CacheReceipt, elapsed_ms: int) -> None:
+    """Report the validated manifest count and the one metrics record."""
+    total = len(evidence.manifests)
+    report(sys.stdout, f"validated fixture package cache for {total} manifest(s)")
+    print_metrics(sys.stdout, total, 0, elapsed_ms)

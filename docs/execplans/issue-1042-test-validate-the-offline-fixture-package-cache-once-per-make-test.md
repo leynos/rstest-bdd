@@ -261,6 +261,16 @@ excluded from every size budget.
       snapshot docstring matches the ADR's best-effort wording. CodeScene
       flagged duplicated tests and `input_fingerprint`'s nested conditionals;
       both were refactored, and `cs delta origin/main` reports no issues.
+- [x] (2026-12-11) The formal CodeRabbit review requested Unit Architecture and
+      property-test work. `write_validated_receipt` split into persistence,
+      launcher, and reporting units, composed in `validate_all`; the launcher,
+      clock, and sleep are injected through `CleanupEffects`; evidence failures
+      are a typed `EvidenceError` reported by the owner; `ValidationContext`
+      and the setup mode moved to their own modules. The readiness check
+      requires the complete marker, the Cargo runner takes an explicit working
+      directory, and `resolve_cargo_home` resolves relative paths under that
+      root without expanding `~`. Hypothesis tests cover the receipt boundary,
+      round-trip, and matching invariants.
 - [ ] Push this round, re-run the hosted CI, obtain a substantive assessment
       confirmation, and merge through the PR lifecycle.
 
@@ -421,6 +431,17 @@ excluded from every size budget.
   change source replacement, registries, and environment defaults, so the
   receipt records their digest and a setup command rejects a mismatch. The
   write fingerprint covers them too, and the receipt schema rises to version 3.
+- **D15: the effect boundary is three composed units.** Persisting the receipt,
+  launching and awaiting the cleanup watcher, and reporting the outcome are
+  separate functions; `validate_all` composes them. The launcher, clock, and
+  sleep are grouped in `CleanupEffects` and default only at the composition
+  point, and the setup mode and injected context live in
+  `fixture_cache_setup.py` and `fixture_cache_context.py`.
+- **D16: the receipt boundary is property-tested.** `load_receipt` must return a
+  receipt or raise `ReceiptError` for any JSON document, a written receipt must
+  round-trip, and reuse must be accepted exactly when the compared fields
+  match. Hypothesis generates documents, global-field mutations, manifest-set
+  changes, and entry changes; example tests remain for the named cases.
 
 ## Outcomes & retrospective
 

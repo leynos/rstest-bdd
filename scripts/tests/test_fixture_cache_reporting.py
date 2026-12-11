@@ -1,21 +1,30 @@
-"""Tests for the fixture-cache reporting and cleanup launch.
+"""Tests for the fixture-cache persistence, cleanup, and reporting units.
 
-`write_validated_receipt` is the boundary between the validation result and the
-cleanup watcher: it writes the receipt, starts the detached watcher when an
-invocation PID is supplied, and reports the one metrics record. These tests
-drive its subprocess boundary with a mock so no real watcher outlives them, and
-cover the report wording for a watcher that cannot start.
+`persist_receipt` writes the evidence, `launch_cleanup` starts and awaits the
+detached watcher, and the `report_*` units render the outcome. Each effect is
+injected here, so no real watcher outlives the tests and the readiness timeout
+is driven by a stepping clock rather than a wall-clock wait.
 """
 
-import os
+import json
 import sys
 import typing as typ
 from pathlib import Path
 from unittest import mock
 
-import fixture_cache_reporting
-from fixture_cache_reporting import display_path, write_validated_receipt
-from fixture_cache_test_support import receipt_for
+from fixture_cache_receipt_io import load_receipt
+from fixture_cache_reporting import (
+    CLEANUP_READY_MARKER,
+    METRICS_PREFIX,
+    CleanupEffects,
+    display_path,
+    launch_cleanup,
+    persist_receipt,
+    report_cleanup_failure,
+    report_receipt_write_failure,
+    report_validation_success,
+)
+from fixture_cache_test_support import SteppingClock, receipt_for
 
 if typ.TYPE_CHECKING:
     import pytest
@@ -30,125 +39,208 @@ def test_display_path_falls_back_to_the_absolute_path() -> None:
     )
 
 
-def test_writing_a_receipt_starts_the_cleanup_watcher(
+def test_persisting_a_receipt_writes_the_evidence(
     synthetic_repo: Path, cargo_home: str, tmp_path: Path
 ) -> None:
-    """The owner hands the watcher its PID and waits for its acknowledgement."""
+    """A successful write returns no error and round-trips the evidence."""
     evidence = receipt_for(synthetic_repo, cargo_home)
     receipt_path = tmp_path / "receipt.json"
-    watcher = mock.Mock()
 
-    def acknowledge(argv: list[str], **_kwargs: object) -> mock.Mock:
-        """Create the readiness file on the first poll of the wait loop."""
-        ready = Path(argv[argv.index("--ready-path") + 1])
+    error = persist_receipt(evidence, receipt_path)
 
-        def poll() -> None:
-            """Write the acknowledgement the child would publish."""
-            ready.write_text("ready\n", encoding="utf-8")
+    assert error is None, "a writable receipt must not report an error"
+    assert load_receipt(receipt_path) == evidence, (
+        "the persisted receipt must carry the evidence it was given"
+    )
 
-        watcher.poll.side_effect = poll
-        return watcher
 
-    with (
-        mock.patch(
-            "fixture_cache_reporting.subprocess.Popen", side_effect=acknowledge
-        ) as popen,
-        mock.patch.object(fixture_cache_reporting, "CLEANUP_READY_POLL_SECONDS", 0),
+def test_a_receipt_write_failure_is_returned(
+    synthetic_repo: Path, cargo_home: str, tmp_path: Path
+) -> None:
+    """A failed write is a typed value for the caller to report."""
+    evidence = receipt_for(synthetic_repo, cargo_home)
+
+    with mock.patch(
+        "fixture_cache_reporting.write_receipt",
+        side_effect=OSError("disk full"),
     ):
-        status = write_validated_receipt(evidence, receipt_path, 0, os.getpid())
+        error = persist_receipt(evidence, tmp_path / "receipt.json")
 
-    assert status == 0, "writing the receipt must succeed"
-    popen.assert_called_once()
-    argv = popen.call_args.args[0]
-    assert argv[0] == sys.executable, (
+    assert isinstance(error, OSError), "a failed write must return its OSError"
+    assert "disk full" in str(error), "the returned error must carry the cause"
+
+
+def fake_watcher() -> mock.Mock:
+    """Return a watcher whose ``poll`` reports a running child."""
+    watcher = mock.Mock()
+    watcher.poll.return_value = None
+    return watcher
+
+
+class RecordingLauncher:
+    """A launcher that records its argv and answers a fake watcher."""
+
+    def __init__(self, marker: str | None, watcher: mock.Mock) -> None:
+        """Configure the marker to write and the watcher to answer."""
+        self.marker = marker
+        self.watcher = watcher
+        self.argv: list[str] = []
+
+    def __call__(self, argv: list[str], **_kwargs: object) -> mock.Mock:
+        """Record the argv, write the marker, and answer the watcher."""
+        self.argv = argv
+        if self.marker is not None:
+            ready = Path(argv[argv.index("--ready-path") + 1])
+            ready.write_text(self.marker, encoding="utf-8")
+        return self.watcher
+
+
+def test_launch_cleanup_waits_for_the_complete_marker(tmp_path: Path) -> None:
+    """The owner trusts only the exact acknowledgement marker."""
+    receipt_path = tmp_path / "receipt.json"
+    watcher = fake_watcher()
+    launcher = RecordingLauncher(CLEANUP_READY_MARKER, watcher)
+
+    ready = launch_cleanup(
+        receipt_path,
+        4242,
+        CleanupEffects(
+            launcher=launcher,
+            clock=SteppingClock(),
+            sleep=lambda _seconds: None,
+        ),
+    )
+
+    assert ready, "the complete marker must acknowledge readiness"
+    assert launcher.argv[0] == sys.executable, (
         "the watcher must run under the validating interpreter"
     )
-    assert argv[1].endswith("receipt_cleanup.py"), (
+    assert launcher.argv[1].endswith("receipt_cleanup.py"), (
         "the watcher must run the cleanup script"
     )
-    assert argv[2:4] == ["--parent-pid", str(os.getpid())], (
+    assert launcher.argv[2:4] == ["--parent-pid", "4242"], (
         "the watcher must monitor the owning make process"
     )
-    assert argv[4:6] == ["--receipt", str(receipt_path)], (
+    assert launcher.argv[4:6] == ["--receipt", str(receipt_path)], (
         "the receipt path must reach the watcher"
     )
-    assert argv[6] == "--ready-path", "the watcher must acknowledge readiness"
-    assert not Path(argv[7]).exists(), (
+    assert launcher.argv[6] == "--ready-path", "the watcher must acknowledge readiness"
+    assert not Path(launcher.argv[7]).exists(), (
         "the acknowledgement must be consumed once it is observed"
     )
-    watcher.poll.assert_called()
 
 
-def test_a_watcher_that_exits_before_acknowledging_is_reported(
-    synthetic_repo: Path,
-    cargo_home: str,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """An interpreter that starts but exits before the wait loop fails closed."""
-    evidence = receipt_for(synthetic_repo, cargo_home)
+def test_launch_cleanup_rejects_an_incomplete_marker(tmp_path: Path) -> None:
+    """An incomplete marker stays pending until the deadline, then fails."""
+    receipt_path = tmp_path / "receipt.json"
+    watcher = fake_watcher()
+    launcher = RecordingLauncher("rea", watcher)
+
+    ready = launch_cleanup(
+        receipt_path,
+        4242,
+        CleanupEffects(
+            launcher=launcher,
+            clock=SteppingClock(),
+            sleep=lambda _seconds: None,
+        ),
+    )
+
+    assert not ready, "an incomplete marker must not acknowledge readiness"
+    watcher.kill.assert_called_once_with()
+    watcher.wait.assert_called_once_with()
+    assert not ready_path_for(receipt_path).exists(), (
+        "the abandoned acknowledgement must be removed"
+    )
+
+
+def test_launch_cleanup_rejects_an_exited_child(tmp_path: Path) -> None:
+    """A child that exits before acknowledging fails without a kill."""
     receipt_path = tmp_path / "receipt.json"
     exited = mock.Mock()
     exited.poll.return_value = 1
 
-    with mock.patch("fixture_cache_reporting.subprocess.Popen", return_value=exited):
-        status = write_validated_receipt(evidence, receipt_path, 0, 4242)
-
-    assert status == 1, "a watcher that never acknowledged must fail closed"
-    assert not receipt_path.exists(), "the receipt must not outlive its failed cleanup"
-    assert "cleanup watcher could not start" in capsys.readouterr().err, (
-        "the failure must be reported so the missing cleanup is observable"
+    ready = launch_cleanup(
+        receipt_path,
+        4242,
+        CleanupEffects(
+            launcher=RecordingLauncher(None, exited),
+            clock=SteppingClock(),
+            sleep=lambda _seconds: None,
+        ),
     )
+
+    assert not ready, "an exited child must not acknowledge readiness"
     exited.kill.assert_not_called()
 
 
-def test_a_watcher_that_never_acknowledges_is_killed(
-    synthetic_repo: Path,
-    cargo_home: str,
-    tmp_path: Path,
+def test_launch_cleanup_reports_a_launcher_error(tmp_path: Path) -> None:
+    """A launcher that cannot start returns failure rather than raising."""
+
+    def failing_launcher(_argv: list[str], **_kwargs: object) -> mock.Mock:
+        """Raise as a launcher that cannot start an interpreter."""
+        raise OSError(2, "No such file or directory")
+
+    ready = launch_cleanup(
+        tmp_path / "receipt.json",
+        4242,
+        CleanupEffects(
+            launcher=failing_launcher,
+            clock=SteppingClock(),
+            sleep=lambda _seconds: None,
+        ),
+    )
+
+    assert not ready, "a failed launch must not report readiness"
+
+
+def test_report_receipt_write_failure_names_the_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A child that stays alive without acknowledging is not trusted."""
-    evidence = receipt_for(synthetic_repo, cargo_home)
-    receipt_path = tmp_path / "receipt.json"
-    silent = mock.Mock()
-    silent.poll.return_value = None
+    """The write failure keeps the operating-system cause."""
+    report_receipt_write_failure(OSError("disk full"))
 
-    with (
-        mock.patch("fixture_cache_reporting.subprocess.Popen", return_value=silent),
-        mock.patch.object(fixture_cache_reporting, "CLEANUP_READY_TIMEOUT_SECONDS", 0),
-    ):
-        status = write_validated_receipt(evidence, receipt_path, 0, 4242)
-
-    assert status == 1, "an unacknowledged watcher must fail closed"
-    assert not receipt_path.exists(), "the receipt must not outlive its failed cleanup"
-    silent.kill.assert_called_once_with()
-    silent.wait.assert_called_once_with()
-    assert "cleanup watcher could not start" in capsys.readouterr().err, (
-        "the failure must be reported so the missing cleanup is observable"
+    assert "could not be written" in capsys.readouterr().err, (
+        "the failure must report the receipt write"
     )
 
 
-def test_a_watcher_that_cannot_start_is_reported(
-    synthetic_repo: Path,
-    cargo_home: str,
-    tmp_path: Path,
+def test_report_cleanup_failure_names_the_removal(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed watcher start is a report, not a validation failure."""
-    evidence = receipt_for(synthetic_repo, cargo_home)
-    receipt_path = tmp_path / "receipt.json"
+    """A failed cleanup tells the operator the receipt was removed."""
+    report_cleanup_failure()
 
-    with mock.patch(
-        "fixture_cache_reporting.subprocess.Popen",
-        side_effect=OSError("no exec"),
-    ):
-        status = write_validated_receipt(evidence, receipt_path, 0, 4242)
-
-    assert status == 1, "a receipt without a cleanup watcher must fail closed"
-    assert not receipt_path.exists(), (
-        "the receipt must be removed when cleanup cannot be established"
-    )
     assert "cleanup watcher could not start" in capsys.readouterr().err, (
-        "the failure must be reported so the missing cleanup is observable"
+        "the failure must explain the removed receipt"
     )
+
+
+def test_report_validation_success_prints_the_metrics_record(
+    synthetic_repo: Path,
+    cargo_home: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Success prints the count and the one metrics record."""
+    evidence = receipt_for(synthetic_repo, cargo_home)
+
+    report_validation_success(evidence, 7)
+
+    captured = capsys.readouterr().out
+    assert (
+        f"validated fixture package cache for {len(evidence.manifests)}" in captured
+    ), "the success report must name the validated manifest count"
+    record = next(
+        json.loads(line.removeprefix(METRICS_PREFIX))
+        for line in captured.splitlines()
+        if line.startswith(METRICS_PREFIX)
+    )
+    assert record["total"] == len(evidence.manifests), (
+        "the metrics record must count every validated manifest"
+    )
+    assert record["elapsed_ms"] == 7, "the metrics record must carry the duration"
+
+
+def ready_path_for(receipt_path: Path) -> Path:
+    """Return the readiness path the cleanup launcher derives."""
+    return receipt_path.with_name(f"{receipt_path.name}.ready")

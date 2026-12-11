@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0033: Validate the fixture package cache once per test invocation
+# Architectural decision record (ADR) 0033: Invocation-scoped fixture-cache validation
 
 ## Status
 
