@@ -1,9 +1,11 @@
 //! The record's admission key, and the environment the live queries receive.
 //!
-//! The key must change whenever the graph the queries would resolve changes:
-//! for a target selection, and for the contents of a target-specification file
-//! whose path stays the same. The metadata command's environment is asserted
-//! rather than spawned, because the environment is the question.
+//! The key must change whenever the graph the queries would resolve changes.
+//! The cases here cover the target selection, the host identity and the
+//! publication guards; the build environment, toolchain and configuration
+//! specifications live in `environment`, and the composition properties in
+//! `composition`. The metadata command's environment is asserted rather than
+//! spawned, because the environment is the question.
 
 use std::{
     collections::BTreeMap,
@@ -12,14 +14,13 @@ use std::{
 };
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
-use proptest::prelude::*;
 use rstest::rstest;
 use rstest_bdd_harness::nested_cargo;
 
 use super::{
     super::{
         live::{metadata_command, resolve_live},
-        record::{HOST_ENV, KeyParts, compose_key, ensure_key_stable_with},
+        record::{HOST_ENV, ensure_key_stable_with},
         record_key,
     },
     fixture_root,
@@ -42,6 +43,25 @@ fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
     assert_ne!(
         host, selected,
         "the record key must change when the target selection changes"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn the_record_key_covers_the_family_input_hash() -> eyre::Result<()> {
+    // The family hash is the only key component a lockfile or manifest edit
+    // changes. If `record_key` ignored it, a record written before the edit
+    // would still match and the ownership declaration could speak for a graph
+    // the edited fixture no longer resolves.
+    let inputs = inputs_with_target(None)?;
+    let first = record_key(&inputs)?;
+    let mut changed = inputs.clone();
+    changed.2 = "a-digest-from-after-a-lockfile-edit".to_owned();
+    let second = record_key(&changed)?;
+
+    assert_ne!(
+        first, second,
+        "the record key must change when the family input hash changes"
     );
     Ok(())
 }
@@ -239,78 +259,4 @@ fn a_spent_budget_refuses_before_the_closure_query_starts() -> eyre::Result<()> 
         "a spent budget must not report the query as having run and failed: {text}"
     );
     Ok(())
-}
-
-/// Compose a key for a fixed host, so a property case reads as its parts.
-fn composed(inputs: &str, target: &str, environment: &str, specification: Option<&str>) -> String {
-    compose_key(KeyParts {
-        inputs,
-        target,
-        host: "linux/x86_64/gnu",
-        environment,
-        specification,
-    })
-}
-
-proptest! {
-    /// Distinct source digests must never compose the same key.
-    #[test]
-    fn distinct_source_digests_never_share_a_key(
-        first in "[0-9a-f]{0,16}",
-        second in "[0-9a-f]{0,16}",
-    ) {
-        prop_assume!(first != second);
-        prop_assert_ne!(
-            composed(&first, "host", "env", None),
-            composed(&second, "host", "env", None)
-        );
-    }
-
-    /// A separator in a value must not be able to forge another value's key.
-    #[test]
-    fn distinct_target_selections_never_share_a_key(
-        first in ".{0,32}",
-        second in ".{0,32}",
-    ) {
-        prop_assume!(first != second);
-        prop_assert_ne!(
-            composed("inputs", &first, "env", None),
-            composed("inputs", &second, "env", None)
-        );
-    }
-
-    /// Distinct specification hashes must never compose the same key.
-    #[test]
-    fn distinct_specifications_never_share_a_key(
-        first in ".{0,32}",
-        second in ".{0,32}",
-    ) {
-        prop_assume!(first != second);
-        prop_assert_ne!(
-            composed("inputs", "host", "env", Some(&first)),
-            composed("inputs", "host", "env", Some(&second))
-        );
-    }
-
-    /// A specification must always change the key, and its absence is distinct.
-    #[test]
-    fn a_specification_always_changes_the_key(specification in ".{0,32}") {
-        prop_assert_ne!(
-            composed("inputs", "host", "env", None),
-            composed("inputs", "host", "env", Some(&specification))
-        );
-    }
-
-    /// Distinct build environments must never compose the same key.
-    #[test]
-    fn distinct_environments_never_share_a_key(
-        first in ".{0,32}",
-        second in ".{0,32}",
-    ) {
-        prop_assume!(first != second);
-        prop_assert_ne!(
-            composed("inputs", "host", &first, None),
-            composed("inputs", "host", &second, None)
-        );
-    }
 }

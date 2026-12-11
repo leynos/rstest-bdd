@@ -172,7 +172,8 @@ const REQUIRED_DEPENDENCIES: &[&str] = &[
 /// build stamp records, so a source, lockfile, target or compiler change makes
 /// it stale rather than letting an older graph speak for newer inputs. Under
 /// nextest a missing or stale record is refused by name, naming the
-/// preparation command; plain `cargo test` always resolves the graph live.
+/// preparation command; plain `cargo test` reads a hit too, and resolves a miss
+/// live.
 #[test]
 fn the_declaration_covers_the_fixtures_workspace_dependencies() {
     let deadline = nested_cargo::Deadline::starting_now(TIMED_GRAPH_QUERY_TIMEOUT);
@@ -346,6 +347,13 @@ fn the_closure_query_runs_in_the_environment_it_is_given() -> std::io::Result<()
         Some(&Some(empty_home.path().as_os_str().to_owned())),
         "the query command must carry the empty Cargo home it was given, or it could read this \
          process's cache instead"
+    );
+    // The flag is the other half of the offline contract: the child starts
+    // from an empty environment, so an inherited variable cannot revoke it.
+    let arguments: Vec<&std::ffi::OsStr> = command.get_args().collect();
+    assert!(
+        arguments.contains(&std::ffi::OsStr::new("--frozen")),
+        "the tree query must resolve offline: {arguments:?}"
     );
     Ok(())
 }

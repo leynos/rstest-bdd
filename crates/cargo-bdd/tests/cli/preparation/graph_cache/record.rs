@@ -2,10 +2,12 @@
 //!
 //! The record is a small JSON file under the target root. Its key identifies
 //! the exact fixture graph the queries would resolve: the family input hash,
-//! the target selection, the host identity and a digest of the filtered build
-//! environment, plus a named target specification's contents. The file's
-//! grammar and I/O live in the `io` submodule; this module composes and
-//! validates the key.
+//! the target selection, the host identity, a digest of the filtered build
+//! environment, the resolved Cargo and compiler identities, and the contents
+//! of every target specification the configuration names. The file's grammar
+//! and I/O live in the `io` submodule; the toolchain probe in `identity`, the
+//! configuration specification hashing in `targets`, and this module composes
+//! and validates the key.
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -18,10 +20,16 @@ use rstest_bdd_harness::nested_cargo;
 
 use super::super::{budget::Inputs, fixture_dir};
 
+#[path = "record/identity.rs"]
+mod identity;
 #[path = "record/io.rs"]
 mod io;
+#[path = "record/targets.rs"]
+mod targets;
 
+pub(in crate::preparation) use identity::toolchain_identity;
 pub(in crate::preparation) use io::{GRAPH_FILE, cache_miss, load, store};
+pub(in crate::preparation) use targets::{configuration_specifications, specification_hashes};
 
 /// The compiler target environment the test binary was built for.
 ///
@@ -53,17 +61,16 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
 /// build stamp already records the variable as part of the build environment;
 /// the graph key must agree, or a target change could pair a new stamp with an
 /// old declaration and leave the new target's packages unowned. A digest of
-/// the build-relevant environment is part of the key for the same reason: a
-/// different compiler or flags can change the resolved target's cfg set. A
-/// target-specification file referenced by a configuration's `build.target`
-/// is outside this computation; the configuration that names it is hashed, so
-/// changing the selection there is caught, but editing the referenced file in
-/// place is not.
+/// the build-relevant environment, the resolved Cargo and compiler identity,
+/// and the contents of every target-specification file named by Cargo
+/// configuration are part of the key for the same reason: each can change the
+/// resolved closure without changing a fixture file.
 ///
 /// # Errors
 ///
-/// Returns the read error when a named target specification exists but cannot
-/// be read and hashed.
+/// Returns the read, parse or hash error for a named target specification or a
+/// discovered Cargo configuration, and the probe error when the toolchain
+/// cannot be identified.
 pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
     let target = inputs
         .0
@@ -77,18 +84,26 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
     );
     let specification = target_specification(&inputs.0)?;
     let environment = environment_digest(&inputs.0);
+    let toolchain = identity::toolchain_identity(&inputs.0)?;
+    let configuration =
+        targets::configuration_specifications(&crate::workspace_root(), &fixture_dir())?;
+    let specifications = specification.map_or_else(
+        || format!("config:{configuration}"),
+        |specification| format!("env:{specification};config:{configuration}"),
+    );
     Ok(compose_key(KeyParts {
         inputs: &inputs.2,
         target: &target,
         host: &host,
         environment: &environment,
-        specification: specification.as_deref(),
+        toolchain: &toolchain,
+        specifications: &specifications,
     }))
 }
 
 /// The parts an admission key is composed from.
 ///
-/// A struct rather than five positional arguments: the parts belong together,
+/// A struct rather than six positional arguments: the parts belong together,
 /// and a positional call would make a target/host/environment swap compile.
 /// Every field is a shared string, so the struct is cheap to copy.
 #[derive(Clone, Copy)]
@@ -101,30 +116,29 @@ pub(in crate::preparation) struct KeyParts<'a> {
     pub(in crate::preparation) host: &'a str,
     /// The build-relevant environment's digest.
     pub(in crate::preparation) environment: &'a str,
-    /// The target-specification file's hash, when one is named.
-    pub(in crate::preparation) specification: Option<&'a str>,
+    /// The resolved Cargo and compiler identity.
+    pub(in crate::preparation) toolchain: &'a str,
+    /// The hashes of every named target specification.
+    pub(in crate::preparation) specifications: &'a str,
 }
 
 /// Compose the admission key from its parts, escaping each one.
 ///
 /// The escaping is what makes the composition injective: without it, a target
-/// of `a|host=b` with host `z` would compose the same key as a target of `a`
+/// of `a|host=y` with host `z` would compose the same key as a target of `a`
 /// with host `y|host=z`. A key collision would let one selection's graph be
 /// admitted for another, which is the stale-declaration defect the key exists
 /// to prevent.
 pub(in crate::preparation) fn compose_key(parts: KeyParts<'_>) -> String {
-    let mut key = format!(
-        "{}|target={}|host={}|environment={}",
+    format!(
+        "{}|target={}|host={}|environment={}|toolchain={}|specifications={}",
         escape_key_component(parts.inputs),
         escape_key_component(parts.target),
         escape_key_component(parts.host),
-        escape_key_component(parts.environment)
-    );
-    if let Some(specification) = parts.specification {
-        key.push_str("|specification=");
-        key.push_str(&escape_key_component(specification));
-    }
-    key
+        escape_key_component(parts.environment),
+        escape_key_component(parts.toolchain),
+        escape_key_component(parts.specifications)
+    )
 }
 
 /// Environment variables that can change the graph the queries resolve.
@@ -157,7 +171,9 @@ const BUILD_ENV_PREFIXES: [&str; 5] = [
 /// can change the closure without changing a fixture file. The build stamp
 /// records the same variables; including their digest here keeps a new stamp
 /// from being paired with an old declaration.
-fn environment_digest(environment: &nested_cargo::NestedCargoEnv) -> String {
+pub(in crate::preparation) fn environment_digest(
+    environment: &nested_cargo::NestedCargoEnv,
+) -> String {
     let mut hasher = DefaultHasher::new();
     for (key, value) in environment.iter() {
         let name = key.to_string_lossy();

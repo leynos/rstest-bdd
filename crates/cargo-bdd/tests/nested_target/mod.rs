@@ -24,7 +24,7 @@ use rstest_bdd_harness::nested_cargo;
 use serde::Deserialize;
 use serial_test::serial;
 
-use super::{cli_child_environment, fixture_dir, locate_or_build_cargo_bdd_command};
+use super::{cargo_bdd_program, cli_child_environment, fixture_dir};
 
 /// Run `cargo-bdd steps` for the fixture with *snapshot* as the starting
 /// environment.
@@ -39,9 +39,8 @@ use super::{cli_child_environment, fixture_dir, locate_or_build_cargo_bdd_comman
 /// the helper's own precedence rule is what the test observes.
 fn run_fixture_with(snapshot: Vec<(OsString, OsString)>) -> Result<std::process::Output> {
     let env = cli_child_environment(snapshot)?;
-    let program = locate_or_build_cargo_bdd_command()?;
-    let mut cmd =
-        nested_cargo::filtered_command(Path::new(program.get_program()), &env, &fixture_dir());
+    let program = cargo_bdd_program();
+    let mut cmd = nested_cargo::filtered_command(program, &env, &fixture_dir());
     cmd.args(["steps"]);
     Ok(cmd.output()?)
 }
@@ -134,9 +133,8 @@ fn workspace_target() -> std::path::PathBuf { workspace_root().join("target") }
 /// directory at all.
 fn cli_target_dir(snapshot: Vec<(OsString, OsString)>) -> Result<Option<OsString>> {
     let env = cli_child_environment(snapshot)?;
-    let program = locate_or_build_cargo_bdd_command()?;
-    let cmd =
-        nested_cargo::filtered_command(Path::new(program.get_program()), &env, &fixture_dir());
+    let program = cargo_bdd_program();
+    let cmd = nested_cargo::filtered_command(program, &env, &fixture_dir());
     Ok(cmd
         .get_envs()
         .find(|(key, _)| *key == OsStr::new("CARGO_TARGET_DIR"))

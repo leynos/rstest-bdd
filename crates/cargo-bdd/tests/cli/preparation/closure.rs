@@ -13,12 +13,13 @@ use super::fixture_dir;
 
 /// Bound on the live graph query when a timed CLI test has no cached graph.
 ///
-/// The timed gate reads the record the preparation wrote under nextest. In
-/// the plain `cargo test` path it always spawns a graph query, because no
-/// stamp check precedes that read and the resolved toolchain is not part of
-/// the cache key. That query still takes the shared
-/// package-cache lock, so it waits rather than fails while another Cargo
-/// process holds it. `.config/nextest.toml` gives this binary 180 s, so the
+/// The timed gate normally reads the record the preparation wrote, which is a
+/// local file read. A miss under plain `cargo test` is resolved live: that
+/// runner's lazy preparation is the documented behaviour, and the record's key
+/// names the resolved toolchain, environment and specifications, so a hit
+/// cannot stand in for a different compiler. A live query still takes the
+/// shared package-cache lock, so it waits rather than fails while another
+/// Cargo process holds it. `.config/nextest.toml` gives this binary 180 s, so the
 /// preparation budget of twenty-five minutes would always lose: nextest would
 /// kill the test first, and the captured child output that names the wait is
 /// discarded with it.

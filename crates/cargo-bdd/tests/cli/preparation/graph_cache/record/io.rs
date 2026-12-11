@@ -80,10 +80,20 @@ pub(in crate::preparation) fn load(
     if record.format != FORMAT_VERSION || record.inputs != key {
         return Ok(None);
     }
-    Ok(Some(FixtureGraph {
+    let graph = FixtureGraph {
         closure: record.closure,
         metadata_json: record.metadata_json,
-    }))
+    };
+    graph.validate().wrap_err_with(|| {
+        format!(
+            concat!(
+                "the cached fixture graph {} is incomplete: delete that file, then run ",
+                "`make prefetch-fixture-deps`, then `make prepare-nested-fixtures`"
+            ),
+            record_path(target_root)
+        )
+    })?;
+    Ok(Some(graph))
 }
 
 /// Store `graph` as the record for `key`, replacing any previous record.
@@ -101,6 +111,9 @@ pub(in crate::preparation) fn store(
     key: &str,
     graph: &FixtureGraph,
 ) -> Result<()> {
+    graph
+        .validate()
+        .wrap_err("the fixture graph must carry complete evidence")?;
     let record = GraphRecord {
         format: FORMAT_VERSION,
         inputs: key.to_owned(),

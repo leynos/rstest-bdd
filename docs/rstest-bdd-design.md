@@ -4156,6 +4156,14 @@ separately, with plain `cargo test --doc` after the wrapped run, so they are
 covered by the prefetch and the `[env]` default but not by the namespace; the
 claim is bounded accordingly rather than overstated.
 
+The timed CLI suite's cached fixture graph does not weaken this contract. The
+record is produced by the same repository-owned spawns, and the suite asserts
+that their argument lists carry `--frozen` or `--locked --offline`. A timed
+reader on a record spawns neither query, so it introduces no unasserted spawn;
+a cache miss under plain `cargo test` resolves through those asserted commands
+rather than through an unflagged shortcut. The cache decision is recorded in
+[ADR-0035](adrs/adr-0035-cache-the-cli-fixture-graph-for-timed-tests.md).
+
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.
 

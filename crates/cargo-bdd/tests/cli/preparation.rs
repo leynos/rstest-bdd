@@ -139,11 +139,14 @@ pub(super) fn family_roots() -> Result<Vec<PathBuf>> {
         workspace.join("crates"),
         workspace.join("rust-toolchain.toml"),
     ];
-    // Cargo discovers the workspace configuration from the nested build's
-    // working directory, so the development profile options and the Linux
-    // linker flags in it change dependency artefacts without touching a
-    // fixture source.
-    roots.extend(nested_cargo::cargo_config_inputs(&workspace)?);
+    // Cargo discovers configuration from the nested build's working
+    // directory (the fixture) upwards, so both that ancestry and the
+    // workspace's are hashed; a relative `CARGO_HOME` is resolved against the
+    // directory the graph commands run in, as Cargo resolves it.
+    roots.extend(nested_cargo::cargo_config_inputs_from(
+        &workspace,
+        &fixture_dir(),
+    )?);
     Ok(roots)
 }
 
@@ -216,9 +219,9 @@ fn owned_units(mut closure: Vec<String>) -> Vec<String> {
 /// cached. A missing record is refused by name under nextest rather than
 /// repaired with a live query: `cargo tree` and `cargo metadata` both take the
 /// shared package-cache lock, and a lock wait that outlasts this binary's
-/// period would kill the test for a condition unrelated to its subject. Under
-/// plain `cargo test` the graph is always resolved live, matching the lazy
-/// preparation those runs already use.
+/// period would kill the test for a condition unrelated to its subject. A hit
+/// is read under either runner; under plain `cargo test` a miss is resolved
+/// live and stored, matching the lazy preparation those runs already use.
 pub(super) fn ensure_cli_prepared() -> Result<()> {
     budget::gate_within(
         closure::TIMED_GRAPH_QUERY_TIMEOUT,
@@ -307,11 +310,11 @@ fn nested_fixture_preparation() -> Result<()> {
     let period = nested_cargo::PREPARATION_COMMAND_TIMEOUT;
     let inputs = cli_preparation()?;
     let preparation_budget = budget::Budget::starting_now(period);
-    // This test is the warm-up, so it always resolves the graph under its
-    // own budget. The key cannot name every input — a global toolchain change,
-    // for example — and a preparation that reused a record for such a change
-    // would leave a stale declaration behind the new stamp.
-    let graph = graph_cache::refresh(&inputs, preparation_budget)?;
+    // This test is the warm-up. A record whose key names the current inputs,
+    // target selection, toolchain and specifications is reused; a miss is
+    // resolved under the preparation budget, which is the path a changed
+    // compiler or fixture takes.
+    let graph = graph_cache::load_or_refresh(&inputs, preparation_budget, false)?;
     let (preparation, child_env, deadline) = budget::described_from_units(
         inputs,
         preparation_budget,

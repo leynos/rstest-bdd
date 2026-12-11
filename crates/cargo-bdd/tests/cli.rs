@@ -1,9 +1,9 @@
 //! Smoke tests for the `cargo-bdd` subcommand, driven as a real subprocess.
 //!
-//! Each test that runs the binary locates or builds it with
-//! `locate_or_build_binary`, wraps the result in an `assert_cmd::Command` and
-//! drives it against the fixture crate in `tests/fixtures/minimal`, asserting
-//! on the captured stdout, stderr and exit status. The suite covers `steps`
+//! Each test that runs the binary resolves the path Cargo exported as
+//! `CARGO_BIN_EXE_cargo-bdd` and drives it against the fixture crate in
+//! `tests/fixtures/minimal`, asserting on the captured stdout, stderr and exit
+//! status. The suite covers `steps`
 //! with and without `--skipped`, and `skipped` with `--reasons` and with
 //! `--json`, including the skipped-scenario and forced-failure reporting
 //! paths, the handling of test binaries that cannot dump steps, and the
@@ -26,14 +26,15 @@
 //! group with `max-threads = 1` under nextest. Either way they do not contend
 //! for the same target directory and the package-cache lock.
 
-use std::{env, path::PathBuf, process::ExitStatus, str};
-
-use assert_cmd::Command;
-use eyre::{Context, Result};
-use rstest_bdd_harness::{
-    binary_test_support::{BinaryName, locate_or_build_binary},
-    nested_cargo,
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::ExitStatus,
+    str,
 };
+
+use eyre::{Context, Result};
+use rstest_bdd_harness::nested_cargo;
 use serde::Deserialize;
 use serial_test::serial;
 
@@ -60,6 +61,15 @@ struct SkipReport {
     step: Option<SkippedDefinition>,
 }
 
+/// The `cargo-bdd` binary Cargo built for this integration test.
+///
+/// Cargo builds a package's binaries before starting its integration tests and
+/// exports each path as `CARGO_BIN_EXE_<name>`. Resolving the path here keeps a
+/// test from starting a nested Cargo build of its own when the binary appears
+/// absent — a build that would take the package-cache lock and could outlast
+/// the test's period.
+fn cargo_bdd_program() -> &'static Path { Path::new(env!("CARGO_BIN_EXE_cargo-bdd")) }
+
 /// The fixture crate the CLI smoke tests build and inspect.
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal")
@@ -85,29 +95,13 @@ fn run_cargo_bdd_raw_with_env(
     // named by the pattern it exported, and redirecting this one would report
     // its exercised lines as never executed.
     let child_env = cli_child_environment(env::vars_os().collect())?;
-    let program = locate_or_build_cargo_bdd_command()?;
-    let mut cmd = nested_cargo::filtered_command(
-        std::path::Path::new(program.get_program()),
-        &child_env,
-        &fixture_dir,
-    );
+    let program = cargo_bdd_program();
+    let mut cmd = nested_cargo::filtered_command(program, &child_env, &fixture_dir);
     cmd.args(args);
     for (key, value) in extra_environment {
         cmd.env(key, value);
     }
     Ok(cmd.output()?)
-}
-
-/// Locate the workspace-built binary, building it when absent.
-fn locate_or_build_cargo_bdd_command() -> Result<Command> {
-    let root = workspace_root();
-    locate_or_build_binary(
-        &root.join("Cargo.toml"),
-        &root,
-        BinaryName::new("cargo-bdd"),
-    )
-    .map(Command::from_std)
-    .map_err(|e| eyre::eyre!(e))
 }
 
 use nested_target::workspace_root;

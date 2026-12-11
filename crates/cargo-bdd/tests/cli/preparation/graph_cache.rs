@@ -10,16 +10,22 @@
 //!
 //! The record is keyed by the family's build input hash — the same hash the
 //! preparation stamp records — together with the target selection the graph
-//! queries used. A fixture, workspace or Cargo configuration edit, or a
-//! `CARGO_BUILD_TARGET` change, therefore makes it stale rather than letting
-//! an older graph speak for newer inputs. It lives under the target root, so
-//! evicting that directory evicts the record together with the artefacts it
-//! describes and the next successful preparation writes it again.
+//! queries used, the host identity, a digest of the build-relevant
+//! environment, the resolved Cargo and compiler identities, and the contents
+//! of every target specification they name. A fixture, workspace or Cargo
+//! configuration edit, a `CARGO_BUILD_TARGET` change, a compiler change or a
+//! specification edit therefore makes it stale rather than letting an older
+//! graph speak for newer inputs. It lives under the target root, so evicting
+//! that directory evicts the record together with the artefacts it describes
+//! and the next successful preparation writes it again.
 //!
-//! A miss is not repaired by a timed assertion under nextest: the assertion
-//! refuses with the preparation command, exactly as a missing stamp does.
-//! Under plain `cargo test`, where lazy preparation is the documented
-//! behaviour, the miss resolves the graph live and stores the result.
+//! A hit is read, not re-queried, under either runner. A miss is not repaired
+//! by a timed assertion under nextest: the assertion refuses with the
+//! preparation command, exactly as a missing stamp does. Under plain
+//! `cargo test`, where lazy preparation is the documented behaviour, the miss
+//! resolves the graph live and stores the result. The record is refused at
+//! both publication and admission unless its closure is non-empty and its
+//! metadata parses, so a truncated file cannot stand in as evidence.
 //!
 //! The record's key lives in the `record` submodule, its file I/O in
 //! `record::io`, and the live queries that produce a miss's answer in `live`.
@@ -84,6 +90,24 @@ impl FixtureGraph {
         cargo_metadata::MetadataCommand::parse(&self.metadata_json)
             .map_err(|error| eyre::eyre!("the cached `cargo metadata` output must parse: {error}"))
     }
+
+    /// Check that the graph carries the evidence admission promises.
+    ///
+    /// An empty closure names no units, and metadata that does not parse
+    /// leaves the ownership regression without its independent evidence. Both
+    /// are refused wherever a graph is published or admitted.
+    ///
+    /// # Errors
+    ///
+    /// Returns the empty-closure refusal and the metadata parse error.
+    pub(super) fn validate(&self) -> Result<()> {
+        if self.closure.is_empty() {
+            return Err(eyre::eyre!(
+                "the fixture graph closure is empty, so it names no units"
+            ));
+        }
+        self.metadata().map(|_| ())
+    }
 }
 
 /// Admit the cached graph, resolving it only where lazy preparation is allowed.
@@ -121,54 +145,35 @@ where
     Ok(graph)
 }
 
-/// Admit the graph under nextest, or always resolve it under `cargo test`.
+/// Admit the graph record, resolving only when no current record exists.
 ///
-/// Under nextest the preparation test has already written the record and a
-/// stale stamp refuses the assertion, so a cache hit is safe. Under plain
-/// `cargo test` no stamp check precedes this read, and the toolchain identity
-/// is not part of the key: a global rustup default change would otherwise let
-/// a cached closure describe the new toolchain to a preparation that then
-/// stamps it. Resolving live costs two bounded queries on a runner with no
-/// assertion period, which is the safety that path can afford.
+/// The key names the inputs, the target and host selection, the build-relevant
+/// environment and the resolved toolchain, and it hashes every named target
+/// specification. A matching record therefore describes exactly the graph the
+/// current queries would resolve, so a hit is read rather than re-queried.
+/// Under nextest a miss is refused with the preparation command; under plain
+/// `cargo test` it is resolved live and stored.
 ///
 /// # Errors
 ///
-/// As [`load_or_resolve`], [`refresh`], [`utf8_root`], and
+/// As [`load_or_resolve`], [`utf8_root`], [`record_key`], and
 /// [`live::resolve_live`]'s errors.
 pub(super) fn load_or_refresh(
     inputs: &Inputs,
     budget: Budget,
     under_nextest: bool,
 ) -> Result<FixtureGraph> {
-    if under_nextest {
-        let target_root = utf8_root(&inputs.1)?;
-        let key = record_key(inputs)?;
-        return load_or_resolve(&target_root, &key, true, || {
-            live::resolve_live(&inputs.0, budget)
-        });
-    }
-    refresh(inputs, budget)
-}
-
-/// Resolve the graph live and store it, without consulting the cache.
-///
-/// The preparation test is the warm-up, so it always resolves under its own
-/// budget. The key cannot name every input — a global toolchain change, for
-/// example — and a preparation that reused a cached record for such a change
-/// would leave a stale declaration behind the new stamp. Resolving here makes
-/// the record match the environment the build is about to run in.
-///
-/// # Errors
-///
-/// As [`live::resolve_live`], [`record_key`], [`record::ensure_key_stable`] and
-/// [`store`].
-pub(super) fn refresh(inputs: &Inputs, budget: Budget) -> Result<FixtureGraph> {
     let target_root = utf8_root(&inputs.1)?;
     let key = record_key(inputs)?;
-    let graph = live::resolve_live(&inputs.0, budget)?;
-    record::ensure_key_stable(&key, inputs)?;
-    store(&target_root, &key, &graph)?;
-    Ok(graph)
+    load_or_resolve(&target_root, &key, under_nextest, || {
+        let graph = live::resolve_live(&inputs.0, budget)?;
+        // The queries ran after the caller hashed the inputs. If an edit
+        // landed in between, `graph` describes the new inputs while `key`
+        // names the old ones; publishing it would let the old key later
+        // admit the wrong graph. Recompute before the store below.
+        record::ensure_key_stable(&key, inputs)?;
+        Ok(graph)
+    })
 }
 
 /// The target root as a UTF-8 path, for the capability-scoped record I/O.

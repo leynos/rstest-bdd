@@ -24,6 +24,10 @@ use super::{super::budget::Inputs, FixtureGraph, record::GRAPH_FILE};
 
 #[path = "graph_cache/admission.rs"]
 mod admission;
+#[path = "graph_cache/composition.rs"]
+mod composition;
+#[path = "graph_cache/environment.rs"]
+mod environment;
 #[path = "graph_cache/key.rs"]
 mod key;
 
@@ -50,11 +54,22 @@ fn fixture_root(scratch: &tempfile::TempDir) -> eyre::Result<&Utf8Path> {
         .ok_or_else(|| eyre::eyre!("the temporary directory path must be valid UTF-8"))
 }
 
-/// A graph with the given closure and placeholder metadata.
+/// A valid minimal `cargo metadata` document.
+///
+/// The record is refused unless its metadata parses as the structure Cargo
+/// prints, so a placeholder would exercise the refusal rather than the
+/// admission these fixtures exist to support.
+const METADATA_JSON: &str = concat!(
+    r#"{"packages":[],"workspace_members":[],"resolve":null,"#,
+    r#""workspace_root":"/fixture","target_directory":"/fixture/target","#,
+    r#""build_directory":null,"version":1}"#
+);
+
+/// A graph with the given closure and complete evidence.
 fn graph(closure: &[&str]) -> FixtureGraph {
     FixtureGraph {
         closure: closure.iter().map(|name| (*name).to_owned()).collect(),
-        metadata_json: "{\"packages\":[]}".to_owned(),
+        metadata_json: METADATA_JSON.to_owned(),
     }
 }
 
@@ -72,16 +87,12 @@ fn write_raw(scratch: &tempfile::TempDir, contents: &[u8]) -> eyre::Result<()> {
     Ok(())
 }
 
-/// The family inputs with the given target selection.
+/// The family inputs with the given child environment variables.
 ///
 /// # Errors
 ///
 /// As [`nested_cargo::env_from_vars`].
-fn inputs_with_target(target: Option<&str>) -> eyre::Result<Inputs> {
-    let mut variables: Vec<(OsString, OsString)> = Vec::new();
-    if let Some(target) = target {
-        variables.push((OsString::from("CARGO_BUILD_TARGET"), OsString::from(target)));
-    }
+fn inputs_with_vars(variables: Vec<(OsString, OsString)>) -> eyre::Result<Inputs> {
     let environment = nested_cargo::env_from_vars(
         variables,
         Some(Path::new("/fixture-target")),
@@ -92,4 +103,16 @@ fn inputs_with_target(target: Option<&str>) -> eyre::Result<Inputs> {
         PathBuf::from("/fixture-target"),
         "inputs".to_owned(),
     ))
+}
+
+/// The family inputs with the given target selection.
+///
+/// # Errors
+///
+/// As [`nested_cargo::env_from_vars`].
+fn inputs_with_target(target: Option<&str>) -> eyre::Result<Inputs> {
+    let variables = target
+        .map(|target| vec![(OsString::from("CARGO_BUILD_TARGET"), OsString::from(target))])
+        .unwrap_or_default();
+    inputs_with_vars(variables)
 }
