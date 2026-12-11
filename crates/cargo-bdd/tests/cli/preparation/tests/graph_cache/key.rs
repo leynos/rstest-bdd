@@ -1,0 +1,143 @@
+//! The record's admission key, and the environment the live queries receive.
+//!
+//! The key must change whenever the graph the queries would resolve changes:
+//! for a target selection, and for the contents of a target-specification file
+//! whose path stays the same. The metadata command's environment is asserted
+//! rather than spawned, because the environment is the question.
+
+use std::{
+    collections::BTreeMap,
+    ffi::{OsStr, OsString},
+    path::Path,
+};
+
+use cap_std::{ambient_authority, fs_utf8::Dir};
+use rstest::rstest;
+use rstest_bdd_harness::nested_cargo;
+
+use super::{
+    super::{live::metadata_command, record_key},
+    fixture_root,
+    inputs_with_target,
+    scratch,
+};
+
+#[rstest]
+fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
+    // `cargo tree` filters the graph by the host's target unless
+    // `CARGO_BUILD_TARGET` names another, so two selections can resolve
+    // different closures from the same files. The build stamp records that
+    // variable, and the graph key must agree: a target change that reused the
+    // old record would leave the new target's packages outside the
+    // declaration, and their eviction would pass the gate.
+    let host = record_key(&inputs_with_target(None)?)?;
+    let selected = record_key(&inputs_with_target(Some("x86_64-unknown-linux-gnu"))?)?;
+
+    assert_ne!(
+        host, selected,
+        "the record key must change when the target selection changes"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn the_record_key_covers_a_target_specification_edit(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // A path-valued `CARGO_BUILD_TARGET` names a specification file, and
+    // Cargo resolves it against the fixture directory. Editing that file
+    // changes the graph without changing its path, so the key must cover the
+    // file's contents as well as the selection's spelling.
+    let scratch = scratch?;
+    let directory = Dir::open_ambient_dir(fixture_root(&scratch)?, ambient_authority())?;
+    directory.write(
+        "target.json",
+        br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
+    )?;
+    let specification = fixture_root(&scratch)?.join("target.json");
+    let first = record_key(&inputs_with_target(Some(specification.as_str()))?)?;
+
+    directory.write(
+        "target.json",
+        br#"{"llvm-target":"aarch64-unknown-linux-gnu"}"#,
+    )?;
+    let second = record_key(&inputs_with_target(Some(specification.as_str()))?)?;
+
+    assert_ne!(
+        first, second,
+        "the record key must change when a target specification's contents change"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn the_metadata_command_carries_the_fixture_environment(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The query must resolve the graph the fixture build resolves, so it runs
+    // in the build's filtered environment rather than this process's. The
+    // command is asserted rather than spawned: the environment it would
+    // receive is exactly the question, and no Cargo is needed to answer it.
+    let scratch = scratch?;
+    let target = scratch.path().join("target");
+    let environment = nested_cargo::env_from_vars(
+        vec![
+            (
+                OsString::from("CARGO_HOME"),
+                scratch.path().as_os_str().to_owned(),
+            ),
+            (
+                OsString::from("CARGO_MAKEFLAGS"),
+                OsString::from("stale-jobserver"),
+            ),
+        ],
+        Some(&target),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let command = metadata_command(&environment, Path::new("/fixture"));
+
+    assert_eq!(
+        command.get_program(),
+        OsStr::new(env!("CARGO")),
+        "the query must run the Cargo the fixture build runs"
+    );
+    let variables: BTreeMap<OsString, Option<OsString>> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_owned(), value.map(OsStr::to_owned)))
+        .collect();
+    assert_eq!(
+        variables.get(OsStr::new("CARGO_HOME")),
+        Some(&Some(scratch.path().as_os_str().to_owned())),
+        "the fixture's Cargo home must reach the query"
+    );
+    assert!(
+        !variables.contains_key(OsStr::new("CARGO_MAKEFLAGS")),
+        "the outer jobserver must be stripped before the query starts"
+    );
+    assert_eq!(
+        variables.get(OsStr::new("CARGO_TARGET_DIR")),
+        Some(&Some(target.as_os_str().to_owned())),
+        "the query must see the same target root as the fixture build"
+    );
+
+    let arguments: Vec<&OsStr> = command.get_args().collect();
+    for expected in [
+        OsStr::new("metadata"),
+        OsStr::new("--locked"),
+        OsStr::new("--offline"),
+        OsStr::new("--manifest-path"),
+    ] {
+        assert!(
+            arguments.contains(&expected),
+            "the query arguments must contain {expected:?}: {arguments:?}"
+        );
+    }
+    let manifest = Path::new("/fixture").join("Cargo.toml");
+    assert!(
+        arguments
+            .iter()
+            .any(|argument| Path::new(*argument) == manifest),
+        "the query must name the fixture manifest: {arguments:?}"
+    );
+    Ok(())
+}
