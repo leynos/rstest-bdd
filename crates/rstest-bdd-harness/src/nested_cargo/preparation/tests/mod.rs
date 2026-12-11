@@ -122,6 +122,15 @@ fn environment_in(target: &Path) -> std::io::Result<NestedCargoEnv> {
                 std::env::temp_dir().join("parent.profraw").into_os_string(),
             ),
             ("PATH".into(), "/usr/bin".into()),
+            // The toolchain resolver refuses an environment that names no
+            // Cargo home, and every case should be independent of the host's
+            // real configuration. An absent directory contributes nothing.
+            (
+                "CARGO_HOME".into(),
+                std::env::temp_dir()
+                    .join("nested-cargo-test-home")
+                    .into_os_string(),
+            ),
         ],
         Some(target),
         ProfileDestination::Caller,

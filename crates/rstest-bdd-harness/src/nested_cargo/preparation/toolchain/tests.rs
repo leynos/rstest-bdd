@@ -349,7 +349,13 @@ mod hand_off {
         let compiler = root.join("rustc");
         write_script(&compiler, "exec sleep 30")?;
         let environment = env_from_vars(
-            vec![("RUSTC".into(), compiler.into_os_string())],
+            vec![
+                ("RUSTC".into(), compiler.into_os_string()),
+                (
+                    "CARGO_HOME".into(),
+                    root.join("cargo-home").into_os_string(),
+                ),
+            ],
             Some(&root.join("target")),
             ProfileDestination::Caller,
         )?;

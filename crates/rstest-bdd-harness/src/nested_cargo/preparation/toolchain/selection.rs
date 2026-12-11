@@ -9,11 +9,20 @@
 //! 3. `build.rustc` in the nearest Cargo configuration file the build reads.
 //!
 //! Only when none of them selects a compiler does the probe fall back to the
-//! `rustc` shipped beside the Cargo being run. Probing that fallback while the
-//! build runs a compiler selected by one of the other mechanisms leaves a stamp
+//! `rustc` shipped beside the Cargo being run. That fallback is the probe's own
+//! choice for identifying a normal installation; it is not a claim about
+//! Cargo's general selection, which resolves a bare `rustc` through `PATH`
+//! (subject to its rustup optimisation). Probing the sibling while the build
+//! runs a compiler selected by one of the mechanisms above would leave a stamp
 //! naming a compiler the build never used, so replacing the real compiler at
 //! its path leaves the recorded identity unchanged — the unsoundness this
 //! resolution exists to remove.
+//!
+//! A selector value Cargo cannot read as UTF-8 is ignored, because Cargo's
+//! environment snapshot keeps only UTF-8 entries and its tool lookup falls
+//! through to the configuration. The configuration hierarchy is parsed in full
+//! even when an environment selector wins, because Cargo loads every
+//! applicable file and fails on a malformed one.
 //!
 //! A relative environment value is resolved against the directory the nested
 //! build runs in. A relative configuration value is resolved against the
@@ -55,6 +64,16 @@ const RUSTC_NAME: &str = "rustc";
 /// not from this process's environment, so a variable the child will not see
 /// cannot decide what the probe identifies.
 ///
+/// Cargo's environment snapshot keeps only entries whose value is valid UTF-8,
+/// and its tool lookup ignores a non-UTF-8 `RUSTC` and falls through to the
+/// configuration. A non-UTF-8 selector value is therefore ignored here too;
+/// accepting it would identify a compiler the build never runs.
+///
+/// The configuration hierarchy is read even when an environment selector
+/// wins, because Cargo loads every applicable file and a malformed one fails
+/// the build. Reporting it only when the configuration decides the compiler
+/// would let the probe write a stamp for a build that cannot start.
+///
 /// # Errors
 ///
 /// Returns the error when a Cargo configuration file that applies cannot be
@@ -65,16 +84,24 @@ pub(super) fn compiler_program(
     environment: &NestedCargoEnv,
     working_directory: &Path,
 ) -> io::Result<PathBuf> {
-    if let Some(configured) = environment.get(RUSTC_KEY) {
+    let configured = configured_compiler(environment, working_directory)?;
+    if let Some(configured) = utf8_selector(environment.get(RUSTC_KEY)) {
         return Ok(resolve_compiler_path(configured, working_directory));
     }
-    if let Some(configured) = environment.get(CARGO_BUILD_RUSTC_KEY) {
+    if let Some(configured) = utf8_selector(environment.get(CARGO_BUILD_RUSTC_KEY)) {
         return Ok(resolve_compiler_path(configured, working_directory));
     }
-    if let Some(configured) = configured_compiler(environment, working_directory)? {
-        return Ok(configured);
-    }
-    Ok(default_compiler())
+    Ok(configured.unwrap_or_else(default_compiler))
+}
+
+/// A selector value Cargo can read.
+///
+/// Cargo's configuration environment snapshot keeps only UTF-8 entries, and
+/// its `maybe_get_tool` calls `to_str` on `RUSTC`; a non-UTF-8 value is absent
+/// as far as selection is concerned. Filtering here rather than erroring
+/// reproduces that fall-through.
+fn utf8_selector(value: Option<&OsStr>) -> Option<&OsStr> {
+    value.filter(|value| value.to_str().is_some())
 }
 
 /// The compiler selected by a configuration file Cargo reads, if any.
@@ -84,33 +111,40 @@ pub(super) fn compiler_program(
 /// `CARGO_HOME` rather than this process's: a fixture may redirect its Cargo
 /// home, and the configuration there is part of what its build reads.
 ///
-/// The first file that defines `build.rustc` wins. [`effective_cargo_configs_from_with`]
-/// reports the files in Cargo's precedence order and already resolves which of
-/// the two accepted names applies in each directory.
+/// The first file that defines `build.rustc` wins, but every applicable file is
+/// parsed. Cargo loads the whole hierarchy, so a malformed ancestor must be an
+/// error even when a nearer file supplies the value; stopping at the first
+/// match would let the probe record a compiler for a build that cannot load
+/// its configuration.
+///
+/// [`effective_cargo_configs_from_with`] reports the files in Cargo's
+/// precedence order and already resolves which of the two accepted names
+/// applies in each directory.
 ///
 /// # Errors
 ///
-/// As [`build_rustc_in`].
+/// As [`build_rustc_in`], plus [`child_cargo_home`] when the environment names
+/// no Cargo home.
 fn configured_compiler(
     environment: &NestedCargoEnv,
     working_directory: &Path,
 ) -> io::Result<Option<PathBuf>> {
-    let cargo_home = child_cargo_home(environment, working_directory);
+    let cargo_home = child_cargo_home(environment, working_directory)?;
     let configs = effective_cargo_configs_from_with(
         working_directory,
         working_directory,
         cargo_home.as_deref().map(Path::as_os_str),
     )?;
+    let mut selected = None;
     for config in configs {
         let Some(configured) = build_rustc_in(&config)? else {
             continue;
         };
-        return Ok(Some(resolve_compiler_path(
-            &configured,
-            config_anchor(&config),
-        )));
+        if selected.is_none() {
+            selected = Some(resolve_compiler_path(&configured, config_anchor(&config)));
+        }
     }
-    Ok(None)
+    Ok(selected)
 }
 
 /// The Cargo home the nested build resolves.
@@ -118,25 +152,75 @@ fn configured_compiler(
 /// `CARGO_HOME` is read from the child environment, and a relative value is
 /// re-rooted against the directory that build runs in, exactly as Cargo does.
 /// When the variable is absent or empty, the default is the child's home
-/// directory — the filtered environment may carry a different `HOME` — falling
-/// back to this process's, which is also where the passwd entry lives.
-fn child_cargo_home(environment: &NestedCargoEnv, working_directory: &Path) -> Option<PathBuf> {
-    resolve_cargo_home(working_directory, environment.get(CARGO_HOME_KEY), || {
-        child_home(environment)
-    })
+/// directory.
+///
+/// # Errors
+///
+/// Returns an error when the child names neither `CARGO_HOME` nor its platform
+/// home variable and this process also has no home variable to stand in. The
+/// child would then fall back to its account entry, which this process cannot
+/// read; guessing from an unrelated home could select a different compiler.
+fn child_cargo_home(
+    environment: &NestedCargoEnv,
+    working_directory: &Path,
+) -> io::Result<Option<PathBuf>> {
+    if let Some(explicit) = environment
+        .get(CARGO_HOME_KEY)
+        .filter(|value| !value.is_empty())
+    {
+        return Ok(resolve_cargo_home(
+            working_directory,
+            Some(explicit),
+            || None,
+        ));
+    }
+    Ok(child_home(environment)?.map(|home| home.join(".cargo")))
 }
 
 /// The home directory the nested build reads.
 ///
-/// The child's own platform variable is preferred because the filtered
-/// environment is what the build sees; the process's home is the fallback for
-/// an environment that omitted it, and `std::env::home_dir` also supplies the
-/// passwd entry on Unix.
-fn child_home(environment: &NestedCargoEnv) -> Option<PathBuf> {
-    environment
+/// The child's own platform variable is authoritative because the filtered
+/// environment is what the build sees. On Windows, Cargo falls back to the OS
+/// profile folder, which [`std::env::home_dir`] returns for this account and
+/// the child shares. On Unix, Cargo falls back to the child's passwd entry,
+/// which this process cannot read; when the child omits the variable and this
+/// process has one, the two accounts can differ, so the resolution refuses
+/// rather than choosing the wrong configuration tree. When this process also
+/// has no home variable, [`std::env::home_dir`] resolves the same passwd entry
+/// the child would.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] on the Unix case above, naming the
+/// variables the environment must supply.
+#[cfg(windows)]
+fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
+    Ok(environment
         .get(HOME_KEY)
         .map(PathBuf::from)
-        .or_else(std::env::home_dir)
+        .or_else(std::env::home_dir))
+}
+
+/// See the Windows variant for the platform rule.
+///
+/// # Errors
+///
+/// As the Windows variant.
+#[cfg(not(windows))]
+fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
+    if let Some(home) = environment.get(HOME_KEY) {
+        return Ok(Some(PathBuf::from(home)));
+    }
+    if std::env::var_os(HOME_KEY).is_none() {
+        return Ok(std::env::home_dir());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "the nested environment sets neither {CARGO_HOME_KEY} nor {HOME_KEY}, so Cargo's \
+             configuration home cannot be reproduced; set one of them for the nested build"
+        ),
+    ))
 }
 
 /// Read `build.rustc` from one configuration file.
@@ -227,9 +311,9 @@ fn default_compiler() -> PathBuf {
 /// An absolute path is returned unchanged. A relative one that names a
 /// location is joined to `base`: the nested build's directory for an
 /// environment value, or the configuration's anchor for a configuration value.
-/// A bare program name — one with no path separator, which Cargo also searches
+/// A bare program name — one with neither path separator, which Cargo searches
 /// through `PATH` — is left alone so that lookup happens in the environment the
-/// probe inherits rather than being turned into a path that does not exist.
+/// probe receives rather than being turned into a path that does not exist.
 pub(super) fn resolve_compiler_path(configured: &OsStr, base: &Path) -> PathBuf {
     let path = Path::new(configured);
     if path.is_absolute() || !names_a_location(path) {
@@ -240,14 +324,13 @@ pub(super) fn resolve_compiler_path(configured: &OsStr, base: &Path) -> PathBuf 
 
 /// Whether `path` names a location rather than a bare program name.
 ///
-/// Cargo treats a value with no path separator as a name to search for on
-/// `PATH`. [`Path::parent`] is empty for such a name and non-empty for
-/// `./tools/rustc` or `tools/rustc`, so it is the check that distinguishes the
-/// two without looking at the platform's separator.
-fn names_a_location(path: &Path) -> bool {
-    path.parent()
-        .is_some_and(|parent| !parent.as_os_str().is_empty())
-}
+/// Cargo treats a value as relative when it contains either separator — `/` or
+/// `\` — and joins it to the command's directory. A value with neither is a
+/// name to search for on `PATH`. Checking both separators on every platform
+/// matches Cargo exactly; [`Path::parent`] would call a Unix path containing a
+/// backslash a bare name and search `PATH` for a file Cargo runs from the
+/// working directory.
+fn names_a_location(path: &Path) -> bool { path.to_string_lossy().contains(['/', '\\']) }
 
 /// The compiler's file name, carrying Cargo's own extension.
 ///

@@ -136,13 +136,15 @@ struct Scene<'a> {
 
 /// Run one `-vV` probe under `scene`.
 ///
-/// The build-relevant variables are overlaid onto the inherited environment
-/// rather than replacing it. Overlaying is what makes the probe identify the
-/// *child's* compiler: `RUSTC` and `RUSTUP_TOOLCHAIN` from `environment` win,
-/// which is the whole question being asked. Clearing instead would also drop
-/// `HOME`/`USERPROFILE`, which a `rustup` shim reads to find its toolchains, so
-/// a host that installs through `rustup` would fail to identify a compiler the
-/// nested build runs perfectly well.
+/// The probe receives exactly the filtered environment the nested build
+/// receives: [`NestedCargoEnv::apply_to`] clears the inherited one first. That
+/// is what makes it identify the *child's* compiler. A variable this process
+/// happens to set but the child will not see — `RUSTC`, `RUSTUP_TOOLCHAIN`, a
+/// `PATH` entry — must not decide what is probed, and a variable the child
+/// omits must not be supplied from here. `HOME`/`USERPROFILE` are usually in
+/// the filtered environment, so a `rustup` shim still finds its toolchains; if
+/// the child omits them, Cargo's child omits them too, and the probe matches
+/// that rather than reading an unrelated home.
 ///
 /// The probe runs from `working_directory`, the directory the nested build
 /// runs in, for the same reason: Cargo resolves a relative `RUSTC` and a
@@ -172,9 +174,7 @@ fn probe(
     if let Some(directory) = probe_directory(scene.working_directory) {
         command.current_dir(directory);
     }
-    for (key, value) in scene.environment.iter() {
-        command.env(key, value);
-    }
+    scene.environment.apply_to(&mut command);
     // Bounded rather than `output()`, because these probes run inside every
     // timed test body: `lifecycle` asks for the identity on each gate. A
     // `rustup` shim that resolves its toolchain over the network, or a

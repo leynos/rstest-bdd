@@ -17,16 +17,31 @@ use std::{
 use super::compiler_program;
 use crate::nested_cargo::{NestedCargoEnv, ProfileDestination, env_from_vars};
 
-/// A filtered environment containing exactly `vars`.
+/// A filtered environment containing exactly `vars`, plus an isolated home.
 ///
 /// The children here never build, so the target directory is synthetic but
 /// absolute: [`env_from_vars`] requires one, and a relative value would be
 /// resolved against whatever directory the test process happens to have.
+///
+/// A `CARGO_HOME` under the temporary directory is supplied unless the case
+/// names one. The resolver refuses an environment that names no home, because
+/// Cargo's own default would come from the child's account entry; the isolated
+/// home also keeps the host's real Cargo configuration out of every case.
 fn environment(vars: &[(&str, &OsStr)]) -> io::Result<NestedCargoEnv> {
+    let mut pairs: Vec<(OsString, OsString)> = vars
+        .iter()
+        .map(|(key, value)| (OsString::from(*key), value.to_os_string()))
+        .collect();
+    if !pairs.iter().any(|(key, _)| key == "CARGO_HOME") {
+        pairs.push((
+            OsString::from("CARGO_HOME"),
+            std::env::temp_dir()
+                .join("selection-cargo-home")
+                .into_os_string(),
+        ));
+    }
     env_from_vars(
-        vars.iter()
-            .map(|(key, value)| (OsString::from(*key), value.to_os_string()))
-            .collect(),
+        pairs,
         Some(&std::env::temp_dir().join("selection-target")),
         ProfileDestination::Caller,
     )
@@ -263,3 +278,54 @@ fn a_dotted_build_rustc_key_is_read_like_a_table_value() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_malformed_configuration_is_reported_even_when_rustc_selects() -> io::Result<()> {
+    // Cargo loads its configuration hierarchy before it resolves the compiler,
+    // so a malformed applicable file fails the build even when `RUSTC` names
+    // the compiler. Returning early on the selector would let the probe record
+    // an identity for a build that cannot start.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "[build\n")?;
+    let environment = environment(&[("RUSTC", OsStr::new("from-rustc"))])?;
+
+    let error = compiler_program(&environment, &root)
+        .expect_err("a malformed configuration must refuse even with RUSTC set");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot parse Cargo configuration"),
+        "the refusal must name the parse failure, got: {error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_malformed_ancestor_is_reported_after_a_nearer_file_selects() -> io::Result<()> {
+    // The nearest file wins the key, but Cargo still reads every ancestor, so
+    // a malformed one fails the build. Stopping at the first match would hide
+    // that failure and record a compiler the build never runs.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "[build\n")?;
+    write_config(
+        &root.join("nested"),
+        "config.toml",
+        "[build]\nrustc = \"near-compiler\"\n",
+    )?;
+    let nested = root.join("nested/deeper");
+    fs::create_dir_all(&nested)?;
+    let environment = environment(&[])?;
+
+    let error = compiler_program(&environment, &nested)
+        .expect_err("a malformed ancestor must refuse after a nearer file selects");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot parse Cargo configuration"),
+        "the refusal must name the parse failure, got: {error}"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+mod platform;

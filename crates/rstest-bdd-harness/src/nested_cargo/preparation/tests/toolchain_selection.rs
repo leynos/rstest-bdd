@@ -3,33 +3,41 @@
 //! The toolchain cases assert the recorded identity; these assert the decision
 //! that identity exists to drive. A family is prepared, the compiler the build
 //! would run is replaced in place without changing its path or any recorded
-//! selector, and the gate must refuse the stamp the preparation just wrote.
-//! Checking only the resolved path or the configuration text would miss the
-//! defect, because neither changes here.
+//! selector, and both the build-capable gate and the read-only admission query
+//! must refuse the stamp the preparation just wrote. Checking only the resolved
+//! path or the configuration text would miss the defect, because neither
+//! changes here.
 //!
-//! The shims are shell scripts, so the cases are Unix-only.
+//! Each case names all three selectors and an isolated `CARGO_HOME`, so the
+//! host's configuration cannot decide what is probed and every selection route
+//! reaches the same real shim. The shims are shell scripts, so the cases are
+//! Unix-only.
 
 #![cfg(unix)]
 
-use std::{fs, io, path::Path};
+use std::{ffi::OsString, fs, io, path::Path};
 
 use rstest::rstest;
 
 use super::{populate_profile, preparation};
 use crate::nested_cargo::{
+    Admission,
     Preparation,
     PreparationOutcome,
     PreparationSummary,
     ProfileDestination,
+    admit,
     ensure_prepared_building,
     env_from_vars,
     preparation::test_shims::write_compiler,
     prepare_now,
 };
 
-/// A selector whose value stays the same while the compiler at its path changes.
+/// One of the three ways Cargo selects a compiler.
 #[derive(Clone, Copy)]
 enum Selector {
+    /// The direct `RUSTC` environment variable.
+    Rustc,
     /// The environment form of `build.rustc`.
     CargoBuildRustc,
     /// A `build.rustc` value in the family's own configuration.
@@ -38,18 +46,25 @@ enum Selector {
 
 impl Selector {
     /// A prepared family rooted at `root`, selecting `compiler` this way.
+    ///
+    /// `CARGO_HOME` points below `root`, so the host's Cargo configuration is
+    /// outside the walk and the resolver never needs the process's home.
     fn family(self, root: &Path, compiler: &Path) -> io::Result<Preparation> {
         let target = root.join("target");
         populate_profile(&target)?;
+        let with_home = |mut vars: Vec<(OsString, OsString)>| {
+            vars.push((
+                "CARGO_HOME".into(),
+                root.join("cargo-home").into_os_string(),
+            ));
+            env_from_vars(vars, Some(&target), ProfileDestination::Caller)
+        };
         let environment = match self {
-            Self::CargoBuildRustc => env_from_vars(
-                vec![(
-                    "CARGO_BUILD_RUSTC".into(),
-                    compiler.as_os_str().to_os_string(),
-                )],
-                Some(&target),
-                ProfileDestination::Caller,
-            )?,
+            Self::Rustc => with_home(vec![("RUSTC".into(), compiler.as_os_str().to_os_string())])?,
+            Self::CargoBuildRustc => with_home(vec![(
+                "CARGO_BUILD_RUSTC".into(),
+                compiler.as_os_str().to_os_string(),
+            )])?,
             Self::Configuration => {
                 let cargo = root.join(".cargo");
                 fs::create_dir_all(&cargo)?;
@@ -57,7 +72,7 @@ impl Selector {
                     cargo.join("config.toml"),
                     "[build]\nrustc = \"tools/rustc\"\n",
                 )?;
-                env_from_vars(vec![], Some(&target), ProfileDestination::Caller)?
+                with_home(Vec::new())?
             }
         };
         preparation(root, &environment, "v", "hash")
@@ -65,6 +80,7 @@ impl Selector {
 }
 
 #[rstest]
+#[case::rustc(Selector::Rustc)]
 #[case::cargo_build_rustc(Selector::CargoBuildRustc)]
 #[case::configuration(Selector::Configuration)]
 fn a_compiler_replaced_in_place_refuses_the_stamp(#[case] selector: Selector) -> io::Result<()> {
@@ -83,12 +99,22 @@ fn a_compiler_replaced_in_place_refuses_the_stamp(#[case] selector: Selector) ->
     // the gate's artefact checks describe a tree it can vouch for.
     prepare_now(&family, || Ok(PreparationSummary::default()))?;
     assert_eq!(
+        admit(&family, true)?,
+        Admission::Reusable,
+        "the read-only query must accept the fresh stamp"
+    );
+    assert_eq!(
         ensure_prepared_building(&family, true, || panic!("a fresh stamp must be reused"))?,
         PreparationOutcome::Reused,
         "the control must show the stamp accepted before the replacement"
     );
 
     write_compiler(&compiler, "two")?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the stamp invalidated by the replacement"
+    );
     let error =
         ensure_prepared_building(&family, true, || panic!("a timed test must never prepare"))
             .expect_err("a compiler replaced at the same path must invalidate the stamp");
