@@ -18,14 +18,15 @@ use rstest_bdd_harness::nested_cargo;
 
 use super::{
     super::{
-        live::metadata_command,
-        record::{HOST_ENV, compose_key, ensure_key_stable_with},
+        live::{metadata_command, resolve_live},
+        record::{HOST_ENV, KeyParts, compose_key, ensure_key_stable_with},
         record_key,
     },
     fixture_root,
     inputs_with_target,
     scratch,
 };
+use crate::preparation::budget::Budget;
 
 #[rstest]
 fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
@@ -216,6 +217,41 @@ fn the_metadata_command_carries_the_fixture_environment(
     Ok(())
 }
 
+#[rstest]
+fn a_spent_budget_refuses_before_the_closure_query_starts() -> eyre::Result<()> {
+    // The cap that spends the timed gate's budget lives in `resolve_live`, not
+    // in a test-supplied acquisition. A zero deadline must refuse before Cargo
+    // is started, and the refusal must name the query it declined to run.
+    let inputs = inputs_with_target(None)?;
+    let budget = Budget {
+        deadline: nested_cargo::Deadline::starting_now(std::time::Duration::ZERO),
+        query_limit: super::super::super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
+    };
+    let error = resolve_live(&inputs.0, budget).expect_err("a spent budget must refuse");
+    let text = format!("{error:#}");
+
+    assert!(
+        text.contains("fixture dependency closure"),
+        "the refusal must name the command it declined to start: {text}"
+    );
+    assert!(
+        !text.contains("cargo tree"),
+        "a spent budget must not report the query as having run and failed: {text}"
+    );
+    Ok(())
+}
+
+/// Compose a key for a fixed host, so a property case reads as its parts.
+fn composed(inputs: &str, target: &str, environment: &str, specification: Option<&str>) -> String {
+    compose_key(KeyParts {
+        inputs,
+        target,
+        host: "linux/x86_64/gnu",
+        environment,
+        specification,
+    })
+}
+
 proptest! {
     /// Distinct source digests must never compose the same key.
     #[test]
@@ -225,8 +261,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            compose_key(&first, "host", "linux/x86_64/gnu", None),
-            compose_key(&second, "host", "linux/x86_64/gnu", None)
+            composed(&first, "host", "env", None),
+            composed(&second, "host", "env", None)
         );
     }
 
@@ -238,8 +274,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            compose_key("inputs", &first, "linux/x86_64/gnu", None),
-            compose_key("inputs", &second, "linux/x86_64/gnu", None)
+            composed("inputs", &first, "env", None),
+            composed("inputs", &second, "env", None)
         );
     }
 
@@ -251,8 +287,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&first)),
-            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&second))
+            composed("inputs", "host", "env", Some(&first)),
+            composed("inputs", "host", "env", Some(&second))
         );
     }
 
@@ -260,8 +296,21 @@ proptest! {
     #[test]
     fn a_specification_always_changes_the_key(specification in ".{0,32}") {
         prop_assert_ne!(
-            compose_key("inputs", "host", "linux/x86_64/gnu", None),
-            compose_key("inputs", "host", "linux/x86_64/gnu", Some(&specification))
+            composed("inputs", "host", "env", None),
+            composed("inputs", "host", "env", Some(&specification))
+        );
+    }
+
+    /// Distinct build environments must never compose the same key.
+    #[test]
+    fn distinct_environments_never_share_a_key(
+        first in ".{0,32}",
+        second in ".{0,32}",
+    ) {
+        prop_assume!(first != second);
+        prop_assert_ne!(
+            composed("inputs", "host", &first, None),
+            composed("inputs", "host", &second, None)
         );
     }
 }

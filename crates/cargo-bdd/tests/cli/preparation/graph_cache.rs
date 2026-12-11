@@ -21,8 +21,8 @@
 //! Under plain `cargo test`, where lazy preparation is the documented
 //! behaviour, the miss resolves the graph live and stores the result.
 //!
-//! The record's grammar and key live in the `record` submodule; the live
-//! queries that produce a miss's answer live in `live`.
+//! The record's key lives in the `record` submodule, its file I/O in
+//! `record::io`, and the live queries that produce a miss's answer in `live`.
 
 use std::path::Path;
 
@@ -143,6 +143,27 @@ pub(super) fn load_or_refresh(
         record::ensure_key_stable(&key, inputs)?;
         Ok(graph)
     })
+}
+
+/// Resolve the graph live and store it, without consulting the cache.
+///
+/// The preparation test is the warm-up, so it always resolves under its own
+/// budget. The key cannot name every input — a global toolchain change, for
+/// example — and a preparation that reused a cached record for such a change
+/// would leave a stale declaration behind the new stamp. Resolving here makes
+/// the record match the environment the build is about to run in.
+///
+/// # Errors
+///
+/// As [`live::resolve_live`], [`record_key`], [`record::ensure_key_stable`] and
+/// [`store`].
+pub(super) fn refresh(inputs: &Inputs, budget: Budget) -> Result<FixtureGraph> {
+    let target_root = utf8_root(&inputs.1)?;
+    let key = record_key(inputs)?;
+    let graph = live::resolve_live(&inputs.0, budget)?;
+    record::ensure_key_stable(&key, inputs)?;
+    store(&target_root, &key, &graph)?;
+    Ok(graph)
 }
 
 /// The target root as a UTF-8 path, for the capability-scoped record I/O.

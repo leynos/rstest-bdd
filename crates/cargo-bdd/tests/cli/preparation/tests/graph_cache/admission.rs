@@ -181,14 +181,13 @@ fn a_record_from_an_older_format_is_a_miss(
 ) -> eyre::Result<()> {
     // The format field lets a later change retire an old shape without a
     // migration step: the record is a miss, and the next preparation rewrites
-    // it in the current shape.
+    // it in the current shape. The body here deliberately omits every field
+    // the current shape needs, so the case fails if the version is checked
+    // only after the whole record is deserialized.
     let scratch = scratch?;
     let root = fixture_root(&scratch)?;
     let stale = serde_json::json!({
         "format": 0,
-        "inputs": "inputs",
-        "closure": ["old"],
-        "metadata_json": "{}",
     });
     write_raw(&scratch, &serde_json::to_vec(&stale)?)?;
 

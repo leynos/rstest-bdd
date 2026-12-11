@@ -64,7 +64,9 @@ assertion about the candidate, but it still failed the local commit gate.
    variable as part of the build environment. When the variable names a
    target-specification file, the file's contents are hashed into the key too,
    because editing the specification changes the graph without changing its
-   path.
+   path. A digest of the filtered build environment is part of the key as well:
+   a different compiler or flags can change the resolved target's cfg set, and
+   the workspace `rust-toolchain.toml` is hashed with the other build inputs.
 
 ## Decision outcome
 
@@ -97,6 +99,9 @@ which now also writes the record.
   timeout more slowly; the primary nextest gate refuses before querying.
 - A cache hit still hashes the family inputs, as the stamp gate already did.
   The hash is not additional I/O in a path that already paid it.
+- The preparation always re-resolves the graph, so a change the key cannot
+  name — a global rustup default, for example — is reflected in the record on
+  the next successful warm-up rather than reused from a cache hit.
 - The key covers target selection expressed by `CARGO_BUILD_TARGET` and the
   Cargo configuration files themselves. A target-specification file referenced
   by `build.target` inside a configuration is not hashed: editing that file in

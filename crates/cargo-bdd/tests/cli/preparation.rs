@@ -128,12 +128,16 @@ pub(super) fn family_roots() -> Result<Vec<PathBuf>> {
     // workspace compiles while leaving the fixture tree untouched; without them
     // the stamp would survive such an edit and the timed test would rebuild the
     // changed crates inside its own limit.
+    // rustup resolves the toolchain from the nested build's working directory
+    // upward, so the workspace toolchain file selects the compiler the build
+    // runs. It is an input for the same reason the manifests are.
     let workspace = super::workspace_root();
     let mut roots = vec![
         fixture_dir(),
         workspace.join("Cargo.toml"),
         workspace.join("Cargo.lock"),
         workspace.join("crates"),
+        workspace.join("rust-toolchain.toml"),
     ];
     // Cargo discovers the workspace configuration from the nested build's
     // working directory, so the development profile options and the Linux
@@ -303,11 +307,11 @@ fn nested_fixture_preparation() -> Result<()> {
     let period = nested_cargo::PREPARATION_COMMAND_TIMEOUT;
     let inputs = cli_preparation()?;
     let preparation_budget = budget::Budget::starting_now(period);
-    // This test is the warm-up, so a miss or a stale record may be resolved
-    // here; passing `false` says that lazy preparation is allowed. A matching
-    // record is a local file read, so the ordinary run spawns no graph query
-    // at all after the Make target has prepared once.
-    let graph = graph_cache::load_or_refresh(&inputs, preparation_budget, false)?;
+    // This test is the warm-up, so it always resolves the graph under its
+    // own budget. The key cannot name every input — a global toolchain change,
+    // for example — and a preparation that reused a record for such a change
+    // would leave a stale declaration behind the new stamp.
+    let graph = graph_cache::refresh(&inputs, preparation_budget)?;
     let (preparation, child_env, deadline) = budget::described_from_units(
         inputs,
         preparation_budget,

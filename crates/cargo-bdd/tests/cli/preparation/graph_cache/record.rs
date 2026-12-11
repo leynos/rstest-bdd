@@ -1,48 +1,27 @@
-//! The cached graph's on-disk record and admission key.
+//! The cached graph's admission key.
 //!
-//! A record is a small JSON file under the target root. It carries the
-//! admission key it was written for, the fixture's tree closure and the raw
-//! `cargo metadata` output. Reading is deliberately strict: a matching key and
-//! format admit the record, anything else is a miss, and a file that cannot be
-//! parsed is an error with a recovery, because silently discarding the
-//! evidence would be worse than refusing.
+//! The record is a small JSON file under the target root. Its key identifies
+//! the exact fixture graph the queries would resolve: the family input hash,
+//! the target selection, the host identity and a digest of the filtered build
+//! environment, plus a named target specification's contents. The file's
+//! grammar and I/O live in the `io` submodule; this module composes and
+//! validates the key.
 
 use std::{
-    io,
+    collections::hash_map::DefaultHasher,
+    hash::{Hash as _, Hasher as _},
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
 };
 
-use camino::Utf8Path;
-use cap_std::{ambient_authority, fs_utf8::Dir};
-use eyre::{Context, Result};
+use eyre::Result;
 use rstest_bdd_harness::nested_cargo;
-use serde::{Deserialize, Serialize};
 
-use super::{
-    super::{budget::Inputs, fixture_dir},
-    FixtureGraph,
-};
+use super::super::{budget::Inputs, fixture_dir};
 
-/// The file the record is stored in, below the target root.
-///
-/// The `rstest-bdd-` infix keeps it apart from Cargo's own entries without
-/// colliding with the build stamp's `.rstest-bdd-prepared` suffix.
-pub(super) const GRAPH_FILE: &str = ".cargo-bdd-cli.rstest-bdd-graph.json";
+#[path = "record/io.rs"]
+mod io;
 
-/// The record's own format version.
-///
-/// A record written in an older shape is a miss rather than a parse failure:
-/// the next preparation rewrites it.
-const FORMAT_VERSION: u32 = 1;
-
-/// Distinguishes temporary files written by threads of one process.
-///
-/// Plain `cargo test` runs the cases of a binary on several threads, and two
-/// of them can miss and resolve the graph at once. A temporary name carrying
-/// only the process id would then have them truncate each other's file and
-/// race the rename; the counter gives each write its own sibling.
-static TEMPORARY_WRITES: AtomicU64 = AtomicU64::new(0);
+pub(in crate::preparation) use io::{GRAPH_FILE, cache_miss, load, store};
 
 /// The compiler target environment the test binary was built for.
 ///
@@ -60,83 +39,6 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
     "none"
 };
 
-/// The on-disk record, with the inputs it was written for.
-#[derive(Debug, Serialize, Deserialize)]
-struct GraphRecord {
-    /// The record shape, so a future change can retire an old file.
-    format: u32,
-    /// The admission key: the family input hash and target selection.
-    inputs: String,
-    /// The fixture's tree closure, as `cargo tree` printed it.
-    closure: Vec<String>,
-    /// The raw `cargo metadata` output.
-    metadata_json: String,
-}
-
-/// Load the record written for `key`, or `None` when it is absent or stale.
-///
-/// A record whose key or format does not match is treated as absent, not as a
-/// failure: the next preparation rewrites it. A file that exists but cannot be
-/// read or parsed is an error, because reading it as absent would silently
-/// discard the evidence the timed tests were promised.
-///
-/// # Errors
-///
-/// Returns the read error when the target root or record cannot be read, and
-/// the parse error when the record is not valid JSON.
-pub(in crate::preparation) fn load(
-    target_root: &Utf8Path,
-    key: &str,
-) -> Result<Option<FixtureGraph>> {
-    let Some(record) = read_record(target_root)? else {
-        return Ok(None);
-    };
-    if record.format != FORMAT_VERSION || record.inputs != key {
-        return Ok(None);
-    }
-    Ok(Some(FixtureGraph {
-        closure: record.closure,
-        metadata_json: record.metadata_json,
-    }))
-}
-
-/// Store `graph` as the record for `key`, replacing any previous record.
-///
-/// The record is written to a temporary sibling and renamed into place, so a
-/// killed preparation never leaves a half-written graph that the timed tests
-/// would read as current.
-///
-/// # Errors
-///
-/// Returns the serialization error, and the error from creating the target
-/// root, writing the temporary file or renaming it into place.
-pub(in crate::preparation) fn store(
-    target_root: &Utf8Path,
-    key: &str,
-    graph: &FixtureGraph,
-) -> Result<()> {
-    let record = GraphRecord {
-        format: FORMAT_VERSION,
-        inputs: key.to_owned(),
-        closure: graph.closure.clone(),
-        metadata_json: graph.metadata_json.clone(),
-    };
-    let json = serde_json::to_vec(&record).wrap_err("the fixture graph record must serialize")?;
-    Dir::create_ambient_dir_all(target_root, ambient_authority())
-        .wrap_err_with(|| format!("creating the CLI fixture target root {target_root}"))?;
-    let directory = Dir::open_ambient_dir(target_root, ambient_authority())
-        .wrap_err_with(|| format!("opening the CLI fixture target root {target_root}"))?;
-    let write = TEMPORARY_WRITES.fetch_add(1, Ordering::Relaxed);
-    let temporary = format!("{GRAPH_FILE}.{}.{write}.tmp", std::process::id());
-    directory
-        .write(&temporary, &json)
-        .wrap_err_with(|| format!("writing the fixture graph in {target_root}"))?;
-    directory
-        .rename(&temporary, &directory, GRAPH_FILE)
-        .wrap_err_with(|| format!("installing the fixture graph in {target_root}"))?;
-    Ok(())
-}
-
 /// The key a record must carry to describe `inputs`.
 ///
 /// The family input hash covers the files the graph derives from; the target
@@ -150,7 +52,9 @@ pub(in crate::preparation) fn store(
 /// editing the specification changes the graph without changing its path. The
 /// build stamp already records the variable as part of the build environment;
 /// the graph key must agree, or a target change could pair a new stamp with an
-/// old declaration and leave the new target's packages unowned. A
+/// old declaration and leave the new target's packages unowned. A digest of
+/// the filtered build environment is part of the key for the same reason: a
+/// different compiler or flags can change the resolved target's cfg set. A
 /// target-specification file referenced by a configuration's `build.target`
 /// is outside this computation; the configuration that names it is hashed, so
 /// changing the selection there is caught, but editing the referenced file in
@@ -172,12 +76,31 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
         std::env::consts::ARCH
     );
     let specification = target_specification(&inputs.0)?;
-    Ok(compose_key(
-        &inputs.2,
-        &target,
-        &host,
-        specification.as_deref(),
-    ))
+    let environment = environment_digest(&inputs.0);
+    Ok(compose_key(KeyParts {
+        inputs: &inputs.2,
+        target: &target,
+        host: &host,
+        environment: &environment,
+        specification: specification.as_deref(),
+    }))
+}
+
+/// The parts an admission key is composed from.
+///
+/// A struct rather than five positional arguments: the parts belong together,
+/// and a positional call would make a target/host/environment swap compile.
+pub(in crate::preparation) struct KeyParts<'a> {
+    /// The family input hash.
+    pub(in crate::preparation) inputs: &'a str,
+    /// The target selection, or the empty string when none is named.
+    pub(in crate::preparation) target: &'a str,
+    /// The host identity the queries default to.
+    pub(in crate::preparation) host: &'a str,
+    /// The filtered build environment's digest.
+    pub(in crate::preparation) environment: &'a str,
+    /// The target-specification file's hash, when one is named.
+    pub(in crate::preparation) specification: Option<&'a str>,
 }
 
 /// Compose the admission key from its parts, escaping each one.
@@ -187,23 +110,65 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
 /// with host `y|host=z`. A key collision would let one selection's graph be
 /// admitted for another, which is the stale-declaration defect the key exists
 /// to prevent.
-pub(in crate::preparation) fn compose_key(
-    inputs: &str,
-    target: &str,
-    host: &str,
-    specification: Option<&str>,
-) -> String {
+pub(in crate::preparation) fn compose_key(parts: KeyParts<'_>) -> String {
     let mut key = format!(
-        "{}|target={}|host={}",
-        escape_key_component(inputs),
-        escape_key_component(target),
-        escape_key_component(host)
+        "{}|target={}|host={}|environment={}",
+        escape_key_component(parts.inputs),
+        escape_key_component(parts.target),
+        escape_key_component(parts.host),
+        escape_key_component(parts.environment)
     );
-    if let Some(specification) = specification {
+    if let Some(specification) = parts.specification {
         key.push_str("|specification=");
         key.push_str(&escape_key_component(specification));
     }
     key
+}
+
+/// Environment variables that can change the graph the queries resolve.
+///
+/// This is the build-relevant set the preparation stamp also fingerprints.
+/// Everything else (`NEXTEST_*`, logging filters, thread counts) is excluded:
+/// two nextest invocations — the preparation pass and the timed pass — carry
+/// different run identifiers, and hashing those would make every prepared
+/// record a miss.
+const BUILD_ENV_EXACT: [&str; 5] = [
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_INCREMENTAL",
+    "RUSTDOCFLAGS",
+    "RUSTUP_TOOLCHAIN",
+];
+
+/// Prefixes whose whole variable set can change the resolved graph.
+const BUILD_ENV_PREFIXES: [&str; 5] = [
+    "RUSTC",
+    "RUSTDOC",
+    "CARGO_BUILD_",
+    "CARGO_PROFILE_",
+    "CARGO_TARGET_",
+];
+
+/// Digest the build-relevant part of the environment the queries run with.
+///
+/// A different compiler or a flag that changes the resolved target's cfg set
+/// can change the closure without changing a fixture file. The build stamp
+/// records the same variables; including their digest here keeps a new stamp
+/// from being paired with an old declaration.
+fn environment_digest(environment: &nested_cargo::NestedCargoEnv) -> String {
+    let mut hasher = DefaultHasher::new();
+    for (key, value) in environment.iter() {
+        let name = key.to_string_lossy();
+        let relevant = BUILD_ENV_EXACT.contains(&name.as_ref())
+            || BUILD_ENV_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix));
+        if relevant {
+            key.hash(&mut hasher);
+            value.hash(&mut hasher);
+        }
+    }
+    format!("{:016x}", hasher.finish())
 }
 
 /// Escape a key component so a separator inside it cannot forge a boundary.
@@ -287,75 +252,3 @@ fn key_changed() -> eyre::Report {
         "resolved graph was not cached. Re-run `make prepare-nested-fixtures`."
     ))
 }
-
-/// The refusal a timed test produces when nextest finds no current record.
-pub(super) fn cache_miss(target_root: &Utf8Path) -> eyre::Report {
-    eyre::eyre!(
-        concat!(
-            "the cached CLI fixture graph {} was not written for the current inputs, so this ",
-            "timed test will not resolve the fixture live. Run `make prefetch-fixture-deps`, ",
-            "then `make prepare-nested-fixtures`."
-        ),
-        record_path(target_root)
-    )
-}
-
-/// Read the record from `target_root`, treating absence as no record.
-///
-/// # Errors
-///
-/// Returns the read error for a target root or record that exists but cannot
-/// be read, and the parse error for a record that is not valid JSON.
-fn read_record(target_root: &Utf8Path) -> Result<Option<GraphRecord>> {
-    let Some(directory) = open_root(target_root)? else {
-        return Ok(None);
-    };
-    let Some(text) = read_text(&directory, target_root)? else {
-        return Ok(None);
-    };
-    serde_json::from_str(&text).map(Some).map_err(|error| {
-        eyre::eyre!(
-            concat!(
-                "the cached fixture graph {} is not valid JSON: {}; delete that file, ",
-                "then run `make prefetch-fixture-deps`, then `make prepare-nested-fixtures`"
-            ),
-            record_path(target_root),
-            error
-        )
-    })
-}
-
-/// Open the target root, reporting only its absence as `None`.
-///
-/// # Errors
-///
-/// Returns the open error for a root that exists but cannot be opened.
-fn open_root(target_root: &Utf8Path) -> Result<Option<Dir>> {
-    match Dir::open_ambient_dir(target_root, ambient_authority()) {
-        Ok(directory) => Ok(Some(directory)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error)
-            .wrap_err_with(|| format!("opening the CLI fixture target root {target_root}")),
-    }
-}
-
-/// Read the record file, reporting only its absence as `None`.
-///
-/// # Errors
-///
-/// Returns the read error for a record that exists but cannot be read.
-fn read_text(directory: &Dir, target_root: &Utf8Path) -> Result<Option<String>> {
-    match directory.read_to_string(GRAPH_FILE) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).wrap_err_with(|| {
-            format!(
-                "reading the cached fixture graph {}",
-                record_path(target_root)
-            )
-        }),
-    }
-}
-
-/// The record's full path, for diagnostics.
-fn record_path(target_root: &Utf8Path) -> String { target_root.join(GRAPH_FILE).to_string() }

@@ -1432,12 +1432,12 @@ The CLI preparation also caches its fixture's resolved graph — the `cargo tree
 closure and the independent `cargo metadata` evidence — under the target root.
 Both queries take the shared package-cache lock, so the timed CLI gate and the
 ownership regression read the record instead of spawning them. The record is
-admitted only for the same input hash the stamp records and the host or target
-selection the queries used, so a source, lockfile or target change makes it
-stale together with the stamp; a miss under nextest is refused by name with the
-preparation command, and only plain `cargo test` resolves one live. A clean
-target directory evicts the record with the artefacts, and the next successful
-preparation writes it again.
+admitted only for the same input hash the stamp records, the host or target
+selection the queries used, and a digest of the build-relevant environment, so
+a source, lockfile or target change makes it stale together with the stamp; a
+miss under nextest is refused by name with the preparation command, and only
+plain `cargo test` resolves one live. A clean target directory evicts the
+record with the artefacts, and the next successful preparation writes it again.
 
 `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` selects
 `profile.local-deep-queue` for that pass, which raises the preparation period
