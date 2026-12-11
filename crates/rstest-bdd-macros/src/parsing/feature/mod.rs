@@ -25,7 +25,6 @@ cfg_if::cfg_if! {
     }
 }
 
-
 /// Step extracted from a scenario with optional arguments (data table and doc string).
 #[derive(Debug, Clone)]
 pub(crate) struct ParsedStep {
