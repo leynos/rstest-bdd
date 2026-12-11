@@ -97,3 +97,10 @@ which now also writes the record.
   timeout more slowly; the primary nextest gate refuses before querying.
 - A cache hit still hashes the family inputs, as the stamp gate already did.
   The hash is not additional I/O in a path that already paid it.
+- The key covers target selection expressed by `CARGO_BUILD_TARGET` and the
+  Cargo configuration files themselves. A target-specification file referenced
+  by `build.target` inside a configuration is not hashed: editing that file in
+  place, without changing the configuration or another hashed input, can leave
+  a record describing the previous specification. The supported lanes do not
+  use such a configuration; a selection change in the configuration itself is
+  caught by the input hash.

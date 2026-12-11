@@ -150,7 +150,11 @@ pub(in crate::preparation) fn store(
 /// editing the specification changes the graph without changing its path. The
 /// build stamp already records the variable as part of the build environment;
 /// the graph key must agree, or a target change could pair a new stamp with an
-/// old declaration and leave the new target's packages unowned.
+/// old declaration and leave the new target's packages unowned. A
+/// target-specification file referenced by a configuration's `build.target`
+/// is outside this computation; the configuration that names it is hashed, so
+/// changing the selection there is caught, but editing the referenced file in
+/// place is not.
 ///
 /// # Errors
 ///
