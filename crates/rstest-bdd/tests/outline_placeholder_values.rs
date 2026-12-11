@@ -38,6 +38,7 @@ fn substituted_values_are_kept_verbatim(journal: ContentJournal, first: String, 
     let expected_text = format!("{first} {second}");
     assert_eq!(
         journal.texts.into_inner(),
-        [expected_text.clone(), expected_text]
+        [expected_text.clone(), expected_text],
+        "the step and docstring should record the verbatim substituted values",
     );
 }
