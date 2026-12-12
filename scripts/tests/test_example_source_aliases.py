@@ -21,6 +21,7 @@ from example_alias_cases import (
     MODULE_QUALIFIED_ALIAS_SOURCE,
     MODULE_SCOPED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
+    NAMED_MODULE_ALIAS_SOURCE,
     NESTED_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
@@ -237,6 +238,12 @@ REJECTING_ALIAS_CASES = [
         UNICODE_CFG_ATTR_SOURCE,
         "crate root",
         "a Unicode alias inside cfg_attr must select the source",
+    ),
+    RejectingAliasCase(
+        "named-module-alias",
+        NAMED_MODULE_ALIAS_SOURCE,
+        "crate root",
+        "an alias re-exported through a named module must seed the rebinding",
     ),
     RejectingAliasCase(
         "facade-alias-use",

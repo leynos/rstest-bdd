@@ -313,3 +313,16 @@ use rstest_bdd::Slot;
 #[cfg_attr(test, préparer("a step"))]
 fn a_step() {}
 """
+
+NAMED_MODULE_ALIAS_SOURCE = """\
+mod steps {
+    pub use rstest_bdd::prelude::given as setup;
+}
+
+use steps::setup as arrange;
+
+#[arrange("an empty basket")]
+fn empty_basket() {
+    let _: Option<rstest_bdd::Slot<u8>> = None;
+}
+"""
