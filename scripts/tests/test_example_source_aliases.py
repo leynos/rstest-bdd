@@ -17,6 +17,7 @@ from example_import_cases import (
     PRELUDE_SOURCE,
     RENAMED_ATTRIBUTE_SOURCE,
     RENAMED_SCENARIO_MACRO_SOURCE,
+    TRANSITIVE_ALIAS_SOURCE,
     write_example,
 )
 
@@ -111,6 +112,27 @@ def test_reports_a_step_alias_resolved_through_a_grouped_self_alias(
 
     assert any("facade as `bdd`" in violation for violation in violations), (
         "`use rstest_bdd::{self as bdd};` should be reported"
+    )
+
+
+def test_reports_a_step_alias_resolved_through_a_transitive_alias(
+    tmp_path: Path,
+) -> None:
+    """Aliases of aliases still resolve to the facade before scope."""
+    write_example(
+        tmp_path,
+        "transitive-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": TRANSITIVE_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `a`" in violation for violation in violations), (
+        "the transitive facade aliases should be reported"
     )
 
 
