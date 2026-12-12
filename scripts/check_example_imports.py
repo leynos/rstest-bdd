@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Check that the workspace examples reach `rstest-bdd` through its prelude.
+Check that the workspace examples stay copyable and reach the prelude.
 
 The examples are the code users copy from, so an import that the facade makes
-unnecessary teaches the wrong shape. Roadmap 11.2.2's finish line names the
+unnecessary teaches the wrong shape, and a dependency that is not published
+leaves the copied file unresolvable. Roadmap 11.2.2's finish line names the
 prelude rather than the crate root, and these claims enforce it:
 
 * No example manifest declares ``rstest-bdd-macros``, under that name, as a
@@ -11,17 +12,19 @@ prelude rather than the crate root, and these claims enforce it:
   any dependency table including a target-specific one. This half is
   unconditional, because declaring the crate is what lets a downstream crate
   reach past the facade.
-* Every example source that writes a scenario or step attribute imports the
-  prelude, does not name the crate root, and names no macro crate. Reach is
-  matched by path rather than by statement, so a qualified attribute such as
-  ``#[rstest_bdd::given(...)]``, a raw ``rstest_bdd_macros::scenarios!(...)``
-  call, and a path through a facade alias are caught alongside the ``use``
-  forms they replace. This half is conditional: most example sources,
-  including the CLI driver, never write those attributes and are therefore out
-  of scope.
+* No example manifest renames the facade dependency. The source rule looks
+  for imports of ``rstest_bdd``, so a local key such as ``bdd`` would hide
+  every import the example makes.
+* No example manifest declares ``rstest-bdd-test-macros`` in any of those
+  spellings either. That crate is unpublished, so an example naming it teaches
+  a dependency a copied manifest cannot resolve.
+* The source-side claims live in :mod:`example_sources`: a source may name no
+  unpublished crate, and one that writes an attribute the facade provides must
+  reach the facade through the prelude alone.
 
-Both halves report when they find no subject at all. A gate whose search
-silently matches nothing would otherwise pass for the wrong reason.
+The manifest half reports when it finds no subject at all, as the source half
+does. A gate whose search silently matches nothing would otherwise pass for the
+wrong reason.
 
 Usage
 -----
@@ -30,152 +33,36 @@ python3 scripts/check_example_imports.py
 Exit codes
 ----------
 0
-    Every example reaches `rstest-bdd` through the prelude.
+    Every example reaches `rstest-bdd` through the prelude and names no
+    unpublished crate.
 1
     A manifest or source violates either claim, a file could not be read, or
     the scan found nothing to check.
 """
 
-import re
 import sys
 import tomllib
 from pathlib import Path
 
-from example_dependencies import declared_dependencies, dependency_aliases
-
-EXAMPLES = Path("examples")
-FACADE_CRATE = "rstest-bdd"
-ROOT_PREFIX = "rstest_bdd"
-MACROS_CRATE = "rstest-bdd-macros"
-# A scenario or step attribute, written bare or with any path prefix, so
-# `#[given(...)]` and `#[rstest_bdd::given(...)]` both select the file. An
-# alias prefix such as `#[bdd::given(...)]` selects it too; whether that alias
-# reaches the facade is decided by the rules below.
-STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\[(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:scenarios|scenario|given|when|then)\b"
+from example_dependencies import (
+    declared_dependencies,
+    dependency_aliases,
+    dependency_keys,
 )
-PRELUDE_IMPORT_MARKER = f"use {ROOT_PREFIX}::prelude"
-PRELUDE_REMEDY = (
-    f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
+from example_sources import (
+    EXAMPLES,
+    FACADE_CRATE,
+    MACROS_CRATE,
+    ROOT_PREFIX,
+    TEST_MACROS_CRATE,
+    example_directories,
+    source_violations,
 )
-
-# A path into the facade that is not the prelude. Matching the path rather than
-# the `use` statement is what catches a qualified attribute such as
-# `#[rstest_bdd::given(...)]`, which reaches the same item without importing it.
-CRATE_ROOT_PATH = re.compile(rf"\b{ROOT_PREFIX}::(?!prelude\b)")
-# Any mention of the macro crate: an import, a qualified attribute, or a raw
-# path into a function-like macro such as `rstest_bdd_macros::scenarios!(...)`.
-MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_macros\b")
-# A facade import that gives the crate another name, such as
-# `use rstest_bdd as bdd;`. The path rule cannot see this form: `bdd::when`
-# reaches the crate root without ever spelling `rstest_bdd::`.
-FACADE_ALIAS_IMPORT = re.compile(
-    rf"\b(?:use|extern\s+crate)\s+{ROOT_PREFIX}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
-)
-
-# Each way a source can reach past the prelude, with the remedy to report.
-REACH_RULES = (
-    (
-        MACROS_CRATE_PATH,
-        "names the macro crate directly",
-        f"import the attributes from the {FACADE_CRATE} facade instead",
-    ),
-    (
-        CRATE_ROOT_PATH,
-        f"reaches the {FACADE_CRATE} crate root",
-        PRELUDE_REMEDY,
-    ),
-)
-
-
-def example_directories(root: Path) -> list[Path]:
-    """
-    Return the example crate directories beneath *root*, sorted by name.
-
-    Parameters
-    ----------
-    root : Path
-        The repository root.
-
-    Returns
-    -------
-    list[Path]
-        Each directory directly beneath ``examples``; empty when the
-        directory does not exist.
-    """
-    examples = root / EXAMPLES
-    if not examples.is_dir():
-        return []
-    return sorted(path for path in examples.iterdir() if path.is_dir())
-
-
-def source_files(root: Path) -> list[Path]:
-    """
-    Return every Rust source of every example crate, sorted by path.
-
-    Parameters
-    ----------
-    root : Path
-        The repository root.
-
-    Returns
-    -------
-    list[Path]
-        Every ``.rs`` file beneath an example crate directory.
-    """
-    return sorted(
-        path for example in example_directories(root) for path in example.rglob("*.rs")
-    )
-
-
-def is_in_scope(source: str) -> bool:
-    """
-    Return whether *source* is subject to the source rule.
-
-    A file qualifies by writing an attribute the facade provides, or by naming
-    the macro crate at all. The second half matters: without it, a file whose
-    only reach past the facade is a macro-crate import would escape the rule
-    that exists to catch exactly that.
-
-    Parameters
-    ----------
-    source : str
-        The text of one Rust source file.
-
-    Returns
-    -------
-    bool
-        ``True`` when the source rule applies to the file.
-    """
-    return STEP_ATTRIBUTE_PATH.search(source) is not None or (
-        MACROS_CRATE_PATH.search(source) is not None
-    )
-
-
-def step_attribute_sources(root: Path) -> list[Path]:
-    """
-    Return the example sources the source rule applies to.
-
-    Parameters
-    ----------
-    root : Path
-        The repository root.
-
-    Returns
-    -------
-    list[Path]
-        The in-scope sources, sorted by path.
-    """
-    return [
-        path
-        for path in source_files(root)
-        if is_in_scope(path.read_text(encoding="utf-8"))
-    ]
 
 
 def manifest_violations(root: Path) -> list[str]:
     """
-    Report every example manifest that declares the macro crate.
+    Report every example manifest that declares a forbidden crate.
 
     Parameters
     ----------
@@ -194,167 +81,44 @@ def manifest_violations(root: Path) -> list[str]:
     aliases = dependency_aliases(root)
     violations: list[str] = []
     for example in examples:
-        manifest = example / "Cargo.toml"
-        if not manifest.is_file():
-            violations.append(f"{manifest}: example crate has no manifest")
-            continue
-        try:
-            declared = declared_dependencies(manifest, aliases)
-        except (OSError, tomllib.TOMLDecodeError) as error:
-            violations.append(f"{manifest}: could not be read: {error}")
-            continue
-        if MACROS_CRATE in declared:
-            violations.append(
-                f"{manifest}: names {MACROS_CRATE}; the {FACADE_CRATE} facade "
-                "re-exports it, so no example should depend on it"
-            )
+        violations.extend(_example_manifest_violations(example, aliases))
     return violations
 
 
-def _reach_violations(path: Path, source: str) -> list[str]:
-    """
-    Report every way *source* reaches the facade outside the prelude.
-
-    Parameters
-    ----------
-    path : Path
-        The source file the violations belong to.
-    source : str
-        The text of that file.
-
-    Returns
-    -------
-    list[str]
-        One violation per distinct form the source uses; empty when it stays
-        inside the prelude.
-    """
-    return [
-        f"{path}: {description} ({match.group()!r}); {remedy}"
-        for pattern, description, remedy in REACH_RULES
-        if (match := pattern.search(source))
-    ]
-
-
-def _alias_violations(path: Path, source: str) -> list[str]:
-    """
-    Report every facade alias *source* declares, and every use of one.
-
-    Parameters
-    ----------
-    path : Path
-        The source file the violations belong to.
-    source : str
-        The text of that file.
-
-    Returns
-    -------
-    list[str]
-        One violation for each facade import that renames the crate, plus one
-        for each path written through such an alias; empty when the source
-        names no alias.
-    """
+def _example_manifest_violations(example: Path, aliases: dict[str, str]) -> list[str]:
+    """Report what one example manifest declares against the policy."""
+    manifest = example / "Cargo.toml"
+    if not manifest.is_file():
+        return [f"{manifest}: example crate has no manifest"]
+    try:
+        declared = declared_dependencies(manifest, aliases)
+        renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        return [f"{manifest}: could not be read: {error}"]
     violations: list[str] = []
-    for match in FACADE_ALIAS_IMPORT.finditer(source):
-        alias = match.group(1)
+    if renamed:
+        names = ", ".join(f"`{name}`" for name in sorted(renamed))
         violations.append(
-            f"{path}: imports the {FACADE_CRATE} facade as `{alias}`; {PRELUDE_REMEDY}"
+            f"{manifest}: declares the {FACADE_CRATE} facade as {names}; "
+            "declare it under its own name so the source rule can see "
+            f"`{ROOT_PREFIX}` imports"
         )
-        violations.extend(_alias_use_violations(path, alias, source))
-    return violations
-
-
-def _alias_use_violations(path: Path, alias: str, source: str) -> list[str]:
-    """
-    Report a path into the facade written through *alias*, if there is one.
-
-    Parameters
-    ----------
-    path : Path
-        The source file the violation belongs to.
-    alias : str
-        The local name the source gave the facade crate.
-    source : str
-        The text of that file.
-
-    Returns
-    -------
-    list[str]
-        One violation when the alias is used as a path prefix, as in
-        ``#[bdd::when(...)]``; empty when it is declared and never used.
-    """
-    if re.search(rf"\b{re.escape(alias)}::", source) is None:
-        return []
-    return [
-        (
-            f"{path}: reaches the {FACADE_CRATE} facade through the alias "
-            f"`{alias}`; {PRELUDE_REMEDY}"
-        )
-    ]
-
-
-def _step_source_violations(path: Path, source: str) -> list[str]:
-    """
-    Return the facade violations for one step-bearing source.
-
-    Parameters
-    ----------
-    path : Path
-        The source file the violations belong to.
-    source : str
-        The text of that file.
-
-    Returns
-    -------
-    list[str]
-        Human-readable violations; empty when the source is compliant.
-    """
-    violations = _reach_violations(path, source) + _alias_violations(path, source)
-    if PRELUDE_IMPORT_MARKER not in source:
+    if MACROS_CRATE in declared:
         violations.append(
-            f"{path}: writes scenario or step attributes without importing the "
-            f"{FACADE_CRATE} prelude; use `use {ROOT_PREFIX}::prelude::*;`"
+            f"{manifest}: names {MACROS_CRATE}; the {FACADE_CRATE} facade "
+            "re-exports it, so no example should depend on it"
         )
-    return violations
-
-
-def source_violations(root: Path) -> list[str]:
-    """
-    Report every step-bearing example source that reaches past the facade.
-
-    Parameters
-    ----------
-    root : Path
-        The repository root.
-
-    Returns
-    -------
-    list[str]
-        Human-readable violations; empty when every in-scope source is
-        compliant.
-    """
-    violations: list[str] = []
-    inspected = 0
-    for path in source_files(root):
-        try:
-            source = path.read_text(encoding="utf-8")
-        except OSError as error:
-            violations.append(f"{path}: could not be read: {error}")
-            continue
-        if not is_in_scope(source):
-            continue
-        inspected += 1
-        violations.extend(_step_source_violations(path, source))
-    if inspected == 0:
+    if TEST_MACROS_CRATE in declared:
         violations.append(
-            "found no example source writing a scenario or step attribute; "
-            "the source rule checked nothing"
+            f"{manifest}: names {TEST_MACROS_CRATE}; the crate is "
+            "unpublished, so a copy of the example cannot resolve it"
         )
     return violations
 
 
 def check_example_imports(root: Path) -> list[str]:
     """
-    Return every violation of the examples' facade-only import policy.
+    Return every violation of the examples' copyable-import policy.
 
     Parameters
     ----------
