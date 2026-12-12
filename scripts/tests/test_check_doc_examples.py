@@ -34,6 +34,11 @@ if typ.TYPE_CHECKING:
             id="inline-triple-backtick-span",
         ),
         pytest.param((" ```rust",), False, id="unterminated-fence"),
+        pytest.param(
+            (" ````rust", " ```", " ```"),
+            False,
+            id="shorter-fence-is-content",
+        ),
         pytest.param((" ```rust", " ```"), True, id="empty-fence-block"),
     ],
 )
@@ -69,6 +74,16 @@ def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None
             "api ::{exposed}",
             [UseTarget(module=("api",), name="exposed", alias=None)],
             id="space-before-separator",
+        ),
+        pytest.param(
+            "api::exposed\tas\texported",
+            [UseTarget(module=("api",), name="exposed", alias="exported")],
+            id="tabbed-alias",
+        ),
+        pytest.param(
+            "api::exposed   as   exported",
+            [UseTarget(module=("api",), name="exposed", alias="exported")],
+            id="repeated-space-alias",
         ),
         pytest.param("", [], id="empty"),
     ],
@@ -233,6 +248,21 @@ pub fn exposed() {}
     assert len(functions) == 1, f"expected one function, got: {functions}"
     assert functions[0].docs == (), (
         "block-comment content must not attach to the following function"
+    )
+
+
+def test_parse_source_records_an_item_after_a_same_line_attribute(
+    tmp_path: Path,
+) -> None:
+    """An attribute and its item on one line still yields the function."""
+    source = tmp_path / "lib.rs"
+    source.write_text("#[inline] pub fn exposed() {}\n")
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed"], (
+        "a same-line attribute should not hide the item: "
+        f"{[item.name for item in functions]}"
     )
 
 
