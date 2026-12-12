@@ -326,3 +326,12 @@ FIXTURE_ONLY_SOURCE = """\
 #[support::scenario::fixture]
 fn helper() {}
 """
+
+RENAMED_FACADE_MANIFEST = """\
+[package]
+name = "renamed-facade-example"
+version = "0.1.0"
+
+[dev-dependencies]
+bdd = { package = "rstest-bdd", version = "0.7.0" }
+"""

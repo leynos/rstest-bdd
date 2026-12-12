@@ -9,6 +9,7 @@ from example_import_cases import (
     INHERITED_TEST_MACROS_MANIFEST,
     MACROS_MANIFEST,
     PRELUDE_SOURCE,
+    RENAMED_FACADE_MANIFEST,
     RENAMED_MACROS_MANIFEST,
     RENAMED_TEST_MACROS_MANIFEST,
     TARGET_MACROS_MANIFEST,
@@ -133,4 +134,20 @@ def test_repository_examples_use_the_prelude() -> None:
     ], "the step-bearing example sources should be exactly these four"
     assert not check_example_imports(REPOSITORY_ROOT), (
         "the live example tree should satisfy the gate"
+    )
+
+
+def test_reports_a_renamed_facade_dependency(tmp_path: Path) -> None:
+    """A renamed facade dependency hides the import from the source rule."""
+    write_example(
+        tmp_path,
+        "renamed-facade",
+        RENAMED_FACADE_MANIFEST,
+        {"tests/steps.rs": PRELUDE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("declares the rstest-bdd facade as `bdd`" in v for v in violations), (
+        "a renamed facade dependency should be reported"
     )

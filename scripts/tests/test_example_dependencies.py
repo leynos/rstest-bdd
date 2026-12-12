@@ -2,7 +2,11 @@
 
 import typing as typ
 
-from example_dependencies import declared_dependencies, dependency_aliases
+from example_dependencies import (
+    declared_dependencies,
+    dependency_aliases,
+    dependency_keys,
+)
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -72,3 +76,22 @@ def test_keeps_the_local_key_without_a_workspace(tmp_path: Path) -> None:
     assert declared == {"macros"}, (
         "with no workspace manifest to resolve, the local key is all that is known"
     )
+
+
+RENAMED_FACADE_MANIFEST = """\
+[package]
+name = "renamed-example"
+version = "0.1.0"
+
+[dev-dependencies]
+bdd = { package = "rstest-bdd", version = "0.7.0" }
+"""
+
+
+def test_finds_the_local_key_of_a_renamed_crate(tmp_path: Path) -> None:
+    """A renamed dependency is found under its local key, not the crate."""
+    manifest = write(tmp_path / "renamed.toml", RENAMED_FACADE_MANIFEST)
+
+    keys = dependency_keys(manifest, "rstest-bdd", dependency_aliases(tmp_path))
+
+    assert keys == {"bdd"}, "the local key should be reported, not the crate"
