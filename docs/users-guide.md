@@ -3331,16 +3331,19 @@ The identity recorded is the compiler's complete `-vV` output, which is what
 Cargo hashes for its own fingerprint; a replacement reporting identical
 complete output is indistinguishable, as it is to Cargo. The probe also applies
 the effective Cargo `[env]` configuration, honouring `force` and `relative`, as
-Cargo does for the `rustc -vV` invocation it fingerprints. `input_hash` and
-`cargo_config_inputs` derive that hash from fixture sources and the workspace
-Cargo configuration; the latter returns an error, rather than skipping an
-entry, when a configuration path exists but cannot be inspected. A later run
-trusts the stamp only when the fingerprint matches and every directory in
-`Preparation::artefacts` still holds its outputs. Each preparation command is
-bounded by `PREPARATION_COMMAND_TIMEOUT`, which is deliberately separate from
-every assertion deadline. That constant is a value, not a wrapper: it does not
-bound anything by itself. A caller that spawns a preparation command must pass
-it to `run_bounded_with_timeout`, or the command runs unbounded.
+Cargo does for the `rustc -vV` invocation it fingerprints. Option fields merge
+across configuration files as Cargo merges them, so a nearer `value` can keep
+an ancestor's `force` or `relative`, and a table/scalar pair Cargo refuses to
+merge is a preparation error. `input_hash` and `cargo_config_inputs` derive
+that hash from fixture sources and the workspace Cargo configuration; the
+latter returns an error, rather than skipping an entry, when a configuration
+path exists but cannot be inspected. A later run trusts the stamp only when the
+fingerprint matches and every directory in `Preparation::artefacts` still holds
+its outputs. Each preparation command is bounded by
+`PREPARATION_COMMAND_TIMEOUT`, which is deliberately separate from every
+assertion deadline. That constant is a value, not a wrapper: it does not bound
+anything by itself. A caller that spawns a preparation command must pass it to
+`run_bounded_with_timeout`, or the command runs unbounded.
 
 One preparation path cannot be bounded this way. `trybuild` spawns its own
 nested `cargo` and offers no hook to bound or capture that child, so a trybuild

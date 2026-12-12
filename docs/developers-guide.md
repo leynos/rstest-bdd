@@ -1118,11 +1118,16 @@ to both, so the guarantee covers a changed reported toolchain identity rather
 than byte-level differences.
 
 Cargo also applies its merged `[env]` configuration to the `rustc -vV`
-invocation it fingerprints. The probe applies the same effective values,
-honouring `force` and `relative` and merging nearer files first, after the
-filtered child environment. A key Cargo refuses to set from `[env]`, or a value
-whose shape the probe cannot reproduce, refuses the preparation rather than
-identifying a compiler under a different environment.
+invocation it fingerprints. The probe applies the same effective values after
+the filtered child environment. Cargo merges the configuration tables
+recursively before it reads an entry, so the probe merges the `[env]` data the
+same way: a nearer file's `value` keeps an ancestor's `force` or `relative`, a
+scalar keeps the nearer file's value, and a relative value is anchored at the
+file that supplied the `value`, whatever file supplied `relative`. A
+table/scalar pair Cargo refuses to merge refuses the preparation. A key Cargo
+refuses to set from `[env]`, or a value whose shape the probe cannot reproduce,
+refuses the preparation rather than identifying a compiler under a different
+environment.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would

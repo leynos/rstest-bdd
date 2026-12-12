@@ -95,8 +95,12 @@ pub(super) fn configuration(
 struct ConfigEntry {
     /// The `build.rustc` value, if the file sets one.
     rustc: Option<OsString>,
-    /// The `[env]` values, in the file's own order.
-    environment: Vec<(String, EnvironmentSetting)>,
+    /// The `[env]` table as written.
+    ///
+    /// The entries stay uninterpreted because Cargo merges configuration
+    /// tables across files *before* it reads an entry: a nearer file may set
+    /// `value` while an ancestor's `force` or `relative` still applies.
+    environment: Option<toml::Table>,
 }
 
 /// Parse one configuration file's `build.rustc` and `[env]` table.
@@ -136,51 +140,51 @@ fn config_entry_in(config: &Path) -> io::Result<ConfigEntry> {
         })?)),
     };
     let environment = match document.get("env") {
-        None => Vec::new(),
-        Some(value) => {
-            let table = value.as_table().ok_or_else(|| {
-                invalid_data(format!(
-                    "`[env]` in Cargo configuration {} must be a table",
-                    config.display()
-                ))
-            })?;
-            table
-                .iter()
-                .map(|(key, value)| environment_setting(key, value, config))
-                .collect::<io::Result<_>>()?
-        }
+        None => None,
+        Some(value) => Some(
+            value
+                .as_table()
+                .ok_or_else(|| {
+                    invalid_data(format!(
+                        "`[env]` in Cargo configuration {} must be a table",
+                        config.display()
+                    ))
+                })?
+                .clone(),
+        ),
     };
     Ok(ConfigEntry { rustc, environment })
 }
 
-/// Parse one `[env]` entry.
+/// Interpret one merged `[env]` entry.
+///
+/// `source` is the configuration file whose `value` the merge kept, because
+/// that file's anchor is what resolves a relative value. The option fields may
+/// have come from another file.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidData`] when the entry is neither a string
 /// nor a table, when `value` is missing or not a string, or when `force` or
 /// `relative` is not a boolean.
-fn environment_setting(
+pub(super) fn environment_setting(
     key: &str,
     value: &toml::Value,
-    config: &Path,
-) -> io::Result<(String, EnvironmentSetting)> {
-    let anchor = config_anchor(config).to_path_buf();
+    source: &Path,
+) -> io::Result<EnvironmentSetting> {
+    let anchor = config_anchor(source).to_path_buf();
     if let Some(simple) = value.as_str() {
-        return Ok((
-            key.to_owned(),
-            EnvironmentSetting {
-                value: OsString::from(simple),
-                force: false,
-                relative: false,
-                anchor,
-            },
-        ));
+        return Ok(EnvironmentSetting {
+            value: OsString::from(simple),
+            force: false,
+            relative: false,
+            anchor,
+        });
     }
     let table = value.as_table().ok_or_else(|| {
         invalid_data(format!(
             "`env.{key}` in Cargo configuration {} must be a string or table",
-            config.display()
+            source.display()
         ))
     })?;
     let configured = table
@@ -189,18 +193,15 @@ fn environment_setting(
         .ok_or_else(|| {
             invalid_data(format!(
                 "`env.{key}.value` in Cargo configuration {} must be a string",
-                config.display()
+                source.display()
             ))
         })?;
-    Ok((
-        key.to_owned(),
-        EnvironmentSetting {
-            value: OsString::from(configured),
-            force: optional_bool(table, "force", key, config)?,
-            relative: optional_bool(table, "relative", key, config)?,
-            anchor,
-        },
-    ))
+    Ok(EnvironmentSetting {
+        value: OsString::from(configured),
+        force: optional_bool(table, "force", key, source)?,
+        relative: optional_bool(table, "relative", key, source)?,
+        anchor,
+    })
 }
 
 /// Read an optional boolean field from an `[env]` options table.
@@ -209,12 +210,12 @@ fn environment_setting(
 ///
 /// Returns [`io::ErrorKind::InvalidData`] when the field is present but not a
 /// boolean.
-fn optional_bool(table: &toml::Table, field: &str, key: &str, config: &Path) -> io::Result<bool> {
+fn optional_bool(table: &toml::Table, field: &str, key: &str, source: &Path) -> io::Result<bool> {
     table.get(field).map_or(Ok(false), |value| {
         value.as_bool().ok_or_else(|| {
             invalid_data(format!(
                 "`env.{key}.{field}` in Cargo configuration {} must be a boolean",
-                config.display()
+                source.display()
             ))
         })
     })
