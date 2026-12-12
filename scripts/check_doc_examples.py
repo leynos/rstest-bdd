@@ -110,6 +110,9 @@ def main(argv: cabc.Sequence[str] | None = None, *, root: Path | None = None) ->
     """Run the checker and return its exit code."""
     default_root = Path(__file__).resolve().parents[1]
     repository = (root or parse_root(argv) or default_root).resolve()
+    if not repository.is_dir():
+        print(f"repository root is not a directory: {repository}", file=sys.stderr)
+        return 1
     allowlist = load_allowlist(repository)
     try:
         items = public_api_functions(repository)
