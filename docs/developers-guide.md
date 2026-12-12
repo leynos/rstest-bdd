@@ -339,11 +339,11 @@ Windows default-features and strict-validation lanes pair with
 `${{ matrix.* }}` references against the matrix cell each pairing names, holds
 every input either side declares equal, and requires each lane's `if:` to be
 the pull-request guard plus exactly the pairing's `guards`. A pairing lists
-what legitimately differs: `RUST_TOOLCHAIN` (the lane takes its toolchain from
-the matrix, the publisher from its job `env`), and for the strict lane its
-features and default-features flag. Inputs that name or ship the report, such as
-`publish-artefact`, are not compared: every pull-request lane declines the
-artefact, and the publisher keeps the default.
+what legitimately differs, which is now only the strict lane's features and
+default-features flag. Both sides read the toolchain from
+`rust-toolchain.toml`, so no pairing lists it. Inputs that name or ship the
+report, such as `publish-artefact`, are not compared: every pull-request lane
+declines the artefact, and the publisher keeps the default.
 
 The upload passes no `installer-checksum`. From shared-actions `f68e8e2e` the
 shared action pins `cs-coverage` through its own manifest and rejects a
@@ -796,10 +796,10 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 `sccache`; and the published-GPUI step installs its development libraries
 explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
 but not GNU Make, which `make publish-check` needs on every lane, so the
-Windows lane installs it before anything else. The matrix pins
-`nightly-2026-12-02-x86_64-pc-windows-msvc`; relying on the runner's default
-Rust host can select the GNU toolchain, whose distribution lacks the profiler
-runtime required by coverage.
+Windows lane installs it before anything else. The lane names no toolchain: it
+reads `rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU
+host would lack the profiler runtime coverage needs, so the lane's coverage
+step is the check that the default holds.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in
@@ -1536,7 +1536,7 @@ The Makefile sets `FMT_TOOLCHAIN` to `nightly-2026-08-07` and runs
 `$(CARGO) +$(FMT_TOOLCHAIN) fmt`. Use `make fmt` to apply formatting and
 `make check-fmt` to verify it. Editor integrations and format-on-save must
 invoke the same dated nightly `rustfmt`. `rust-toolchain.toml` pins a different
-nightly, `nightly-2026-12-02`, for builds, tests and Clippy, so an editor that
+nightly, `nightly-2026-12-03`, for builds, tests and Clippy, so an editor that
 follows it formats with a different `rustfmt` from the one `make check-fmt`
 runs.
 
@@ -1615,11 +1615,10 @@ decision. Both are defaults in `.cargo/config.toml`: the frontend in `[build]`
 and again in the Linux-only table, because Cargo selects one `rustflags` source
 rather than merging them, and the linker in the Linux-only table alone. The
 frontend is nightly-only, which is why `rust-toolchain.toml` pins
-`nightly-2026-12-02`; the explicit toolchain names in the CI matrix and in
-`coverage-main.yml` follow it, and
-`tests/workflow_contracts/pinned_toolchain_test.py` reads the pin from the file
-and compares the workflows against it. Stable survives only in the `msrv` job
-and in `cargo +<version>` calls. The `msrv` job exports
+`nightly-2026-12-03`; the CI matrix and `coverage-main.yml` name no toolchain
+and read the file, and `tests/workflow_contracts/pinned_toolchain_test.py`
+fails if any workflow restates a dated nightly. Stable survives only in the
+`msrv` job and in `cargo +<version>` calls. The `msrv` job exports
 `-D warnings -Clink-arg=-fuse-ld=mold`, the standard flags without `-Zthreads`,
 because a stable compiler rejects that flag and a bare `-D warnings` would
 replace the Cargo configuration and drop the linker flag. Install `mold` before
@@ -4647,7 +4646,7 @@ lint set to this repository's intent instead of to installer bookkeeping. See
 leynos/whitaker#565 for the upstream pruning defect.
 
 The repository's ordinary build, test, and Clippy commands use the
-`nightly-2026-12-02` pin from `rust-toolchain.toml`; stable remains only in the
+`nightly-2026-12-03` pin from `rust-toolchain.toml`; stable remains only in the
 `msrv` job and in `cargo +<version>` calls. The nightly the Dylint driver uses
 is a separate one: `whitaker-installer` manages it and scopes it to lint runs.
 

@@ -71,3 +71,10 @@ read through them.
 
 Ownership of the rule moves to the repository that owns the shared actions,
 while this repository keeps the choice of when to adopt a change.
+
+## Addendum: 2026-12-12
+
+`RUST_TOOLCHAIN` no longer appears in the `differs` lists of
+`.github/cv005.toml`. The lanes and the publisher's baseline jobs read the
+toolchain from `rust-toolchain.toml`, so no pairing differs in it. The original
+text above records the position when the library was adopted.

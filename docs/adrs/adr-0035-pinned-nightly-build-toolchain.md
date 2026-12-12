@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-11): build, test and lint on `nightly-2026-12-02` with the
+Accepted (2026-12-11): build, test and lint on `nightly-2026-12-03` with the
 parallel frontend and `mold` as defaults, and keep stable only in the MSRV
 check.
 
@@ -31,7 +31,7 @@ guarantee that the declared `rust-version` gives consumers.
 
 ## Decision
 
-`rust-toolchain.toml` pins `nightly-2026-12-02`. `.cargo/config.toml` sets
+`rust-toolchain.toml` pins `nightly-2026-12-03`. `.cargo/config.toml` sets
 `-Zthreads=8` in `[build]` and repeats it in the Linux-only target table, which
 also selects `mold`. The Makefile's `STANDARD_RUSTFLAGS`, the CI matrix's
 `rustflags` key and the coverage workflow's `RUSTFLAGS` restate the same flags.
@@ -62,3 +62,12 @@ Cranelift stays out of the default profile.
 - Move CI only. Rejected: local and CI results would diverge.
 - Exclude the coverage lanes from the flags. Rejected: they are the test lane,
   so they would forgo the saving.
+
+## Addendum: 2026-12-11
+
+The pin is the Thursday-dated `nightly-2026-12-03`. Workflows take the
+toolchain from `rust-toolchain.toml` and restate no date, so the CI matrix no
+longer has a `rust-toolchain` key and `coverage-main.yml` no longer has
+`RUST_TOOLCHAIN`, and the CV-005 `differs` lists in `.github/cv005.toml` no
+longer name it. The cache keys read the channel from the file and fail if it is
+empty.
