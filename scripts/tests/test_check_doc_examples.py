@@ -63,6 +63,11 @@ def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None
             [UseTarget(module=("outer", "inner"), name="deep", alias=None)],
             id="nested-braces",
         ),
+        pytest.param(
+            "api ::{exposed}",
+            [UseTarget(module=("api",), name="exposed", alias=None)],
+            id="space-before-separator",
+        ),
         pytest.param("", [], id="empty"),
     ],
 )
@@ -202,6 +207,30 @@ pub fn after() {}
     assert [item.name for item in functions] == ["after"], (
         "literal braces must not hide module-scope functions: "
         f"{[item.name for item in functions]}"
+    )
+
+
+def test_parse_source_ignores_doc_comments_inside_block_comments(
+    tmp_path: Path,
+) -> None:
+    """A ``///`` inside an ordinary block comment is not item documentation."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+/*
+/// ```
+/// example();
+/// ```
+*/
+pub fn exposed() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert len(functions) == 1, f"expected one function, got: {functions}"
+    assert functions[0].docs == (), (
+        "block-comment content must not attach to the following function"
     )
 
 

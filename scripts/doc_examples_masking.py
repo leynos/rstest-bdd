@@ -22,7 +22,21 @@ def mask_source(text: str) -> str:
         *text* with comments and literal contents replaced by spaces. Newlines
         are preserved so line numbers and block braces remain meaningful.
     """
+    return mask_source_with_block_lines(text)[0]
+
+
+def mask_source_with_block_lines(text: str) -> tuple[str, set[int]]:
+    """Mask *text* and report the lines that begin inside a block comment.
+
+    Returns
+    -------
+    tuple[str, set[int]]
+        The masked text and the zero-based line indices whose content lies
+        inside an ordinary block comment. A ``///``-looking line in that set is
+        comment content, not documentation attached to the next item.
+    """
     chars = list(text)
+    block_lines: set[int] = set()
     index = 0
     length = len(text)
     while index < length:
@@ -32,7 +46,7 @@ def mask_source(text: str) -> str:
                 index += 1
             continue
         if text.startswith("/*", index):
-            index = _mask_block_comment(chars, text, index)
+            index = _mask_block_comment(chars, text, index, block_lines)
             continue
         if (raw := RAW_STRING_RE.match(text, index)) is not None:
             index = _mask_raw_string(chars, text, index, raw)
@@ -44,14 +58,18 @@ def mask_source(text: str) -> str:
             index = _mask_char(chars, text, index)
             continue
         index += 1
-    return "".join(chars)
+    return "".join(chars), block_lines
 
 
-def _mask_block_comment(chars: list[str], text: str, start: int) -> int:
+def _mask_block_comment(
+    chars: list[str], text: str, start: int, block_lines: set[int]
+) -> int:
     """Blank a possibly nested block comment, returning the next index."""
     index = start
     depth = 0
     length = len(text)
+    line = text.count("\n", 0, start)
+    block_lines.add(line)
     while index < length:
         if text.startswith("/*", index):
             depth += 1
@@ -62,7 +80,11 @@ def _mask_block_comment(chars: list[str], text: str, start: int) -> int:
             chars[index] = chars[index + 1] = " "
             index += 2
         else:
-            if text[index] != "\n":
+            if text[index] == "\n":
+                line += 1
+                if depth:
+                    block_lines.add(line)
+            else:
                 chars[index] = " "
             index += 1
         if depth == 0:
