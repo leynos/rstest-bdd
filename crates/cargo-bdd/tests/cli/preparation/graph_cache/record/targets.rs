@@ -211,7 +211,7 @@ fn merge_configurations(configs: &[PathBuf]) -> Result<Option<ConfiguredTargets>
 /// A directory may hold both `config` and `config.toml`; Cargo uses the
 /// extensionless file alone, so merging both would combine targets Cargo never
 /// considers together.
-fn effective_configurations(configs: &[PathBuf]) -> Vec<&PathBuf> {
+pub(super) fn effective_configurations(configs: &[PathBuf]) -> Vec<&PathBuf> {
     configs
         .iter()
         .filter(|config| {

@@ -160,3 +160,22 @@ fn a_symlinked_specification_is_named_after_its_target() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+/// The extensionless configuration selects the compiler, as it does for Cargo.
+#[test]
+fn the_extensionless_configuration_selects_the_compiler() -> eyre::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let cargo = scratch.path().join(".cargo");
+    std::fs::create_dir_all(&cargo)?;
+    std::fs::write(cargo.join("config.toml"), "build.rustc = \"toml-rustc\"\n")?;
+    std::fs::write(cargo.join("config"), "build.rustc = \"plain-rustc\"\n")?;
+    let configs = nested_cargo::cargo_config_inputs_from(scratch.path(), scratch.path())?;
+    let selected = super::configured_compiler_from(&configs)?
+        .ok_or_else(|| eyre::eyre!("the extensionless configuration must name a compiler"))?;
+    assert_eq!(
+        selected,
+        PathBuf::from("plain-rustc"),
+        "Cargo reads `config`, so its build.rustc must be the compiler probed"
+    );
+    Ok(())
+}

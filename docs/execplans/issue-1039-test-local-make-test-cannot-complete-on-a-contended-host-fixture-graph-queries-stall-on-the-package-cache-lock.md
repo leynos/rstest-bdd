@@ -367,6 +367,14 @@ by that evidence and by the measured diff.
   joins a configured array and resolves from the list's definition.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 65
   of 65 after this round, on the tree merged with `main`.
+- [x] (2026-12-12) The next assessment found the same configuration-file
+  precedence bug in compiler discovery: `configured_compiler` read
+  `config.toml` before `config`.
+- [x] (2026-12-12) Compiler discovery now uses the effective-file filter too,
+  and `the_extensionless_configuration_selects_the_compiler` requires the
+  extensionless file's `build.rustc`.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 66
+  of 66 after this round.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.

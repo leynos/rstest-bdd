@@ -307,8 +307,21 @@ fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> Result<PathBu
 fn configured_compiler() -> Result<Option<PathBuf>> {
     let configs = nested_cargo::cargo_config_inputs_from(&crate::workspace_root(), &fixture_dir())
         .wrap_err("discovering Cargo configuration for the compiler")?;
-    for config in configs {
-        let text = std::fs::read_to_string(&config)
+    configured_compiler_from(&configs)
+}
+
+/// The compiler named by the configuration files Cargo actually reads.
+///
+/// Discovery returns both `.cargo/config` and `.cargo/config.toml` when a
+/// directory holds both, but Cargo reads only the extensionless file, so the
+/// probe must consult the same file Cargo does.
+///
+/// # Errors
+///
+/// Returns the read or parse error for a configuration.
+fn configured_compiler_from(configs: &[PathBuf]) -> Result<Option<PathBuf>> {
+    for config in super::targets::effective_configurations(configs) {
+        let text = std::fs::read_to_string(config)
             .wrap_err_with(|| format!("reading Cargo configuration {}", config.display()))?;
         let value: toml::Value = toml::from_str(&text)
             .wrap_err_with(|| format!("parsing Cargo configuration {}", config.display()))?;
@@ -320,15 +333,14 @@ fn configured_compiler() -> Result<Option<PathBuf>> {
             continue;
         };
         let path = Path::new(configured);
-        let resolved = if path.is_absolute() || !names_a_location(path) {
+        return Ok(Some(if path.is_absolute() || !names_a_location(path) {
             path.to_path_buf()
         } else {
             let Some(base) = config.parent().and_then(Path::parent) else {
                 continue;
             };
             base.join(path)
-        };
-        return Ok(Some(resolved));
+        }));
     }
     Ok(None)
 }
