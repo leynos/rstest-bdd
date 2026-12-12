@@ -117,24 +117,29 @@ fn assert_untagged_skip(record: &ScenarioRecord, reason: &str, context: &str) {
     );
 }
 
+/// Drive an untagged skip scenario and assert no step or body ran.
+fn run_untagged_skip_scenario(scenario: fn(), reason: &str, context: &str) {
+    reset_flags();
+    let _ = drain_reports();
+    scenario();
+    assert!(
+        !STEP_RAN.load(Ordering::SeqCst),
+        "{context}: a skip must stop the scenario before its step",
+    );
+    assert!(
+        !BODY_RAN.load(Ordering::SeqCst),
+        "{context}: a skip must not run the scenario body",
+    );
+    let record = only_record(context).expect("one record");
+    assert_untagged_skip(&record, reason, context);
+}
+
 /// A rejected precondition stops the first step and the scenario body.
 #[test]
 #[serial(skip_without_unwinding)]
 fn untagged_precondition_skip_stops_steps_and_body() {
-    reset_flags();
-    let _ = drain_reports();
-    untagged_precondition_skips();
-    assert!(
-        !STEP_RAN.load(Ordering::SeqCst),
-        "a rejected precondition must stop the scenario before its first step",
-    );
-    assert!(
-        !BODY_RAN.load(Ordering::SeqCst),
-        "a rejected precondition must not run the scenario body",
-    );
-    let record = only_record("untagged precondition skip").expect("one record");
-    assert_untagged_skip(
-        &record,
+    run_untagged_skip_scenario(
+        untagged_precondition_skips,
         "credentials are not configured",
         "untagged precondition skip",
     );
@@ -144,17 +149,9 @@ fn untagged_precondition_skip_stops_steps_and_body() {
 #[test]
 #[serial(skip_without_unwinding)]
 fn untagged_returned_skip_stops_later_steps_and_body() {
-    reset_flags();
-    let _ = drain_reports();
-    untagged_returned_skip();
-    assert!(
-        !STEP_RAN.load(Ordering::SeqCst),
-        "a returned skip must stop the steps that follow it",
+    run_untagged_skip_scenario(
+        untagged_returned_skip,
+        "permissions denied",
+        "untagged returned skip",
     );
-    assert!(
-        !BODY_RAN.load(Ordering::SeqCst),
-        "a returned skip must not run the scenario body",
-    );
-    let record = only_record("untagged returned skip").expect("one record");
-    assert_untagged_skip(&record, "permissions denied", "untagged returned skip");
 }

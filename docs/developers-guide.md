@@ -3395,7 +3395,7 @@ binding and a steps declaration for the rejection branch. The binding is
 evaluated once per generated test, including each outline row, before the
 generated fixture prelude and any harness adapter. A rejected precondition
 enters the shared skip handler and returns before the fixture prelude; the
-later skip state is initialised to `None` and is not populated by the
+later skip state is initialized to `None` and is not populated by the
 precondition. In a harness scenario the assembler emits the binding and branch
 before `HarnessAdapter::run`, so a rejected precondition never constructs the
 adapter. The step loop stays guarded when a precondition exists.
