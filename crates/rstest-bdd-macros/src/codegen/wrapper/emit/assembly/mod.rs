@@ -90,6 +90,29 @@ struct WrapperCodeFragments<'a> {
     unwind_handling: &'a TokenStream2,
 }
 
+/// Map a normalized step return into the wrapper's execution result.
+///
+/// A returned skip is control flow rather than a failure, so it becomes
+/// `Ok(StepExecution::Skipped { .. })`; only `StepReturnOutcome::Failure`
+/// renders `exec_err`, whose tokens interpolate the bound `message`.
+fn generate_return_handling(
+    path: &TokenStream2,
+    result: &TokenStream2,
+    exec_err: &TokenStream2,
+) -> TokenStream2 {
+    quote! {
+        match #result {
+            #path::step_return::StepReturnOutcome::Continue(value) => {
+                Ok(#path::StepExecution::from_value(value))
+            }
+            #path::step_return::StepReturnOutcome::Failure(message) => Err(#exec_err),
+            #path::step_return::StepReturnOutcome::Skip(message) => {
+                Ok(#path::StepExecution::skipped(message))
+            }
+        }
+    }
+}
+
 /// Provides the internal `generate_sync_unwind_handling` operation.
 fn generate_sync_unwind_handling(
     path: &TokenStream2,
@@ -97,11 +120,11 @@ fn generate_sync_unwind_handling(
     exec_err: &TokenStream2,
     panic_err: &TokenStream2,
 ) -> TokenStream2 {
+    let return_handling =
+        generate_return_handling(path, &quote! { __rstest_bdd_step_return_outcome }, exec_err);
     quote! {
         match catch_unwind(AssertUnwindSafe(|| { #call_expr })) {
-            Ok(res) => res
-                .map(|value| #path::StepExecution::from_value(value))
-                .map_err(|message| #exec_err),
+            Ok(__rstest_bdd_step_return_outcome) => #return_handling,
             Err(payload) => match payload.downcast::<#path::SkipRequest>() {
                 Ok(skip) => Ok(#path::StepExecution::skipped(skip.into_message())),
                 Err(payload) => {

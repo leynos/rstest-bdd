@@ -59,11 +59,14 @@ pub(super) fn generate_unwind_handling(
     exec_err: &TokenStream2,
     panic_err: &TokenStream2,
 ) -> TokenStream2 {
+    let return_handling = super::generate_return_handling(
+        path,
+        &quote! { __rstest_bdd_step_return_outcome },
+        exec_err,
+    );
     quote! {
         match #path::__rstest_bdd_catch_unwind_future(async move { #call_expr }).await {
-            Ok(res) => res
-                .map(|value| #path::StepExecution::from_value(value))
-                .map_err(|message| #exec_err),
+            Ok(__rstest_bdd_step_return_outcome) => #return_handling,
             Err(payload) => match payload.downcast::<#path::SkipRequest>() {
                 Ok(skip) => Ok(#path::StepExecution::skipped(skip.into_message())),
                 Err(payload) => {

@@ -70,12 +70,48 @@ fn regular_scenario_item_is_stable() {
         return_kind: ScenarioReturnKind::Unit,
         harness: None,
         attributes: None,
+        skip_unless: None,
         resolutions: None,
         fallback_diagnostics: None,
         scope: quote::quote!(::rstest_bdd::StepScope::global()),
     };
 
     insta::assert_snapshot!("regular_scenario_item", render(&config));
+}
+
+#[test]
+fn scenario_with_skip_unless_is_stable() {
+    let attrs = Vec::new();
+    let vis: syn::Visibility = syn::parse_quote!();
+    let sig: syn::Signature = syn::parse_quote!(fn guarded_snapshot());
+    let block: syn::Block = syn::parse_quote!({});
+    let tags = vec!["@allow_skipped".to_owned()];
+    let steps = vec![step(crate::StepKeyword::Given, "a guarded step")];
+    let predicate: syn::Path = syn::parse_quote!(gates::credentials_available);
+    let config = ScenarioConfig {
+        attrs: &attrs,
+        vis: &vis,
+        sig: &sig,
+        block: &block,
+        feature_path: FeaturePath::new("tests/features/snapshot.feature".to_owned()),
+        scenario_name: ScenarioName::new("guarded snapshot".to_owned()),
+        steps,
+        examples: None,
+        allow_skipped: true,
+        line: 9,
+        tags: &tags,
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness: None,
+        attributes: None,
+        skip_unless: Some(&predicate),
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
+
+    insta::assert_snapshot!("scenario_with_skip_unless", render(&config));
 }
 
 #[test]
@@ -108,6 +144,7 @@ fn outline_scenario_item_is_stable() {
         return_kind: ScenarioReturnKind::Unit,
         harness: None,
         attributes: None,
+        skip_unless: None,
         resolutions: None,
         fallback_diagnostics: None,
         scope: quote::quote!(::rstest_bdd::StepScope::global()),

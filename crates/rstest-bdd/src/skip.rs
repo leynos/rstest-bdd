@@ -5,6 +5,13 @@
 //! outcome, and stop executing subsequent steps. When the `fail_on_skipped`
 //! configuration flag is enabled scenarios without an `@allow_skipped` tag
 //! panic after the final step instead of being marked as skipped.
+//!
+//! Because the macro needs unwinding, it cannot record a skip in a build that
+//! aborts on panic. [`skipped`](crate::skipped) is the return-value
+//! alternative: a fallible step returns `Err(StepError::Skipped { .. })`, and
+//! the wrapper recognizes the variant without a panic. A `#[scenario]` can
+//! additionally declare a `skip_unless` precondition, which the generated test
+//! evaluates before any step runs; see the users' guide.
 
 use std::{
     cell::RefCell,

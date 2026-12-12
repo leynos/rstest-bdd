@@ -4,6 +4,15 @@
 
 ### Added (Unreleased)
 
+- Added non-unwinding skip routes so skipping works in builds compiled with
+  `panic = "abort"` and with the Cranelift backend, where `skip!` aborts the
+  process instead of recording a skip. `rstest_bdd::skipped("reason")` returns
+  `Err(StepError::Skipped { .. })` from a `StepResult` step, and the generated
+  wrapper maps it to `StepExecution::Skipped` without a panic.
+  `#[scenario(skip_unless = predicate)]` evaluates a `fn() -> Result<(), E>`
+  (`E: Display`) before any step and records the scenario as skipped when it
+  returns `Err`. Both routes honour `fail_on_skipped` and `@allow_skipped`
+  exactly as `skip!` does. See ADR-0036.
 - `StepContext::insert_value` now returns an `InsertOutcome` enum instead of
   `Option<Box<dyn Any>>`, distinguishing a recorded override (carrying any
   displaced previous override) from values dropped because no fixture matches

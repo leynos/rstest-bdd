@@ -591,6 +591,20 @@ jobs:
         if: ${{ matrix.tools }}
         run: make typecheck
 
+      # Prove that the skip routes added for panic=abort do not rely on
+      # `catch_unwind`. The target reuses the pinned nightly installed above
+      # for `-Z panic-abort-tests`, so no extra toolchain download is needed.
+      - name: Non-unwinding skip routes under panic=abort
+        if: ${{ matrix.tools }}
+        run: make test-skip-abort
+
+      # Stable rustdoc treats an error number after `compile_fail` as plain
+      # text, so only the pinned nightly proves that the skip probe's examples
+      # fail with the ambiguous-method diagnostic rather than merely failing.
+      - name: Skip-probe compile-fail doctests
+        if: ${{ matrix.tools }}
+        run: make test-doc-compile-fail
+
       # Every standalone fixture lockfile must resolve against its manifest.
       # The gate runs after the Rust setup and workspace build have populated
       # the Cargo cache, and it never passes --offline: a lockfile that only

@@ -225,6 +225,7 @@ fn shared_scenario_generation_uses_the_boundary_resolution() {
         return_kind: ScenarioReturnKind::Unit,
         harness: None,
         attributes: None,
+        skip_unless: None,
         resolutions: Some(&resolutions),
         fallback_diagnostics: None,
         scope: quote::quote!(::rstest_bdd::StepScope::global()),

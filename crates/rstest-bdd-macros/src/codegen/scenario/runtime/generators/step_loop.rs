@@ -137,7 +137,7 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
 ///
 /// ```ignore
 /// let steps = StepDataSlices { keyword_tokens, values, docstrings, tables };
-/// let loop_tokens = generate_step_executor_loop(&StepCall::blocking(), steps);
+/// let loop_tokens = generate_step_executor_loop(&StepCall::blocking(), steps, false);
 /// // loop_tokens is embedded into the scenario test function body
 /// ```
 ///
@@ -159,6 +159,7 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
     step_call: &StepCall,
     step_data: StepDataSlices<'_>,
+    guard_with_skip: bool,
 ) -> TokenStream2 {
     let StepDataSlices {
         keyword_tokens,
@@ -167,13 +168,28 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
         tables,
     } = step_data;
     let result_handler = generate_step_result_handler(step_call);
+    let step_loop = quote! {
+        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
+            #result_handler
+        }
+    };
+    // A scenario precondition seeds `__rstest_bdd_skipped` before this loop.
+    // Guarding only the loop keeps the steps array in scope for the
+    // diagnostics skip handler that follows it.
+    let step_loop = if guard_with_skip {
+        quote! {
+            if __rstest_bdd_skipped.is_none() {
+                #step_loop
+            }
+        }
+    } else {
+        step_loop
+    };
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
         let __rstest_bdd_steps = [#((#keyword_tokens, #values, #docstrings, #tables)),*];
-        for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
-            #result_handler
-        }
+        #step_loop
         if let Some(error_msg) = __rstest_bdd_failed {
             panic!("{}", error_msg);
         }

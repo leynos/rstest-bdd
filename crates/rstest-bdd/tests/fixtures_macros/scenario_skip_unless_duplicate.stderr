@@ -1,0 +1,11 @@
+error: unexpected end of input, duplicate `skip_unless` argument
+  --> tests/fixtures_macros/scenario_skip_unless_duplicate.rs:20:1
+   |
+20 | / #[scenario(
+21 | |     path = "basic.feature",
+22 | |     skip_unless = gates::first,
+23 | |     skip_unless = gates::second,
+24 | | )]
+   | |__^
+   |
+   = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
