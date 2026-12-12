@@ -102,10 +102,10 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   the `make lint` wiring.
 - [x] 2026-12-11: rebased onto `origin/main` (21 commits), renumbered the ADR
   to ADR-0036, and shrank the allowlist for three functions main documented.
-- [x] 2026-12-12: all gate legs passed on revision `662c533e`: formatting,
-  Markdown, Mermaid, Python linters and checkers, Clippy, rustdoc, Whitaker,
-  2,860 workspace tests, 880 no-default-features tests, doctests, fixture
-  lockfiles, and 570 Python tests.
+- [x] 2026-12-12: all gate legs passed on revision `f50f3cdf` on the pinned
+  `nightly-2026-12-03`: formatting, Markdown, Mermaid, Python linters and
+  checkers, Clippy, rustdoc, Whitaker, 2,857 workspace tests, 880
+  no-default-features tests, doctests, fixture lockfiles, and 584 Python tests.
 - [x] 2026-12-12: rebased again onto `origin/main` at `8fa80b9e`, which moved
   the default toolchain to the pinned `nightly-2026-12-03` and added its own
   ADR-0035. Our record became ADR-0036, and the gates must be re-run on the new
@@ -216,8 +216,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 
 ## Verification plan
 
-Every obligation was discharged on revision `662c533e`, after the rebase onto
-`origin/main` at `94d22dbb`.
+Every obligation was discharged on revision `f50f3cdf`, after the second rebase
+onto `origin/main` at `8fa80b9e` and its pinned nightly toolchain.
 
 - Documentation scope (`EP-M1`): `make check-fmt`, `make markdownlint`, and
   `make nixie` pass. `CRUSH.md` remains a symlink to `AGENTS.md`.
@@ -230,9 +230,9 @@ Every obligation was discharged on revision `662c533e`, after the rebase onto
   the integrity pass rejected the three stale localization entries after the
   rebase, and removing them restored a green run. The synthetic-crate tests
   cover an undocumented public function, a stale entry, and the clean case.
-- Workspace tests: the main Nextest pass ran 2,860 tests with 2,860 passed and
+- Workspace tests: the main Nextest pass ran 2,857 tests with 2,857 passed and
   18 skipped; the no-default-features pass ran 880 tests with 880 passed and 7
-  skipped; all doctests passed; 9 fixture lockfiles were up to date; and 570
+  skipped; all doctests passed; 9 fixture lockfiles were up to date; and 584
   Python tests passed.
 - Non-vacuity: the checker fails on a new undocumented public API function and
   on a stale allowlist entry, both covered by tests; the lint is denied, not
