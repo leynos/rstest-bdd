@@ -199,6 +199,14 @@ use bdd::given as setup;
 fn a_step() {}
 """
 
+GROUPED_SELF_ALIAS_SOURCE = """\
+use rstest_bdd::{self as bdd};
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MULTI_PRELUDE_ALIAS_SOURCE = """\
 use rstest_bdd::prelude::{given as setup, when as act};
 

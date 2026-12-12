@@ -24,14 +24,8 @@ checker owns the manifest half and the report.
 import re
 from pathlib import Path
 
-from rust_source_syntax import (
-    code_only,
-    crate_root_reach,
-    facade_members,
-    group_body,
-    group_members,
-    reaches_prelude,
-)
+from example_aliases import facade_aliases, imported_step_aliases
+from rust_source_syntax import code_only, crate_root_reach, reaches_prelude
 
 EXAMPLES = Path("examples")
 FACADE_CRATE = "rstest-bdd"
@@ -47,14 +41,6 @@ STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
-# A step attribute imported under another name, such as
-# `use rstest_bdd::given as setup;` or `use rstest_bdd::{given as setup};`.
-# The alias must be resolved before the scope check decides whether a source
-# writes a step attribute. Matching a use-tree member keeps a same-named
-# import from an unrelated crate out of the rule.
-STEP_MEMBER_ALIAS = re.compile(
-    r"^(?:scenarios|scenario|given|when|then)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
-)
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
 SCENARIO_MACRO_INVOCATION = re.compile(r"\bscenarios\s*!")
@@ -66,11 +52,6 @@ PRELUDE_REMEDY = (
 MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_macros\b")
 # The unpublished test-scaffolding crate, which no copyable example may name.
 TEST_MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_test_macros\b")
-# A facade import that gives the crate another name, such as
-# `use rstest_bdd as bdd;`, including the same declaration inside a grouped
-# use tree. The path rule cannot see this form: `bdd::when` reaches the crate
-# root without ever spelling `rstest_bdd::`.
-FACADE_ALIAS_IMPORT = re.compile(rf"\b{ROOT_PREFIX}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
 def example_directories(root: Path) -> list[Path]:
@@ -150,7 +131,7 @@ def _writes_step_attribute(code: str) -> bool:
         return True
     return any(
         re.search(rf"#\s*\[\s*(?:::)?\s*{re.escape(alias)}\b", code) is not None
-        for alias in _imported_step_aliases(code)
+        for alias in imported_step_aliases(code, ROOT_PREFIX)
     )
 
 
@@ -160,40 +141,8 @@ def _invokes_scenario_macro(code: str) -> bool:
         return True
     return any(
         re.search(rf"\b{re.escape(alias)}\s*!", code) is not None
-        for alias in _imported_step_aliases(code)
+        for alias in imported_step_aliases(code, ROOT_PREFIX)
     )
-
-
-def _imported_step_aliases(code: str) -> set[str]:
-    """Return every local name a step attribute is imported under."""
-    prefixes = {ROOT_PREFIX}
-    prefixes.update(match.group(1) for match in FACADE_ALIAS_IMPORT.finditer(code))
-    aliases: set[str] = set()
-    for prefix in prefixes:
-        for member in facade_members(code, prefix):
-            aliases.update(_step_aliases_in(member))
-    return aliases
-
-
-def _step_aliases_in(text: str) -> set[str]:
-    """Return the step aliases declared by one use-tree member."""
-    text = text.strip()
-    if text.startswith("prelude"):
-        rest = text[len("prelude") :].lstrip()
-        if not rest.startswith("::"):
-            return set()
-        text = rest[2:].lstrip()
-    if text.startswith("{"):
-        body = group_body(text)
-        if body is None:
-            return set()
-        return {
-            alias
-            for member in group_members(body)
-            for alias in _step_aliases_in(member)
-        }
-    match = STEP_MEMBER_ALIAS.match(text)
-    return {match.group(1)} if match is not None else set()
 
 
 def step_attribute_sources(root: Path) -> list[Path]:
@@ -269,8 +218,7 @@ def _alias_violations(path: Path, code: str) -> list[str]:
         names no alias.
     """
     violations: list[str] = []
-    for match in FACADE_ALIAS_IMPORT.finditer(code):
-        alias = match.group(1)
+    for alias in sorted(facade_aliases(code, ROOT_PREFIX)):
         violations.append(
             f"{path}: imports the {FACADE_CRATE} facade as `{alias}`; {PRELUDE_REMEDY}"
         )

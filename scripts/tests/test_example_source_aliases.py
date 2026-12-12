@@ -10,6 +10,7 @@ from example_import_cases import (
     FACADE_MANIFEST,
     GROUPED_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+    GROUPED_SELF_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
@@ -89,6 +90,27 @@ def test_accepts_multiple_prelude_aliases(tmp_path: Path) -> None:
 
     assert not check_example_imports(tmp_path), (
         "both aliases are compliant prelude imports"
+    )
+
+
+def test_reports_a_step_alias_resolved_through_a_grouped_self_alias(
+    tmp_path: Path,
+) -> None:
+    """A grouped `self as` alias still selects the source."""
+    write_example(
+        tmp_path,
+        "grouped-self-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": GROUPED_SELF_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "`use rstest_bdd::{self as bdd};` should be reported"
     )
 
 
