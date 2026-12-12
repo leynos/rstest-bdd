@@ -27,6 +27,7 @@ from example_alias_cases import (
     PRELUDE_GROUPED_SELF_ALIAS_SOURCE,
     PRELUDE_MODULE_ALIAS_SOURCE,
     PRELUDE_RAW_MEMBER_SOURCE,
+    PRELUDE_SELF_SOURCE,
     QUALIFIED_REBIND_SOURCE,
     RAW_ATTRIBUTE_SOURCE,
     RAW_CRATE_PRELUDE_SOURCE,
@@ -42,6 +43,7 @@ from example_alias_cases import (
     SUPER_CHAIN_ALIAS_SOURCE,
     TRANSITIVE_ALIAS_SOURCE,
     UNICODE_ALIAS_SOURCE,
+    UNICODE_CFG_ATTR_SOURCE,
 )
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 
@@ -223,6 +225,18 @@ REJECTING_ALIAS_CASES = [
         UNICODE_ALIAS_SOURCE,
         "crate root",
         "a non-ASCII alias must select the source",
+    ),
+    RejectingAliasCase(
+        "prelude-self-binding",
+        PRELUDE_SELF_SOURCE,
+        "crate root",
+        "a grouped `self` binding of the prelude must seed its aliases",
+    ),
+    RejectingAliasCase(
+        "unicode-cfg-attr",
+        UNICODE_CFG_ATTR_SOURCE,
+        "crate root",
+        "a Unicode alias inside cfg_attr must select the source",
     ),
     RejectingAliasCase(
         "facade-alias-use",

@@ -12,6 +12,11 @@ import typing as typ
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+# A Rust identifier, approximated with Python's Unicode word characters so a
+# non-ASCII name is matched too. Rust uses XID_Start and XID_Continue; Python's
+# ``\w`` is a close enough superset for scanning source text.
+IDENTIFIER = r"(?:[^\W\d]|_)\w*"
+
 _CHAR_LITERAL = re.compile(r"(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'")
 
 

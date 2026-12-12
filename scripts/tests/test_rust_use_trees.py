@@ -10,6 +10,7 @@ ROOT = "rstest_bdd"
     ("code", "expected"),
     [
         ("use rstest_bdd::prelude::*;", True),
+        ("use{rstest_bdd::prelude::*};", True),
         ("use rstest_bdd::{prelude::given};", True),
         ("use {support::{Thing, rstest_bdd::prelude::*}};", False),
         ("use {Thing, rstest_bdd::prelude::*};", True),

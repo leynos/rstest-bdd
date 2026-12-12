@@ -13,7 +13,7 @@ from rust_source_syntax import group_body, group_members
 
 # The start of a use declaration. A use tree ends at the next semicolon; its
 # groups use commas, so no inner semicolon can cut the tree short.
-_USE_START = re.compile(r"\buse\s+")
+_USE_START = re.compile(r"\buse(?=\s|\{|::)")
 
 
 def reaches_prelude(code: str, root_prefix: str) -> bool:

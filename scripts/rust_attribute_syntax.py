@@ -12,6 +12,8 @@ policy can select the right files.
 import re
 import typing as typ
 
+from rust_source_blanking import IDENTIFIER
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -24,7 +26,7 @@ STEP_NAMES = frozenset(("scenarios", "scenario", "given", "when", "then"))
 # An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
 # alias reaches the facade is decided by the policy.
 STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\s*\[\s*(?:::)?\s*(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+    rf"#\s*\[\s*(?:::)?\s*(?:(?:r#)?{IDENTIFIER}\s*::\s*)*(?:r#)?"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
 # A conditional attribute call. Only the argument after the first top-level
@@ -33,10 +35,10 @@ CFG_ATTR_CALL = re.compile(r"(?:r#)?cfg_attr\s*\(")
 CFG_ATTR_START = re.compile(r"#\s*\[\s*" + CFG_ATTR_CALL.pattern)
 # What may precede an attribute's final name: Rust ignores whitespace, so any
 # path - raw identifiers included - may qualify the name.
-_QUALIFIERS = r"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+_QUALIFIERS = rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*(?:r#)?"
 # The leading path of an applied attribute, before any argument list. The last
 # segment is the attribute's name.
-_ATTRIBUTE_PATH = re.compile(rf"\s*(?:::)?\s*({_QUALIFIERS}[A-Za-z_][A-Za-z0-9_]*)")
+_ATTRIBUTE_PATH = re.compile(rf"\s*(?:::)?\s*({_QUALIFIERS}{IDENTIFIER})")
 
 
 def writes_step_attribute(code: str, aliases: cabc.Iterable[str]) -> bool:
