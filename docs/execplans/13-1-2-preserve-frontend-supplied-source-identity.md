@@ -387,6 +387,12 @@ conflict in `Decision log`, and escalate.
   both; Weave auto-resolved `runner/engine/drive.rs`. Scope re-measured against
   the post-rebase merge-base `3702257b`: 42 files, 4,264 insertions, 547
   deletions, 3,717 net added lines. All 27 commits replay without loss.
+- [x] (2026-12-12) Rebased again onto `origin/main` at `46a64d10` (three
+  commits, including #1052's move to the pinned nightly and #1045/#1048). Weave
+  auto-resolved `trybuild_macros.rs`; all 29 commits replay. The new default
+  toolchain is `nightly-2026-12-02`, so the trybuild snapshot and the local
+  gates are re-run under it. Scope against the post-rebase merge-base: 47
+  files, 4,444 insertions, 547 deletions, 3,897 net added lines.
 - [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
   repairs passed the local gates; hosted checks and review convergence are
   recorded on the pull request.
@@ -840,19 +846,22 @@ conflict in `Decision log`, and escalate.
   crate CHANGELOG the pre-merge check requires), and the line count exceeds
   3,000 by 717 (23.9%). After the rebase onto `3702257b` (D29), the post-rebase
   merge-base is that commit and the re-measured figures are unchanged: 42 files
-  and 3,717 net added lines. CodeRabbit's review measured 3,043 net lines at an
-  earlier revision; the CodeScene-driven module split and the repair rounds
-  added the remainder. The breach is real and is not explained away: the plan's
-  tolerance was to be re-measured at every milestone boundary, and the first
-  recorded measurement is this one. Decision: escalate to the user in the PR
-  body and the final report, and continue delivery under the user's standing
-  instruction to take the PR to equilibrium. No scope cut is taken now: the
-  excess is the evidence the plan mandates (the executed-run matrix, the
-  located property dimension with its controls and witnesses, the compile-time
-  tripwire, and the module splits those gates required), so trimming it would
-  remove acceptance evidence rather than spare work. If the user's review of
-  the escalation requires a smaller deliverable, the property dimension is the
-  separable piece; nothing in the runtime change depends on it.
+  and 3,717 net added lines; the second rebase onto `46a64d10` (D30) and the
+  trybuild fixtures bring the current figures to 47 files and 3,897 net added
+  lines, 897 over the line tolerance (29.9%) and seven over the file count.
+  CodeRabbit's review measured 3,043 net lines at an earlier revision; the
+  CodeScene-driven module split and the repair rounds added the remainder. The
+  breach is real and is not explained away: the plan's tolerance was to be
+  re-measured at every milestone boundary, and the first recorded measurement
+  is this one. Decision: escalate to the user in the PR body and the final
+  report, and continue delivery under the user's standing instruction to take
+  the PR to equilibrium. No scope cut is taken now: the excess is the evidence
+  the plan mandates (the executed-run matrix, the located property dimension
+  with its controls and witnesses, the compile-time tripwire, and the module
+  splits those gates required), so trimming it would remove acceptance evidence
+  rather than spare work. If the user's review of the escalation requires a
+  smaller deliverable, the property dimension is the separable piece; nothing
+  in the runtime change depends on it.
 
 - D25. Review-repair round on `81c9d2d8`. (a) The tripwire's four named
   helpers and their address-taking test are replaced by anonymous `const _`
@@ -937,6 +946,16 @@ conflict in `Decision log`, and escalate.
   `runner/engine/drive.rs`. All 27 commits replay without loss. The scope
   measured against the post-rebase merge-base is unchanged at 42 files and
   3,717 net added lines; the hosted lanes rerun on the rebased head.
+
+- D30. The second rebase, onto `46a64d10`. Main advanced by three commits
+  after the first rebase, including #1052 which moves CI and local builds to
+  the pinned nightly; the branch was replayed again so the candidate sits on
+  the live base and is validated under the toolchain the gates now use. Weave
+  auto-resolved the `trybuild_macros.rs` merge (the fixture registration beside
+  main's changes). The trybuild `.stderr` is regenerated under
+  `nightly-2026-12-02`, and the focused gates re-run under it. Scope against
+  the new merge-base: 47 files, 3,897 net added lines (897 over the 3,000
+  tolerance and seven over the file count).
 
 ## Outcomes & retrospective
 
@@ -1922,3 +1941,10 @@ pinning E0027 with a committed `.stderr`; both are registered in
 `step_macros_compile`, and the developers' guide records them. The pre-merge
 Testing row is addressed on the current head (D28d). Effect on remaining work:
 the hosted lanes and the review rerun on the new head.
+
+2026-12-11/12, revision 18: second rebase and new toolchain. Changed: replayed
+onto `origin/main` at `46a64d10` (three commits including the pinned-nightly
+move #1052); Weave auto-resolved `trybuild_macros.rs`; the trybuild snapshot
+and focused gates are re-run under `nightly-2026-12-02`; and the scope figures
+are refreshed against the new merge-base (D30). Effect on remaining work: the
+hosted lanes and review rerun on the new head.
