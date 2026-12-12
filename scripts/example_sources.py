@@ -38,12 +38,12 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 # An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
 # alias reaches the facade is decided by the rules below.
 STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*"
+    r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
-SCENARIO_MACRO_INVOCATION = re.compile(r"\bscenarios\s*!")
+SCENARIO_MACRO_INVOCATION = re.compile(r"\b(?:r#)?scenarios\s*!")
 PRELUDE_REMEDY = (
     f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
 )
@@ -131,7 +131,7 @@ def _writes_step_attribute(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*"
+            rf"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
             rf"{re.escape(alias)}\b",
             code,
         )
@@ -146,7 +146,7 @@ def _invokes_scenario_macro(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*\b{re.escape(alias)}\s*!",
+            rf"(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*\b(?:r#)?{re.escape(alias)}\s*!",
             code,
         )
         is not None

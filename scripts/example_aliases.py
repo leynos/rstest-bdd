@@ -122,12 +122,21 @@ def _closure(seed: set[str], expand: cabc.Callable[[str], set[str]]) -> set[str]
 
 def _prelude_aliases(code: str, prefix: str) -> set[str]:
     """Return the names *prefix*'s prelude module is imported under."""
-    pattern = re.compile(
+    base = (
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
-        rf"{re.escape(prefix)}\s*::\s*(?:\{{[^}}]*)?prelude\s+as\s+"
-        r"([A-Za-z_][A-Za-z0-9_]*)\b"
+        rf"{re.escape(prefix)}"
     )
-    return {match.group(1) for match in pattern.finditer(code)}
+    patterns = (
+        re.compile(
+            base + r"\s*::\s*(?:\{{[^}}]*)?prelude\s+as\s+"
+            r"([A-Za-z_][A-Za-z0-9_]*)\b"
+        ),
+        re.compile(
+            base + r"\s*::\s*prelude\s*::\s*\{[^}]*\bself\s+as\s+"
+            r"([A-Za-z_][A-Za-z0-9_]*)\b"
+        ),
+    )
+    return {match.group(1) for pattern in patterns for match in pattern.finditer(code)}
 
 
 def _direct_step_aliases(code: str, prefix: str) -> set[str]:
