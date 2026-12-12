@@ -242,6 +242,48 @@ pub fn visible() {}
     )
 
 
+def test_parse_source_records_an_item_after_a_multiline_attribute(
+    tmp_path: Path,
+) -> None:
+    """An item after a multi-line attribute's close is still recorded."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+/// Exposed.
+#[allow(
+    dead_code
+)] pub fn exposed() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed"], (
+        f"the multi-line attribute hid the item: {[item.name for item in functions]}"
+    )
+    assert functions[0].docs == (" Exposed.",), "the item should keep its documentation"
+
+
+def test_parse_source_collects_an_attributed_multiline_use(
+    tmp_path: Path,
+) -> None:
+    """An attributed use statement spanning lines records all its targets."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+#[allow(unused_imports)] pub use api::{
+    exposed,
+};
+"""
+    )
+
+    _, reexports = parse_source(source)
+
+    assert [item.target.name for item in reexports] == ["exposed"], (
+        f"the attributed use missed its target: {reexports}"
+    )
+
+
 def test_parse_source_tracks_an_attributed_inline_block(tmp_path: Path) -> None:
     """An attributed inline module keeps its inner functions out of the surface."""
     source = tmp_path / "lib.rs"

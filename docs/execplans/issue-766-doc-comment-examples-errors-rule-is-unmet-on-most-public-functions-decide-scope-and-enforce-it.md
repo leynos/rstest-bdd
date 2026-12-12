@@ -117,6 +117,12 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-12: rebased onto `origin/main` at `28206df2`, which added
   ADR-0037 for the CLI fixture graph cache; our record became ADR-0038 and the
   gates were re-run.
+- [x] 2026-12-13: repaired the CodeRabbit findings on `df0578f48`: an item
+  after a multi-line attribute is recorded, and an attributed multi-line
+  `pub use` collects its targets. Regression tests cover both, plus a bare
+  `super` re-export, cyclic globs, a non-UTF-8 source, lifetimes, nested block
+  comments, and Hypothesis properties for masking and use-tree parsing. The
+  checker suite now holds 59 tests.
 - [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
@@ -282,6 +288,11 @@ functions, and the environmental fixture-preparation timeouts.
 
 2026-12-12: recorded the completed gate evidence, the staged test runs, the
 outcomes, and the completion status.
+
+2026-12-13: recorded the post-review parser repairs and the added regression
+and property tests. The `b8db6013` evidence stands for that revision; the
+review repairs were validated by `make lint-python`, the 59-test checker suite,
+and the checker itself on the repair revision.
 
 2026-12-16: rebased onto current `origin/main` after #1071 landed. Main's #1049
 deleted `parsing/placeholder.rs` and `validation/placeholder.rs` and replaced

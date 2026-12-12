@@ -14,6 +14,26 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
+def test_mask_source_keeps_lifetime_braces() -> None:
+    """A lifetime is not a character literal, so the body braces survive."""
+    text = "fn f<'a>(x: &'a str) { body(); }"
+
+    masked = mask_source(text)
+
+    assert masked == text, "masking a lifetime-bearing signature changed it"
+
+
+def test_mask_source_handles_nested_block_comments() -> None:
+    """Nested comment delimiters are consumed without leaking braces."""
+    text = "/* outer /* inner */ still */ pub fn f() {}"
+
+    masked = mask_source(text)
+
+    assert masked.count("{") == 1, f"comment braces leaked: {masked}"
+    assert masked.count("}") == 1, f"comment braces leaked: {masked}"
+    assert "pub fn f" in masked, f"code after the comment was masked: {masked}"
+
+
 def test_parse_source_ignores_braces_in_literals_and_comments(tmp_path: Path) -> None:
     """Braces in strings, chars, and comments do not change block depth."""
     source = tmp_path / "lib.rs"

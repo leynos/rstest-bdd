@@ -46,6 +46,53 @@ def test_find_definition_resolves_a_local_alias(
     )
 
 
+def test_find_definition_resolves_a_super_reexport(tmp_path: Path) -> None:
+    """A nested module's ``super`` re-export reaches its parent module."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\n",
+            "crates/demo/src/api.rs": (
+                "pub mod child;\n\n/// Parent.\npub fn parent() {}\n"
+            ),
+            "crates/demo/src/api/child.rs": "pub use super::parent;\n",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+    child = crate_src / "api" / "child.rs"
+
+    item = find_definition(crate_src, child, "parent")
+
+    assert item is not None, "a super re-export should resolve to its definition"
+    assert item.path == crate_src / "api.rs", (
+        f"the super re-export resolved to the wrong file: {item.path}"
+    )
+
+
+def test_public_api_functions_terminates_on_cyclic_globs(tmp_path: Path) -> None:
+    """A cyclic glob pair terminates and contributes each function once."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "pub mod a;\npub mod b;\npub use crate::a::*;\npub use crate::b::*;\n"
+            ),
+            "crates/demo/src/a.rs": (
+                "pub use crate::b::*;\n\n/// From a.\npub fn from_a() {}\n"
+            ),
+            "crates/demo/src/b.rs": (
+                "pub use crate::a::*;\n\n/// From b.\npub fn from_b() {}\n"
+            ),
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert sorted(item.name for item in items) == ["from_a", "from_b"], (
+        f"the cyclic glob produced the wrong surface: {[item.name for item in items]}"
+    )
+
+
 def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
     """A comment, even one containing a semicolon, is whitespace in a use tree."""
     write_tree(
