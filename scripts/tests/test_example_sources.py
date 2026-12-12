@@ -6,11 +6,13 @@ import pytest
 from check_example_imports import check_example_imports
 from example_import_cases import (
     BRACED_PRELUDE_SOURCE,
+    COMMENTED_PRELUDE_SOURCE,
     CRATE_ROOT_SOURCE,
     DRIVER_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_MANIFEST,
     GROUPED_PRELUDE_SOURCE,
+    GROUPED_ROOT_MEMBER_SOURCE,
     INLINE_ALLOWANCE_SOURCE,
     MACROS_ONLY_SOURCE,
     MACROS_SOURCE,
@@ -19,6 +21,8 @@ from example_import_cases import (
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
+    SPACED_PRELUDE_SOURCE,
+    STRING_PRELUDE_SOURCE,
     WHITESPACE_ATTRIBUTE_SOURCE,
     write_example,
 )
@@ -130,6 +134,56 @@ def test_reports_a_crate_root_import_behind_a_whitespaced_attribute(
 
     assert any("crate root" in violation for violation in violations), (
         "the whitespaced attribute must not hide the crate-root import"
+    )
+
+
+@pytest.mark.parametrize(
+    ("example", "source"),
+    [
+        ("commented-prelude", COMMENTED_PRELUDE_SOURCE),
+        ("string-prelude", STRING_PRELUDE_SOURCE),
+    ],
+)
+def test_ignores_prelude_imports_outside_code(
+    tmp_path: Path, example: str, source: str
+) -> None:
+    """A prelude mention in a comment or string is not an import."""
+    write_example(tmp_path, example, FACADE_MANIFEST, {"tests/steps.rs": source})
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "a non-code prelude mention must not satisfy the import rule"
+    )
+
+
+def test_reports_a_root_member_of_a_grouped_import(tmp_path: Path) -> None:
+    """A group that also names a root item is still a crate-root reach."""
+    write_example(
+        tmp_path,
+        "grouped-root-member",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": GROUPED_ROOT_MEMBER_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`given` outside the prelude subtree must be reported"
+    )
+
+
+def test_accepts_whitespace_after_the_root_prefix(tmp_path: Path) -> None:
+    """Rust ignores whitespace between tokens, including after `::`."""
+    write_example(
+        tmp_path,
+        "spaced-prelude",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": SPACED_PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "`use rstest_bdd:: prelude::*;` is a prelude import"
     )
 
 

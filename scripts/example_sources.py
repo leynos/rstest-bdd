@@ -16,11 +16,16 @@ checker owns the manifest half and the report.
   matched by path rather than by statement, so a qualified attribute such as
   ``#[rstest_bdd::given(...)]``, a raw ``rstest_bdd_macros::scenarios!(...)``
   call, and a path through a facade alias are caught alongside the ``use``
-  forms they replace.
+  forms they replace. Comments and string literals are blanked before matching,
+  and a grouped use tree is judged member by member, so a commented import
+  neither satisfies nor breaks a rule and a root-level member of a group is
+  still reported.
 """
 
 import re
 from pathlib import Path
+
+from rust_source_syntax import code_only, crate_root_reach, reaches_prelude
 
 EXAMPLES = Path("examples")
 FACADE_CRATE = "rstest-bdd"
@@ -35,24 +40,8 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:scenarios|scenario|given|when|then)\b"
 )
-# A prelude import, whether written directly or as the first item of a grouped
-# use tree (`use rstest_bdd::{prelude::given};`). Grouping is a spelling of the
-# same import, so both forms satisfy the prelude half of the rule.
-PRELUDE_IMPORT_PATH = re.compile(
-    rf"\b{ROOT_PREFIX}\s*::\s*(?:\{{[^}}]*\bprelude\b|prelude\b)"
-)
 PRELUDE_REMEDY = (
     f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
-)
-
-# A path into the facade that is not the prelude. Matching the path rather than
-# the `use` statement is what catches a qualified attribute such as
-# `#[rstest_bdd::given(...)]`, which reaches the same item without importing it.
-# A grouped use tree that contains the prelude is excluded as a whole, because
-# `use rstest_bdd::{prelude::given};` imports the same item as the accepted
-# direct form.
-CRATE_ROOT_PATH = re.compile(
-    rf"\b{ROOT_PREFIX}\s*::\s*(?!\{{[^}}]*\bprelude\b|prelude\b)"
 )
 # Any mention of the macro crate: an import, a qualified attribute, or a raw
 # path into a function-like macro such as `rstest_bdd_macros::scenarios!(...)`.
@@ -64,20 +53,6 @@ TEST_MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_test_macros\b")
 # reaches the crate root without ever spelling `rstest_bdd::`.
 FACADE_ALIAS_IMPORT = re.compile(
     rf"\b(?:use|extern\s+crate)\s+{ROOT_PREFIX}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
-)
-
-# Each way a source can reach past the prelude, with the remedy to report.
-REACH_RULES = (
-    (
-        MACROS_CRATE_PATH,
-        "names the macro crate directly",
-        f"import the attributes from the {FACADE_CRATE} facade instead",
-    ),
-    (
-        CRATE_ROOT_PATH,
-        f"reaches the {FACADE_CRATE} crate root",
-        PRELUDE_REMEDY,
-    ),
 )
 
 
@@ -140,8 +115,13 @@ def is_in_scope(source: str) -> bool:
     bool
         ``True`` when the scenario-import rule applies to the file.
     """
-    return STEP_ATTRIBUTE_PATH.search(source) is not None or (
-        MACROS_CRATE_PATH.search(source) is not None
+    return _is_in_scope_code(code_only(source))
+
+
+def _is_in_scope_code(code: str) -> bool:
+    """Return whether blanked source *code* is subject to the source rule."""
+    return STEP_ATTRIBUTE_PATH.search(code) is not None or (
+        MACROS_CRATE_PATH.search(code) is not None
     )
 
 
@@ -166,16 +146,16 @@ def step_attribute_sources(root: Path) -> list[Path]:
     ]
 
 
-def _reach_violations(path: Path, source: str) -> list[str]:
+def _reach_violations(path: Path, code: str) -> list[str]:
     """
-    Report every way *source* reaches the facade outside the prelude.
+    Report every way *code* reaches the facade outside the prelude.
 
     Parameters
     ----------
     path : Path
         The source file the violations belong to.
-    source : str
-        The text of that file.
+    code : str
+        The source text with comments and literals already blanked.
 
     Returns
     -------
@@ -183,23 +163,32 @@ def _reach_violations(path: Path, source: str) -> list[str]:
         One violation per distinct form the source uses; empty when it stays
         inside the prelude.
     """
-    return [
-        f"{path}: {description} ({match.group()!r}); {remedy}"
-        for pattern, description, remedy in REACH_RULES
-        if (match := pattern.search(source))
-    ]
+    violations: list[str] = []
+    macros = MACROS_CRATE_PATH.search(code)
+    if macros is not None:
+        violations.append(
+            f"{path}: names the macro crate directly ({macros.group()!r}); "
+            f"import the attributes from the {FACADE_CRATE} facade instead"
+        )
+    crate_root = crate_root_reach(code, ROOT_PREFIX)
+    if crate_root is not None:
+        violations.append(
+            f"{path}: reaches the {FACADE_CRATE} crate root "
+            f"({crate_root!r}); {PRELUDE_REMEDY}"
+        )
+    return violations
 
 
-def _alias_violations(path: Path, source: str) -> list[str]:
+def _alias_violations(path: Path, code: str) -> list[str]:
     """
-    Report every facade alias *source* declares, and every use of one.
+    Report every facade alias *code* declares, and every use of one.
 
     Parameters
     ----------
     path : Path
         The source file the violations belong to.
-    source : str
-        The text of that file.
+    code : str
+        The source text with comments and literals already blanked.
 
     Returns
     -------
@@ -209,16 +198,16 @@ def _alias_violations(path: Path, source: str) -> list[str]:
         names no alias.
     """
     violations: list[str] = []
-    for match in FACADE_ALIAS_IMPORT.finditer(source):
+    for match in FACADE_ALIAS_IMPORT.finditer(code):
         alias = match.group(1)
         violations.append(
             f"{path}: imports the {FACADE_CRATE} facade as `{alias}`; {PRELUDE_REMEDY}"
         )
-        violations.extend(_alias_use_violations(path, alias, source))
+        violations.extend(_alias_use_violations(path, alias, code))
     return violations
 
 
-def _alias_use_violations(path: Path, alias: str, source: str) -> list[str]:
+def _alias_use_violations(path: Path, alias: str, code: str) -> list[str]:
     """
     Report a path into the facade written through *alias*, if there is one.
 
@@ -228,8 +217,8 @@ def _alias_use_violations(path: Path, alias: str, source: str) -> list[str]:
         The source file the violation belongs to.
     alias : str
         The local name the source gave the facade crate.
-    source : str
-        The text of that file.
+    code : str
+        The source text with comments and literals already blanked.
 
     Returns
     -------
@@ -237,7 +226,7 @@ def _alias_use_violations(path: Path, alias: str, source: str) -> list[str]:
         One violation when the alias is used as a path prefix, as in
         ``#[bdd::when(...)]``; empty when it is declared and never used.
     """
-    if re.search(rf"\b{re.escape(alias)}::", source) is None:
+    if re.search(rf"\b{re.escape(alias)}::", code) is None:
         return []
     return [
         (
@@ -247,7 +236,7 @@ def _alias_use_violations(path: Path, alias: str, source: str) -> list[str]:
     ]
 
 
-def _test_macros_violations(path: Path, source: str) -> list[str]:
+def _test_macros_violations(path: Path, code: str) -> list[str]:
     """
     Report a source that names the unpublished test-macro crate.
 
@@ -255,15 +244,15 @@ def _test_macros_violations(path: Path, source: str) -> list[str]:
     ----------
     path : Path
         The source file the violation belongs to.
-    source : str
-        The text of that file.
+    code : str
+        The source text with comments and literals already blanked.
 
     Returns
     -------
     list[str]
         One violation when the source names the crate; empty otherwise.
     """
-    match = TEST_MACROS_CRATE_PATH.search(source)
+    match = TEST_MACROS_CRATE_PATH.search(code)
     if match is None:
         return []
     return [
@@ -275,7 +264,7 @@ def _test_macros_violations(path: Path, source: str) -> list[str]:
     ]
 
 
-def _step_source_violations(path: Path, source: str) -> list[str]:
+def _step_source_violations(path: Path, code: str) -> list[str]:
     """
     Return the facade violations for one step-bearing source.
 
@@ -283,16 +272,16 @@ def _step_source_violations(path: Path, source: str) -> list[str]:
     ----------
     path : Path
         The source file the violations belong to.
-    source : str
-        The text of that file.
+    code : str
+        The source text with comments and literals already blanked.
 
     Returns
     -------
     list[str]
         Human-readable violations; empty when the source is compliant.
     """
-    violations = _reach_violations(path, source) + _alias_violations(path, source)
-    if PRELUDE_IMPORT_PATH.search(source) is None:
+    violations = _reach_violations(path, code) + _alias_violations(path, code)
+    if not reaches_prelude(code, ROOT_PREFIX):
         violations.append(
             f"{path}: writes scenario or step attributes without importing the "
             f"{FACADE_CRATE} prelude; use `use {ROOT_PREFIX}::prelude::*;`"
@@ -325,11 +314,12 @@ def source_violations(root: Path) -> list[str]:
         except OSError as error:
             violations.append(f"{path}: could not be read: {error}")
             continue
-        violations.extend(_test_macros_violations(path, source))
-        if not is_in_scope(source):
+        code = code_only(source)
+        violations.extend(_test_macros_violations(path, code))
+        if not _is_in_scope_code(code):
             continue
         inspected += 1
-        violations.extend(_step_source_violations(path, source))
+        violations.extend(_step_source_violations(path, code))
     if inspected == 0:
         violations.append(
             "found no example source writing a scenario or step attribute; "
