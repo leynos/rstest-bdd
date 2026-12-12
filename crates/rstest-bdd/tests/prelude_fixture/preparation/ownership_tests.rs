@@ -36,10 +36,16 @@ fn prepared_family() -> io::Result<(tempfile::TempDir, Preparation)> {
     let described = describe()?;
     let external = tempfile::tempdir()?;
     let env = nested_cargo::env_from_vars(
-        vec![(
-            OsString::from("CARGO_TARGET_DIR"),
-            external.path().as_os_str().to_os_string(),
-        )],
+        vec![
+            (
+                OsString::from("CARGO_TARGET_DIR"),
+                external.path().as_os_str().to_os_string(),
+            ),
+            (
+                OsString::from("CARGO_HOME"),
+                external.path().join("cargo-home").into_os_string(),
+            ),
+        ],
         Some(external.path()),
         ProfileDestination::Caller,
     )?;

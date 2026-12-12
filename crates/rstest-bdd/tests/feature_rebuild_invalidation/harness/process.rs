@@ -21,6 +21,7 @@
 //! evidence.
 
 use std::{
+    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -73,13 +74,29 @@ pub(crate) fn child_target_directory(env: &ChildEnv) -> &Path { &env.target_dire
 /// Visible to the preparation module's tests so they can pin the resolved
 /// target directory without mutating this process's environment.
 pub(crate) fn child_env_from_vars(
-    vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 ) -> io::Result<ChildEnv> {
-    let env = nested_cargo::env_from_vars(
-        vars,
-        Some(&super::fixtures::shared_target_dir()),
-        ProfileDestination::ChildScratch,
-    )?;
+    let target = super::fixtures::shared_target_dir();
+    // The preparation probe refuses an environment that names no Cargo home,
+    // because Cargo would resolve the child's account entry there. The
+    // processes this harness spawns inherit one from the parent; give the
+    // synthetic snapshot an isolated home so it is independent of the host's
+    // configuration and still names the same tree for both runs.
+    let has_home = vars.iter().any(|(key, _)| {
+        [
+            OsStr::new("CARGO_HOME"),
+            OsStr::new("HOME"),
+            OsStr::new("USERPROFILE"),
+        ]
+        .contains(&key.as_os_str())
+    });
+    if !has_home {
+        vars.push((
+            OsString::from("CARGO_HOME"),
+            target.join("cargo-home").into_os_string(),
+        ));
+    }
+    let env = nested_cargo::env_from_vars(vars, Some(&target), ProfileDestination::ChildScratch)?;
     resolved(env)
 }
 

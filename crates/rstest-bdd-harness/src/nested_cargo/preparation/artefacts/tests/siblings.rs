@@ -40,7 +40,14 @@ fn unit_stem(package: &str) -> String { format!("{}-{HASH}", package.replace('-'
 /// Describe a family rooted at `root` that builds into `target` and claims
 /// `packages`.
 fn owning(root: &Path, target: &Path, packages: &[&str]) -> std::io::Result<Preparation> {
-    let environment = env_from_vars(Vec::new(), Some(target), ProfileDestination::Caller)?;
+    let environment = env_from_vars(
+        vec![(
+            "CARGO_HOME".into(),
+            target.join("cargo-home").into_os_string(),
+        )],
+        Some(target),
+        ProfileDestination::Caller,
+    )?;
     let sources = Sources::new("unit", "v", "hash");
     let mut preparation = Preparation::new(
         sources,

@@ -9,11 +9,13 @@
 //! that shares a profile must still refuse, `inputs` covers the environment and
 //! input hashing that decide when a prepared directory is stale,
 //! `cargo_config` covers Cargo's own configuration as one of those inputs,
-//! `target_profile` covers an eviction from the second profile a `--target`
-//! build writes, `deadline_gate` covers what the gate does when it is handed a
-//! budget that is already spent, and `admission` covers the read-only query:
-//! what it answers, and that it builds nothing, writes no stamp and takes no
-//! lock. The fixtures they share live here.
+//! `toolchain_selection` covers the compiler Cargo selects through that
+//! configuration or its environment, `target_profile` covers an eviction from
+//! the second profile a `--target` build writes, `deadline_gate` covers what
+//! the gate does when it is handed a budget that is already spent, and
+//! `admission` covers the read-only query: what it answers, and that it builds
+//! nothing, writes no stamp and takes no lock. The fixtures they share live
+//! here.
 
 mod admission;
 mod cargo_config;
@@ -29,6 +31,7 @@ mod staging_lock;
 mod stamp_file;
 mod stamping;
 mod target_profile;
+mod toolchain_selection;
 mod unreadable;
 
 use std::path::{Path, PathBuf};
@@ -119,6 +122,15 @@ fn environment_in(target: &Path) -> std::io::Result<NestedCargoEnv> {
                 std::env::temp_dir().join("parent.profraw").into_os_string(),
             ),
             ("PATH".into(), "/usr/bin".into()),
+            // The toolchain resolver refuses an environment that names no
+            // Cargo home, and every case should be independent of the host's
+            // real configuration. An absent directory contributes nothing.
+            (
+                "CARGO_HOME".into(),
+                std::env::temp_dir()
+                    .join("nested-cargo-test-home")
+                    .into_os_string(),
+            ),
         ],
         Some(target),
         ProfileDestination::Caller,

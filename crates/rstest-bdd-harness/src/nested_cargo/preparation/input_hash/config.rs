@@ -22,8 +22,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod effective;
 mod home;
 
+pub(crate) use effective::effective_cargo_configs_from_with;
 // Re-exported because the export is the one place a relative value is
 // re-rooted, and the preparation's own cases exercise that rule directly.
 pub(crate) use home::resolve_cargo_home;
@@ -138,6 +140,21 @@ pub(crate) fn cargo_config_inputs_from_with(
     working_directory: &Path,
     cargo_home: Option<&OsStr>,
 ) -> io::Result<Vec<PathBuf>> {
+    present_configs(config_dirs_from(walk_root, working_directory, cargo_home))
+}
+
+/// The directories Cargo searches for configuration, nearest first.
+///
+/// The command's own ancestry comes first because a nearer file wins a key an
+/// ancestor also sets. The stamped root's ancestry is merged after it for the
+/// trybuild families, whose build runs below the root; see
+/// [`cargo_config_inputs_from`]. `$CARGO_HOME` is appended last, because Cargo
+/// reads it in addition to the walk and the walk wins.
+fn config_dirs_from(
+    walk_root: &Path,
+    working_directory: &Path,
+    cargo_home: Option<&OsStr>,
+) -> Vec<PathBuf> {
     let cargo_home = resolve_cargo_home(working_directory, cargo_home, platform_home);
     let mut dirs = walk_dirs(working_directory);
     for directory in walk_dirs(walk_root) {
@@ -145,13 +162,10 @@ pub(crate) fn cargo_config_inputs_from_with(
             dirs.push(directory);
         }
     }
-    // The home is consulted after every walked directory rather than among
-    // them, which is Cargo's order: it reads `$CARGO_HOME/config.toml` in
-    // addition to the walk, and the walk wins a key both set.
     if let Some(cargo_home) = cargo_home {
         dirs.push(cargo_home);
     }
-    present_configs(dirs)
+    dirs
 }
 
 /// [`cargo_config_inputs`] with the Cargo home supplied rather than resolved.
@@ -194,6 +208,10 @@ fn present_configs(dirs: Vec<PathBuf>) -> io::Result<Vec<PathBuf>> {
 }
 
 /// The two names Cargo accepts for a configuration file in a `.cargo` directory.
+///
+/// Listed in the order the fingerprint reports them, which is also the order
+/// the paths are read for hashing. Cargo itself prefers the extensionless name
+/// when both exist; the resolver that must agree with it lives in [`effective`].
 const CONFIG_ENTRIES: [&str; 2] = ["config.toml", "config"];
 
 /// Whether a configuration file exists, with absence kept distinct from failure.

@@ -173,6 +173,30 @@
   different request. An unchanged request reproduces its hash, which the
   nested-Cargo suites rely on after `cargo clean -p`. No API changed.
 
+- `rstest-bdd-harness::nested_cargo` now identifies the compiler Cargo
+  actually selects. The toolchain probe consults `RUSTC`, then
+  `CARGO_BUILD_RUSTC`, then `build.rustc` in the Cargo configuration the nested
+  build reads, in Cargo's precedence order and with its relative-path anchors.
+  Previously only `RUSTC` was consulted, so a compiler selected by either other
+  mechanism could be replaced in place without changing the preparation stamp,
+  and a timed assertion would then reuse artefacts built by a toolchain it
+  never identified. Every applicable configuration file is parsed, even when a
+  selector wins, and an unreadable or malformed file or a non-string
+  `build.rustc` is a preparation error rather than a silent fallback. A
+  selector value that is not valid UTF-8 is ignored, matching Cargo's
+  UTF-8-only environment snapshot and its fall-through to the configuration.
+  The probe also runs with exactly the nested environment, so a variable this
+  process holds but the build will not see cannot decide the identity. The
+  recorded identity is the compiler's complete `-vV` output, which is what
+  Cargo hashes for its own fingerprint; a replacement reporting identical
+  complete output is outside the guarantee. The probe also applies the effective
+  `[env]` configuration, honouring `force` and `relative`, as Cargo does for
+  its own `rustc -vV` invocation. Option fields merge across files the way
+  Cargo merges configuration tables, so a nearer file may set `value` while an
+  ancestor's `force` or `relative` still applies, and a relative value is
+  anchored at the file that supplied it. A table/scalar pair Cargo refuses to
+  merge is a preparation error.
+
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
   `find_step_with_mode` in favour of `lookup_step_with_metadata` and

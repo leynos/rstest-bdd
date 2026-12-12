@@ -41,6 +41,11 @@ process-wrap = { workspace = true, optional = true }
 rstest-bdd-patterns.workspace = true
 rust-embed = { workspace = true, optional = true }
 thiserror.workspace = true
+# Cargo selects its compiler through `build.rustc` in TOML configuration files,
+# so the toolchain probe has to read that key rather than guess at its value.
+# A real parser is used because the same file may carry any other Cargo
+# setting, and a partial reader would make a valid configuration look empty.
+toml.workspace = true
 tracing.workspace = true
 unic-langid = { workspace = true, optional = true }
 
@@ -56,4 +61,3 @@ proptest.workspace = true
 rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
 tempfile.workspace = true
-toml.workspace = true

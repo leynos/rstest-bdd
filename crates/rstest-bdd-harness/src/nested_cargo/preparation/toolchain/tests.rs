@@ -23,7 +23,7 @@ use super::{
     identity_from,
     probe_bound,
     probe_directory,
-    resolve_compiler_path,
+    selection::resolve_direct_compiler_path,
 };
 use crate::nested_cargo::Deadline;
 
@@ -37,47 +37,6 @@ const PROBE_FAILED: bool = false;
 /// The two programs the parent probes, spelled as their failures name them.
 const CARGO: &str = "cargo";
 const COMPILER: &str = "rustc";
-
-#[test]
-fn the_toolchain_probe_keeps_only_release_commit_and_host() {
-    // The identity decides whether a stamp survives a compiler change, so the
-    // three fields must be kept and everything else dropped: a `-vV` line that
-    // varies per invocation would otherwise invalidate every stamp.
-    let identity = identity_from(
-        CARGO,
-        PROBE_OK,
-        "cargo 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: \
-         x86_64-unknown-linux-gnu\ncargo-features: some-unstable-flag\n",
-    )
-    .expect("a complete probe identifies the toolchain");
-    assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "the identity must name exactly the release, commit and host"
-    );
-    assert!(
-        !identity.contains("cargo-features"),
-        "an unstable feature list must not reach the fingerprint: {identity}"
-    );
-}
-
-#[test]
-fn the_compiler_probe_is_identified_by_its_own_program() {
-    // `rustc -vV` prints the same three field names as `cargo -vV`, so the same
-    // reduction applies; what must differ is which program a failure names. A
-    // message that said `cargo` for a compiler failure would send a reader to
-    // the wrong binary when the compiler path was the one that was wrong.
-    let identity = identity_from(
-        COMPILER,
-        PROBE_OK,
-        "rustc 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: \
-         x86_64-unknown-linux-gnu\n",
-    )
-    .expect("a complete compiler probe identifies the compiler");
-    assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "the compiler's identity must be the same three fields"
-    );
-}
 
 #[test]
 fn the_two_probed_identities_stay_distinguishable() {
@@ -129,8 +88,8 @@ fn a_probes_exit_status_decides_between_an_identity_and_a_named_failure(
     let identity = identity_from(program, PROBE_OK, complete)
         .expect("a complete probe that succeeded identifies the toolchain");
     assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "a successful probe yields the three identity fields"
+        identity, complete,
+        "a successful probe yields its complete verbose output"
     );
 
     let error = identity_from(program, PROBE_FAILED, complete)
@@ -156,7 +115,7 @@ fn a_relative_compiler_override_resolves_beneath_the_nested_directory() {
     // identify a different compiler when both paths exist, and fail outright
     // when the compiler exists only beneath the fixture — either way refusing
     // the timed assertion or admitting it against the wrong compiler.
-    let resolved = resolve_compiler_path("./tools/rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path("./tools/rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         nested_directory().join("tools").join("rustc"),
@@ -173,7 +132,7 @@ fn an_absolute_compiler_override_is_used_unchanged() {
     // probe to `<fixture>/srv/toolchain/rustc`.
     let absolute = Path::new("/srv/toolchain/rustc");
     assert_eq!(
-        resolve_compiler_path(absolute.as_os_str(), &nested_directory()),
+        resolve_direct_compiler_path(absolute.as_os_str(), &nested_directory()),
         absolute,
         "an absolute override must not be re-rooted"
     );
@@ -184,7 +143,7 @@ fn a_bare_compiler_name_stays_a_name_for_path_lookup() {
     // Cargo also searches `PATH` for a `RUSTC` value that names no location.
     // Turning `rustc` into `<fixture>/rustc` would make the probe look for a
     // file that need not exist while a perfectly good compiler sits on `PATH`.
-    let resolved = resolve_compiler_path("rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path("rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         PathBuf::from("rustc"),
@@ -198,7 +157,7 @@ fn a_dot_prefixed_compiler_override_is_resolved_rather_than_taken_as_a_name() {
     // names a location and must be joined, while `rustc` does not. A rule that
     // keyed on the dot would get both of these wrong the moment a fixture put
     // its toolchain beside its manifest.
-    let resolved = resolve_compiler_path(".cargo/rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path(".cargo/rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         nested_directory().join(".cargo").join("rustc"),
@@ -322,16 +281,15 @@ mod hand_off {
     //! between them would leave green. The shims are shell scripts, so this is
     //! Unix-only; the rule it pins is not.
 
-    use std::{fs, io, os::unix::fs::PermissionsExt as _, path::Path, time::Duration};
+    use std::{fs, io, time::Duration};
 
     use super::super::{Scene, identity_with};
-    use crate::nested_cargo::{Deadline, ProfileDestination, env_from_vars};
-
-    /// Write an executable shell script at `path`.
-    fn write_script(path: &Path, body: &str) -> io::Result<()> {
-        fs::write(path, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755))
-    }
+    use crate::nested_cargo::{
+        Deadline,
+        ProfileDestination,
+        env_from_vars,
+        preparation::test_shims::write_script,
+    };
 
     #[test]
     fn a_slow_successful_cargo_probe_leaves_the_compiler_probe_only_the_remainder() -> io::Result<()>
@@ -350,7 +308,13 @@ mod hand_off {
         let compiler = root.join("rustc");
         write_script(&compiler, "exec sleep 30")?;
         let environment = env_from_vars(
-            vec![("RUSTC".into(), compiler.into_os_string())],
+            vec![
+                ("RUSTC".into(), compiler.into_os_string()),
+                (
+                    "CARGO_HOME".into(),
+                    root.join("cargo-home").into_os_string(),
+                ),
+            ],
             Some(&root.join("target")),
             ProfileDestination::Caller,
         )?;
@@ -382,3 +346,8 @@ mod hand_off {
         Ok(())
     }
 }
+
+mod identity;
+mod paths;
+#[cfg(unix)]
+mod selection;
