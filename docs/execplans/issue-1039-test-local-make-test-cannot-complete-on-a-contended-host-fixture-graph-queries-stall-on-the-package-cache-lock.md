@@ -312,6 +312,18 @@ by that evidence and by the measured diff.
   passing run, and that the seam file stayed empty.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 48
   of 48 after the sixth-assessment repairs.
+- [x] (2026-12-12) Seventh assessment returned "incomplete" with four findings:
+  configured `build.target`, the manifest key for feature activation, host-unit
+  cfg during cross-compilation, and uncapped target probes.
+- [x] (2026-12-12) The effective target now comes from `CARGO_BUILD_TARGET` or
+  `build.target` discovered in Cargo configuration, with config-relative
+  specification paths resolved; validation uses the matched manifest dependency
+  key for feature activation; build dependencies and proc-macro packages are
+  evaluated against the recorded host cfg; and the target probes share the
+  caller's deadline. Regressions cover the configured target, a hyphenated
+  optional dependency, differing host and target cfg, and a spent probe budget.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 52
+  of 52 after the seventh-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -469,6 +481,13 @@ by that evidence and by the measured diff.
   and a child-visible seam proves no query ran on the hit path rather than
   relying on the miss policy. Date/Author: 2026-12-12, author, prompted by the
   sixth assessment.
+- D17. Decision: resolve the effective target from `CARGO_BUILD_TARGET` or
+  `build.target` configuration, use the matched manifest dependency key for
+  feature activation, evaluate build dependencies and proc macros against the
+  recorded host cfg, and cap the target probes by the caller's deadline.
+  Rationale: Cargo's tree query honours configured targets and compiles host
+  units against the host cfg, and a stalled probe must not outlast the timed
+  gate. Date/Author: 2026-12-12, author, prompted by the seventh assessment.
 
 ## Outcomes & retrospective
 
@@ -658,8 +677,9 @@ after resolution. A reader computes `k` from its own tuple and either reads
   package, resolves that package in a non-empty node set, names it as the
   resolve root, gives the root and every edge id a resolved node, reaches every
   package the closure names from the fixture, and names every package the
-  selected target resolves, as derived from the recorded target and cfg, the
-  workspace-member dev edges and the packages' enabled features.
+  effective target resolves, as derived from the recorded target and cfg (or
+  `build.target` configuration), the workspace-member dev edges, the host cfg
+  for build dependencies and proc macros, and the packages' enabled features.
 - `INV-config-relative`: a specification named by `build.target` in a Cargo
   configuration is hashed from the configuration's config-relative root, the
   parent of its `.cargo` directory.
@@ -1066,5 +1086,19 @@ and bounded execution; the test tree owns only the graph cache and its policy.
   recording/refusing warm-up and ownership-consumer regression. The fifth round
   added unconditional dependency completeness and the child-process ownership
   regression. The sixth round records the selected target and cfg, derives the
-  selected closure exactly, and adds a query seam to the child test; focused
-  tests pass 48 of 48.
+  selected closure exactly, and adds a query seam to the child test. The
+  seventh round resolves configured and host-unit targets, fixes feature
+  activation to the manifest key, and caps the target probes; focused tests
+  pass 52 of 52.
+- 2026-12-12: The seventh-assessment response required four repairs, all
+  implemented on this head: the effective target includes a configured
+  `build.target`, optional activation uses the matched manifest dependency key,
+  build dependencies and proc macros are walked against the recorded host cfg,
+  and both target probes are capped by the caller's deadline. The same round
+  split `validate.rs` (463 lines), `record/identity.rs` (423 lines) and
+  `evidence/selected.rs` (437 lines) so each module stays inside Whitaker's
+  400-line bound: the selected walk now lives in `validate/closure.rs`, the
+  compiler-selection cases in `record/identity/tests.rs`, and the shared
+  refusal fixtures in `evidence/support.rs`. Focused `graph_cache::` tests pass
+  53 of 53, every changed file scores 10.0 in `cs review`, and `make check-fmt`,
+  `make markdownlint` and `make lint` pass locally.

@@ -61,6 +61,10 @@ pub(super) struct FixtureGraph {
     target: String,
     /// The `rustc --print cfg` lines for that target.
     cfg: Vec<String>,
+    /// The host triple build dependencies and proc macros compile for.
+    host: String,
+    /// The `rustc --print cfg` lines for the host.
+    host_cfg: Vec<String>,
 }
 
 impl FixtureGraph {
@@ -80,6 +84,14 @@ impl FixtureGraph {
     #[must_use]
     pub(super) fn cfg(&self) -> &[String] { &self.cfg }
 
+    /// The host triple build dependencies and proc macros compile for.
+    #[must_use]
+    pub(super) fn host(&self) -> &str { &self.host }
+
+    /// The `rustc --print cfg` lines for the host.
+    #[must_use]
+    pub(super) fn host_cfg(&self) -> &[String] { &self.host_cfg }
+
     /// A graph with only a closure, for regressions that inject acquisition.
     ///
     /// The metadata is left as an empty document because these regressions
@@ -93,6 +105,8 @@ impl FixtureGraph {
             metadata_json: "{\"packages\":[]}".to_owned(),
             target: String::new(),
             cfg: Vec::new(),
+            host: String::new(),
+            host_cfg: Vec::new(),
         }
     }
 

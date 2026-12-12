@@ -10,9 +10,8 @@ use super::{
     METADATA_WITHOUT_REACHABLE_DEPENDENCY,
     fixture_root,
     metadata_with,
-    metadata_with_registry_dependency,
-    metadata_without_dependency_node,
     scratch,
+    support::{metadata_with_registry_dependency, metadata_without_dependency_node},
 };
 use crate::preparation::graph_cache::{FixtureGraph, load, store};
 
@@ -31,6 +30,8 @@ fn publishing_an_incomplete_closure_is_refused(
         metadata_json: metadata_with(&["rstest-bdd"]),
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &empty).expect_err("an empty closure must not publish");
     assert!(
@@ -43,6 +44,8 @@ fn publishing_an_incomplete_closure_is_refused(
         metadata_json: METADATA_WITHOUT_REACHABLE_DEPENDENCY.to_owned(),
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &unreachable)
         .expect_err("a closure the graph does not reach must not publish");
@@ -58,7 +61,7 @@ fn publishing_an_incomplete_closure_is_refused(
 }
 
 #[rstest]
-fn publishing_unresolved_metadata_is_refused(
+fn publishing_unparsable_or_unrelated_metadata_is_refused(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {
     let scratch = scratch?;
@@ -69,6 +72,8 @@ fn publishing_unresolved_metadata_is_refused(
         metadata_json: "not json".to_owned(),
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error =
         store(root, "inputs", &unparsable).expect_err("unparsable evidence must not publish");
@@ -82,6 +87,8 @@ fn publishing_unresolved_metadata_is_refused(
         metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &unrelated)
         .expect_err("metadata without the fixture must not publish");
@@ -89,12 +96,23 @@ fn publishing_unresolved_metadata_is_refused(
         format!("{error:#}").contains("fixture package"),
         "the refusal must name the missing package: {error:#}"
     );
+    Ok(())
+}
+
+#[rstest]
+fn publishing_an_unresolved_or_partial_graph_is_refused(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
 
     let unresolved = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_without_dependency_node("rstest-bdd")?,
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &unresolved)
         .expect_err("a graph with an unresolved dependency node must not publish");
@@ -108,6 +126,8 @@ fn publishing_unresolved_metadata_is_refused(
         metadata_json: metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &partial).expect_err("a partial closure must not publish");
     assert!(
@@ -120,6 +140,8 @@ fn publishing_unresolved_metadata_is_refused(
         metadata_json: metadata_with_registry_dependency("serde")?,
         target: String::new(),
         cfg: Vec::new(),
+        host: String::new(),
+        host_cfg: Vec::new(),
     };
     let error = store(root, "inputs", &registry)
         .expect_err("an omitted unconditional registry dependency must not publish");

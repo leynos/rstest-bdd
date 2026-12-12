@@ -11,18 +11,26 @@ use std::{
     str::FromStr as _,
 };
 
-use cargo_metadata::{
-    Dependency,
-    DependencyKind,
-    Node,
-    NodeDep,
-    Package,
-    PackageId,
-    cargo_platform::{Cfg, Platform},
-};
+use cargo_metadata::{Node, PackageId, cargo_platform::Cfg};
 use eyre::Result;
 
+use self::closure::{Selection, ensure_selected_closure_is_declared};
 use super::FixtureGraph;
+
+#[path = "validate/closure.rs"]
+mod closure;
+
+/// Parse the recorded `rustc --print cfg` lines.
+fn parse_cfg(lines: &[String]) -> Result<Vec<Cfg>> {
+    lines
+        .iter()
+        .map(|line| {
+            Cfg::from_str(line).map_err(|error| {
+                eyre::eyre!("the recorded target cfg `{line}` cannot be parsed: {error}")
+            })
+        })
+        .collect()
+}
 
 /// Check that the graph carries the evidence admission promises.
 ///
@@ -84,6 +92,7 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
     // target resolves for the build.
     ensure_closure_is_reachable(graph.closure(), &reachable, &packages)?;
     let cfg = parse_cfg(graph.cfg())?;
+    let host_cfg = parse_cfg(graph.host_cfg())?;
     let members: BTreeSet<&PackageId> = metadata.workspace_members.iter().collect();
     let selection = Selection {
         nodes: &nodes,
@@ -91,6 +100,8 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
         members: &members,
         target: graph.target(),
         cfg: &cfg,
+        host: graph.host(),
+        host_cfg: &host_cfg,
     };
     ensure_selected_closure_is_declared(graph.closure(), &fixture.id, &selection)
 }
@@ -168,188 +179,6 @@ fn ensure_closure_is_reachable(
                 ))
             },
         )
-}
-
-/// The resolved graph and target selection a walk uses.
-struct Selection<'a> {
-    /// The resolved graph's nodes, by package id.
-    nodes: &'a BTreeMap<PackageId, &'a Node>,
-    /// The metadata's packages, by package id.
-    packages: &'a BTreeMap<PackageId, &'a Package>,
-    /// The workspace members, whose dev-dependencies `cargo tree` includes.
-    members: &'a BTreeSet<&'a PackageId>,
-    /// The target triple the tree query resolved.
-    target: &'a str,
-    /// The target's cfg set.
-    cfg: &'a [Cfg],
-}
-
-/// Refuse a closure that omits a package the selected target resolves.
-///
-/// `cargo tree` prunes target-gated and optional edges that are not selected,
-/// while `cargo metadata` resolves every target and lists optional packages the
-/// build graph may not enable. A containment check against the whole metadata
-/// graph would therefore reject a valid record; evaluating the recorded target
-/// and cfg, and the packages' enabled features, reproduces the selected tree.
-fn ensure_selected_closure_is_declared(
-    closure: &[String],
-    root: &PackageId,
-    selection: &Selection,
-) -> Result<()> {
-    ensure_declared(
-        closure,
-        selected_ids(root, selection)
-            .into_iter()
-            .filter_map(|id| selection.packages.get(&id))
-            .map(|package| package.name.as_str()),
-        "a package the selected target resolves",
-    )
-}
-
-/// Refuse a closure that omits any of `names`.
-fn ensure_declared<'a>(
-    closure: &[String],
-    names: impl Iterator<Item = &'a str>,
-    what: &str,
-) -> Result<()> {
-    let declared: BTreeSet<&str> = closure.iter().map(String::as_str).collect();
-    let missing = names
-        .filter(|name| *name != crate::preparation::FIXTURE_PACKAGE)
-        .find(|name| !declared.contains(name));
-    missing.map_or_else(
-        || Ok(()),
-        |name| Err(eyre::eyre!("the cached closure omits {what}: {name}")),
-    )
-}
-
-/// Parse the recorded `rustc --print cfg` lines.
-fn parse_cfg(lines: &[String]) -> Result<Vec<Cfg>> {
-    lines
-        .iter()
-        .map(|line| {
-            Cfg::from_str(line).map_err(|error| {
-                eyre::eyre!("the recorded target cfg `{line}` cannot be parsed: {error}")
-            })
-        })
-        .collect()
-}
-
-/// The package ids reachable from `root` through the selected-target edges.
-fn selected_ids(root: &PackageId, selection: &Selection) -> BTreeSet<PackageId> {
-    walk(root, |id, pending| queue_selected(id, selection, pending))
-}
-
-/// Queue `id`'s dependencies the selected target resolves.
-fn queue_selected(id: &PackageId, selection: &Selection, pending: &mut Vec<PackageId>) {
-    let Some(node) = selection.nodes.get(id) else {
-        return;
-    };
-    let Some(parent) = selection.packages.get(id) else {
-        return;
-    };
-    pending.extend(
-        node.deps
-            .iter()
-            .filter(|dependency| edge_is_selected(parent, node, dependency, selection))
-            .map(|dependency| dependency.pkg.clone()),
-    );
-}
-
-/// Whether one resolved edge belongs to the selected target's build graph.
-fn edge_is_selected(
-    parent: &Package,
-    node: &Node,
-    dependency: &NodeDep,
-    selection: &Selection,
-) -> bool {
-    let allow_dev = selection.members.contains(&parent.id);
-    dependency.dep_kinds.iter().any(|kind| {
-        let selected = target_matches(kind.target.as_ref(), selection.target, selection.cfg);
-        let kind_allowed = allow_dev || kind.kind != DependencyKind::Development;
-        if !(selected && kind_allowed) {
-            return false;
-        }
-        manifest_dependency(parent, dependency, kind, selection.packages).is_none_or(|manifest| {
-            !manifest.optional || feature_activates(parent, node, dependency.name.as_str())
-        })
-    })
-}
-
-/// Whether a platform expression matches the selected target's cfg.
-fn target_matches(platform: Option<&Platform>, target: &str, cfg: &[Cfg]) -> bool {
-    platform.is_none_or(|platform| platform.matches(target, cfg))
-}
-
-/// The manifest dependency entry a resolved kind refers to.
-///
-/// The kind and target must match so an optional normal edge is not confused
-/// with a non-optional dev or target-gated entry for the same package.
-fn manifest_dependency<'a>(
-    parent: &'a Package,
-    dependency: &NodeDep,
-    kind: &cargo_metadata::DepKindInfo,
-    packages: &BTreeMap<PackageId, &Package>,
-) -> Option<&'a Dependency> {
-    let child = packages
-        .get(&dependency.pkg)
-        .map(|package| package.name.as_str());
-    let named = |manifest: &&Dependency| {
-        child.is_some_and(|child| manifest.name == child)
-            || manifest.rename.as_deref() == Some(dependency.name.as_str())
-    };
-    parent
-        .dependencies
-        .iter()
-        .find(|manifest| {
-            named(manifest)
-                && manifest.kind == kind.kind
-                && manifest.target.as_ref() == kind.target.as_ref()
-        })
-        .or_else(|| {
-            parent
-                .dependencies
-                .iter()
-                .find(|manifest| named(manifest) && manifest.kind == kind.kind)
-        })
-}
-
-/// Whether the package's enabled features activate `dep_key`.
-///
-/// `dep:name` and `name/feature` activate an optional dependency;
-/// `name?/feature` only forwards a feature when the dependency is already
-/// active, so it does not.
-fn feature_activates(parent: &Package, node: &Node, dep_key: &str) -> bool {
-    let mut pending: Vec<&str> = node.features.iter().map(AsRef::as_ref).collect();
-    let mut seen = BTreeSet::new();
-    while let Some(feature) = pending.pop() {
-        if seen.insert(feature) && activates_dependency(parent, feature, dep_key, &mut pending) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Whether one enabled feature definition activates `dep_key`.
-fn activates_dependency<'a>(
-    parent: &'a Package,
-    feature: &str,
-    dep_key: &str,
-    pending: &mut Vec<&'a str>,
-) -> bool {
-    let Some(items) = parent.features.get(feature) else {
-        return false;
-    };
-    let mut activates = false;
-    for item in items {
-        if let Some(dependency) = item.strip_prefix("dep:") {
-            activates |= dependency == dep_key;
-        } else if let Some((base, _)) = item.split_once('/') {
-            activates |= !base.ends_with('?') && base == dep_key;
-        } else {
-            pending.push(item.as_str());
-        }
-    }
-    activates
 }
 
 /// The package ids reachable from `root` through the resolved dependency

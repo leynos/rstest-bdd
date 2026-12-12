@@ -39,11 +39,16 @@ const RUSTC_KEY: &str = "RUSTC";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The target the tree query resolved, and the cfg set the resolver applied.
+#[derive(Debug)]
 pub(in crate::preparation) struct TargetSelection {
     /// The target triple the resolver filtered by.
     pub(in crate::preparation) name: String,
     /// The `rustc --print cfg` lines for that target.
     pub(in crate::preparation) cfg: Vec<String>,
+    /// The host triple build dependencies and proc macros compile for.
+    pub(in crate::preparation) host: String,
+    /// The `rustc --print cfg` lines for the host.
+    pub(in crate::preparation) host_cfg: Vec<String>,
 }
 
 /// Resolve the target the tree query used and its cfg set.
@@ -60,24 +65,43 @@ pub(in crate::preparation) struct TargetSelection {
 /// `rustc --print cfg`.
 pub(in crate::preparation) fn target_selection(
     environment: &nested_cargo::NestedCargoEnv,
+    deadline: nested_cargo::Deadline,
 ) -> Result<TargetSelection> {
     let compiler = compiler_program(environment)?;
-    let host = host_triple(&compiler, environment)?;
-    let (name, argument) = match environment.get(CARGO_BUILD_TARGET_KEY) {
+    let host = host_triple(&compiler, environment, deadline)?;
+    let configured = environment
+        .get(CARGO_BUILD_TARGET_KEY)
+        .map(|value| value.to_string_lossy().into_owned())
+        .or(super::targets::configured_target(
+            &crate::workspace_root(),
+            &fixture_dir(),
+        )?);
+    let (name, argument) = match configured.as_deref() {
         Some(value) if Path::new(value).is_file() => {
             let name = specification_target(Path::new(value))?;
             (name, Some(value))
         }
-        Some(value) => (value.to_string_lossy().into_owned(), Some(value)),
-        None => (host, None),
+        Some(value) => (value.to_owned(), Some(value)),
+        None => (host.clone(), None),
     };
-    let cfg = print_cfg(&compiler, argument, environment)?;
-    Ok(TargetSelection { name, cfg })
+    let cfg = print_cfg(&compiler, argument, environment, deadline)?;
+    let host_cfg = print_cfg(&compiler, None, environment, deadline)?;
+    Ok(TargetSelection {
+        name,
+        cfg,
+        host,
+        host_cfg,
+    })
 }
 
 /// The host triple the compiler reports.
-fn host_triple(compiler: &Path, environment: &nested_cargo::NestedCargoEnv) -> Result<String> {
-    probe(RUSTC, compiler, environment)?
+fn host_triple(
+    compiler: &Path,
+    environment: &nested_cargo::NestedCargoEnv,
+    deadline: nested_cargo::Deadline,
+) -> Result<String> {
+    let bound = deadline.cap(PROBE_TIMEOUT, "the host triple probe")?;
+    probe_within(RUSTC, compiler, environment, bound)?
         .split_whitespace()
         .skip_while(|word| *word != "host:")
         .nth(1)
@@ -108,9 +132,11 @@ fn specification_target(path: &Path) -> Result<String> {
 /// Run `rustc --print cfg` for the selected target.
 fn print_cfg(
     compiler: &Path,
-    target: Option<&OsStr>,
+    target: Option<&str>,
     environment: &nested_cargo::NestedCargoEnv,
+    deadline: nested_cargo::Deadline,
 ) -> Result<Vec<String>> {
+    let bound = deadline.cap(PROBE_TIMEOUT, "the target cfg probe")?;
     let mut command = Command::new(compiler);
     command.args(["--print", "cfg"]).current_dir(fixture_dir());
     if let Some(target) = target {
@@ -119,7 +145,7 @@ fn print_cfg(
     for (key, value) in environment.iter() {
         command.env(key, value);
     }
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, PROBE_TIMEOUT)
+    let output = nested_cargo::run_bounded_with_timeout(&mut command, bound)
         .wrap_err("running `rustc --print cfg`")?;
     if !output.status.success() {
         return Err(eyre::eyre!(
@@ -165,12 +191,22 @@ fn probe(
     executable: &Path,
     environment: &nested_cargo::NestedCargoEnv,
 ) -> Result<String> {
+    probe_within(label, executable, environment, PROBE_TIMEOUT)
+}
+
+/// Run one bounded `-vV` probe with an explicit timeout.
+fn probe_within(
+    label: &str,
+    executable: &Path,
+    environment: &nested_cargo::NestedCargoEnv,
+    timeout: Duration,
+) -> Result<String> {
     let mut command = Command::new(executable);
     command.arg("-vV").current_dir(fixture_dir());
     for (key, value) in environment.iter() {
         command.env(key, value);
     }
-    let output = nested_cargo::run_bounded_with_timeout(&mut command, PROBE_TIMEOUT)
+    let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
         .wrap_err_with(|| format!("running `{label} -vV` at {}", executable.display()))?;
     if !output.status.success() {
         return Err(eyre::eyre!(
@@ -299,65 +335,5 @@ fn compiler_name() -> OsString {
 // program, which the key's probe runs. The cases live beside the resolver so a
 // change to the order cannot pass unobserved.
 #[cfg(test)]
-mod tests {
-    //! Compiler-selection precedence.
-
-    use std::{ffi::OsString, path::PathBuf};
-
-    use rstest_bdd_harness::nested_cargo;
-
-    use super::compiler_program;
-
-    /// The compiler selected from the environment.
-    ///
-    /// Cargo checks `RUSTC` before `build.rustc`, whose environment alias is
-    /// `CARGO_BUILD_RUSTC`. With both set, the build runs the `RUSTC`
-    /// compiler, so an in-place replacement of that compiler must move the
-    /// key.
-    #[test]
-    fn rustc_wins_over_the_build_rustc_alias() -> eyre::Result<()> {
-        let first = std::env::temp_dir().join("first-rustc");
-        let second = std::env::temp_dir().join("second-rustc");
-        let fallback = std::env::temp_dir();
-        let environment = nested_cargo::env_from_vars(
-            vec![
-                (OsString::from("RUSTC"), first.as_os_str().to_owned()),
-                (
-                    OsString::from("CARGO_BUILD_RUSTC"),
-                    second.as_os_str().to_owned(),
-                ),
-            ],
-            Some(fallback.as_path()),
-            nested_cargo::ProfileDestination::Caller,
-        )?;
-        let selected = compiler_program(&environment)?;
-        assert_eq!(
-            selected,
-            PathBuf::from(&first),
-            "RUSTC must take precedence over CARGO_BUILD_RUSTC"
-        );
-        Ok(())
-    }
-
-    /// A `CARGO_BUILD_RUSTC` value is used when `RUSTC` is absent.
-    #[test]
-    fn the_build_rustc_alias_is_used_without_rustc() -> eyre::Result<()> {
-        let selected_path = std::env::temp_dir().join("alias-rustc");
-        let fallback = std::env::temp_dir();
-        let environment = nested_cargo::env_from_vars(
-            vec![(
-                OsString::from("CARGO_BUILD_RUSTC"),
-                selected_path.as_os_str().to_owned(),
-            )],
-            Some(fallback.as_path()),
-            nested_cargo::ProfileDestination::Caller,
-        )?;
-        let selected = compiler_program(&environment)?;
-        assert_eq!(
-            selected,
-            PathBuf::from(&selected_path),
-            "CARGO_BUILD_RUSTC must select the compiler when RUSTC is unset"
-        );
-        Ok(())
-    }
-}
+#[path = "identity/tests.rs"]
+mod tests;

@@ -112,12 +112,14 @@ pub(in crate::preparation) fn resolve_live_with(
         .deadline
         .cap(budget.query_limit, "`cargo metadata` for the fixture")?;
     let metadata_json = queries.metadata(environment, metadata_bound)?;
-    let selection = record::target_selection(environment)?;
+    let selection = record::target_selection(environment, budget.deadline)?;
     Ok(FixtureGraph {
         closure,
         metadata_json,
         target: selection.name,
         cfg: selection.cfg,
+        host: selection.host,
+        host_cfg: selection.host_cfg,
     })
 }
 

@@ -5,6 +5,12 @@
 //! validation that must run before either admission or publication.
 
 use rstest::rstest;
+use support::{
+    metadata_with_registry_dependency,
+    metadata_without_dependency_node,
+    metadata_without_root_node,
+    write_record,
+};
 
 use super::{
     super::load,
@@ -12,19 +18,16 @@ use super::{
     METADATA_WITHOUT_REACHABLE_DEPENDENCY,
     fixture_root,
     metadata_with,
-    metadata_with_registry_dependency,
-    metadata_without_dependency_node,
-    metadata_without_root_node,
     package_id,
     scratch,
-    write_record,
-    write_record_for_target,
 };
 
 #[path = "evidence/publish.rs"]
 mod publish;
 #[path = "evidence/selected.rs"]
 mod selected;
+#[path = "evidence/support.rs"]
+mod support;
 
 #[rstest]
 fn an_empty_recorded_closure_is_refused_at_admission(

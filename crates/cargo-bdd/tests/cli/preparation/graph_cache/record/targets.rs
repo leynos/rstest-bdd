@@ -34,6 +34,63 @@ pub(in crate::preparation) fn configuration_specifications(
     specification_hashes(&configs)
 }
 
+/// The effective `build.target` named by the discovered configuration.
+///
+/// The nearest configuration that names a target wins, matching Cargo's merge
+/// order. A string or the first array entry is returned; the caller resolves a
+/// path-valued target against the fixture working directory.
+///
+/// # Errors
+///
+/// Returns the configuration discovery error, and a configuration that cannot
+/// be read or parsed.
+pub(in crate::preparation) fn configured_target(
+    walk_root: &Path,
+    working_directory: &Path,
+) -> Result<Option<String>> {
+    let configs = nested_cargo::cargo_config_inputs_from(walk_root, working_directory)?;
+    for config in configs {
+        let value = read_configuration(&config)?;
+        if let Some(target) = build_target(&value) {
+            return Ok(Some(resolve_target(&config, target)));
+        }
+    }
+    Ok(None)
+}
+
+/// Read and parse one discovered Cargo configuration.
+fn read_configuration(path: &Path) -> Result<toml::Value> {
+    let text = std::fs::read_to_string(path)
+        .wrap_err_with(|| format!("reading Cargo configuration {}", path.display()))?;
+    toml::from_str(&text)
+        .wrap_err_with(|| format!("parsing Cargo configuration {}", path.display()))
+}
+
+/// The first `build.target` value in a parsed configuration.
+fn build_target(value: &toml::Value) -> Option<&str> {
+    value
+        .get("build")
+        .and_then(|build| build.get("target"))
+        .and_then(|target| target_values(target).into_iter().next())
+}
+
+/// Resolve a config-relative target specification to its absolute path.
+fn resolve_target(config: &Path, target: &str) -> String {
+    let path = Path::new(target);
+    let Some(base) = config.parent().and_then(Path::parent) else {
+        return target.to_owned();
+    };
+    if path.is_absolute() {
+        return target.to_owned();
+    }
+    let resolved = base.join(path);
+    if resolved.is_file() {
+        resolved.to_string_lossy().into_owned()
+    } else {
+        target.to_owned()
+    }
+}
+
 /// Hash the target specifications named by `configs`.
 ///
 /// A value that names an existing file is a specification; a target triple
@@ -48,10 +105,7 @@ pub(in crate::preparation) fn configuration_specifications(
 pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Result<String> {
     let mut hashes = Vec::new();
     for config in configs {
-        let text = std::fs::read_to_string(config)
-            .wrap_err_with(|| format!("reading Cargo configuration {}", config.display()))?;
-        let value: toml::Value = toml::from_str(&text)
-            .wrap_err_with(|| format!("parsing Cargo configuration {}", config.display()))?;
+        let value = read_configuration(config)?;
         let Some(target) = value.get("build").and_then(|build| build.get("target")) else {
             continue;
         };
@@ -80,5 +134,55 @@ fn target_values(value: &toml::Value) -> Vec<&str> {
         toml::Value::String(value) => vec![value.as_str()],
         toml::Value::Array(values) => values.iter().filter_map(toml::Value::as_str).collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Configured target discovery.
+
+    use super::configured_target;
+
+    #[test]
+    fn the_configured_target_is_discovered() -> eyre::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let cargo = scratch.path().join(".cargo");
+        std::fs::create_dir_all(&cargo)?;
+        std::fs::write(
+            cargo.join("config.toml"),
+            "build.target = \"aarch64-unknown-linux-gnu\"\n",
+        )?;
+        let target = configured_target(scratch.path(), scratch.path())?;
+        assert_eq!(
+            target.as_deref(),
+            Some("aarch64-unknown-linux-gnu"),
+            "the nearest configuration's build.target must be selected"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_config_relative_specification_is_resolved() -> eyre::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let cargo = scratch.path().join(".cargo");
+        std::fs::create_dir_all(&cargo)?;
+        std::fs::write(scratch.path().join("target.json"), "{}")?;
+        std::fs::write(
+            cargo.join("config.toml"),
+            "build.target = \"target.json\"\n",
+        )?;
+        let target = configured_target(scratch.path(), scratch.path())?;
+        assert_eq!(
+            target.as_deref(),
+            Some(
+                scratch
+                    .path()
+                    .join("target.json")
+                    .to_string_lossy()
+                    .as_ref()
+            ),
+            "a relative specification must be resolved from the config root"
+        );
+        Ok(())
     }
 }

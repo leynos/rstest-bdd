@@ -1,0 +1,87 @@
+//! Compiler-selection precedence.
+//!
+//! The selected program is the only observable, so the cases live beside the
+//! resolver rather than in a separate fixture tree.
+
+use std::{ffi::OsString, path::PathBuf};
+
+use rstest_bdd_harness::nested_cargo;
+
+use super::compiler_program;
+
+/// The compiler selected from the environment.
+///
+/// Cargo checks `RUSTC` before `build.rustc`, whose environment alias is
+/// `CARGO_BUILD_RUSTC`. With both set, the build runs the `RUSTC`
+/// compiler, so an in-place replacement of that compiler must move the
+/// key.
+#[test]
+fn rustc_wins_over_the_build_rustc_alias() -> eyre::Result<()> {
+    let first = std::env::temp_dir().join("first-rustc");
+    let second = std::env::temp_dir().join("second-rustc");
+    let fallback = std::env::temp_dir();
+    let environment = nested_cargo::env_from_vars(
+        vec![
+            (OsString::from("RUSTC"), first.as_os_str().to_owned()),
+            (
+                OsString::from("CARGO_BUILD_RUSTC"),
+                second.as_os_str().to_owned(),
+            ),
+        ],
+        Some(fallback.as_path()),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let selected = compiler_program(&environment)?;
+    assert_eq!(
+        selected,
+        PathBuf::from(&first),
+        "RUSTC must take precedence over CARGO_BUILD_RUSTC"
+    );
+    Ok(())
+}
+
+/// A spent budget refuses before either target probe.
+///
+/// The probes share the caller's deadline, so a shim that stalls cannot
+/// outlast the timed gate's budget in the lazy `cargo test` path.
+#[test]
+fn a_spent_deadline_refuses_before_probing_the_target() -> eyre::Result<()> {
+    let fallback = std::env::temp_dir();
+    let environment = nested_cargo::env_from_vars(
+        vec![],
+        Some(fallback.as_path()),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let error = super::target_selection(
+        &environment,
+        nested_cargo::Deadline::starting_now(std::time::Duration::ZERO),
+    )
+    .expect_err("a spent deadline must refuse the target probes");
+    assert!(
+        format!("{error:#}").contains("deadline expired"),
+        "the refusal must name the spent deadline: {error:#}"
+    );
+    Ok(())
+}
+
+/// A `CARGO_BUILD_RUSTC` value is used when `RUSTC` is absent.
+#[test]
+fn the_build_rustc_alias_is_used_without_rustc() -> eyre::Result<()> {
+    let selected_path = std::env::temp_dir().join("alias-rustc");
+    let fallback = std::env::temp_dir();
+    let environment = nested_cargo::env_from_vars(
+        vec![(
+            OsString::from("CARGO_BUILD_RUSTC"),
+            selected_path.as_os_str().to_owned(),
+        )],
+        Some(fallback.as_path()),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let selected = compiler_program(&environment)?;
+    assert_eq!(
+        selected,
+        PathBuf::from(&selected_path),
+        "CARGO_BUILD_RUSTC must select the compiler when RUSTC is unset"
+    );
+    Ok(())
+}
