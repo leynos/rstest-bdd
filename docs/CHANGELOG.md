@@ -186,7 +186,10 @@
   selector value that is not valid UTF-8 is ignored, matching Cargo's
   UTF-8-only environment snapshot and its fall-through to the configuration.
   The probe also runs with exactly the nested environment, so a variable this
-  process holds but the build will not see cannot decide the identity.
+  process holds but the build will not see cannot decide the identity. The
+  recorded identity is the compiler's self-reported `release`, `commit-hash` and
+  `host`, the same fields Cargo fingerprints; a replacement reporting an
+  identical triple is outside the guarantee.
 
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and

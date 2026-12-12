@@ -32,7 +32,10 @@ fn environment(vars: &[(&str, &OsStr)]) -> io::Result<NestedCargoEnv> {
         .iter()
         .map(|(key, value)| (OsString::from(*key), value.to_os_string()))
         .collect();
-    if !pairs.iter().any(|(key, _)| key == "CARGO_HOME") {
+    if !pairs
+        .iter()
+        .any(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("CARGO_HOME"))
+    {
         pairs.push((
             OsString::from("CARGO_HOME"),
             std::env::temp_dir()
@@ -327,5 +330,56 @@ fn a_malformed_ancestor_is_reported_after_a_nearer_file_selects() -> io::Result<
     Ok(())
 }
 
+#[test]
+fn a_backslash_only_cargo_build_rustc_follows_cargos_platform_rule() -> io::Result<()> {
+    // The environment form of `build.rustc` uses Cargo's `string_to_path` rule,
+    // where `\` is a separator only on Windows. Treating it as one on Unix
+    // would join a value Cargo looks up on `PATH`.
+    let (_directory, root) = checkout()?;
+    let environment = environment(&[("CARGO_BUILD_RUSTC", OsStr::new("tools\\rustc"))])?;
+    let selected = compiler_program(&environment, &root)?;
+
+    if cfg!(windows) {
+        assert_eq!(
+            selected,
+            root.join("tools\\rustc"),
+            "a Windows configuration value containing a backslash is relative"
+        );
+    } else {
+        assert_eq!(
+            selected,
+            PathBuf::from("tools\\rustc"),
+            "a Unix configuration value with no slash is a bare name"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_backslash_only_build_rustc_file_follows_cargos_platform_rule() -> io::Result<()> {
+    // A TOML literal string keeps the backslash single.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "build.rustc = 'tools\\rustc'\n")?;
+    let environment = environment(&[])?;
+    let selected = compiler_program(&environment, &root)?;
+
+    if cfg!(windows) {
+        assert_eq!(
+            selected,
+            root.join("tools\\rustc"),
+            "a Windows configuration value containing a backslash is relative"
+        );
+    } else {
+        assert_eq!(
+            selected,
+            PathBuf::from("tools\\rustc"),
+            "a Unix configuration value with no slash is a bare name"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 mod platform;
+#[cfg(windows)]
+mod windows;

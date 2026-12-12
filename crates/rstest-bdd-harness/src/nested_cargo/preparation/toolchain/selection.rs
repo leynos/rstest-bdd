@@ -86,10 +86,10 @@ pub(super) fn compiler_program(
 ) -> io::Result<PathBuf> {
     let configured = configured_compiler(environment, working_directory)?;
     if let Some(configured) = utf8_selector(environment.get(RUSTC_KEY)) {
-        return Ok(resolve_compiler_path(configured, working_directory));
+        return Ok(resolve_direct_compiler_path(configured, working_directory));
     }
     if let Some(configured) = utf8_selector(environment.get(CARGO_BUILD_RUSTC_KEY)) {
-        return Ok(resolve_compiler_path(configured, working_directory));
+        return Ok(resolve_config_compiler_path(configured, working_directory));
     }
     Ok(configured.unwrap_or_else(default_compiler))
 }
@@ -141,7 +141,10 @@ fn configured_compiler(
             continue;
         };
         if selected.is_none() {
-            selected = Some(resolve_compiler_path(&configured, config_anchor(&config)));
+            selected = Some(resolve_config_compiler_path(
+                &configured,
+                config_anchor(&config),
+            ));
         }
     }
     Ok(selected)
@@ -180,25 +183,35 @@ fn child_cargo_home(
 /// The home directory the nested build reads.
 ///
 /// The child's own platform variable is authoritative because the filtered
-/// environment is what the build sees. On Windows, Cargo falls back to the OS
-/// profile folder, which [`std::env::home_dir`] returns for this account and
-/// the child shares. On Unix, Cargo falls back to the child's passwd entry,
-/// which this process cannot read; when the child omits the variable and this
-/// process has one, the two accounts can differ, so the resolution refuses
-/// rather than choosing the wrong configuration tree. When this process also
-/// has no home variable, [`std::env::home_dir`] resolves the same passwd entry
-/// the child would.
+/// environment is what the build sees. On Windows, Cargo treats `USERPROFILE`
+/// as set only when it is non-empty and otherwise uses the OS profile folder.
+/// This process cannot read the child's OS profile independently of its own
+/// `USERPROFILE`, so an absent or empty value refuses rather than consulting
+/// an unrelated parent value. On Unix, Cargo falls back to the child's passwd
+/// entry, which this process cannot read; when the child omits the variable
+/// and this process has one, the two accounts can differ, so the resolution
+/// refuses rather than choosing the wrong configuration tree. When this
+/// process also has no home variable, [`std::env::home_dir`] resolves the same
+/// passwd entry the child would.
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] on the Unix case above, naming the
-/// variables the environment must supply.
+/// Returns [`io::ErrorKind::InvalidInput`] when the child names no usable home
+/// and this process cannot establish the same one, naming the variables the
+/// environment must supply.
 #[cfg(windows)]
 fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
-    Ok(environment
-        .get(HOME_KEY)
-        .map(PathBuf::from)
-        .or_else(std::env::home_dir))
+    match environment.get(HOME_KEY) {
+        Some(home) if !home.is_empty() => Ok(Some(PathBuf::from(home))),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "the nested environment sets neither {CARGO_HOME_KEY} nor a non-empty \
+                 {HOME_KEY}, so Cargo's configuration home cannot be established for the \
+                 child; set one of them for the nested build"
+            ),
+        )),
+    }
 }
 
 /// See the Windows variant for the platform rule.
@@ -306,31 +319,41 @@ fn default_compiler() -> PathBuf {
     }
 }
 
-/// Resolve a configured compiler path the way Cargo does.
+/// Resolve a direct `RUSTC` value the way Cargo does.
 ///
-/// An absolute path is returned unchanged. A relative one that names a
-/// location is joined to `base`: the nested build's directory for an
-/// environment value, or the configuration's anchor for a configuration value.
-/// A bare program name — one with neither path separator, which Cargo searches
-/// through `PATH` — is left alone so that lookup happens in the environment the
-/// probe receives rather than being turned into a path that does not exist.
-pub(super) fn resolve_compiler_path(configured: &OsStr, base: &Path) -> PathBuf {
+/// Cargo's `maybe_get_tool` treats a value as relative when it contains either
+/// separator — `/` or `\` — on every platform, and joins it to the command's
+/// directory. A value with neither is a name to search for on `PATH`. The
+/// direct environment variable is the only selector Cargo resolves this way.
+pub(super) fn resolve_direct_compiler_path(configured: &OsStr, base: &Path) -> PathBuf {
+    resolve_path_where(configured, base, |text| text.contains(['/', '\\']))
+}
+
+/// Resolve a configuration-derived compiler value the way Cargo does.
+///
+/// Cargo's `string_to_path`, used for `build.rustc` and its
+/// `CARGO_BUILD_RUSTC` form, treats the backslash as a separator only on
+/// Windows. On Unix a backslash-only value is a program name to search for on
+/// `PATH`, not a relative path; joining it to the configuration's anchor would
+/// identify a different executable.
+pub(super) fn resolve_config_compiler_path(configured: &OsStr, base: &Path) -> PathBuf {
+    resolve_path_where(configured, base, |text| {
+        text.contains('/') || (cfg!(windows) && text.contains('\\'))
+    })
+}
+
+/// Join a relative location to `base`, leaving a bare name for `PATH`.
+fn resolve_path_where(
+    configured: &OsStr,
+    base: &Path,
+    names_location: impl Fn(&str) -> bool,
+) -> PathBuf {
     let path = Path::new(configured);
-    if path.is_absolute() || !names_a_location(path) {
+    if path.is_absolute() || !names_location(&path.to_string_lossy()) {
         return path.to_path_buf();
     }
     base.join(path)
 }
-
-/// Whether `path` names a location rather than a bare program name.
-///
-/// Cargo treats a value as relative when it contains either separator — `/` or
-/// `\` — and joins it to the command's directory. A value with neither is a
-/// name to search for on `PATH`. Checking both separators on every platform
-/// matches Cargo exactly; [`Path::parent`] would call a Unix path containing a
-/// backslash a bare name and search `PATH` for a file Cargo runs from the
-/// working directory.
-fn names_a_location(path: &Path) -> bool { path.to_string_lossy().contains(['/', '\\']) }
 
 /// The compiler's file name, carrying Cargo's own extension.
 ///

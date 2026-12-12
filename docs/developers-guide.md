@@ -1097,12 +1097,22 @@ A relative environment value resolves against the directory the nested build
 runs in. A relative configuration value resolves against the configuration's
 anchor, which is the parent of the directory holding the file: the project root
 for `.cargo/config.toml`, and the Cargo home's parent for
-`$CARGO_HOME/config.toml`. A bare name is searched on `PATH`. Cargo selects and
-fingerprints its compiler independently, so a compiler replaced at a fixed path
-leaves `cargo -vV` reporting the same text; without the second probe the stamp
-would admit a timed assertion whose first nested build then recompiled the
-dependency graph inside its own deadline. The two identities occupy separate
-lines, so a Cargo identity cannot be spelled to look like a compiler one.
+`$CARGO_HOME/config.toml`. A bare name is searched on `PATH`. Cargo treats a
+backslash as a separator for a direct `RUSTC` on every platform, but for a
+configuration value only on Windows; the resolver mirrors both rules. On
+Windows the selector names are matched case-insensitively, as the OS matches
+environment variables. Cargo selects and fingerprints its compiler
+independently, so a compiler replaced at a fixed path leaves `cargo -vV`
+reporting the same text; without the second probe the stamp would admit a timed
+assertion whose first nested build then recompiled the dependency graph inside
+its own deadline. The two identities occupy separate lines, so a Cargo identity
+cannot be spelled to look like a compiler one.
+
+The compiler identity is its self-reported `release`, `commit-hash` and `host`,
+which is the information Cargo itself fingerprints. A replacement binary that
+reports an identical triple is indistinguishable to this probe and would also
+leave Cargo's own rebuild decision unchanged, so the guarantee covers a changed
+reported toolchain identity rather than byte-level differences.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would

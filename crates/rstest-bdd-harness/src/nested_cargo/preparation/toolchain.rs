@@ -15,6 +15,13 @@
 //! dependency graph inside its own deadline, which is the failure this module
 //! exists to prevent. The compiler is therefore probed in its own right, with
 //! the selector resolution Cargo applies; see [`selection`].
+//!
+//! The identity is the compiler's self-reported `release`, `commit-hash` and
+//! `host`, the same information Cargo fingerprints for its own rebuild
+//! decisions. A replacement binary that reports an identical triple is
+//! therefore invisible to this probe — and would also leave Cargo's fingerprint
+//! unchanged — so the guarantee covers a changed reported toolchain identity,
+//! not byte-level differences in the executable.
 
 use std::{
     io,

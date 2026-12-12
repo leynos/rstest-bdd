@@ -23,7 +23,7 @@ use super::{
     identity_from,
     probe_bound,
     probe_directory,
-    selection::resolve_compiler_path,
+    selection::{resolve_config_compiler_path, resolve_direct_compiler_path},
 };
 use crate::nested_cargo::Deadline;
 
@@ -156,7 +156,7 @@ fn a_relative_compiler_override_resolves_beneath_the_nested_directory() {
     // identify a different compiler when both paths exist, and fail outright
     // when the compiler exists only beneath the fixture — either way refusing
     // the timed assertion or admitting it against the wrong compiler.
-    let resolved = resolve_compiler_path("./tools/rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path("./tools/rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         nested_directory().join("tools").join("rustc"),
@@ -173,7 +173,7 @@ fn an_absolute_compiler_override_is_used_unchanged() {
     // probe to `<fixture>/srv/toolchain/rustc`.
     let absolute = Path::new("/srv/toolchain/rustc");
     assert_eq!(
-        resolve_compiler_path(absolute.as_os_str(), &nested_directory()),
+        resolve_direct_compiler_path(absolute.as_os_str(), &nested_directory()),
         absolute,
         "an absolute override must not be re-rooted"
     );
@@ -184,7 +184,7 @@ fn a_bare_compiler_name_stays_a_name_for_path_lookup() {
     // Cargo also searches `PATH` for a `RUSTC` value that names no location.
     // Turning `rustc` into `<fixture>/rustc` would make the probe look for a
     // file that need not exist while a perfectly good compiler sits on `PATH`.
-    let resolved = resolve_compiler_path("rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path("rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         PathBuf::from("rustc"),
@@ -198,12 +198,43 @@ fn a_dot_prefixed_compiler_override_is_resolved_rather_than_taken_as_a_name() {
     // names a location and must be joined, while `rustc` does not. A rule that
     // keyed on the dot would get both of these wrong the moment a fixture put
     // its toolchain beside its manifest.
-    let resolved = resolve_compiler_path(".cargo/rustc".as_ref(), &nested_directory());
+    let resolved = resolve_direct_compiler_path(".cargo/rustc".as_ref(), &nested_directory());
     assert_eq!(
         resolved,
         nested_directory().join(".cargo").join("rustc"),
         "a value naming a location must be resolved, dot or not"
     );
+}
+
+#[test]
+fn a_backslash_only_value_follows_cargos_selector_rule() {
+    // Cargo's `maybe_get_tool` treats `\` as a separator for direct `RUSTC` on
+    // every platform, while its `string_to_path` treats it as one only on
+    // Windows. A single rule would make the probe join a Unix configuration
+    // value Cargo looks up on `PATH`, or search `PATH` for a Windows value
+    // Cargo runs from the configuration's directory.
+    let value = "tools\\rustc";
+    let direct = resolve_direct_compiler_path(value.as_ref(), &nested_directory());
+    assert_eq!(
+        direct,
+        nested_directory().join(value),
+        "a direct RUSTC value containing a backslash is always relative"
+    );
+
+    let configured = resolve_config_compiler_path(value.as_ref(), &nested_directory());
+    if cfg!(windows) {
+        assert_eq!(
+            configured,
+            nested_directory().join(value),
+            "a Windows configuration value names a location"
+        );
+    } else {
+        assert_eq!(
+            configured,
+            PathBuf::from(value),
+            "a Unix configuration value with no slash is a bare name for PATH"
+        );
+    }
 }
 
 /// A probe's directory is the nested build's own, whether or not it exists yet.
