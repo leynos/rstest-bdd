@@ -47,27 +47,33 @@ def mask_source_with_block_lines(text: str) -> tuple[str, set[int]]:
     chars = list(text)
     block_lines: set[int] = set()
     index = 0
-    length = len(text)
-    while index < length:
-        if text.startswith("//", index):
-            while index < length and text[index] != "\n":
-                chars[index] = " "
-                index += 1
-            continue
-        if text.startswith("/*", index):
-            index = _mask_block_comment(chars, text, index, block_lines)
-            continue
-        if (raw := RAW_STRING_RE.match(text, index)) is not None:
-            index = _mask_raw_string(chars, text, index, raw)
-            continue
-        if text[index] == '"':
-            index = _mask_quoted(chars, text, index, '"')
-            continue
-        if text[index] == "'":
-            index = _mask_char(chars, text, index)
-            continue
-        index += 1
+    while index < len(text):
+        index = _mask_token(chars, text, index, block_lines)
     return "".join(chars), block_lines
+
+
+def _mask_token(chars: list[str], text: str, index: int, block_lines: set[int]) -> int:
+    """Mask the token at *index*, returning the index after it."""
+    if text.startswith("//", index):
+        return _mask_line_comment(chars, text, index)
+    if text.startswith("/*", index):
+        return _mask_block_comment(chars, text, index, block_lines)
+    if (raw := RAW_STRING_RE.match(text, index)) is not None:
+        return _mask_raw_string(chars, text, index, raw)
+    if text[index] == '"':
+        return _mask_quoted(chars, text, index, '"')
+    if text[index] == "'":
+        return _mask_char(chars, text, index)
+    return index + 1
+
+
+def _mask_line_comment(chars: list[str], text: str, start: int) -> int:
+    """Blank a line comment, returning the index of its newline."""
+    index = start
+    while index < len(text) and text[index] != "\n":
+        chars[index] = " "
+        index += 1
+    return index
 
 
 def _mask_block_comment(
@@ -123,20 +129,23 @@ def _mask_quoted(chars: list[str], text: str, start: int, quote: str) -> int:
     length = len(text)
     while index < length:
         if text[index] == "\\" and index + 1 < length:
-            chars[index] = " "
-            # Preserve a line feed in a string continuation, so masked text
-            # keeps the source's line count.
-            if text[index + 1] != "\n":
-                chars[index + 1] = " "
-            index += 2
-        elif text[index] == quote:
+            index = _mask_escape(chars, text, index)
+            continue
+        if text[index] == quote:
             chars[index] = " "
             return index + 1
-        else:
-            if text[index] != "\n":
-                chars[index] = " "
-            index += 1
+        if text[index] != "\n":
+            chars[index] = " "
+        index += 1
     return index
+
+
+def _mask_escape(chars: list[str], text: str, index: int) -> int:
+    """Blank an escape pair, preserving a line feed in a continuation."""
+    chars[index] = " "
+    if text[index + 1] != "\n":
+        chars[index + 1] = " "
+    return index + 2
 
 
 def _mask_char(chars: list[str], text: str, start: int) -> int:
