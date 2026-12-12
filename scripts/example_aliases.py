@@ -178,7 +178,7 @@ def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
     return re.compile(
         rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*"
-        rf"(?:(?:self|super|crate)\s*::\s*)*{group}"
+        rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*{group}"
         rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
         rf"(?:r#)?({IDENTIFIER})\b"
     )
