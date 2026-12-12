@@ -77,6 +77,32 @@ fn read_error_names_the_feature_path() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn reads_a_symlinked_feature_outside_its_directory() -> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir()?;
+    let source_dir = temp.path().join("features");
+    let target_dir = temp.path().join("targets");
+    std::fs::create_dir_all(&source_dir)?;
+    std::fs::create_dir_all(&target_dir)?;
+    let target = target_dir.join("shared.feature");
+    std::fs::write(&target, "Feature: shared\n")?;
+    let link = source_dir.join("linked.feature");
+    symlink(&target, &link)?;
+
+    // The loader resolves the requested path before choosing the directory
+    // capability, so a target outside the link's directory is still readable.
+    let resolved = std::fs::canonicalize(&link)?;
+    let contents = super::read_feature_source(&resolved)?;
+    assert_eq!(
+        contents, "Feature: shared\n",
+        "the symlink target must be read through its own directory"
+    );
+    Ok(())
+}
+
 #[cfg(feature = "compile-time-validation")]
 #[test]
 fn malformed_examples_diagnostic_wins_over_parse_failure() {

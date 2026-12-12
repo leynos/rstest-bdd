@@ -3989,8 +3989,9 @@ recorded in
 
 `gherkin` 0.16 does not recognize a media type after the opening docstring
 delimiter. It keeps the token as the first content line and, because the token
-sits at column zero, its dedent removes nothing, so steps receive the
-annotation followed by the body with its source indentation.
+usually sits at column zero, its dedent removes little or nothing (padding
+before the token changes the common prefix), so steps receive the annotation
+followed by the body with much of its source indentation.
 
 Rstest-bdd therefore normalizes the feature source before parsing:
 `parsing::feature::docstring::strip_media_type_from_source` removes the

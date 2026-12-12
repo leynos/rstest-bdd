@@ -146,7 +146,10 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
 ///
 /// The path comes from `CARGO_MANIFEST_DIR` joined with the attribute's
 /// relative path, so it is absolute in practice; opening the parent directory
-/// still avoids granting the read ambient filesystem access.
+/// still avoids granting the read ambient filesystem access. Callers pass the
+/// canonical path when one exists, so a symlink is resolved before its parent
+/// capability is chosen and a target outside that directory is still
+/// readable; diagnostics continue to name the requested path.
 fn read_feature_source(feature_path: &Path) -> std::io::Result<String> {
     let parent = feature_path.parent().ok_or_else(|| {
         std::io::Error::new(
@@ -239,8 +242,9 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
+    let resolved = canonical.as_deref().unwrap_or(&feature_path);
     let source =
-        read_feature_source(&feature_path).map_err(|err| read_diagnostic(&feature_path, &err))?;
+        read_feature_source(resolved).map_err(|err| read_diagnostic(&feature_path, &err))?;
     let rewritten = docstring::strip_media_type_from_source(&source)
         .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
     let feature = Feature::parse(&rewritten, GherkinEnv::default())

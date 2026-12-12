@@ -3871,9 +3871,9 @@ carry parameters, as in `"""application/json; charset=utf-8`; the whole
 annotation, parameters included, is removed. A token on its own body line is
 content and is preserved. A same-line docstring such as `"""json"""` is content
 too: the step receives `json`. Annotation removal applies to the multiline
-form, where the media type sits on the opening delimiter line and a closing
-delimiter follows on its own line. If a step previously stripped the annotation
-itself, see
+form, where the media type sits on the opening delimiter line; the closing
+delimiter may be on its own line or directly after the body. If a step
+previously stripped the annotation itself, see
 [Stop stripping doc string media types by hand][docstring-media-types-migration]
 in the v0.8.0 migration guide.
 

@@ -3550,7 +3550,7 @@ conflict messages and spans in both argument orders.
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
 (`"""json`, ```` ```application/json ````) as the first content line, at column
-zero, so its dedent removes nothing.
+zero, so its dedent usually removes little or nothing.
 `parsing::feature::docstring::strip_media_type_from_source` rewrites the
 feature source before `gherkin` parses it, removing the annotation from the
 delimiter line. The parser then sees the same input as a bare docstring and

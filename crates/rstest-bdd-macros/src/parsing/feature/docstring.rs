@@ -3,8 +3,9 @@
 //! Gherkin lets a docstring name its media type after the opening delimiter,
 //! as in `"""json`. `gherkin` 0.16 does not recognize the annotation: it keeps
 //! the token as the first content line and then dedents, and because the
-//! token sits at column zero nothing is dedented, so the step receives
-//! `json` followed by the body with its source indentation.
+//! token usually sits at column zero little or nothing is dedented, so the
+//! step receives `json` followed by the body with much of its source
+//! indentation.
 //!
 //! [`strip_media_type_from_source`] removes the annotation from the delimiter
 //! line before the feature is parsed for code generation. The parser then
@@ -97,12 +98,8 @@ fn annotated_opener_lines(feature: &Feature, lines: &[&str]) -> BTreeSet<usize> 
     for background in backgrounds {
         collect_annotated_steps(&background.steps, lines, &mut openers);
     }
-    let scenarios = feature
-        .scenarios
-        .iter()
-        .chain(feature.rules.iter().flat_map(|rule| &rule.scenarios));
-    for scenario in scenarios {
-        collect_annotated_steps(&scenario.steps, lines, &mut openers);
+    for entry in super::scenario_view::iter_scenarios(feature) {
+        collect_annotated_steps(&entry.scenario().steps, lines, &mut openers);
     }
     openers
 }

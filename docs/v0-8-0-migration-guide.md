@@ -242,16 +242,19 @@ Gherkin lets a doc string name its media type after the opening delimiter, as in
 annotation stayed in the text delivered to the step, so a step that parsed or
 matched the doc string had to strip the leading token itself.
 
-Because the token sat at column zero, `v0.7.0` also left the body undedented,
-so a step that compensated for the retained indentation must stop doing so.
+For the usual `"""json` form the token sat at column zero, so `v0.7.0` left the
+body's indentation in place. Padding before the token, as in `""" json`,
+changes what the old dedent removed, so compare the values your steps actually
+receive before removing indentation handling.
 
 `v0.8.0` removes the annotation before the parser computes the doc string
 value. A step now receives exactly the same text as for a bare delimiter,
-including the leading and trailing newlines contributed by the delimiter lines.
-The removed annotation is a single media-type token (an ASCII letter or digit
-followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`) with
-optional `;` parameters, written on the opening delimiter line of a multiline
-doc string.
+including whatever leading and trailing newlines the delimiter lines
+contribute; a closing delimiter placed directly after the body contributes
+none. The removed annotation is a single media-type token (an ASCII letter or
+digit followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`)
+with optional `;` parameters, written on the opening delimiter line of a
+multiline doc string.
 
 ### Before: manual stripping
 
