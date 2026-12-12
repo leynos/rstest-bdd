@@ -246,6 +246,24 @@ use rstest_bdd::prelude::*;
 fn a_step() {}
 """
 
+PRELUDE_MODULE_ALIAS_SOURCE = """\
+use rstest_bdd as bdd;
+use bdd::prelude as steps;
+use steps::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+SUPER_ALIAS_SOURCE = """\
+use rstest_bdd::given as setup;
+
+mod nested {
+    #[super::setup("a step")]
+    fn a_step() {}
+}
+"""
+
 MULTI_PRELUDE_ALIAS_SOURCE = """\
 use rstest_bdd::prelude::{given as setup, when as act};
 

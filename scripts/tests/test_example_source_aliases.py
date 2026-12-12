@@ -16,11 +16,13 @@ from example_import_cases import (
     MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
+    PRELUDE_MODULE_ALIAS_SOURCE,
     PRELUDE_SOURCE,
     RAW_PRELUDE_SOURCE,
     REBOUND_ALIAS_SOURCE,
     RENAMED_ATTRIBUTE_SOURCE,
     RENAMED_SCENARIO_MACRO_SOURCE,
+    SUPER_ALIAS_SOURCE,
     TRANSITIVE_ALIAS_SOURCE,
     write_example,
 )
@@ -205,6 +207,46 @@ def test_reports_an_absolute_facade_alias(tmp_path: Path) -> None:
 
     assert any("facade as `bdd`" in violation for violation in violations), (
         "`use ::rstest_bdd as bdd;` should be reported"
+    )
+
+
+def test_reports_a_step_alias_through_a_prelude_module_alias(
+    tmp_path: Path,
+) -> None:
+    """A chained prelude module alias still selects the source."""
+    write_example(
+        tmp_path,
+        "prelude-module-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": PRELUDE_MODULE_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "the facade alias should be reported through the prelude alias"
+    )
+
+
+def test_reports_a_super_qualified_alias_use(tmp_path: Path) -> None:
+    """`#[super::setup(...)]` still selects the source through its alias."""
+    write_example(
+        tmp_path,
+        "super-qualified-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": SUPER_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the super-qualified alias use must not hide the import"
     )
 
 
