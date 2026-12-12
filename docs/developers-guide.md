@@ -945,13 +945,15 @@ the drift gate parses is the same code the compiled-example suite runs.
 
 The examples are the code users copy, so an import the facade makes unnecessary
 teaches the wrong shape, and a dependency that is not published leaves the copy
-unresolvable. The check makes four claims. No example manifest may declare
+unresolvable. The check makes five claims. No example manifest may declare
 `rstest-bdd-macros`, because declaring it is what lets a downstream crate reach
-past the facade, or `rstest-bdd-test-macros`, which is unpublished. Every
-example source that writes a scenario or step attribute, under any imported
-name, or invokes the `scenarios!` macro must import the facade and name no
-macro crate; sources that write no such attribute, including the CLI driver,
-are out of scope for that half. Separately, no example source may name
+past the facade, or `rstest-bdd-test-macros`, which is unpublished. Nor may a
+manifest rename the facade dependency: the source half looks for imports of
+`rstest_bdd`, so a local key such as `bdd` would hide every import it makes.
+Every example source that writes a scenario or step attribute, under any
+imported name, or invokes the `scenarios!` macro must import the facade and
+name no macro crate; sources that write no such attribute, including the CLI
+driver, are out of scope for that half. Separately, no example source may name
 `rstest_bdd_test_macros` at all: a copied file cannot resolve an unpublished
 crate, so the examples keep their fixture bodies statement-shaped instead. An
 example that declares either forbidden crate is reported even when it never

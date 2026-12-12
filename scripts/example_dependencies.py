@@ -69,46 +69,25 @@ def _declared_name(name: str, spec: object) -> str:
     return package if isinstance(package, str) else name
 
 
-def dependency_names(
-    specs: dict[str, object], aliases: dict[str, str]
-) -> cabc.Iterator[str]:
-    """
-    Yield every crate one dependency table declares, by every spelling.
-
-    Parameters
-    ----------
-    specs : dict[str, object]
-        The contents of one dependency table, mapping each dependency's key to
-        its specification.
-    aliases : dict[str, str]
-        The workspace's dependency aliases, as returned by
-        :func:`dependency_aliases`, used to resolve an inherited entry.
-
-    Yields
-    ------
-    str
-        Each dependency's key, and the crate it resolves to when that differs:
-        ``macros = { package = "rstest-bdd-macros" }`` yields both spellings,
-        and ``runtime.workspace = true`` yields the workspace's
-        ``runtime = { package = "rstest-bdd" }`` as ``rstest-bdd``.
-    """
-    for name, spec in specs.items():
-        yield name
-        yield from _resolved_names(name, spec, aliases)
-
-
 def _resolved_names(
     name: str, spec: object, aliases: dict[str, str]
 ) -> cabc.Iterator[str]:
     """Yield the crate *spec* resolves to when its key does not name it."""
+    resolved = _resolved_crate(name, spec, aliases)
+    if resolved != name:
+        yield resolved
+
+
+def _resolved_crate(name: str, spec: object, aliases: dict[str, str]) -> str:
+    """Return the crate *spec* declares under the dependency key *name*."""
     if not isinstance(spec, dict):
-        return
+        return name
     package = spec.get("package")
     if isinstance(package, str):
-        yield package
-        return
+        return package
     if spec.get("workspace") is True and name in aliases:
-        yield aliases[name]
+        return aliases[name]
+    return name
 
 
 def dependency_crates(
@@ -133,13 +112,50 @@ def dependency_crates(
     str
         Each dependency's key, and the crate it resolves to when that differs.
     """
+    for name, spec in _dependency_entries(table):
+        yield name
+        yield from _resolved_names(name, spec, aliases)
+
+
+def _dependency_entries(
+    table: dict[str, object],
+) -> cabc.Iterator[tuple[str, object]]:
+    """Yield every dependency key and specification in *table*."""
     for key, value in table.items():
         if not isinstance(value, dict):
             continue
         if key in DEPENDENCY_TABLES:
-            yield from dependency_names(value, aliases)
+            yield from value.items()
         else:
-            yield from dependency_crates(value, aliases)
+            yield from _dependency_entries(value)
+
+
+def dependency_keys(manifest: Path, crate: str, aliases: dict[str, str]) -> set[str]:
+    """
+    Return the dependency keys through which *manifest* depends on *crate*.
+
+    Parameters
+    ----------
+    manifest : Path
+        A crate manifest to parse.
+    crate : str
+        The crate to look for, such as ``rstest-bdd``.
+    aliases : dict[str, str]
+        The workspace's dependency aliases, used to resolve inherited entries.
+
+    Returns
+    -------
+    set[str]
+        Every local key that resolves to *crate*. A direct declaration yields
+        the key itself, and an inherited entry yields the key the example
+        writes, so a rename is visible even when the workspace declares it.
+    """
+    data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    return {
+        name
+        for name, spec in _dependency_entries(data)
+        if _resolved_crate(name, spec, aliases) == crate
+    }
 
 
 def declared_dependencies(manifest: Path, aliases: dict[str, str]) -> set[str]:

@@ -12,6 +12,9 @@ prelude rather than the crate root, and these claims enforce it:
   any dependency table including a target-specific one. This half is
   unconditional, because declaring the crate is what lets a downstream crate
   reach past the facade.
+* No example manifest renames the facade dependency. The source rule looks
+  for imports of ``rstest_bdd``, so a local key such as ``bdd`` would hide
+  every import the example makes.
 * No example manifest declares ``rstest-bdd-test-macros`` in any of those
   spellings either. That crate is unpublished, so an example naming it teaches
   a dependency a copied manifest cannot resolve.
@@ -41,11 +44,16 @@ import sys
 import tomllib
 from pathlib import Path
 
-from example_dependencies import declared_dependencies, dependency_aliases
+from example_dependencies import (
+    declared_dependencies,
+    dependency_aliases,
+    dependency_keys,
+)
 from example_sources import (
     EXAMPLES,
     FACADE_CRATE,
     MACROS_CRATE,
+    ROOT_PREFIX,
     TEST_MACROS_CRATE,
     example_directories,
     source_violations,
@@ -82,6 +90,14 @@ def manifest_violations(root: Path) -> list[str]:
         except (OSError, tomllib.TOMLDecodeError) as error:
             violations.append(f"{manifest}: could not be read: {error}")
             continue
+        renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
+        if renamed:
+            names = ", ".join(f"`{name}`" for name in sorted(renamed))
+            violations.append(
+                f"{manifest}: declares the {FACADE_CRATE} facade as {names}; "
+                "declare it under its own name so the source rule can see "
+                f"`{ROOT_PREFIX}` imports"
+            )
         if MACROS_CRATE in declared:
             violations.append(
                 f"{manifest}: names {MACROS_CRATE}; the {FACADE_CRATE} facade "
