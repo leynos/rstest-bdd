@@ -11,6 +11,7 @@ from example_import_cases import (
     DRIVER_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_MANIFEST,
+    GROUPED_ALIAS_SOURCE,
     GROUPED_PRELUDE_SOURCE,
     GROUPED_ROOT_MEMBER_SOURCE,
     INLINE_ALLOWANCE_SOURCE,
@@ -21,6 +22,7 @@ from example_import_cases import (
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
+    SCENARIO_MACRO_SOURCE,
     SPACED_PRELUDE_SOURCE,
     STRING_PRELUDE_SOURCE,
     WHITESPACE_ATTRIBUTE_SOURCE,
@@ -184,6 +186,43 @@ def test_accepts_whitespace_after_the_root_prefix(tmp_path: Path) -> None:
 
     assert not check_example_imports(tmp_path), (
         "`use rstest_bdd:: prelude::*;` is a prelude import"
+    )
+
+
+def test_reports_a_grouped_facade_alias(tmp_path: Path) -> None:
+    """An alias declared inside a grouped use tree still reaches past."""
+    write_example(
+        tmp_path,
+        "grouped-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": GROUPED_ALIAS_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "the grouped alias declaration should be reported"
+    )
+
+
+def test_reports_a_crate_root_import_beside_a_scenarios_macro(
+    tmp_path: Path,
+) -> None:
+    """A file invoking `scenarios!` is subject to the source rule."""
+    write_example(
+        tmp_path,
+        "scenarios-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": SCENARIO_MACRO_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the crate-root import beside the macro invocation should be reported"
     )
 
 
