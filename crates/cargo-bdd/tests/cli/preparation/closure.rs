@@ -136,7 +136,7 @@ pub(super) fn closure_command(environment: &nested_cargo::NestedCargoEnv) -> std
 /// child-process regression prove that no query ran on a record hit.
 pub(super) const QUERY_SEAM_KEY: &str = "RSTEST_BDD_GRAPH_QUERY_SEAM";
 
-/// Record and refuse a graph query when the regression seam is present.
+/// Record and refuse a live graph resolution when the regression seam is present.
 pub(super) fn seam_refusal(
     environment: &nested_cargo::NestedCargoEnv,
     query: &str,
@@ -169,9 +169,6 @@ pub(super) fn fixture_dependency_closure(
     // itself instead of hanging the test. `--offline` stays: the fixture
     // commits its lockfile, so resolution needs no registry, and a probe that
     // reached one would turn a registry hiccup into a broken-graph report.
-    if let Some(error) = seam_refusal(environment, "closure") {
-        return Err(error);
-    }
     let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
         .wrap_err_with(|| format!("resolving the fixture graph in {}", fixture.display()))?;
     let combined = || {

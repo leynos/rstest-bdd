@@ -3106,25 +3106,18 @@ When updating macro code generation, keep this boundary intact:
   direct `rstest-bdd-harness` crate path and therefore require that dependency
   in the consuming crate.
 
-## Fallback binary build in integration tests
+## Binary lookup in integration tests
 
-`crates/cargo-bdd/tests/cli.rs` uses a two-phase strategy to locate the
-`cargo-bdd` binary, implemented by
-`rstest_bdd_harness::binary_test_support::locate_or_build_binary`; its CLI
-suite also builds fixture crates, and the named preparation tests prepare those
-builds. A package's own integration tests that only run its binary do not need
-the helper: Cargo builds the package's binary targets before running them and
-exports the path as `CARGO_BIN_EXE_<name>`, so `examples/todo-cli/tests/cli.rs`
-uses `assert_cmd::cargo::cargo_bin_cmd!`, which reads that path at compile time
-and can never compile anything inside a timed test. The helper's strategy is:
+`crates/cargo-bdd/tests/cli.rs` resolves the `cargo-bdd` binary with
+`env!("CARGO_BIN_EXE_cargo-bdd")`. Cargo builds a package's binary targets
+before running its integration tests and exports that path, so a timed test
+cannot start a late build. `examples/todo-cli/tests/cli.rs` likewise uses
+`assert_cmd::cargo::cargo_bin_cmd!`, which reads the same compile-time path.
 
-1. Try `assert_cmd::Command::cargo_bin("binary-name")`.
-2. On failure, compute the expected debug binary path via
-   `target_directory_for_manifest` and invoke `build_binary` if the binary is
-   absent.
-
-This pattern ensures tests run from a clean checkout without a separate
-pre-build step in every CI job.
+`rstest_bdd_harness::binary_test_support::locate_or_build_binary` remains
+available for callers that cannot rely on `CARGO_BIN_EXE_<name>`: it first asks
+`assert_cmd`, then resolves the expected debug binary path and builds it if it
+is absent. The CLI fixture path does not use it.
 
 The private `cli_child_environment` helper in `crates/cargo-bdd/tests/cli.rs`
 supplies the workspace `target/` directory as the fallback for CLI fixture
