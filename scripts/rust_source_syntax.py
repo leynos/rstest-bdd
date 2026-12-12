@@ -1,54 +1,68 @@
-"""Read the use trees and facade paths of Rust source.
+"""Read the facade paths of Rust source.
 
-The example checker asks two questions of blanked source: does a ``use``
-declaration import the facade's prelude, and does a path reach the facade
-crate root outside it? This module answers both, including grouped use trees,
-aliases of the facade, and raw or absolute paths.
+The example checker asks whether a path reaches the facade crate root
+outside its prelude. This module answers that for blanked source, including
+grouped paths, raw identifiers, and absolute paths. Whether a ``use``
+declaration imports the prelude is answered by ``rust_use_trees``.
 """
 
 import re
 
 from rust_source_blanking import is_identifier_char
 
-
-def reaches_prelude(code: str, root_prefix: str) -> bool:
-    """
-    Return whether *code* imports anything from *root_prefix*'s prelude.
-
-    Parameters
-    ----------
-    code : str
-        Rust source with comments and literals already blanked.
-    root_prefix : str
-        The crate root the paths are written against, such as
-        ``rstest_bdd``.
-
-    Returns
-    -------
-    bool
-        ``True`` when a ``use`` declaration imports the prelude, directly or
-        through one member of a grouped use tree. A qualified path outside a
-        ``use`` declaration is not an import.
-    """
-    pattern = re.compile(
-        rf"\buse\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
-        rf"(?:r#)?({re.escape(root_prefix)})\s*::"
-    )
-    for match in pattern.finditer(code):
-        if _inherits_group_prefix(code, match.start(1)):
-            # An enclosing `path::{...}` makes the member that path's child,
-            # not the crate root.
-            continue
-        rest = code[match.end() :].lstrip()
-        if rest.startswith("{"):
-            body = group_body(rest)
-            if body is not None and any(
-                _member_is_prelude(member) for member in group_members(body)
-            ):
-                return True
-        elif _first_token(rest) == "prelude":
-            return True
-    return False
+# Words that cannot own a ``::`` path. The path owners among the keywords are
+# listed separately, because `self`, `super`, `crate` and `Self` can.
+_PATH_OWNER_KEYWORDS = frozenset(("self", "super", "crate", "Self"))
+_KEYWORDS = frozenset((
+    "abstract",
+    "as",
+    "async",
+    "await",
+    "become",
+    "box",
+    "break",
+    "const",
+    "continue",
+    "do",
+    "dyn",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "final",
+    "fn",
+    "for",
+    "gen",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "macro",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "override",
+    "priv",
+    "pub",
+    "ref",
+    "return",
+    "static",
+    "struct",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "unsafe",
+    "unsized",
+    "use",
+    "virtual",
+    "where",
+    "while",
+    "yield",
+))
 
 
 def facade_members(code: str, root_prefix: str) -> list[str]:
@@ -148,8 +162,9 @@ def _is_path_start(code: str, start: int) -> bool:
         owner = _preceding_token(code, index - 1)
         if owner is None or not is_identifier_char(code[owner]):
             return True
-        # `use ::facade` is absolute; `support::facade` is an interior path.
-        return _word_before(code, owner) == "use"
+        # `support::facade` is an interior path; after a keyword such as
+        # `use` or `return`, the `::` makes the path absolute.
+        return not _is_path_owner(code, owner)
     boundary = code[index]
     if boundary in "{,":
         return not _inherits_group_prefix(code, path_start)
@@ -165,12 +180,14 @@ def _preceding_token(code: str, start: int) -> int | None:
     return index if index >= 0 else None
 
 
-def _word_before(code: str, index: int) -> str:
-    """Return the identifier ending at *index*."""
+def _is_path_owner(code: str, index: int) -> bool:
+    """Return whether the word ending at *index* can own a ``::`` path."""
     start = index
     while start >= 0 and is_identifier_char(code[start]):
         start -= 1
-    return code[start + 1 : index + 1]
+    raw = start >= 1 and code[start] == "#" and code[start - 1] == "r"
+    word = code[start + 1 : index + 1]
+    return raw or word in _PATH_OWNER_KEYWORDS or word not in _KEYWORDS
 
 
 def _inherits_group_prefix(code: str, start: int) -> bool:
@@ -181,6 +198,15 @@ def _inherits_group_prefix(code: str, start: int) -> bool:
     brace = _enclosing_brace(code, boundary)
     if brace is None:
         return False
+    if _group_is_prefixed(code, brace):
+        return True
+    # A prefix-free brace may itself sit inside a prefixed group, as in
+    # `support::{{rstest_bdd::Thing}}`; its members still inherit `support::`.
+    return _inherits_group_prefix(code, brace)
+
+
+def _group_is_prefixed(code: str, brace: int) -> bool:
+    """Return whether the group opened at *brace* follows a path prefix."""
     separator = _preceding_token(code, brace)
     if separator is None or separator < 1:
         return False
@@ -191,7 +217,7 @@ def _inherits_group_prefix(code: str, start: int) -> bool:
     return (
         owner is not None
         and is_identifier_char(code[owner])
-        and (_word_before(code, owner) != "use")
+        and (_is_path_owner(code, owner))
     )
 
 
@@ -215,17 +241,6 @@ def _first_token(text: str) -> str | None:
     """Return the identifier *text* starts with, if it starts with one."""
     match = re.match(r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)", text)
     return match.group(1) if match else None
-
-
-def _member_is_prelude(member: str) -> bool:
-    """Return whether use-tree *member* sits under the prelude."""
-    member = member.strip()
-    if member.startswith("{"):
-        body = group_body(member)
-        return body is not None and any(
-            _member_is_prelude(m) for m in group_members(body)
-        )
-    return _first_token(member) == "prelude"
 
 
 def _member_has_root(member: str) -> bool:

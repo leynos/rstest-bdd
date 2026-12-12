@@ -11,12 +11,8 @@ import re
 import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
-from rust_source_syntax import (
-    facade_members,
-    group_body,
-    group_members,
-    reaches_prelude,
-)
+from rust_source_syntax import facade_members, group_body, group_members
+from rust_use_trees import reaches_prelude
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -170,10 +166,12 @@ def _direct_step_aliases(code: str, prefix: str) -> set[str]:
 
 def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     """Return the pattern that rebinds *root_prefix* to another name."""
+    group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
     return re.compile(
-        rf"\b(?:use|extern\s+crate)\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
-        rf"(?:(?:self|super|crate)\s*::\s*)?(?:r#)?{re.escape(root_prefix)}"
-        r"\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
+        rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*"
+        rf"(?:(?:self|super|crate)\s*::\s*{group})?"
+        rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
+        r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
     )
 
 

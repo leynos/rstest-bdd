@@ -269,3 +269,11 @@ fn helper() {
 #[setup("a step")]
 fn a_step() {}
 """
+
+GROUPED_SELF_STEP_ALIAS_SOURCE = """\
+use rstest_bdd::prelude::*;
+use self::{scenario as check};
+
+#[check("a step")]
+fn a_step() {}
+"""
