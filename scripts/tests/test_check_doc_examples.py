@@ -214,7 +214,7 @@ def test_parse_source_records_an_item_after_a_same_line_attribute(
 /// Documented.
 #[inline] pub fn documented() {}
 #[doc(hidden)] pub fn hidden() {}
-pub fn with_array(values: [u8; 2]) {}
+#[inline] pub fn with_array(values: [u8; 2]) {}
 pub fn visible() {}
 """
     )
