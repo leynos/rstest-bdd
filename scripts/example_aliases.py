@@ -133,7 +133,7 @@ def _closure(seed: set[str], expand: cabc.Callable[[str], set[str]]) -> set[str]
 def _prelude_aliases(code: str, prefix: str) -> set[str]:
     """Return the names *prefix*'s prelude module is imported under."""
     base = (
-        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
+        rf"\b(?:use|extern\s+crate)\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
         rf"(?:r#)?{re.escape(prefix)}"
     )
     renamed = (
@@ -171,7 +171,7 @@ def _direct_step_aliases(code: str, prefix: str) -> set[str]:
 def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     """Return the pattern that rebinds *root_prefix* to another name."""
     return re.compile(
-        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
+        rf"\b(?:use|extern\s+crate)\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
         rf"(?:(?:self|super|crate)\s*::\s*)?(?:r#)?{re.escape(root_prefix)}"
         r"\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
     )

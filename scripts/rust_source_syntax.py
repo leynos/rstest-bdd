@@ -31,7 +31,8 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
         ``use`` declaration is not an import.
     """
     pattern = re.compile(
-        rf"\buse\s+(?:\{{[^}}]*)?(?:::)?\s*(?:r#)?{re.escape(root_prefix)}\s*::"
+        rf"\buse\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
+        rf"(?:r#)?{re.escape(root_prefix)}\s*::"
     )
     for match in pattern.finditer(code):
         rest = code[match.end() :].lstrip()
@@ -116,11 +117,6 @@ def crate_root_reach(code: str, root_prefix: str) -> str | None:
         elif _first_token(rest) != "prelude":
             return code[match.start() : _path_end(rest, token_start, group=False)]
     return None
-
-
-def _paths_after_root(code: str, root_prefix: str) -> list[str]:
-    """Return the text after every ``root_prefix::`` occurrence, left-trimmed."""
-    return [rest for _, rest, _ in _root_paths(code, root_prefix)]
 
 
 def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, int]]:
@@ -247,5 +243,5 @@ def _path_end(rest: str, token_start: int, *, group: bool) -> int:
         if close == -1:
             close = rest.find("{")
         return token_start + (close + 1 if close != -1 else 0)
-    token = _first_token(rest)
-    return token_start + (len(token) if token else 0)
+    match = re.match(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*", rest)
+    return token_start + (match.end() if match else 0)

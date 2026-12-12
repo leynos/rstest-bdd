@@ -15,6 +15,36 @@ from rust_source_blanking import code_only
         ('let s = br#"rstest_bdd::prelude"#; use kept;', "prelude", "use kept;"),
         ('let s = cr#"a " rstest_bdd::prelude "#; use kept;', "prelude", "use kept;"),
         ("let c = '\"'; use kept;", "prelude", "use kept;"),
+        (
+            "fn f<'a>(value: &'a str) { let s = \"rstest_bdd::prelude\"; } use kept;",
+            "prelude",
+            "use kept;",
+        ),
+        (
+            'fn f(value: &\'_ str) { let s = "rstest_bdd::prelude"; } use kept;',
+            "prelude",
+            "use kept;",
+        ),
+        (
+            "let c = '\\''; let s = \"rstest_bdd::prelude\"; use kept;",
+            "prelude",
+            "use kept;",
+        ),
+        (
+            "let c = '\\\\'; let s = \"rstest_bdd::prelude\"; use kept;",
+            "prelude",
+            "use kept;",
+        ),
+        (
+            'let c = b\'"\'; let s = "rstest_bdd::prelude"; use kept;',
+            "prelude",
+            "use kept;",
+        ),
+        (
+            'let s = r##"rstest_bdd::prelude"##; use kept;',
+            "prelude",
+            "use kept;",
+        ),
     ],
     ids=[
         "line-comment",
@@ -25,6 +55,12 @@ from rust_source_blanking import code_only
         "raw-byte-string",
         "raw-c-string",
         "char-literal",
+        "lifetime-then-string",
+        "anonymous-lifetime",
+        "escaped-quote-char",
+        "escaped-backslash-char",
+        "byte-char",
+        "raw-string-hashes",
     ],
 )
 def test_code_only_hides_non_code(source: str, hidden: str, kept: str) -> None:
@@ -39,7 +75,7 @@ def test_code_only_preserves_lifetimes() -> None:
     """A lifetime is code, not a character literal."""
     source = "fn f<'a>(value: &'a str) -> &'a str { value }"
 
-    assert code_only(source) == source, "lifetimes should survive sanitisation"
+    assert code_only(source) == source, "lifetimes should survive sanitization"
 
 
 def test_code_only_preserves_comments_newlines() -> None:

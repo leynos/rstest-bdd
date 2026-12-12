@@ -12,6 +12,10 @@ ROOT = "rstest_bdd"
         ("use rstest_bdd::prelude::*;", True),
         ("use rstest_bdd::{prelude::given};", True),
         ("use rstest_bdd::given;", False),
+        ("use {support::rstest_bdd::prelude::*};", False),
+        ("use {my_rstest_bdd::prelude::*};", False),
+        ("use {rstest_bdd::prelude::*};", True),
+        ("use {rstest_bdd as bdd, rstest_bdd::prelude::*};", True),
     ],
 )
 def test_reaches_prelude(code: str, *, expected: bool) -> None:
@@ -51,3 +55,10 @@ def test_unbalanced_group_is_reported_without_raising() -> None:
     outcome = crate_root_reach("use rstest_bdd::{given;", ROOT)
 
     assert outcome is not None, "an unbalanced group still reaches the root"
+
+
+def test_reports_a_raw_path_in_full() -> None:
+    """A raw identifier is reported with its prefix intact."""
+    outcome = crate_root_reach("use rstest_bdd::r#given as setup;", ROOT)
+
+    assert outcome == "rstest_bdd::r#given", "the raw prefix belongs to the path"

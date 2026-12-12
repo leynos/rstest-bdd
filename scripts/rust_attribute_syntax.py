@@ -3,8 +3,8 @@
 The example source policy asks whether a source writes a scenario or step
 attribute. Rust ignores whitespace between tokens, so the attribute may be
 written bare, behind a path, or under an alias the source imported. A
-``cfg_attr`` applies its second argument only when the predicate holds; the
-predicate before the comma is not itself an attribute, and a nested
+``cfg_attr`` applies only the attributes after its predicate, and only when the
+predicate holds; the predicate is not itself an attribute, and a nested
 ``cfg_attr`` has a predicate of its own. This module tells those apart so the
 policy can select the right files.
 """
@@ -85,19 +85,22 @@ def _applied_attributes(code: str) -> list[str]:
 
 
 def _attribute_paths(arguments: str) -> list[str]:
-    """Return the attribute paths a ``cfg_attr`` argument list applies."""
-    comma = _top_level_comma(arguments)
-    if comma is None:
-        return []
-    text = arguments[comma + 1 :].strip()
+    """Return every attribute path a ``cfg_attr`` argument list applies."""
+    _, *applied = _top_level_split(arguments)
+    return [path for member in applied for path in _member_paths(member)]
+
+
+def _member_paths(member: str) -> list[str]:
+    """Return the attribute paths one applied ``cfg_attr`` member names."""
+    text = member.strip()
     nested = CFG_ATTR_CALL.match(text)
-    if nested is not None:
-        close = _matching_paren(text, nested.end() - 1)
-        if close is None:
-            return []
-        return _attribute_paths(text[nested.end() : close])
-    path = _leading_path(text)
-    return [] if path is None else [path]
+    if nested is None:
+        path = _leading_path(text)
+        return [] if path is None else [path]
+    close = _matching_paren(text, nested.end() - 1)
+    if close is None:
+        return []
+    return _attribute_paths(text[nested.end() : close])
 
 
 def _leading_path(text: str) -> str | None:
@@ -126,9 +129,11 @@ def _matching_paren(code: str, open_index: int) -> int | None:
     return None
 
 
-def _top_level_comma(text: str) -> int | None:
-    """Return the first comma outside brackets, if any."""
+def _top_level_split(text: str) -> list[str]:
+    """Split *text* at its top-level commas."""
+    members: list[str] = []
     depth = 0
+    start = 0
     for index, char in enumerate(text):
         match char:
             case "(" | "[" | "{":
@@ -136,5 +141,7 @@ def _top_level_comma(text: str) -> int | None:
             case ")" | "]" | "}":
                 depth -= 1
             case "," if depth == 0:
-                return index
-    return None
+                members.append(text[start:index])
+                start = index + 1
+    members.append(text[start:])
+    return members
