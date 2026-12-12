@@ -35,13 +35,29 @@ def facade_aliases(code: str, root_prefix: str) -> set[str]:
     Returns
     -------
     set[str]
-        The aliases declared directly, such as ``use rstest_bdd as bdd;``,
-        and the grouped ``self as`` form.
+        Every alias that can stand for the facade, including aliases of
+        aliases: ``use rstest_bdd as a; use a as b;`` yields both ``a`` and
+        ``b``.
     """
-    aliases = {
-        match.group(1) for match in _facade_alias_pattern(root_prefix).finditer(code)
-    }
-    for member in facade_members(code, root_prefix):
+    aliases = _direct_aliases(code, root_prefix)
+    pending = list(aliases)
+    visited = {root_prefix}
+    while pending:
+        prefix = pending.pop()
+        if prefix in visited:
+            continue
+        visited.add(prefix)
+        for alias in _direct_aliases(code, prefix):
+            if alias not in aliases:
+                aliases.add(alias)
+                pending.append(alias)
+    return aliases
+
+
+def _direct_aliases(code: str, prefix: str) -> set[str]:
+    """Return the aliases *prefix* is bound to in *code*."""
+    aliases = {match.group(1) for match in _facade_alias_pattern(prefix).finditer(code)}
+    for member in facade_members(code, prefix):
         match = GROUPED_SELF_ALIAS.match(member.strip())
         if match is not None:
             aliases.add(match.group(1))
@@ -75,7 +91,10 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
 
 def _facade_alias_pattern(root_prefix: str) -> re.Pattern[str]:
     """Return the direct facade-alias pattern for *root_prefix*."""
-    return re.compile(rf"\b{re.escape(root_prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+    return re.compile(
+        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?{re.escape(root_prefix)}"
+        r"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
 
 
 def _step_aliases_in(text: str) -> set[str]:

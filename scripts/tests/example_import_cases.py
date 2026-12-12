@@ -207,6 +207,15 @@ use bdd::given as setup;
 fn a_step() {}
 """
 
+TRANSITIVE_ALIAS_SOURCE = """\
+use rstest_bdd as a;
+use a as b;
+use b::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MULTI_PRELUDE_ALIAS_SOURCE = """\
 use rstest_bdd::prelude::{given as setup, when as act};
 
