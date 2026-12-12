@@ -44,15 +44,15 @@ fn step_returns_skip_on_demand() -> StepResult<()> { skipped("permissions denied
 fn blanket_trait_cannot_intercept_a_returned_skip() {}
 
 /// Drain the collector and return its single record, or explain what arrived.
-fn only_record(context: &str) -> ScenarioRecord {
+fn only_record(context: &str) -> Result<ScenarioRecord, String> {
     let records = drain_reports();
     let [record] = records.as_slice() else {
-        panic!(
+        return Err(format!(
             "{context}: expected exactly one scenario record, got {}",
             records.len()
-        );
+        ));
     };
-    record.clone()
+    Ok(record.clone())
 }
 
 /// The generated wrapper classifies the skip before the caller trait applies.
@@ -68,7 +68,7 @@ fn generated_wrapper_keeps_the_genuine_skip_reason() {
 
     let _ = drain_reports();
     blanket_trait_cannot_intercept_a_returned_skip();
-    let record = only_record("caller-trait returned skip");
+    let record = only_record("caller-trait returned skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "caller-trait returned skip: expected a skipped status, got {:?}",

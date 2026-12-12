@@ -172,15 +172,15 @@ fn outline_precondition_skips(row: String) {
 }
 
 /// Drain the collector and return its single record, or explain what arrived.
-fn only_record(context: &str) -> ScenarioRecord {
+fn only_record(context: &str) -> Result<ScenarioRecord, String> {
     let records = drain_reports();
     let [record] = records.as_slice() else {
-        panic!(
+        return Err(format!(
             "{context}: expected exactly one scenario record, got {}",
             records.len()
-        );
+        ));
     };
-    record.clone()
+    Ok(record.clone())
 }
 
 /// A failing precondition records a skip without entering a step.
@@ -189,7 +189,7 @@ fn only_record(context: &str) -> ScenarioRecord {
 fn precondition_skip_is_recorded_without_running_a_step() {
     let _ = drain_reports();
     precondition_skips();
-    let record = only_record("precondition skip");
+    let record = only_record("precondition skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "precondition skip: expected a skipped status, got {:?}",
@@ -258,7 +258,7 @@ fn passing_precondition_runs_the_step() {
         STEP_RAN.load(Ordering::SeqCst),
         "a passing precondition must let the step execute",
     );
-    let record = only_record("passing precondition");
+    let record = only_record("passing precondition").expect("one record");
     assert!(
         matches!(record.status(), ScenarioStatus::Passed),
         "passing precondition: expected a pass, got {:?}",
@@ -277,7 +277,7 @@ fn precondition_skip_bypasses_harness_initialization() {
         !HARNESS_CONSTRUCTED.load(Ordering::SeqCst),
         "a rejected precondition must not construct the harness adapter",
     );
-    let record = only_record("harness precondition skip");
+    let record = only_record("harness precondition skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "harness precondition skip: expected a skipped status, got {:?}",
@@ -307,7 +307,7 @@ fn passing_precondition_initializes_harness() {
         STEP_RAN.load(Ordering::SeqCst),
         "a passing precondition must let the harness run the step",
     );
-    let record = only_record("harness passing precondition");
+    let record = only_record("harness passing precondition").expect("one record");
     assert!(
         matches!(record.status(), ScenarioStatus::Passed),
         "harness passing precondition: expected a pass, got {:?}",
@@ -321,7 +321,7 @@ fn passing_precondition_initializes_harness() {
 fn outline_precondition_skip_is_recorded() {
     let _ = drain_reports();
     outline_precondition_skips(0, "1".to_owned());
-    let record = only_record("outline precondition skip");
+    let record = only_record("outline precondition skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "outline precondition skip: expected a skipped status, got {:?}",
@@ -341,7 +341,7 @@ fn outline_precondition_skip_is_recorded() {
 fn returned_skip_is_recorded_without_unwinding() {
     let _ = drain_reports();
     step_returns_skip();
-    let record = only_record("returned skip");
+    let record = only_record("returned skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "returned skip: expected a skipped status, got {:?}",
@@ -365,7 +365,7 @@ fn returned_skip_is_recorded_without_unwinding() {
 fn hinted_returned_skip_is_recorded_without_unwinding() {
     let _ = drain_reports();
     hinted_step_returns_skip();
-    let record = only_record("hinted returned skip");
+    let record = only_record("hinted returned skip").expect("one record");
     let ScenarioStatus::Skipped(details) = record.status() else {
         panic!(
             "hinted returned skip: expected a skipped status, got {:?}",

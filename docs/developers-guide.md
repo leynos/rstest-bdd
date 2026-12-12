@@ -3391,12 +3391,14 @@ non-harness assembly path. Keep behaviour shared here when it applies to both
 scenario shapes.
 
 `ComponentConfig` and `CodeComponents` carry the `skip_unless` precondition
-binding, its plain-assembly application, and a steps declaration for the
-harness branch. The binding is evaluated once per generated test, including
-each outline row, before the step loop. In a harness scenario the assembler
-emits it before `HarnessAdapter::run`, so a rejected precondition never
-constructs the adapter; the plain assembler applies it to the skip state and
-guards only the `for` loop, keeping the steps array in scope for diagnostics.
+binding and a steps declaration for the rejection branch. The binding is
+evaluated once per generated test, including each outline row, before the
+generated fixture prelude and any harness adapter. A rejected precondition
+enters the shared skip handler and returns before the fixture prelude; the
+later skip state is initialised to `None` and is not populated by the
+precondition. In a harness scenario the assembler emits the binding and branch
+before `HarnessAdapter::run`, so a rejected precondition never constructs the
+adapter. The step loop stays guarded when a precondition exists.
 
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait

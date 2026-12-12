@@ -99,26 +99,21 @@ fn tagged_returned_skip() {}
 #[serial(skip_policy_matrix)]
 fn untagged_returned_skip() {}
 
-/// Enable `fail_on_skipped` for one case and restore the ambient policy.
-struct PolicyGuard {
-    enabled: bool,
-}
+/// Override `fail_on_skipped` for one case and restore the ambient policy.
+struct PolicyGuard;
 
 impl PolicyGuard {
     fn new(enabled: bool) -> Self {
-        if enabled {
-            rstest_bdd::config::set_fail_on_skipped(true);
-        }
-        Self { enabled }
+        // Always override the ambient environment policy: a policy-off case
+        // must disable `RSTEST_BDD_FAIL_ON_SKIPPED` as well as a prior case's
+        // override.
+        rstest_bdd::config::set_fail_on_skipped(enabled);
+        Self
     }
 }
 
 impl Drop for PolicyGuard {
-    fn drop(&mut self) {
-        if self.enabled {
-            rstest_bdd::config::clear_fail_on_skipped_override();
-        }
-    }
+    fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
 }
 
 /// Return the sorted bypassed-step patterns recorded for one scenario.

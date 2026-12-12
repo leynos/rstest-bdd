@@ -9,6 +9,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use rstest::fixture;
 use rstest_bdd::{
     StepResult,
     reporting::{ScenarioRecord, ScenarioStatus, drain as drain_reports},
@@ -40,14 +41,40 @@ fn step_returns_skip_on_demand() -> StepResult<()> { skipped("permissions denied
     skip_unless = credentials_absent
 )]
 #[serial(skip_without_unwinding)]
-fn untagged_precondition_skips() { BODY_RAN.store(true, Ordering::SeqCst); }
+fn untagged_precondition_skips(fail_on_skipped_disabled: FailOnSkippedDisabled) {
+    let _ = &fail_on_skipped_disabled;
+    BODY_RAN.store(true, Ordering::SeqCst);
+}
 
 #[scenario(
     path = "tests/features/skip_without_unwinding.feature",
     name = "an untagged returned skip stops later steps"
 )]
 #[serial(skip_without_unwinding)]
-fn untagged_returned_skip() { BODY_RAN.store(true, Ordering::SeqCst); }
+fn untagged_returned_skip(fail_on_skipped_disabled: FailOnSkippedDisabled) {
+    let _ = &fail_on_skipped_disabled;
+    BODY_RAN.store(true, Ordering::SeqCst);
+}
+
+/// Disable `fail_on_skipped` for one scenario and restore the ambient policy.
+#[derive(Debug)]
+struct FailOnSkippedDisabled;
+
+impl FailOnSkippedDisabled {
+    /// Disable the process-wide policy for the guard's lifetime.
+    fn new() -> Self {
+        rstest_bdd::config::set_fail_on_skipped(false);
+        Self
+    }
+}
+
+impl Drop for FailOnSkippedDisabled {
+    fn drop(&mut self) { rstest_bdd::config::clear_fail_on_skipped_override(); }
+}
+
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn fail_on_skipped_disabled() -> FailOnSkippedDisabled { FailOnSkippedDisabled::new() }
 
 /// Clear the flags before a scenario call so a stale set cannot pass the test.
 fn reset_flags() {
@@ -56,15 +83,15 @@ fn reset_flags() {
 }
 
 /// Drain the collector and return its single record, or explain what arrived.
-fn only_record(context: &str) -> ScenarioRecord {
+fn only_record(context: &str) -> Result<ScenarioRecord, String> {
     let records = drain_reports();
     let [record] = records.as_slice() else {
-        panic!(
+        return Err(format!(
             "{context}: expected exactly one scenario record, got {}",
             records.len()
-        );
+        ));
     };
-    record.clone()
+    Ok(record.clone())
 }
 
 /// Assert the recorded status is an untagged skip that does not force failure.
@@ -105,7 +132,7 @@ fn untagged_precondition_skip_stops_steps_and_body() {
         !BODY_RAN.load(Ordering::SeqCst),
         "a rejected precondition must not run the scenario body",
     );
-    let record = only_record("untagged precondition skip");
+    let record = only_record("untagged precondition skip").expect("one record");
     assert_untagged_skip(
         &record,
         "credentials are not configured",
@@ -128,6 +155,6 @@ fn untagged_returned_skip_stops_later_steps_and_body() {
         !BODY_RAN.load(Ordering::SeqCst),
         "a returned skip must not run the scenario body",
     );
-    let record = only_record("untagged returned skip");
+    let record = only_record("untagged returned skip").expect("one record");
     assert_untagged_skip(&record, "permissions denied", "untagged returned skip");
 }

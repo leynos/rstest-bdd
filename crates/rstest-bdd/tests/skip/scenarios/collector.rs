@@ -62,7 +62,10 @@ fn collector_marks_forced_failure_skips() {
 }
 
 /// Run a disallowed skip scenario and assert its recorded forced failure.
-fn assert_forced_skip(scenario: fn(), expected_message: &str) {
+///
+/// Returns an error when the scenario did not record exactly one skip; the
+/// calling test supplies its own failure context.
+fn assert_forced_skip(scenario: fn(), expected_message: &str) -> Result<(), String> {
     let _ = drain_reports();
     let result = std::panic::catch_unwind(scenario);
     assert!(
@@ -71,7 +74,10 @@ fn assert_forced_skip(scenario: fn(), expected_message: &str) {
     );
     let records = drain_reports();
     let [record] = records.as_slice() else {
-        panic!("expected a single skip record for '{expected_message}'");
+        return Err(format!(
+            "expected a single skip record for '{expected_message}', got {}",
+            records.len()
+        ));
     };
     let details = assert_scenario_skipped!(
         record.status(),
@@ -84,13 +90,15 @@ fn assert_forced_skip(scenario: fn(), expected_message: &str) {
         Some(expected_message),
         "the recorded skip reason must equal the expected reason",
     );
+    Ok(())
 }
 
 /// A precondition skip without `@allow_skipped` is recorded and forced.
 #[test]
 #[serial(skip_reporting)]
 fn collector_marks_precondition_forced_failure() {
-    assert_forced_skip(precondition_skip_disallowed, "precondition gate closed");
+    assert_forced_skip(precondition_skip_disallowed, "precondition gate closed")
+        .expect("a disallowed precondition skip must record one skip");
 }
 
 /// A precondition skip carrying `@allow_skipped` stays permitted.
@@ -120,7 +128,8 @@ fn collector_allows_precondition_skip_when_tagged() {
 #[test]
 #[serial(skip_reporting)]
 fn collector_marks_returned_skip_forced_failure() {
-    assert_forced_skip(returned_skip_disallowed, "step returned a skip");
+    assert_forced_skip(returned_skip_disallowed, "step returned a skip")
+        .expect("a disallowed returned skip must record one skip");
 }
 
 #[test]
