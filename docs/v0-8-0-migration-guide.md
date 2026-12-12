@@ -8,18 +8,21 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   affected by the configuration-conflict check.
 - Embedders that call the removed `ServerState` workspace-lifecycle accessors
   must move to the lifecycle accessors or to `handle_initialise` at startup.
+- Steps that read doc strings carrying a media-type annotation on the opening
+  delimiter line must drop any manual stripping of that annotation.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
 
-| Priority           | Area                        | What to do                                                                               |
-| ------------------ | --------------------------- | ---------------------------------------------------------------------------------------- |
-| Required           | `cargo-bdd` configuration   | Remove a `__`-nested key under a boolean field or remove the scalar.                     |
-| Required if called | `ServerState` task access   | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors. |
-| Required if called | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
-| Required if called | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
-| Optional           | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
-| Optional           | Non-unwinding skips         | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                  |
+| Priority                                                            | Area                        | What to do                                                                               |
+| ------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| Required                                                            | `cargo-bdd` configuration   | Remove a `__`-nested key under a boolean field or remove the scalar.                     |
+| Required if called                                                  | `ServerState` task access   | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors. |
+| Required if called                                                  | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
+| Required if called                                                  | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
+| Required if the step reads doc strings with a media-type annotation | Doc string media types      | Remove manual annotation stripping; the step now receives only the doc string body.      |
+| Optional                                                            | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
+| Optional                                                            | Non-unwinding skips         | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                  |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -174,6 +177,50 @@ enabled; under `panic = "abort"` that deliberate failure terminates the build,
 which is the retained contract rather than a regression. See the
 [users' guide section](users-guide.md#skipping-without-unwinding) for the full
 rules.
+
+## 4. Stop stripping doc string media types by hand
+
+Gherkin lets a doc string name its media type after the opening delimiter, as in
+`"""json` or a fenced ```` ```application/json ```` block. In `v0.7.0` the
+annotation stayed in the text delivered to the step, so a step that parsed or
+matched the doc string had to strip the leading token itself.
+
+Because the token sat at column zero, `v0.7.0` also left the body undedented,
+so a step that compensated for the retained indentation must stop doing so.
+
+`v0.8.0` removes the annotation before the parser computes the doc string
+value. A step now receives exactly the same text as for a bare delimiter,
+including the leading and trailing newlines contributed by the delimiter lines.
+The removed annotation is a single media-type token (ASCII letters and digits,
+plus `.`, `+`, `-`, `_` and `/`) with optional `;` parameters, written on the
+opening delimiter line of a multiline doc string.
+
+### Before: manual stripping
+
+```rust,no_run
+use serde_json::Value;
+
+fn payload(text: String) -> Result<Value, serde_json::Error> {
+    let body = text.strip_prefix("json\n").unwrap_or(&text);
+    serde_json::from_str(body)
+}
+```
+
+### After: use the doc string as delivered
+
+```rust,no_run
+use serde_json::Value;
+
+fn payload(text: String) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(&text)
+}
+```
+
+Check whether the step reads `text` at all. The annotation is also absent for
+doc strings with no body, so a step that merely detects the annotation as data
+loses that signal; if the token is meaningful content, move it to its own body
+line, where it is preserved. Same-line doc strings such as `"""json"""` are
+unaffected because their text is one line of content, not an annotation.
 
 ## What does not need to change
 

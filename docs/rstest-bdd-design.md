@@ -3952,6 +3952,41 @@ guide under "Registry lookup and usage-marking invariants", and the decision is
 recorded in
 [ADR-0024](adrs/adr-0024-structural-usage-tracking-in-registry-lookups.md).
 
+#### 3.9.2 Docstring media-type normalization
+
+`gherkin` 0.16 does not recognize a media type after the opening docstring
+delimiter. It keeps the token as the first content line and, because the token
+sits at column zero, its dedent removes nothing, so steps receive the
+annotation followed by the body with its source indentation.
+
+Rstest-bdd therefore normalizes the feature source before parsing:
+`parsing::feature::docstring::strip_media_type_from_source` removes the
+annotation from a docstring delimiter line when the text after the delimiter is
+a single media-type token (ASCII alphanumerics plus `.+-_/`, optionally
+followed by `;` parameters). `gherkin` then parses the same input it would see
+for a bare delimiter and applies its own dedent to the original body
+whitespace, so the result is byte-identical, including whitespace-only lines
+whose content influenced that dedent. Only the delimiter line of a multiline
+docstring is rewritten: a token on its own body line remains content, and a
+same-line docstring such as `"""json"""` is content as well (`json`), matching
+`gherkin`'s parse of the same-line form.
+
+Normalizing the already-parsed value is not equivalent: `gherkin` has already
+emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
+the parser computed from their original content. The rewrite returns the parser
+error rather than a silently unchanged string; the loader maps it to the
+diagnostic that names the feature file, after running the Examples validation
+over the original source. That validation is compiled only under the
+`compile-time-validation` feature, which the crate's development dependency
+enables for the macro test suite.
+
+The alternative — fixing `gherkin` upstream — is preferable, but it cannot
+correct the parser version this workspace pins. The workaround is deliberately
+local: one private module, one call site, and no public API. Remove the module
+when the pinned `gherkin` release parses media-type annotations itself; until
+then, do not extend the token grammar beyond the forms documented in the users'
+guide.
+
 ### 3.10 Implicit fixture injection implementation
 
 To streamline step definitions, the macro system infers fixtures by analysing

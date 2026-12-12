@@ -3771,6 +3771,24 @@ not shipped with the crate. Procedural macro diagnostics remain in English so
 compile-time output stays deterministic regardless of the host machine’s
 language settings.
 
+### Doc string media types
+
+A doc string may name its media type after the opening delimiter, as in
+`"""json` or ```` ```application/json ````. The annotation is not part of the
+text the step receives: an annotated doc string yields exactly the same string
+as the same doc string with a bare delimiter, including its leading and
+trailing newlines. When the text after the opening delimiter is a single
+media-type token (ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`),
+that text is removed. The token may carry parameters, as in
+`"""application/json; charset=utf-8`; the whole annotation, parameters
+included, is removed. A token on its own body line is content and is preserved.
+A same-line docstring such as `"""json"""` is content too: the step receives
+`json`. Annotation removal applies to the multiline form, where the media type
+sits on the opening delimiter line and a closing delimiter follows on its own
+line. If a step previously stripped the annotation itself, see
+[Stop stripping doc string media types by hand](v0-8-0-migration-guide.md#4-stop-stripping-doc-string-media-types-by-hand)
+in the v0.8.0 migration guide.
+
 ## Limitations and roadmap
 
 The `rstest‑bdd` project is evolving. Several features described in the design

@@ -36,6 +36,11 @@ mod preparation;
 #[path = "trybuild_macros/runner.rs"]
 mod runner;
 
+// Feature-loader diagnostics whose output needs normalization keep their own
+// registration, so the main fixture list stays within the file-size budget.
+#[path = "trybuild_macros/normalized.rs"]
+mod normalized;
+
 #[path = "trybuild_macros/scoped_child.rs"]
 mod scoped_child;
 
@@ -66,6 +71,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
     for case in [
         MacroFixtureCase::from("step_macros.rs"),
         MacroFixtureCase::from("step_macros_unicode.rs"),
+        MacroFixtureCase::from("docstring_media_type.rs"),
         MacroFixtureCase::from("scenario_single_match.rs"),
         MacroFixtureCase::from("scenario_outline_datatable.rs"),
         MacroFixtureCase::from("scenario_state_default.rs"),
@@ -104,6 +110,7 @@ fn run_feature_tracking_test(t: &trybuild::TestCases) {
 fn run_failing_macro_tests(t: &trybuild::TestCases) {
     for case in [
         MacroFixtureCase::from("scenario_missing_file.rs"),
+        MacroFixtureCase::from("scenario_malformed_examples_docstring.rs"),
         MacroFixtureCase::from("scenario_missing_name.rs"),
         MacroFixtureCase::from("scenario_missing_name_empty.rs"),
         MacroFixtureCase::from("scenario_missing_path.rs"),

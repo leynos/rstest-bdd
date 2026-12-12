@@ -13,6 +13,12 @@ use super::{
 const MACROS_FIXTURES_DIR: &str = "tests/fixtures_macros";
 const FEATURES_DIR: &str = "tests/features";
 const FEATURES_AUTO_DIR: &str = "tests/features/auto";
+/// Raw bytes for a feature the loader must reject as non-UTF-8.
+///
+/// The source file cannot carry a `.feature` extension because staging reads
+/// every staged feature as text; it is renamed when copied.
+const INVALID_UTF8_SOURCE: &str = "invalid_utf8.feature.bin";
+const INVALID_UTF8_STAGED: &str = "invalid_utf8.feature";
 
 /// Returns the path to a macro fixture file, staging support files first.
 ///
@@ -98,6 +104,12 @@ fn stage_trybuild_support_files() -> io::Result<()> {
         &target_dir_handle,
         trybuild_crate_relative.as_std_path(),
         &fixture_features,
+    )?;
+
+    // Stage the non-UTF-8 feature beside the fixture that references it.
+    target_dir_handle.write(
+        trybuild_crate_relative.join(INVALID_UTF8_STAGED),
+        fixtures_dir.read(INVALID_UTF8_SOURCE)?,
     )?;
 
     // Stage auto-discovery feature files for `scenarios!` compile-pass test.

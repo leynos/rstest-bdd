@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Doc strings annotated with a media type after the opening delimiter
+  (`"""json`, ```` ```application/json ````) now reach steps without the
+  annotation, byte-identical to the same doc string with a bare delimiter.
+  `gherkin` 0.16 kept the token as the first content line and, because it sat
+  at column zero, left the body undedented. A doc string whose opening
+  delimiter line carries a single media-type-like token, optionally with
+  parameters such as `; charset=utf-8`, now loses that text. A token on its own
+  body line remains content.
+
 - Fixed Scenario Outlines whose steps (or whose feature's Background steps)
   carry a data table failing to compile on stable Rust. The generated table
   literals now use unsizing coercions instead of range indexing, which is not

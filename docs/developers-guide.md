@@ -1108,6 +1108,29 @@ roughly 900 files, about 7 MB, once per preparation family; that is the
 deliberate trade for a stamp that cannot survive a change to a workspace crate
 the generated manifest depends on.
 
+### Trybuild fixture staging rules
+
+The core `rstest-bdd` staging has three rules for a new compile-fail case.
+
+- A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
+  listed in `TARGET_ROOT_SNAPSHOTS` in
+  `crates/rstest-bdd/tests/trybuild_macros/staging/snapshots.rs`. Coverage
+  selects a different target root for the comparison, and the guard rewrites
+  only the listed files. The regression test
+  `every_snapshot_naming_the_target_root_is_rewritten` in `staging/tests.rs`
+  fails locally when a snapshot is missing from the list.
+- A feature fixture that is deliberately not valid UTF-8 is committed with a
+  `.bin` suffix and renamed to `.feature` while staging, through
+  `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
+  Staging reads every staged `*.feature` as text, and the spelling gate decodes
+  the files it checks, so neither can see the raw fixture.
+- A compile-fail expectation whose Gherkin parse error renders an unordered
+  expected-token set must use `compile_fail_with_normalized_output` with
+  `normalize_gherkin_expected_tokens`: registration lives in
+  `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
+  `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
+  between calls.
+
 ### Stamps live inside the artefact directory
 
 A preparation stamp is only meaningful if it is evicted together with the
@@ -3472,6 +3495,47 @@ Behaviour is pinned by the exact-message unit tests in
 the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
+
+## Docstring media-type normalization: `strip_media_type_from_source`
+
+`gherkin` 0.16 keeps a media type written after the opening docstring delimiter
+(`"""json`, ```` ```application/json ````) as the first content line, at column
+zero, so its dedent removes nothing.
+`parsing::feature::docstring::strip_media_type_from_source` rewrites the
+feature source before `gherkin` parses it, removing the annotation from the
+delimiter line. The parser then sees the same input as a bare docstring and
+applies its own dedent to the original body whitespace, so an annotated
+docstring is byte-identical to the same docstring with a bare delimiter.
+
+- **Ownership:** `strip_media_type_from_source` and its private helpers live in
+  `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
+  private to `parsing::feature`.
+- **Permitted call-sites:** only `parse_and_load_feature` in
+  `crates/rstest-bdd-macros/src/parsing/feature/mod.rs` calls the rewrite, once
+  per feature source before parsing. Every consumer of `ParsedStep::docstring`
+  therefore sees the parser's bare-delimiter result; do not re-normalize parsed
+  docstrings in codegen or validation modules.
+- **Composition rules:** normalize the source, not the parsed value. The
+  parser has already emptied whitespace-only lines whose content influenced its
+  dedent prefix, so a second dedent cannot recover them. Only a multiline
+  opener is rewritten; a same-line docstring such as `"""json"""` is content
+  and is left unchanged.
+- **Fallibility:** the rewrite returns
+  `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
+  a string-returning transform. `parse_and_load_feature` is the only consumer.
+  It maps the error to the feature-path diagnostic after giving the Examples
+  validator the original source, so the more specific diagnostic still wins.
+- **Removal condition:** delete the module and its call site once the pinned
+  `gherkin` release parses media-type annotations itself. Do not extend the
+  token grammar without first checking whether upstream has adopted it.
+
+Behaviour is pinned by the parameterized cases and `proptest` properties in
+`crates/rstest-bdd-macros/src/parsing/feature/docstring/tests.rs`, by the
+behavioural test `crates/rstest-bdd/tests/docstring_media_type.rs`, and by the
+`docstring_media_type` trybuild fixture under
+`crates/rstest-bdd/tests/fixtures_macros/`. The loader diagnostics are pinned
+by the compile-fail fixtures `scenario_parse_error`, `scenario_invalid_utf8` and
+`scenario_malformed_examples_docstring` in the same directory.
 
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
