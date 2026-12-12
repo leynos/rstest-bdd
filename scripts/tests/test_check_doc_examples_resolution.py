@@ -7,6 +7,7 @@ the checker collects. Parsing, masking, and fence detection live in
 
 import typing as typ
 
+import pytest
 from doc_examples_resolution import find_definition, public_api_functions
 from doc_examples_test_support import write_tree
 
@@ -14,51 +15,32 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_find_definition_resolves_a_bare_self_reexport(tmp_path: Path) -> None:
-    """``pub use self::name as alias`` resolves to the current file."""
-    write_tree(
-        tmp_path,
-        {
-            "crates/demo/src/lib.rs": "pub mod api;\n",
-            "crates/demo/src/api.rs": """\
-/// Original.
-pub fn original() {}
-
-pub use self::original as exported;
-""",
-        },
-    )
-    crate_src = tmp_path / "crates" / "demo" / "src"
-
-    item = find_definition(crate_src, crate_src / "api.rs", "exported")
-
-    assert item is not None, "a bare self re-export should resolve to its definition"
-    assert item.name == "original", (
-        f"the alias should resolve to the original name, got {item.name}"
-    )
-
-
-def test_find_definition_resolves_an_unprefixed_braced_import(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "alias_statement",
+    [
+        "pub use self::original as exported;",
+        "pub use {original as exported};",
+    ],
+    ids=["self", "unprefixed"],
+)
+def test_find_definition_resolves_a_local_alias(
+    tmp_path: Path, alias_statement: str
 ) -> None:
-    """``pub use {name as alias}`` resolves in the current module."""
+    """A local alias resolves to the original item in the current file."""
     write_tree(
         tmp_path,
         {
             "crates/demo/src/lib.rs": "pub mod api;\n",
-            "crates/demo/src/api.rs": """\
-/// Original.
-pub fn original() {}
-
-pub use {original as exported};
-""",
+            "crates/demo/src/api.rs": (
+                "/// Original.\npub fn original() {}\n\n" + alias_statement + "\n"
+            ),
         },
     )
     crate_src = tmp_path / "crates" / "demo" / "src"
 
     item = find_definition(crate_src, crate_src / "api.rs", "exported")
 
-    assert item is not None, "an unprefixed braced import should resolve locally"
+    assert item is not None, "a local alias should resolve to its definition"
     assert item.name == "original", (
         f"the alias should resolve to the original name, got {item.name}"
     )
