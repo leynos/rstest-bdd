@@ -36,6 +36,21 @@ PREFIXED_USE_RE = re.compile(r"^pub\s+use\s+")
 DOC_HIDDEN_RE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")
 FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 CLOSING_FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})\s*$")
+ITEM_PREFIXES = (
+    "pub ",
+    "fn ",
+    "mod ",
+    "impl ",
+    "trait ",
+    "extern ",
+    "const ",
+    "static ",
+    "struct ",
+    "enum ",
+    "type ",
+    "unsafe ",
+    "async ",
+)
 
 
 class FunctionItem(typ.NamedTuple):
@@ -131,9 +146,33 @@ def function_name(line: str) -> str | None:
 
 
 def _after_attribute(line: str) -> str:
-    """Return the text following an attribute's closing bracket."""
-    _, separator, remainder = line.rpartition("]")
-    return remainder if separator else ""
+    """Return the text following an attribute's matching closing bracket."""
+    remainder = line.lstrip()
+    while remainder.startswith("#["):
+        end = _attribute_end(remainder)
+        if end is None:
+            return ""
+        remainder = remainder[end + 1 :].lstrip()
+    return remainder
+
+
+def _attribute_end(text: str) -> int | None:
+    """Return the index of the bracket closing the attribute at *text*."""
+    depth = 0
+    for index, character in enumerate(text):
+        match character:
+            case "[":
+                depth += 1
+            case "]":
+                depth -= 1
+                if depth == 0:
+                    return index
+    return None
+
+
+def _is_inline_item(text: str) -> bool:
+    """Return ``True`` when *text* starts an item rather than punctuation."""
+    return text.startswith(ITEM_PREFIXES) or FUNCTION_RE.match(text) is not None
 
 
 class SourceScanner:
@@ -224,9 +263,9 @@ class SourceScanner:
         if masked.startswith("#["):
             attribute_lines, self.index = collect_until(self.masked, self.index, "]")
             self.attributes.extend(attribute_lines)
-            remainder = _after_attribute(attribute_lines[-1])
-            if remainder.strip():
-                self._scan_inline_item(remainder.strip())
+            remainder = _after_attribute(attribute_lines[-1]).strip()
+            if _is_inline_item(remainder):
+                self._scan_inline_item(remainder)
                 self.docs = []
                 self.attributes = []
             return True
@@ -253,6 +292,10 @@ class SourceScanner:
                 ReExport(path=self.path, target=target, is_hidden=hidden)
                 for target in parse_use_tree(use_tree)
             )
+            return
+        # An attributed module, impl, or trait opens a block; its contents are
+        # not module-scope items.
+        self.depth = max(0, self.depth + brace_delta(text))
 
     def _record_function(self, name: str | None, *, hidden: bool) -> None:
         """Record a module-scope function and advance past its line."""

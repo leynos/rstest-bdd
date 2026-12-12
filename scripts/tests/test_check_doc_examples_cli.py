@@ -143,6 +143,28 @@ def test_stale_allowlist_entry_exits_one(
     )
 
 
+@pytest.mark.parametrize(
+    ("crate", "expected"),
+    [
+        (DOCUMENTED_CRATE, 0),
+        (UNDOCUMENTED_CRATE, 1),
+    ],
+    ids=["clean", "violation"],
+)
+def test_command_boundary_propagates_exit_code(
+    tmp_path: Path, crate: cabc.Mapping[str, str], expected: int
+) -> None:
+    """The Cyclopts entry point exits with the checker's status."""
+    write_crate(tmp_path, crate)
+
+    with pytest.raises(SystemExit) as raised:
+        app([str(tmp_path)])
+
+    assert raised.value.code == expected, (
+        f"expected command exit {expected}, got {raised.value.code}"
+    )
+
+
 def test_missing_root_exits_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

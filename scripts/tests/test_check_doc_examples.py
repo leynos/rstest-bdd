@@ -214,6 +214,7 @@ def test_parse_source_records_an_item_after_a_same_line_attribute(
 /// Documented.
 #[inline] pub fn documented() {}
 #[doc(hidden)] pub fn hidden() {}
+pub fn with_array(values: [u8; 2]) {}
 pub fn visible() {}
 """
     )
@@ -221,8 +222,11 @@ pub fn visible() {}
     functions, _ = parse_source(source)
 
     by_name = {item.name: item for item in functions}
-    assert set(by_name) == {"documented", "hidden", "visible"}, (
+    assert set(by_name) == {"documented", "hidden", "with_array", "visible"}, (
         f"same-line attributes should not hide items: {sorted(by_name)}"
+    )
+    assert by_name["with_array"].docs == (), (
+        "an array signature after an attribute must still be recorded"
     )
     assert by_name["documented"].docs == (" Documented.",), (
         "the inline item should keep its own docs"
@@ -235,6 +239,26 @@ pub fn visible() {}
     )
     assert by_name["visible"].docs == (), (
         "a following item must not inherit the inline item's docs"
+    )
+
+
+def test_parse_source_tracks_an_attributed_inline_block(tmp_path: Path) -> None:
+    """An attributed inline module keeps its inner functions out of the surface."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+#[cfg(test)] mod tests {
+    pub fn helper() {}
+}
+pub fn root() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["root"], (
+        "functions inside an attributed inline module are not crate root: "
+        f"{[item.name for item in functions]}"
     )
 
 
