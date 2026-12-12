@@ -11,6 +11,7 @@ from example_import_cases import (
     LOCAL_SCENARIO_MACRO_SOURCE,
     NESTED_CFG_ATTR_PREDICATE_SOURCE,
     PRELUDE_SOURCE,
+    QUALIFIED_SCENARIO_MACRO_SOURCE,
     write_example,
 )
 
@@ -102,4 +103,23 @@ def test_ignores_an_unrelated_scenario_macro(tmp_path: Path) -> None:
 
     assert not check_example_imports(tmp_path), (
         "a local `scenarios!` macro should not select the source"
+    )
+
+
+def test_reports_a_qualified_scenario_macro(tmp_path: Path) -> None:
+    """A qualified bulk-macro invocation is subject to the source rule."""
+    write_example(
+        tmp_path,
+        "qualified-scenario-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": QUALIFIED_SCENARIO_MACRO_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`rstest_bdd::scenarios!` should select the source"
     )
