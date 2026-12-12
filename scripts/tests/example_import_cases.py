@@ -105,6 +105,38 @@ use rstest_bdd::given;
 fn a_step() {}
 """
 
+COMMENTED_PRELUDE_SOURCE = """\
+use some_other_crate::Thing;
+
+#[scenario(path = "tests/steps.feature")]
+fn a_scenario() {}
+
+// use rstest_bdd::prelude::*;
+"""
+
+STRING_PRELUDE_SOURCE = """\
+use some_other_crate::Thing;
+
+#[scenario(path = "tests/steps.feature")]
+fn a_scenario() {}
+
+const HINT: &str = "use rstest_bdd::prelude::*;";
+"""
+
+GROUPED_ROOT_MEMBER_SOURCE = """\
+use rstest_bdd::{prelude::when, given};
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+SPACED_PRELUDE_SOURCE = """\
+use rstest_bdd:: prelude::*;
+
+#[given("a step")]
+fn a_step() {}
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 
