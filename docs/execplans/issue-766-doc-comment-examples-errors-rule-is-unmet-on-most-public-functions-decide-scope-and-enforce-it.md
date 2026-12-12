@@ -105,7 +105,7 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-12: all gate legs passed on revision `f50f3cdf` on the pinned
   `nightly-2026-12-03`: formatting, Markdown, Mermaid, Python linters and
   checkers, Clippy, rustdoc, Whitaker, 2,857 workspace tests, 880
-  no-default-features tests, doctests, fixture lockfiles, and 584 Python tests.
+  no-default-features tests, doctests, fixture lockfiles, and 587 Python tests.
 - [x] 2026-12-12: rebased again onto `origin/main` at `8fa80b9e`, which moved
   the default toolchain to the pinned `nightly-2026-12-03` and added its own
   ADR-0035. Our record became ADR-0036, and the gates must be re-run on the new
@@ -232,7 +232,7 @@ onto `origin/main` at `8fa80b9e` and its pinned nightly toolchain.
   cover an undocumented public function, a stale entry, and the clean case.
 - Workspace tests: the main Nextest pass ran 2,857 tests with 2,857 passed and
   18 skipped; the no-default-features pass ran 880 tests with 880 passed and 7
-  skipped; all doctests passed; 9 fixture lockfiles were up to date; and 584
+  skipped; all doctests passed; 9 fixture lockfiles were up to date; and 587
   Python tests passed.
 - Non-vacuity: the checker fails on a new undocumented public API function and
   on a stale allowlist entry, both covered by tests; the lint is denied, not

@@ -35,6 +35,7 @@ FUNCTION_RE = re.compile(
 PREFIXED_USE_RE = re.compile(r"^pub\s+use\s+")
 DOC_HIDDEN_RE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")
 FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+CLOSING_FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})\s*$")
 
 
 class FunctionItem(typ.NamedTuple):
@@ -62,16 +63,35 @@ class StatementContext(typ.NamedTuple):
 
 
 def has_fenced_example(docs: cabc.Sequence[str]) -> bool:
-    """Return ``True`` when *docs* contains a fenced code block."""
-    for line in docs:
-        match = FENCE_RE.match(line)
-        if match is None:
+    """Return ``True`` when *docs* contains a complete fenced code block."""
+    lines = list(docs)
+    index = 0
+    while index < len(lines):
+        opening = FENCE_RE.match(lines[index])
+        index += 1
+        if opening is None:
             continue
-        if match.group("fence").startswith("`") and "`" in match.group("info"):
+        fence = opening.group("fence")
+        if fence.startswith("`") and "`" in opening.group("info"):
             # A backtick fence's info string cannot contain backticks. A line
             # such as ```value``` is an inline span, not an opening fence.
             continue
-        return True
+        if _has_closing_fence(lines, index, fence):
+            return True
+    return False
+
+
+def _has_closing_fence(lines: cabc.Sequence[str], start: int, opening: str) -> bool:
+    """Return ``True`` when the fence opened by *opening* has a close."""
+    character = opening[0]
+    length = len(opening)
+    for line in lines[start:]:
+        closing = CLOSING_FENCE_RE.match(line)
+        if closing is None:
+            continue
+        candidate = closing.group("fence")
+        if candidate[0] == character and len(candidate) >= length:
+            return True
     return False
 
 
@@ -198,6 +218,7 @@ class SourceScanner:
             self.index += 1
             return True
         original = self.lines[self.index].strip()
+        masked = self._masked_line().strip()
         if original.startswith("///"):
             self.docs.append(original[3:])
             self.index += 1
@@ -205,7 +226,7 @@ class SourceScanner:
         if original.startswith("//"):
             self.index += 1
             return True
-        if original.startswith("#["):
+        if masked.startswith("#["):
             attribute_lines, self.index = collect_attribute(self.masked, self.index)
             self.attributes.extend(attribute_lines)
             return True
