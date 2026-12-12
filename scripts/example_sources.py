@@ -27,7 +27,8 @@ from pathlib import Path
 from example_aliases import facade_aliases, imported_step_aliases
 from rust_attribute_syntax import writes_step_attribute
 from rust_source_blanking import code_only
-from rust_source_syntax import crate_root_reach, reaches_prelude
+from rust_source_syntax import crate_root_reach
+from rust_use_trees import reaches_prelude
 
 EXAMPLES = Path("examples")
 FACADE_CRATE = "rstest-bdd"

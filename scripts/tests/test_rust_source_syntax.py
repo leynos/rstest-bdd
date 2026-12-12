@@ -1,31 +1,9 @@
 """Unit tests for the Rust source slice the example checker reads."""
 
 import pytest
-from rust_source_syntax import crate_root_reach, reaches_prelude
+from rust_source_syntax import crate_root_reach
 
 ROOT = "rstest_bdd"
-
-
-@pytest.mark.parametrize(
-    ("code", "expected"),
-    [
-        ("use rstest_bdd::prelude::*;", True),
-        ("use rstest_bdd::{prelude::given};", True),
-        ("use {support::{Thing, rstest_bdd::prelude::*}};", False),
-        ("use {Thing, rstest_bdd::prelude::*};", True),
-        ("use support::{rstest_bdd::prelude::*};", False),
-        ("use rstest_bdd::given;", False),
-        ("use {support::rstest_bdd::prelude::*};", False),
-        ("use {my_rstest_bdd::prelude::*};", False),
-        ("use {rstest_bdd::prelude::*};", True),
-        ("use {rstest_bdd as bdd, rstest_bdd::prelude::*};", True),
-    ],
-)
-def test_reaches_prelude(code: str, *, expected: bool) -> None:
-    """A direct or grouped prelude import reaches the prelude."""
-    assert reaches_prelude(code, ROOT) is expected, (
-        "the prelude check should classify the path"
-    )
 
 
 @pytest.mark.parametrize(
@@ -37,6 +15,8 @@ def test_reaches_prelude(code: str, *, expected: bool) -> None:
         ("use rstest_bdd::given;", True),
         ("use support::{rstest_bdd::helper};", False),
         ("use {Thing, rstest_bdd::helper};", True),
+        ("use support::{{rstest_bdd::Thing}};", False),
+        ("return ::rstest_bdd::Slot::default();", True),
         ("use ::rstest_bdd::given;", True),
         ("support:: rstest_bdd::helper()", False),
         (":: rstest_bdd::helper()", True),
