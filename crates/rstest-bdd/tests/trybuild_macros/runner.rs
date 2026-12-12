@@ -14,6 +14,7 @@ use camino::Utf8Path;
 
 use super::{
     MacroFixtureCase,
+    lint,
     macros_fixture,
     normalized,
     run_conditional_ambiguous_step_test,
@@ -21,7 +22,6 @@ use super::{
     run_failing_macro_tests,
     run_failing_ui_tests,
     run_feature_tracking_test,
-    run_lint_ui_tests,
     run_passing_macro_tests,
     run_passing_ui_tests,
     scoped_child,
@@ -91,7 +91,7 @@ fn step_macros_compile() -> io::Result<()> {
             }
             run_passing_ui_tests(&t);
             run_failing_ui_tests(&t)?;
-            run_lint_ui_tests()?;
+            lint::run_lint_ui_tests()?;
             t.compile_fail(
                 macros_fixture(MacroFixtureCase::from("scenarios_missing_dir.rs")).as_std_path(),
             );
