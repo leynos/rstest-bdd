@@ -39,6 +39,7 @@ mod tests;
 
 mod scope;
 
+pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
 pub(crate) use outcome::test_invocation;
 pub use outcome::{
@@ -56,6 +57,7 @@ pub use outcome::{
 };
 pub use plan::{ScenarioPlan, StepInvocation, builder::ScenarioPlanBuilder};
 pub use scope::{NoHooks, ScenarioScope};
+pub(crate) use source::ScenarioIdentity;
 pub use source::{SourceLocation, SourcePath};
 
 /// Execute a plan synchronously and return its terminal outcome.

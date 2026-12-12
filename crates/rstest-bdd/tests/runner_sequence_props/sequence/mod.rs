@@ -40,6 +40,7 @@ use rstest_bdd::{
 };
 
 mod generator;
+pub(crate) mod located;
 mod run;
 pub(crate) mod steps;
 mod witnesses;

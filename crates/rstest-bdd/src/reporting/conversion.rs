@@ -30,11 +30,12 @@
 //!
 //! # Why the conversion takes a plan as well as an outcome
 //!
-//! A [`ScenarioOutcome`] carries no scenario identity: no name, no path, no
-//! tags, no declared line. All four are plan-side. The signature is therefore
-//! itself the record of one of D5's obligations — `reporting` needs a name and
-//! tags the outcome does not carry, and cannot be given them without widening
-//! the outcome surface that ADR-0018 keeps reporter-free.
+//! A [`ScenarioOutcome`] carries the scenario's *source identity* — its path
+//! and optional declared line — but not its name or tags, which are labels
+//! rather than coordinates and stay on the plan. The signature therefore
+//! records that the plan remains canonical for those fields, and the tests
+//! assert that the plan's and the outcome's identity agree rather than letting
+//! two copies diverge.
 
 use crate::{
     reporting::{ScenarioMetadata, ScenarioRecord, ScenarioStatus, SkippedScenario},
@@ -61,7 +62,7 @@ enum Gap {
     ///
     /// The runner's own fold already refuses this:
     /// [`ScenarioOutcome::into_harness_result`] returns
-    /// [`ScenarioFailure::EmptyPlan`], because a frontend whose parser produced
+    /// `FailureSite::EmptyPlan`, because a frontend whose parser produced
     /// nothing from a document has produced a malformed result rather than a
     /// scenario that vacuously passed. `reporting::ScenarioStatus` has no
     /// failure case to carry that refusal — which is [`Failure`](Self::Failure)
@@ -77,7 +78,6 @@ enum Gap {
     ///
     /// [`ScenarioOutcome::into_harness_result`]:
     ///     crate::runner::ScenarioOutcome::into_harness_result
-    /// [`ScenarioFailure::EmptyPlan`]: crate::runner::ScenarioFailure::EmptyPlan
     EmptyPlan,
     /// The plan recorded no scenario line, and [`ScenarioMetadata`] requires
     /// one. A dynamic frontend is free to omit the line, so this is reachable

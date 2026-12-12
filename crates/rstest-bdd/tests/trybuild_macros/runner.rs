@@ -22,6 +22,7 @@ use super::{
     run_feature_tracking_test,
     run_lint_ui_tests,
     run_passing_macro_tests,
+    run_passing_ui_tests,
     scoped_child,
     staging,
     tracking,
@@ -86,6 +87,7 @@ fn step_macros_compile() -> io::Result<()> {
                         .as_std_path(),
                 );
             }
+            run_passing_ui_tests(&t);
             run_failing_ui_tests(&t)?;
             run_lint_ui_tests()?;
             t.compile_fail(

@@ -43,7 +43,9 @@ use crate::{
         FailureKind,
         FailureSite,
         ScenarioFailure,
+        ScenarioIdentity,
         ScenarioOutcome,
+        ScenarioOutcomeParts,
         ScenarioSkip,
         ScenarioStatus,
         SkipPolicyRecord,
@@ -56,6 +58,11 @@ use crate::{
         test_invocation,
     },
 };
+
+/// The scenario identity the synthetic outcomes in this file carry.
+fn identity() -> ScenarioIdentity {
+    ScenarioIdentity::new(SourcePath::Static(PROSE_PATH), Some(11))
+}
 
 /// The `Hash` value of a `SourcePath`, for comparing two paths' hashing.
 ///
@@ -255,14 +262,15 @@ fn a_static_and_a_shared_location_for_one_path_agree() {
 /// `terminal_source` reports the location the terminal event happened at.
 ///
 /// The failure half is asserted against an outcome whose step list and failure
-/// agree on the index, because that agreement is what lets the accessor look
-/// the source up from the step rather than from the error.
+/// agree on the index and the location, because the accessor reports the
+/// failure's own copy of the terminal location rather than looking the step up
+/// and rather than reading the error.
 #[test]
 fn the_terminal_source_is_the_terminating_invocations_location() {
-    let skipped = ScenarioOutcome::new(
-        ScenarioStatus::Skipped,
-        Vec::new(),
-        Some(ScenarioSkip::new(
+    let skipped = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Skipped,
+        steps: Vec::new(),
+        skip: Some(ScenarioSkip::new(
             0,
             SkipRecord {
                 message: None,
@@ -277,16 +285,17 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
                 forced_failure: false,
             },
         )),
-        None,
-    );
+        failure: None,
+        scenario: identity(),
+    });
     let source = skipped.terminal_source();
     assert_eq!(source.map(SourceLocation::path), Some(SPEC_PATH));
     assert_eq!(source.map(SourceLocation::line), Some(7));
     assert_eq!(source.and_then(SourceLocation::column), Some(3));
 
-    let failed = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        vec![StepOutcome::failed(
+    let failed = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![StepOutcome::failed(
             0,
             &test_invocation(
                 StepKeyword::Given,
@@ -295,12 +304,15 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
             ),
             decoy_error(0),
         )],
-        None,
-        Some(ScenarioFailure::Step {
-            index: 0,
-            error: decoy_error(0),
-        }),
-    );
+        skip: None,
+        failure: Some(ScenarioFailure::step(
+            identity(),
+            0,
+            decoy_error(0),
+            Some(at(PROSE_PATH, line(2))),
+        )),
+        scenario: identity(),
+    });
     assert_eq!(
         failed.terminal_source().map(SourceLocation::line),
         Some(line(2)),
@@ -311,7 +323,13 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
         Some(PROSE_PATH),
     );
 
-    let passed = ScenarioOutcome::new(ScenarioStatus::Passed, Vec::new(), None, None);
+    let passed = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Passed,
+        steps: Vec::new(),
+        skip: None,
+        failure: None,
+        scenario: identity(),
+    });
     assert!(
         passed.terminal_source().is_none(),
         "a run that terminated by exhausting its steps has no terminal event to locate",
@@ -326,23 +344,22 @@ fn the_terminal_source_is_the_terminating_invocations_location() {
 /// is what a frontend renders as "no location".
 #[test]
 fn a_failure_with_no_step_has_no_terminal_source() {
-    let empty = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        Vec::new(),
-        None,
-        Some(ScenarioFailure::EmptyPlan),
-    );
+    let empty = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: Vec::new(),
+        skip: None,
+        failure: Some(ScenarioFailure::empty_plan(identity())),
+        scenario: identity(),
+    });
     assert!(empty.terminal_source().is_none());
 
-    let phantom = ScenarioOutcome::new(
-        ScenarioStatus::Failed,
-        Vec::new(),
-        None,
-        Some(ScenarioFailure::Step {
-            index: 3,
-            error: decoy_error(3),
-        }),
-    );
+    let phantom = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: Vec::new(),
+        skip: None,
+        failure: Some(ScenarioFailure::step(identity(), 3, decoy_error(3), None)),
+        scenario: identity(),
+    });
     assert!(
         phantom.terminal_source().is_none(),
         concat!(

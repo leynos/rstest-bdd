@@ -5503,6 +5503,53 @@ would be exactly the thing under test, and the equality they must satisfy
 (INV-5) is asserted by comparing whole outcomes, not by construction. Treat the
 duplication as a checked property rather than as an accident to tidy away.
 
+### Source identity, and the runtime-error tripwire
+
+Runner outcomes carry frontend-supplied source identity; runtime errors never
+do. Every `ScenarioOutcome` carries a crate-private `ScenarioIdentity` built
+once from the plan, and `ScenarioFailure` is opaque: a step failure stores the
+failing invocation's `SourceLocation`, a forced skip stores the whole
+`ScenarioSkip`, and both expose `step_source()`. `scenario_path()` and
+`scenario_line()` are on both types. `Display` renders a step failure's step
+path when present and the scenario path otherwise; an ambiguous-step failure is
+the exception, rendering the registry's stored message with no plan path. A
+forced skip or an empty plan renders no path, so read the document from
+`scenario_path()`. Neither `Display` reads the plan's path out of an
+`ExecutionError`, and no accessor derives one by parsing an error string.
+Branch on `failure.site()` when the kind of failure matters.
+
+`crates/rstest-bdd/src/execution/error/shape_tests.rs` destructures every
+released runtime-error shape without `..`. If it fails to compile, a variant or
+field was added to `ExecutionError`, `StepError`, `MissingFixturesDetails`, or
+`StepExecutionRequest`; do not widen the tripwire. Carry the new information on
+the runner's outcome instead, or record why the released shape must change. Its
+downstream twin is `tests/ui_macros/runtime_error_shapes_compile.rs`, a
+trybuild pass case that destructures the same shapes field by field; it fails
+if a released field stops being nameable.
+`tests/ui_macros/runtime_error_shape_missing_field.rs` is the matching
+compile-fail case, pinning E0027 when a field is omitted. Both run in
+`step_macros_compile`; to exercise that driver after a change to this layer, run
+`cargo test -p rstest-bdd --test trybuild_macros step_macros_compile`.
+`runner/tests/surface.rs` polices the other direction: no frontend word may
+appear in the runner's non-comment text.
+
+The focused commands for a change to this layer are:
+
+```plaintext
+cargo nextest run -p rstest-bdd -E 'binary(runner_sources)'
+cargo nextest run -p rstest-bdd -E 'binary(runner_sequence_props)' --no-capture
+cargo nextest run -p rstest-bdd -E 'test(/runner::/)'
+```
+
+`runner_sources` holds the executed-run tables and the source-identity
+behavioural scenarios; `runner_sequence_props` holds the SRC-1..SRC-6, SRC-9,
+and SRC-10 properties and their corruption controls; the `runner::` filter
+covers the fold, rendering, and contract unit tests. SRC-7 is policed by the
+tripwire and `runner/tests/surface.rs`, and SRC-8 by the executed-run table and
+the fold-source unit tests. The source properties pin their case budget and
+seed, so their classification floors are exact rather than statistical; the
+sequence suite's `named_witnesses` floors are measured, not deterministic.
+
 ### Why runner tests are integration tests (D21)
 
 Any test that calls `run_scenario` or `run_scenario_async` must live in
