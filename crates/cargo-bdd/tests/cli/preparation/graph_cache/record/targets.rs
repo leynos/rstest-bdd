@@ -280,15 +280,16 @@ mod tests {
         let scratch = scratch_config("build.target = \"target.json\"\n")?;
         std::fs::write(scratch.path().join("target.json"), "{}")?;
         let target = configured_targets(scratch.path(), scratch.path())?;
+        let resolved = target
+            .as_deref()
+            .and_then(|values| values.first())
+            .ok_or_else(|| eyre::eyre!("the specification must resolve"))?;
+        // The discovered configuration path is canonicalised by the harness,
+        // which yields a `\\?\` verbatim path on Windows, so compare the
+        // canonical forms rather than the temporary directory's spelling.
         assert_eq!(
-            target.as_deref(),
-            Some(
-                &[scratch
-                    .path()
-                    .join("target.json")
-                    .to_string_lossy()
-                    .into_owned()][..]
-            ),
+            std::fs::canonicalize(resolved)?,
+            std::fs::canonicalize(scratch.path().join("target.json"))?,
             "a relative specification must be resolved from the config root"
         );
         Ok(())
