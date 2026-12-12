@@ -71,6 +71,68 @@ fn the_force_flag_decides_whether_the_child_value_survives(
 }
 
 #[test]
+fn a_typed_override_replaces_a_file_entry() -> io::Result<()> {
+    // Cargo reads `CARGO_ENV_<KEY>` as a typed override of an `[env]` entry.
+    // Ignoring it would identify a compiler under the file's value while the
+    // build runs with the override.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"file\"\n")?;
+
+    let pairs = selected_environment(&root, &[("CARGO_ENV_RSTEST_PROBE", OsStr::new("override"))])?;
+    assert_eq!(
+        value_of(&pairs, "RSTEST_PROBE"),
+        Some(OsStr::new("override")),
+        "a typed override must replace the file's entry"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_typed_override_discards_the_file_force() -> io::Result<()> {
+    // The override becomes a plain string entry, so a file `force = true` no
+    // longer applies and the child's own value survives.
+    let (_directory, root) = checkout()?;
+    write_config(
+        &root,
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"file\", force = true }\n",
+    )?;
+
+    let pairs = selected_environment(
+        &root,
+        &[
+            ("CARGO_ENV_RSTEST_PROBE", OsStr::new("override")),
+            ("RSTEST_PROBE", OsStr::new("child")),
+        ],
+    )?;
+    assert_eq!(
+        value_of(&pairs, "RSTEST_PROBE"),
+        None,
+        "an override without force must leave the child's value in place"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_boolean_override_is_an_error() -> io::Result<()> {
+    // Cargo turns `true` into a boolean, which an `[env]` entry cannot hold,
+    // so reading the table fails. The probe refuses rather than inventing the
+    // string Cargo never uses.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"file\"\n")?;
+    let environment = filtered_environment(&[("CARGO_ENV_RSTEST_PROBE", OsStr::new("true"))])?;
+
+    let error =
+        select(&environment, &root).expect_err("Cargo cannot read a boolean as an [env] entry");
+    let text = error.to_string();
+    assert!(
+        text.contains("CARGO_ENV_RSTEST_PROBE") && text.contains("boolean"),
+        "the refusal must name the override and its type, got: {text}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_relative_env_value_is_anchored_to_the_configuration() -> io::Result<()> {
     let (_directory, root) = checkout()?;
     write_config(
@@ -141,9 +203,9 @@ fn option_fields_merge_across_files() -> io::Result<()> {
 }
 
 #[test]
-fn a_relative_option_from_an_ancestor_uses_the_nearer_value_anchor() -> io::Result<()> {
-    // The merged entry keeps the ancestor's `relative = true`, but the path is
-    // the nearer file's `value`, so Cargo anchors it at the nearer file.
+fn a_relative_option_from_an_ancestor_uses_the_nearer_entry_anchor() -> io::Result<()> {
+    // The merged entry keeps the ancestor's `relative = true`; the nearer file
+    // defines the entry, and Cargo anchors the merged table at that definition.
     let (_directory, root) = checkout()?;
     write_config(
         &root,
@@ -168,10 +230,12 @@ fn a_relative_option_from_an_ancestor_uses_the_nearer_value_anchor() -> io::Resu
 }
 
 #[test]
-fn an_ancestor_value_uses_the_ancestor_anchor() -> io::Result<()> {
+fn a_nearer_relative_option_anchors_at_the_nearer_entry() -> io::Result<()> {
     // The nearer file sets only `relative = true`; the value comes from the
-    // ancestor's table form, so its anchor is the ancestor's root. (A nearer
-    // table cannot merge with an ancestor simple string; Cargo refuses that.)
+    // ancestor's table form. Cargo resolves the merged entry against the
+    // nearer table's definition, so the ancestor's value is anchored at the
+    // nearer root. (A nearer table cannot merge with an ancestor simple
+    // string; Cargo refuses that.)
     let (_directory, root) = checkout()?;
     write_config(
         &root,
@@ -189,8 +253,8 @@ fn an_ancestor_value_uses_the_ancestor_anchor() -> io::Result<()> {
     let pairs = selected_environment(&nested, &[])?;
     assert_eq!(
         value_of(&pairs, "RSTEST_PROBE"),
-        Some(root.join("tools").as_os_str()),
-        "a value from an ancestor must resolve against that ancestor"
+        Some(root.join("nested/tools").as_os_str()),
+        "the merged entry must resolve against the nearer file's anchor"
     );
     Ok(())
 }

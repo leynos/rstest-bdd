@@ -263,3 +263,55 @@ fn a_configuration_environment_change_refuses_the_stamp() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_typed_override_change_refuses_the_stamp() -> io::Result<()> {
+    // Cargo reads `CARGO_ENV_RSTEST_BDD_PROBE` over the file's `[env]` entry.
+    // If the probe ignored the override, both identities would read the file
+    // value and changing the override would leave the stamp reusable.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let target = root.join("target");
+    populate_profile(&target)?;
+    let compiler = root.join("tools/rustc");
+    write_env_compiler(&compiler)?;
+    write_probe_config(&root, "file")?;
+    let build_family = |override_value: &str| -> io::Result<Preparation> {
+        let environment = env_from_vars(
+            vec![
+                (
+                    "CARGO_HOME".into(),
+                    root.join("cargo-home").into_os_string(),
+                ),
+                ("CARGO_ENV_RSTEST_BDD_PROBE".into(), override_value.into()),
+            ],
+            Some(&target),
+            ProfileDestination::Caller,
+        )?;
+        preparation(&root, &environment, "v", "hash")
+    };
+    let family = build_family("one")?;
+
+    prepare_now(&family, || Ok(PreparationSummary::default()))?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::Reusable,
+        "the probe must identify the compiler under the override, so the fresh stamp is reusable"
+    );
+
+    let family = build_family("two")?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the changed typed override"
+    );
+    let error =
+        ensure_prepared_building(&family, true, || panic!("a timed test must never prepare"))
+            .expect_err("a changed typed override must invalidate the stamp");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "under nextest a stale stamp is a fail-fast refusal: {error}"
+    );
+    Ok(())
+}

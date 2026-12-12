@@ -3500,8 +3500,11 @@ complete output is indistinguishable, as it is to Cargo. The probe also applies
 the effective Cargo `[env]` configuration, honouring `force` and `relative`, as
 Cargo does for the `rustc -vV` invocation it fingerprints. Option fields merge
 across configuration files as Cargo merges them, so a nearer `value` can keep
-an ancestor's `force` or `relative`, and a table/scalar pair Cargo refuses to
-merge is a preparation error. `input_hash` and `cargo_config_inputs` derive
+an ancestor's `force` or `relative`; a relative value is anchored at the
+nearest file that defines the entry, and a table/scalar pair Cargo refuses to
+merge is a preparation error. A typed `CARGO_ENV_<KEY>` variable overrides an
+entry the configuration defines, exactly as it does for Cargo, replacing the
+whole entry with a plain string. `input_hash` and `cargo_config_inputs` derive
 that hash from fixture sources and the workspace Cargo configuration; the
 latter returns an error, rather than skipping an entry, when a configuration
 path exists but cannot be inspected. A later run trusts the stamp only when the

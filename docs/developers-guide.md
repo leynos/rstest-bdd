@@ -1180,13 +1180,23 @@ Cargo also applies its merged `[env]` configuration to the `rustc -vV`
 invocation it fingerprints. The probe applies the same effective values after
 the filtered child environment. Cargo merges the configuration tables
 recursively before it reads an entry, so the probe merges the `[env]` data the
-same way: a nearer file's `value` keeps an ancestor's `force` or `relative`, a
-scalar keeps the nearer file's value, and a relative value is anchored at the
-file that supplied the `value`, whatever file supplied `relative`. A
-table/scalar pair Cargo refuses to merge refuses the preparation. A key Cargo
-refuses to set from `[env]`, or a value whose shape the probe cannot reproduce,
-refuses the preparation rather than identifying a compiler under a different
-environment.
+same way: a nearer file's `value` keeps an ancestor's `force` or `relative`,
+and a scalar keeps the nearer file's value. A relative value is anchored at the
+merged entry's definition, which is the nearest file that defines the entry,
+whatever file supplied the `value` or `relative`. A table/scalar pair Cargo
+refuses to merge refuses the preparation.
+
+Cargo also lets a typed `CARGO_ENV_<KEY>` variable override an entry the
+configuration defines. The probe applies the same override, built by
+uppercasing the entry and replacing `-` with `_`, and looked up exactly as
+Cargo looks it up. The override replaces the whole entry with a plain string,
+so the file's `force` and `relative` no longer apply. `true`, `false` and
+integers are typed values an `[env]` entry cannot hold, so Cargo fails to read
+such a table and the probe refuses it too.
+
+A key Cargo refuses to set from `[env]`, or a value whose shape the probe
+cannot reproduce, refuses the preparation rather than identifying a compiler
+under a different environment.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would

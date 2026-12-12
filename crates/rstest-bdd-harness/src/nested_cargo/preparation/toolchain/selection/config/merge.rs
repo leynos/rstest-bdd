@@ -56,11 +56,14 @@ struct MergedConfiguration {
     environment: BTreeMap<String, MergedEnvValue>,
 }
 
-/// One `[env]` value accumulated across files.
+/// One `[env]` entry accumulated across files.
 struct MergedEnvValue {
     /// The merged TOML value.
     value: Value,
-    /// The configuration file whose `value` the merge kept.
+    /// The nearest configuration file that defines the entry.
+    ///
+    /// Cargo keeps the merged entry table's definition, the nearer file's,
+    /// and resolves a relative value against that definition's root.
     source: PathBuf,
 }
 
@@ -110,7 +113,7 @@ impl MergedConfiguration {
                     key: &key,
                     source: config,
                 };
-                merge_env_value(&origin, &mut merged.value, incoming, &mut merged.source)
+                merge_env_value(&origin, &mut merged.value, incoming)
             }
         }
     }
@@ -156,27 +159,16 @@ struct Incoming<'a> {
 /// configuration; guessing would identify a compiler under an environment the
 /// build will never run.
 ///
-/// `source` follows the surviving `value` leaf, because that file's anchor is
-/// what resolves a relative value, whatever file supplied `relative`.
-///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidData`] when the values cannot be merged.
-fn merge_env_value(
-    origin: &Incoming<'_>,
-    old: &mut Value,
-    incoming: Value,
-    source: &mut PathBuf,
-) -> io::Result<()> {
+fn merge_env_value(origin: &Incoming<'_>, old: &mut Value, incoming: Value) -> io::Result<()> {
     match (old, incoming) {
         (Value::Table(old_table), Value::Table(new_table)) => {
             for (field, value) in new_table {
                 if let Some(existing) = old_table.get_mut(&field) {
-                    merge_env_value(origin, existing, value, source)?;
+                    merge_env_value(origin, existing, value)?;
                 } else {
-                    if field == "value" {
-                        *source = origin.source.to_path_buf();
-                    }
                     old_table.insert(field, value);
                 }
             }

@@ -347,6 +347,8 @@ mod hand_off {
     }
 }
 
+#[cfg(unix)]
+mod environment;
 mod identity;
 mod paths;
 #[cfg(unix)]

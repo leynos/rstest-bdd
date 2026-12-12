@@ -10,12 +10,7 @@
 //!
 //! The shims are shell scripts, so the cases are Unix-only.
 
-use std::{
-    ffi::OsString,
-    fs,
-    io,
-    path::{Path, PathBuf},
-};
+use std::{ffi::OsString, fs, io, path::Path};
 
 use rstest::rstest;
 
@@ -143,30 +138,6 @@ fn replacement_identities(root: &Path, first: &str, second: &str) -> io::Result<
     Ok((before, after))
 }
 
-#[test]
-fn option_fields_merge_across_files_before_the_probe_runs() -> io::Result<()> {
-    // Cargo merges configuration tables recursively before it reads an `[env]`
-    // entry, so a nearer file's `value` keeps an ancestor's `force = true`.
-    // Probing the nearer entry alone would let the child's value win and
-    // record an identity Cargo never sees.
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = environment_compiler(&root)?;
-    write_config_file(
-        &root,
-        "[env]\nRSTEST_PROBE = { value = \"parent\", force = true }\n",
-    )?;
-    let nested = root.join("nested");
-    write_config_file(&nested, "[env]\nRSTEST_PROBE = { value = \"near\" }\n")?;
-
-    let identity = identity_with_probe_in(&root, &nested, &compiler, Some("child"))?;
-    assert!(
-        identity.contains("release: near"),
-        "the ancestor's force must let the nearer value reach the probe: {identity}"
-    );
-    Ok(())
-}
-
 #[rstest]
 #[case::llvm(
     "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
@@ -210,105 +181,6 @@ fn a_replacement_changing_one_verbose_detail_changes_the_identity(
     assert_ne!(
         before, after,
         "a replacement that changes only one verbose detail must change the identity"
-    );
-    Ok(())
-}
-
-/// A compiler whose reported release is the `RSTEST_PROBE` variable.
-fn environment_compiler(root: &Path) -> io::Result<PathBuf> {
-    let compiler = root.join("rustc");
-    write_script(
-        &compiler,
-        "printf 'release: %s\\ncommit-hash: env\\nhost: host\\n' \"$RSTEST_PROBE\"",
-    )?;
-    Ok(compiler)
-}
-
-/// Write `body` to `directory/.cargo/config.toml`.
-fn write_config_file(directory: &Path, body: &str) -> io::Result<()> {
-    let cargo = directory.join(".cargo");
-    fs::create_dir_all(&cargo)?;
-    fs::write(cargo.join("config.toml"), body)
-}
-
-/// A configuration whose `[env]` table sets `RSTEST_PROBE`.
-fn write_probe_env(root: &Path, value: &str, force: bool) -> io::Result<()> {
-    let setting = if force {
-        format!("{{ value = \"{value}\", force = true }}")
-    } else {
-        format!("\"{value}\"")
-    };
-    write_config_file(root, &format!("[env]\nRSTEST_PROBE = {setting}\n"))
-}
-
-/// The identity of `compiler` with an optional child `RSTEST_PROBE`.
-fn identity_with_probe(
-    root: &Path,
-    compiler: &Path,
-    child_probe: Option<&str>,
-) -> io::Result<String> {
-    identity_with_probe_in(root, root, compiler, child_probe)
-}
-
-/// The identity of `compiler` probed from `working_directory`.
-fn identity_with_probe_in(
-    root: &Path,
-    working_directory: &Path,
-    compiler: &Path,
-    child_probe: Option<&str>,
-) -> io::Result<String> {
-    let mut vars = vec![
-        ("RUSTC".into(), compiler.as_os_str().to_os_string()),
-        (
-            "CARGO_HOME".into(),
-            root.join("cargo-home").into_os_string(),
-        ),
-    ];
-    if let Some(value) = child_probe {
-        vars.push(("RSTEST_PROBE".into(), value.into()));
-    }
-    let environment = env_from_vars(vars, Some(&root.join("target")), ProfileDestination::Caller)?;
-    toolchain_identity(&environment, working_directory)
-}
-
-#[test]
-fn a_configuration_env_value_reaches_the_compiler_probe() -> io::Result<()> {
-    // Cargo applies the merged `[env]` table to its `rustc -vV` invocation.
-    // The probe must see it, or it identifies a compiler under a different
-    // environment than the one Cargo fingerprints.
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = environment_compiler(&root)?;
-    write_probe_env(&root, "from-config", false)?;
-
-    let identity = identity_with_probe(&root, &compiler, None)?;
-    assert!(
-        identity.contains("release: from-config"),
-        "the configuration environment must reach the probe: {identity}"
-    );
-    Ok(())
-}
-
-#[rstest]
-#[case::forced(true, "from-config")]
-#[case::unforced(false, "child")]
-fn a_configuration_env_force_rule_decides_whether_the_child_wins(
-    #[case] force: bool,
-    #[case] expected: &str,
-) -> io::Result<()> {
-    // Cargo's `[env]` rule: `force = true` overrides a value the child already
-    // receives, while a value without force yields to it. The probe must
-    // report whichever value Cargo applies, not the one the table happens to
-    // spell.
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = environment_compiler(&root)?;
-    write_probe_env(&root, "from-config", force)?;
-
-    let identity = identity_with_probe(&root, &compiler, Some("child"))?;
-    assert!(
-        identity.contains(&format!("release: {expected}")),
-        "force = {force} must determine the value the probe reports: {identity}"
     );
     Ok(())
 }
