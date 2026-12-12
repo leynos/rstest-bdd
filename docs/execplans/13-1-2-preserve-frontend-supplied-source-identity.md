@@ -854,21 +854,21 @@ conflict in `Decision log`, and escalate.
   merge-base is that commit and the re-measured figures are unchanged: 42 files
   and 3,717 net added lines; the second rebase onto `46a64d10` (D30) and the
   trybuild fixtures brought it to 47 files and 3,897 net added lines, and the
-  split-path row adds 60 more. The current measurement is 47 files and 3,957
-  net added lines, 957 over the line tolerance (31.9%) and seven over the file
-  count. CodeRabbit's review measured 3,043 net lines at an earlier revision;
-  the CodeScene-driven module split and the repair rounds added the remainder.
-  The breach is real and is not explained away: the plan's tolerance was to be
-  re-measured at every milestone boundary, and the first recorded measurement
-  is this one. Decision: escalate to the user in the PR body and the final
-  report, and continue delivery under the user's standing instruction to take
-  the PR to equilibrium. No scope cut is taken now: the excess is the evidence
-  the plan mandates (the executed-run matrix, the located property dimension
-  with its controls and witnesses, the compile-time tripwire, and the module
-  splits those gates required), so trimming it would remove acceptance evidence
-  rather than spare work. If the user's review of the escalation requires a
-  smaller deliverable, the property dimension is the separable piece; nothing
-  in the runtime change depends on it.
+  split-path row adds 60 more. The plan-based row adds 50 more, so the current
+  measurement is 47 files and 4,007 net added lines, 1,007 over the line
+  tolerance (33.6%) and seven over the file count. CodeRabbit's review measured
+  3,043 net lines at an earlier revision; the CodeScene-driven module split and
+  the repair rounds added the remainder. The breach is real and is not
+  explained away: the plan's tolerance was to be re-measured at every milestone
+  boundary, and the first recorded measurement is this one. Decision: escalate
+  to the user in the PR body and the final report, and continue delivery under
+  the user's standing instruction to take the PR to equilibrium. No scope cut
+  is taken now: the excess is the evidence the plan mandates (the executed-run
+  matrix, the located property dimension with its controls and witnesses, the
+  compile-time tripwire, and the module splits those gates required), so
+  trimming it would remove acceptance evidence rather than spare work. If the
+  user's review of the escalation requires a smaller deliverable, the property
+  dimension is the separable piece; nothing in the runtime change depends on it.
 
 - D25. Review-repair round on `81c9d2d8`. (a) The tripwire's four named
   helpers and their address-taking test are replaced by anonymous `const _`
@@ -968,10 +968,13 @@ conflict in `Decision log`, and escalate.
   `the_scenario_path_is_not_the_step_path`, whose step document differs from
   the scenario identity; the outcome and the folded failure are both asserted,
   and two manual mutations (returning the step path from each accessor) failed
-  it, recorded in `Artefacts and notes`. (b) The stale "Not started" line is
-  removed from `Outcomes`; the completed EP-M1..EP-M4 summary and the COMPLETE
-  status remain. (c) The trybuild fixtures added in the previous round remain
-  the compile-time coverage.
+  it, recorded in `Artefacts and notes`. The plan-based twin
+  `runner_sources::fold::a_plan_keeps_the_scenario_and_step_documents_apart`
+  runs a plan with those distinct documents, and the same step-path mutation
+  fails it. (b) The stale "Not started" line is removed from `Outcomes`; the
+  completed EP-M1..EP-M4 summary and the COMPLETE status remain. (c) The
+  trybuild fixtures added in the previous round remain the compile-time
+  coverage.
 
 ## Outcomes & retrospective
 
@@ -1701,15 +1704,23 @@ document for both and an accessor returning the step's path passed them.
 outcome whose step lives in `spec/fold-steps.toml` and whose identity names
 `notes/fold.md`.
 
-Two manual mutations confirmed the row is load-bearing:
+The plan-based twin is
+`runner_sources::fold::a_plan_keeps_the_scenario_and_step_documents_apart`: it
+builds a plan whose scenario document is `notes/split-plan.md` while its
+failing step is located in `spec/split-steps.toml`, runs the plan, and asserts
+both documents on the outcome and the folded failure.
+
+Three manual mutations confirmed the rows are load-bearing:
 
 - `ScenarioFailure::scenario_path` returning the step's path when present
-  failed the folded assertion with `left: "spec/fold-steps.toml"`,
+  failed the direct row's folded assertion with `left: "spec/fold-steps.toml"`,
   `right: "notes/fold.md"`.
 - `ScenarioOutcome::scenario_path` falling back to `terminal_source()` failed
-  the outcome assertion with the same left and right values.
+  the direct row's outcome assertion with the same left and right values.
+- The same `ScenarioFailure::scenario_path` mutation failed the plan-based row
+  with `left: "spec/split-steps.toml"`, `right: "notes/split-plan.md"`.
 
-Both mutations were reverted. The accessor mutants that cargo-mutants could not
+All mutations were reverted. The accessor mutants that cargo-mutants could not
 build remain covered by the recorded red stubs and the manual controls above.
 
 ### EP-M3 property distribution (recorded 2026-12-10)
@@ -1988,3 +1999,10 @@ separates the scenario document from the step location, with two manual
 mutation controls recorded; the stale "Not started" line is removed from
 `Outcomes` (D31). Effect on remaining work: the hosted lanes and the review
 rerun on the new head.
+
+2026-12-12, revision 20: plan-based split-path row. Changed: the reviewer asked
+for a plan-based case rather than one that constructs the outcome directly, so
+`runner_sources::fold::a_plan_keeps_the_scenario_and_step_documents_apart` runs
+a plan whose scenario and step documents differ, and the step-path mutation
+fails it (recorded in `Artefacts and notes`, D31). Effect on remaining work:
+the hosted lanes and review rerun on the new head.

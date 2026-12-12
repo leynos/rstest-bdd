@@ -11,19 +11,25 @@ use googletest::prelude::{assert_that, eq};
 use rstest::rstest;
 use rstest_bdd::{
     StepContext,
+    StepKeyword,
     runner::{
         FailureKind,
         FailureSite,
         ScenarioPlanBuilder,
         ScenarioScope,
         ScenarioStatus,
+        SourceLocation,
+        StepInvocation,
         StepOutcome,
         StepStatus,
         run_scenario,
     },
 };
 
-use super::cases::{Case, Runner, Shape, Terminal};
+use super::{
+    cases::{Case, Runner, Shape, Terminal},
+    steps,
+};
 
 /// Assert a value names the case's document and scenario line.
 ///
@@ -303,5 +309,49 @@ fn the_step_index_joins_a_frontend_side_table(
         outcome.steps().get(index).map(StepOutcome::status),
         Some(StepStatus::Failed),
         "and that row is the step the run recorded as failed ({case:?})",
+    );
+}
+
+/// A plan keeps the scenario's document apart from its steps' documents (SRC-5).
+///
+/// The builder names the scenario document; each invocation supplies its own
+/// location, so a frontend can write a scenario in one document and locate its
+/// steps in another. The outcome and the fold must report both. The
+/// direct-construction row in `runner/tests/outcome/fold_source` cannot show
+/// this, because it never runs a plan.
+#[test]
+fn a_plan_keeps_the_scenario_and_step_documents_apart() {
+    const SCENARIO_PATH: &str = "notes/split-plan.md";
+    const STEP_PATH: &str = "spec/split-steps.toml";
+    let step_location = SourceLocation::new_static(STEP_PATH, 7, Some(2));
+    let plan = ScenarioPlanBuilder::new("Split documents", SCENARIO_PATH)
+        .step(StepInvocation::new(StepKeyword::Then, steps::FAILS).at(step_location))
+        .build();
+    let mut ctx = StepContext::default();
+    let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+
+    assert_eq!(
+        outcome.scenario_path(),
+        SCENARIO_PATH,
+        "the outcome names the plan's scenario document",
+    );
+    assert_eq!(
+        outcome.terminal_source().map(SourceLocation::path),
+        Some(STEP_PATH),
+        "the terminal source keeps the step's document",
+    );
+
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("the failing step must fold to a failure");
+    };
+    assert_eq!(
+        folded.scenario_path(),
+        SCENARIO_PATH,
+        "the folded failure names the plan's scenario document",
+    );
+    assert_eq!(
+        folded.step_source().map(SourceLocation::path),
+        Some(STEP_PATH),
+        "the folded failure keeps the step's document",
     );
 }
