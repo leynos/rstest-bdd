@@ -8,21 +8,33 @@ use proptest::prelude::*;
 
 use super::super::record::{KeyParts, compose_key};
 
+/// The toolchain and specification columns of a composed key.
+///
+/// Grouping the two keeps [`composed`] within CodeScene's argument-count rule,
+/// and lets a property vary either column without repeating the other.
+#[derive(Clone, Copy)]
+struct Identity<'a> {
+    /// The resolved Cargo and compiler identity.
+    toolchain: &'a str,
+    /// The hashed target specifications.
+    specifications: &'a str,
+}
+
+/// The identity used unless a property varies one of its columns.
+const FIXED: Identity<'static> = Identity {
+    toolchain: "toolchain",
+    specifications: "specs",
+};
+
 /// Compose a key for a fixed host, so a property case reads as its parts.
-fn composed(
-    inputs: &str,
-    target: &str,
-    environment: &str,
-    toolchain: &str,
-    specifications: &str,
-) -> String {
+fn composed(inputs: &str, target: &str, environment: &str, identity: Identity<'_>) -> String {
     compose_key(KeyParts {
         inputs,
         target,
         host: "linux/x86_64/gnu",
         environment,
-        toolchain,
-        specifications,
+        toolchain: identity.toolchain,
+        specifications: identity.specifications,
     })
 }
 
@@ -62,8 +74,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            composed(&first, "host", "env", "toolchain", "specs"),
-            composed(&second, "host", "env", "toolchain", "specs")
+            composed(&first, "host", "env", FIXED),
+            composed(&second, "host", "env", FIXED)
         );
     }
 
@@ -75,8 +87,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            composed("inputs", &first, "env", "toolchain", "specs"),
-            composed("inputs", &second, "env", "toolchain", "specs")
+            composed("inputs", &first, "env", FIXED),
+            composed("inputs", &second, "env", FIXED)
         );
     }
 
@@ -87,9 +99,11 @@ proptest! {
         second in ".{0,32}",
     ) {
         prop_assume!(first != second);
+        let one = Identity { toolchain: &first, specifications: "specs" };
+        let other = Identity { toolchain: &second, specifications: "specs" };
         prop_assert_ne!(
-            composed("inputs", "host", "env", &first, "specs"),
-            composed("inputs", "host", "env", &second, "specs")
+            composed("inputs", "host", "env", one),
+            composed("inputs", "host", "env", other)
         );
     }
 
@@ -100,18 +114,21 @@ proptest! {
         second in ".{0,32}",
     ) {
         prop_assume!(first != second);
+        let one = Identity { toolchain: "toolchain", specifications: &first };
+        let other = Identity { toolchain: "toolchain", specifications: &second };
         prop_assert_ne!(
-            composed("inputs", "host", "env", "toolchain", &first),
-            composed("inputs", "host", "env", "toolchain", &second)
+            composed("inputs", "host", "env", one),
+            composed("inputs", "host", "env", other)
         );
     }
 
     /// A named specification must always change the key.
     #[test]
     fn a_specification_always_changes_the_key(specification in ".{1,32}") {
+        let named = Identity { toolchain: "toolchain", specifications: &specification };
         prop_assert_ne!(
-            composed("inputs", "host", "env", "toolchain", ""),
-            composed("inputs", "host", "env", "toolchain", &specification)
+            composed("inputs", "host", "env", FIXED),
+            composed("inputs", "host", "env", named)
         );
     }
 
@@ -123,8 +140,8 @@ proptest! {
     ) {
         prop_assume!(first != second);
         prop_assert_ne!(
-            composed("inputs", "host", &first, "toolchain", "specs"),
-            composed("inputs", "host", &second, "toolchain", "specs")
+            composed("inputs", "host", &first, FIXED),
+            composed("inputs", "host", &second, FIXED)
         );
     }
 }
