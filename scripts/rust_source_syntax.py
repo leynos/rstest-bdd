@@ -32,9 +32,13 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
     """
     pattern = re.compile(
         rf"\buse\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
-        rf"(?:r#)?{re.escape(root_prefix)}\s*::"
+        rf"(?:r#)?({re.escape(root_prefix)})\s*::"
     )
     for match in pattern.finditer(code):
+        if _inherits_group_prefix(code, match.start(1)):
+            # An enclosing `path::{...}` makes the member that path's child,
+            # not the crate root.
+            continue
         rest = code[match.end() :].lstrip()
         if rest.startswith("{"):
             body = group_body(rest)
@@ -137,16 +141,74 @@ def _is_path_start(code: str, start: int) -> bool:
     path_start = start - 2 if code[max(0, start - 2) : start] == "r#" else start
     if path_start == 0:
         return True
-    index = path_start - 1
+    index = _preceding_token(code, path_start)
+    if index is None:
+        return True
+    if index >= 1 and code[index - 1 : index + 1] == "::":
+        owner = _preceding_token(code, index - 1)
+        if owner is None or not is_identifier_char(code[owner]):
+            return True
+        # `use ::facade` is absolute; `support::facade` is an interior path.
+        return _word_before(code, owner) == "use"
+    boundary = code[index]
+    if boundary in "{,":
+        return not _inherits_group_prefix(code, path_start)
+    immediate = code[path_start - 1]
+    return immediate.isspace() or not (immediate.isalnum() or immediate in "_#")
+
+
+def _preceding_token(code: str, start: int) -> int | None:
+    """Return the index of the last non-space character before *start*."""
+    index = start - 1
     while index >= 0 and code[index].isspace():
         index -= 1
-    if index >= 1 and code[index - 1 : index + 1] == "::":
-        prior = index - 2
-        while prior >= 0 and code[prior].isspace():
-            prior -= 1
-        return prior < 0 or not is_identifier_char(code[prior])
-    boundary = code[path_start - 1]
-    return not (boundary.isalnum() or boundary in "_#")
+    return index if index >= 0 else None
+
+
+def _word_before(code: str, index: int) -> str:
+    """Return the identifier ending at *index*."""
+    start = index
+    while start >= 0 and is_identifier_char(code[start]):
+        start -= 1
+    return code[start + 1 : index + 1]
+
+
+def _inherits_group_prefix(code: str, start: int) -> bool:
+    """Return whether the path at *start* continues a use-tree prefix."""
+    boundary = _preceding_token(code, start)
+    if boundary is None or code[boundary] not in "{,":
+        return False
+    brace = _enclosing_brace(code, boundary)
+    if brace is None:
+        return False
+    separator = _preceding_token(code, brace)
+    if separator is None or separator < 1:
+        return False
+    if code[separator - 1 : separator + 1] != "::":
+        return False
+    owner = _preceding_token(code, separator - 1)
+    # `::{...}` is absolute; `path::{...}` gives its members that path.
+    return (
+        owner is not None
+        and is_identifier_char(code[owner])
+        and (_word_before(code, owner) != "use")
+    )
+
+
+def _enclosing_brace(code: str, boundary: int) -> int | None:
+    """Return the index of the ``{`` enclosing the member at *boundary*."""
+    depth = 0
+    for index in range(boundary, -1, -1):
+        match code[index]:
+            case "}" | ")" | "]":
+                depth += 1
+            case "{" if depth == 0:
+                return index
+            case "{" | "(" | "[":
+                if depth == 0:
+                    return None
+                depth -= 1
+    return None
 
 
 def _first_token(text: str) -> str | None:
