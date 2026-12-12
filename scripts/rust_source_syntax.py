@@ -31,7 +31,7 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
         ``use`` declaration is not an import.
     """
     pattern = re.compile(
-        rf"\buse\s+(?:\{{[^}}]*)?(?:::)?\s*{re.escape(root_prefix)}\s*::"
+        rf"\buse\s+(?:\{{[^}}]*)?(?:::)?\s*(?:r#)?{re.escape(root_prefix)}\s*::"
     )
     for match in pattern.finditer(code):
         rest = code[match.end() :].lstrip()

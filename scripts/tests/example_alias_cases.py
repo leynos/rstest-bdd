@@ -227,3 +227,25 @@ use rstest_bdd::given as setup;
 #[cfg_attr(all(), setup("a step"))]
 fn a_step() {}
 """
+
+RAW_CRATE_PRELUDE_SOURCE = """\
+use r#rstest_bdd::prelude::*;
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+PRELUDE_RAW_MEMBER_SOURCE = """\
+use rstest_bdd::prelude::r#given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+NESTED_PRELUDE_ALIAS_SOURCE = """\
+use rstest_bdd::{prelude::{self as p}};
+use p::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
