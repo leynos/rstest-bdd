@@ -53,6 +53,15 @@ STEP_ATTRIBUTE_PATH = re.compile(
 STEP_MEMBER_ALIAS = re.compile(
     r"^(?:scenarios|scenario|given|when|then)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
 )
+# A step attribute imported under another name through the prelude, which is
+# the compliant form of the same alias: `use rstest_bdd::prelude::{given as
+# setup};` and its direct and grouped variants. The alias still has to select
+# the source, though it must not be reported as a crate-root reach.
+PRELUDE_MEMBER_ALIAS = re.compile(
+    rf"\b{ROOT_PREFIX}\s*::\s*(?:\{{[^}}]*)?\s*prelude\s*::\s*"
+    r"(?:\{[^}]*)?\s*(?:scenarios|scenario|given|when|then)\s+as\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\b"
+)
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
 SCENARIO_MACRO_INVOCATION = re.compile(r"\bscenarios\s*!")
@@ -164,7 +173,7 @@ def _invokes_scenario_macro(code: str) -> bool:
 
 def _imported_step_aliases(code: str) -> set[str]:
     """Return every local name a step attribute is imported under."""
-    aliases: set[str] = set()
+    aliases = {match.group(1) for match in PRELUDE_MEMBER_ALIAS.finditer(code)}
     for member in facade_members(code, ROOT_PREFIX):
         match = STEP_MEMBER_ALIAS.match(member)
         if match is not None:
