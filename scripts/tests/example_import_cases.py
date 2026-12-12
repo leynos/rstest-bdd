@@ -287,3 +287,20 @@ CFG_ATTR_PREDICATE_SOURCE = """\
 #[derive(Debug)]
 struct Config;
 """
+
+CFG_ATTR_ROOT_SOURCE = """\
+#[cfg_attr(test, rstest_bdd::given("a step"))]
+fn a_step() {}
+"""
+
+NESTED_CFG_ATTR_PREDICATE_SOURCE = """\
+use rstest_bdd::prelude::*;
+
+#[cfg_attr(test, cfg_attr(given, allow(dead_code)))]
+fn helper() {}
+"""
+
+CFG_ATTR_CANONICAL_SOURCE = """\
+#[cfg_attr(test, given("a step"))]
+fn a_step() {}
+"""

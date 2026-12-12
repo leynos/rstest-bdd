@@ -28,6 +28,8 @@ def test_reaches_prelude(code: str, *, expected: bool) -> None:
         ("use rstest_bdd:: prelude::*;", False),
         ("use rstest_bdd::{prelude::when};", False),
         ("use rstest_bdd::given;", True),
+        ("support:: rstest_bdd::helper()", False),
+        (":: rstest_bdd::helper()", True),
         ('#[rstest_bdd::given("a step")]', True),
         ("use rstest_bdd::{prelude::when, given};", True),
         ("use rstest_bdd::{prelude::*, given};", True),

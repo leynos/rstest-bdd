@@ -15,6 +15,8 @@ from example_alias_cases import (
     GROUPED_PRELUDE_MODULE_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_SELF_ALIAS_SOURCE,
+    IMPLICIT_PRELUDE_ROOT_SOURCE,
+    IMPLICIT_PRELUDE_SOURCE,
     MODULE_QUALIFIED_ALIAS_SOURCE,
     MODULE_SCOPED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
@@ -202,6 +204,12 @@ REJECTING_ALIAS_CASES = [
         "the facade alias declaration should be reported",
     ),
     RejectingAliasCase(
+        "implicit-prelude-root",
+        IMPLICIT_PRELUDE_ROOT_SOURCE,
+        "crate root",
+        "an unrenamed prelude import must let a later rebinding select the source",
+    ),
+    RejectingAliasCase(
         "facade-alias-use",
         FACADE_ALIAS_SOURCE,
         "through the alias `bdd`",
@@ -221,6 +229,7 @@ ACCEPTING_ALIAS_CASES = [
     AcceptingAliasCase("raw-crate-prelude", RAW_CRATE_PRELUDE_SOURCE),
     AcceptingAliasCase("prelude-raw-member", PRELUDE_RAW_MEMBER_SOURCE),
     AcceptingAliasCase("nested-prelude-alias", NESTED_PRELUDE_ALIAS_SOURCE),
+    AcceptingAliasCase("implicit-prelude", IMPLICIT_PRELUDE_SOURCE),
 ]
 
 

@@ -4,8 +4,9 @@ The example source policy asks whether a source writes a scenario or step
 attribute. Rust ignores whitespace between tokens, so the attribute may be
 written bare, behind a path, or under an alias the source imported. A
 ``cfg_attr`` applies its second argument only when the predicate holds; the
-predicate before the comma is not itself an attribute. This module tells those
-apart so the policy can select the right files.
+predicate before the comma is not itself an attribute, and a nested
+``cfg_attr`` has a predicate of its own. This module tells those apart so the
+policy can select the right files.
 """
 
 import re
@@ -14,6 +15,9 @@ import typing as typ
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+# The step attributes the facade provides, whether they are imported by name
+# or reached through the prelude.
+STEP_NAMES = frozenset(("scenarios", "scenario", "given", "when", "then"))
 # A scenario or step attribute, written bare or with any path prefix, so
 # `#[given(...)]` and `#[rstest_bdd::given(...)]` both select the file. Rust
 # ignores whitespace between tokens, so `#[ given(...)]` must select it too.
@@ -23,12 +27,16 @@ STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:::)?\s*(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
-# The start of a conditional attribute. Only the arguments after the first
-# top-level comma are applied; the predicate before it is not an attribute.
-CFG_ATTR_START = re.compile(r"#\s*\[\s*cfg_attr\s*\(")
-# What may stand between the bracket and an attribute name: Rust ignores
-# whitespace, so any path - including a raw identifier - may qualify the name.
+# A conditional attribute call. Only the argument after the first top-level
+# comma is applied; the predicate before it is not an attribute.
+CFG_ATTR_CALL = re.compile(r"cfg_attr\s*\(")
+CFG_ATTR_START = re.compile(r"#\s*\[\s*" + CFG_ATTR_CALL.pattern)
+# What may precede an attribute's final name: Rust ignores whitespace, so any
+# path - raw identifiers included - may qualify the name.
 _QUALIFIERS = r"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+# The leading path of an applied attribute, before any argument list. The last
+# segment is the attribute's name.
+_ATTRIBUTE_PATH = re.compile(rf"\s*(?:::)?\s*({_QUALIFIERS}[A-Za-z_][A-Za-z0-9_]*)")
 
 
 def writes_step_attribute(code: str, aliases: cabc.Iterable[str]) -> bool:
@@ -41,7 +49,7 @@ def writes_step_attribute(code: str, aliases: cabc.Iterable[str]) -> bool:
         Rust source with comments and literals already blanked.
     aliases : cabc.Iterable[str]
         Every local name a step attribute was imported under, bare or behind a
-        facade prefix.
+        facade prefix. The facade's canonical names are always considered.
 
     Returns
     -------
@@ -53,27 +61,55 @@ def writes_step_attribute(code: str, aliases: cabc.Iterable[str]) -> bool:
     """
     if STEP_ATTRIBUTE_PATH.search(code) is not None:
         return True
-    applied = _applied_cfg_attr_arguments(code)
-    for alias in aliases:
-        pattern = rf"{_QUALIFIERS}{re.escape(alias)}\b"
-        if re.search(rf"#\s*\[\s*(?:::)?\s*{pattern}", code) is not None:
-            return True
-        if any(re.search(pattern, text) is not None for text in applied):
-            return True
-    return False
+    alias_list = list(aliases)
+    if any(
+        re.search(rf"#\s*\[\s*(?:::)?\s*{_QUALIFIERS}{re.escape(alias)}\b", code)
+        is not None
+        for alias in alias_list
+    ):
+        return True
+    names = STEP_NAMES | set(alias_list)
+    return any(
+        _attribute_name(attribute) in names for attribute in _applied_attributes(code)
+    )
 
 
-def _applied_cfg_attr_arguments(code: str) -> list[str]:
-    """Return the attribute arguments applied by each ``cfg_attr``."""
-    applied: list[str] = []
+def _applied_attributes(code: str) -> list[str]:
+    """Return the attribute path each ``cfg_attr`` in *code* applies."""
+    paths: list[str] = []
     for match in CFG_ATTR_START.finditer(code):
         close = _matching_paren(code, match.end() - 1)
+        if close is not None:
+            paths.extend(_attribute_paths(code[match.end() : close]))
+    return paths
+
+
+def _attribute_paths(arguments: str) -> list[str]:
+    """Return the attribute paths a ``cfg_attr`` argument list applies."""
+    comma = _top_level_comma(arguments)
+    if comma is None:
+        return []
+    text = arguments[comma + 1 :].strip()
+    nested = CFG_ATTR_CALL.match(text)
+    if nested is not None:
+        close = _matching_paren(text, nested.end() - 1)
         if close is None:
-            continue
-        comma = _top_level_comma(code[match.end() : close])
-        if comma is not None:
-            applied.append(code[match.end() + comma + 1 : close])
-    return applied
+            return []
+        return _attribute_paths(text[nested.end() : close])
+    path = _leading_path(text)
+    return [] if path is None else [path]
+
+
+def _leading_path(text: str) -> str | None:
+    """Return the attribute path *text* starts with, before any arguments."""
+    match = _ATTRIBUTE_PATH.match(text)
+    return match.group(1) if match else None
+
+
+def _attribute_name(path: str) -> str | None:
+    """Return the final segment of attribute *path* without a raw prefix."""
+    name = path.rstrip().rsplit("::", 1)[-1].strip().removeprefix("r#")
+    return name or None
 
 
 def _matching_paren(code: str, open_index: int) -> int | None:
