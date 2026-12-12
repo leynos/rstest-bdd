@@ -123,9 +123,10 @@ credentials gate.
 
 ## References
 
-- Issue #941: skip scenarios without unwinding.
-- ADR-0019: type-directed step-return classification.
-- [Cranelift unwinding support][cranelift-unwind].
+- Issue #941: skip scenarios without unwinding.[^1]
+- ADR-0019: type-directed step-return classification.[^2]
+- Cranelift unwinding support.[^3]
 
-[cranelift-unwind]:
-https://github.com/rust-lang/rustc_codegen_cranelift/issues/1567
+[^1]: <https://github.com/leynos/rstest-bdd/issues/941>
+[^2]: [ADR-0019](adr-0019-type-directed-step-return-classification.md)
+[^3]: <https://github.com/rust-lang/rustc_codegen_cranelift/issues/1567>

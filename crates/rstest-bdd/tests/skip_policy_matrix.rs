@@ -82,6 +82,7 @@ fn tagged_precondition() {}
     name = "untagged precondition",
     skip_unless = matrix_precondition
 )]
+#[ignore = "the policy matrix drives this scenario with an explicit policy"]
 #[serial(skip_policy_matrix)]
 fn untagged_precondition() {}
 
@@ -96,6 +97,7 @@ fn tagged_returned_skip() {}
     path = "tests/features/skip_policy_matrix.feature",
     name = "untagged returned skip"
 )]
+#[ignore = "the policy matrix drives this scenario with an explicit policy"]
 #[serial(skip_policy_matrix)]
 fn untagged_returned_skip() {}
 
