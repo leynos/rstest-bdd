@@ -86,25 +86,24 @@ def test_missing_examples_exit_one(
     assert SECOND_ID in captured.err, f"second function not reported: {captured.err}"
 
 
-def test_documented_surface_exits_zero(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("crate", "allowlist"),
+    [
+        (DOCUMENTED_CRATE, ()),
+        (UNDOCUMENTED_CRATE, (FIRST_ID, SECOND_ID)),
+    ],
+    ids=["documented", "allowlisted"],
+)
+def test_clean_surface_exits_zero(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    crate: cabc.Mapping[str, str],
+    allowlist: cabc.Sequence[str],
 ) -> None:
-    """A documented public function passes with no output."""
-    write_crate(tmp_path, DOCUMENTED_CRATE)
-
-    exit_code = main(root=tmp_path)
-    captured = capsys.readouterr()
-
-    assert exit_code == 0, f"expected exit 0, got {exit_code}: {captured.err}"
-    assert not captured.err, f"expected no stderr, got: {captured.err}"
-
-
-def test_allowlisted_gaps_exit_zero(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Recorded gaps suppress the violation without failing integrity."""
-    write_crate(tmp_path, UNDOCUMENTED_CRATE)
-    write_allowlist(tmp_path, [FIRST_ID, SECOND_ID])
+    """A documented or fully allowlisted surface passes silently."""
+    write_crate(tmp_path, crate)
+    if allowlist:
+        write_allowlist(tmp_path, allowlist)
 
     exit_code = main(root=tmp_path)
     captured = capsys.readouterr()

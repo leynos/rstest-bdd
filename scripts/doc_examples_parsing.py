@@ -95,26 +95,16 @@ def _has_closing_fence(lines: cabc.Sequence[str], start: int, opening: str) -> b
     return False
 
 
-def collect_statement(lines: cabc.Sequence[str], start: int) -> tuple[str, int]:
-    """Collect a ``use`` statement that may span lines, returning its text."""
+def collect_until(
+    lines: cabc.Sequence[str], start: int, terminator: str
+) -> tuple[list[str], int]:
+    """Collect lines through the first one containing *terminator*."""
     collected: list[str] = []
     index = start
     while index < len(lines):
         collected.append(lines[index].strip())
         index += 1
-        if ";" in collected[-1]:
-            break
-    return " ".join(collected), index
-
-
-def collect_attribute(lines: cabc.Sequence[str], start: int) -> tuple[list[str], int]:
-    """Collect an attribute that may span lines, returning its text."""
-    collected: list[str] = []
-    index = start
-    while index < len(lines):
-        collected.append(lines[index].strip())
-        index += 1
-        if "]" in collected[-1]:
+        if terminator in collected[-1]:
             break
     return collected, index
 
@@ -126,8 +116,8 @@ def parse_use_statement(
     context: StatementContext,
 ) -> int:
     """Append re-exports from the statement at *start*, returning the next index."""
-    statement, index = collect_statement(lines, start)
-    use_tree = PREFIXED_USE_RE.sub("", statement, count=1)
+    collected, index = collect_until(lines, start, ";")
+    use_tree = PREFIXED_USE_RE.sub("", " ".join(collected), count=1)
     reexports.extend(
         ReExport(path=context.path, target=target, is_hidden=context.is_hidden)
         for target in parse_use_tree(use_tree)
@@ -227,7 +217,7 @@ class SourceScanner:
             self.index += 1
             return True
         if masked.startswith("#["):
-            attribute_lines, self.index = collect_attribute(self.masked, self.index)
+            attribute_lines, self.index = collect_until(self.masked, self.index, "]")
             self.attributes.extend(attribute_lines)
             return True
         return False
