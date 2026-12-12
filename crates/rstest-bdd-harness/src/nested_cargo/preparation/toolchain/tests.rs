@@ -23,7 +23,7 @@ use super::{
     identity_from,
     probe_bound,
     probe_directory,
-    selection::{resolve_config_compiler_path, resolve_direct_compiler_path},
+    selection::resolve_direct_compiler_path,
 };
 use crate::nested_cargo::Deadline;
 
@@ -204,37 +204,6 @@ fn a_dot_prefixed_compiler_override_is_resolved_rather_than_taken_as_a_name() {
         nested_directory().join(".cargo").join("rustc"),
         "a value naming a location must be resolved, dot or not"
     );
-}
-
-#[test]
-fn a_backslash_only_value_follows_cargos_selector_rule() {
-    // Cargo's `maybe_get_tool` treats `\` as a separator for direct `RUSTC` on
-    // every platform, while its `string_to_path` treats it as one only on
-    // Windows. A single rule would make the probe join a Unix configuration
-    // value Cargo looks up on `PATH`, or search `PATH` for a Windows value
-    // Cargo runs from the configuration's directory.
-    let value = "tools\\rustc";
-    let direct = resolve_direct_compiler_path(value.as_ref(), &nested_directory());
-    assert_eq!(
-        direct,
-        nested_directory().join(value),
-        "a direct RUSTC value containing a backslash is always relative"
-    );
-
-    let configured = resolve_config_compiler_path(value.as_ref(), &nested_directory());
-    if cfg!(windows) {
-        assert_eq!(
-            configured,
-            nested_directory().join(value),
-            "a Windows configuration value names a location"
-        );
-    } else {
-        assert_eq!(
-            configured,
-            PathBuf::from(value),
-            "a Unix configuration value with no slash is a bare name for PATH"
-        );
-    }
 }
 
 /// A probe's directory is the nested build's own, whether or not it exists yet.
@@ -419,5 +388,6 @@ mod hand_off {
     }
 }
 
+mod paths;
 #[cfg(unix)]
 mod selection;
