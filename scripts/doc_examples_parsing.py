@@ -227,6 +227,8 @@ class SourceScanner:
             remainder = _after_attribute(attribute_lines[-1])
             if remainder.strip():
                 self._scan_inline_item(remainder.strip())
+                self.docs = []
+                self.attributes = []
             return True
         return False
 
