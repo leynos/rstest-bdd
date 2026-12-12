@@ -207,17 +207,14 @@ by that evidence and by the measured diff.
 - [x] (2026-12-12) `make prefetch-fixture-deps` passed: 9 of 9 fixtures
   prefetched in 581 s while a concurrent `make test` in another worktree held
   the package cache.
-- [x] (2026-12-12)
-      `make prepare-nested-fixtures PREPARE_FLAGS='-p cargo-bdd --test cli --all-features'`
-      passed: the warm-up took 554 s (842 s including
-      the nine setup validations). The record written under the gate
-      environment carries a 135-package closure and the `cargo`/`rustc`
-      identities in its key.
-- [x] (2026-12-12)
-      `make nextest-run EXPR='binary_id(cargo-bdd::cli)' CARGO_FLAGS='-p cargo-bdd --test cli --all-features'`
-      passed: 86 of 86 tests
-      in 462 s, including the nine setup validations; the warm-up reused the
-      record and stamp it had written.
+- [x] (2026-12-12) The CLI preparation target for the `cargo-bdd::cli` test
+  passed: the warm-up took 554 s (842 s including the nine setup validations).
+  The record written under the gate environment carries a 135-package closure
+  and the `cargo`/`rustc` identities in its key.
+- [x] (2026-12-12) The filtered `nextest-run` for `binary_id(cargo-bdd::cli)`,
+  with `CARGO_FLAGS='-p cargo-bdd --test cli --all-features'`, passed: 86 of 86
+  tests in 462 s, including the nine setup validations; the warm-up reused the
+  record and stamp it had written.
 - [ ] `make check-fmt`, `make lint`, `make markdownlint` green.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
