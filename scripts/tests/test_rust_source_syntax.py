@@ -36,6 +36,7 @@ def test_crate_root_reach(code: str, *, reported: bool) -> None:
         "the crate-root check should classify the path"
     )
     if reported:
+        assert outcome is not None, "a reported path should be produced"
         assert ROOT in outcome, "the reported path should name the crate root"
 
 
