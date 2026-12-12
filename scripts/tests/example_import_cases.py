@@ -150,6 +150,20 @@ use rstest_bdd::scenarios;
 scenarios!("tests/steps.feature");
 """
 
+ABSOLUTE_ATTRIBUTE_SOURCE = """\
+use rstest_bdd::prelude::*;
+
+#[::rstest_bdd::given("a step")]
+fn a_step() {}
+"""
+
+RENAMED_ATTRIBUTE_SOURCE = """\
+use rstest_bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 

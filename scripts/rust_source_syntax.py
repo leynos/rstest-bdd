@@ -252,10 +252,19 @@ def _is_identifier_char(char: str) -> bool:
     return char.isalnum() or char == "_"
 
 
+def _raw_prefix_length(source: str, index: int) -> int:
+    """Return the length of the raw-string prefix at *index*, or zero."""
+    if source.startswith(("br", "cr"), index):
+        return 2
+    if source.startswith("r", index):
+        return 1
+    return 0
+
+
 def _is_raw_string_start(source: str, index: int) -> bool:
     """Return whether a raw string literal begins at *index*."""
-    prefix_length = 2 if source.startswith("br", index) else 1
-    if not source.startswith("r", index + prefix_length - 1):
+    prefix_length = _raw_prefix_length(source, index)
+    if not prefix_length:
         return False
     if index and _is_identifier_char(source[index - 1]):
         return False
@@ -267,7 +276,7 @@ def _is_raw_string_start(source: str, index: int) -> bool:
 
 def _blank_raw_string(chars: list[str], source: str, start: int) -> int:
     """Blank a raw string literal and return the index after its closing hash."""
-    prefix_length = 2 if source.startswith("br", start) else 1
+    prefix_length = _raw_prefix_length(source, start)
     cursor = start + prefix_length
     hashes = 0
     while cursor < len(source) and source[cursor] == "#":

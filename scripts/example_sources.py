@@ -38,7 +38,15 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 # An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
 # alias reaches the facade is decided by the rules below.
 STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:scenarios|scenario|given|when|then)\b"
+    r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*"
+    r"(?:scenarios|scenario|given|when|then)\b"
+)
+# An attribute imported under another name, such as
+# `use rstest_bdd::given as setup;`. The alias must be resolved before the
+# scope check decides whether a source writes a step attribute.
+STEP_ATTRIBUTE_ALIAS_IMPORT = re.compile(
+    rf"\b{ROOT_PREFIX}\s*::\s*(?:scenarios|scenario|given|when|then)\s+as\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\b"
 )
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
@@ -122,14 +130,26 @@ def is_in_scope(source: str) -> bool:
 
 def _is_in_scope_code(code: str) -> bool:
     """Return whether blanked source *code* is subject to the source rule."""
+    return any((
+        _writes_step_attribute(code),
+        SCENARIO_MACRO_INVOCATION.search(code) is not None,
+        MACROS_CRATE_PATH.search(code) is not None,
+    ))
+
+
+def _writes_step_attribute(code: str) -> bool:
+    """Return whether *code* writes a step attribute under any bound name."""
+    if STEP_ATTRIBUTE_PATH.search(code) is not None:
+        return True
     return any(
-        pattern.search(code) is not None
-        for pattern in (
-            STEP_ATTRIBUTE_PATH,
-            SCENARIO_MACRO_INVOCATION,
-            MACROS_CRATE_PATH,
-        )
+        re.search(rf"#\s*\[\s*(?:::)?\s*{re.escape(alias)}\b", code) is not None
+        for alias in _imported_step_aliases(code)
     )
+
+
+def _imported_step_aliases(code: str) -> set[str]:
+    """Return every local name a step attribute is imported under."""
+    return {match.group(1) for match in STEP_ATTRIBUTE_ALIAS_IMPORT.finditer(code)}
 
 
 def step_attribute_sources(root: Path) -> list[Path]:

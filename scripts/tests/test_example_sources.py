@@ -5,6 +5,7 @@ import typing as typ
 import pytest
 from check_example_imports import check_example_imports
 from example_import_cases import (
+    ABSOLUTE_ATTRIBUTE_SOURCE,
     BRACED_PRELUDE_SOURCE,
     COMMENTED_PRELUDE_SOURCE,
     CRATE_ROOT_SOURCE,
@@ -22,6 +23,7 @@ from example_import_cases import (
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
+    RENAMED_ATTRIBUTE_SOURCE,
     SCENARIO_MACRO_SOURCE,
     SPACED_PRELUDE_SOURCE,
     STRING_PRELUDE_SOURCE,
@@ -223,6 +225,41 @@ def test_reports_a_crate_root_import_beside_a_scenarios_macro(
 
     assert any("crate root" in violation for violation in violations), (
         "the crate-root import beside the macro invocation should be reported"
+    )
+
+
+def test_reports_an_absolute_crate_root_attribute(tmp_path: Path) -> None:
+    """An absolute attribute path reaches the crate root like the relative one."""
+    write_example(
+        tmp_path,
+        "absolute-attribute",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": ABSOLUTE_ATTRIBUTE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`#[::rstest_bdd::given(...)]` should be reported"
+    )
+
+
+def test_reports_a_renamed_step_attribute(tmp_path: Path) -> None:
+    """An imported step attribute is in scope under its local name."""
+    write_example(
+        tmp_path,
+        "renamed-attribute",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": RENAMED_ATTRIBUTE_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::given as setup;` should be reported"
     )
 
 

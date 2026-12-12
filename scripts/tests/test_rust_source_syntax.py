@@ -14,6 +14,8 @@ ROOT = "rstest_bdd"
         ("/* outer /* prelude */ still */ use kept;", "prelude", "use kept;"),
         ('let s = "rstest_bdd::prelude"; use kept;', "prelude", "use kept;"),
         ('let s = r#"rstest_bdd::prelude"#; use kept;', "prelude", "use kept;"),
+        ('let s = br#"rstest_bdd::prelude"#; use kept;', "prelude", "use kept;"),
+        ('let s = cr#"a " rstest_bdd::prelude "#; use kept;', "prelude", "use kept;"),
         ("let c = '\"'; use kept;", "prelude", "use kept;"),
     ],
     ids=[
@@ -22,6 +24,8 @@ ROOT = "rstest_bdd"
         "nested-block-comment",
         "string",
         "raw-string",
+        "raw-byte-string",
+        "raw-c-string",
         "char-literal",
     ],
 )
