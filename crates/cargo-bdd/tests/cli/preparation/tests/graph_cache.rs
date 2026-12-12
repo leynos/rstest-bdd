@@ -28,6 +28,8 @@ mod admission;
 mod composition;
 #[path = "graph_cache/environment.rs"]
 mod environment;
+#[path = "graph_cache/evidence.rs"]
+mod evidence;
 #[path = "graph_cache/key.rs"]
 mod key;
 #[path = "graph_cache/warmup.rs"]
@@ -56,12 +58,96 @@ fn fixture_root(scratch: &tempfile::TempDir) -> eyre::Result<&Utf8Path> {
         .ok_or_else(|| eyre::eyre!("the temporary directory path must be valid UTF-8"))
 }
 
-/// A valid minimal `cargo metadata` document.
+/// The package id a fixture dependency would carry.
+fn package_id(name: &str) -> String { format!("path+file:///fixture#{name}@0.0.0") }
+
+/// A complete package entry for a fixture dependency.
+fn package(name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name,
+        "version": "0.0.0",
+        "id": package_id(name),
+        "source": null,
+        "description": null,
+        "dependencies": [],
+        "license": null,
+        "license_file": null,
+        "targets": [{
+            "name": name.replace('-', "_"),
+            "kind": ["lib"],
+            "crate_types": ["lib"],
+            "required-features": [],
+            "src_path": format!("/fixture/{name}/src/lib.rs"),
+            "edition": "2021"
+        }],
+        "features": {},
+        "manifest_path": format!("/fixture/{name}/Cargo.toml"),
+        "categories": [],
+        "keywords": [],
+        "readme": null,
+        "repository": null,
+        "homepage": null,
+        "documentation": null,
+        "edition": "2021",
+        "metadata": null,
+        "links": null,
+        "publish": null,
+        "default_run": null
+    })
+}
+
+/// A metadata document whose fixture reaches every name in `names`.
+fn metadata_with(names: &[&str]) -> String {
+    let fixture = crate::preparation::FIXTURE_PACKAGE;
+    let fixture_id = package_id(fixture);
+    let mut packages = vec![package(fixture)];
+    let mut nodes = Vec::new();
+    let mut dependencies = Vec::new();
+    let mut deps = Vec::new();
+    for name in names {
+        if *name == fixture {
+            continue;
+        }
+        packages.push(package(name));
+        nodes.push(serde_json::json!({
+            "id": package_id(name),
+            "deps": [],
+            "dependencies": [],
+            "features": []
+        }));
+        dependencies.push(package_id(name));
+        deps.push(serde_json::json!({
+            "name": name.replace('-', "_"),
+            "pkg": package_id(name),
+            "dep_kinds": []
+        }));
+    }
+    nodes.insert(
+        0,
+        serde_json::json!({
+            "id": fixture_id,
+            "deps": deps,
+            "dependencies": dependencies,
+            "features": []
+        }),
+    );
+    serde_json::json!({
+        "packages": packages,
+        "workspace_members": [fixture_id.clone()],
+        "resolve": {"nodes": nodes, "root": fixture_id},
+        "workspace_root": "/fixture",
+        "target_directory": "/fixture/target",
+        "build_directory": null,
+        "version": 1
+    })
+    .to_string()
+}
+
+/// A parseable fixture graph that does not reach the closure it carries.
 ///
-/// The record is refused unless its metadata parses as the structure Cargo
-/// prints, so a placeholder would exercise the refusal rather than the
-/// admission these fixtures exist to support.
-const METADATA_JSON: &str = concat!(
+/// The fixture is the resolve root, but its node has no dependency edges, so
+/// the closure's `rstest-bdd` package is not reachable evidence.
+const METADATA_WITHOUT_REACHABLE_DEPENDENCY: &str = concat!(
     r#"{"packages":[{"name":"rstest-bdd-cli-fixture","version":"0.0.0","#,
     r#""id":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0","source":null,"#,
     r#""description":null,"dependencies":[],"license":null,"license_file":null,"#,
@@ -72,8 +158,9 @@ const METADATA_JSON: &str = concat!(
     r#""documentation":null,"edition":"2021","metadata":null,"links":null,"#,
     r#""publish":null,"default_run":null}],"#,
     r#""workspace_members":["path+file:///fixture#rstest-bdd-cli-fixture@0.0.0"],"#,
-    r#""resolve":{"nodes":[{"id":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0","#,
-    r#""deps":[],"dependencies":[],"features":[]}],"#,
+    r#""resolve":{"nodes":[{"#,
+    r#""id":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0","deps":[],"#,
+    r#""dependencies":[],"features":[]}],"#,
     r#""root":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0"},"#,
     r#""workspace_root":"/fixture","target_directory":"/fixture/target","#,
     r#""build_directory":null,"version":1}"#
@@ -89,11 +176,11 @@ const METADATA_WITHOUT_FIXTURE: &str = concat!(
     r#""build_directory":null,"version":1}"#
 );
 
-/// A graph with the given closure and complete evidence.
+/// A graph with the given closure and complete, reachable evidence.
 fn graph(closure: &[&str]) -> FixtureGraph {
     FixtureGraph {
         closure: closure.iter().map(|name| (*name).to_owned()).collect(),
-        metadata_json: METADATA_JSON.to_owned(),
+        metadata_json: metadata_with(closure),
     }
 }
 

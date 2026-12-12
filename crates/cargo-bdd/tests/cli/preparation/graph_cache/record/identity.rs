@@ -5,9 +5,10 @@
 //! change sets no build variable, and a compiler replaced in place at a fixed
 //! path keeps the path unchanged. Both probes are therefore run, in the
 //! fixture build's working directory and environment, and their `-vV`
-//! identities join the key. The compiler probe resolves the same selection
-//! Cargo does: `CARGO_BUILD_RUSTC`, then `RUSTC`, then `build.rustc` from the
-//! discovered configuration, and finally the compiler beside Cargo.
+//! identities join the key. The compiler probe follows Cargo's selection
+//! order: `RUSTC`, then the `build.rustc` configuration value and its
+//! `CARGO_BUILD_RUSTC` environment alias, and finally the compiler beside
+//! Cargo.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -98,22 +99,24 @@ fn probe(
 
 /// The compiler the nested build invokes, resolved as Cargo resolves it.
 ///
-/// The environment's `CARGO_BUILD_RUSTC` is Cargo's modern override and wins
-/// over the legacy `RUSTC`. A configuration's `build.rustc` is consulted next,
-/// and the compiler shipped beside `env!("CARGO")` is the fallback, with the
-/// bare program name for an installation that keeps it elsewhere.
+/// Cargo checks the `RUSTC` environment variable before the `build.rustc`
+/// configuration value; `CARGO_BUILD_RUSTC` is that value's environment
+/// alias, so it is consulted only after `RUSTC`. A configuration's
+/// `build.rustc` follows, and the compiler shipped beside `env!("CARGO")` is
+/// the fallback, with the bare program name for an installation that keeps it
+/// elsewhere.
 ///
 /// # Errors
 ///
 /// Returns the configuration discovery, read or parse error.
 fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> Result<PathBuf> {
-    let configured = environment
-        .get(CARGO_BUILD_RUSTC_KEY)
-        .or_else(|| environment.get(RUSTC_KEY));
-    match configured {
-        Some(configured) => Ok(resolve_compiler_path(configured, &fixture_dir())),
-        None => Ok(configured_compiler()?.unwrap_or_else(adjacent_compiler)),
+    if let Some(configured) = environment.get(RUSTC_KEY) {
+        return Ok(resolve_compiler_path(configured, &fixture_dir()));
     }
+    if let Some(configured) = environment.get(CARGO_BUILD_RUSTC_KEY) {
+        return Ok(resolve_compiler_path(configured, &fixture_dir()));
+    }
+    Ok(configured_compiler()?.unwrap_or_else(adjacent_compiler))
 }
 
 /// The compiler named by `build.rustc` in the discovered configuration.
@@ -192,4 +195,71 @@ fn compiler_name() -> OsString {
         name.push(extension);
     }
     name
+}
+
+// The compiler-selection precedence is observable only through the selected
+// program, which the key's probe runs. The cases live beside the resolver so a
+// change to the order cannot pass unobserved.
+#[cfg(test)]
+mod tests {
+    //! Compiler-selection precedence.
+
+    use std::{ffi::OsString, path::PathBuf};
+
+    use rstest_bdd_harness::nested_cargo;
+
+    use super::compiler_program;
+
+    /// The compiler selected from the environment.
+    ///
+    /// Cargo checks `RUSTC` before `build.rustc`, whose environment alias is
+    /// `CARGO_BUILD_RUSTC`. With both set, the build runs the `RUSTC`
+    /// compiler, so an in-place replacement of that compiler must move the
+    /// key.
+    #[test]
+    fn rustc_wins_over_the_build_rustc_alias() -> eyre::Result<()> {
+        let first = std::env::temp_dir().join("first-rustc");
+        let second = std::env::temp_dir().join("second-rustc");
+        let fallback = std::env::temp_dir();
+        let environment = nested_cargo::env_from_vars(
+            vec![
+                (OsString::from("RUSTC"), first.as_os_str().to_owned()),
+                (
+                    OsString::from("CARGO_BUILD_RUSTC"),
+                    second.as_os_str().to_owned(),
+                ),
+            ],
+            Some(fallback.as_path()),
+            nested_cargo::ProfileDestination::Caller,
+        )?;
+        let selected = compiler_program(&environment)?;
+        assert_eq!(
+            selected,
+            PathBuf::from(&first),
+            "RUSTC must take precedence over CARGO_BUILD_RUSTC"
+        );
+        Ok(())
+    }
+
+    /// A `CARGO_BUILD_RUSTC` value is used when `RUSTC` is absent.
+    #[test]
+    fn the_build_rustc_alias_is_used_without_rustc() -> eyre::Result<()> {
+        let selected_path = std::env::temp_dir().join("alias-rustc");
+        let fallback = std::env::temp_dir();
+        let environment = nested_cargo::env_from_vars(
+            vec![(
+                OsString::from("CARGO_BUILD_RUSTC"),
+                selected_path.as_os_str().to_owned(),
+            )],
+            Some(fallback.as_path()),
+            nested_cargo::ProfileDestination::Caller,
+        )?;
+        let selected = compiler_program(&environment)?;
+        assert_eq!(
+            selected,
+            PathBuf::from(&selected_path),
+            "CARGO_BUILD_RUSTC must select the compiler when RUSTC is unset"
+        );
+        Ok(())
+    }
 }

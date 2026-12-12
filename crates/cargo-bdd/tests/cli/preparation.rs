@@ -271,6 +271,22 @@ where
     witness_or_withdraw(preparation)
 }
 
+/// The fixture graph the warm-up publishes for the timed tests.
+///
+/// Split from [`nested_fixture_preparation`] so the regression in
+/// `preparation::graph_cache::tests::warmup` can drive the warm-up's own
+/// admission step against a scratch record without running the nested build.
+///
+/// # Errors
+///
+/// As [`graph_cache::load_or_refresh`].
+fn preparation_graph(
+    inputs: &budget::Inputs,
+    budget: budget::Budget,
+) -> Result<graph_cache::FixtureGraph> {
+    graph_cache::load_or_refresh(inputs, budget, false)
+}
+
 /// Prepare the CLI fixture's nested build and cache its graph.
 ///
 /// The suite's timed tests only assert on the diagnostic output; the cold
@@ -314,7 +330,7 @@ fn nested_fixture_preparation() -> Result<()> {
     // target selection, toolchain and specifications is reused; a miss is
     // resolved under the preparation budget, which is the path a changed
     // compiler or fixture takes.
-    let graph = graph_cache::load_or_refresh(&inputs, preparation_budget, false)?;
+    let graph = preparation_graph(&inputs, preparation_budget)?;
     let (preparation, child_env, deadline) = budget::described_from_units(
         inputs,
         preparation_budget,

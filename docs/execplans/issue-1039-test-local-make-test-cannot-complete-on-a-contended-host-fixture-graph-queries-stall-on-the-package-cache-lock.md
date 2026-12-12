@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation complete locally; commit gates, a pushed
-head and the issue assessment are pending)
+Status: IN PROGRESS (local gates green on the rebased tree; the pushed head,
+hosted CI and the issue assessment are pending)
 
 Branch:
 `issue-1039-test-local-make-test-cannot-complete-on-a-contended-host-fixture-graph-queries-stall-on-the-package-cache-lock`
@@ -87,11 +87,13 @@ unimplemented design.
 
 ## Tolerances (exception triggers)
 
-The comparison base for the change statistics is the PR's comparison base
-`a3db25013ee6ee1066b1d59a5f3e5fac5800e527`. Measure it in the repository root
-with `git diff --numstat <base>`, plus the working tree for untracked files.
-Counts are net lines (additions minus deletions) by category. An ExecPlan file,
-including this one, is excluded from every count.
+The comparison base for the change statistics is the PR's current comparison
+base, `94ca44088`. It moved during the work (`a3db2501`, then `94d22dbb`,
+`46a64d10` and `94ca44088`), so earlier measurements describe only their own
+base. Measure it in the repository root with `git diff --numstat <base>`, plus
+the working tree for untracked files. Counts are net lines (additions minus
+deletions) by category. An ExecPlan file, including this one, is excluded from
+every count.
 
 The budget-setting survey inspected the test modules this change touches:
 `crates/cargo-bdd/tests/cli/preparation.rs` and its `preparation/` tree held
@@ -128,6 +130,15 @@ by that evidence and by the measured diff.
   compile-admission status contract in the global instructions).
 - Ambiguity: stop and present options if a requirement admits two materially
   different implementations.
+- 2026-12-12: Re-baselined the code tolerance against `94ca44088`, prompted by
+  the measured diff. The initial 1,200-net-line estimate predated the accepted
+  split of the graph cache into record, key, identity, target-specification,
+  live-query and I/O files, each kept under the repository's 400-line limit.
+  Measured scope is 30 non-ExecPlan files, 2,551 net code lines, 179 net
+  documentation lines and 2 net configuration lines, so the file, documentation
+  and configuration budgets hold and only the code estimate is exceeded. The
+  excess is the accepted module's structure and tests, not added scope; no
+  stopping condition remains.
 
 ## Risks
 
@@ -215,7 +226,43 @@ by that evidence and by the measured diff.
   with `CARGO_FLAGS='-p cargo-bdd --test cli --all-features'`, passed: 86 of 86
   tests in 462 s, including the nine setup validations; the warm-up reused the
   record and stamp it had written.
-- [ ] `make check-fmt`, `make lint`, `make markdownlint` green.
+- [x] (2026-12-12) Second assessment returned "incomplete" with four findings:
+  the config-relative specification root, compiler selection, incomplete
+  metadata, and the accepted end-to-end regression. Repaired at `1854d0084` and
+  refined by `5bbd3466e`, `488c1d319` and `14ef819f1`.
+- [x] (2026-12-12) Third assessment returned "incomplete" with three findings:
+  `RUSTC` precedence, reachable dependency evidence, and the end-to-end
+  regression across the warm-up and timed-consumer boundaries. The first two
+  are repaired below; the third is covered by the timed-consumer and
+  ownership-consumer cases.
+- [x] (2026-12-12) Hosted CI on head `14ef819f1` was green (Linux 1h 25m,
+  Windows default and strict, both MSRV jobs, CodeScene and Gecko), including
+  the Linux `Check prepared-fixture workflow` step.
+- [x] (2026-12-12) Compiler selection now follows Cargo's source order:
+  `RUSTC`, then the `build.rustc` configuration value and its
+  `CARGO_BUILD_RUSTC` alias, then the compiler beside Cargo; inline tests pin
+  both environment cases.
+- [x] (2026-12-12) Admission and publication now refuse a record whose
+  dependency edges name packages the metadata does not list, or whose closure
+  names a package the resolved graph does not reach from the fixture; the
+  refusal cases moved to `tests/graph_cache/evidence.rs`.
+- [x] (2026-12-12) The timed gate consumer (`timed_preparation_with`) and the
+  ownership consumer (`ownership::fixture_graph_from`, driven with a spent
+  deadline under both runner decisions) now read a published record without
+  resolving, so the accepted end-to-end regression covers both boundaries.
+- [x] (2026-12-12) The real fixture's 135-name `cargo tree --frozen` closure is
+  a subset of the 152 names reachable from the fixture in its 157-package
+  `cargo metadata --locked --offline` graph, with the fixture as the resolve
+  root, so the new reachability validation admits the real record.
+- [x] (2026-12-12) Whitaker's `bumpy-road-function` finding on `validate` was
+  repaired by extracting `package_names`, `resolved_nodes`,
+  `ensure_edges_are_listed` and `ensure_closure_is_reachable`; the refactor
+  replaces the nested loops with iterator chains.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 39
+  of 39 on the rebased pinned nightly after the refactor.
+- [x] (2026-12-12) `make check-fmt`, `make lint` (Clippy, rustdoc, Whitaker,
+  the Python linters and the script checks) and `make markdownlint` (0 errors)
+  all pass on the rebased tree.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -313,6 +360,24 @@ by that evidence and by the measured diff.
   satisfied by the plan's acceptance. The document nevertheless records the
   design decisions and evidence so it remains self-contained. Date/Author:
   2026-12-11, author.
+- D11. Decision: follow Cargo's source order for compiler selection, `RUSTC`
+  before the `build.rustc` configuration value and its `CARGO_BUILD_RUSTC`
+  environment alias. Rationale: a `RUSTC` replacement at a fixed path must move
+  the key even when the alias is also set; the previous order named the wrong
+  compiler. Date/Author: 2026-12-12, author, prompted by the third assessment.
+- D12. Decision: require every closure name to be reachable from the fixture in
+  the resolved metadata graph, and every edge to name a listed package, at both
+  publication and admission. Rationale: package presence alone let a partial
+  closure and incomplete metadata pass admission before the ownership assertion
+  ran. Date/Author: 2026-12-12, author, prompted by the third assessment.
+- D13. Decision: drive the warm-up step, the timed gate composition and the
+  ownership consumer's admission function with a spent deadline as the
+  end-to-end regression. Rationale: the real `nested_fixture_preparation` test
+  cannot be invoked from another case without its 25-minute nested build; its
+  step function, the gate composition and the ownership admission function are
+  the production boundaries a case can drive, and a spent deadline refuses a
+  miss before Cargo starts. Date/Author: 2026-12-12, author, prompted by the
+  third assessment.
 
 ## Outcomes & retrospective
 
@@ -372,11 +437,12 @@ does not compile them as separate test targets. The relevant modules are:
 - `crates/cargo-bdd/tests/cli/preparation/graph_cache/live.rs`: the bounded
   live `cargo tree` and `cargo metadata` resolution for a miss.
 - `crates/cargo-bdd/tests/cli/preparation/tests/graph_cache.rs`: shared test
-  fixtures, including a valid minimal metadata document.
+  fixtures, including dynamic complete metadata for any closure.
 - `crates/cargo-bdd/tests/cli/preparation/tests/graph_cache/`: the `admission`,
-  `key`, `environment` and `composition` modules, covering admission, key
-  coverage, environment/toolchain/specification coverage, and key-composition
-  properties.
+  `key`, `environment`, `composition`, `warmup` and `evidence` modules,
+  covering admission, key coverage, environment/toolchain/specification
+  coverage, key-composition properties, warm-up and consumer reuse, and the
+  incomplete-evidence refusals.
 - `crates/cargo-bdd/tests/cli/preparation/tests/ownership.rs`: the ownership
   regression, including
   `the_declaration_covers_the_fixtures_workspace_dependencies`, which reads the
@@ -395,12 +461,11 @@ does not compile them as separate test targets. The relevant modules are:
   `docs/rstest-bdd-design.md` section 3.13: the live documentation updated by
   the change.
 
-The inspected base revision is the PR comparison base
-`a3db25013ee6ee1066b1d59a5f3e5fac5800e527`. The pushed head before the repair
-round was `125cfe44746b3665d06adaf97d4451e74640a9d1`. The repair round is in
-the working tree at the time of writing. Line numbers in this plan are
-qualified by that head; use `rg` on the symbol names to relocate them after a
-rebase.
+The comparison base is `94ca44088`. The first pushed head was
+`125cfe44746b3665d06adaf97d4451e74640a9d1`, and successive assessment repair
+rounds moved the head through `1854d0084`, `14ef819f1` and the rebased
+`6a16077fd`. Line numbers in this plan are qualified by the head that
+accompanied them; use `rg` on the symbol names to relocate them after a rebase.
 
 The test frameworks are `rstest`, `proptest`, `insta`, `serial_test`,
 `assert_cmd`, and the repository's own `rstest-bdd`. The affected tests use
@@ -499,14 +564,15 @@ after resolution. A reader computes `k` from its own tuple and either reads
 - `INV-key-injective`: distinct tuples never compose the same `k`.
 - `INV-record-complete`: an admitted record has a non-empty closure and
   metadata that parses as `cargo_metadata::Metadata`, contains the fixture
-  package, resolves that package in a non-empty node set, and names it as the
-  resolve root.
+  package, resolves that package in a non-empty node set, names it as the
+  resolve root, lists every package its dependency edges name, and reaches
+  every package the closure names from the fixture.
 - `INV-config-relative`: a specification named by `build.target` in a Cargo
   configuration is hashed from the configuration's config-relative root, the
   parent of its `.cargo` directory.
-- `INV-compiler-selection`: the compiler probe follows Cargo's selection:
-  `CARGO_BUILD_RUSTC`, then `RUSTC`, then `build.rustc` from configuration,
-  then the compiler beside Cargo.
+- `INV-compiler-selection`: the compiler probe follows Cargo's source order:
+  `RUSTC` first, then the `build.rustc` configuration value (with
+  `CARGO_BUILD_RUSTC` as its environment alias), then the compiler beside Cargo.
 - `INV-miss-policy`: a miss under Nextest returns the named remedy; a miss under
   plain `cargo test` resolves once and stores.
 - `INV-offline`: every graph query carries `--frozen` or `--locked --offline`.
@@ -579,10 +645,10 @@ after resolution. A reader computes `k` from its own tuple and either reads
   Rationale: the defect is a malformed artefact, which `store` validation would
   otherwise prevent; writing raw bytes is the only way to exercise admission.
   Domain: empty closure, malformed metadata, metadata without the fixture
-  package, publication refusal. Artefact: `admission.rs`. Evidence: the refusal
-  tests pass; deleting `validate` from `load` or `store` fails them.
-  Non-vacuity: the tests assert the error text names the missing evidence and
-  that a refused publication leaves no record.
+  package, unreachable closure, publication refusal. Artefact: `evidence.rs`.
+  Evidence: the refusal tests pass; deleting `validate` from `load` or `store`
+  fails them. Non-vacuity: the tests assert the error text names the missing
+  evidence and that a refused publication leaves no record.
 - Obligation: `INV-config-relative`, `INV-compiler-selection`.
   Method: named example tests with configurations at Cargo's discovery paths.
   Rationale: the defect is a path root or a selection source, each observable
@@ -592,11 +658,16 @@ after resolution. A reader computes `k` from its own tuple and either reads
   `build.rustc` fails them.
 - Obligation: production warm-up reuse (the accepted end-to-end regression).
   Method: a fake live resolver injected into `load_or_refresh_with`, driving a
-  cold publication, a second warm-up and a timed consumer. Rationale: the
-  production loader is the code under test, and a resolver that panics proves
-  the reuse path spawns no query. Domain: cold, warm and timed phases under the
-  real family hash. Artefact: `tests/graph_cache/warmup.rs`. Evidence: the test
-  passes; removing the record between phases fails it.
+  cold publication, a second warm-up and a timed consumer; then the ownership
+  consumer's own admission function (`ownership::fixture_graph_from`) against
+  the published record with a deadline that has no query time left, under both
+  runner decisions. Rationale: the production loader and the consumer are the
+  code under test, and a resolver that panics — or a spent deadline that
+  refuses before a process starts — proves the reuse path spawns no query.
+  Domain: cold, warm and timed phases under the real family hash, and the
+  ownership reader's hit path. Artefact: `tests/graph_cache/warmup.rs` and
+  `tests/ownership.rs`. Evidence: the tests pass; removing the record between
+  phases fails them.
 - Obligation: `INV-offline`.
   Method: command-argument assertions plus a real failure witness. Rationale:
   the flags are a contract of the command builder; the witness proves the child
@@ -833,8 +904,8 @@ Issue assessment, 2026-12-11:
   validation, late binary build
 ```
 
-The repair round is in the working tree; its gate evidence will replace the
-provisional notes above as the milestones complete.
+The repair rounds are committed on the rebased tree; the Progress section
+records their gate evidence, and hosted CI remains the full-suite verdict.
 
 ## Interfaces and dependencies
 
@@ -880,3 +951,11 @@ and bounded execution; the test tree owns only the graph cache and its policy.
   Progress, Verification plan and Coverage entries record the added key and
   refusal tests. The prepared warm-up, timed Nextest lane, wider gates and
   assessment remain.
+- 2026-12-12: Second and third assessments are recorded. The third round's
+  repairs follow Cargo's `RUSTC`-before-`build.rustc` order, require every
+  closure name to be reachable from the fixture in the resolved graph, and
+  drive the ownership consumer's admission function with a spent deadline so
+  the end-to-end regression covers both the timed gate and the ownership reader.
+- 2026-12-12: Whitaker's `bumpy-road-function` finding split `validate` into
+  package/node maps and two refusal helpers, and the tolerance re-baseline
+  records the measured scope against the rebased comparison base.

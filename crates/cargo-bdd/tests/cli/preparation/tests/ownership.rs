@@ -63,11 +63,30 @@ fn declared_packages(deadline: nested_cargo::Deadline) -> std::io::Result<Vec<St
 fn fixture_graph(deadline: nested_cargo::Deadline) -> std::io::Result<graph_cache::FixtureGraph> {
     let inputs =
         super::cli_preparation().map_err(|error| std::io::Error::other(error.to_string()))?;
+    fixture_graph_from(&inputs, deadline, nested_cargo::running_under_nextest())
+}
+
+/// The admission half of [`fixture_graph`], with everything supplied.
+///
+/// Split out so the regression in `tests::graph_cache::warmup` can drive this
+/// consumer against a scratch record and a spent deadline: on a hit the record
+/// is still admitted, while a miss is refused by the deadline before Cargo is
+/// spawned. That is what makes the case evidence that the timed consumer reads
+/// the preparation's record rather than resolving its own graph.
+///
+/// # Errors
+///
+/// As [`graph_cache::load_or_refresh`].
+pub(super) fn fixture_graph_from(
+    inputs: &budget::Inputs,
+    deadline: nested_cargo::Deadline,
+    under_nextest: bool,
+) -> std::io::Result<graph_cache::FixtureGraph> {
     let budget = budget::Budget {
         deadline,
         query_limit: TIMED_GRAPH_QUERY_TIMEOUT,
     };
-    graph_cache::load_or_refresh(&inputs, budget, nested_cargo::running_under_nextest())
+    graph_cache::load_or_refresh(inputs, budget, under_nextest)
         .map_err(|error| std::io::Error::other(format!("{error:#}")))
 }
 

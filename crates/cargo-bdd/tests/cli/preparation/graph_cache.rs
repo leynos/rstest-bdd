@@ -24,13 +24,18 @@
 //! preparation command, exactly as a missing stamp does. Under plain
 //! `cargo test`, where lazy preparation is the documented behaviour, the miss
 //! resolves the graph live and stores the result. The record is refused at
-//! both publication and admission unless its closure is non-empty and its
-//! metadata parses, so a truncated file cannot stand in as evidence.
+//! both publication and admission unless its closure is non-empty, its
+//! metadata parses and resolves the fixture as the root, every edge names a
+//! listed package, and every closure name is reachable from the fixture, so a
+//! truncated or partial file cannot stand in as evidence.
 //!
 //! The record's key lives in the `record` submodule, its file I/O in
 //! `record::io`, and the live queries that produce a miss's answer in `live`.
 
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use eyre::Result;
@@ -98,13 +103,15 @@ impl FixtureGraph {
     /// does not resolve the fixture leaves the ownership regression without
     /// its independent evidence. A record is refused wherever it is published
     /// or admitted unless both halves name the fixture and its resolved
-    /// dependency nodes.
+    /// dependency nodes, every edge names a listed package, and every closure
+    /// name is reachable from the fixture.
     ///
     /// # Errors
     ///
-    /// Returns the empty-closure refusal, the metadata parse error, and the
-    /// refusals for metadata that lacks the fixture package, a resolved graph,
-    /// the fixture node, or the fixture as the resolve root.
+    /// Returns the empty-closure refusal, the metadata parse error, the
+    /// refusals for metadata that lacks the fixture package, a resolved graph
+    /// or the fixture as the resolve root, the unlisted-edge refusal, and the
+    /// unreachable-closure refusal.
     pub(super) fn validate(&self) -> Result<()> {
         if self.closure.is_empty() {
             return Err(eyre::eyre!(
@@ -112,6 +119,7 @@ impl FixtureGraph {
             ));
         }
         let metadata = self.metadata()?;
+        let packages = package_names(&metadata);
         let fixture = metadata
             .packages
             .iter()
@@ -128,17 +136,114 @@ impl FixtureGraph {
                 "the cached metadata has an empty resolved graph"
             ));
         }
-        if !resolve.nodes.iter().any(|node| node.id == fixture.id) {
-            return Err(eyre::eyre!(
-                "the cached metadata does not resolve the fixture package"
-            ));
-        }
         if resolve.root.as_ref() != Some(&fixture.id) {
             return Err(eyre::eyre!(
                 "the cached metadata's resolve root is not the fixture package"
             ));
         }
-        Ok(())
+        let nodes = resolved_nodes(resolve);
+        ensure_edges_are_listed(&nodes, &packages)?;
+        // The closure is the evidence the declaration is checked against, so
+        // every name it holds must be reachable from the fixture through the
+        // resolved dependency edges.
+        ensure_closure_is_reachable(&self.closure, &fixture.id, &nodes, &packages)
+    }
+}
+
+/// The metadata's package names, by package id.
+fn package_names(metadata: &cargo_metadata::Metadata) -> BTreeMap<cargo_metadata::PackageId, &str> {
+    metadata
+        .packages
+        .iter()
+        .map(|package| (package.id.clone(), package.name.as_str()))
+        .collect()
+}
+
+/// The resolved graph's nodes, by package id.
+fn resolved_nodes(
+    resolve: &cargo_metadata::Resolve,
+) -> BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node> {
+    resolve
+        .nodes
+        .iter()
+        .map(|node| (node.id.clone(), node))
+        .collect()
+}
+
+/// Refuse a resolved graph that names a package the metadata does not list.
+fn ensure_edges_are_listed(
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    packages: &BTreeMap<cargo_metadata::PackageId, &str>,
+) -> Result<()> {
+    let unlisted = nodes
+        .values()
+        .flat_map(|node| {
+            std::iter::once(&node.id).chain(
+                node.dependencies
+                    .iter()
+                    .chain(node.deps.iter().map(|dependency| &dependency.pkg)),
+            )
+        })
+        .find(|id| !packages.contains_key(*id));
+    unlisted.map_or_else(
+        || Ok(()),
+        |id| {
+            Err(eyre::eyre!(
+                "the cached graph names a package the metadata does not list: {id}"
+            ))
+        },
+    )
+}
+
+/// Refuse a closure that names a package the resolved graph does not reach.
+fn ensure_closure_is_reachable(
+    closure: &[String],
+    root: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    packages: &BTreeMap<cargo_metadata::PackageId, &str>,
+) -> Result<()> {
+    let reachable = reachable_names(root, nodes, packages);
+    closure
+        .iter()
+        .find(|name| !reachable.contains(name.as_str()))
+        .map_or_else(
+            || Ok(()),
+            |name| {
+                Err(eyre::eyre!(
+                    "the cached closure names a package the resolved graph does not reach: {name}"
+                ))
+            },
+        )
+}
+
+/// The package names reachable from `root` through the resolved dependency
+/// edges.
+fn reachable_names<'a>(
+    root: &cargo_metadata::PackageId,
+    nodes: &'a BTreeMap<cargo_metadata::PackageId, &'a cargo_metadata::Node>,
+    packages: &'a BTreeMap<cargo_metadata::PackageId, &'a str>,
+) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![root.clone()];
+    while let Some(id) = pending.pop() {
+        if seen.insert(id.clone()) {
+            push_dependencies(&id, nodes, &mut pending);
+        }
+    }
+    seen.iter()
+        .filter_map(|id| packages.get(id).copied())
+        .collect()
+}
+
+/// Queue `id`'s resolved dependency ids for the reachability walk.
+fn push_dependencies(
+    id: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    pending: &mut Vec<cargo_metadata::PackageId>,
+) {
+    if let Some(node) = nodes.get(id) {
+        pending.extend(node.dependencies.iter().cloned());
+        pending.extend(node.deps.iter().map(|dependency| dependency.pkg.clone()));
     }
 }
 
