@@ -6,9 +6,11 @@ import pytest
 from check_example_imports import check_example_imports
 from example_import_cases import (
     FACADE_ALIAS_SOURCE,
+    FACADE_CHAIN_ALIAS_SOURCE,
     FACADE_MANIFEST,
     GROUPED_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+    MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
     PRELUDE_SOURCE,
@@ -52,6 +54,41 @@ def test_accepts_a_step_aliased_through_the_prelude(
 
     assert not check_example_imports(tmp_path), (
         "an alias imported through the prelude is a compliant import"
+    )
+
+
+def test_reports_a_step_alias_resolved_through_a_facade_alias(
+    tmp_path: Path,
+) -> None:
+    """A step imported through a facade alias still selects the source."""
+    write_example(
+        tmp_path,
+        "facade-chain",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": FACADE_CHAIN_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "the facade alias should be reported once the file is in scope"
+    )
+
+
+def test_accepts_multiple_prelude_aliases(tmp_path: Path) -> None:
+    """Every alias in a grouped prelude import selects the source."""
+    write_example(
+        tmp_path,
+        "multi-prelude-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": MULTI_PRELUDE_ALIAS_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "both aliases are compliant prelude imports"
     )
 
 

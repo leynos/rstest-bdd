@@ -191,6 +191,21 @@ use rstest_bdd::prelude::{given as setup};
 fn a_step() {}
 """
 
+FACADE_CHAIN_ALIAS_SOURCE = """\
+use rstest_bdd as bdd;
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+MULTI_PRELUDE_ALIAS_SOURCE = """\
+use rstest_bdd::prelude::{given as setup, when as act};
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 
