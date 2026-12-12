@@ -16,12 +16,13 @@
 //! exists to prevent. The compiler is therefore probed in its own right, with
 //! the selector resolution Cargo applies; see [`selection`].
 //!
-//! The identity is the compiler's self-reported `release`, `commit-hash` and
-//! `host`, the same information Cargo fingerprints for its own rebuild
-//! decisions. A replacement binary that reports an identical triple is
-//! therefore invisible to this probe — and would also leave Cargo's fingerprint
-//! unchanged — so the guarantee covers a changed reported toolchain identity,
-//! not byte-level differences in the executable.
+//! The identity is the probe's complete `-vV` output, trimmed. Cargo hashes the
+//! complete `rustc -vV` output in its own rebuild fingerprint, so recording
+//! only `release`, `commit-hash` and `host` would miss a replacement that
+//! changes another reported line; the two identities must move together. A
+//! replacement whose complete output is identical is indistinguishable to this
+//! probe and to Cargo's fingerprint alike, so the guarantee covers a changed
+//! reported toolchain identity, not byte-level differences in the executable.
 
 use std::{
     io,
@@ -261,7 +262,14 @@ pub(super) fn probe_bound(deadline: Option<Deadline>, program: &str) -> io::Resu
 
 /// The identity text from a completed `-vV` invocation.
 ///
-/// Split from the spawn so the three fields, the non-zero exit and the usable
+/// The whole verbose output is kept, trimmed, because Cargo hashes the complete
+/// `rustc -vV` output in its own rebuild fingerprint. Recording only the
+/// release, commit-hash and host lines would miss a replacement that changes
+/// another reported line — an LLVM version, for example — while leaving those
+/// three identical, and the stamp would survive a change Cargo's fingerprint
+/// notices.
+///
+/// Split from the spawn so the complete text, the non-zero exit and the usable
 /// output are all reachable from a test: `-vV` succeeds on every host that can
 /// build this crate, so a test that only called the probe could never show that
 /// a *failure* is reported rather than replaced by a placeholder. Taking the
@@ -271,7 +279,8 @@ pub(super) fn probe_bound(deadline: Option<Deadline>, program: &str) -> io::Resu
 /// # Errors
 ///
 /// Returns an error when `success` is false or `text` names none of the three
-/// fields.
+/// fields, so a successful probe that printed nothing usable is still refused
+/// rather than recorded as an empty identity.
 pub(super) fn identity_from(program: &str, success: bool, text: &str) -> io::Result<String> {
     if !success {
         return Err(io::Error::other(format!(
@@ -279,21 +288,18 @@ pub(super) fn identity_from(program: &str, success: bool, text: &str) -> io::Res
              can be trusted against it"
         )));
     }
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            line.starts_with("release:")
-                || line.starts_with("commit-hash:")
-                || line.starts_with("host:")
-        })
-        .collect();
-    if kept.is_empty() {
+    let has_identity_line = text.lines().any(|line| {
+        line.starts_with("release:")
+            || line.starts_with("commit-hash:")
+            || line.starts_with("host:")
+    });
+    if !has_identity_line {
         return Err(io::Error::other(format!(
             "`{program} -vV` printed no release, commit-hash or host line; the toolchain cannot \
              be identified, so no preparation stamp can be trusted against it"
         )));
     }
-    Ok(kept.join(" "))
+    Ok(text.trim_end().to_owned())
 }
 
 #[cfg(test)]

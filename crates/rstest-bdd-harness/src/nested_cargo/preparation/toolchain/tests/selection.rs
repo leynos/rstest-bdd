@@ -19,7 +19,7 @@ use crate::nested_cargo::{
     NestedCargoEnv,
     ProfileDestination,
     env_from_vars,
-    preparation::test_shims::write_compiler,
+    preparation::test_shims::{write_compiler, write_script},
 };
 
 /// One of the three ways Cargo selects a compiler.
@@ -105,6 +105,53 @@ fn a_compiler_replaced_in_place_changes_the_recorded_identity(
     assert_ne!(
         before, after,
         "a compiler replaced at the same path must change the recorded identity"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_replacement_changing_only_the_llvm_version_changes_the_identity() -> io::Result<()> {
+    // Cargo hashes the complete `rustc -vV` output. A replacement that keeps
+    // release, commit-hash and host but changes the LLVM version must change
+    // the recorded identity, or the stamp would survive a rebuild Cargo
+    // performs.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = root.join("rustc");
+    write_script(
+        &compiler,
+        "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
+    )?;
+    let environment = env_from_vars(
+        vec![
+            ("RUSTC".into(), compiler.as_os_str().to_os_string()),
+            (
+                "CARGO_HOME".into(),
+                root.join("cargo-home").into_os_string(),
+            ),
+        ],
+        Some(&root.join("target")),
+        ProfileDestination::Caller,
+    )?;
+
+    let before = toolchain_identity(&environment, &root)?;
+    write_script(
+        &compiler,
+        "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 19\\n'",
+    )?;
+    let after = toolchain_identity(&environment, &root)?;
+
+    assert!(
+        before.contains("LLVM version: 18"),
+        "the first probe must record the first verbose line: {before}"
+    );
+    assert!(
+        after.contains("LLVM version: 19"),
+        "the second probe must record the replacement's verbose line: {after}"
+    );
+    assert_ne!(
+        before, after,
+        "a replacement that changes only a verbose line must change the identity"
     );
     Ok(())
 }

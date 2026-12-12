@@ -124,14 +124,18 @@ impl NestedCargoEnv {
         self.0.get(OsStr::new(key)).map(OsString::as_os_str)
     }
 
-    /// The value of a variable Cargo resolves through its environment snapshot.
+    /// The value of a variable the operating system resolves by name.
     ///
-    /// On Windows environment names are case-insensitive, so a child that sets
-    /// `Rustc`, `Cargo_Home`, or a mixed-case `USERPROFILE` selects the same
-    /// variable Cargo reads. Matching that rule here keeps the resolver from
-    /// missing a selector the build will use. On Unix the lookup stays exact.
-    /// [`Self::get`] remains exact on every platform because the filtering
-    /// rules operate on the snapshot's own keys.
+    /// `RUSTC`, `CARGO_HOME`, and the platform home variable are read through
+    /// the process environment, which Windows matches case-insensitively; a
+    /// child that sets `Rustc`, `Cargo_Home`, or a mixed-case `USERPROFILE`
+    /// selects the same variable Cargo reads. On Unix the lookup stays exact.
+    ///
+    /// A typed configuration variable is different: Cargo's configuration
+    /// snapshot lookup, including `CARGO_BUILD_RUSTC`, is case-sensitive even
+    /// on Windows, so that selector uses [`Self::get`] instead. The exact
+    /// lookup is also what the filtering rules use, because they operate on the
+    /// snapshot's own keys.
     #[must_use]
     pub(crate) fn get_environment_key(&self, key: &str) -> Option<&OsStr> {
         self.lookup_environment_key(key)
