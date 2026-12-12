@@ -164,3 +164,35 @@ use rstest_bdd::prelude::*;
 #[bdd::when("a step")]
 fn a_step() {}
 """
+
+GROUPED_PRELUDE_MODULE_ALIAS_SOURCE = """\
+use rstest_bdd::{prelude as steps};
+use steps::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+QUALIFIED_REBIND_SOURCE = """\
+use rstest_bdd::given as setup;
+use self::setup as arrange;
+
+#[arrange("a step")]
+fn a_step() {}
+"""
+
+RAW_MEMBER_SOURCE = """\
+use rstest_bdd::r#given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+GLOB_REBIND_SOURCE = """\
+use rstest_bdd::prelude::*;
+use rstest_bdd::Slot;
+use given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""

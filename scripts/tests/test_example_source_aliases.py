@@ -8,7 +8,9 @@ from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
+    GLOB_REBIND_SOURCE,
     GROUPED_ALIAS_SOURCE,
+    GROUPED_PRELUDE_MODULE_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_SELF_ALIAS_SOURCE,
     MODULE_QUALIFIED_ALIAS_SOURCE,
@@ -18,7 +20,9 @@ from example_alias_cases import (
     PRELUDE_GROUPED_RENAMED_SOURCE,
     PRELUDE_GROUPED_SELF_ALIAS_SOURCE,
     PRELUDE_MODULE_ALIAS_SOURCE,
+    QUALIFIED_REBIND_SOURCE,
     RAW_ATTRIBUTE_SOURCE,
+    RAW_MEMBER_SOURCE,
     RAW_PRELUDE_SOURCE,
     REBOUND_ALIAS_SOURCE,
     REBOUND_ORDINARY_SOURCE,
@@ -143,6 +147,24 @@ REJECTING_ALIAS_CASES = [
         "`#[r#given(...)]` should be reported",
     ),
     RejectingAliasCase(
+        "qualified-rebind",
+        QUALIFIED_REBIND_SOURCE,
+        "crate root",
+        "`use self::setup as arrange;` must not hide the root import",
+    ),
+    RejectingAliasCase(
+        "raw-member",
+        RAW_MEMBER_SOURCE,
+        "crate root",
+        "`use rstest_bdd::r#given as setup;` should be reported",
+    ),
+    RejectingAliasCase(
+        "glob-rebind",
+        GLOB_REBIND_SOURCE,
+        "crate root",
+        "a glob-imported name rebound as an alias must not hide the root import",
+    ),
+    RejectingAliasCase(
         "facade-alias-import",
         FACADE_ALIAS_SOURCE,
         "facade as `bdd`",
@@ -160,6 +182,9 @@ ACCEPTING_ALIAS_CASES = [
     AcceptingAliasCase("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
     AcceptingAliasCase("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
     AcceptingAliasCase("prelude-grouped-self-alias", PRELUDE_GROUPED_SELF_ALIAS_SOURCE),
+    AcceptingAliasCase(
+        "grouped-prelude-module-alias", GROUPED_PRELUDE_MODULE_ALIAS_SOURCE
+    ),
     AcceptingAliasCase("multi-prelude-alias", MULTI_PRELUDE_ALIAS_SOURCE),
     AcceptingAliasCase("raw-prelude", RAW_PRELUDE_SOURCE),
 ]

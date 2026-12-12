@@ -10,7 +10,12 @@ This module collects those names; the policy decides what to report.
 import re
 import typing as typ
 
-from rust_source_syntax import facade_members, group_body, group_members
+from rust_source_syntax import (
+    facade_members,
+    group_body,
+    group_members,
+    reaches_prelude,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -25,6 +30,9 @@ STEP_MEMBER = re.compile(
     r"^(scenarios|scenario|given|when|then)\b"
     r"(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?"
 )
+# The names a prelude import makes available. A glob imports all of them, so
+# a later `use given as setup;` can rebind one the members never spell out.
+KNOWN_STEP_NAMES = frozenset(("scenarios", "scenario", "given", "when", "then"))
 
 
 def facade_aliases(code: str, root_prefix: str) -> set[str]:
@@ -85,6 +93,8 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         for member in facade_members(code, prefix)
         for alias in _step_aliases_in(member)
     }
+    if reaches_prelude(code, root_prefix):
+        seed.update(KNOWN_STEP_NAMES)
     return _closure(seed, lambda prefix: _step_rebindings(code, prefix))
 
 
@@ -128,11 +138,11 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     )
     patterns = (
         re.compile(
-            base + r"\s*::\s*(?:\{{[^}}]*)?prelude\s+as\s+"
+            base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
             r"([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
         re.compile(
-            base + r"\s*::\s*prelude\s*::\s*\{[^}]*\bself\s+as\s+"
+            base + r"\s*::\s*(?:r#)?prelude\s*::\s*\{[^}]*\bself\s+as\s+"
             r"([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
     )
@@ -149,13 +159,14 @@ def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     """Return the pattern that rebinds *root_prefix* to another name."""
     return re.compile(
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
-        rf"{re.escape(root_prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+        rf"(?:(?:self|super|crate)\s*::\s*)?(?:r#)?{re.escape(root_prefix)}"
+        r"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
     )
 
 
 def _step_aliases_in(text: str) -> set[str]:
     """Return the step aliases declared by one use-tree member."""
-    text = text.strip()
+    text = text.strip().removeprefix("r#")
     if text.startswith("prelude"):
         rest = text[len("prelude") :].lstrip()
         if not rest.startswith("::"):
