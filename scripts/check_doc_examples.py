@@ -39,7 +39,8 @@ import sys
 import typing as typ
 from pathlib import Path
 
-from doc_examples_parsing import has_fenced_example, identify, public_api_functions
+from doc_examples_parsing import has_fenced_example
+from doc_examples_resolution import identify, public_api_functions
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc

@@ -10,25 +10,13 @@ import typing as typ
 
 import pytest
 from check_doc_examples import check_allowlist_integrity, load_allowlist
-from doc_examples_parsing import (
-    find_definition,
-    has_fenced_example,
-    parse_source,
-    public_api_functions,
-)
+from doc_examples_masking import mask_source
+from doc_examples_parsing import has_fenced_example, parse_source
 from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
-
-
-def write_tree(root: Path, files: cabc.Mapping[str, str]) -> None:
-    """Write *files*, keyed by repository-relative path, beneath *root*."""
-    for relative, content in files.items():
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -161,6 +149,9 @@ def test_parse_source_only_collects_module_scope_functions(tmp_path: Path) -> No
     source.write_text(
         """\
 pub fn root() {}
+pub extern "C" fn with_abi() {}
+pub extern fn without_abi() {}
+pub const fn constant() {}
 
 mod private {
     pub fn hidden_in_module() {}
@@ -180,7 +171,13 @@ pub fn after() {}
 
     functions, _ = parse_source(source)
 
-    assert [item.name for item in functions] == ["root", "after"], (
+    assert [item.name for item in functions] == [
+        "root",
+        "with_abi",
+        "without_abi",
+        "constant",
+        "after",
+    ], (
         "only module-scope functions belong to the surface: "
         f"{[item.name for item in functions]}"
     )
@@ -208,130 +205,64 @@ pub fn after() {}
     )
 
 
-def test_find_definition_resolves_a_bare_self_reexport(tmp_path: Path) -> None:
-    """``pub use self::name as alias`` resolves to the current file."""
-    write_tree(
-        tmp_path,
-        {
-            "crates/demo/src/lib.rs": "pub mod api;\n",
-            "crates/demo/src/api.rs": """\
-/// Original.
-pub fn original() {}
-
-pub use self::original as exported;
-""",
-        },
+def test_parse_source_masks_escaped_literals(tmp_path: Path) -> None:
+    """Escaped quotes and string continuations keep block depth and lines."""
+    source = tmp_path / "lib.rs"
+    text = (
+        "const MARKERS: [char; 2] = ['\\'', '{'];\n"
+        'const TEXT: &str = "before\\\nafter";\n'
+        "pub fn after() {}\n"
+        "pub fn later() {}\n"
     )
-    crate_src = tmp_path / "crates" / "demo" / "src"
+    source.write_text(text)
 
-    item = find_definition(crate_src, crate_src / "api.rs", "exported")
+    functions, _ = parse_source(source)
 
-    assert item is not None, "a bare self re-export should resolve to its definition"
-    assert item.name == "original", (
-        f"the alias should resolve to the original name, got {item.name}"
+    assert [item.name for item in functions] == ["after", "later"], (
+        "escaped literals must not hide module-scope functions: "
+        f"{[item.name for item in functions]}"
+    )
+    assert mask_source(text).count("\n") == text.count("\n"), (
+        "masking must preserve the source line count"
     )
 
 
-def test_find_definition_follows_reexports(tmp_path: Path) -> None:
-    """A re-export chain resolves to the item's defining source file."""
-    write_tree(
-        tmp_path,
-        {
-            "crates/demo/src/lib.rs": "pub mod registry;\n",
-            "crates/demo/src/registry/mod.rs": (
-                "pub use projection_lookup::{find as find_it, lookup};\n"
-            ),
-            "crates/demo/src/registry/projection_lookup.rs": """\
-/// Look up a step.
-pub fn lookup() {}
+def test_parse_source_marks_multiline_hidden_attributes(tmp_path: Path) -> None:
+    """A multi-line ``#[doc(hidden)]`` covers its function and re-export."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+#[doc(
+    hidden
+)]
+pub fn hidden_function() {}
 
-/// Find a step.
-pub fn find() {}
-""",
-        },
-    )
-    crate_src = tmp_path / "crates" / "demo" / "src"
-    registry = crate_src / "registry" / "mod.rs"
+#[doc(
+    hidden
+)]
+pub use hidden_mod::hidden_export;
 
-    item = find_definition(crate_src, registry, "lookup")
-    aliased = find_definition(crate_src, registry, "find_it")
-
-    assert item is not None, "the re-export should resolve to its definition"
-    assert item.path == crate_src / "registry" / "projection_lookup.rs", (
-        f"resolved to the wrong file: {item.path}"
-    )
-    assert item.name == "lookup", f"resolved to the wrong item: {item.name}"
-    assert aliased is not None, "an aliased re-export should resolve"
-    assert aliased.name == "find", (
-        f"aliased re-export resolved to {aliased.name}, expected find"
+pub fn visible() {}
+"""
     )
 
+    functions, reexports = parse_source(source)
 
-def test_find_definition_ignores_external_reexports(tmp_path: Path) -> None:
-    """A re-export of another crate resolves to nothing local."""
-    write_tree(
-        tmp_path,
-        {
-            "crates/demo/src/lib.rs": "pub mod api;\n",
-            "crates/demo/src/api.rs": "pub use external_crate::outside;\n",
-        },
+    by_name = {item.name: item for item in functions}
+    assert by_name["hidden_function"].is_hidden is True, (
+        "a multi-line doc(hidden) must cover the function"
     )
-    crate_src = tmp_path / "crates" / "demo" / "src"
-
-    item = find_definition(crate_src, crate_src / "api.rs", "outside")
-
-    assert item is None, "external re-exports must be skipped"
-
-
-def test_public_api_functions_collects_the_crate_root_surface(tmp_path: Path) -> None:
-    """Local root functions and resolved re-exports are public API."""
-    write_tree(
-        tmp_path,
-        {
-            "crates/demo/src/lib.rs": """\
-/// Documented.
-///
-/// ```
-/// demo::documented();
-/// ```
-pub fn documented() {}
-
-/// Undocumented.
-pub fn undocumented() {}
-
-#[doc(hidden)]
-pub fn hidden() {}
-
-pub use api::{documented_again, undocumented_reexport};
-pub use external_crate::outside;
-""",
-            "crates/demo/src/api.rs": """\
-/// Documented again.
-///
-/// ```ignore
-/// demo::documented_again();
-/// ```
-pub fn documented_again() {}
-
-/// Undocumented re-export.
-pub fn undocumented_reexport() {}
-""",
-        },
+    assert by_name["visible"].is_hidden is False, (
+        "a visible function must not inherit hidden state"
     )
-
-    items = public_api_functions(tmp_path)
-
-    assert {item.name for item in items} == {
-        "documented",
-        "undocumented",
-        "documented_again",
-        "undocumented_reexport",
-    }, f"unexpected public API surface: {sorted(item.name for item in items)}"
-    assert all(item.name != "hidden" for item in items), (
-        "doc(hidden) items must not be part of the checked surface"
+    hidden_reexports = [
+        item for item in reexports if item.target.name == "hidden_export"
+    ]
+    assert len(hidden_reexports) == 1, (
+        f"expected one hidden re-export, got: {hidden_reexports}"
     )
-    assert all(item.name != "outside" for item in items), (
-        "external re-exports must not be part of the checked surface"
+    assert hidden_reexports[0].is_hidden is True, (
+        "a multi-line doc(hidden) must cover the re-export"
     )
 
 

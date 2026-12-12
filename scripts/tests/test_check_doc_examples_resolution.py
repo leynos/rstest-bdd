@@ -1,0 +1,188 @@
+"""Resolution and public-surface tests for the documentation example checker.
+
+These tests cover re-export resolution across files and the crate-root surface
+the checker collects. Parsing, masking, and fence detection live in
+``test_check_doc_examples.py``.
+"""
+
+import typing as typ
+
+from doc_examples_resolution import find_definition, public_api_functions
+from doc_examples_test_support import write_tree
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_find_definition_resolves_a_bare_self_reexport(tmp_path: Path) -> None:
+    """``pub use self::name as alias`` resolves to the current file."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\n",
+            "crates/demo/src/api.rs": """\
+/// Original.
+pub fn original() {}
+
+pub use self::original as exported;
+""",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "api.rs", "exported")
+
+    assert item is not None, "a bare self re-export should resolve to its definition"
+    assert item.name == "original", (
+        f"the alias should resolve to the original name, got {item.name}"
+    )
+
+
+def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
+    """A comment, even one containing a semicolon, is whitespace in a use tree."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": """\
+pub mod api;
+pub use api::{
+    // exports; the semicolon must not end the statement
+    exposed,
+};
+""",
+            "crates/demo/src/api.rs": "/// Exposed.\npub fn exposed() {}\n",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "lib.rs", "exposed")
+
+    assert item is not None, "a commented use tree should still resolve its item"
+    assert item.name == "exposed", f"resolved to the wrong item: {item.name}"
+
+
+def test_public_api_functions_expands_glob_reexports(tmp_path: Path) -> None:
+    """A local glob re-export contributes its module's visible functions."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\npub use api::*;\n",
+            "crates/demo/src/api.rs": """\
+/// Exposed.
+pub fn exposed() {}
+
+#[doc(hidden)]
+pub fn hidden() {}
+""",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert {item.name for item in items} == {"exposed"}, (
+        "a glob should contribute only visible functions: "
+        f"{[item.name for item in items]}"
+    )
+
+
+def test_find_definition_follows_reexports(tmp_path: Path) -> None:
+    """A re-export chain resolves to the item's defining source file."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod registry;\n",
+            "crates/demo/src/registry/mod.rs": (
+                "pub use projection_lookup::{find as find_it, lookup};\n"
+            ),
+            "crates/demo/src/registry/projection_lookup.rs": """\
+/// Look up a step.
+pub fn lookup() {}
+
+/// Find a step.
+pub fn find() {}
+""",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+    registry = crate_src / "registry" / "mod.rs"
+
+    item = find_definition(crate_src, registry, "lookup")
+    aliased = find_definition(crate_src, registry, "find_it")
+
+    assert item is not None, "the re-export should resolve to its definition"
+    assert item.path == crate_src / "registry" / "projection_lookup.rs", (
+        f"resolved to the wrong file: {item.path}"
+    )
+    assert item.name == "lookup", f"resolved to the wrong item: {item.name}"
+    assert aliased is not None, "an aliased re-export should resolve"
+    assert aliased.name == "find", (
+        f"aliased re-export resolved to {aliased.name}, expected find"
+    )
+
+
+def test_find_definition_ignores_external_reexports(tmp_path: Path) -> None:
+    """A re-export of another crate resolves to nothing local."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\n",
+            "crates/demo/src/api.rs": "pub use external_crate::outside;\n",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "api.rs", "outside")
+
+    assert item is None, "external re-exports must be skipped"
+
+
+def test_public_api_functions_collects_the_crate_root_surface(tmp_path: Path) -> None:
+    """Local root functions and resolved re-exports are public API."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": """\
+/// Documented.
+///
+/// ```
+/// demo::documented();
+/// ```
+pub fn documented() {}
+
+/// Undocumented.
+pub fn undocumented() {}
+
+#[doc(hidden)]
+pub fn hidden() {}
+
+pub use api::{documented_again, undocumented_reexport};
+pub use external_crate::outside;
+""",
+            "crates/demo/src/api.rs": """\
+/// Documented again.
+///
+/// ```ignore
+/// demo::documented_again();
+/// ```
+pub fn documented_again() {}
+
+/// Undocumented re-export.
+pub fn undocumented_reexport() {}
+""",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert {item.name for item in items} == {
+        "documented",
+        "undocumented",
+        "documented_again",
+        "undocumented_reexport",
+    }, f"unexpected public API surface: {sorted(item.name for item in items)}"
+    assert all(item.name != "hidden" for item in items), (
+        "doc(hidden) items must not be part of the checked surface"
+    )
+    assert all(item.name != "outside" for item in items), (
+        "external re-exports must not be part of the checked surface"
+    )
