@@ -23,8 +23,17 @@ use crate::runner::{
     test_invocation,
 };
 
-/// The document every value in this file names.
+/// The document every value in this file names unless a row says otherwise.
 const PATH: &str = "notes/fold.md";
+
+/// A step document deliberately distinct from [`PATH`].
+///
+/// A frontend may locate a step in one document while the scenario identity
+/// names another — a structured spec importing a prose plan, for example. The
+/// accessors have to keep them apart, so a row below builds exactly that
+/// split; a `scenario_path()` that returned the step's path would pass every
+/// row where the two agree.
+const STEP_PATH: &str = "spec/fold-steps.toml";
 
 /// The scenario identity every outcome carries.
 fn identity() -> ScenarioIdentity { ScenarioIdentity::new(SourcePath::Static(PATH), Some(41)) }
@@ -295,4 +304,55 @@ fn every_status_reports_the_scenario_identity() {
         assert_eq!(outcome.scenario_path(), PATH, "for status {status:?}");
         assert_eq!(outcome.scenario_line(), Some(41), "for status {status:?}");
     }
+}
+
+/// `scenario_path()` names the plan's document, never the step's (SRC-5).
+///
+/// Every other row in this file uses one document for both the identity and
+/// the step location, so an accessor that returned the step's path would pass
+/// them. This row gives the step a different document and asserts both sides:
+/// the scenario identity keeps the plan's path, and the terminal and folded
+/// step sources keep the step's own.
+#[test]
+fn the_scenario_path_is_not_the_step_path() {
+    let source = SourceLocation::new_static(STEP_PATH, 7, Some(2));
+    let error = crate::execution::ExecutionError::StepNotFound {
+        index: 0,
+        keyword: crate::StepKeyword::Given,
+        text: "an undefined step".to_owned(),
+        feature_path: STEP_PATH.to_owned(),
+        scenario_name: "fold".to_owned(),
+    };
+    let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
+        status: ScenarioStatus::Failed,
+        steps: vec![failed_step(Some(&source))],
+        skip: None,
+        failure: Some(ScenarioFailure::step(identity(), 0, error, Some(source))),
+        scenario: identity(),
+    });
+
+    assert_eq!(
+        outcome.scenario_path(),
+        PATH,
+        "the outcome names the plan's document, not the step's",
+    );
+    assert_eq!(
+        outcome.terminal_source().map(SourceLocation::path),
+        Some(STEP_PATH),
+        "the terminal source keeps the step's own document",
+    );
+
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("a failing step must fold to a failure");
+    };
+    assert_eq!(
+        folded.scenario_path(),
+        PATH,
+        "the folded failure names the plan's document, not the step's",
+    );
+    assert_eq!(
+        folded.step_source().map(SourceLocation::path),
+        Some(STEP_PATH),
+        "the folded failure keeps the step's own document",
+    );
 }

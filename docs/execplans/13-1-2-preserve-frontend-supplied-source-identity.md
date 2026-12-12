@@ -393,6 +393,12 @@ conflict in `Decision log`, and escalate.
   toolchain is `nightly-2026-12-02`, so the trybuild snapshot and the local
   gates are re-run under it. Scope against the post-rebase merge-base: 47
   files, 4,444 insertions, 547 deletions, 3,897 net added lines.
+- [x] (2026-12-12) Second formal review round. The review at `9068d12cc`
+  raised a `Testing (Overall)` row (no row separated the scenario document from
+  the step location) and a developer-documentation row (a stale "Not started"
+  line in `Outcomes`). The split-path row and its two mutation controls are
+  recorded in `Artefacts and notes`; the stale line is removed. D31 records the
+  round.
 - [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
   repairs passed the local gates; hosted checks and review convergence are
   recorded on the pull request.
@@ -847,11 +853,12 @@ conflict in `Decision log`, and escalate.
   3,000 by 717 (23.9%). After the rebase onto `3702257b` (D29), the post-rebase
   merge-base is that commit and the re-measured figures are unchanged: 42 files
   and 3,717 net added lines; the second rebase onto `46a64d10` (D30) and the
-  trybuild fixtures bring the current figures to 47 files and 3,897 net added
-  lines, 897 over the line tolerance (29.9%) and seven over the file count.
-  CodeRabbit's review measured 3,043 net lines at an earlier revision; the
-  CodeScene-driven module split and the repair rounds added the remainder. The
-  breach is real and is not explained away: the plan's tolerance was to be
+  trybuild fixtures brought it to 47 files and 3,897 net added lines, and the
+  split-path row adds 60 more. The current measurement is 47 files and 3,957
+  net added lines, 957 over the line tolerance (31.9%) and seven over the file
+  count. CodeRabbit's review measured 3,043 net lines at an earlier revision;
+  the CodeScene-driven module split and the repair rounds added the remainder.
+  The breach is real and is not explained away: the plan's tolerance was to be
   re-measured at every milestone boundary, and the first recorded measurement
   is this one. Decision: escalate to the user in the PR body and the final
   report, and continue delivery under the user's standing instruction to take
@@ -957,6 +964,15 @@ conflict in `Decision log`, and escalate.
   the new merge-base: 47 files, 3,897 net added lines (897 over the 3,000
   tolerance and seven over the file count).
 
+- D31. The second formal review round, at `9068d12cc`. (a) `fold_source` gains
+  `the_scenario_path_is_not_the_step_path`, whose step document differs from
+  the scenario identity; the outcome and the folded failure are both asserted,
+  and two manual mutations (returning the step path from each accessor) failed
+  it, recorded in `Artefacts and notes`. (b) The stale "Not started" line is
+  removed from `Outcomes`; the completed EP-M1..EP-M4 summary and the COMPLETE
+  status remain. (c) The trybuild fixtures added in the previous round remain
+  the compile-time coverage.
+
 ## Outcomes & retrospective
 
 Shipped, across four milestone commits on
@@ -1002,8 +1018,6 @@ private representation should be boxed before Clippy's `result_large_err`
 decides that for it; and a witness that stores "no terminal" as `Option::None`
 cannot be counted as a `TerminalClass::None`, which the instrumented run
 exposed.
-
-Not started. To be completed at each milestone and at close.
 
 ## Context and orientation
 
@@ -1678,6 +1692,26 @@ assertions — a wrong path or line fails every row that compares the whole
 supplied location — so they would be caught by the same oracle. No mutant that
 executed survived.
 
+### Split-path accessor mutation (recorded 2026-12-12)
+
+The `Testing (Overall)` pre-merge check asked for a row that separates the
+scenario document from the step location, because every earlier row used one
+document for both and an accessor returning the step's path passed them.
+`fold_source::the_scenario_path_is_not_the_step_path` now builds a failed
+outcome whose step lives in `spec/fold-steps.toml` and whose identity names
+`notes/fold.md`.
+
+Two manual mutations confirmed the row is load-bearing:
+
+- `ScenarioFailure::scenario_path` returning the step's path when present
+  failed the folded assertion with `left: "spec/fold-steps.toml"`,
+  `right: "notes/fold.md"`.
+- `ScenarioOutcome::scenario_path` falling back to `terminal_source()` failed
+  the outcome assertion with the same left and right values.
+
+Both mutations were reverted. The accessor mutants that cargo-mutants could not
+build remain covered by the recorded red stubs and the manual controls above.
+
 ### EP-M3 property distribution (recorded 2026-12-10)
 
 Under the fixed seed `0x13_01_02` and the pinned 256-case budget, the generator
@@ -1948,3 +1982,9 @@ move #1052); Weave auto-resolved `trybuild_macros.rs`; the trybuild snapshot
 and focused gates are re-run under `nightly-2026-12-02`; and the scope figures
 are refreshed against the new merge-base (D30). Effect on remaining work: the
 hosted lanes and review rerun on the new head.
+
+2026-12-12, revision 19: second formal review round. Changed: a split-path row
+separates the scenario document from the step location, with two manual
+mutation controls recorded; the stale "Not started" line is removed from
+`Outcomes` (D31). Effect on remaining work: the hosted lanes and the review
+rerun on the new head.
