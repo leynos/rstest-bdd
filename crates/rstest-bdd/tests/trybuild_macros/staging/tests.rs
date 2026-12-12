@@ -1,9 +1,12 @@
 //! Snapshot-rendering regression tests for trybuild support.
 
-use camino::Utf8Path;
+use std::{env, io};
+
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs::Dir};
 use rstest::rstest;
 
-use super::snapshots::{apply_snapshot_target_root, snapshot_target_root};
+use super::snapshots::{TARGET_ROOT_SNAPSHOTS, apply_snapshot_target_root, snapshot_target_root};
 
 #[rstest]
 #[case::workspace_target("/workspace/target", "/workspace", "$WORKSPACE/target")]
@@ -51,4 +54,53 @@ fn outside_snapshot_root_uses_native_trybuild_prefix(#[case] original: &str, #[c
     }
 
     assert_eq!(apply_snapshot_target_root(original, target_root), expected);
+}
+
+#[test]
+fn every_snapshot_naming_the_target_root_is_rewritten() -> io::Result<()> {
+    let crate_root = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = Dir::open_ambient_dir(crate_root, ambient_authority())?;
+    let mut snapshots = Vec::new();
+    collect_stderr_files(&dir, Utf8Path::new("tests"), &mut snapshots)?;
+
+    let mut missing = Vec::new();
+    for snapshot in snapshots {
+        let contents = dir.read_to_string(snapshot.as_std_path())?;
+        if contents.contains("$WORKSPACE/target")
+            && !TARGET_ROOT_SNAPSHOTS.contains(&snapshot.as_str())
+        {
+            missing.push(snapshot.into_string());
+        }
+    }
+
+    assert!(
+        missing.is_empty(),
+        concat!(
+            "snapshots naming $WORKSPACE/target need a TARGET_ROOT_SNAPSHOTS entry, ",
+            "otherwise coverage runs compare against the wrong root: {missing:?}"
+        ),
+        missing = missing
+    );
+    Ok(())
+}
+
+fn collect_stderr_files(
+    dir: &Dir,
+    current: &Utf8Path,
+    snapshots: &mut Vec<Utf8PathBuf>,
+) -> io::Result<()> {
+    for entry in dir.read_dir(current.as_std_path())? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else {
+            continue;
+        };
+        let relative = current.join(file_name);
+        if entry.file_type()?.is_dir() {
+            collect_stderr_files(dir, relative.as_path(), snapshots)?;
+        } else if file_name.ends_with(".stderr") {
+            snapshots.push(relative);
+        }
+    }
+    Ok(())
 }

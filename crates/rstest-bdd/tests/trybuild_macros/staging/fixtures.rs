@@ -17,7 +17,7 @@ const FEATURES_AUTO_DIR: &str = "tests/features/auto";
 ///
 /// The source file cannot carry a `.feature` extension because staging reads
 /// every staged feature as text; it is renamed when copied.
-const INVALID_UTF8_SOURCE: &str = "invalid_utf8.feature.bytes";
+const INVALID_UTF8_SOURCE: &str = "invalid_utf8.feature.bin";
 const INVALID_UTF8_STAGED: &str = "invalid_utf8.feature";
 
 /// Returns the path to a macro fixture file, staging support files first.
