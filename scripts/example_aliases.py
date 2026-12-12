@@ -8,8 +8,12 @@ This module collects those names; the policy decides what to report.
 """
 
 import re
+import typing as typ
 
 from rust_source_syntax import facade_members, group_body, group_members
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 # The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
 # member names `self` instead of repeating the crate.
@@ -41,24 +45,14 @@ def facade_aliases(code: str, root_prefix: str) -> set[str]:
         aliases: ``use rstest_bdd as a; use a as b;`` yields both ``a`` and
         ``b``.
     """
-    aliases = _direct_aliases(code, root_prefix)
-    pending = list(aliases)
-    visited = {root_prefix}
-    while pending:
-        prefix = pending.pop()
-        if prefix in visited:
-            continue
-        visited.add(prefix)
-        for alias in _direct_aliases(code, prefix):
-            if alias not in aliases:
-                aliases.add(alias)
-                pending.append(alias)
-    return aliases
+    return _closure({root_prefix}, lambda prefix: _direct_aliases(code, prefix)) - {
+        root_prefix
+    }
 
 
 def _direct_aliases(code: str, prefix: str) -> set[str]:
     """Return the aliases *prefix* is bound to in *code*."""
-    aliases = {match.group(1) for match in _facade_alias_pattern(prefix).finditer(code)}
+    aliases = _direct_step_aliases(code, prefix)
     for member in facade_members(code, prefix):
         match = GROUPED_SELF_ALIAS.match(member.strip())
         if match is not None:
@@ -85,39 +79,45 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         ``use setup as arrange;``.
     """
     prefixes = _module_prefixes(code, root_prefix)
-    aliases = {
+    seed = {
         alias
         for prefix in prefixes
         for member in facade_members(code, prefix)
         for alias in _step_aliases_in(member)
     }
-    pending = list(aliases)
-    visited: set[str] = set()
-    while pending:
-        prefix = pending.pop()
-        if prefix in visited:
-            continue
-        visited.add(prefix)
-        found = _direct_step_aliases(code, prefix)
-        for member in facade_members(code, prefix):
-            found.update(_step_aliases_in(member))
-        for alias in found - aliases:
-            aliases.add(alias)
-            pending.append(alias)
-    return aliases
+    return _closure(seed, lambda prefix: _step_rebindings(code, prefix))
+
+
+def _step_rebindings(code: str, prefix: str) -> set[str]:
+    """Return the names *prefix* can be rebound to, including in a group."""
+    found = _direct_step_aliases(code, prefix)
+    for member in facade_members(code, prefix):
+        found.update(_step_aliases_in(member))
+    return found
 
 
 def _module_prefixes(code: str, root_prefix: str) -> set[str]:
     """Return every local name that can prefix the facade's modules."""
-    prefixes = {root_prefix}
-    pending = [root_prefix]
+    return _closure(
+        {root_prefix},
+        lambda prefix: _direct_aliases(code, prefix) | _prelude_aliases(code, prefix),
+    )
+
+
+def _closure(seed: set[str], expand: cabc.Callable[[str], set[str]]) -> set[str]:
+    """Return every name reachable from *seed* by repeated expansion."""
+    names = set(seed)
+    pending = list(seed)
+    visited: set[str] = set()
     while pending:
-        prefix = pending.pop()
-        found = _direct_aliases(code, prefix) | _prelude_aliases(code, prefix)
-        for alias in found - prefixes:
-            prefixes.add(alias)
-            pending.append(alias)
-    return prefixes
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        for found in expand(name) - names:
+            names.add(found)
+            pending.append(found)
+    return names
 
 
 def _prelude_aliases(code: str, prefix: str) -> set[str]:
@@ -132,15 +132,12 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
 
 def _direct_step_aliases(code: str, prefix: str) -> set[str]:
     """Return the names *prefix* is rebound to by a later use declaration."""
-    pattern = re.compile(
-        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
-        rf"{re.escape(prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
-    )
+    pattern = _rebinding_pattern(prefix)
     return {match.group(1) for match in pattern.finditer(code)}
 
 
-def _facade_alias_pattern(root_prefix: str) -> re.Pattern[str]:
-    """Return the direct facade-alias pattern for *root_prefix*."""
+def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
+    """Return the pattern that rebinds *root_prefix* to another name."""
     return re.compile(
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
         rf"{re.escape(root_prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
