@@ -2965,6 +2965,40 @@ running, so test callers that spawn real builds should enable the feature —
 stays opt-in so fixture crates that depend on this crate do not compile
 `process-wrap` inside the timed tests it protects.
 
+#### Completion and tree termination are separate guarantees
+
+`run_bounded_with_timeout` returns when the *leader* exits, not when its tree
+empties. Three mechanisms keep those facts apart.
+
+- Completion is the leader's own exit status, read from the child beneath the
+  `process-wrap` wrapper. `process-wrap` 10 reports a Windows job-object child
+  as running until every process in the job has exited, so trusting the
+  wrapper's completion rule would let a descendant that outlives its parent
+  turn a finished build into a timeout. Asking the leader's child also avoids a
+  Unix path where the wrapper reaps the leader before its inner
+  `std::process::Child` can report it.
+- Tree termination runs only on the timeout path: `start_kill` signals the Unix
+  process group or terminates the Windows job object, and the adapter polls the
+  leader for at most `REAP_BOUND`.
+- Output collection has its own bound, `DRAIN_GRACE`, from
+  [a bound must bound its own bookkeeping](#a-bound-must-bound-its-own-bookkeeping).
+  A descendant that keeps a pipe write end open delays the call by that grace
+  period and no longer.
+
+On Windows the job object is owned by the `process-wrap` wrapper: it creates
+the child suspended, assigns it to the job, and resumes its threads. The
+dependency floor is load-bearing. Version 9.1.1 returned a job-creation or
+thread-resume error with the child still suspended and never resumed; 10.x
+terminates the child on each of those failure paths instead. Keep the floor
+unless a later release demonstrably keeps that cleanup.
+
+The native proof is
+`crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which
+starts a leader that spawns a descendant, times the call out, and requires both
+process ids to stop. The Unix tests in `nested_cargo_env.rs` remain the
+behavioural baseline for the group kill and for the success-with-lingering-
+descendant path.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
