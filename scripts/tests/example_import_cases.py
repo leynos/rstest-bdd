@@ -264,6 +264,23 @@ mod nested {
 }
 """
 
+MODULE_SCOPED_ALIAS_SOURCE = """\
+mod steps {
+    pub use rstest_bdd::given as setup;
+}
+
+#[steps::setup("a step")]
+fn a_step() {}
+"""
+
+REBOUND_ORDINARY_SOURCE = """\
+use rstest_bdd::given;
+use given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MULTI_PRELUDE_ALIAS_SOURCE = """\
 use rstest_bdd::prelude::{given as setup, when as act};
 

@@ -14,10 +14,12 @@ from rust_source_syntax import facade_members, group_body, group_members
 # The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
 # member names `self` instead of repeating the crate.
 GROUPED_SELF_ALIAS = re.compile(r"^self\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b")
-# A step attribute imported under another name, such as
-# `use rstest_bdd::given as setup;` or `use rstest_bdd::{given as setup};`.
-STEP_MEMBER_ALIAS = re.compile(
-    r"^(?:scenarios|scenario|given|when|then)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+# A step attribute imported under its own name or another name, such as
+# `use rstest_bdd::given;`, `use rstest_bdd::given as setup;`, or the grouped
+# form. Seeding the plain name lets a later `use given as setup;` rebind it.
+STEP_MEMBER = re.compile(
+    r"^(scenarios|scenario|given|when|then)\b"
+    r"(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?"
 )
 
 
@@ -162,5 +164,7 @@ def _step_aliases_in(text: str) -> set[str]:
             for member in group_members(body)
             for alias in _step_aliases_in(member)
         }
-    match = STEP_MEMBER_ALIAS.match(text)
-    return {match.group(1)} if match is not None else set()
+    match = STEP_MEMBER.match(text)
+    if match is None:
+        return set()
+    return {match.group(2) or match.group(1)}

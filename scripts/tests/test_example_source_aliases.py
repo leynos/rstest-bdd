@@ -13,6 +13,7 @@ from example_import_cases import (
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_SELF_ALIAS_SOURCE,
     MODULE_QUALIFIED_ALIAS_SOURCE,
+    MODULE_SCOPED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
@@ -20,6 +21,7 @@ from example_import_cases import (
     PRELUDE_SOURCE,
     RAW_PRELUDE_SOURCE,
     REBOUND_ALIAS_SOURCE,
+    REBOUND_ORDINARY_SOURCE,
     RENAMED_ATTRIBUTE_SOURCE,
     RENAMED_SCENARIO_MACRO_SOURCE,
     SUPER_ALIAS_SOURCE,
@@ -247,6 +249,44 @@ def test_reports_a_super_qualified_alias_use(tmp_path: Path) -> None:
 
     assert any("crate root" in violation for violation in violations), (
         "the super-qualified alias use must not hide the import"
+    )
+
+
+def test_reports_a_module_scoped_alias_use(tmp_path: Path) -> None:
+    """`#[steps::setup(...)]` still selects the source through its alias."""
+    write_example(
+        tmp_path,
+        "module-scoped-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": MODULE_SCOPED_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the module-scoped alias use must not hide the import"
+    )
+
+
+def test_reports_an_ordinary_step_import_rebound(tmp_path: Path) -> None:
+    """`use given as setup;` rebinds an ordinary step import."""
+    write_example(
+        tmp_path,
+        "rebound-ordinary",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": REBOUND_ORDINARY_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the rebound ordinary import must not hide the root import"
     )
 
 
