@@ -62,7 +62,11 @@ def parse_use_tree(text: str, prefix: tuple[str, ...] = ()) -> list[UseTarget]:
         return [] if leaf is None else [leaf]
     head, _, rest = body.partition("{")
     braced = rest.rsplit("}", 1)[0]
-    head_segments = tuple(part for part in head.strip().rstrip(":").split("::") if part)
+    head_segments = tuple(
+        segment.strip()
+        for segment in head.strip().rstrip(":").split("::")
+        if segment.strip()
+    )
     for element in split_top_level(braced):
         targets.extend(parse_use_tree(element, prefix + head_segments))
     return targets

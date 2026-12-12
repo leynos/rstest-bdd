@@ -134,7 +134,9 @@ def _reexported_item(
 ) -> FunctionItem | None:
     """Resolve *requested_name* through one re-export, if it matches."""
     name = reexport.target.alias or reexport.target.name
-    if reexport.is_hidden or name != requested_name:
+    if reexport.is_hidden:
+        return None
+    if reexport.target.name != "*" and name != requested_name:
         return None
     module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
     if module is None:

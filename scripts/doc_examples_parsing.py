@@ -16,7 +16,7 @@ only through a module path are outside this surface.
 import re
 import typing as typ
 
-from doc_examples_masking import brace_delta, mask_source
+from doc_examples_masking import brace_delta, mask_source_with_block_lines
 from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:
@@ -134,7 +134,8 @@ class SourceScanner:
         """Create a scanner for *text*, which was read from *path*."""
         self.path = path
         self.lines = text.splitlines()
-        self.masked = mask_source(text).splitlines()
+        masked, self.block_lines = mask_source_with_block_lines(text)
+        self.masked = masked.splitlines()
         self.functions: list[FunctionItem] = []
         self.reexports: list[ReExport] = []
         self.docs: list[str] = []
@@ -190,6 +191,11 @@ class SourceScanner:
 
     def _consume_documentation(self) -> bool:
         """Consume a doc comment, line comment, or attribute line."""
+        if self.index in self.block_lines and not self._masked_line().strip():
+            # A ``///``-looking line inside an ordinary block comment is
+            # comment content, not documentation for the next item.
+            self.index += 1
+            return True
         original = self.lines[self.index].strip()
         if original.startswith("///"):
             self.docs.append(original[3:])

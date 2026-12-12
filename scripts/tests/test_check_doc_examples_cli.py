@@ -144,6 +144,21 @@ def test_stale_allowlist_entry_exits_one(
     )
 
 
+def test_missing_root_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A repository root that does not exist fails instead of passing vacuously."""
+    missing = tmp_path / "absent"
+
+    exit_code = main(root=missing)
+    captured = capsys.readouterr()
+
+    assert exit_code == 1, f"expected exit 1, got {exit_code}: {captured.err}"
+    assert "repository root is not a directory" in captured.err, (
+        f"missing root diagnostic: {captured.err}"
+    )
+
+
 def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints usage and exits successfully."""
     with pytest.raises(SystemExit) as raised:

@@ -85,6 +85,30 @@ pub fn hidden() {}
     )
 
 
+def test_find_definition_follows_a_named_reexport_through_a_glob(
+    tmp_path: Path,
+) -> None:
+    """A named re-export can resolve through a glob in its module."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\npub use api::exposed;\n",
+            "crates/demo/src/api.rs": (
+                "pub mod implementation;\npub use implementation::*;\n"
+            ),
+            "crates/demo/src/api/implementation.rs": (
+                "/// Exposed.\npub fn exposed() {}\n"
+            ),
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "lib.rs", "exposed")
+
+    assert item is not None, "the glob should resolve the requested name"
+    assert item.name == "exposed", f"resolved to the wrong item: {item.name}"
+
+
 def test_find_definition_follows_reexports(tmp_path: Path) -> None:
     """A re-export chain resolves to the item's defining source file."""
     write_tree(
