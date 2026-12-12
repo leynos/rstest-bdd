@@ -114,20 +114,12 @@ fn a_compiler_replaced_in_place_changes_the_recorded_identity(
     Ok(())
 }
 
-#[test]
-fn a_replacement_changing_only_the_llvm_version_changes_the_identity() -> io::Result<()> {
-    // Cargo hashes the complete `rustc -vV` output. A replacement that keeps
-    // release, commit-hash and host but changes the LLVM version must change
-    // the recorded identity, or the stamp would survive a rebuild Cargo
-    // performs.
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = root.join("rustc");
-    write_script(
-        &compiler,
-        "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
-    )?;
-    let environment = env_from_vars(
+/// The identity of `compiler` probed under an isolated Cargo home.
+///
+/// The target directory is synthetic: the probe never builds, but
+/// [`env_from_vars`] needs an absolute one.
+fn toolchain_environment(root: &Path, compiler: &Path) -> io::Result<NestedCargoEnv> {
+    env_from_vars(
         vec![
             ("RUSTC".into(), compiler.as_os_str().to_os_string()),
             (
@@ -137,26 +129,63 @@ fn a_replacement_changing_only_the_llvm_version_changes_the_identity() -> io::Re
         ],
         Some(&root.join("target")),
         ProfileDestination::Caller,
-    )?;
+    )
+}
 
-    let before = toolchain_identity(&environment, &root)?;
-    write_script(
-        &compiler,
-        "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 19\\n'",
-    )?;
-    let after = toolchain_identity(&environment, &root)?;
+/// The identities before and after replacing the shim at `root/rustc`.
+fn replacement_identities(root: &Path, first: &str, second: &str) -> io::Result<(String, String)> {
+    let compiler = root.join("rustc");
+    write_script(&compiler, first)?;
+    let environment = toolchain_environment(root, &compiler)?;
+    let before = toolchain_identity(&environment, root)?;
+    write_script(&compiler, second)?;
+    let after = toolchain_identity(&environment, root)?;
+    Ok((before, after))
+}
+
+#[rstest]
+#[case::llvm(
+    "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
+    "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 19\\n'",
+    "LLVM version: 18",
+    "LLVM version: 19"
+)]
+#[case::trailing_output(
+    "printf 'release: same\\ncommit-hash: same\\nhost: host\\n'",
+    "printf 'release: same\\ncommit-hash: same\\nhost: host\\n\\n'",
+    "host: host\n",
+    "host: host\n\n"
+)]
+fn a_replacement_changing_one_verbose_detail_changes_the_identity(
+    #[case] first: &str,
+    #[case] second: &str,
+    #[case] first_fragment: &str,
+    #[case] second_fragment: &str,
+) -> io::Result<()> {
+    // Cargo hashes the complete `rustc -vV` output. A replacement that keeps
+    // release, commit-hash and host but changes another reported line — an
+    // LLVM version or trailing output — must change the recorded identity, or
+    // the stamp would survive a rebuild Cargo performs.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+
+    let (before, after) = replacement_identities(&root, first, second)?;
 
     assert!(
-        before.contains("LLVM version: 18"),
-        "the first probe must record the first verbose line: {before}"
+        before.contains(first_fragment),
+        "the first probe must record the first output: {before:?}"
     );
     assert!(
-        after.contains("LLVM version: 19"),
-        "the second probe must record the replacement's verbose line: {after}"
+        after.contains(second_fragment),
+        "the second probe must record the replacement's output: {after:?}"
+    );
+    assert!(
+        !before.contains(second_fragment),
+        "the first output must not already contain the replacement's fragment: {before:?}"
     );
     assert_ne!(
         before, after,
-        "a replacement that changes only a verbose line must change the identity"
+        "a replacement that changes only one verbose detail must change the identity"
     );
     Ok(())
 }
@@ -224,78 +253,26 @@ fn a_configuration_env_value_reaches_the_compiler_probe() -> io::Result<()> {
     Ok(())
 }
 
-#[test]
-fn a_forced_configuration_env_value_overrides_the_child() -> io::Result<()> {
+#[rstest]
+#[case::forced(true, "from-config")]
+#[case::unforced(false, "child")]
+fn a_configuration_env_force_rule_decides_whether_the_child_wins(
+    #[case] force: bool,
+    #[case] expected: &str,
+) -> io::Result<()> {
+    // Cargo's `[env]` rule: `force = true` overrides a value the child already
+    // receives, while a value without force yields to it. The probe must
+    // report whichever value Cargo applies, not the one the table happens to
+    // spell.
     let directory = tempfile::tempdir()?;
     let root = fs::canonicalize(directory.path())?;
     let compiler = environment_compiler(&root)?;
-    write_probe_env(&root, "from-config", true)?;
+    write_probe_env(&root, "from-config", force)?;
 
     let identity = identity_with_probe(&root, &compiler, Some("child"))?;
     assert!(
-        identity.contains("release: from-config"),
-        "force = true must override the child's value: {identity}"
-    );
-    Ok(())
-}
-
-#[test]
-fn an_unforced_configuration_env_value_yields_to_the_child() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = environment_compiler(&root)?;
-    write_probe_env(&root, "from-config", false)?;
-
-    let identity = identity_with_probe(&root, &compiler, Some("child"))?;
-    assert!(
-        identity.contains("release: child"),
-        "a value without force must leave the child's value in place: {identity}"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_replacement_changing_only_trailing_output_changes_the_identity() -> io::Result<()> {
-    // Cargo hashes the raw stdout. One trailing newline and two must therefore
-    // compose different identities, or the stamp could survive a change
-    // Cargo's fingerprint notices.
-    let directory = tempfile::tempdir()?;
-    let root = fs::canonicalize(directory.path())?;
-    let compiler = root.join("rustc");
-    write_script(
-        &compiler,
-        "printf 'release: same\\ncommit-hash: same\\nhost: host\\n'",
-    )?;
-    let environment = env_from_vars(
-        vec![
-            ("RUSTC".into(), compiler.as_os_str().to_os_string()),
-            (
-                "CARGO_HOME".into(),
-                root.join("cargo-home").into_os_string(),
-            ),
-        ],
-        Some(&root.join("target")),
-        ProfileDestination::Caller,
-    )?;
-
-    let before = toolchain_identity(&environment, &root)?;
-    write_script(
-        &compiler,
-        "printf 'release: same\\ncommit-hash: same\\nhost: host\\n\\n'",
-    )?;
-    let after = toolchain_identity(&environment, &root)?;
-
-    assert!(
-        before.ends_with('\n') && !before.ends_with("\n\n"),
-        "the first identity must keep one trailing newline: {before:?}"
-    );
-    assert!(
-        after.ends_with("\n\n"),
-        "the second identity must keep both trailing newlines: {after:?}"
-    );
-    assert_ne!(
-        before, after,
-        "trailing output must be part of the recorded identity"
+        identity.contains(&format!("release: {expected}")),
+        "force = {force} must determine the value the probe reports: {identity}"
     );
     Ok(())
 }

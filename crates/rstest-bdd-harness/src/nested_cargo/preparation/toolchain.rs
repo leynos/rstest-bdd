@@ -116,12 +116,11 @@ fn identity_with(
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
     let selected = select(scene.environment, scene.working_directory)?;
-    let cargo = probe(CARGO, cargo, scene, &[], deadline)?;
+    let cargo = probe(&Probe::new(CARGO, cargo), scene, &[], deadline)?;
     // Cargo applies the merged `[env]` configuration to the `rustc -vV`
     // invocation it fingerprints; the probe must see the same environment.
     let compiler = probe(
-        RUSTC,
-        &selected.compiler,
+        &Probe::new(RUSTC, &selected.compiler),
         scene,
         &selected.environment,
         deadline,
@@ -150,6 +149,23 @@ struct Scene<'a> {
     environment: &'a NestedCargoEnv,
     /// The directory the nested build runs in.
     working_directory: &'a Path,
+}
+
+/// One program to probe.
+///
+/// The label and the executable always travel together: the label names the
+/// probe in diagnostics, and pairing them keeps a call site from labelling one
+/// executable with the other's name.
+struct Probe<'a> {
+    /// The label naming this probe in errors.
+    label: &'static str,
+    /// The executable to invoke with `-vV`.
+    executable: &'a Path,
+}
+
+impl<'a> Probe<'a> {
+    /// A probe of `executable`, named `label` in diagnostics.
+    fn new(label: &'static str, executable: &'a Path) -> Self { Self { label, executable } }
 }
 
 /// Run one `-vV` probe under `scene`.
@@ -184,16 +200,15 @@ struct Scene<'a> {
 /// and the caller has already filtered out entries whose `force` rule leaves
 /// the child's value in place.
 fn probe(
-    program: &'static str,
-    executable: &Path,
+    probe: &Probe<'_>,
     scene: &Scene<'_>,
     extra_environment: &[(OsString, OsString)],
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
     // Resolved before the command is built, so a spent budget reports the
     // deadline rather than spawning a process with no time to run.
-    let bound = probe_bound(deadline, program)?;
-    let mut command = Command::new(executable);
+    let bound = probe_bound(deadline, probe.label)?;
+    let mut command = Command::new(probe.executable);
     command.arg("-vV");
     // Started in a directory that exists on the cold run as well as every warm
     // one; see [`probe_directory`] for why the inherited directory is not it.
@@ -215,8 +230,9 @@ fn probe(
         io::Error::new(
             error.kind(),
             format!(
-                "cannot run `{program} -vV` at {}: {error}",
-                executable.display()
+                "cannot run `{} -vV` at {}: {error}",
+                probe.label,
+                probe.executable.display()
             ),
         )
     })?;
@@ -224,12 +240,13 @@ fn probe(
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "`{program} -vV` at {} did not print UTF-8: {error}",
-                executable.display()
+                "`{} -vV` at {} did not print UTF-8: {error}",
+                probe.label,
+                probe.executable.display()
             ),
         )
     })?;
-    identity_from(program, output.status.success(), &stdout)
+    identity_from(probe.label, output.status.success(), &stdout)
 }
 
 /// The directory a `-vV` probe runs in.
