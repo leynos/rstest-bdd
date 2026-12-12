@@ -7,7 +7,11 @@ parsing; resolution of the resulting paths to source files lives in
 ``doc_examples_parsing``.
 """
 
+import re
 import typing as typ
+
+ALIAS_RE = re.compile(r"\s+as\s+")
+ALIAS_PART_COUNT = 2
 
 
 class UseTarget(typ.NamedTuple):
@@ -45,11 +49,11 @@ def parse_use_leaf(element: str, prefix: tuple[str, ...]) -> UseTarget | None:
     body = element.strip()
     if not body:
         return None
-    head, separator, alias_text = body.partition(" as ")
-    segments = tuple(part.strip() for part in head.split("::") if part.strip())
+    parts = ALIAS_RE.split(body, maxsplit=1)
+    segments = tuple(part.strip() for part in parts[0].split("::") if part.strip())
     if not segments:
         return None
-    alias = alias_text.strip() if separator else None
+    alias = parts[1].strip() if len(parts) == ALIAS_PART_COUNT else None
     return UseTarget(module=prefix + segments[:-1], name=segments[-1], alias=alias)
 
 

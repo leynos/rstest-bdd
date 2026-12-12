@@ -76,8 +76,7 @@ def has_fenced_example(docs: cabc.Sequence[str]) -> bool:
             # A backtick fence's info string cannot contain backticks. A line
             # such as ```value``` is an inline span, not an opening fence.
             continue
-        if _has_closing_fence(lines, index, fence):
-            return True
+        return _has_closing_fence(lines, index, fence)
     return False
 
 
@@ -129,6 +128,12 @@ def function_name(line: str) -> str | None:
     """Return the name of a public function definition, if *line* is one."""
     match = FUNCTION_RE.match(line)
     return None if match is None else match.group(1)
+
+
+def _after_attribute(line: str) -> str:
+    """Return the text following an attribute's closing bracket."""
+    _, separator, remainder = line.rpartition("]")
+    return remainder if separator else ""
 
 
 class SourceScanner:
@@ -219,8 +224,33 @@ class SourceScanner:
         if masked.startswith("#["):
             attribute_lines, self.index = collect_until(self.masked, self.index, "]")
             self.attributes.extend(attribute_lines)
+            remainder = _after_attribute(attribute_lines[-1])
+            if remainder.strip():
+                self._scan_inline_item(remainder.strip())
             return True
         return False
+
+    def _scan_inline_item(self, text: str) -> None:
+        """Record an item that follows an attribute on the same line."""
+        hidden = DOC_HIDDEN_RE.search(" ".join(self.attributes)) is not None
+        name = function_name(text)
+        if name is not None:
+            self.functions.append(
+                FunctionItem(
+                    path=self.path,
+                    name=name,
+                    docs=tuple(self.docs),
+                    is_hidden=hidden,
+                )
+            )
+            self.depth = max(0, self.depth + brace_delta(text))
+            return
+        if PREFIXED_USE_RE.match(text):
+            use_tree = PREFIXED_USE_RE.sub("", text, count=1)
+            self.reexports.extend(
+                ReExport(path=self.path, target=target, is_hidden=hidden)
+                for target in parse_use_tree(use_tree)
+            )
 
     def _record_function(self, name: str | None, *, hidden: bool) -> None:
         """Record a module-scope function and advance past its line."""
