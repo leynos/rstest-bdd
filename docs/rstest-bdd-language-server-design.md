@@ -950,16 +950,31 @@ feature step locations.
 - Pattern matching uses the compiled regex from `rstest-bdd-patterns`, ensuring
   consistency with the runtime.
 
+**Technology choices:**
+
+- **line-index** — rust-analyzer's crate for byte-offset to line/column
+  conversion with UTF-16 support; cached on `FeatureFileIndex` to avoid
+  rescanning feature source on every request.
+
 **Span conversion:**
 
 The handler converts `gherkin::Span` (byte offsets) to `lsp::Range` (0-based
-line/column) by scanning the source text. A utility module (`handlers/util.rs`)
-provides `gherkin_span_to_lsp_range()` for this purpose. The inverse function
-`lsp_position_to_byte_offset()` converts LSP positions back to byte offsets for
-feature file position matching. The scanned text is the `FeatureFileIndex`
-source captured when the file was indexed, never a fresh disk read: the cached
-copy already matches the indexed spans, and re-reading would bypass the
-`WorkspaceRoot` capability and could observe text newer than the index.
+line/column) through a `line-index` `LineIndex` cached on `FeatureFileIndex`.
+The index is built once from the normalized feature source and replaced when
+the feature is reindexed, so navigation and diagnostic requests do not rescan
+the source and never re-read the file from disk. Sources of `u32::MAX` bytes or
+more cannot be indexed by `line-index` 0.1.2: feature indexing returns
+`FeatureIndexError::SourceTooLarge`, any retained index for the file is dropped
+together with its diagnostics, and the source-taking adapters fall back to a
+linear scan. Columns are UTF-16 code units, matching the LSP
+`Position::character` convention. Columns past the end of a line clamp to the
+line's content end, excluding a trailing `\n` or `\r\n` terminator; positions
+past the end of the text clamp to the end of the text, and a column inside a
+surrogate pair snaps forward to the next character boundary. A utility module
+(`handlers/util/mod.rs`) provides `span_to_lsp_range()` and
+`position_to_byte_offset()` for cached conversions, with
+`gherkin_span_to_lsp_range()` and `lsp_position_to_byte_offset()` retained as
+source-taking adapters for tests and doctests.
 
 **Testing:**
 

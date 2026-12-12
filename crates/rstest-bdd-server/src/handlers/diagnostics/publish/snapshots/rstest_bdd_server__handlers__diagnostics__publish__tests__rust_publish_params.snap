@@ -1,5 +1,5 @@
 ---
-source: crates/rstest-bdd-server/src/handlers/diagnostics/publish.rs
+source: crates/rstest-bdd-server/src/handlers/diagnostics/publish/tests.rs
 expression: params
 ---
 PublishDiagnosticsParams {

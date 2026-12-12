@@ -268,6 +268,11 @@ impl ServerState {
         self.feature_indices.insert(index.path.clone(), index);
     }
 
+    /// Remove the cached index for a `.feature` file, if present.
+    pub fn remove_feature_index(&mut self, path: &Path) -> Option<FeatureFileIndex> {
+        self.feature_indices.remove(path)
+    }
+
     /// Retrieve the cached index for a `.feature` file, if present.
     #[must_use]
     pub fn feature_index(&self, path: &Path) -> Option<&FeatureFileIndex> {

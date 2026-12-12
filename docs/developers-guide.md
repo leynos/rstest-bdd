@@ -4819,7 +4819,7 @@ compares the path's final extension against `ext` (supplied without a leading
 dot) using ASCII case-insensitive equality, and returns `false` for paths with
 no extension.
 
-- **Ownership:** the helper lives in `handlers/util.rs` and is owned by the
+- **Ownership:** the helper lives in `handlers/util/mod.rs` and is owned by the
   language-server handler layer.
 - **Permitted call-sites:** any LSP handler that needs to distinguish `.rs`
   from `.feature` paths (definition, implementation, text-document save, and
@@ -4833,6 +4833,30 @@ no extension.
 Invariants (ASCII-case insensitivity, rejection of differing extensions, and
 behaviour for missing, repeated, and trailing dots) are pinned by the property
 suite in `crates/rstest-bdd-server/tests/has_extension_props.rs`.
+
+### Cached feature line indexing
+
+`FeatureFileIndex::line_index` is a `line-index` `LineIndex` built from the
+same normalized text as `FeatureFileIndex::source`. Navigation and diagnostic
+handlers pass the cached index to `span_to_lsp_range`, and the cached index
+plus the source text to `position_to_byte_offset`, rather than rescanning the
+source.
+
+- **Dependency:** `line-index` 0.1.2, the rust-analyzer line index. It asserts
+  that the indexed text is shorter than `u32::MAX` bytes.
+- **Size boundary:** `MAX_LINE_INDEX_SOURCE_LEN` records that limit. The
+  entry points compute the normalized length without copying and reject sources
+  at or above it with `FeatureIndexError::SourceTooLarge` before normalization
+  or parsing; `index_feature_text` re-checks before parsing. On that error the
+  save pipeline removes any previous index for the path and clears its
+  diagnostics, so navigation cannot resolve stale steps.
+- **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
+  `lsp_position_to_byte_offset`) build a temporary index for conforming
+  sources, and use a linear scan for larger sources. Both paths count UTF-16
+  code-unit columns, snap a column inside a surrogate pair forward, and clamp
+  past a line's content end or the end of the text.
+- **Terminators:** a trailing `\n` or `\r\n` is excluded from a line's content
+  end when clamping a column.
 
 ### Navigation handler template: `run_navigation_handler`
 
@@ -5313,8 +5337,10 @@ normalization before parsing.
 
 Navigation reads must use the retained index rather than the filesystem.
 `FeatureFileIndex::source` holds the same normalized text the indexer parsed,
-so every handler that maps an indexed span back to an LSP range — including
-`handlers/definition.rs` — converts against `feature_index.source`. A re-read
+and `FeatureFileIndex::line_index` is the cached line index built from that
+text. Navigation and diagnostic span conversions use `feature_index.line_index`;
+`feature_index.source` remains the text the index was built from and is passed
+alongside it only where a conversion needs the terminator bytes. A re-read
 would step outside the `WorkspaceRoot` boundary and could observe text newer
 than the indexed steps, shifting the reported ranges away from the spans they
 describe.
@@ -5382,8 +5408,9 @@ must not become metric labels.
 `operation` is `feature` or `rust`. A successful save records `success`; a Rust
 result also records one `recoverable-diagnostic` outcome per diagnostic.
 Feature failures use `workspace-root-unavailable`, `workspace-boundary-failure`,
-`non-utf8-path`, `read-failure`, `parse-failure`, or `docstring-span-failure`.
-Rust failures use `read-failure` or `parse-failure`. Keep new outcomes in the
+`non-utf8-path`, `read-failure`, `parse-failure`, `docstring-span-failure`, or
+`source-too-large` (mapped from `FeatureIndexError::SourceTooLarge`). Rust
+failures use `read-failure` or `parse-failure`. Keep new outcomes in the
 corresponding exhaustive mapping and preserve the two-label shape.
 Recorder-backed tests in `handlers/text_document.rs` pin the metric name,
 labels, and representative outcomes.

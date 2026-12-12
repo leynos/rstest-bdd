@@ -174,3 +174,110 @@ fn table_docstring_validation(
         );
     }
 }
+
+#[rstest]
+fn table_diagnostic_ranges_use_utf16_columns(scenario_builder: ScenarioBuilder) {
+    let feature = concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given hello 😀 step\n",
+        "      | col |\n",
+        "      | val |\n",
+    );
+    let rust = concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"hello 😀 step\")]\n",
+        "fn hello_step() {}\n",
+    );
+    let TestScenario { dir, state } = scenario_builder
+        .with_feature("test.feature", feature)
+        .with_rust_steps("steps.rs", rust)
+        .build();
+
+    let diagnostics = compute_table_docstring_diagnostics(&state, &dir, "test.feature");
+    let ranges: Vec<_> = diagnostics
+        .iter()
+        .map(|diag| {
+            (
+                diag.range.start.line,
+                diag.range.start.character,
+                diag.range.end.line,
+                diag.range.end.character,
+            )
+        })
+        .collect();
+    assert_eq!(
+        ranges,
+        [(3, 6, 5, 0)],
+        concat!(
+            "the table diagnostic should span the table block, whose gherkin ",
+            "span includes the final row's newline"
+        )
+    );
+
+    let step_range = step_range(&state, &dir);
+    assert_eq!(
+        step_range,
+        (2, 4, 2, 23),
+        "the step range should count the emoji as two UTF-16 code units"
+    );
+}
+
+#[rstest]
+fn docstring_diagnostic_ranges_use_utf16_columns(scenario_builder: ScenarioBuilder) {
+    let feature = concat!(
+        "Feature: test\n",
+        "  Scenario: s\n",
+        "    Given hello 😀 step\n",
+        "      \"\"\"\n",
+        "      content\n",
+        "      \"\"\"\n",
+    );
+    let rust = concat!(
+        "use rstest_bdd_macros::given;\n\n",
+        "#[given(\"hello 😀 step\")]\n",
+        "fn hello_step() {}\n",
+    );
+    let TestScenario { dir, state } = scenario_builder
+        .with_feature("test.feature", feature)
+        .with_rust_steps("steps.rs", rust)
+        .build();
+
+    let diagnostics = compute_table_docstring_diagnostics(&state, &dir, "test.feature");
+    let ranges: Vec<_> = diagnostics
+        .iter()
+        .map(|diag| {
+            (
+                diag.range.start.line,
+                diag.range.start.character,
+                diag.range.end.line,
+                diag.range.end.character,
+            )
+        })
+        .collect();
+    assert_eq!(
+        ranges,
+        [(3, 0, 5, 9)],
+        "the docstring diagnostic should span the delimited block"
+    );
+}
+
+/// Return the cached span range of the single step in a feature file.
+fn step_range(state: &ServerState, dir: &TempDir) -> (u32, u32, u32, u32) {
+    use rstest_bdd_server::handlers::util::span_to_lsp_range;
+
+    let path = dir.path().join("test.feature");
+    let Some(feature_index) = state.feature_index(&path) else {
+        panic!("feature index should exist for {}", path.display());
+    };
+    let Some(step) = feature_index.steps.first() else {
+        panic!("the feature should contain one step");
+    };
+    let range = span_to_lsp_range(&feature_index.line_index, step.span);
+    (
+        range.start.line,
+        range.start.character,
+        range.end.line,
+        range.end.character,
+    )
+}

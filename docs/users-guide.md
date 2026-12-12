@@ -4172,7 +4172,12 @@ The language server provides the following capabilities:
   a warning, and the server continues without failing.
 - **Feature indexing (on save)**: Parses saved `.feature` files using the
   `gherkin` parser and records steps, doc strings, data tables, and Examples
-  header columns with byte offsets. Parse failures are logged.
+  header columns with byte offsets. Parse failures are logged. Feature sources
+  of `u32::MAX` bytes or more (just under 4 GiB) are not indexed; the rejection
+  is logged and no index is retained for that file, so navigation and
+  diagnostics do not apply to it. A non-zero column on a final empty line
+  clamps to the end of the text, and a column past a line's content clamps
+  before its `\n` or `\r\n` terminator.
 - **Rust step indexing (on save)**: Parses saved `.rs` files with `syn` and
   records `#[given]`, `#[when]`, and `#[then]` functions, including the step
   keyword, pattern string (including inferred patterns when the attribute has

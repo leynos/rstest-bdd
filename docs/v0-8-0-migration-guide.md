@@ -8,17 +8,23 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
   affected by the configuration-conflict check.
 - Embedders that call the removed `ServerState` workspace-lifecycle accessors
   must move to the lifecycle accessors or to `handle_initialise` at startup.
+- Embedders that construct `indexing::FeatureFileIndex` literally or match
+  `indexing::FeatureIndexError` exhaustively are affected by the feature-index
+  API additions.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
 
-| Priority           | Area                        | What to do                                                                               |
-| ------------------ | --------------------------- | ---------------------------------------------------------------------------------------- |
-| Required           | `cargo-bdd` configuration   | Remove a `__`-nested key under a boolean field or remove the scalar.                     |
-| Required if called | `ServerState` task access   | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors. |
-| Required if called | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
-| Required if called | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
-| Optional           | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
+| Priority                         | Area                                     | What to do                                                                                                                                                                  |
+| -------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required                         | `cargo-bdd` configuration                | Remove a `__`-nested key under a boolean field or remove the scalar.                                                                                                        |
+| Required if called               | `ServerState` task access                | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors.                                                                                    |
+| Required if called               | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
+| Required if called               | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
+| Optional                         | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
+| Required if matched exhaustively | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
+| Required if constructed          | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
+| Optional                         | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -108,12 +114,65 @@ startup folders through `rstest_bdd_server::handlers::handle_initialise`, whose
 returns `ServerError::AlreadyInitialised` when the server has already been
 initialized, so call it once during startup and treat a repeat as an error.
 
+## 3. Update `rstest-bdd-server` feature-index embedders
+
+The feature index now carries a cached `line_index`, and the indexing entry
+points reject sources that the index cannot represent.
+
+### 3.1 Add an arm for `FeatureIndexError::SourceTooLarge`
+
+`indexing::index_feature_source` returns
+`FeatureIndexError::SourceTooLarge { len, max }` when the normalized source is
+`u32::MAX` bytes or more. Exhaustive `match` expressions over
+`FeatureIndexError` must add an arm, or a wildcard, for this variant. The error
+is raised before parsing and before the index retains its source copy.
+
+### 3.2 Stop constructing `FeatureFileIndex` with struct-literal syntax
+
+`FeatureFileIndex` gains a public `line_index` field, built from the same
+normalized source as `source`. Construct the index through
+`indexing::index_feature_source(path, source)`; struct-literal construction
+elsewhere no longer compiles. Treat `line_index` as a derived cache and rebuild
+it with the rest of the index rather than mutating it independently.
+
+### 3.3 Expect the position-clamping changes
+
+`handlers::util::lsp_position_to_byte_offset` and
+`handlers::util::gherkin_span_to_lsp_range` now clamp:
+
+- a non-zero column on a final empty line to the end of the text, rather than
+  the start of the text;
+- a column past a CRLF line's content to before the `\r`, rather than between
+  the `\r` and the `\n`.
+
+`handlers::util::span_to_lsp_range` and
+`handlers::util::position_to_byte_offset` apply the same rules through a cached
+`LineIndex`.
+
+### 3.4 Expect oversized sources to be rejected
+
+`indexing::index_feature_source` rejects a source whose normalized length is
+`u32::MAX` bytes or more with `FeatureIndexError::SourceTooLarge`. The check
+runs before parsing and before normalization copies the text, so a source that
+`line-index` 0.1.2 cannot represent is never indexed.
+
+### 3.5 Optionally adopt the new helpers
+
+The following public items are new and optional:
+
+- `handlers::util::span_to_lsp_range` and
+  `handlers::util::position_to_byte_offset` for cached conversions.
+- `util::MAX_LINE_INDEX_SOURCE_LEN` for the size boundary.
+- `ServerState::remove_feature_index` for dropping a stale feature index.
+
 ## What does not need to change
 
 - The `rstest-bdd-lsp` command-line flags, help text, precedence, and
   no-configuration output are unchanged.
 - The language server's diagnostics, navigation, and deferred-save replay are
   unchanged.
+- `.feature` files and step definitions need no changes; the clamping changes
+  affect only embedders that convert LSP positions or spans directly.
 - The four `cargo-bdd` boolean flags keep their names, help text, and
   precedence.
 - A relative or drive-less rooted `HOME` or `USERPROFILE` is still resolved
@@ -132,6 +191,12 @@ initialized, so call it once during startup and treat a repeat as an error.
       lifecycle accessors.
 - [ ] Move startup folder selection to `handlers::handle_initialise`, or remove
       the `set_workspace_folders` call.
+- [ ] Add a wildcard arm for `FeatureIndexError::SourceTooLarge` if you match
+      `FeatureIndexError` exhaustively.
+- [ ] Replace struct-literal `FeatureFileIndex` construction with
+      `indexing::index_feature_source`.
+- [ ] Check position or span conversions that relied on the previous
+      final-empty-line or CRLF clamping.
 - [ ] Re-run the command or embedding that previously used the removed API.
 
 ## Common errors and fixes
@@ -140,6 +205,12 @@ initialized, so call it once during startup and treat a repeat as an error.
   `skipped` conflicts: found object and string``
   - **Fix:** Remove the `CARGO_BDD_CMDS_STEPS_SKIPPED__NESTED` key, or remove
     the scalar as described in step 1.
+- **Error:** `missing field line_index in initializer of FeatureFileIndex`
+  - **Fix:** Build the index through `indexing::index_feature_source` as
+    described in step 3.2.
+- **Error:** `non-exhaustive patterns: FeatureIndexError::SourceTooLarge { .. }
+  not covered`
+  - **Fix:** Add the missing arm or a wildcard as described in step 3.1.
 - **Error:** `server already initialised`
   - **Fix:** Call `handlers::handle_initialise` once during startup. If startup
     folders change, restart the server instead of calling it again.

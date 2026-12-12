@@ -3,6 +3,7 @@
 use std::{borrow::Cow, ops::Range, path::PathBuf};
 
 use gherkin::{GherkinEnv, StepType};
+use line_index::LineIndex;
 
 use super::{
     FeatureFileIndex,
@@ -82,6 +83,11 @@ pub fn index_feature_source(
     path: PathBuf,
     source: &str,
 ) -> Result<FeatureFileIndex, FeatureIndexError> {
+    // Reject an oversized source before normalization copies it.
+    check_source_len(
+        normalized_source_len(source),
+        crate::util::MAX_LINE_INDEX_SOURCE_LEN,
+    )?;
     let source = normalize_source_text(source);
     index_feature_text(path, FeatureSource::new(source.as_ref()))
 }
@@ -98,6 +104,12 @@ pub(crate) fn index_feature_source_owned(
     path: PathBuf,
     mut source: String,
 ) -> Result<FeatureFileIndex, FeatureIndexError> {
+    // Reject an oversized source before the missing-newline append can
+    // reallocate and copy it.
+    check_source_len(
+        normalized_source_len(&source),
+        crate::util::MAX_LINE_INDEX_SOURCE_LEN,
+    )?;
     if !source.ends_with('\n') {
         source.push('\n');
     }
@@ -109,6 +121,22 @@ fn index_feature_text(
     path: PathBuf,
     source: FeatureSource<'_>,
 ) -> Result<FeatureFileIndex, FeatureIndexError> {
+    index_feature_text_with_limit(path, source, crate::util::MAX_LINE_INDEX_SOURCE_LEN)
+}
+
+/// Parse and index normalized feature text with an explicit source-size limit.
+///
+/// The limit is a parameter so tests can exercise the guard without allocating
+/// a multi-gigabyte source.
+fn index_feature_text_with_limit(
+    path: PathBuf,
+    source: FeatureSource<'_>,
+    max_source_len: usize,
+) -> Result<FeatureFileIndex, FeatureIndexError> {
+    // Reject unindexable sources before parsing or copying them, so an
+    // oversized invalid source reports the size limit rather than a parse
+    // failure.
+    check_source_len(source.as_str().len(), max_source_len)?;
     let feature = gherkin::Feature::parse(source.as_str(), GherkinEnv::default())?;
 
     let mut steps = Vec::new();
@@ -147,9 +175,16 @@ fn index_feature_text(
 
     let example_columns = extract_example_columns(source, &feature);
 
+    // Retain the exact normalized text used for parsing and build the line
+    // index from that same buffer, so cached conversions cannot drift from the
+    // spans recorded during indexing.
+    let source_text = source.as_str().to_owned();
+    let line_index = LineIndex::new(&source_text);
+
     Ok(FeatureFileIndex {
         path,
-        source: source.as_str().to_owned(),
+        source: source_text,
+        line_index,
         steps,
         example_columns,
         scenario_outlines,
@@ -231,6 +266,30 @@ fn process_rule(
             last_primary,
         },
     )
+}
+
+/// Reject source lengths that the line index cannot represent.
+///
+/// `line-index` 0.1.2 asserts that the indexed text is shorter than
+/// `u32::MAX`; indexing a longer source would panic instead of returning a
+/// recoverable error.
+fn check_source_len(len: usize, max: usize) -> Result<(), FeatureIndexError> {
+    if len >= max {
+        return Err(FeatureIndexError::SourceTooLarge { len, max });
+    }
+    Ok(())
+}
+
+/// Return the source length after the trailing-newline normalization.
+///
+/// The length is computed without copying, so the entry points can reject an
+/// oversized source before normalization allocates.
+fn normalized_source_len(source: &str) -> usize {
+    if source.ends_with('\n') {
+        source.len()
+    } else {
+        source.len().saturating_add(1)
+    }
 }
 
 /// Ensure feature source text ends with a newline for stable span scanning.

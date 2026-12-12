@@ -11,7 +11,7 @@ use std::{path::Path, sync::Arc};
 
 use super::{CODE_UNIMPLEMENTED_STEP, CODE_UNUSED_STEP_DEFINITION, DIAGNOSTIC_SOURCE};
 use crate::{
-    handlers::util::gherkin_span_to_lsp_range,
+    handlers::util::span_to_lsp_range,
     indexing::{CompiledStepDefinition, FeatureFileIndex, IndexedStep},
     lsp::{Diagnostic, DiagnosticSeverity, Range},
     server::ServerState,
@@ -71,7 +71,7 @@ pub(super) fn build_step_diagnostic(
 ) -> Diagnostic {
     let range = spec
         .custom_range
-        .unwrap_or_else(|| gherkin_span_to_lsp_range(&feature_index.source, step.span));
+        .unwrap_or_else(|| span_to_lsp_range(&feature_index.line_index, step.span));
 
     Diagnostic {
         range,
