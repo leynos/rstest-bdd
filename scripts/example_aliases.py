@@ -197,21 +197,36 @@ def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern
 
 def _step_aliases_in(text: str) -> set[str]:
     """Return the step aliases declared by one use-tree member."""
-    text = text.strip().removeprefix("r#")
-    if text.startswith("prelude"):
-        rest = text[len("prelude") :].lstrip()
-        if not rest.startswith("::"):
-            return set()
-        text = rest[2:].lstrip().removeprefix("r#")
-    if text.startswith("{"):
-        body = group_body(text)
-        if body is None:
-            return set()
-        return {
-            alias
-            for member in group_members(body)
-            for alias in _step_aliases_in(member)
-        }
+    member = _after_prelude(text.strip().removeprefix("r#"))
+    if member is None:
+        return set()
+    if member.startswith("{"):
+        return _group_aliases(member)
+    return _declared_alias(member)
+
+
+def _after_prelude(text: str) -> str | None:
+    """Return the member below a ``prelude::`` prefix, or *text* itself."""
+    if not text.startswith("prelude"):
+        return text
+    rest = text[len("prelude") :].lstrip()
+    if not rest.startswith("::"):
+        return None
+    return rest[2:].lstrip().removeprefix("r#")
+
+
+def _group_aliases(text: str) -> set[str]:
+    """Return the step aliases declared by a grouped use-tree member."""
+    body = group_body(text)
+    if body is None:
+        return set()
+    return {
+        alias for member in group_members(body) for alias in _step_aliases_in(member)
+    }
+
+
+def _declared_alias(text: str) -> set[str]:
+    """Return the step alias a single member declares."""
     match = STEP_MEMBER.match(text)
     if match is None:
         return set()
