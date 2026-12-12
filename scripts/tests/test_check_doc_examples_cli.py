@@ -8,7 +8,7 @@ parsing helpers have their own tests in ``test_check_doc_examples.py``.
 import typing as typ
 
 import pytest
-from check_doc_examples import main
+from check_doc_examples import app, main
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -161,7 +161,7 @@ def test_missing_root_exits_one(
 def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints usage and exits successfully."""
     with pytest.raises(SystemExit) as raised:
-        main(("--help",))
+        app(["--help"])
 
     captured = capsys.readouterr()
 

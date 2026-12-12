@@ -34,11 +34,11 @@ The allowlist is a burn-down ledger: when an item gains an example, delete its
 entry in the same change. Prefer writing the example over extending the list.
 """
 
-import argparse
 import sys
 import typing as typ
 from pathlib import Path
 
+import cyclopts
 from doc_examples_parsing import has_fenced_example
 from doc_examples_resolution import identify, public_api_functions
 
@@ -91,23 +91,19 @@ def _report_group(heading: str, entries: cabc.Sequence[str], advice: str) -> Non
     print(advice, file=sys.stderr)
 
 
-def parse_root(argv: cabc.Sequence[str] | None) -> Path | None:
-    """Parse the optional repository root from the command line."""
-    parser = argparse.ArgumentParser(description=DESCRIPTION)
-    parser.add_argument(
-        "root",
-        nargs="?",
-        type=Path,
-        default=None,
-        help="repository root (defaults to the directory containing this script)",
-    )
-    return parser.parse_args(argv).root
+app = cyclopts.App(help=DESCRIPTION)
 
 
-def main(argv: cabc.Sequence[str] | None = None, *, root: Path | None = None) -> int:
+@app.default
+def main(root: Path | None = None) -> int:
     """Run the checker and return its exit code."""
+    return _check(root)
+
+
+def _check(root: Path | None) -> int:
+    """Check the repository at *root*, defaulting to this script's parent."""
     default_root = Path(__file__).resolve().parents[1]
-    repository = (root or parse_root(argv) or default_root).resolve()
+    repository = (root or default_root).resolve()
     if not repository.is_dir():
         print(f"repository root is not a directory: {repository}", file=sys.stderr)
         return 1
@@ -129,4 +125,4 @@ def main(argv: cabc.Sequence[str] | None = None, *, root: Path | None = None) ->
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    app()
