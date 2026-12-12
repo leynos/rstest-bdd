@@ -3507,10 +3507,12 @@ docstring is byte-identical to the same docstring with a bare delimiter.
   token grammar without first checking whether upstream has adopted it.
 
 Behaviour is pinned by the parameterized cases and `proptest` properties in
-`docstring.rs`, by the behavioural test
-`crates/rstest-bdd/tests/docstring_media_type.rs`, and by the
+`crates/rstest-bdd-macros/src/parsing/feature/docstring/tests.rs`, by the
+behavioural test `crates/rstest-bdd/tests/docstring_media_type.rs`, and by the
 `docstring_media_type` trybuild fixture under
-`crates/rstest-bdd/tests/fixtures_macros/`.
+`crates/rstest-bdd/tests/fixtures_macros/`. The loader diagnostics are pinned
+by the compile-fail fixtures `scenario_parse_error`, `scenario_invalid_utf8` and
+`scenario_malformed_examples_docstring` in the same directory.
 
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 

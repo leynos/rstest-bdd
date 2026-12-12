@@ -1,0 +1,7 @@
+error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/invalid_utf8.feature: stream did not contain valid UTF-8
+ --> tests/fixtures_macros/scenario_invalid_utf8.rs:7:1
+  |
+7 | #[scenario(path = "invalid_utf8.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

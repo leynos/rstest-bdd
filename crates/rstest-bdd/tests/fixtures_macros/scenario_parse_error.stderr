@@ -1,0 +1,7 @@
+error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/unclosed_docstring.feature: Error at 7:1: {"\"\\\"\\\"\\\"\"", "_"}
+ --> tests/fixtures_macros/scenario_parse_error.rs:7:1
+  |
+7 | #[scenario(path = "unclosed_docstring.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

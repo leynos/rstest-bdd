@@ -3785,7 +3785,9 @@ included, is removed. A token on its own body line is content and is preserved.
 A same-line docstring such as `"""json"""` is content too: the step receives
 `json`. Annotation removal applies to the multiline form, where the media type
 sits on the opening delimiter line and a closing delimiter follows on its own
-line.
+line. If a step previously stripped the annotation itself, see
+[Stop stripping doc string media types by hand](v0-8-0-migration-guide.md#4-stop-stripping-doc-string-media-types-by-hand)
+in the v0.8.0 migration guide.
 
 ## Limitations and roadmap
 

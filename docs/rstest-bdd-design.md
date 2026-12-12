@@ -3976,7 +3976,9 @@ emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
 the parser computed from their original content. The rewrite returns the parser
 error rather than a silently unchanged string; the loader maps it to the
 diagnostic that names the feature file, after running the Examples validation
-over the original source.
+over the original source. That validation is compiled only under the
+`compile-time-validation` feature, which the crate's development dependency
+enables for the macro test suite.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately
