@@ -103,6 +103,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("step_return_dispatch_lint_clean.rs"),
         MacroFixtureCase::from("scenario_skip_unless_pass.rs"),
         MacroFixtureCase::from("outline_case_names_lint_clean.rs"),
+        MacroFixtureCase::from("statement_fixture_prelude.rs"),
     ] {
         t.pass(macros_fixture(case).as_std_path());
     }

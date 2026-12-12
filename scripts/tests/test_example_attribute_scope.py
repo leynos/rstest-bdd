@@ -8,10 +8,12 @@ from example_import_cases import (
     CFG_ATTR_MULTI_SOURCE,
     FACADE_MANIFEST,
     FIXTURE_ONLY_SOURCE,
+    LOCAL_GIVEN_MACRO_SOURCE,
     LOCAL_SCENARIO_MACRO_SOURCE,
     NESTED_CFG_ATTR_PREDICATE_SOURCE,
     PRELUDE_SOURCE,
     QUALIFIED_SCENARIO_MACRO_SOURCE,
+    SELECTIVE_PRELUDE_SCENARIO_SOURCE,
     write_example,
 )
 
@@ -122,4 +124,40 @@ def test_reports_a_qualified_scenario_macro(tmp_path: Path) -> None:
 
     assert any("crate root" in violation for violation in violations), (
         "`rstest_bdd::scenarios!` should select the source"
+    )
+
+
+def test_ignores_a_local_scenario_macro_after_a_selective_import(
+    tmp_path: Path,
+) -> None:
+    """A selective prelude import does not bind every step name."""
+    write_example(
+        tmp_path,
+        "selective-prelude-scenario",
+        FACADE_MANIFEST,
+        {
+            "tests/local.rs": SELECTIVE_PRELUDE_SCENARIO_SOURCE,
+            "tests/steps.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "only a prelude glob should seed the canonical step names"
+    )
+
+
+def test_ignores_a_local_given_macro(tmp_path: Path) -> None:
+    """A local `given!` macro is not the facade bulk macro."""
+    write_example(
+        tmp_path,
+        "local-given-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/local.rs": LOCAL_GIVEN_MACRO_SOURCE,
+            "tests/steps.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "only aliases of `scenarios` should select a macro invocation"
     )

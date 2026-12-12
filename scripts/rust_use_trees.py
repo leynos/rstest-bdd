@@ -73,6 +73,37 @@ def _tree_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
     return _member_paths(tree, prefix)
 
 
+def imports_prelude_glob(code: str, root_prefix: str) -> bool:
+    """
+    Return whether *code* glob-imports *root_prefix*'s prelude.
+
+    Parameters
+    ----------
+    code : str
+        Rust source with comments and literals already blanked.
+    root_prefix : str
+        The crate root the paths are written against, such as
+        ``rstest_bdd``.
+
+    Returns
+    -------
+    bool
+        ``True`` only for a glob such as ``use rstest_bdd::prelude::*;``. A
+        selective import such as ``use rstest_bdd::prelude::Slot;`` binds one
+        name, not every name the prelude exports.
+    """
+    root = root_prefix.removeprefix("r#")
+    for match in _USE_START.finditer(code):
+        end = code.find(";", match.end())
+        tree = code[match.end() : None if end == -1 else end]
+        if any(
+            path[:2] == (root, "prelude") and path[-1] == "*"
+            for path in _tree_paths(tree, ())
+        ):
+            return True
+    return False
+
+
 def _group_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
     """Return the leaf paths of a grouped use tree."""
     body = group_body(tree)
@@ -86,7 +117,7 @@ def _group_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
 def _member_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
     """Return the leaf paths of one ungrouped use-tree member."""
     if tree.startswith("*"):
-        return [prefix]
+        return [(*prefix, "*")]
     match = re.match(rf"(?:r#)?({IDENTIFIER})", tree)
     if match is None:
         return []

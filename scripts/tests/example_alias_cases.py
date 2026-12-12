@@ -361,3 +361,19 @@ use given as setup;
 #[setup("a step")]
 fn a_step() {}
 """
+
+BRACED_USE_ALIAS_SOURCE = """\
+use{rstest_bdd as bdd};
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+ABSOLUTE_GROUP_ALIAS_SOURCE = """\
+use ::{rstest_bdd as bdd};
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""

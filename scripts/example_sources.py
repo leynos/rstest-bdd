@@ -24,7 +24,7 @@ checker owns the manifest half and the report.
 import re
 from pathlib import Path
 
-from example_aliases import facade_aliases, imported_step_aliases
+from example_aliases import facade_aliases, imported_step_aliases, scenario_aliases
 from rust_attribute_syntax import writes_step_attribute
 from rust_source_blanking import code_only
 from rust_source_syntax import crate_root_reach
@@ -126,7 +126,7 @@ def _invokes_scenario_macro(code: str) -> bool:
             code,
         )
         is not None
-        for alias in imported_step_aliases(code, ROOT_PREFIX)
+        for alias in scenario_aliases(code, ROOT_PREFIX)
     )
 
 

@@ -13,7 +13,7 @@ import typing as typ
 from rust_attribute_syntax import STEP_NAMES
 from rust_source_blanking import IDENTIFIER
 from rust_source_syntax import facade_members, group_body, group_members
-from rust_use_trees import reaches_prelude
+from rust_use_trees import imports_prelude_glob
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -28,6 +28,8 @@ STEP_MEMBER = re.compile(
     rf"^(scenarios|scenario|given|when|then)\b"
     rf"(?:\s+as\s+(?:r#)?({IDENTIFIER}))?"
 )
+# The bulk macro is the only step name that may be invoked with ``!``.
+SCENARIO_NAMES = frozenset(("scenarios",))
 
 
 def facade_aliases(code: str, root_prefix: str) -> set[str]:
@@ -65,7 +67,7 @@ def _direct_aliases(code: str, prefix: str) -> set[str]:
 
 def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
     """
-    Return every local name a step attribute or the bulk macro uses.
+    Return every local name a step attribute uses.
 
     Parameters
     ----------
@@ -81,25 +83,51 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         prelude, or a facade alias, including successive rebindings such as
         ``use setup as arrange;``.
     """
+    return _aliases_for(code, root_prefix, STEP_NAMES)
+
+
+def scenario_aliases(code: str, root_prefix: str) -> set[str]:
+    """
+    Return every local name the bulk ``scenarios!`` macro uses.
+
+    Parameters
+    ----------
+    code : str
+        Rust source with comments and literals already blanked.
+    root_prefix : str
+        The facade crate's name, such as ``rstest_bdd``.
+
+    Returns
+    -------
+    set[str]
+        The aliases of ``scenarios`` alone, so a local ``given!`` macro is not
+        mistaken for the bulk macro. A prelude glob binds ``scenarios``, and a
+        direct or renamed import is followed as in :func:`imported_step_aliases`.
+    """
+    return _aliases_for(code, root_prefix, SCENARIO_NAMES)
+
+
+def _aliases_for(code: str, root_prefix: str, names: frozenset[str]) -> set[str]:
+    """Return the local names *names* are imported under."""
     prefixes = _module_prefixes(code, root_prefix)
     seed = {
         alias
         for prefix in prefixes
         for member in facade_members(code, prefix)
-        for alias in _step_aliases_in(member)
+        for alias in _member_aliases(member, names)
     }
-    if any(reaches_prelude(code, prefix) for prefix in prefixes):
-        # A glob import binds every step name, so a later
+    if any(imports_prelude_glob(code, prefix) for prefix in prefixes):
+        # A glob import binds every name in the set, so a later
         # `use given as setup;` can rebind one the members never spell out.
-        seed.update(STEP_NAMES)
-    return _closure(seed, lambda prefix: _step_rebindings(code, prefix))
+        seed.update(names)
+    return _closure(seed, lambda prefix: _rebindings(code, prefix, names))
 
 
-def _step_rebindings(code: str, prefix: str) -> set[str]:
+def _rebindings(code: str, prefix: str, names: frozenset[str]) -> set[str]:
     """Return the names *prefix* can be rebound to, including in a group."""
     found = _direct_step_aliases(code, prefix, allow_qualified=True)
     for member in facade_members(code, prefix):
-        found.update(_step_aliases_in(member))
+        found.update(_member_aliases(member, names))
     return found
 
 
@@ -130,7 +158,8 @@ def _closure(seed: set[str], expand: cabc.Callable[[str], set[str]]) -> set[str]
 def _prelude_aliases(code: str, prefix: str) -> set[str]:
     """Return the names *prefix*'s prelude module is imported under."""
     base = (
-        rf"\b(?:use|extern\s+crate)\s+(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
+        rf"\b(?:use|extern\s+crate)(?=\s|\{{|::)\s*"
+        rf"(?:::)?\s*(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
         rf"(?:r#)?{re.escape(prefix)}"
     )
     renamed = (
@@ -189,20 +218,21 @@ def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern
     group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
     qualifier = rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*{group}" if allow_qualified else ""
     return re.compile(
-        rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*{qualifier}"
+        rf"\b(?:use|extern\s+crate)(?=\s|\{{|::)\s*"
+        rf"(?:::)?\s*{group}(?:::)?\s*{qualifier}"
         rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
         rf"(?:r#)?({IDENTIFIER})\b"
     )
 
 
-def _step_aliases_in(text: str) -> set[str]:
-    """Return the step aliases declared by one use-tree member."""
+def _member_aliases(text: str, names: frozenset[str]) -> set[str]:
+    """Return the aliases of *names* declared by one use-tree member."""
     member = _after_prelude(text.strip().removeprefix("r#"))
     if member is None:
         return set()
     if member.startswith("{"):
-        return _group_aliases(member)
-    return _declared_alias(member)
+        return _group_aliases(member, names)
+    return _declared_alias(member, names)
 
 
 def _after_prelude(text: str) -> str | None:
@@ -215,19 +245,21 @@ def _after_prelude(text: str) -> str | None:
     return rest[2:].lstrip().removeprefix("r#")
 
 
-def _group_aliases(text: str) -> set[str]:
-    """Return the step aliases declared by a grouped use-tree member."""
+def _group_aliases(text: str, names: frozenset[str]) -> set[str]:
+    """Return the aliases of *names* declared by a grouped member."""
     body = group_body(text)
     if body is None:
         return set()
     return {
-        alias for member in group_members(body) for alias in _step_aliases_in(member)
+        alias
+        for member in group_members(body)
+        for alias in _member_aliases(member, names)
     }
 
 
-def _declared_alias(text: str) -> set[str]:
-    """Return the step alias a single member declares."""
+def _declared_alias(text: str, names: frozenset[str]) -> set[str]:
+    """Return the alias of one of *names* a single member declares."""
     match = STEP_MEMBER.match(text)
-    if match is None:
+    if match is None or match.group(1) not in names:
         return set()
     return {match.group(2) or match.group(1)}

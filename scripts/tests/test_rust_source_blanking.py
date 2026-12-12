@@ -1,6 +1,8 @@
 """Unit tests for blanking comments and literals in Rust source."""
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from rust_source_blanking import code_only
 
 
@@ -85,3 +87,17 @@ def test_code_only_preserves_comments_newlines() -> None:
     assert code_only(source).count("\n") == source.count("\n"), (
         "line structure should be preserved"
     )
+
+
+@given(source=st.text(max_size=200))
+def test_code_only_preserves_length_newlines_and_is_idempotent(
+    source: str,
+) -> None:
+    """Blanking keeps length and line structure and is idempotent."""
+    result = code_only(source)
+
+    assert len(result) == len(source), "blanking must preserve length"
+    assert [i for i, char in enumerate(result) if char == "\n"] == [
+        i for i, char in enumerate(source) if char == "\n"
+    ], "newline positions must be preserved"
+    assert code_only(result) == result, "blanking must be idempotent"

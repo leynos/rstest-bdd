@@ -1,7 +1,9 @@
 """Unit tests for resolving the paths a use declaration imports."""
 
 import pytest
-from rust_use_trees import reaches_prelude
+from hypothesis import assume, given
+from hypothesis import strategies as st
+from rust_use_trees import imports_prelude_glob, reaches_prelude
 
 ROOT = "rstest_bdd"
 
@@ -36,3 +38,52 @@ def test_reaches_prelude_through_a_unicode_alias() -> None:
     code = "use rstest_bdd as bddé;\nuse bddé::prelude::*;"
 
     assert reaches_prelude(code, "bddé"), "the alias should resolve to the prelude"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("use rstest_bdd::prelude::*;", True),
+        ("use {rstest_bdd::prelude::*};", True),
+        ("use rstest_bdd::prelude::Slot;", False),
+        ("use rstest_bdd::prelude::given;", False),
+    ],
+)
+def test_imports_prelude_glob(code: str, *, expected: bool) -> None:
+    """Only a glob import binds every name the prelude exports."""
+    assert imports_prelude_glob(code, ROOT) is expected, (
+        "the glob check should classify the import"
+    )
+
+
+IDENTIFIER = st.from_regex(r"[a-z][a-z0-9_]{0,8}", fullmatch=True)
+
+
+@given(root=IDENTIFIER, alias=IDENTIFIER)
+def test_reaches_prelude_through_a_renamed_root(root: str, alias: str) -> None:
+    """Renaming the root preserves prelude reach through the alias."""
+    assume(root != "prelude")
+    assume(alias != "prelude")
+    assume(alias != root)
+
+    direct = f"use {root}::prelude::*;"
+    renamed = f"use {root} as {alias};\nuse {alias}::prelude::*;"
+
+    assert reaches_prelude(direct, root), "the direct import should reach"
+    assert reaches_prelude(renamed, alias), (
+        "the alias should reach the prelude when it is the given root"
+    )
+
+
+@given(root=IDENTIFIER, space=st.sampled_from(["", " ", "\n"]))
+def test_reaches_prelude_is_stable_under_grouping(root: str, space: str) -> None:
+    """Grouping or spacing a use tree does not change prelude reach."""
+    assume(root != "prelude")
+
+    plain = f"use {root}::prelude::*;"
+    grouped = f"use {{{root}::prelude::*}};"
+    spaced = f"use {root}{space}::{space}prelude::*;"
+
+    assert reaches_prelude(plain, root), "the plain import should reach"
+    assert reaches_prelude(grouped, root), "grouping should not lose the import"
+    assert reaches_prelude(spaced, root), "spacing should not lose the import"
