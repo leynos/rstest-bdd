@@ -96,10 +96,12 @@ because Clippy already computes public reachability across modules and
 features. The examples rule has no equivalent compiler lint, so it needs a
 checker; the error rule does not.
 
-The allowlist is seeded with the current debt and is constrained in both
-directions: a violation not on the list fails the gate, and a listed item that
-no longer violates also fails it. That keeps the list a burn-down ledger rather
-than a set of permanent exemptions.
+The allowlist is seeded with the current debt. A violation not on the list
+fails the gate, and a listed item that no longer violates also fails it. The
+integrity pass therefore forces the list to shrink as items gain examples; it
+does not by itself stop a contributor from adding a new exemption alongside a
+new undocumented function, so review must question every added entry. That
+keeps the list a burn-down ledger rather than a set of permanent exemptions.
 
 ## Options considered
 

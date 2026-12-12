@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Resolve Rust re-exports to the functions they expose at a crate root.
+
+``doc_examples_parsing`` reads one file into functions and re-exports. This
+module follows ``use`` paths across files, including aliases and local globs,
+and collects the crate-root surface that ``check_doc_examples.py`` checks.
+"""
+
+import typing as typ
+
+from doc_examples_parsing import (
+    CRATES_DIR,
+    LIB_FILE_NAME,
+    FunctionItem,
+    ReExport,
+    parse_source,
+)
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+    from pathlib import Path
+
+
+def module_file(directory: Path, segment: str) -> Path | None:
+    """Resolve one module segment beneath *directory* to its source file."""
+    flat = directory / f"{segment}.rs"
+    if flat.is_file():
+        return flat
+    nested = directory / segment / "mod.rs"
+    return nested if nested.is_file() else None
+
+
+def module_directory(path: Path) -> Path:
+    """Return the directory in which *path*'s child modules live."""
+    if path.stem in {"lib", "mod"}:
+        return path.parent
+    return path.parent / path.stem
+
+
+def resolve_module(current: Path, segments: cabc.Sequence[str]) -> Path | None:
+    """Resolve module *segments* relative to *current* to a source file."""
+    directory = current
+    resolved: Path | None = None
+    for segment in segments:
+        resolved = module_file(directory, segment)
+        if resolved is None:
+            return None
+        directory = module_directory(resolved)
+    return resolved
+
+
+def module_file_for_directory(directory: Path, crate_src: Path) -> Path | None:
+    """Return the source file that declares items in *directory*."""
+    if directory == crate_src:
+        return crate_src / LIB_FILE_NAME
+    nested = directory / "mod.rs"
+    if nested.is_file():
+        return nested
+    flat = directory.parent / f"{directory.name}.rs"
+    return flat if flat.is_file() else None
+
+
+def resolve_use_module(
+    crate_src: Path, source: Path, module: tuple[str, ...]
+) -> Path | None:
+    """Resolve a ``use`` path to the file that owns the named item."""
+    head = module[:1]
+    if head == ("crate",):
+        return _resolve_crate(crate_src, module[1:])
+    if head == ("self",):
+        return _resolve_self(source, module[1:])
+    if head == ("super",):
+        return _resolve_super(crate_src, source, module)
+    return resolve_module(module_directory(source), module)
+
+
+def _resolve_crate(crate_src: Path, remaining: tuple[str, ...]) -> Path | None:
+    """Resolve a ``crate``-rooted path, whose empty tail is ``lib.rs``."""
+    if not remaining:
+        return crate_src / LIB_FILE_NAME
+    return resolve_module(crate_src, remaining)
+
+
+def _resolve_self(source: Path, remaining: tuple[str, ...]) -> Path | None:
+    """Resolve a ``self``-rooted path, whose empty tail is *source*."""
+    if not remaining:
+        return source
+    return resolve_module(module_directory(source), remaining)
+
+
+def _resolve_super(
+    crate_src: Path, source: Path, module: tuple[str, ...]
+) -> Path | None:
+    """Resolve a ``super``-rooted path, including a bare ``super``."""
+    base = module_directory(source)
+    remaining = module
+    while remaining[:1] == ("super",):
+        base = base.parent
+        remaining = remaining[1:]
+    if not remaining:
+        return module_file_for_directory(base, crate_src)
+    return resolve_module(base, remaining)
+
+
+def find_definition(
+    crate_src: Path,
+    source: Path,
+    requested_name: str,
+    *,
+    visited: set[tuple[Path, str]] | None = None,
+) -> FunctionItem | None:
+    """Find the local definition of *requested_name* reachable from *source*."""
+    seen = visited if visited is not None else set()
+    key = (source, requested_name)
+    if key in seen:
+        return None
+    seen.add(key)
+    functions, reexports = parse_source(source)
+    for item in functions:
+        if item.name == requested_name and not item.is_hidden:
+            return item
+    for reexport in reexports:
+        item = _reexported_item(crate_src, reexport, requested_name, seen)
+        if item is not None:
+            return item
+    return None
+
+
+def _reexported_item(
+    crate_src: Path,
+    reexport: ReExport,
+    requested_name: str,
+    seen: set[tuple[Path, str]],
+) -> FunctionItem | None:
+    """Resolve *requested_name* through one re-export, if it matches."""
+    name = reexport.target.alias or reexport.target.name
+    if reexport.is_hidden or name != requested_name:
+        return None
+    module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
+    if module is None:
+        return None
+    if reexport.target.name == "*":
+        return find_definition(crate_src, module, requested_name, visited=seen)
+    return find_definition(crate_src, module, reexport.target.name, visited=seen)
+
+
+def glob_functions(
+    crate_src: Path,
+    source: Path,
+    *,
+    visited: set[Path] | None = None,
+) -> list[FunctionItem]:
+    """Collect the functions a local glob re-export of *source* would import."""
+    seen = visited if visited is not None else set()
+    if source in seen:
+        return []
+    seen.add(source)
+    functions, reexports = parse_source(source)
+    collected = [item for item in functions if not item.is_hidden]
+    for reexport in reexports:
+        _extend_from_reexport(crate_src, reexport, collected, seen)
+    return collected
+
+
+def _extend_from_reexport(
+    crate_src: Path,
+    reexport: ReExport,
+    collected: list[FunctionItem],
+    seen: set[Path],
+) -> None:
+    """Append the functions one re-export contributes to a glob."""
+    if reexport.is_hidden:
+        return
+    module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
+    if module is None:
+        return
+    if reexport.target.name == "*":
+        collected.extend(glob_functions(crate_src, module, visited=seen))
+        return
+    item = find_definition(crate_src, module, reexport.target.name)
+    if item is not None and not item.is_hidden:
+        collected.append(item)
+
+
+def public_api_functions(root: Path) -> list[FunctionItem]:
+    """Collect the public API functions defined or re-exported at crate roots."""
+    items: dict[tuple[Path, str], FunctionItem] = {}
+    for lib_file in sorted(root.glob(f"{CRATES_DIR}/*/src/{LIB_FILE_NAME}")):
+        crate_src = lib_file.parent
+        functions, reexports = parse_source(lib_file)
+        for item in functions:
+            _insert(items, item)
+        for reexport in reexports:
+            _collect_reexport(crate_src, reexport, items)
+    return list(items.values())
+
+
+def _collect_reexport(
+    crate_src: Path,
+    reexport: ReExport,
+    items: dict[tuple[Path, str], FunctionItem],
+) -> None:
+    """Add the functions reached through one crate-root re-export."""
+    if reexport.is_hidden:
+        return
+    module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
+    if module is None:
+        return
+    if reexport.target.name == "*":
+        for item in glob_functions(crate_src, module):
+            _insert(items, item)
+        return
+    item = find_definition(crate_src, module, reexport.target.name)
+    if item is not None:
+        _insert(items, item)
+
+
+def _insert(items: dict[tuple[Path, str], FunctionItem], item: FunctionItem) -> None:
+    """Insert a visible function into the surface map."""
+    if not item.is_hidden:
+        items[item.path, item.name] = item
+
+
+def identify(root: Path, item: FunctionItem) -> str:
+    """Return the stable allowlist identity for *item*."""
+    return f"{item.path.relative_to(root).as_posix()}:{item.name}"
