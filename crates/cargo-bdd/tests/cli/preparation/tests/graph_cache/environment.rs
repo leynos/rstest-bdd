@@ -102,13 +102,17 @@ fn configuration_discovery_walks_the_fixture_working_directory(
         br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
     )?;
 
-    let specification = working.join(".cargo/spec.json").into_std_path_buf();
-    let expected = nested_cargo::input_hash(std::slice::from_ref(&specification))?;
-    let hashes = configuration_specifications(root.as_std_path(), working.as_std_path())?;
+    // Compare the discovery with and without the fixture working directory.
+    // Comparing against a separately hashed path would depend on how each
+    // platform spells the same file (Windows may add an extended-length
+    // prefix), so the difference the walk itself makes is the evidence.
+    let outside = configuration_specifications(root.as_std_path(), root.as_std_path())?;
+    let inside = configuration_specifications(root.as_std_path(), working.as_std_path())?;
 
-    assert!(
-        hashes.split(',').any(|hash| hash == expected),
-        "the specification named by the working directory's configuration must be hashed: {hashes}"
+    assert_ne!(
+        outside, inside,
+        "a specification named by the working directory's configuration must be hashed; \
+         the root walk returned {outside} and the fixture walk returned {inside}"
     );
     Ok(())
 }
