@@ -1,6 +1,6 @@
 //! Naming the target specification a configured value points at.
 //!
-//! Cargo passes the canonicalised path to rustc but compares dependency
+//! Cargo passes the canonicalized path to rustc but compares dependency
 //! platforms against the file's stem, so the record keeps both: the path for
 //! the cfg probe and the stem for platform matching. A target triple names no
 //! file and is left to the caller.
@@ -10,19 +10,34 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use eyre::Result;
+use eyre::{Context, Result};
 
-use super::super::super::super::fixture_dir;
+use super::super::{super::super::fixture_dir, targets::is_specification};
 
-/// The specification file `value` names, if it names an existing one.
-pub(super) fn specification_path(value: &str) -> Option<PathBuf> {
+/// The canonical specification file `value` names, if it names one.
+///
+/// Cargo treats only a `.json` value as a specification and canonicalizes the
+/// path before deriving its short name, so a symlink is named after the file
+/// it resolves to.
+///
+/// # Errors
+///
+/// Returns the canonicalization error for a specification that cannot be
+/// resolved.
+pub(super) fn specification_path(value: &str) -> Result<Option<PathBuf>> {
+    let value = value.trim();
+    if !is_specification(value) {
+        return Ok(None);
+    }
     let path = Path::new(value);
     let resolved = if path.is_absolute() {
         path.to_path_buf()
     } else {
         fixture_dir().join(path)
     };
-    resolved.is_file().then_some(resolved)
+    let canonical = std::fs::canonicalize(&resolved)
+        .wrap_err_with(|| format!("reading target specification {}", resolved.display()))?;
+    Ok(Some(canonical))
 }
 
 /// The name Cargo compares a specification's platform expressions against.

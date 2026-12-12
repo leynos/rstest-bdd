@@ -335,6 +335,17 @@ by that evidence and by the measured diff.
   cover a two-target union and a dual-unit dependency.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 59
   of 59 after the eighth-assessment repairs.
+- [x] (2026-12-12) Ninth assessment returned "incomplete" with four findings:
+  the Windows path assertion, target provenance through the walk, config array
+  merging across files, and symlinked specification names.
+- [x] (2026-12-12) The walk now carries the compile kind with each path and
+  unions the per-target results; configuration arrays are merged from the
+  lowest-precedence file upwards; a specification path is canonicalized before
+  its stem is taken; and the Windows regression compares canonical paths only.
+  Regressions cover incompatible successive gates, a two-file array merge, and
+  a symlinked specification.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 62
+  of 62 after the ninth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -509,6 +520,13 @@ by that evidence and by the measured diff.
   both a normal and a build dependency once per unit, and its platform matching
   uses the specification's stem. Date/Author: 2026-12-12, author, prompted by
   the eighth assessment.
+- D19. Decision: keep the compile kind with every path in the selected walk and
+  union the per-target results; merge `build.target` arrays from the
+  lowest-precedence configuration upwards; canonicalize a specification path
+  before deriving its stem. Rationale: Cargo's tree walk recurses per requested
+  compile kind, joins arrays with higher-precedence entries first, and
+  canonicalizes a JSON target before naming it. Date/Author: 2026-12-12,
+  author, prompted by the ninth assessment.
 
 ## Outcomes & retrospective
 

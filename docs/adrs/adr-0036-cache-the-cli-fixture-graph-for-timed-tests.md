@@ -96,17 +96,18 @@ as nodes, whose closure names a package the resolved graph does not reach from
 the fixture, or whose closure omits a package a selected target resolves. The
 record stores every effective target and the `rustc --print cfg` lines the tree
 query used. The effective targets are `CARGO_BUILD_TARGET` (a TOML list when it
-parses as one) or the `build.target` Cargo configuration value, which may list
-several targets; `host-tuple` is substituted with the compiler's host triple,
-and a target-specification file is named by its file stem, as Cargo names it
-when matching dependency platforms. Validation walks the metadata graph's
-target-matching edges and requires the union of the targets' selections,
-follows dev edges only from workspace members, evaluates build dependencies and
-proc-macro packages against the recorded host cfg, queues each distinct active
-unit when one package is both a normal and a build dependency, activates an
-optional dependency only when the parent's enabled features do, and uses the
-matched manifest dependency key for that lookup. The target probes share the
-caller's deadline.
+parses as one) or the `build.target` Cargo configuration value, whose arrays
+are joined across the configuration hierarchy; `host-tuple` is substituted with
+the compiler's host triple, and a target-specification file is canonicalized
+and then named by its file stem, as Cargo names it when matching dependency
+platforms. Validation walks the metadata graph once per recorded target,
+keeping the target with each path so a child gated to another target is not
+required, and unions the results; it follows dev edges only from workspace
+members, evaluates build dependencies and proc-macro packages against the
+recorded host cfg, queues each distinct active unit when one package is both a
+normal and a build dependency, activates an optional dependency only when the
+parent's enabled features do, and uses the matched manifest dependency key for
+that lookup. The target probes share the caller's deadline.
 
 The timed gate and the ownership regression read the record. A matching key
 describes exactly the graph the queries would resolve, so a hit is read rather

@@ -92,6 +92,107 @@ fn both_kinds_of_a_shared_dependency_are_walked(
     Ok(())
 }
 
+#[rstest]
+fn a_targeted_path_does_not_switch_targets(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The fixture reaches `parent-holder` only on x86_64, and `parent-holder`
+    // reaches `wrong-child` only on aarch64. Cargo's x86_64 tree therefore
+    // stops at the holder; matching each edge against any recorded target
+    // would wrongly require the child.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    let metadata = metadata_with_mismatched_gates()?;
+    let targets = [("x86_64-unknown-linux-gnu", &["target_arch=\"x86_64\""][..])];
+    write_record(&scratch, &["parent-holder"], &metadata, &targets)?;
+    load(root, "inputs")?
+        .ok_or_else(|| eyre::eyre!("a child gated to another target must not be required"))?;
+    Ok(())
+}
+
+/// A metadata document whose successive edges gate different targets.
+///
+/// The fixture reaches `parent-holder` only on x86_64, and `parent-holder`
+/// reaches `wrong-child` only on aarch64, so neither target's tree selects the
+/// whole path.
+fn metadata_with_mismatched_gates() -> eyre::Result<String> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&metadata_with(&["parent-holder", "wrong-child"]))?;
+    let fixture = package_id(FIXTURE);
+    let holder = package_id("parent-holder");
+    if let Some(package) = packages_mut(&mut value)?
+        .iter_mut()
+        .find(|package| named(package, FIXTURE))
+    {
+        set(
+            package,
+            "dependencies",
+            serde_json::json!([manifest_entry(
+                "parent-holder",
+                None,
+                Some("cfg(target_arch = \"x86_64\")"),
+            )]),
+        );
+    }
+    if let Some(package) = packages_mut(&mut value)?
+        .iter_mut()
+        .find(|package| named(package, "parent-holder"))
+    {
+        set(
+            package,
+            "dependencies",
+            serde_json::json!([manifest_entry(
+                "wrong-child",
+                None,
+                Some("cfg(target_arch = \"aarch64\")"),
+            )]),
+        );
+    }
+    if let Some(node) = nodes_mut(&mut value)?
+        .iter_mut()
+        .find(|node| identified(node, &fixture))
+    {
+        set(
+            node,
+            "deps",
+            serde_json::json!([{
+                "name": "parent_holder",
+                "pkg": holder,
+                "dep_kinds": [
+                    {"kind": null, "target": "cfg(target_arch = \"x86_64\")"},
+                ],
+            }]),
+        );
+    }
+    if let Some(node) = nodes_mut(&mut value)?
+        .iter_mut()
+        .find(|node| identified(node, &holder))
+    {
+        set(
+            node,
+            "deps",
+            serde_json::json!([{
+                "name": "wrong_child",
+                "pkg": package_id("wrong-child"),
+                "dep_kinds": [
+                    {"kind": null, "target": "cfg(target_arch = \"aarch64\")"},
+                ],
+            }]),
+        );
+    }
+    Ok(serde_json::to_string(&value)?)
+}
+
+/// Whether a package entry is named `name`.
+fn named(package: &serde_json::Value, name: &str) -> bool {
+    package.get("name").and_then(serde_json::Value::as_str) == Some(name)
+}
+
+/// Whether a resolved node is for `id`.
+fn identified(node: &serde_json::Value, id: &str) -> bool {
+    node.get("id").and_then(serde_json::Value::as_str) == Some(id)
+}
+
 /// Write a record whose selected units span `targets`.
 ///
 /// # Errors

@@ -81,24 +81,45 @@ fn ensure_declared<'a>(
     )
 }
 
+/// The compile kind of a unit in the selected tree walk.
+///
+/// Cargo resolves every requested target separately, so a unit reached
+/// through the x86_64 target stays x86_64-scoped and its platform-gated
+/// children are evaluated against that target alone. Host units cover build
+/// dependencies and proc macros.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum UnitKind {
+    /// A unit compiled for the host.
+    Host,
+    /// A unit compiled for the recorded target at this index.
+    Target(usize),
+}
+
 /// The package ids reachable from `root` through the selected-target edges.
 fn selected_ids(root: &PackageId, selection: &Selection) -> BTreeSet<PackageId> {
     let mut seen = BTreeSet::new();
-    let mut pending = vec![(root.clone(), false)];
-    while let Some((id, host_unit)) = pending.pop() {
-        if seen.insert((id.clone(), host_unit)) {
-            queue_selected(&id, host_unit, selection, &mut pending);
+    let mut pending = Vec::new();
+    if selection.targets.is_empty() {
+        pending.push((root.clone(), UnitKind::Host));
+    } else {
+        for index in 0..selection.targets.len() {
+            pending.push((root.clone(), UnitKind::Target(index)));
+        }
+    }
+    while let Some((id, kind)) = pending.pop() {
+        if seen.insert((id.clone(), kind)) {
+            queue_selected(&id, kind, selection, &mut pending);
         }
     }
     seen.into_iter().map(|(id, _)| id).collect()
 }
 
-/// Queue `id`'s dependencies the selected target resolves.
+/// Queue `id`'s dependencies the unit's target resolves.
 fn queue_selected(
     id: &PackageId,
-    host_unit: bool,
+    unit: UnitKind,
     selection: &Selection,
-    pending: &mut Vec<(PackageId, bool)>,
+    pending: &mut Vec<(PackageId, UnitKind)>,
 ) {
     let Some(node) = selection.nodes.get(id) else {
         return;
@@ -113,20 +134,20 @@ fn queue_selected(
                 node,
                 dependency,
                 kind,
-                host_unit,
+                unit,
             };
             // The same package can be both a normal and a build dependency of
             // one parent. Cargo then compiles it once for the target and once
             // for the host, and each unit has its own selected edges, so every
             // distinct active unit is queued rather than only the first.
-            if let Some(child_host) = selected_child(&edge, selection) {
-                pending.push((dependency.pkg.clone(), child_host));
+            if let Some(child) = selected_child(&edge, selection) {
+                pending.push((dependency.pkg.clone(), child));
             }
         }
     }
 }
 
-/// One resolved dependency edge, and whether it belongs to a host unit.
+/// One resolved dependency edge, and the unit kind it leaves.
 struct Edge<'a> {
     /// The package the edge leaves.
     parent: &'a Package,
@@ -136,39 +157,36 @@ struct Edge<'a> {
     dependency: &'a NodeDep,
     /// The resolved kind and platform.
     kind: &'a cargo_metadata::DepKindInfo,
-    /// Whether the parent unit is compiled for the host.
-    host_unit: bool,
+    /// The compile kind of the unit the edge leaves.
+    unit: UnitKind,
 }
 
-/// Whether the edge is selected, and whether its child is a host unit.
+/// Whether the edge is selected, and the compile kind of its child.
 ///
-/// The returned boolean is `None` when the edge is not selected. Build
-/// dependencies and proc-macro packages are compiled for the host, so their
-/// edges are evaluated against the host cfg and their children remain host
-/// units.
-fn selected_child(edge: &Edge, selection: &Selection) -> Option<bool> {
-    edge_is_active(edge, selection).then(|| child_is_host(edge, selection))
+/// The child is `None` when the edge is not selected.
+fn selected_child(edge: &Edge, selection: &Selection) -> Option<UnitKind> {
+    edge_is_active(edge, selection).then(|| child_kind(edge, selection))
 }
 
 /// Whether the edge's platform, kind and optional activation select it.
 ///
-/// Cargo resolves every requested target and shows the union of their trees,
-/// so a target-gated edge is selected when it matches any recorded target. A
-/// build dependency or a host unit is compiled for the host regardless, so its
-/// platform is evaluated against the host cfg alone.
+/// A unit's platform is evaluated against its own target, which is what Cargo's
+/// recursive walk does; a host unit uses the host cfg. An edge with no platform
+/// is selected everywhere.
 fn edge_is_active(edge: &Edge, selection: &Selection) -> bool {
-    let host_edge = edge.host_unit || edge.kind.kind == DependencyKind::Build;
-    let platform = edge.kind.target.as_ref();
-    let platform_selected = platform.is_none_or(|platform| {
-        if host_edge {
-            platform.matches(selection.host, selection.host_cfg)
-        } else {
+    let platform_selected = match platform_kind(edge) {
+        UnitKind::Host => edge
+            .kind
+            .target
+            .as_ref()
+            .is_none_or(|platform| platform.matches(selection.host, selection.host_cfg)),
+        UnitKind::Target(index) => edge.kind.target.as_ref().is_none_or(|platform| {
             selection
                 .targets
-                .iter()
-                .any(|target| platform.matches(target.name, &target.cfg))
-        }
-    });
+                .get(index)
+                .is_some_and(|target| platform.matches(target.name, &target.cfg))
+        }),
+    };
     if !platform_selected {
         return false;
     }
@@ -181,15 +199,41 @@ fn edge_is_active(edge: &Edge, selection: &Selection) -> bool {
     )
 }
 
-/// Whether the edge's child is a host unit.
-fn child_is_host(edge: &Edge, selection: &Selection) -> bool {
-    let host_edge = edge.host_unit || edge.kind.kind == DependencyKind::Build;
-    host_edge
-        || selection
-            .packages
-            .get(&edge.dependency.pkg)
-            .copied()
-            .is_some_and(is_proc_macro)
+/// The compile kind the edge's platform is evaluated against.
+///
+/// Cargo evaluates a build dependency against the host even when its parent is
+/// a target unit. A proc-macro package changes the child's feature context but
+/// does not change how the edge itself is gated.
+fn platform_kind(edge: &Edge) -> UnitKind {
+    match edge.unit {
+        UnitKind::Host => UnitKind::Host,
+        UnitKind::Target(_) if edge.kind.kind == DependencyKind::Build => UnitKind::Host,
+        UnitKind::Target(index) => UnitKind::Target(index),
+    }
+}
+
+/// The compile kind of the edge's child.
+///
+/// A build dependency and every dependency of a host unit compile for the
+/// host, and so does a proc-macro package. Everything else inherits the
+/// parent's target.
+fn child_kind(edge: &Edge, selection: &Selection) -> UnitKind {
+    match edge.unit {
+        UnitKind::Host => UnitKind::Host,
+        UnitKind::Target(_) if edge.kind.kind == DependencyKind::Build => UnitKind::Host,
+        UnitKind::Target(index) => {
+            let is_proc_macro = selection
+                .packages
+                .get(&edge.dependency.pkg)
+                .copied()
+                .is_some_and(is_proc_macro);
+            if is_proc_macro {
+                UnitKind::Host
+            } else {
+                UnitKind::Target(index)
+            }
+        }
+    }
 }
 
 /// Whether a package is a proc-macro, which compiles for the host.

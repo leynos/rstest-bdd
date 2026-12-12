@@ -296,13 +296,15 @@ result. The record is refused at publication and admission unless its closure
 is non-empty, its metadata parses and resolves the fixture and every edge as a
 node, every closure name is reachable from the fixture, and every package the
 effective target resolves is in the closure. The record carries every target
-and its cfg set, including each `build.target` configuration value and a
-`host-tuple` placeholder resolved to the host; a specification is named by its
-file stem. Target-gated edges are satisfied by any recorded target, so the
-closure must name the union of their selections; optional edges are evaluated
-through the matched manifest key, and build dependencies and proc macros are
-held to the recorded host cfg. A package that is both a normal and a build
-dependency contributes both its target and host units.
+and its cfg set, including each `build.target` configuration value (arrays are
+joined across the configuration hierarchy) and a `host-tuple` placeholder
+resolved to the host; a specification is canonicalized and named by its file
+stem. The walk keeps each recorded target with the path it reached, so a child
+gated to a different target is not required, and the closure must name the
+union of the paths' selections. Optional edges are evaluated through the
+matched manifest key, and build dependencies and proc macros are held to the
+recorded host cfg. A package that is both a normal and a build dependency
+contributes both its target and host units.
 
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do

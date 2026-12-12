@@ -205,6 +205,11 @@ fn target_specification(environment: &nested_cargo::NestedCargoEnv) -> Result<Op
     let Some(target) = environment.get("CARGO_BUILD_TARGET") else {
         return Ok(None);
     };
+    let target = target.to_string_lossy();
+    let target = target.trim();
+    if !targets::is_specification(target) {
+        return Ok(None);
+    }
     let target = Path::new(target);
     let resolved = if target.is_absolute() {
         target.to_path_buf()

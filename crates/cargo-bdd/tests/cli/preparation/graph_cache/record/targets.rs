@@ -132,18 +132,46 @@ fn environment_values(value: &str) -> Vec<String> {
 /// be read or parsed.
 fn configured_targets(walk_root: &Path, working_directory: &Path) -> Result<Option<Vec<String>>> {
     let configs = nested_cargo::cargo_config_inputs_from(walk_root, working_directory)?;
-    for config in configs {
-        let value = read_configuration(&config)?;
-        if let Some(targets) = build_targets(&value) {
-            return Ok(Some(
-                targets
-                    .iter()
-                    .map(|target| resolve_target(&config, target))
-                    .collect(),
-            ));
-        }
+    let mut merged: Option<(Vec<(PathBuf, String)>, bool)> = None;
+    // Cargo merges the hierarchy from the lowest-precedence file upwards: a
+    // higher layer of another shape replaces the value, and two arrays are
+    // joined with the higher-precedence entries first.
+    for config in configs.iter().rev() {
+        let value = read_configuration(config)?;
+        let Some(target) = value.get("build").and_then(|build| build.get("target")) else {
+            continue;
+        };
+        let is_array = matches!(target, toml::Value::Array(_));
+        let entries: Vec<(PathBuf, String)> = target_values(target)
+            .into_iter()
+            .map(|value| (config.clone(), value.to_owned()))
+            .collect();
+        merged = match merged {
+            Some((existing, true)) if is_array => {
+                let mut joined = entries;
+                joined.extend(existing);
+                Some((joined, true))
+            }
+            None | Some(_) => Some((entries, is_array)),
+        };
     }
-    Ok(None)
+    Ok(merged.map(|(entries, _)| {
+        entries
+            .into_iter()
+            .map(|(config, value)| resolve_target(&config, &value))
+            .collect()
+    }))
+}
+
+/// Whether a configured value names a target specification.
+///
+/// Cargo treats a value ending in `.json` as a specification and everything
+/// else as a target triple. The comparison follows the platform's file-name
+/// case rules rather than the value's exact spelling.
+pub(in crate::preparation) fn is_specification(value: &str) -> bool {
+    Path::new(value)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
 }
 
 /// Read and parse one discovered Cargo configuration.
@@ -154,16 +182,14 @@ fn read_configuration(path: &Path) -> Result<toml::Value> {
         .wrap_err_with(|| format!("parsing Cargo configuration {}", path.display()))
 }
 
-/// The `build.target` values in a parsed configuration, if it names the key.
-fn build_targets(value: &toml::Value) -> Option<Vec<&str>> {
-    value
-        .get("build")
-        .and_then(|build| build.get("target"))
-        .map(target_values)
-}
-
 /// Resolve a config-relative target specification to its absolute path.
 fn resolve_target(config: &Path, target: &str) -> String {
+    let target = target.trim();
+    // Cargo treats only a `.json` value as a specification; anything else is
+    // a target triple that names no file.
+    if !is_specification(target) {
+        return target.to_owned();
+    }
     let path = Path::new(target);
     let Some(base) = config.parent().and_then(Path::parent) else {
         return target.to_owned();
@@ -198,15 +224,11 @@ pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Resul
             continue;
         };
         for specification in target_values(target) {
-            let path = Path::new(specification);
-            // Cargo resolves a config-relative path from the parent of the
-            // directory holding the configuration, two levels above the file.
-            let base = config.parent().and_then(Path::parent);
-            let resolved = match (path.is_absolute(), base) {
-                (true, _) | (false, None) => path.to_path_buf(),
-                (false, Some(base)) => base.join(path),
-            };
-            if resolved.is_file() {
+            let specification = specification.trim();
+            if !is_specification(specification) {
+                continue;
+            }
+            if let Some(resolved) = existing_specification(config, specification) {
                 hashes.push(nested_cargo::input_hash(&[resolved])?);
             }
         }
@@ -214,6 +236,20 @@ pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Resul
     hashes.sort();
     hashes.dedup();
     Ok(hashes.join(","))
+}
+
+/// The specification file `value` names for the configuration at `config`.
+///
+/// Cargo resolves a config-relative path from the parent of the directory
+/// holding the configuration, two levels above the file.
+fn existing_specification(config: &Path, value: &str) -> Option<PathBuf> {
+    let path = Path::new(value);
+    let base = config.parent().and_then(Path::parent);
+    let resolved = match (path.is_absolute(), base) {
+        (true, _) | (false, None) => path.to_path_buf(),
+        (false, Some(base)) => base.join(path),
+    };
+    resolved.is_file().then_some(resolved)
 }
 
 /// The string values `build.target` can hold.
@@ -284,13 +320,43 @@ mod tests {
             .as_deref()
             .and_then(|values| values.first())
             .ok_or_else(|| eyre::eyre!("the specification must resolve"))?;
-        // The discovered configuration path is canonicalised by the harness,
+        // The discovered configuration path is canonicalized by the harness,
         // which yields a `\\?\` verbatim path on Windows, so compare the
         // canonical forms rather than the temporary directory's spelling.
         assert_eq!(
             std::fs::canonicalize(resolved)?,
             std::fs::canonicalize(scratch.path().join("target.json"))?,
             "a relative specification must be resolved from the config root"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arrays_from_two_configurations_are_joined() -> eyre::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root_cargo = scratch.path().join(".cargo");
+        std::fs::create_dir_all(&root_cargo)?;
+        std::fs::write(
+            root_cargo.join("config.toml"),
+            "build.target = [\"x86_64-unknown-linux-gnu\"]\n",
+        )?;
+        let child = scratch.path().join("child");
+        let child_cargo = child.join(".cargo");
+        std::fs::create_dir_all(&child_cargo)?;
+        std::fs::write(
+            child_cargo.join("config.toml"),
+            "build.target = [\"aarch64-unknown-linux-gnu\"]\n",
+        )?;
+        let targets = configured_targets(scratch.path(), &child)?;
+        assert_eq!(
+            targets.as_deref(),
+            Some(
+                &[
+                    "aarch64-unknown-linux-gnu".to_owned(),
+                    "x86_64-unknown-linux-gnu".to_owned(),
+                ][..]
+            ),
+            "arrays joined across the hierarchy must keep the higher-precedence entries first"
         );
         Ok(())
     }

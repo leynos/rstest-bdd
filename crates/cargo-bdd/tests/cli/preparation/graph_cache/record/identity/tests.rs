@@ -137,3 +137,26 @@ fn the_host_tuple_placeholder_selects_the_host() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+/// A symlinked specification is named after the file it resolves to.
+///
+/// Cargo canonicalizes the JSON path before taking its stem, so an alias must
+/// not become the name platform expressions are matched against.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_specification_is_named_after_its_target() -> eyre::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let actual = scratch.path().join("actual.json");
+    std::fs::write(&actual, "{}")?;
+    let alias = scratch.path().join("alias.json");
+    std::os::unix::fs::symlink(&actual, &alias)?;
+    let alias = alias.to_string_lossy();
+    let path = super::specification_path(&alias)?
+        .ok_or_else(|| eyre::eyre!("the symlinked specification must resolve"))?;
+    assert_eq!(
+        super::specification_name(&path)?,
+        "actual",
+        "the name must come from the canonical file, not the symlink"
+    );
+    Ok(())
+}

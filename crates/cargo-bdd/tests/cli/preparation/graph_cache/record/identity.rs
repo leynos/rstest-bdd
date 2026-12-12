@@ -140,7 +140,7 @@ fn resolve_targets(values: &[String], context: &ResolutionContext<'_>) -> Result
             });
             continue;
         }
-        let Some(specification) = specification_path(value) else {
+        let Some(specification) = specification_path(value)? else {
             targets.push(TargetSpec {
                 name: value.clone(),
                 cfg: print_cfg(
