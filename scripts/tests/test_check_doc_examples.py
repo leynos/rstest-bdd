@@ -22,8 +22,8 @@ if typ.TYPE_CHECKING:
 @pytest.mark.parametrize(
     ("docs", "expected"),
     [
-        pytest.param((" ```",), True, id="backtick-fence"),
-        pytest.param((" ~~~rust",), True, id="tilde-fence"),
+        pytest.param((" ```", " ```"), True, id="backtick-fence"),
+        pytest.param((" ~~~rust", " ~~~"), True, id="tilde-fence"),
         pytest.param((" ```rust", " code", " ```"), True, id="multi-line"),
         pytest.param((" No example here.",), False, id="prose-only"),
         pytest.param((), False, id="empty-doc"),
@@ -33,6 +33,8 @@ if typ.TYPE_CHECKING:
             False,
             id="inline-triple-backtick-span",
         ),
+        pytest.param((" ```rust",), False, id="unterminated-fence"),
+        pytest.param((" ```rust", " ```"), True, id="empty-fence-block"),
     ],
 )
 def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None:
@@ -231,6 +233,23 @@ pub fn exposed() {}
     assert len(functions) == 1, f"expected one function, got: {functions}"
     assert functions[0].docs == (), (
         "block-comment content must not attach to the following function"
+    )
+
+
+def test_parse_source_ignores_attributes_inside_raw_strings(
+    tmp_path: Path,
+) -> None:
+    """Attribute-looking text inside a raw string does not start a collection."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        'const TEXT: &str = r#"\n#[derive(Debug)]\n"#;\npub fn after() {}\n'
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["after"], (
+        "a raw-string attribute lookalike must not consume the rest of the file: "
+        f"{[item.name for item in functions]}"
     )
 
 
