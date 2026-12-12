@@ -143,13 +143,13 @@ fn configured_compiler() -> Result<Option<PathBuf>> {
         else {
             continue;
         };
-        let Some(base) = config.parent().and_then(Path::parent) else {
-            continue;
-        };
         let path = Path::new(configured);
-        let resolved = if path.is_absolute() {
+        let resolved = if path.is_absolute() || !names_a_location(path) {
             path.to_path_buf()
         } else {
+            let Some(base) = config.parent().and_then(Path::parent) else {
+                continue;
+            };
             base.join(path)
         };
         return Ok(Some(resolved));
