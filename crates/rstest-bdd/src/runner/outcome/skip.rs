@@ -1,0 +1,140 @@
+//! The terminal skip records.
+//!
+//! Split from the outcome root so that file stays inside the repository's
+//! line budget while the skip record keeps its own documentation. The types
+//! are re-exported unchanged, so every path that named them keeps working.
+
+use crate::runner::source::SourceLocation;
+
+/// The resolved skip policy, as a record rather than as a rule.
+///
+/// Both fields are the *resolved* values, so a reader asking "would this skip
+/// have failed the suite?" gets the run's own answer rather than a rule it
+/// would have to re-evaluate against a policy it no longer has.
+///
+/// The fields are crate-private because the invariant they carry is only
+/// meaningful as a resolved pair: an externally built
+/// `SkipPolicyRecord { allow_skipped: true, forced_failure: true }` satisfies
+/// the type and violates `forced_failure == !allow_skipped && fail_on_skipped`,
+/// and the accessors on [`ScenarioSkip`] are the read surface that exists
+/// instead. Keeping construction inside the crate also means a field added
+/// later is not a breaking change for a caller who cannot name the fields at
+/// all.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::runner::SkipPolicyRecord;
+/// // Records are produced by the runner.
+/// # let _ = std::marker::PhantomData::<SkipPolicyRecord>;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkipPolicyRecord {
+    /// The *effective* permission to skip, which is not the plan's own flag.
+    ///
+    /// A run grants permission when the plan asks for it **or** when
+    /// `fail_on_skipped` is off, so this holds
+    /// `plan.allow_skipped() || !fail_on_skipped` rather than the plan's flag
+    /// alone. Recording the effective value is what makes
+    /// `forced_failure == !allow_skipped && fail_on_skipped` hold of the record
+    /// itself and not merely of the policy that built it.
+    pub(crate) allow_skipped: bool,
+    /// `!allow_skipped && fail_on_skipped`, resolved once per run.
+    pub(crate) forced_failure: bool,
+}
+
+/// Why a run stopped early, in the words the invocation gave.
+///
+/// The pair a skip record's *message* half is built from, which is why the two
+/// travel together: a caller storing one and reading the other from elsewhere
+/// could pair a message with a location that did not produce it. The policy
+/// half is [`SkipPolicyRecord`].
+///
+/// Like the policy record, the fields are crate-private: a skip record is built
+/// once by the runner and read through [`ScenarioSkip`]'s accessors, so making
+/// the fields public would offer a second construction path to a value only the
+/// engine can produce meaningfully.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkipRecord {
+    /// The reason the step supplied, when it supplied one.
+    pub(crate) message: Option<String>,
+    /// Where the skipping step was written, when the plan recorded it.
+    pub(crate) source: Option<SourceLocation>,
+}
+
+/// The terminal skip, retained so a caller can see *why* the run stopped
+/// early.
+///
+/// A skip is not itself a failure: whether the suite treats it as one is
+/// [`forced_failure`](Self::forced_failure)'s job, and
+/// [`ScenarioOutcome::into_harness_result`](crate::runner::ScenarioOutcome::into_harness_result)
+/// is the one place that fold happens.
+///
+/// Nothing later in the run can upgrade the status to
+/// [`Failed`](crate::runner::ScenarioStatus::Failed). A value destructor that
+/// panics during cleanup is caught and logged by the scope's cleanup guard and
+/// does not reach the outcome, because `ScenarioOutcome` carries exactly one
+/// failure channel. See [`ScenarioFailure`](crate::runner::ScenarioFailure) for
+/// the channels that do exist.
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::runner::ScenarioSkip;
+/// // Skip records are produced by the runner.
+/// # let _ = std::marker::PhantomData::<ScenarioSkip>;
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScenarioSkip {
+    /// Zero-based index of the step that requested the skip.
+    at: usize,
+    /// Why it stopped, in the invocation's own words.
+    record: SkipRecord,
+    /// The policy the run had resolved when it did.
+    policy: SkipPolicyRecord,
+}
+
+impl ScenarioSkip {
+    /// Construct a skip record.
+    ///
+    /// The caller is the runner's engine, which builds one whenever an
+    /// invocation asks to be skipped, so this is crate-private: an external
+    /// caller has no `SkipRecord` or `SkipPolicyRecord` it could pass, and the
+    /// accessors below are the read surface that exists instead.
+    ///
+    /// `#[must_use]`: a skip built and dropped would leave the invocation that
+    /// requested it recorded as skipped with no reason attached, which is the
+    /// silently-green shape [`ScenarioOutcome`](crate::runner::ScenarioOutcome)
+    /// already guards against.
+    #[must_use]
+    pub(crate) fn new(at: usize, record: SkipRecord, policy: SkipPolicyRecord) -> Self {
+        Self { at, record, policy }
+    }
+
+    /// Return the zero-based index of the step that requested the skip.
+    #[must_use]
+    pub const fn at(&self) -> usize { self.at }
+
+    /// Borrow the reason the step supplied, when it supplied one.
+    #[must_use]
+    pub fn message(&self) -> Option<&str> { self.record.message.as_deref() }
+
+    /// Borrow where the skipping step was written, when the plan recorded it.
+    #[must_use]
+    pub const fn source(&self) -> Option<&SourceLocation> { self.record.source.as_ref() }
+
+    /// Whether this run permitted skipping, having resolved the policy.
+    ///
+    /// This is the *effective* permission, so it is `true` either because the
+    /// plan asked for it or because `fail_on_skipped` was off. It is therefore
+    /// not a readback of the plan's own `allow_skipped` flag, and a caller
+    /// asking whether the *plan* permits skipping must consult the plan.
+    #[must_use]
+    pub const fn allow_skipped(&self) -> bool { self.policy.allow_skipped }
+
+    /// Whether skip policy converts this skip into a suite failure.
+    ///
+    /// Exactly `!allow_skipped && fail_on_skipped`, resolved once per run.
+    #[must_use]
+    pub const fn forced_failure(&self) -> bool { self.policy.forced_failure }
+}

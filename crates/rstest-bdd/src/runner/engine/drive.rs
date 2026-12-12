@@ -172,7 +172,14 @@ pub(super) fn record_step(
             // consumes its argument. See the plan's D18 note on the
             // alternatives that were rejected.
             let record = StepOutcome::failed(index, invocation, error.clone());
-            (record, Some(Terminal::Fail { index, error }))
+            (
+                record,
+                Some(Terminal::Fail {
+                    index,
+                    error,
+                    source: invocation.source().cloned(),
+                }),
+            )
         }
     }
 }

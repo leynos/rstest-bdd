@@ -12,6 +12,8 @@ use crate::{
     StepKeyword,
     execution::ExecutionError,
     runner::{
+        ScenarioIdentity,
+        SourcePath,
         engine::policy::{SkipPolicy, Terminal},
         outcome::StepOutcome,
         source::SourceLocation,
@@ -21,6 +23,11 @@ use crate::{
 
 /// The source location every synthetic record is given.
 pub(super) fn location() -> SourceLocation { SourceLocation::new_static("notes/demo.md", 12, None) }
+
+/// The scenario identity every synthetic outcome is given.
+pub(super) fn identity() -> ScenarioIdentity {
+    ScenarioIdentity::new(SourcePath::Static("notes/demo.md"), Some(11))
+}
 
 /// A `StepNotFound` failure; the cheapest non-skip `Err` to build.
 pub(super) fn not_found() -> ExecutionError {

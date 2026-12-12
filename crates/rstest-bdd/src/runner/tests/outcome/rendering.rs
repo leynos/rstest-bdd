@@ -11,13 +11,25 @@
 use rstest::rstest;
 
 use super::not_found;
-use crate::runner::{ScenarioFailure, ScenarioSkip, SkipPolicyRecord, SkipRecord};
+use crate::runner::{
+    ScenarioFailure,
+    ScenarioIdentity,
+    ScenarioSkip,
+    SkipPolicyRecord,
+    SkipRecord,
+    SourcePath,
+};
+
+/// The scenario identity every failure in this file carries.
+fn identity() -> ScenarioIdentity {
+    ScenarioIdentity::new(SourcePath::Static("notes/demo.md"), Some(11))
+}
 
 /// A forced skip at index 3: the position the renderings below must print.
 ///
 /// `forced_failure` is `!allow_skipped && fail_on_skipped`, so setting it means
 /// the two fields disagree — which is exactly the pair the runner resolves at
-/// run time and the one `ScenarioFailure::ForcedSkip` exists to carry.
+/// run time and the one the forced-skip failure exists to carry.
 fn forced_skip() -> ScenarioSkip {
     ScenarioSkip::new(
         3,
@@ -44,14 +56,8 @@ fn forced_skip() -> ScenarioSkip {
 /// each rendering is a separate arm, and a `Display` that handled `Step` and
 /// fell through on the rest would pass a single-row test.
 #[rstest]
-#[case::step_names_its_index(
-    ScenarioFailure::Step {
-        index: 4,
-        error: not_found(4),
-    },
-    "step 4",
-)]
-#[case::empty_plan_says_so(ScenarioFailure::EmptyPlan, "the plan contained no steps")]
+#[case::step_names_its_index(ScenarioFailure::step(identity(), 4, not_found(4), None), "step 4")]
+#[case::empty_plan_says_so(ScenarioFailure::empty_plan(identity()), "the plan contained no steps")]
 fn a_failure_renders_its_variant(#[case] failure: ScenarioFailure, #[case] expected: &str) {
     let rendered = format!("{failure}");
     assert!(
@@ -71,7 +77,10 @@ fn a_failure_renders_its_variant(#[case] failure: ScenarioFailure, #[case] expec
 /// rendering that produced a plausible constant would satisfy the table.
 #[test]
 fn a_forced_skip_renders_its_position() {
-    let rendered = format!("{}", ScenarioFailure::ForcedSkip(forced_skip()));
+    let rendered = format!(
+        "{}",
+        ScenarioFailure::forced_skip(identity(), forced_skip())
+    );
 
     assert!(
         rendered.contains("step 3"),
@@ -91,17 +100,14 @@ fn a_forced_skip_renders_its_position() {
 /// be inventing a chain link rather than reporting the real one.
 #[test]
 fn a_step_failure_reports_its_error_as_the_source() {
-    let failed = ScenarioFailure::Step {
-        index: 0,
-        error: not_found(0),
-    };
+    let failed = ScenarioFailure::step(identity(), 0, not_found(0), None);
     let source = std::error::Error::source(&failed).expect("a step failure has a cause");
     assert!(
         source.to_string().contains("Step not found"),
         "the cause is the step error itself; got {source}",
     );
     assert!(
-        std::error::Error::source(&ScenarioFailure::EmptyPlan).is_none(),
+        std::error::Error::source(&ScenarioFailure::empty_plan(identity())).is_none(),
         "an empty plan has no error to name, and must not report one",
     );
 }
@@ -117,7 +123,7 @@ fn a_step_failure_reports_its_error_as_the_source() {
 /// would be the way this silently changes.
 #[test]
 fn a_forced_skip_reports_no_error_source() {
-    let forced = ScenarioFailure::ForcedSkip(forced_skip());
+    let forced = ScenarioFailure::forced_skip(identity(), forced_skip());
     assert!(
         std::error::Error::source(&forced).is_none(),
         "a skip is not an error, so it cannot be the cause of one",

@@ -43,6 +43,7 @@ use crate::{
     StepContext,
     execution::execute_step,
     runner::{
+        ScenarioIdentity,
         ScenarioOutcome,
         ScenarioPlan,
         engine::{
@@ -135,7 +136,7 @@ pub(in crate::runner) fn drive(
     // `break` above.
     details.extend(remaining.map(|(index, invocation)| bypassed(index, invocation)));
 
-    assemble(details, terminal, policy)
+    assemble(details, terminal, policy, ScenarioIdentity::of(plan))
 }
 
 /// Run one invocation synchronously and record what happened to it.

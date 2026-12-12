@@ -99,6 +99,9 @@ use crate::{FixtureRequirement, StepError, StepKeyword};
 
 mod format;
 
+#[cfg(test)]
+mod shape_tests;
+
 /// Diagnostic details for one missing fixture request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MissingFixtureDiagnostic {

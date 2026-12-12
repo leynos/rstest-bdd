@@ -1594,8 +1594,7 @@ The surface is four groups of types and two functions.
   the frontend, not a filesystem path the runner will open. It is an enum with a
   `Static` and a `Shared` variant rather than a bare `Cow`, so the common
   compile-time case clones by copy. `SourceLocation` adds a one-based line and
-  an optional column, and its constructor rejects line zero in every profile
-  because the value reaches an outcome as a rendered `path:line`.
+  an optional column, and its constructor rejects line zero in every profile.
 - **The plan** — `ScenarioPlan`, its `StepInvocation` entries, and
   `ScenarioPlanBuilder`, the single construction path. A plan is `Clone` and
   `'static`; step text and tags are `Cow<'static, str>` so the macro path
@@ -1631,6 +1630,25 @@ run whose skip is permitted reports `ScenarioStatus::Skipped`, not a failure:
 `fail_on_skipped` policy is folded, and it also rejects a plan that parsed to
 no invocations. `is_passed` is deliberately not that fold, and the two disagree
 in the permitted-skip case.
+
+**Source-neutral diagnostics** (roadmap 13.1.2, ADR-0018). The outcome carries
+the plan's `ScenarioIdentity` — its path and optional scenario line — for every
+status, and `ScenarioFailure` is an opaque struct over a private representation
+rather than a public enum. A step failure stores the failing invocation's own
+`SourceLocation`; a forced skip stores the whole `ScenarioSkip`, including the
+skipping step's location; an empty plan stores none. The read surface is
+`step_source`, `skip`, `scenario_path`, and `scenario_line`, with `FailureSite`
+as the matchable projection and `FailureKind` as the classification. `Display`
+renders a step failure's step path when present and the scenario path
+otherwise; an ambiguous-step failure is the exception, rendering the registry's
+stored message with no plan path. A forced skip or an empty plan renders no
+path either, and a reporter reads the document from `scenario_path`. It never
+reads the plan's path out of an `ExecutionError`: locations are carried by the
+outcome, not inferred from error text. The step index is the documented join
+key for a frontend's richer source map, and it names `plan.steps()[index]`. The
+runtime error types are unchanged, and `execution/error/shape_tests.rs` is a
+compile-time tripwire that stops the build if any of them gains a variant or
+field.
 
 ### 2.7 Harness adapters and attribute policy plugins (ADR-0027, ADR-0007)
 
@@ -4066,6 +4084,7 @@ comparable without sharing a loop:
 - `runner/source.rs` — frontend-supplied source identity:
   - `SourcePath`
   - `SourceLocation`
+  - `ScenarioIdentity` (crate-private: a path and an optional scenario line)
 
 - `runner/plan.rs` — the plan and its step invocations:
   - `ScenarioPlan`
@@ -4077,6 +4096,11 @@ comparable without sharing a loop:
 - `runner/outcome/mod.rs` — the terminal outcome:
   - `ScenarioOutcome`
   - `ScenarioStatus`
+  - re-exports of the skip types from `outcome/skip.rs`
+
+- `runner/outcome/skip.rs` — the terminal skip records:
+  - `SkipPolicyRecord`
+  - `SkipRecord`
   - `ScenarioSkip`
 
 - `runner/outcome/step.rs` — per-invocation records:

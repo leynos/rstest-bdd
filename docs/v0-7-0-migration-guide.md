@@ -489,6 +489,25 @@ An adapter that starts a Tokio runtime and keeps calling `run` still cannot
 resume a suspended step, and the error such a step reports now says that it was
 run synchronously while a runtime was active.
 
+## Parser-neutral runner outcomes
+
+The parser-neutral runner now carries the frontend's source identity through
+every failed or skipped outcome. `run_scenario` and `run_scenario_async` return
+a `ScenarioOutcome`; `into_harness_result` folds a failure into an opaque
+`ScenarioFailure` instead of a public enum. Branch on `failure.site()`
+(`FailureSite::Step`, `FailureSite::ForcedSkip`, or `FailureSite::EmptyPlan`)
+rather than destructuring the failure, and read the identity through
+`step_source()`, `skip()`, `scenario_path()`, and `scenario_line()`. The
+outcome exposes the same identity, with `terminal_source()` reporting the
+step-level location the fold will carry.
+
+Rendered messages carry the step's or scenario's path but not the line or
+column; an ambiguous-step message, a forced skip, and an empty plan carry no
+plan path. Read the accessors for coordinates. The
+[users' guide](users-guide.md#reading-a-failures-source-identity) documents the
+scalar-value column convention and the join key this change introduces, and the
+source-neutral message format is scheduled for roadmap item 13.3.1.
+
 ## Migration checklist
 
 - [ ] Replace `use rstest_bdd_macros::{...}` in tests and examples with

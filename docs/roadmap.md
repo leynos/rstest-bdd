@@ -1416,7 +1416,7 @@ proposed direction).
     `docs/execplans/13-1-1-add-parser-neutral-types.md` D27 for the measured
     figures and the process lesson.
 
-- [ ] 13.1.2. Preserve frontend-supplied source identity in every failed or
+- [x] 13.1.2. Preserve frontend-supplied source identity in every failed or
   skipped outcome without extending runtime errors with frontend metadata.
   - Requires 13.1.1.
   - Success: runtime tests execute plans whose sources are not `.feature`
@@ -1425,6 +1425,11 @@ proposed direction).
   - See `docs/adrs/adr-0018-parser-neutral-scenario-execution.md`
     (Source-neutral
     diagnostics).
+  - Shipped: `ScenarioFailure` is opaque and carries the failing or skipping
+    invocation's location, `ScenarioOutcome` and `ScenarioFailure` carry the
+    scenario identity, `execution/error/shape_tests.rs` pins the released error
+    shapes, and the executed-run tables and property suite assert every
+    supplied coordinate on both runners.
 
 ### 13.2. Make the Gherkin macros a thin runner frontend
 
@@ -1443,6 +1448,9 @@ baseline that a non-Gherkin frontend must match.
     return propagation, skips, bypassed steps, and failures from both paths.
   - See `docs/adrs/adr-0018-parser-neutral-scenario-execution.md` (Gherkin macro
     integration and Compatibility and migration).
+  - Carried in from 13.1.2: the macro path should populate each invocation's
+    `SourceLocation`, and the promoted conversion must forward the failure's
+    step location while treating the plan as the canonical scenario identity.
 
   Carried in from 13.1.1, because 13.1.1 wrote the conversion and could not
     finish it. `runner` is the canonical outcome model and does not depend on
@@ -1486,6 +1494,10 @@ boundary without importing Trymark's syntax or reporting model into
     supplied locations, and proves no Rust test crate is generated or compiled.
   - See `docs/adrs/adr-0018-parser-neutral-scenario-execution.md` (Extension
     boundary and Compatibility and migration).
+  - Carried in from 13.1.2: a frontend that converts a byte offset to a column
+    must count Unicode scalar values; the runtime stores the column it is
+    given and cannot detect a byte-based one. Rendered `line:column` arrives
+    with the source-neutral Fluent message, not before.
 
   Two carried-in obstacles, both of which this milestone is the first to hit.
 

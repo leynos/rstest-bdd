@@ -1,0 +1,29 @@
+error[E0027]: pattern does not mention field `scenario_name`
+  --> tests/ui_macros/runtime_error_shape_missing_field.rs:13:9
+   |
+13 | /         ExecutionError::StepNotFound {
+14 | |             index: _,
+15 | |             keyword: _,
+16 | |             text: _,
+17 | |             feature_path: _,
+18 | |         } => "step_not_found",
+   | |_________^ missing field `scenario_name`
+   |
+help: include the missing field in the pattern
+   |
+17 -             feature_path: _,
+18 -         } => "step_not_found",
+17 +             feature_path: _, scenario_name } => "step_not_found",
+   |
+help: if you don't care about this missing field, you can explicitly ignore it
+   |
+17 -             feature_path: _,
+18 -         } => "step_not_found",
+17 +             feature_path: _, scenario_name: _ } => "step_not_found",
+   |
+help: or always ignore missing fields here
+   |
+17 -             feature_path: _,
+18 -         } => "step_not_found",
+17 +             feature_path: _, .. } => "step_not_found",
+   |

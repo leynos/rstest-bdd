@@ -145,8 +145,19 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
     }
 }
 
+/// Run the UI fixtures that must compile.
+///
+/// The runtime-error shape fixture is the downstream twin of the crate's
+/// `shape_tests` tripwire: it destructures each released shape field by field,
+/// so a field or variant that stops being nameable fails here as well as in
+/// the crate's own test build.
+fn run_passing_ui_tests(t: &trybuild::TestCases) {
+    t.pass(ui_fixture("runtime_error_shapes_compile.rs").as_std_path());
+}
+
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
     for case in [
+        UiFixtureCase::from("runtime_error_shape_missing_field.rs"),
         UiFixtureCase::from("datatable_wrong_type.rs"),
         UiFixtureCase::from("datatable_duplicate.rs"),
         UiFixtureCase::from("datatable_duplicate_attr.rs"),

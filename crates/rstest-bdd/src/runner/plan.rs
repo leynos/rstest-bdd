@@ -288,6 +288,15 @@ impl ScenarioPlan {
     #[must_use]
     pub fn source(&self) -> &str { self.source.as_str() }
 
+    /// Borrow the frontend's identifier as a [`SourcePath`].
+    ///
+    /// Crate-private: the runner's scenario identity needs the storage form so
+    /// it can clone the path without flattening it into a fresh string, and no
+    /// caller outside the crate has a reason to name the type here. The public
+    /// [`source`](Self::source) returns the text a frontend reads.
+    #[must_use]
+    pub(crate) const fn source_path(&self) -> &SourcePath { &self.source }
+
     /// Return the scenario's own source line, when the frontend recorded one.
     ///
     /// # Examples
