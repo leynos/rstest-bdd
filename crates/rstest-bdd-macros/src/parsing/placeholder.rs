@@ -62,7 +62,11 @@ pub struct PlaceholderError {
 /// let headers = vec!["count".to_string(), "item".to_string()];
 /// let row = vec!["5".to_string(), "apples".to_string()];
 /// let result = substitute_placeholders(text, &headers, &row);
-/// assert_eq!(result.unwrap(), "I have 5 apples");
+/// assert_eq!(
+///     result.unwrap(),
+///     "I have 5 apples",
+///     "the placeholders should be substituted",
+/// );
 /// ```
 pub fn substitute_placeholders(
     text: &str,
@@ -100,8 +104,15 @@ pub fn substitute_placeholders(
 /// ```ignore
 /// let headers = vec!["count".to_string()];
 /// let row = vec!["5".to_string()];
-/// assert_eq!(example_value("count", &headers, &row).unwrap(), "5");
-/// assert!(example_value("missing", &headers, &row).is_err());
+/// assert_eq!(
+///     example_value("count", &headers, &row).unwrap(),
+///     "5",
+///     "the count column should return its row value",
+/// );
+/// assert!(
+///     example_value("missing", &headers, &row).is_err(),
+///     "an unknown column should be an error",
+/// );
 /// ```
 fn example_value<'a>(
     placeholder: &str,
@@ -145,6 +156,7 @@ fn extract_placeholder_names(text: &str) -> Vec<String> {
 mod tests {
     //! Unit tests for parsing placeholder syntax.
 
+    use proptest::prelude::*;
     use rstest::rstest;
 
     use super::*;
@@ -201,7 +213,119 @@ mod tests {
         let Ok(result) = substitute_placeholders(text, &headers, &row) else {
             panic!("placeholder substitution should succeed");
         };
-        assert_eq!(result, expected);
+        assert_eq!(
+            result, expected,
+            "substituted text should match the expected text"
+        );
+    }
+
+    /// Generates a distinct sequence of placeholder names in a stable order.
+    fn unique_headers() -> impl Strategy<Value = Vec<String>> {
+        proptest::collection::vec("[a-z][a-z0-9_]{0,7}", 1..4).prop_map(|names| {
+            let mut unique: Vec<String> = Vec::new();
+            for name in names {
+                if !unique.contains(&name) {
+                    unique.push(name);
+                }
+            }
+            unique
+        })
+    }
+
+    /// Generates one row value per header, sometimes placeholder-like.
+    fn row_values(headers: Vec<String>) -> impl Strategy<Value = Vec<String>> {
+        let placeholder_values =
+            proptest::sample::select(headers.clone()).prop_map(|name| format!("<{name}>"));
+        proptest::collection::vec(
+            prop_oneof![any::<String>(), placeholder_values],
+            headers.len(),
+        )
+    }
+
+    /// One segment of the generated step text.
+    #[derive(Clone, Debug)]
+    enum Segment {
+        /// Literal text that the placeholder scanner ignores.
+        Literal(String),
+        /// A placeholder naming the header at this index.
+        Placeholder(usize),
+    }
+
+    /// Generates one literal or placeholder segment.
+    fn segment(header_count: usize) -> impl Strategy<Value = Segment> {
+        prop_oneof![
+            "[^<>]{0,8}".prop_map(|literal| Segment::Literal(literal.to_owned())),
+            (0..header_count).prop_map(Segment::Placeholder),
+        ]
+    }
+
+    /// Renders the step text and the independently computed expected output.
+    fn render(segments: &[Segment], headers: &[String], row: &[String]) -> (String, String) {
+        let mut text = String::new();
+        let mut expected = String::new();
+        for segment in segments {
+            match segment {
+                Segment::Literal(literal) => {
+                    text.push_str(literal);
+                    expected.push_str(literal);
+                }
+                Segment::Placeholder(index) => {
+                    text.push('<');
+                    text.push_str(&headers[*index]);
+                    text.push('>');
+                    expected.push_str(&row[*index]);
+                }
+            }
+        }
+        (text, expected)
+    }
+
+    proptest! {
+        /// Every placeholder is replaced from the original text, and inserted
+        /// values are never treated as placeholders themselves.
+        #[test]
+        fn substitution_never_rescans_inserted_values(
+            case in unique_headers().prop_flat_map(|headers| {
+                let row = row_values(headers.clone());
+                let segments = proptest::collection::vec(segment(headers.len()), 0..8);
+                (Just(headers), row, segments)
+            }),
+        ) {
+            let (headers, row, segments) = case;
+            let (text, expected) = render(&segments, &headers, &row);
+            let result = substitute_placeholders(&text, &headers, &row)
+                .expect("generated headers must resolve every placeholder");
+            prop_assert_eq!(
+                result,
+                expected,
+                "inserted values must not be rescanned"
+            );
+        }
+
+        /// An unknown placeholder fails before any substitution happens.
+        #[test]
+        fn unknown_placeholder_errors_before_substitution(
+            case in unique_headers().prop_flat_map(|headers| {
+                let row = row_values(headers.clone());
+                (Just(headers), row)
+            }),
+            missing in "[a-z][a-z0-9_]{8,12}",
+        ) {
+            let (headers, row) = case;
+            let text = format!("<{}> <{missing}>", headers[0]);
+            let error = substitute_placeholders(&text, &headers, &row)
+                .expect_err("an unknown placeholder must fail substitution");
+            prop_assert_eq!(
+                error.placeholder,
+                missing,
+                "the error should name the unknown placeholder"
+            );
+            prop_assert_eq!(
+                error.available_columns,
+                headers,
+                "the error should list the available columns"
+            );
+        }
     }
 
     #[test]
