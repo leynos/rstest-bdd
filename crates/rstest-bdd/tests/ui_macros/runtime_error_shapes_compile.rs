@@ -67,6 +67,7 @@ fn step_error_shape(error: &StepError) -> &'static str {
             function: _,
             message: _,
         } => "panic_error",
+        StepError::Skipped { message: _ } => "skipped",
         _ => "unknown",
     }
 }

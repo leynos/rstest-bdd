@@ -78,6 +78,7 @@ const _: fn(&StepError) -> &'static str = |error| match error {
         function: _,
         message: _,
     } => "panic_error",
+    StepError::Skipped { message: _ } => "skipped",
 };
 
 /// Destructure every field of [`MissingFixturesDetails`] without `..`.

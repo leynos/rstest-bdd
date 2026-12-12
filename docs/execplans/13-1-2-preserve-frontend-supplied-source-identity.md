@@ -399,6 +399,12 @@ conflict in `Decision log`, and escalate.
   line in `Outcomes`). The split-path row and its two mutation controls are
   recorded in `Artefacts and notes`; the stale line is removed. D31 records the
   round.
+- [x] (2026-12-12) Rebased a third time onto `origin/main` at `5e0e93ae7`
+  (three commits: the `nightly-2026-12-03` pin #1054, the weekly toolchain
+  update #1055, and #941's non-unwinding skip routes). The only conflict was
+  the crate CHANGELOG's Unreleased list, resolved by keeping both entries. The
+  trybuild snapshot and focused gates are re-run under the new nightly; the
+  scope is unchanged at 47 files and 4,007 net added lines.
 - [x] (2026-12-11) Close: the plan status is COMPLETE after the assessment
   repairs passed the local gates; hosted checks and review convergence are
   recorded on the pull request.
@@ -975,6 +981,18 @@ conflict in `Decision log`, and escalate.
   completed EP-M1..EP-M4 summary and the COMPLETE status remain. (c) The
   trybuild fixtures added in the previous round remain the compile-time
   coverage.
+
+- D32. The third rebase, onto `5e0e93ae7`. Main advanced by three commits
+  again (the `nightly-2026-12-03` pin #1054, the weekly toolchain update #1055,
+  and #941's non-unwinding skip routes), so the branch was replayed once more.
+  The only conflict was the crate CHANGELOG's Unreleased list, resolved by
+  keeping both entries: main's `panic = "abort"` skip routes and this item's
+  runner outcomes. The trybuild snapshot and focused gates are re-run under
+  `nightly-2026-12-03`. The rebased `StepError` gained #941's
+  `Skipped { message }` variant, which the in-crate tripwire caught with E0004;
+  the arm is added to both the tripwire and the downstream compile-pass
+  fixture, which is the tripwire doing its job rather than being widened. Scope
+  is unchanged at 47 files and 4,007 net lines.
 
 ## Outcomes & retrospective
 
@@ -2006,3 +2024,11 @@ for a plan-based case rather than one that constructs the outcome directly, so
 a plan whose scenario and step documents differ, and the step-path mutation
 fails it (recorded in `Artefacts and notes`, D31). Effect on remaining work:
 the hosted lanes and review rerun on the new head.
+
+2026-12-12, revision 21: third rebase. Changed: replayed onto `origin/main` at
+`5e0e93ae7` (the nightly-2026-12-03 pin, the weekly toolchain update, and the
+non-unwinding skip routes from #941); the CHANGELOG conflict kept both entries;
+the trybuild snapshot and focused gates are re-run under `nightly-2026-12-03`;
+the rebased `StepError::Skipped` variant was integrated after the tripwire's
+E0004; the scope is unchanged (D32). Effect on remaining work: the hosted lanes
+and review rerun on the new head.
