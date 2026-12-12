@@ -304,3 +304,15 @@ CFG_ATTR_CANONICAL_SOURCE = """\
 #[cfg_attr(test, given("a step"))]
 fn a_step() {}
 """
+
+GROUPED_INTERIOR_PRELUDE_SOURCE = """\
+use {support::rstest_bdd::prelude::*};
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+CFG_ATTR_MULTI_SOURCE = """\
+#[cfg_attr(test, allow(dead_code), given("a step"))]
+fn a_step() {}
+"""

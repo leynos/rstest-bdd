@@ -14,6 +14,7 @@ from example_import_cases import (
     CRATE_ROOT_SOURCE,
     DRIVER_SOURCE,
     FACADE_MANIFEST,
+    GROUPED_INTERIOR_PRELUDE_SOURCE,
     GROUPED_PRELUDE_SOURCE,
     GROUPED_ROOT_MEMBER_SOURCE,
     INTERIOR_PATH_SOURCE,
@@ -126,34 +127,6 @@ def test_ignores_source_without_step_attributes(tmp_path: Path) -> None:
     )
 
 
-def test_accepts_a_braced_prelude_import(tmp_path: Path) -> None:
-    """A braced import from the prelude is the same claim as the glob."""
-    write_example(
-        tmp_path,
-        "braced-prelude",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": BRACED_PRELUDE_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "any import from the prelude satisfies the source rule"
-    )
-
-
-def test_accepts_a_grouped_prelude_import(tmp_path: Path) -> None:
-    """A grouped use tree that names the prelude is the same import."""
-    write_example(
-        tmp_path,
-        "grouped-prelude",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": GROUPED_PRELUDE_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "`use rstest_bdd::{prelude::given};` reaches the prelude"
-    )
-
-
 def test_reports_a_crate_root_import_behind_a_whitespaced_attribute(
     tmp_path: Path,
 ) -> None:
@@ -175,6 +148,22 @@ def test_reports_a_crate_root_import_behind_a_whitespaced_attribute(
     )
 
 
+def test_reports_a_grouped_interior_prelude(tmp_path: Path) -> None:
+    """A group member named like the facade's path is not the facade."""
+    write_example(
+        tmp_path,
+        "grouped-interior-prelude",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": GROUPED_INTERIOR_PRELUDE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "`use {support::rstest_bdd::prelude::*};` is not the facade prelude"
+    )
+
+
 @pytest.mark.parametrize(
     ("example", "source"),
     [
@@ -192,20 +181,6 @@ def test_ignores_prelude_imports_outside_code(
 
     assert any("without importing" in violation for violation in violations), (
         "a non-code prelude mention must not satisfy the import rule"
-    )
-
-
-def test_accepts_whitespace_after_the_root_prefix(tmp_path: Path) -> None:
-    """Rust ignores whitespace between tokens, including after `::`."""
-    write_example(
-        tmp_path,
-        "spaced-prelude",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": SPACED_PRELUDE_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "`use rstest_bdd:: prelude::*;` is a prelude import"
     )
 
 
@@ -287,20 +262,6 @@ def test_reports_private_attribute_without_step_attributes(tmp_path: Path) -> No
     ), "a private attribute in a non-scenario source should be reported"
 
 
-def test_accepts_a_statement_shaped_fixture(tmp_path: Path) -> None:
-    """A statement-shaped fixture needs no unpublished lint attribute."""
-    write_example(
-        tmp_path,
-        "statement-fixture",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": STATEMENT_FIXTURE_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "the example fixture shape should satisfy the gate"
-    )
-
-
 def test_reports_a_source_scan_that_found_nothing(tmp_path: Path) -> None:
     """An empty tree must fail rather than pass vacuously."""
     violations = check_example_imports(tmp_path)
@@ -325,22 +286,6 @@ def test_reports_a_qualified_prelude_attribute_without_an_import(
 
     assert any("without importing" in violation for violation in violations), (
         "only a `use` declaration imports the prelude"
-    )
-
-
-def test_accepts_an_interior_module_named_like_the_facade(
-    tmp_path: Path,
-) -> None:
-    """An interior path segment is not a reach into the facade crate."""
-    write_example(
-        tmp_path,
-        "interior-module",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": INTERIOR_PATH_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "`support::rstest_bdd::helper()` does not reach the facade"
     )
 
 
@@ -373,3 +318,50 @@ def test_ignores_a_cfg_attr_predicate(tmp_path: Path) -> None:
     assert not check_example_imports(tmp_path), (
         "`cfg_attr(given, ...)` applies no step attribute"
     )
+
+
+class AcceptingSourceCase(typ.NamedTuple):
+    """One accepted source spelling and the reason it passes."""
+
+    example: str
+    source: str
+    reason: str
+
+
+ACCEPTING_SOURCE_CASES = [
+    AcceptingSourceCase(
+        "braced-prelude",
+        BRACED_PRELUDE_SOURCE,
+        "any import from the prelude satisfies the source rule",
+    ),
+    AcceptingSourceCase(
+        "grouped-prelude",
+        GROUPED_PRELUDE_SOURCE,
+        "`use rstest_bdd::{prelude::given};` reaches the prelude",
+    ),
+    AcceptingSourceCase(
+        "spaced-prelude",
+        SPACED_PRELUDE_SOURCE,
+        "`use rstest_bdd:: prelude::*;` is a prelude import",
+    ),
+    AcceptingSourceCase(
+        "interior-module",
+        INTERIOR_PATH_SOURCE,
+        "`support::rstest_bdd::helper()` does not reach the facade",
+    ),
+    AcceptingSourceCase(
+        "statement-fixture",
+        STATEMENT_FIXTURE_SOURCE,
+        "the example fixture shape should satisfy the gate",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", ACCEPTING_SOURCE_CASES, ids=lambda case: case.example)
+def test_accepts_a_compliant_source(tmp_path: Path, case: AcceptingSourceCase) -> None:
+    """A source spelling that stays inside the source rule passes."""
+    write_example(
+        tmp_path, case.example, FACADE_MANIFEST, {"tests/steps.rs": case.source}
+    )
+
+    assert not check_example_imports(tmp_path), case.reason

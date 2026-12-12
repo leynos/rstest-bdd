@@ -5,6 +5,7 @@ import typing as typ
 from check_example_imports import check_example_imports
 from example_import_cases import (
     CFG_ATTR_CANONICAL_SOURCE,
+    CFG_ATTR_MULTI_SOURCE,
     FACADE_MANIFEST,
     NESTED_CFG_ATTR_PREDICATE_SOURCE,
     write_example,
@@ -48,3 +49,21 @@ def test_reports_a_nested_cfg_attr_predicate_as_no_scan(
     assert any(
         "the source rule checked nothing" in violation for violation in violations
     ), "`given` as a nested predicate is not an applied step attribute"
+
+
+def test_reports_steps_after_another_conditional_attribute(
+    tmp_path: Path,
+) -> None:
+    """Every attribute after a cfg_attr predicate is applied."""
+    write_example(
+        tmp_path,
+        "cfg-attr-multi",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": CFG_ATTR_MULTI_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "a step after another applied attribute should require the prelude import"
+    )
