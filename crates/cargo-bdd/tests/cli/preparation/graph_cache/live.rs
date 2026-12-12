@@ -18,6 +18,7 @@ use super::{
         fixture_dir,
     },
     FixtureGraph,
+    record,
 };
 
 /// The two graph queries a live resolution runs.
@@ -111,9 +112,12 @@ pub(in crate::preparation) fn resolve_live_with(
         .deadline
         .cap(budget.query_limit, "`cargo metadata` for the fixture")?;
     let metadata_json = queries.metadata(environment, metadata_bound)?;
+    let selection = record::target_selection(environment)?;
     Ok(FixtureGraph {
         closure,
         metadata_json,
+        target: selection.name,
+        cfg: selection.cfg,
     })
 }
 
@@ -155,6 +159,9 @@ pub(super) fn metadata_command(
 /// output when Cargo exits non-zero, and an error when no JSON object was
 /// printed.
 fn metadata(environment: &nested_cargo::NestedCargoEnv, timeout: Duration) -> Result<String> {
+    if let Some(error) = super::super::closure::seam_refusal(environment, "metadata") {
+        return Err(error);
+    }
     let fixture = fixture_dir();
     let mut command = metadata_command(environment, &fixture);
     let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)

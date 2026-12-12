@@ -29,7 +29,7 @@ pub(in crate::preparation) const GRAPH_FILE: &str = ".cargo-bdd-cli.rstest-bdd-g
 ///
 /// A record written in an older shape is a miss rather than a parse failure:
 /// the next preparation rewrites it.
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 /// Distinguishes temporary files written by threads of one process.
 ///
@@ -57,6 +57,10 @@ struct GraphRecord {
     closure: Vec<String>,
     /// The raw `cargo metadata` output.
     metadata_json: String,
+    /// The target triple the tree query resolved.
+    target: String,
+    /// The `rustc --print cfg` lines for that target.
+    cfg: Vec<String>,
 }
 
 /// Load the record written for `key`, or `None` when it is absent or stale.
@@ -83,6 +87,8 @@ pub(in crate::preparation) fn load(
     let graph = FixtureGraph {
         closure: record.closure,
         metadata_json: record.metadata_json,
+        target: record.target,
+        cfg: record.cfg,
     };
     graph.validate().wrap_err_with(|| {
         format!(
@@ -119,6 +125,8 @@ pub(in crate::preparation) fn store(
         inputs: key.to_owned(),
         closure: graph.closure.clone(),
         metadata_json: graph.metadata_json.clone(),
+        target: graph.target.clone(),
+        cfg: graph.cfg.clone(),
     };
     let json = serde_json::to_vec(&record).wrap_err("the fixture graph record must serialize")?;
     Dir::create_ambient_dir_all(target_root, ambient_authority())

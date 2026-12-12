@@ -7,78 +7,24 @@
 use rstest::rstest;
 
 use super::{
-    super::{FixtureGraph, load, store},
+    super::load,
     METADATA_WITHOUT_FIXTURE,
     METADATA_WITHOUT_REACHABLE_DEPENDENCY,
     fixture_root,
     metadata_with,
+    metadata_with_registry_dependency,
+    metadata_without_dependency_node,
+    metadata_without_root_node,
     package_id,
     scratch,
-    write_raw,
+    write_record,
+    write_record_for_target,
 };
 
-/// Remove the resolved node for `name` from a metadata document.
-///
-/// The package stays listed and any edge that names it stays in place, so the
-/// result is a graph with an unresolved id rather than a different graph.
-fn without_resolved_node(metadata: &str, name: &str) -> eyre::Result<String> {
-    let mut value: serde_json::Value = serde_json::from_str(metadata)?;
-    let id = serde_json::Value::String(package_id(name));
-    let nodes = value
-        .get_mut("resolve")
-        .and_then(|resolve| resolve.get_mut("nodes"))
-        .and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
-    nodes.retain(|node| node.get("id") != Some(&id));
-    Ok(serde_json::to_string(&value)?)
-}
-
-/// A metadata document whose dependency id has no resolved node.
-fn metadata_without_dependency_node(name: &str) -> eyre::Result<String> {
-    without_resolved_node(&metadata_with(&[name]), name)
-}
-
-/// A metadata document whose resolve root has no node.
-fn metadata_without_root_node() -> eyre::Result<String> {
-    let fixture = crate::preparation::FIXTURE_PACKAGE;
-    without_resolved_node(&metadata_with(&["rstest-bdd"]), fixture)
-}
-
-/// A metadata document with an unconditional registry dependency.
-fn metadata_with_registry_dependency(name: &str) -> eyre::Result<String> {
-    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&["rstest-bdd", name]))?;
-    let packages = value
-        .get_mut("packages")
-        .and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| eyre::eyre!("the synthetic metadata must list packages"))?;
-    for package in packages {
-        if package.get("name").and_then(serde_json::Value::as_str) == Some(name) {
-            package["source"] = serde_json::Value::String(
-                "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
-            );
-        }
-    }
-    Ok(serde_json::to_string(&value)?)
-}
-
-/// Write a record for `"inputs"`, bypassing [`store`]'s validation.
-///
-/// # Errors
-///
-/// Returns the serialization or write error.
-fn write_record(
-    scratch: &tempfile::TempDir,
-    closure: &[&str],
-    metadata_json: &str,
-) -> eyre::Result<()> {
-    let record = serde_json::json!({
-        "format": 1,
-        "inputs": "inputs",
-        "closure": closure,
-        "metadata_json": metadata_json,
-    });
-    write_raw(scratch, &serde_json::to_vec(&record)?)
-}
+#[path = "evidence/publish.rs"]
+mod publish;
+#[path = "evidence/selected.rs"]
+mod selected;
 
 #[rstest]
 fn an_empty_recorded_closure_is_refused_at_admission(
@@ -236,7 +182,7 @@ fn a_partial_recorded_closure_is_refused_at_admission(
     let error = load(root, "inputs").expect_err("a partial closure must be refused");
     let text = format!("{error:#}");
     assert!(
-        text.contains("omits a locally sourced package"),
+        text.contains("a package the selected target resolves"),
         "the error must name the omitted package: {text}"
     );
     Ok(())
@@ -261,108 +207,8 @@ fn an_omitted_unconditional_registry_dependency_is_refused_at_admission(
         .expect_err("an omitted unconditional registry dependency must be refused");
     let text = format!("{error:#}");
     assert!(
-        text.contains("resolves unconditionally"),
+        text.contains("a package the selected target resolves"),
         "the error must name the omitted dependency: {text}"
-    );
-    Ok(())
-}
-
-#[rstest]
-fn publishing_an_incomplete_closure_is_refused(
-    scratch: std::io::Result<tempfile::TempDir>,
-) -> eyre::Result<()> {
-    // The refusal has to happen before publication: a record that cannot be
-    // admitted would otherwise replace a good one and leave every timed
-    // reader refusing until the next cold preparation.
-    let scratch = scratch?;
-    let root = fixture_root(&scratch)?;
-
-    let empty = FixtureGraph {
-        closure: Vec::new(),
-        metadata_json: metadata_with(&["rstest-bdd"]),
-    };
-    let error = store(root, "inputs", &empty).expect_err("an empty closure must not publish");
-    assert!(
-        format!("{error:#}").contains("complete evidence"),
-        "the refusal must name the missing evidence: {error:#}"
-    );
-
-    let unreachable = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: METADATA_WITHOUT_REACHABLE_DEPENDENCY.to_owned(),
-    };
-    let error = store(root, "inputs", &unreachable)
-        .expect_err("a closure the graph does not reach must not publish");
-    assert!(
-        format!("{error:#}").contains("does not reach"),
-        "the refusal must name the unreachable closure: {error:#}"
-    );
-    assert!(
-        load(root, "inputs")?.is_none(),
-        "a refused publication must not leave a record behind"
-    );
-    Ok(())
-}
-
-#[rstest]
-fn publishing_unresolved_metadata_is_refused(
-    scratch: std::io::Result<tempfile::TempDir>,
-) -> eyre::Result<()> {
-    let scratch = scratch?;
-    let root = fixture_root(&scratch)?;
-
-    let unparsable = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: "not json".to_owned(),
-    };
-    let error =
-        store(root, "inputs", &unparsable).expect_err("unparsable evidence must not publish");
-    assert!(
-        format!("{error:#}").contains("must parse"),
-        "the refusal must name the metadata: {error:#}"
-    );
-
-    let unrelated = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
-    };
-    let error = store(root, "inputs", &unrelated)
-        .expect_err("metadata without the fixture must not publish");
-    assert!(
-        format!("{error:#}").contains("fixture package"),
-        "the refusal must name the missing package: {error:#}"
-    );
-
-    let unresolved = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: metadata_without_dependency_node("rstest-bdd")?,
-    };
-    let error = store(root, "inputs", &unresolved)
-        .expect_err("a graph with an unresolved dependency node must not publish");
-    assert!(
-        format!("{error:#}").contains("does not resolve"),
-        "the refusal must name the unresolved edge: {error:#}"
-    );
-
-    let partial = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
-    };
-    let error = store(root, "inputs", &partial).expect_err("a partial closure must not publish");
-    assert!(
-        format!("{error:#}").contains("omits a locally sourced package"),
-        "the refusal must name the omitted package: {error:#}"
-    );
-
-    let registry = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: metadata_with_registry_dependency("serde")?,
-    };
-    let error = store(root, "inputs", &registry)
-        .expect_err("an omitted unconditional registry dependency must not publish");
-    assert!(
-        format!("{error:#}").contains("resolves unconditionally"),
-        "the refusal must name the omitted dependency: {error:#}"
     );
     Ok(())
 }

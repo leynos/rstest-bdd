@@ -129,6 +129,35 @@ pub(super) fn closure_command(environment: &nested_cargo::NestedCargoEnv) -> std
 /// position: the named preparation test owns its own period, while a timed
 /// assertion has 180 s and already spends part of it on the gate. See
 /// [`TIMED_GRAPH_QUERY_TIMEOUT`].
+/// The environment variable a regression sets to record and refuse queries.
+///
+/// The value is a file path. Each attempted graph query appends its name to the
+/// file and returns an error instead of spawning Cargo, which lets a
+/// child-process regression prove that no query ran on a record hit.
+pub(super) const QUERY_SEAM_KEY: &str = "RSTEST_BDD_GRAPH_QUERY_SEAM";
+
+/// Record and refuse a graph query when the regression seam is present.
+pub(super) fn seam_refusal(
+    environment: &nested_cargo::NestedCargoEnv,
+    query: &str,
+) -> Option<eyre::Report> {
+    let path = environment.get(QUERY_SEAM_KEY)?;
+    let line = format!("{query}\n");
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(path))
+        .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+    match written {
+        Ok(()) => Some(eyre::eyre!(
+            "the graph query seam refused the {query} query"
+        )),
+        Err(error) => Some(eyre::eyre!(
+            "the graph query seam could not record the {query} query: {error}"
+        )),
+    }
+}
+
 pub(super) fn fixture_dependency_closure(
     environment: &nested_cargo::NestedCargoEnv,
     timeout: Duration,
@@ -140,6 +169,9 @@ pub(super) fn fixture_dependency_closure(
     // itself instead of hanging the test. `--offline` stays: the fixture
     // commits its lockfile, so resolution needs no registry, and a probe that
     // reached one would turn a registry hiccup into a broken-graph report.
+    if let Some(error) = seam_refusal(environment, "closure") {
+        return Err(error);
+    }
     let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
         .wrap_err_with(|| format!("resolving the fixture graph in {}", fixture.display()))?;
     let combined = || {

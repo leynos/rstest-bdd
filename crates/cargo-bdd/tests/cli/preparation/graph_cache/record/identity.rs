@@ -26,6 +26,8 @@ use super::super::super::fixture_dir;
 const CARGO: &str = "cargo";
 /// The compiler probe's label and conventional program name.
 const RUSTC: &str = "rustc";
+/// The variable that selects the target the queries resolve for.
+const CARGO_BUILD_TARGET_KEY: &str = "CARGO_BUILD_TARGET";
 /// The modern variable that selects the compiler the nested build invokes.
 const CARGO_BUILD_RUSTC_KEY: &str = "CARGO_BUILD_RUSTC";
 /// The legacy variable that selects the compiler the nested build invokes.
@@ -35,6 +37,102 @@ const RUSTC_KEY: &str = "RUSTC";
 /// An honest probe is milliseconds; the bound exists to name a stalled shim
 /// rather than let it hang a timed test.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The target the tree query resolved, and the cfg set the resolver applied.
+pub(in crate::preparation) struct TargetSelection {
+    /// The target triple the resolver filtered by.
+    pub(in crate::preparation) name: String,
+    /// The `rustc --print cfg` lines for that target.
+    pub(in crate::preparation) cfg: Vec<String>,
+}
+
+/// Resolve the target the tree query used and its cfg set.
+///
+/// The tree query applies `CARGO_BUILD_TARGET` or the host target, so the
+/// selection is derived from the same variable and the compiler's own report.
+/// A target-specification path is reported by its `llvm-target` triple, which
+/// is the name Cargo's platform expressions compare against.
+///
+/// # Errors
+///
+/// Returns the compiler-selection error, a specification that cannot be read or
+/// parsed, and the probe or timeout error from `rustc -vV` or
+/// `rustc --print cfg`.
+pub(in crate::preparation) fn target_selection(
+    environment: &nested_cargo::NestedCargoEnv,
+) -> Result<TargetSelection> {
+    let compiler = compiler_program(environment)?;
+    let host = host_triple(&compiler, environment)?;
+    let (name, argument) = match environment.get(CARGO_BUILD_TARGET_KEY) {
+        Some(value) if Path::new(value).is_file() => {
+            let name = specification_target(Path::new(value))?;
+            (name, Some(value))
+        }
+        Some(value) => (value.to_string_lossy().into_owned(), Some(value)),
+        None => (host, None),
+    };
+    let cfg = print_cfg(&compiler, argument, environment)?;
+    Ok(TargetSelection { name, cfg })
+}
+
+/// The host triple the compiler reports.
+fn host_triple(compiler: &Path, environment: &nested_cargo::NestedCargoEnv) -> Result<String> {
+    probe(RUSTC, compiler, environment)?
+        .split_whitespace()
+        .skip_while(|word| *word != "host:")
+        .nth(1)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            eyre::eyre!("`rustc -vV` printed no host line; the target cannot be identified")
+        })
+}
+
+/// The target triple named by a target-specification JSON file.
+fn specification_target(path: &Path) -> Result<String> {
+    let text = std::fs::read_to_string(path)
+        .wrap_err_with(|| format!("reading target specification {}", path.display()))?;
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .wrap_err_with(|| format!("parsing target specification {}", path.display()))?;
+    value
+        .get("llvm-target")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            eyre::eyre!(
+                "the target specification {} has no `llvm-target`",
+                path.display()
+            )
+        })
+}
+
+/// Run `rustc --print cfg` for the selected target.
+fn print_cfg(
+    compiler: &Path,
+    target: Option<&OsStr>,
+    environment: &nested_cargo::NestedCargoEnv,
+) -> Result<Vec<String>> {
+    let mut command = Command::new(compiler);
+    command.args(["--print", "cfg"]).current_dir(fixture_dir());
+    if let Some(target) = target {
+        command.arg("--target").arg(target);
+    }
+    for (key, value) in environment.iter() {
+        command.env(key, value);
+    }
+    let output = nested_cargo::run_bounded_with_timeout(&mut command, PROBE_TIMEOUT)
+        .wrap_err("running `rustc --print cfg`")?;
+    if !output.status.success() {
+        return Err(eyre::eyre!(
+            "`rustc --print cfg` failed; the target's configuration cannot be identified"
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
 
 /// Identify the Cargo and compiler pair the graph queries run with.
 ///

@@ -27,7 +27,7 @@ mod io;
 #[path = "record/targets.rs"]
 mod targets;
 
-pub(in crate::preparation) use identity::toolchain_identity;
+pub(in crate::preparation) use identity::{target_selection, toolchain_identity};
 pub(in crate::preparation) use io::{GRAPH_FILE, cache_miss, load, store};
 pub(in crate::preparation) use targets::{configuration_specifications, specification_hashes};
 

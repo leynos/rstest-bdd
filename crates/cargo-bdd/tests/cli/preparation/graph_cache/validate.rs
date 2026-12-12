@@ -3,11 +3,23 @@
 //! Publication and admission refuse a record whose closure or metadata cannot
 //! support the ownership regression: an empty closure, metadata that does not
 //! parse or resolve the fixture, an edge without a resolved node, or a closure
-//! that is unreachable or incomplete. The checks live beside the cache so the
-//! two call sites cannot drift.
+//! that is unreachable or omits a package the selected target resolves. The
+//! checks live beside the cache so the two call sites cannot drift.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    str::FromStr as _,
+};
 
+use cargo_metadata::{
+    Dependency,
+    DependencyKind,
+    Node,
+    NodeDep,
+    Package,
+    PackageId,
+    cargo_platform::{Cfg, Platform},
+};
 use eyre::Result;
 
 use super::FixtureGraph;
@@ -19,14 +31,18 @@ use super::FixtureGraph;
 /// independent evidence. A record is refused wherever it is published or
 /// admitted unless both halves name the fixture and its resolved dependency
 /// nodes, every edge names a listed package with a resolved node, and the
-/// closure covers every locally sourced package those edges reach.
+/// closure covers every package the selected target resolves. Target-gated and
+/// optional edges are evaluated against the recorded cfg and the packages'
+/// enabled features, so the selected closure matches what the tree query
+/// displays rather than the all-target metadata superset.
 ///
 /// # Errors
 ///
 /// Returns the empty-closure refusal, the metadata parse error, the refusals
 /// for metadata that lacks the fixture package, a resolved graph, the fixture
 /// as the resolve root or a resolved node for it, the unresolved-edge refusal,
-/// and the refusals for an unreachable or incomplete closure.
+/// the cfg parse error, and the refusals for an unreachable or incomplete
+/// closure.
 pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
     if graph.closure().is_empty() {
         return Err(eyre::eyre!(
@@ -64,11 +80,19 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
     let reachable = reachable_ids(&fixture.id, &nodes);
     // The closure is the evidence the declaration is checked against, so
     // every name it holds must be reachable from the fixture through the
-    // resolved dependency edges, and it must not omit a locally sourced
-    // package those edges reach.
+    // resolved dependency edges, and it must not omit a package the selected
+    // target resolves for the build.
     ensure_closure_is_reachable(graph.closure(), &reachable, &packages)?;
-    ensure_closure_is_complete(graph.closure(), &reachable, &packages)?;
-    ensure_unconditional_dependencies_are_declared(graph.closure(), &fixture.id, &nodes, &packages)
+    let cfg = parse_cfg(graph.cfg())?;
+    let members: BTreeSet<&PackageId> = metadata.workspace_members.iter().collect();
+    let selection = Selection {
+        nodes: &nodes,
+        packages: &packages,
+        members: &members,
+        target: graph.target(),
+        cfg: &cfg,
+    };
+    ensure_selected_closure_is_declared(graph.closure(), &fixture.id, &selection)
 }
 
 /// The metadata's packages, by package id.
@@ -146,51 +170,39 @@ fn ensure_closure_is_reachable(
         )
 }
 
-/// Refuse a closure that omits a locally sourced package the graph reaches.
-///
-/// Registry packages are target-sensitive: `cargo tree` filters them by the
-/// host or selected target while `cargo metadata` resolves every target
-/// configuration, so the resolved graph is a superset there. Locally sourced
-/// packages are path or workspace crates the build compiles for this target,
-/// so a closure that omits one leaves units outside the declaration the timed
-/// gate vouches for.
-fn ensure_closure_is_complete(
-    closure: &[String],
-    reachable: &BTreeSet<cargo_metadata::PackageId>,
-    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
-) -> Result<()> {
-    ensure_declared(
-        closure,
-        reachable
-            .iter()
-            .filter_map(|id| packages.get(id))
-            .filter(|package| package.source.is_none())
-            .map(|package| package.name.as_str()),
-        "a locally sourced package the resolved graph reaches",
-    )
+/// The resolved graph and target selection a walk uses.
+struct Selection<'a> {
+    /// The resolved graph's nodes, by package id.
+    nodes: &'a BTreeMap<PackageId, &'a Node>,
+    /// The metadata's packages, by package id.
+    packages: &'a BTreeMap<PackageId, &'a Package>,
+    /// The workspace members, whose dev-dependencies `cargo tree` includes.
+    members: &'a BTreeSet<&'a PackageId>,
+    /// The target triple the tree query resolved.
+    target: &'a str,
+    /// The target's cfg set.
+    cfg: &'a [Cfg],
 }
 
-/// Refuse a closure that omits an unconditionally resolved dependency.
+/// Refuse a closure that omits a package the selected target resolves.
 ///
-/// An edge is unconditional when its resolved `dep_kinds` carries no target
-/// filter and the manifest dependency is not optional. Such a package is
-/// compiled on every target, so it must be declared. Target-gated and optional
-/// edges are not required here: Cargo's metadata resolve includes optional
-/// packages the build graph may not enable, and target filtering belongs to the
-/// tree query rather than this metadata view.
-fn ensure_unconditional_dependencies_are_declared(
+/// `cargo tree` prunes target-gated and optional edges that are not selected,
+/// while `cargo metadata` resolves every target and lists optional packages the
+/// build graph may not enable. A containment check against the whole metadata
+/// graph would therefore reject a valid record; evaluating the recorded target
+/// and cfg, and the packages' enabled features, reproduces the selected tree.
+fn ensure_selected_closure_is_declared(
     closure: &[String],
-    root: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
+    root: &PackageId,
+    selection: &Selection,
 ) -> Result<()> {
     ensure_declared(
         closure,
-        unconditional_ids(root, nodes, packages)
+        selected_ids(root, selection)
             .into_iter()
-            .filter_map(|id| packages.get(&id))
+            .filter_map(|id| selection.packages.get(&id))
             .map(|package| package.name.as_str()),
-        "a dependency the metadata resolves unconditionally",
+        "a package the selected target resolves",
     )
 }
 
@@ -210,31 +222,147 @@ fn ensure_declared<'a>(
     )
 }
 
-/// The package ids reachable from `root` through the resolved dependency
-/// edges.
-fn reachable_ids(
-    root: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-) -> BTreeSet<cargo_metadata::PackageId> {
-    walk(root, |id, pending| push_dependencies(id, nodes, pending))
+/// Parse the recorded `rustc --print cfg` lines.
+fn parse_cfg(lines: &[String]) -> Result<Vec<Cfg>> {
+    lines
+        .iter()
+        .map(|line| {
+            Cfg::from_str(line).map_err(|error| {
+                eyre::eyre!("the recorded target cfg `{line}` cannot be parsed: {error}")
+            })
+        })
+        .collect()
 }
 
-/// The package ids reachable from `root` through unconditional edges.
-fn unconditional_ids(
-    root: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
-) -> BTreeSet<cargo_metadata::PackageId> {
-    walk(root, |id, pending| {
-        queue_unconditional(id, nodes, packages, pending);
+/// The package ids reachable from `root` through the selected-target edges.
+fn selected_ids(root: &PackageId, selection: &Selection) -> BTreeSet<PackageId> {
+    walk(root, |id, pending| queue_selected(id, selection, pending))
+}
+
+/// Queue `id`'s dependencies the selected target resolves.
+fn queue_selected(id: &PackageId, selection: &Selection, pending: &mut Vec<PackageId>) {
+    let Some(node) = selection.nodes.get(id) else {
+        return;
+    };
+    let Some(parent) = selection.packages.get(id) else {
+        return;
+    };
+    pending.extend(
+        node.deps
+            .iter()
+            .filter(|dependency| edge_is_selected(parent, node, dependency, selection))
+            .map(|dependency| dependency.pkg.clone()),
+    );
+}
+
+/// Whether one resolved edge belongs to the selected target's build graph.
+fn edge_is_selected(
+    parent: &Package,
+    node: &Node,
+    dependency: &NodeDep,
+    selection: &Selection,
+) -> bool {
+    let allow_dev = selection.members.contains(&parent.id);
+    dependency.dep_kinds.iter().any(|kind| {
+        let selected = target_matches(kind.target.as_ref(), selection.target, selection.cfg);
+        let kind_allowed = allow_dev || kind.kind != DependencyKind::Development;
+        if !(selected && kind_allowed) {
+            return false;
+        }
+        manifest_dependency(parent, dependency, kind, selection.packages).is_none_or(|manifest| {
+            !manifest.optional || feature_activates(parent, node, dependency.name.as_str())
+        })
     })
+}
+
+/// Whether a platform expression matches the selected target's cfg.
+fn target_matches(platform: Option<&Platform>, target: &str, cfg: &[Cfg]) -> bool {
+    platform.is_none_or(|platform| platform.matches(target, cfg))
+}
+
+/// The manifest dependency entry a resolved kind refers to.
+///
+/// The kind and target must match so an optional normal edge is not confused
+/// with a non-optional dev or target-gated entry for the same package.
+fn manifest_dependency<'a>(
+    parent: &'a Package,
+    dependency: &NodeDep,
+    kind: &cargo_metadata::DepKindInfo,
+    packages: &BTreeMap<PackageId, &Package>,
+) -> Option<&'a Dependency> {
+    let child = packages
+        .get(&dependency.pkg)
+        .map(|package| package.name.as_str());
+    let named = |manifest: &&Dependency| {
+        child.is_some_and(|child| manifest.name == child)
+            || manifest.rename.as_deref() == Some(dependency.name.as_str())
+    };
+    parent
+        .dependencies
+        .iter()
+        .find(|manifest| {
+            named(manifest)
+                && manifest.kind == kind.kind
+                && manifest.target.as_ref() == kind.target.as_ref()
+        })
+        .or_else(|| {
+            parent
+                .dependencies
+                .iter()
+                .find(|manifest| named(manifest) && manifest.kind == kind.kind)
+        })
+}
+
+/// Whether the package's enabled features activate `dep_key`.
+///
+/// `dep:name` and `name/feature` activate an optional dependency;
+/// `name?/feature` only forwards a feature when the dependency is already
+/// active, so it does not.
+fn feature_activates(parent: &Package, node: &Node, dep_key: &str) -> bool {
+    let mut pending: Vec<&str> = node.features.iter().map(AsRef::as_ref).collect();
+    let mut seen = BTreeSet::new();
+    while let Some(feature) = pending.pop() {
+        if seen.insert(feature) && activates_dependency(parent, feature, dep_key, &mut pending) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether one enabled feature definition activates `dep_key`.
+fn activates_dependency<'a>(
+    parent: &'a Package,
+    feature: &str,
+    dep_key: &str,
+    pending: &mut Vec<&'a str>,
+) -> bool {
+    let Some(items) = parent.features.get(feature) else {
+        return false;
+    };
+    let mut activates = false;
+    for item in items {
+        if let Some(dependency) = item.strip_prefix("dep:") {
+            activates |= dependency == dep_key;
+        } else if let Some((base, _)) = item.split_once('/') {
+            activates |= !base.ends_with('?') && base == dep_key;
+        } else {
+            pending.push(item.as_str());
+        }
+    }
+    activates
+}
+
+/// The package ids reachable from `root` through the resolved dependency
+/// edges.
+fn reachable_ids(root: &PackageId, nodes: &BTreeMap<PackageId, &Node>) -> BTreeSet<PackageId> {
+    walk(root, |id, pending| push_dependencies(id, nodes, pending))
 }
 
 /// Walk the graph from `root`, queuing each newly reached node's neighbours.
 fn walk(
-    root: &cargo_metadata::PackageId,
-    mut queue: impl FnMut(&cargo_metadata::PackageId, &mut Vec<cargo_metadata::PackageId>),
-) -> BTreeSet<cargo_metadata::PackageId> {
+    root: &PackageId,
+    mut queue: impl FnMut(&PackageId, &mut Vec<PackageId>),
+) -> BTreeSet<PackageId> {
     let mut seen = BTreeSet::new();
     let mut pending = vec![root.clone()];
     while let Some(id) = pending.pop() {
@@ -247,41 +375,12 @@ fn walk(
 
 /// Queue `id`'s resolved dependency ids for the reachability walk.
 fn push_dependencies(
-    id: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-    pending: &mut Vec<cargo_metadata::PackageId>,
+    id: &PackageId,
+    nodes: &BTreeMap<PackageId, &Node>,
+    pending: &mut Vec<PackageId>,
 ) {
     if let Some(node) = nodes.get(id) {
         pending.extend(node.dependencies.iter().cloned());
         pending.extend(node.deps.iter().map(|dependency| dependency.pkg.clone()));
     }
-}
-
-/// Queue `id`'s unconditional, non-optional dependency ids.
-fn queue_unconditional(
-    id: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
-    pending: &mut Vec<cargo_metadata::PackageId>,
-) {
-    let Some(node) = nodes.get(id) else {
-        return;
-    };
-    let Some(parent) = packages.get(id) else {
-        return;
-    };
-    pending.extend(node.deps.iter().filter_map(|dependency| {
-        let unconditional = dependency
-            .dep_kinds
-            .iter()
-            .any(|kind| kind.target.is_none());
-        let active = parent.dependencies.iter().any(|manifest| {
-            let names_child = packages
-                .get(&dependency.pkg)
-                .is_some_and(|child| child.name == manifest.name);
-            let names_alias = manifest.rename.as_deref() == Some(dependency.name.as_str());
-            (names_child || names_alias) && !manifest.optional
-        });
-        (unconditional && active).then(|| dependency.pkg.clone())
-    }));
 }

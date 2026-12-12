@@ -295,6 +295,23 @@ by that evidence and by the measured diff.
   only pass by reading the record: a miss refuses before spawning Cargo.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 45
   of 45 after the fifth-assessment repairs.
+- [x] (2026-12-12) Sixth assessment returned "incomplete": a selected optional
+  or target-gated package could still be omitted, and the child-process test
+  did not disable graph queries.
+- [x] (2026-12-12) The record now stores the target triple and the
+  `rustc --print cfg` lines the tree query used. Validation derives the
+  selected closure from the metadata graph: it filters edges by the recorded
+  platform, follows dev edges only from workspace members, and activates an
+  optional dependency only when the parent's enabled features do. The derived
+  closure was checked against the real fixture's 135-name tree closure and
+  matches exactly; admission and publication refuse an omitted
+  feature-activated or target-gated dependency.
+- [x] (2026-12-12) A `RSTEST_BDD_GRAPH_QUERY_SEAM` seam records and refuses
+  `cargo tree`/`cargo metadata` from the child's environment. The child test
+  sets it, asserts the named ownership test ran, that the child reported a
+  passing run, and that the seam file stayed empty.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 48
+  of 48 after the sixth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -330,6 +347,12 @@ by that evidence and by the measured diff.
   on the CLI family. Evidence: detached gate logs. Impact: the CLI family was
   prepared separately (9.2 s warm, 1,053 s cold), and all 67 `cargo-bdd::cli`
   tests passed; the residual is recorded rather than waived.
+- Observation: the selected closure is derivable from metadata when platform
+  expressions, dev-edge inclusion and enabled-feature activation are modelled.
+  A Rust validation run against the real fixture's metadata and `cargo tree`
+  output derived exactly the same 135 names; the Python prototype's first
+  attempt included `errno` until it matched the manifest entry by kind and
+  target rather than by name alone.
 - Observation: `cargo metadata --filter-platform` is not a usable proxy for
   the tree closure. The filtered metadata's reachable names (138) include
   `errno`, `zerofrom` and `zerovec`, which `cargo tree --frozen` omits (135),
@@ -437,6 +460,15 @@ by that evidence and by the measured diff.
   contained. A child process with the nextest miss policy can only pass by
   reading the prepared record. Date/Author: 2026-12-12, author, prompted by the
   fifth assessment.
+- D16. Decision: record the target triple and cfg set in the record and derive
+  the selected closure from the metadata graph by evaluating platform
+  expressions, workspace-member dev edges and enabled-feature activation; add
+  an environment-controlled query seam for the child-process regression.
+  Rationale: the selected-closure walk reproduces the real fixture's 135-name
+  tree exactly, while a filtered-metadata containment check would reject it,
+  and a child-visible seam proves no query ran on the hit path rather than
+  relying on the miss policy. Date/Author: 2026-12-12, author, prompted by the
+  sixth assessment.
 
 ## Outcomes & retrospective
 
@@ -625,9 +657,9 @@ after resolution. A reader computes `k` from its own tuple and either reads
   metadata that parses as `cargo_metadata::Metadata`, contains the fixture
   package, resolves that package in a non-empty node set, names it as the
   resolve root, gives the root and every edge id a resolved node, reaches every
-  package the closure names from the fixture, names every locally sourced
-  package the graph reaches, and names every unconditionally resolved
-  non-optional dependency.
+  package the closure names from the fixture, and names every package the
+  selected target resolves, as derived from the recorded target and cfg, the
+  workspace-member dev edges and the packages' enabled features.
 - `INV-config-relative`: a specification named by `build.target` in a Cargo
   configuration is hashed from the configuration's config-relative root, the
   parent of its `.cargo` directory.
@@ -733,9 +765,10 @@ after resolution. A reader computes `k` from its own tuple and either reads
   family hash, and the ownership reader's hit path. Artefact:
   `tests/graph_cache/warmup.rs`, `tests/ownership.rs` and
   `tests/ownership/declaration.rs`. A child-process case runs the real
-  ownership test against a scratch record with `NEXTEST_RUN_ID` set; a miss
-  refuses there before Cargo starts. Evidence: the tests pass; removing the
-  record between phases fails them.
+  ownership test against a scratch record with `NEXTEST_RUN_ID` set and a
+  `RSTEST_BDD_GRAPH_QUERY_SEAM` that records and refuses both queries; it
+  asserts the named test ran, the child passed, and the seam file stayed empty.
+  Evidence: the tests pass; removing the record between phases fails them.
 - Obligation: `INV-offline`.
   Method: command-argument assertions plus a real failure witness. Rationale:
   the flags are a contract of the command builder; the witness proves the child
@@ -1032,4 +1065,6 @@ and bounded execution; the test tree owns only the graph cache and its policy.
   `graph_cache/validate.rs`, and introduced the `GraphQueries` seam with the
   recording/refusing warm-up and ownership-consumer regression. The fifth round
   added unconditional dependency completeness and the child-process ownership
-  regression; focused tests pass 45 of 45.
+  regression. The sixth round records the selected target and cfg, derives the
+  selected closure exactly, and adds a query seam to the child test; focused
+  tests pass 48 of 48.

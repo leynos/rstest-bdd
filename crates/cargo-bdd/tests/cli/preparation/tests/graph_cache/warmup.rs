@@ -241,6 +241,7 @@ fn the_timed_ownership_consumer_reads_the_warmups_record_without_querying(
     let FixtureGraph {
         closure,
         metadata_json,
+        ..
     } = graph(REQUIRED_DEPENDENCIES);
     let mut warm = RecordingQueries {
         calls: Vec::new(),
@@ -282,7 +283,10 @@ fn the_real_ownership_test_reads_the_record_in_a_child_process(
     let mut variables: Vec<(std::ffi::OsString, std::ffi::OsString)> =
         std::env::vars_os().collect();
     variables.retain(|(key, _)| {
-        key != "CARGO_TARGET_DIR" && key != "NEXTEST" && key != "NEXTEST_RUN_ID"
+        key != "CARGO_TARGET_DIR"
+            && key != "NEXTEST"
+            && key != "NEXTEST_RUN_ID"
+            && key != crate::preparation::closure::QUERY_SEAM_KEY
     });
     variables.push((
         std::ffi::OsString::from("CARGO_TARGET_DIR"),
@@ -291,6 +295,11 @@ fn the_real_ownership_test_reads_the_record_in_a_child_process(
     variables.push((
         std::ffi::OsString::from("NEXTEST_RUN_ID"),
         "graph-cache-child".into(),
+    ));
+    let seam = scratch.path().join("queries");
+    variables.push((
+        std::ffi::OsString::from(crate::preparation::closure::QUERY_SEAM_KEY),
+        seam.as_os_str().to_owned(),
     ));
     let environment = crate::cli_child_environment(variables.clone())?;
     let root = environment
@@ -312,11 +321,27 @@ fn the_real_ownership_test_reads_the_record_in_a_child_process(
         ])
         .envs(variables)
         .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),
         "the child ownership test must read the prepared record; stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
+        stdout,
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains(
+            "preparation::ownership::the_declaration_covers_the_fixtures_workspace_dependencies"
+        ),
+        "the named ownership test must have run: {stdout}"
+    );
+    assert!(
+        stdout.contains("test result: ok"),
+        "the child test binary must report a passing run: {stdout}"
+    );
+    assert!(
+        !seam.exists(),
+        "the child must not query Cargo; the seam recorded: {:?}",
+        std::fs::read_to_string(&seam).unwrap_or_default()
     );
     Ok(())
 }

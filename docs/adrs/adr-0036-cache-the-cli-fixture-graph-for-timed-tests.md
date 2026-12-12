@@ -93,9 +93,11 @@ empty, whose metadata does not parse, whose metadata does not contain the
 fixture package with a resolved graph rooted at it, whose dependency edges name
 packages the metadata does not list or resolve as nodes, whose closure names a
 package the resolved graph does not reach from the fixture, or whose closure
-omits a locally sourced package or an unconditionally resolved dependency the
-graph reaches. Target-gated and optional dependencies are not required: the
-metadata resolve includes optional packages the build graph may not enable.
+omits a package the selected target resolves. The record stores the target
+triple and the `rustc --print cfg` lines the tree query used; validation walks
+the metadata graph's target-matching edges, follows dev edges only from
+workspace members, and activates an optional dependency only when the parent's
+enabled features do.
 
 The timed gate and the ownership regression read the record. A matching key
 describes exactly the graph the queries would resolve, so a hit is read rather

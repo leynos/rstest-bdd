@@ -57,6 +57,10 @@ pub(super) struct FixtureGraph {
     closure: Vec<String>,
     /// The raw `cargo metadata --format-version 1` output.
     metadata_json: String,
+    /// The target triple the tree query resolved.
+    target: String,
+    /// The `rustc --print cfg` lines for that target.
+    cfg: Vec<String>,
 }
 
 impl FixtureGraph {
@@ -68,15 +72,27 @@ impl FixtureGraph {
     #[must_use]
     pub(super) fn into_closure(self) -> Vec<String> { self.closure }
 
+    /// The target triple the tree query resolved.
+    #[must_use]
+    pub(super) fn target(&self) -> &str { &self.target }
+
+    /// The `rustc --print cfg` lines for the resolved target.
+    #[must_use]
+    pub(super) fn cfg(&self) -> &[String] { &self.cfg }
+
     /// A graph with only a closure, for regressions that inject acquisition.
     ///
     /// The metadata is left as an empty document because these regressions
-    /// exercise the deadline composition, not the evidence's contents.
+    /// exercise the deadline composition, not the evidence's contents. The
+    /// target and cfg are empty because those regressions never validate a
+    /// selected closure.
     #[cfg(test)]
     pub(super) fn synthetic(closure: Vec<String>) -> Self {
         Self {
             closure,
             metadata_json: "{\"packages\":[]}".to_owned(),
+            target: String::new(),
+            cfg: Vec::new(),
         }
     }
 
