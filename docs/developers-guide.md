@@ -3188,7 +3188,7 @@ pub fn build_binary(
 ) -> std::io::Result<Output>;
 ```
 
-**Usage example** (from `crates/cargo-bdd/tests/cli.rs`):
+**Usage example** (illustrative; the CLI tests use `CARGO_BIN_EXE_cargo-bdd`):
 
 ```rust
 use assert_cmd::Command;
