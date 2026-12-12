@@ -6,6 +6,9 @@ Feature: Placeholder-like Examples values
       """
       <first> <second>
       """
+    And the table holds:
+      | first   | second   |
+      | <first> | <second> |
 
     Examples:
       | first    | second  |
