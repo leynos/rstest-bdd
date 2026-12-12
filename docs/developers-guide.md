@@ -1108,6 +1108,29 @@ roughly 900 files, about 7 MB, once per preparation family; that is the
 deliberate trade for a stamp that cannot survive a change to a workspace crate
 the generated manifest depends on.
 
+### Trybuild fixture staging rules
+
+The core `rstest-bdd` staging has three rules for a new compile-fail case.
+
+- A committed `.stderr` snapshot that contains `$WORKSPACE/target` must be
+  listed in `TARGET_ROOT_SNAPSHOTS` in
+  `crates/rstest-bdd/tests/trybuild_macros/staging/snapshots.rs`. Coverage
+  selects a different target root for the comparison, and the guard rewrites
+  only the listed files. The regression test
+  `every_snapshot_naming_the_target_root_is_rewritten` in `staging/tests.rs`
+  fails locally when a snapshot is missing from the list.
+- A feature fixture that is deliberately not valid UTF-8 is committed with a
+  `.bin` suffix and renamed to `.feature` while staging, through
+  `INVALID_UTF8_SOURCE` and `INVALID_UTF8_STAGED` in `staging/fixtures.rs`.
+  Staging reads every staged `*.feature` as text, and the spelling gate decodes
+  the files it checks, so neither can see the raw fixture.
+- A compile-fail expectation whose Gherkin parse error renders an unordered
+  expected-token set must use `compile_fail_with_normalized_output` with
+  `normalize_gherkin_expected_tokens`: registration lives in
+  `trybuild_macros/normalized.rs` and the normalizer in `wrappers.rs`.
+  `gherkin::ParseError` renders a `HashSet`, so the raw token order varies
+  between calls.
+
 ### Stamps live inside the artefact directory
 
 A preparation stamp is only meaningful if it is evicted together with the

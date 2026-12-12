@@ -14,15 +14,15 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 
 ## Impact at a glance
 
-| Priority           | Area                        | What to do                                                                               |
-| ------------------ | --------------------------- | ---------------------------------------------------------------------------------------- |
-| Required           | `cargo-bdd` configuration   | Remove a `__`-nested key under a boolean field or remove the scalar.                     |
-| Required if called | `ServerState` task access   | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors. |
-| Required if called | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
-| Required if called | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
-| Required if the step reads doc strings with a media-type annotation | Doc string media types | Remove manual annotation stripping; the step now receives only the doc string body. |
-| Optional           | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
-| Optional           | Non-unwinding skips         | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                  |
+| Priority                                                            | Area                        | What to do                                                                               |
+| ------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| Required                                                            | `cargo-bdd` configuration   | Remove a `__`-nested key under a boolean field or remove the scalar.                     |
+| Required if called                                                  | `ServerState` task access   | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors. |
+| Required if called                                                  | `ServerState` folder access | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                      |
+| Required if called                                                  | `ServerState` folder setter | Supply startup folders through `handle_initialise`, or drop the call.                    |
+| Required if the step reads doc strings with a media-type annotation | Doc string media types      | Remove manual annotation stripping; the step now receives only the doc string body.      |
+| Optional                                                            | New lifecycle surface       | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                    |
+| Optional                                                            | Non-unwinding skips         | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                  |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
