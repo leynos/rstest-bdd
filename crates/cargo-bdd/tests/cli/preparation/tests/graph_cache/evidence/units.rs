@@ -103,7 +103,13 @@ fn a_targeted_path_does_not_switch_targets(
     let scratch = scratch?;
     let root = fixture_root(&scratch)?;
     let metadata = metadata_with_mismatched_gates()?;
-    let targets = [("x86_64-unknown-linux-gnu", &["target_arch=\"x86_64\""][..])];
+    let targets = [
+        ("x86_64-unknown-linux-gnu", &["target_arch=\"x86_64\""][..]),
+        (
+            "aarch64-unknown-linux-gnu",
+            &["target_arch=\"aarch64\""][..],
+        ),
+    ];
     write_record(&scratch, &["parent-holder"], &metadata, &targets)?;
     load(root, "inputs")?
         .ok_or_else(|| eyre::eyre!("a child gated to another target must not be required"))?;

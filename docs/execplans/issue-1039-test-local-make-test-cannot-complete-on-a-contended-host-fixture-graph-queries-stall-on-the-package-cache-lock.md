@@ -346,6 +346,18 @@ by that evidence and by the measured diff.
   a symlinked specification.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 62
   of 62 after the ninth-assessment repairs.
+- [x] (2026-12-12) Tenth assessment returned "incomplete" with three findings:
+  environment values must merge into configured arrays, merged relative
+  specifications resolve from the list's definition, and the mismatch
+  regression recorded only one target.
+- [x] (2026-12-12) `effective_target` now mirrors Cargo's reader: an
+  environment value replaces a configured string and joins a configured array,
+  merged arrays keep higher-precedence entries later, every relative
+  specification resolves from the configuration that defined the merged list,
+  and the key hashes the effective specification values. The mismatch
+  regression records both targets.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 63
+  of 63 after the tenth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.

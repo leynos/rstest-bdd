@@ -4,7 +4,7 @@
 //! the exact fixture graph the queries would resolve: the family input hash,
 //! the target selection, the host identity, a digest of the filtered build
 //! environment, the resolved Cargo and compiler identities, and the contents
-//! of every target specification the configuration names. The file's grammar
+//! of every target specification the effective selection names. The file's grammar
 //! and I/O live in the `io` submodule; the toolchain probe in `identity`, the
 //! configuration specification hashing in `targets`, and this module composes
 //! and validates the key.
@@ -12,13 +12,12 @@
 use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash as _, Hasher as _},
-    path::Path,
 };
 
 use eyre::Result;
 use rstest_bdd_harness::nested_cargo;
 
-use super::super::{budget::Inputs, fixture_dir};
+use super::super::budget::Inputs;
 
 #[path = "record/identity.rs"]
 mod identity;
@@ -29,7 +28,13 @@ mod targets;
 
 pub(in crate::preparation) use identity::{target_selection, toolchain_identity};
 pub(in crate::preparation) use io::{GRAPH_FILE, cache_miss, load, store};
-pub(in crate::preparation) use targets::{configuration_specifications, specification_hashes};
+pub(in crate::preparation) use targets::{
+    ConfiguredTarget,
+    configuration_specifications,
+    effective_target,
+    specification_hashes,
+    specification_hashes_of,
+};
 
 /// The compiler target environment the test binary was built for.
 ///
@@ -72,22 +77,22 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
 /// discovered Cargo configuration, and the probe error when the toolchain
 /// cannot be identified.
 pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
-    let target = targets::effective_target(&inputs.0)?
-        .map_or_else(String::new, |configured| configured.describe());
+    let configured = targets::effective_target(&inputs.0)?;
+    let target = configured
+        .as_ref()
+        .map_or_else(String::new, ConfiguredTarget::describe);
     let host = format!(
         "{}/{}/{HOST_ENV}",
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let specification = target_specification(&inputs.0)?;
     let environment = environment_digest(&inputs.0);
     let toolchain = identity::toolchain_identity(&inputs.0)?;
-    let configuration =
-        targets::configuration_specifications(&crate::workspace_root(), &fixture_dir())?;
-    let specifications = specification.map_or_else(
-        || format!("config:{configuration}"),
-        |specification| format!("env:{specification};config:{configuration}"),
-    );
+    let specifications = targets::specification_hashes_of(
+        configured
+            .as_ref()
+            .map_or(&[][..], ConfiguredTarget::values),
+    )?;
     Ok(compose_key(KeyParts {
         inputs: &inputs.2,
         target: &target,
@@ -188,41 +193,6 @@ pub(in crate::preparation) fn environment_digest(
 
 /// Escape a key component so a separator inside it cannot forge a boundary.
 fn escape_key_component(value: &str) -> String { value.replace('\\', "\\\\").replace('|', "\\|") }
-
-/// Hash the target-specification file named by `CARGO_BUILD_TARGET`, if any.
-///
-/// Cargo resolves a path-valued target against the command's working
-/// directory, which for both graph queries is the fixture directory. A target
-/// triple names no file here and contributes nothing; a specification file is
-/// hashed by the harness helper, so its contents and provenance both reach the
-/// record key.
-///
-/// # Errors
-///
-/// Returns the read error when the specification path exists but cannot be
-/// read.
-fn target_specification(environment: &nested_cargo::NestedCargoEnv) -> Result<Option<String>> {
-    let Some(target) = environment.get("CARGO_BUILD_TARGET") else {
-        return Ok(None);
-    };
-    let target = target.to_string_lossy();
-    let target = target.trim();
-    if !targets::is_specification(target) {
-        return Ok(None);
-    }
-    let target = Path::new(target);
-    let resolved = if target.is_absolute() {
-        target.to_path_buf()
-    } else {
-        fixture_dir().join(target)
-    };
-    if !resolved.is_file() {
-        return Ok(None);
-    }
-    nested_cargo::input_hash(&[resolved])
-        .map(Some)
-        .map_err(Into::into)
-}
 
 /// Refuse to publish a graph whose key no longer describes `inputs`.
 ///

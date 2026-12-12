@@ -9,11 +9,17 @@ use std::ffi::OsString;
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
-use rstest_bdd_harness::nested_cargo;
 
 use super::{
     super::{
-        record::{configuration_specifications, specification_hashes, toolchain_identity},
+        record::{
+            ConfiguredTarget,
+            configuration_specifications,
+            effective_target,
+            specification_hashes,
+            specification_hashes_of,
+            toolchain_identity,
+        },
         record_key,
     },
     fixture_root,
@@ -64,19 +70,31 @@ fn the_record_key_ignores_the_runner_identity() -> eyre::Result<()> {
 }
 
 #[rstest]
-fn the_record_key_includes_configuration_specifications() -> eyre::Result<()> {
-    // The helper is tested directly above; this case pins its wiring into the
-    // key. A key that composed the environment but dropped the configuration
-    // specifications would admit a record after an in-place specification edit.
-    let inputs = inputs_with_target(None)?;
-    let configs =
-        nested_cargo::cargo_config_inputs_from(&crate::workspace_root(), &crate::fixture_dir())?;
-    let configuration = specification_hashes(&configs)?;
+fn the_record_key_includes_the_effective_specifications(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The helper is tested directly below; this case pins its wiring into the
+    // key. A key that composed the environment but dropped the effective
+    // specification hashes would admit a record after an in-place edit.
+    let scratch = scratch?;
+    let specification = scratch.path().join("spec.json");
+    std::fs::write(
+        &specification,
+        br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
+    )?;
+    let specification = specification.to_string_lossy();
+    let inputs = inputs_with_target(Some(&specification))?;
+    let configured = effective_target(&inputs.0)?;
+    let hashes = specification_hashes_of(
+        configured
+            .as_ref()
+            .map_or(&[][..], ConfiguredTarget::values),
+    )?;
     let key = record_key(&inputs)?;
 
     assert!(
-        key.contains(&format!("config:{configuration}")),
-        "the key must carry the configuration specifications: {key}"
+        !hashes.is_empty() && key.contains(&hashes),
+        "the key must carry the effective specification hashes {hashes:?}: {key}"
     );
     Ok(())
 }

@@ -11,50 +11,45 @@ use std::path::{Path, PathBuf};
 use eyre::{Context, Result};
 use rstest_bdd_harness::nested_cargo;
 
-/// Hash the specifications named by the discovered Cargo configuration.
-///
-/// `walk_root` is the workspace whose configuration the family hashes, while
-/// `working_directory` is where the graph commands run; both ancestries are
-/// walked, and a relative `CARGO_HOME` is resolved against the command's
-/// directory, matching Cargo. The family's child environment carries the
-/// process's `CARGO_HOME` through, or derives the same `$HOME/.cargo` default,
-/// so reading the process's value here names the home the child Cargo
-/// consults. A family that injected a different home would have to pass it
-/// explicitly.
-///
-/// # Errors
-///
-/// Returns the configuration discovery error, a configuration that cannot be
-/// read or parsed, and the hash error for a named specification.
-pub(in crate::preparation) fn configuration_specifications(
-    walk_root: &Path,
-    working_directory: &Path,
-) -> Result<String> {
-    let configs = nested_cargo::cargo_config_inputs_from(walk_root, working_directory)?;
-    specification_hashes(&configs)
-}
-
 /// The variable that selects the target the graph queries resolve for.
 const CARGO_BUILD_TARGET_KEY: &str = "CARGO_BUILD_TARGET";
 
-/// Where the effective target list came from.
+/// Where the effective target values came from.
+#[derive(Clone, Copy)]
+enum TargetSource {
+    /// Only `CARGO_BUILD_TARGET` named them.
+    Environment,
+    /// Only Cargo configuration named them.
+    Configuration,
+    /// An environment value was merged into a configuration array.
+    ConfigurationAndEnvironment,
+}
+
+/// The effective target values, resolved as Cargo resolves them.
 ///
-/// The source is part of the admission key's target column, so the same values
-/// named by the environment and by configuration still compose different keys.
-pub(in crate::preparation) enum ConfiguredTarget {
-    /// `CARGO_BUILD_TARGET` named the targets.
-    Environment(Vec<String>),
-    /// A discovered `build.target` named the targets.
-    Configuration(Vec<String>),
+/// Every specification a configuration list names is resolved against the
+/// configuration that defined the merged list, which is what Cargo's schema
+/// does; an environment-only value is resolved against the query's working
+/// directory.
+pub(in crate::preparation) struct ConfiguredTarget {
+    /// Which source named the targets.
+    source: TargetSource,
+    /// The resolved values, in Cargo's order: lower precedence first.
+    values: Vec<String>,
 }
 
 impl ConfiguredTarget {
-    /// The configured target values, in order.
-    pub(in crate::preparation) fn values(&self) -> &[String] {
-        match self {
-            Self::Environment(values) | Self::Configuration(values) => values,
-        }
+    /// Build a target set from values named by `source`.
+    fn new(source: TargetSource, root: &Path, values: impl IntoIterator<Item = String>) -> Self {
+        let values = values
+            .into_iter()
+            .map(|value| resolve_specification(root, value))
+            .collect();
+        Self { source, values }
     }
+
+    /// The resolved target values, in order.
+    pub(in crate::preparation) fn values(&self) -> &[String] { &self.values }
 
     /// Describe the source and values for the admission key.
     ///
@@ -62,105 +57,220 @@ impl ConfiguredTarget {
     /// [`compose_key`](super::super::record::compose_key) escapes the column
     /// separators, so no value can forge a different selection.
     pub(in crate::preparation) fn describe(&self) -> String {
-        let (source, values) = match self {
-            Self::Environment(values) => ("env", values),
-            Self::Configuration(values) => ("config", values),
+        let source = match self.source {
+            TargetSource::Environment => "env",
+            TargetSource::Configuration => "config",
+            TargetSource::ConfigurationAndEnvironment => "config+env",
         };
-        format!("{source}:{}", values.join("\u{1f}"))
+        format!("{source}:{}", self.values.join("\u{1f}"))
+    }
+}
+
+/// One merged `build.target` value from Cargo configuration.
+enum ConfiguredTargets {
+    /// The configuration named a single string.
+    One {
+        /// The directory relative specifications resolve against.
+        root: PathBuf,
+        /// The configured value.
+        value: String,
+    },
+    /// The configuration named an array, lower-precedence entries first.
+    List {
+        /// The directory relative specifications resolve against.
+        root: PathBuf,
+        /// The values, lowest precedence first.
+        values: Vec<String>,
+    },
+}
+
+impl ConfiguredTargets {
+    /// The values with every specification resolved.
+    fn resolved_values(&self) -> Vec<String> {
+        match self {
+            Self::One { root, value } => {
+                vec![resolve_specification(root, value.clone())]
+            }
+            Self::List { root, values } => values
+                .iter()
+                .cloned()
+                .map(|value| resolve_specification(root, value))
+                .collect(),
+        }
     }
 }
 
 /// The effective target list the graph queries resolve for.
 ///
-/// `CARGO_BUILD_TARGET` overrides `build.target`, as Cargo's configuration
-/// environment overrides do. An environment value is parsed as a TOML list
-/// where it is one, so `CARGO_BUILD_TARGET='["a", "b"]'` names two targets just
-/// as Cargo reads it. Without either source, Cargo builds for the host, which
-/// the caller represents as no configured target.
+/// Cargo merges an environment value into a configured array when the
+/// configuration defines one; otherwise the environment value replaces the
+/// configuration and is a single target, exactly as Cargo's reader does.
+/// Without either source, Cargo builds for the host, which the caller
+/// represents as no configured target.
 ///
 /// # Errors
 ///
-/// Returns the configuration discovery error, and a configuration that cannot
-/// be read or parsed.
+/// Returns the configuration discovery error, a configuration that cannot be
+/// read or parsed, and the shape conflict Cargo refuses to merge.
 pub(in crate::preparation) fn effective_target(
     environment: &nested_cargo::NestedCargoEnv,
 ) -> Result<Option<ConfiguredTarget>> {
-    if let Some(value) = environment.get(CARGO_BUILD_TARGET_KEY) {
-        return Ok(Some(ConfiguredTarget::Environment(environment_values(
-            &value.to_string_lossy(),
-        ))));
-    }
-    Ok(configured_targets(
+    let configured = configured_targets(
         &crate::workspace_root(),
         &super::super::super::fixture_dir(),
-    )?
-    .map(ConfiguredTarget::Configuration))
-}
-
-/// The target values an environment variable names.
-///
-/// Cargo reads configuration environment values as TOML first and as a string
-/// second; a list value therefore names several targets.
-fn environment_values(value: &str) -> Vec<String> {
-    // A bare value is not a TOML document, so wrap it in one before parsing;
-    // a triple or a path then fails to parse and is kept verbatim.
-    let document = format!("target = {value}");
-    let Ok(parsed) = toml::from_str::<toml::Value>(&document) else {
-        return vec![value.to_owned()];
+    )?;
+    let env = environment
+        .get(CARGO_BUILD_TARGET_KEY)
+        .map(|value| value.to_string_lossy().into_owned());
+    let target = match (configured, env) {
+        (Some(ConfiguredTargets::List { root, mut values }), Some(env)) => {
+            values.extend(env.split_whitespace().map(str::to_owned));
+            ConfiguredTarget::new(TargetSource::ConfigurationAndEnvironment, &root, values)
+        }
+        (Some(ConfiguredTargets::List { root, values }), None) => {
+            ConfiguredTarget::new(TargetSource::Configuration, &root, values)
+        }
+        (Some(ConfiguredTargets::One { .. }) | None, Some(env)) => ConfiguredTarget::new(
+            TargetSource::Environment,
+            &super::super::super::fixture_dir(),
+            [env],
+        ),
+        (Some(ConfiguredTargets::One { root, value }), None) => {
+            ConfiguredTarget::new(TargetSource::Configuration, &root, [value])
+        }
+        (None, None) => return Ok(None),
     };
-    match parsed.get("target") {
-        Some(toml::Value::Array(values)) => values
-            .iter()
-            .filter_map(toml::Value::as_str)
-            .map(str::to_owned)
-            .collect(),
-        Some(toml::Value::String(value)) => vec![value.clone()],
-        _ => vec![value.to_owned()],
-    }
+    Ok(Some(target))
 }
 
-/// The effective `build.target` list named by the discovered configuration.
-///
-/// The nearest configuration that names a target wins, matching Cargo's merge
-/// order, and every value it lists is returned. A config-relative
-/// specification is resolved against the parent of the configuration's
-/// `.cargo` directory, which is Cargo's rule for config-relative paths.
+/// The merged `build.target` value named by the discovered configuration.
 ///
 /// # Errors
 ///
 /// Returns the configuration discovery error, and a configuration that cannot
 /// be read or parsed.
-fn configured_targets(walk_root: &Path, working_directory: &Path) -> Result<Option<Vec<String>>> {
+fn configured_targets(
+    walk_root: &Path,
+    working_directory: &Path,
+) -> Result<Option<ConfiguredTargets>> {
     let configs = nested_cargo::cargo_config_inputs_from(walk_root, working_directory)?;
-    let mut merged: Option<(Vec<(PathBuf, String)>, bool)> = None;
-    // Cargo merges the hierarchy from the lowest-precedence file upwards: a
-    // higher layer of another shape replaces the value, and two arrays are
-    // joined with the higher-precedence entries first.
-    for config in configs.iter().rev() {
+    merge_configurations(&configs)
+}
+
+/// Merge `build.target` from `configs`, which are in nearest-first order.
+///
+/// Cargo merges arrays from lower to higher precedence, so every entry from a
+/// lower file stays before a higher file's entries, and a merged list is
+/// resolved against the highest-precedence file that defined a list.
+///
+/// # Errors
+///
+/// Returns the read or parse error for a configuration, and the refusal when
+/// two files define `build.target` with different shapes.
+fn merge_configurations(configs: &[PathBuf]) -> Result<Option<ConfiguredTargets>> {
+    let mut merged = None;
+    for config in configs {
         let value = read_configuration(config)?;
         let Some(target) = value.get("build").and_then(|build| build.get("target")) else {
             continue;
         };
-        let is_array = matches!(target, toml::Value::Array(_));
-        let entries: Vec<(PathBuf, String)> = target_values(target)
-            .into_iter()
-            .map(|value| (config.clone(), value.to_owned()))
-            .collect();
-        merged = match merged {
-            Some((existing, true)) if is_array => {
-                let mut joined = entries;
-                joined.extend(existing);
-                Some((joined, true))
-            }
-            None | Some(_) => Some((entries, is_array)),
-        };
+        merged = merge_layer(merged, target, configuration_root(config))?;
     }
-    Ok(merged.map(|(entries, _)| {
-        entries
-            .into_iter()
-            .map(|(config, value)| resolve_target(&config, &value))
-            .collect()
-    }))
+    Ok(merged)
+}
+
+/// Merge one configuration layer, keeping an already-merged higher layer.
+fn merge_layer(
+    merged: Option<ConfiguredTargets>,
+    target: &toml::Value,
+    root: PathBuf,
+) -> Result<Option<ConfiguredTargets>> {
+    match target {
+        toml::Value::String(value) => merge_string(merged, value, root),
+        toml::Value::Array(items) => merge_array(merged, items, root),
+        _ => Err(eyre::eyre!(
+            "`build.target` must be a string or an array of strings"
+        )),
+    }
+}
+
+/// Merge a configured string, which a higher-precedence string beats.
+fn merge_string(
+    merged: Option<ConfiguredTargets>,
+    value: &str,
+    root: PathBuf,
+) -> Result<Option<ConfiguredTargets>> {
+    match merged {
+        None => Ok(Some(ConfiguredTargets::One {
+            root,
+            value: value.to_owned(),
+        })),
+        Some(ConfiguredTargets::One { .. }) => Ok(merged),
+        Some(ConfiguredTargets::List { .. }) => Err(shape_conflict("a string", "an array")),
+    }
+}
+
+/// Merge a configured array, which joins another array.
+fn merge_array(
+    merged: Option<ConfiguredTargets>,
+    items: &[toml::Value],
+    root: PathBuf,
+) -> Result<Option<ConfiguredTargets>> {
+    let values = items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| eyre::eyre!("`build.target` must contain only strings"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    match merged {
+        None => Ok(Some(ConfiguredTargets::List { root, values })),
+        Some(ConfiguredTargets::List {
+            root: definition,
+            values: existing,
+        }) => {
+            // The lower-precedence layer's entries come first, as Cargo joins
+            // arrays from lower to higher precedence; the merged list keeps the
+            // higher layer's definition so every value resolves from it.
+            let mut joined = values;
+            joined.extend(existing);
+            Ok(Some(ConfiguredTargets::List {
+                root: definition,
+                values: joined,
+            }))
+        }
+        Some(ConfiguredTargets::One { .. }) => Err(shape_conflict("an array", "a string")),
+    }
+}
+
+/// The refusal for `build.target` shapes Cargo cannot merge.
+fn shape_conflict(higher: &str, lower: &str) -> eyre::Report {
+    eyre::eyre!(
+        concat!(
+            "`build.target` is {} in a higher-precedence Cargo configuration and {} in a ",
+            "lower-precedence one; Cargo cannot merge them"
+        ),
+        higher,
+        lower
+    )
+}
+
+/// The directory relative specifications named by `config` resolve against.
+fn configuration_root(config: &Path) -> PathBuf {
+    config
+        .parent()
+        .and_then(Path::parent)
+        .map_or_else(|| config.to_path_buf(), Path::to_path_buf)
+}
+
+/// Resolve a specification value against the definition that named the list.
+fn resolve_specification(root: &Path, value: String) -> String {
+    if is_specification(&value) {
+        root.join(&value).to_string_lossy().into_owned()
+    } else {
+        value
+    }
 }
 
 /// Whether a configured value names a target specification.
@@ -174,6 +284,27 @@ pub(in crate::preparation) fn is_specification(value: &str) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
 }
 
+/// Hash the specification files `values` name.
+///
+/// A value that names no file contributes nothing; a target triple names no
+/// file either.
+///
+/// # Errors
+///
+/// Returns the hash error for a specification that cannot be read.
+pub(in crate::preparation) fn specification_hashes_of(values: &[String]) -> Result<String> {
+    let mut hashes = Vec::new();
+    for value in values {
+        let path = PathBuf::from(value);
+        if is_specification(value) && path.is_file() {
+            hashes.push(nested_cargo::input_hash(&[path])?);
+        }
+    }
+    hashes.sort();
+    hashes.dedup();
+    Ok(hashes.join(","))
+}
+
 /// Read and parse one discovered Cargo configuration.
 fn read_configuration(path: &Path) -> Result<toml::Value> {
     let text = std::fs::read_to_string(path)
@@ -182,209 +313,32 @@ fn read_configuration(path: &Path) -> Result<toml::Value> {
         .wrap_err_with(|| format!("parsing Cargo configuration {}", path.display()))
 }
 
-/// Resolve a config-relative target specification to its absolute path.
-fn resolve_target(config: &Path, target: &str) -> String {
-    let target = target.trim();
-    // Cargo treats only a `.json` value as a specification; anything else is
-    // a target triple that names no file.
-    if !is_specification(target) {
-        return target.to_owned();
-    }
-    let path = Path::new(target);
-    let Some(base) = config.parent().and_then(Path::parent) else {
-        return target.to_owned();
-    };
-    if path.is_absolute() {
-        return target.to_owned();
-    }
-    let resolved = base.join(path);
-    if resolved.is_file() {
-        resolved.to_string_lossy().into_owned()
-    } else {
-        target.to_owned()
-    }
+/// Hash the target specifications named by the discovered configuration.
+///
+/// # Errors
+///
+/// Returns the discovery, read, parse or hash error.
+pub(in crate::preparation) fn configuration_specifications(
+    walk_root: &Path,
+    working_directory: &Path,
+) -> Result<String> {
+    let merged = configured_targets(walk_root, working_directory)?;
+    let values = merged.map_or_else(Vec::new, |targets| targets.resolved_values());
+    specification_hashes_of(&values)
 }
 
 /// Hash the target specifications named by `configs`.
 ///
-/// A value that names an existing file is a specification; a target triple
-/// names no file and contributes nothing. Paths are resolved against the
-/// parent of the configuration's `.cargo` directory, which is Cargo's rule for
-/// config-relative values.
-///
 /// # Errors
 ///
-/// Returns the read error for a configuration or specification that cannot be
-/// read, the parse error for an invalid configuration, and the hash error.
+/// Returns the read error for a configuration or specification, the parse
+/// error for an invalid configuration, and the hash error.
 pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Result<String> {
-    let mut hashes = Vec::new();
-    for config in configs {
-        let value = read_configuration(config)?;
-        let Some(target) = value.get("build").and_then(|build| build.get("target")) else {
-            continue;
-        };
-        for specification in target_values(target) {
-            let specification = specification.trim();
-            if !is_specification(specification) {
-                continue;
-            }
-            if let Some(resolved) = existing_specification(config, specification) {
-                hashes.push(nested_cargo::input_hash(&[resolved])?);
-            }
-        }
-    }
-    hashes.sort();
-    hashes.dedup();
-    Ok(hashes.join(","))
-}
-
-/// The specification file `value` names for the configuration at `config`.
-///
-/// Cargo resolves a config-relative path from the parent of the directory
-/// holding the configuration, two levels above the file.
-fn existing_specification(config: &Path, value: &str) -> Option<PathBuf> {
-    let path = Path::new(value);
-    let base = config.parent().and_then(Path::parent);
-    let resolved = match (path.is_absolute(), base) {
-        (true, _) | (false, None) => path.to_path_buf(),
-        (false, Some(base)) => base.join(path),
-    };
-    resolved.is_file().then_some(resolved)
-}
-
-/// The string values `build.target` can hold.
-fn target_values(value: &toml::Value) -> Vec<&str> {
-    match value {
-        toml::Value::String(value) => vec![value.as_str()],
-        toml::Value::Array(values) => values.iter().filter_map(toml::Value::as_str).collect(),
-        _ => Vec::new(),
-    }
+    let merged = merge_configurations(configs)?;
+    let values = merged.map_or_else(Vec::new, |targets| targets.resolved_values());
+    specification_hashes_of(&values)
 }
 
 #[cfg(test)]
-mod tests {
-    //! Configured target discovery.
-
-    use std::ffi::OsString;
-
-    use rstest_bdd_harness::nested_cargo;
-
-    use super::{ConfiguredTarget, configured_targets, effective_target};
-
-    /// A scratch configuration naming `build.target`.
-    fn scratch_config(value: &str) -> eyre::Result<tempfile::TempDir> {
-        let scratch = tempfile::tempdir()?;
-        let cargo = scratch.path().join(".cargo");
-        std::fs::create_dir_all(&cargo)?;
-        std::fs::write(cargo.join("config.toml"), value)?;
-        Ok(scratch)
-    }
-
-    #[test]
-    fn the_configured_target_is_discovered() -> eyre::Result<()> {
-        let scratch = scratch_config("build.target = \"aarch64-unknown-linux-gnu\"\n")?;
-        let target = configured_targets(scratch.path(), scratch.path())?;
-        assert_eq!(
-            target.as_deref(),
-            Some(&["aarch64-unknown-linux-gnu".to_owned()][..]),
-            "the nearest configuration's build.target must be selected"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn every_configured_target_in_an_array_is_returned() -> eyre::Result<()> {
-        let scratch = scratch_config(
-            "build.target = [\"x86_64-unknown-linux-gnu\", \"aarch64-unknown-linux-gnu\"]\n",
-        )?;
-        let targets = configured_targets(scratch.path(), scratch.path())?;
-        assert_eq!(
-            targets.as_deref(),
-            Some(
-                &[
-                    "x86_64-unknown-linux-gnu".to_owned(),
-                    "aarch64-unknown-linux-gnu".to_owned(),
-                ][..]
-            ),
-            "a target array must be resolved in full, not reduced to its first entry"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_config_relative_specification_is_resolved() -> eyre::Result<()> {
-        let scratch = scratch_config("build.target = \"target.json\"\n")?;
-        std::fs::write(scratch.path().join("target.json"), "{}")?;
-        let target = configured_targets(scratch.path(), scratch.path())?;
-        let resolved = target
-            .as_deref()
-            .and_then(|values| values.first())
-            .ok_or_else(|| eyre::eyre!("the specification must resolve"))?;
-        // The discovered configuration path is canonicalized by the harness,
-        // which yields a `\\?\` verbatim path on Windows, so compare the
-        // canonical forms rather than the temporary directory's spelling.
-        assert_eq!(
-            std::fs::canonicalize(resolved)?,
-            std::fs::canonicalize(scratch.path().join("target.json"))?,
-            "a relative specification must be resolved from the config root"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn arrays_from_two_configurations_are_joined() -> eyre::Result<()> {
-        let scratch = tempfile::tempdir()?;
-        let root_cargo = scratch.path().join(".cargo");
-        std::fs::create_dir_all(&root_cargo)?;
-        std::fs::write(
-            root_cargo.join("config.toml"),
-            "build.target = [\"x86_64-unknown-linux-gnu\"]\n",
-        )?;
-        let child = scratch.path().join("child");
-        let child_cargo = child.join(".cargo");
-        std::fs::create_dir_all(&child_cargo)?;
-        std::fs::write(
-            child_cargo.join("config.toml"),
-            "build.target = [\"aarch64-unknown-linux-gnu\"]\n",
-        )?;
-        let targets = configured_targets(scratch.path(), &child)?;
-        assert_eq!(
-            targets.as_deref(),
-            Some(
-                &[
-                    "aarch64-unknown-linux-gnu".to_owned(),
-                    "x86_64-unknown-linux-gnu".to_owned(),
-                ][..]
-            ),
-            "arrays joined across the hierarchy must keep the higher-precedence entries first"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn an_environment_target_overrides_configuration() -> eyre::Result<()> {
-        let environment = nested_cargo::env_from_vars(
-            vec![(
-                OsString::from("CARGO_BUILD_TARGET"),
-                OsString::from("[\"x86_64-unknown-linux-gnu\", \"aarch64-unknown-linux-gnu\"]"),
-            )],
-            Some(std::path::Path::new("/fixture-target")),
-            nested_cargo::ProfileDestination::Caller,
-        )?;
-        let configured = effective_target(&environment)?;
-        let Some(ConfiguredTarget::Environment(values)) = configured else {
-            return Err(eyre::eyre!(
-                "an environment target must take precedence over configuration"
-            ));
-        };
-        assert_eq!(
-            values,
-            vec![
-                "x86_64-unknown-linux-gnu".to_owned(),
-                "aarch64-unknown-linux-gnu".to_owned(),
-            ],
-            "a TOML list in the environment must name every target"
-        );
-        Ok(())
-    }
-}
+#[path = "targets/tests.rs"]
+mod tests;
