@@ -10,8 +10,8 @@ use super::super::record::{KeyParts, compose_key};
 
 /// The toolchain and specification columns of a composed key.
 ///
-/// Grouping the two keeps [`composed`] within CodeScene's argument-count rule,
-/// and lets a property vary either column without repeating the other.
+/// Grouping the two keeps [`composed`] within the advisory argument-count
+/// rule, and lets a property vary either column without repeating the other.
 #[derive(Clone, Copy)]
 struct Identity<'a> {
     /// The resolved Cargo and compiler identity.
