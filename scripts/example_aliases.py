@@ -79,21 +79,46 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
     -------
     set[str]
         The aliases declared through the crate root, a grouped use tree, the
-        prelude, or a facade alias.
+        prelude, or a facade alias, including successive rebindings such as
+        ``use setup as arrange;``.
     """
     prefixes = {root_prefix} | facade_aliases(code, root_prefix)
-    aliases: set[str] = set()
-    for prefix in prefixes:
+    aliases = {
+        alias
+        for prefix in prefixes
+        for member in facade_members(code, prefix)
+        for alias in _step_aliases_in(member)
+    }
+    pending = list(aliases)
+    visited: set[str] = set()
+    while pending:
+        prefix = pending.pop()
+        if prefix in visited:
+            continue
+        visited.add(prefix)
+        found = _direct_step_aliases(code, prefix)
         for member in facade_members(code, prefix):
-            aliases.update(_step_aliases_in(member))
+            found.update(_step_aliases_in(member))
+        for alias in found - aliases:
+            aliases.add(alias)
+            pending.append(alias)
     return aliases
+
+
+def _direct_step_aliases(code: str, prefix: str) -> set[str]:
+    """Return the names *prefix* is rebound to by a later use declaration."""
+    pattern = re.compile(
+        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
+        rf"{re.escape(prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
+    return {match.group(1) for match in pattern.finditer(code)}
 
 
 def _facade_alias_pattern(root_prefix: str) -> re.Pattern[str]:
     """Return the direct facade-alias pattern for *root_prefix*."""
     return re.compile(
-        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?{re.escape(root_prefix)}"
-        r"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
+        rf"{re.escape(root_prefix)}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
     )
 
 

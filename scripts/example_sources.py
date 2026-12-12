@@ -130,7 +130,11 @@ def _writes_step_attribute(code: str) -> bool:
     if STEP_ATTRIBUTE_PATH.search(code) is not None:
         return True
     return any(
-        re.search(rf"#\s*\[\s*(?:::)?\s*{re.escape(alias)}\b", code) is not None
+        re.search(
+            rf"#\s*\[\s*(?:::)?\s*(?:self\s*::\s*)?{re.escape(alias)}\b",
+            code,
+        )
+        is not None
         for alias in imported_step_aliases(code, ROOT_PREFIX)
     )
 
@@ -140,7 +144,11 @@ def _invokes_scenario_macro(code: str) -> bool:
     if SCENARIO_MACRO_INVOCATION.search(code) is not None:
         return True
     return any(
-        re.search(rf"\b{re.escape(alias)}\s*!", code) is not None
+        re.search(
+            rf"(?:\bself\s*::\s*)?\b{re.escape(alias)}\s*!",
+            code,
+        )
+        is not None
         for alias in imported_step_aliases(code, ROOT_PREFIX)
     )
 

@@ -5,16 +5,20 @@ import typing as typ
 import pytest
 from check_example_imports import check_example_imports
 from example_import_cases import (
+    ABSOLUTE_ALIAS_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
     FACADE_MANIFEST,
     GROUPED_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_SELF_ALIAS_SOURCE,
+    MODULE_QUALIFIED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
     PRELUDE_SOURCE,
+    RAW_PRELUDE_SOURCE,
+    REBOUND_ALIAS_SOURCE,
     RENAMED_ATTRIBUTE_SOURCE,
     RENAMED_SCENARIO_MACRO_SOURCE,
     TRANSITIVE_ALIAS_SOURCE,
@@ -133,6 +137,74 @@ def test_reports_a_step_alias_resolved_through_a_transitive_alias(
 
     assert any("facade as `a`" in violation for violation in violations), (
         "the transitive facade aliases should be reported"
+    )
+
+
+def test_reports_a_module_qualified_alias_use(tmp_path: Path) -> None:
+    """`#[self::setup(...)]` still selects the source through its alias."""
+    write_example(
+        tmp_path,
+        "module-qualified-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": MODULE_QUALIFIED_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the module-qualified alias use must not hide the import"
+    )
+
+
+def test_reports_a_rebound_step_alias(tmp_path: Path) -> None:
+    """Successive rebinding of a step alias still selects the source."""
+    write_example(
+        tmp_path,
+        "rebound-alias",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": REBOUND_ALIAS_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use setup as arrange;` must not hide the root import"
+    )
+
+
+def test_accepts_a_raw_identifier_prelude_import(tmp_path: Path) -> None:
+    """`r#prelude` names the same module as `prelude`."""
+    write_example(
+        tmp_path,
+        "raw-prelude",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": RAW_PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "the raw identifier spelling is a prelude import"
+    )
+
+
+def test_reports_an_absolute_facade_alias(tmp_path: Path) -> None:
+    """A leading `::` does not exempt a facade alias."""
+    write_example(
+        tmp_path,
+        "absolute-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": ABSOLUTE_ALIAS_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "`use ::rstest_bdd as bdd;` should be reported"
     )
 
 
