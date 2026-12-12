@@ -26,8 +26,8 @@ struct Counter {
 // `unused_braces` reports at the braces below. Workspace test code silences
 // that with `rstest_bdd_test_macros::allow_fixture_expansion_lints`, an
 // unpublished crate this manifest deliberately does not name. The examples
-// spell the same allowance out, as here; it is the only lint this fixture
-// needs to touch.
+// avoid the allowance by keeping their fixture bodies statement-shaped, so it
+// is written out here; it is the only lint this fixture needs to touch.
 #[allow(
     unused_braces,
     reason = "fixture macro expansion adds a redundant block around expression bodies"

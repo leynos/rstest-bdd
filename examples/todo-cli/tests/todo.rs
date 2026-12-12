@@ -6,14 +6,6 @@ use todo_cli::TodoList;
 
 // Keep this fixture as a one-liner so the reviewer-requested style persists.
 #[rustfmt::skip]
-#[allow(
-    unused_braces,
-    reason = "fixture macro expansion adds a redundant block around expression bodies"
-)]
-#[expect(
-    clippy::allow_attributes,
-    reason = "the fixture expansion needs a scoped unused-braces allowance"
-)]
 #[fixture]
 fn todo_list() -> TodoList { return TodoList::new(); }
 

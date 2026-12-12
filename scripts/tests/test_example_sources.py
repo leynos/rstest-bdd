@@ -14,8 +14,8 @@ from example_import_cases import (
     FACADE_MANIFEST,
     GROUPED_ALIAS_SOURCE,
     GROUPED_PRELUDE_SOURCE,
+    GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_ROOT_MEMBER_SOURCE,
-    INLINE_ALLOWANCE_SOURCE,
     MACROS_ONLY_SOURCE,
     MACROS_SOURCE,
     NO_FACADE_SOURCE,
@@ -24,8 +24,10 @@ from example_import_cases import (
     QUALIFIED_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
     RENAMED_ATTRIBUTE_SOURCE,
+    RENAMED_SCENARIO_MACRO_SOURCE,
     SCENARIO_MACRO_SOURCE,
     SPACED_PRELUDE_SOURCE,
+    STATEMENT_FIXTURE_SOURCE,
     STRING_PRELUDE_SOURCE,
     WHITESPACE_ATTRIBUTE_SOURCE,
     write_example,
@@ -36,30 +38,59 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_reports_macros_import(tmp_path: Path) -> None:
-    """A step source importing from the macro crate should be reported."""
-    write_example(
-        tmp_path, "violating", FACADE_MANIFEST, {"tests/steps.rs": MACROS_SOURCE}
-    )
+class SourceReachCase(typ.NamedTuple):
+    """One source that reaches past the prelude and the report it expects."""
+
+    example: str
+    sources: dict[str, str]
+    expected: str
+    reason: str
+
+
+# Every case that reaches past the prelude in a plain source, with the
+# diagnostic fragment that proves the right rule reported it.
+SOURCE_REACH_CASES = [
+    SourceReachCase(
+        "macro-crate-import",
+        {"tests/steps.rs": MACROS_SOURCE},
+        "macro crate directly",
+        "the direct macro-crate import should be reported",
+    ),
+    SourceReachCase(
+        "no-facade-import",
+        {"tests/steps.rs": NO_FACADE_SOURCE},
+        "without importing",
+        "a missing facade import should be reported",
+    ),
+    SourceReachCase(
+        "crate-root-import",
+        {"tests/steps.rs": CRATE_ROOT_SOURCE},
+        "crate root",
+        "the root import should fail",
+    ),
+    SourceReachCase(
+        "grouped-root-member",
+        {"tests/steps.rs": GROUPED_ROOT_MEMBER_SOURCE},
+        "crate root",
+        "a root-level group member should be reported",
+    ),
+    SourceReachCase(
+        "absolute-attribute",
+        {"tests/steps.rs": ABSOLUTE_ATTRIBUTE_SOURCE},
+        "crate root",
+        "an absolute crate-root attribute should be reported",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", SOURCE_REACH_CASES, ids=lambda case: case.example)
+def test_reports_a_source_reach(tmp_path: Path, case: SourceReachCase) -> None:
+    """A source that reaches past the prelude is reported."""
+    write_example(tmp_path, case.example, FACADE_MANIFEST, case.sources)
 
     violations = check_example_imports(tmp_path)
 
-    assert any("macro crate directly" in violation for violation in violations), (
-        "the direct import should be reported"
-    )
-
-
-def test_reports_step_source_without_facade_import(tmp_path: Path) -> None:
-    """A step source that reaches neither facade form should be reported."""
-    write_example(
-        tmp_path, "rogue", FACADE_MANIFEST, {"tests/steps.rs": NO_FACADE_SOURCE}
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("without importing" in violation for violation in violations), (
-        "a missing facade import should be reported"
-    )
+    assert any(case.expected in violation for violation in violations), case.reason
 
 
 def test_ignores_source_without_step_attributes(tmp_path: Path) -> None:
@@ -73,22 +104,6 @@ def test_ignores_source_without_step_attributes(tmp_path: Path) -> None:
 
     assert not check_example_imports(tmp_path), (
         "a source with no step attributes should not be checked"
-    )
-
-
-def test_reports_crate_root_import(tmp_path: Path) -> None:
-    """A step source that imports the crate root should be reported."""
-    write_example(
-        tmp_path,
-        "root-import",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": CRATE_ROOT_SOURCE},
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "the finish line asks for the prelude, so the root import should fail"
     )
 
 
@@ -161,22 +176,6 @@ def test_ignores_prelude_imports_outside_code(
     )
 
 
-def test_reports_a_root_member_of_a_grouped_import(tmp_path: Path) -> None:
-    """A group that also names a root item is still a crate-root reach."""
-    write_example(
-        tmp_path,
-        "grouped-root-member",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": GROUPED_ROOT_MEMBER_SOURCE},
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "`given` outside the prelude subtree must be reported"
-    )
-
-
 def test_accepts_whitespace_after_the_root_prefix(tmp_path: Path) -> None:
     """Rust ignores whitespace between tokens, including after `::`."""
     write_example(
@@ -228,22 +227,6 @@ def test_reports_a_crate_root_import_beside_a_scenarios_macro(
     )
 
 
-def test_reports_an_absolute_crate_root_attribute(tmp_path: Path) -> None:
-    """An absolute attribute path reaches the crate root like the relative one."""
-    write_example(
-        tmp_path,
-        "absolute-attribute",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": ABSOLUTE_ATTRIBUTE_SOURCE},
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "`#[::rstest_bdd::given(...)]` should be reported"
-    )
-
-
 def test_reports_a_renamed_step_attribute(tmp_path: Path) -> None:
     """An imported step attribute is in scope under its local name."""
     write_example(
@@ -260,6 +243,44 @@ def test_reports_a_renamed_step_attribute(tmp_path: Path) -> None:
 
     assert any("crate root" in violation for violation in violations), (
         "`use rstest_bdd::given as setup;` should be reported"
+    )
+
+
+def test_reports_a_grouped_renamed_step_attribute(tmp_path: Path) -> None:
+    """An alias declared inside a grouped import is resolved before scope."""
+    write_example(
+        tmp_path,
+        "grouped-renamed-attribute",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::{given as setup};` should be reported"
+    )
+
+
+def test_reports_an_aliased_scenario_macro(tmp_path: Path) -> None:
+    """A renamed `scenarios!` invocation still selects the source."""
+    write_example(
+        tmp_path,
+        "aliased-scenario-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": RENAMED_SCENARIO_MACRO_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::scenarios as cases;` should be reported"
     )
 
 
@@ -345,17 +366,17 @@ def test_reports_private_attribute_without_step_attributes(tmp_path: Path) -> No
     ), "a private attribute in a non-scenario source should be reported"
 
 
-def test_accepts_an_inline_fixture_lint_allowance(tmp_path: Path) -> None:
-    """The built-in allowance form is what a copyable example should use."""
+def test_accepts_a_statement_shaped_fixture(tmp_path: Path) -> None:
+    """A statement-shaped fixture needs no unpublished lint attribute."""
     write_example(
         tmp_path,
-        "inline-allowance",
+        "statement-fixture",
         FACADE_MANIFEST,
-        {"tests/steps.rs": INLINE_ALLOWANCE_SOURCE},
+        {"tests/steps.rs": STATEMENT_FIXTURE_SOURCE},
     )
 
     assert not check_example_imports(tmp_path), (
-        "spelling the fixture allowance out should satisfy the gate"
+        "the example fixture shape should satisfy the gate"
     )
 
 

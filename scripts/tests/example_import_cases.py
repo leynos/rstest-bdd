@@ -164,6 +164,19 @@ use rstest_bdd::given as setup;
 fn a_step() {}
 """
 
+GROUPED_RENAMED_ATTRIBUTE_SOURCE = """\
+use rstest_bdd::{given as setup};
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+RENAMED_SCENARIO_MACRO_SOURCE = """\
+use rstest_bdd::scenarios as cases;
+
+cases!("tests/steps.feature");
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 
@@ -236,20 +249,16 @@ use rstest::fixture;
 fn counter() -> u32 { 0 }
 """
 
-INLINE_ALLOWANCE_SOURCE = """\
+STATEMENT_FIXTURE_SOURCE = """\
 use rstest::fixture;
 use rstest_bdd::prelude::*;
 
-#[allow(
-    unused_braces,
-    reason = "fixture macro expansion adds a redundant block around expression bodies"
-)]
-#[expect(
-    clippy::allow_attributes,
-    reason = "the fixture expansion needs a scoped unused-braces allowance"
-)]
 #[fixture]
-fn counter() -> u32 { 0 }
+fn counter() -> u32 {
+    let counter = 0_u32;
+    std::hint::black_box(&counter);
+    counter
+}
 
 #[given("a counter")]
 fn a_counter(counter: u32) { let _ = counter; }

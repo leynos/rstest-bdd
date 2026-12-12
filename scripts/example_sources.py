@@ -8,9 +8,8 @@ module owns the example inventory and those source rules; the command-line
 checker owns the manifest half and the report.
 
 * No example source names ``rstest_bdd_test_macros`` at all, whether or not it
-  writes a scenario or step attribute. The fixture lint allowance that crate
-  provides is spelled out with built-in attributes in the examples, so a copied
-  source resolves without it.
+  writes a scenario or step attribute. The examples keep their fixture bodies
+  statement-shaped instead, so a copied source needs no unpublished allowance.
 * Every example source that writes a scenario or step attribute imports the
   prelude, does not name the crate root, and names no macro crate. Reach is
   matched by path rather than by statement, so a qualified attribute such as
@@ -25,7 +24,12 @@ checker owns the manifest half and the report.
 import re
 from pathlib import Path
 
-from rust_source_syntax import code_only, crate_root_reach, reaches_prelude
+from rust_source_syntax import (
+    code_only,
+    crate_root_reach,
+    facade_members,
+    reaches_prelude,
+)
 
 EXAMPLES = Path("examples")
 FACADE_CRATE = "rstest-bdd"
@@ -41,12 +45,13 @@ STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
-# An attribute imported under another name, such as
-# `use rstest_bdd::given as setup;`. The alias must be resolved before the
-# scope check decides whether a source writes a step attribute.
-STEP_ATTRIBUTE_ALIAS_IMPORT = re.compile(
-    rf"\b{ROOT_PREFIX}\s*::\s*(?:scenarios|scenario|given|when|then)\s+as\s+"
-    r"([A-Za-z_][A-Za-z0-9_]*)\b"
+# A step attribute imported under another name, such as
+# `use rstest_bdd::given as setup;` or `use rstest_bdd::{given as setup};`.
+# The alias must be resolved before the scope check decides whether a source
+# writes a step attribute. Matching a use-tree member keeps a same-named
+# import from an unrelated crate out of the rule.
+STEP_MEMBER_ALIAS = re.compile(
+    r"^(?:scenarios|scenario|given|when|then)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
 )
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
@@ -132,7 +137,7 @@ def _is_in_scope_code(code: str) -> bool:
     """Return whether blanked source *code* is subject to the source rule."""
     return any((
         _writes_step_attribute(code),
-        SCENARIO_MACRO_INVOCATION.search(code) is not None,
+        _invokes_scenario_macro(code),
         MACROS_CRATE_PATH.search(code) is not None,
     ))
 
@@ -147,9 +152,24 @@ def _writes_step_attribute(code: str) -> bool:
     )
 
 
+def _invokes_scenario_macro(code: str) -> bool:
+    """Return whether *code* invokes the bulk macro under any bound name."""
+    if SCENARIO_MACRO_INVOCATION.search(code) is not None:
+        return True
+    return any(
+        re.search(rf"\b{re.escape(alias)}\s*!", code) is not None
+        for alias in _imported_step_aliases(code)
+    )
+
+
 def _imported_step_aliases(code: str) -> set[str]:
     """Return every local name a step attribute is imported under."""
-    return {match.group(1) for match in STEP_ATTRIBUTE_ALIAS_IMPORT.finditer(code)}
+    aliases: set[str] = set()
+    for member in facade_members(code, ROOT_PREFIX):
+        match = STEP_MEMBER_ALIAS.match(member)
+        if match is not None:
+            aliases.add(match.group(1))
+    return aliases
 
 
 def step_attribute_sources(root: Path) -> list[Path]:
@@ -285,8 +305,8 @@ def _test_macros_violations(path: Path, code: str) -> list[str]:
     return [
         (
             f"{path}: names the unpublished {TEST_MACROS_CRATE} crate "
-            f"({match.group()!r}); spell the scoped fixture lint allowance out "
-            "with built-in attributes instead"
+            f"({match.group()!r}); remove the dependency and keep fixture "
+            "bodies statement-shaped instead"
         )
     ]
 

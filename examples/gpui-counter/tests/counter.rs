@@ -8,14 +8,6 @@ use gpui_counter::CounterApp;
 use rstest::fixture;
 use rstest_bdd::prelude::*;
 
-#[allow(
-    unused_braces,
-    reason = "fixture macro expansion adds a redundant block around expression bodies"
-)]
-#[expect(
-    clippy::allow_attributes,
-    reason = "the fixture expansion needs a scoped unused-braces allowance"
-)]
 #[fixture]
 fn app() -> CounterApp {
     let app = CounterApp::new(0);
