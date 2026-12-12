@@ -31,3 +31,15 @@ pub(crate) fn write_compiler(path: &Path, version: &str) -> io::Result<()> {
         &format!("printf 'release: {version}\\ncommit-hash: {version}\\nhost: host\\n'"),
     )
 }
+
+/// Write a compiler shim whose reported release is `RSTEST_BDD_PROBE`.
+///
+/// The variable comes from Cargo's `[env]` configuration in the admission
+/// case, so changing that configuration changes the identity without touching
+/// the compiler's path or contents.
+pub(crate) fn write_env_compiler(path: &Path) -> io::Result<()> {
+    write_script(
+        path,
+        "printf 'release: %s\\ncommit-hash: env\\nhost: host\\n' \"$RSTEST_BDD_PROBE\"",
+    )
+}

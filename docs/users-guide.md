@@ -3329,7 +3329,9 @@ input hash. The compiler is selected the way Cargo selects it: `RUSTC`, then
 build reads, and only then does the probe identify the `rustc` beside Cargo.
 The identity recorded is the compiler's complete `-vV` output, which is what
 Cargo hashes for its own fingerprint; a replacement reporting identical
-complete output is indistinguishable, as it is to Cargo. `input_hash` and
+complete output is indistinguishable, as it is to Cargo. The probe also applies
+the effective Cargo `[env]` configuration, honouring `force` and `relative`, as
+Cargo does for the `rustc -vV` invocation it fingerprints. `input_hash` and
 `cargo_config_inputs` derive that hash from fixture sources and the workspace
 Cargo configuration; the latter returns an error, rather than skipping an
 entry, when a configuration path exists but cannot be inspected. A later run

@@ -1108,13 +1108,21 @@ assertion whose first nested build then recompiled the dependency graph inside
 its own deadline. The two identities occupy separate lines, so a Cargo identity
 cannot be spelled to look like a compiler one.
 
-The compiler identity is the probe's complete `rustc -vV` output, trimmed,
+The compiler identity is the probe's complete `rustc -vV` output as printed,
 which is what Cargo hashes in its own rebuild fingerprint. A replacement that
 keeps `release`, `commit-hash` and `host` but changes another reported line —
 an LLVM version, for example — therefore invalidates the stamp exactly as it
-invalidates Cargo's fingerprint. A replacement whose complete output is
-identical is indistinguishable to both, so the guarantee covers a changed
-reported toolchain identity rather than byte-level differences.
+invalidates Cargo's fingerprint, and trailing output is preserved for the same
+reason. A replacement whose complete output is identical is indistinguishable
+to both, so the guarantee covers a changed reported toolchain identity rather
+than byte-level differences.
+
+Cargo also applies its merged `[env]` configuration to the `rustc -vV`
+invocation it fingerprints. The probe applies the same effective values,
+honouring `force` and `relative` and merging nearer files first, after the
+filtered child environment. A key Cargo refuses to set from `[env]`, or a value
+whose shape the probe cannot reproduce, refuses the preparation rather than
+identifying a compiler under a different environment.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would

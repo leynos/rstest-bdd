@@ -16,15 +16,17 @@
 //! exists to prevent. The compiler is therefore probed in its own right, with
 //! the selector resolution Cargo applies; see [`selection`].
 //!
-//! The identity is the probe's complete `-vV` output, trimmed. Cargo hashes the
-//! complete `rustc -vV` output in its own rebuild fingerprint, so recording
-//! only `release`, `commit-hash` and `host` would miss a replacement that
-//! changes another reported line; the two identities must move together. A
-//! replacement whose complete output is identical is indistinguishable to this
-//! probe and to Cargo's fingerprint alike, so the guarantee covers a changed
-//! reported toolchain identity, not byte-level differences in the executable.
+//! The identity is the probe's complete `-vV` output as printed. Cargo hashes
+//! the complete `rustc -vV` output, including trailing output, in its own
+//! rebuild fingerprint, so recording only `release`, `commit-hash` and `host`
+//! would miss a replacement that changes another reported line; the two
+//! identities must move together. A replacement whose complete output is
+//! identical is indistinguishable to this probe and to Cargo's fingerprint
+//! alike, so the guarantee covers a changed reported toolchain identity, not
+//! byte-level differences in the executable.
 
 use std::{
+    ffi::OsString,
     io,
     path::{Path, PathBuf},
     process::Command,
@@ -35,7 +37,7 @@ use super::{super::NestedCargoEnv, deadline::Deadline};
 
 mod selection;
 
-use selection::compiler_program;
+use selection::select;
 
 /// The Cargo probe's label.
 const CARGO: &str = "cargo";
@@ -113,9 +115,17 @@ fn identity_with(
     scene: &Scene<'_>,
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
-    let cargo = probe(CARGO, cargo, scene, deadline)?;
-    let selected = compiler_program(scene.environment, scene.working_directory)?;
-    let compiler = probe(RUSTC, &selected, scene, deadline)?;
+    let selected = select(scene.environment, scene.working_directory)?;
+    let cargo = probe(CARGO, cargo, scene, &[], deadline)?;
+    // Cargo applies the merged `[env]` configuration to the `rustc -vV`
+    // invocation it fingerprints; the probe must see the same environment.
+    let compiler = probe(
+        RUSTC,
+        &selected.compiler,
+        scene,
+        &selected.environment,
+        deadline,
+    )?;
     Ok(compose_identity(&cargo, &compiler))
 }
 
@@ -166,10 +176,18 @@ struct Scene<'a> {
 ///
 /// The program is given as a path wherever it can be, so neither the parent's
 /// nor the child's filtered `PATH` has to find it.
+///
+/// `extra_environment` is Cargo's merged `[env]` configuration. Cargo applies
+/// it to the `rustc -vV` invocation it fingerprints, so the compiler probe must
+/// see the same values; the Cargo probe passes none. The values override the
+/// child environment because `[env]` is applied after Cargo has received it,
+/// and the caller has already filtered out entries whose `force` rule leaves
+/// the child's value in place.
 fn probe(
     program: &'static str,
     executable: &Path,
     scene: &Scene<'_>,
+    extra_environment: &[(OsString, OsString)],
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
     // Resolved before the command is built, so a spent budget reports the
@@ -183,6 +201,9 @@ fn probe(
         command.current_dir(directory);
     }
     scene.environment.apply_to(&mut command);
+    for (key, value) in extra_environment {
+        command.env(key, value);
+    }
     // Bounded rather than `output()`, because these probes run inside every
     // timed test body: `lifecycle` asks for the identity on each gate. A
     // `rustup` shim that resolves its toolchain over the network, or a
@@ -199,11 +220,16 @@ fn probe(
             ),
         )
     })?;
-    identity_from(
-        program,
-        output.status.success(),
-        &String::from_utf8_lossy(&output.stdout),
-    )
+    let stdout = String::from_utf8(output.stdout).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "`{program} -vV` at {} did not print UTF-8: {error}",
+                executable.display()
+            ),
+        )
+    })?;
+    identity_from(program, output.status.success(), &stdout)
 }
 
 /// The directory a `-vV` probe runs in.
@@ -262,12 +288,13 @@ pub(super) fn probe_bound(deadline: Option<Deadline>, program: &str) -> io::Resu
 
 /// The identity text from a completed `-vV` invocation.
 ///
-/// The whole verbose output is kept, trimmed, because Cargo hashes the complete
-/// `rustc -vV` output in its own rebuild fingerprint. Recording only the
-/// release, commit-hash and host lines would miss a replacement that changes
-/// another reported line — an LLVM version, for example — while leaving those
-/// three identical, and the stamp would survive a change Cargo's fingerprint
-/// notices.
+/// The whole verbose output is kept, byte for byte, because Cargo hashes the
+/// complete `rustc -vV` output in its own rebuild fingerprint. Recording only
+/// the release, commit-hash and host lines would miss a replacement that
+/// changes another reported line — an LLVM version, for example — while
+/// leaving those three identical, and the stamp would survive a change Cargo's
+/// fingerprint notices. Trailing output is preserved for the same reason:
+/// trimming would make one trailing newline and two compose the same identity.
 ///
 /// Split from the spawn so the complete text, the non-zero exit and the usable
 /// output are all reachable from a test: `-vV` succeeds on every host that can
@@ -299,7 +326,7 @@ pub(super) fn identity_from(program: &str, success: bool, text: &str) -> io::Res
              be identified, so no preparation stamp can be trusted against it"
         )));
     }
-    Ok(text.trim_end().to_owned())
+    Ok(text.to_owned())
 }
 
 #[cfg(test)]

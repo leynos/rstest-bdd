@@ -88,8 +88,7 @@ fn a_probes_exit_status_decides_between_an_identity_and_a_named_failure(
     let identity = identity_from(program, PROBE_OK, complete)
         .expect("a complete probe that succeeded identifies the toolchain");
     assert_eq!(
-        identity,
-        complete.trim_end(),
+        identity, complete,
         "a successful probe yields its complete verbose output"
     );
 

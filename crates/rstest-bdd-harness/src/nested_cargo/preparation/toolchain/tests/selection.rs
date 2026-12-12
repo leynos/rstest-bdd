@@ -10,7 +10,12 @@
 //!
 //! The shims are shell scripts, so the cases are Unix-only.
 
-use std::{ffi::OsString, fs, io, path::Path};
+use std::{
+    ffi::OsString,
+    fs,
+    io,
+    path::{Path, PathBuf},
+};
 
 use rstest::rstest;
 
@@ -152,6 +157,145 @@ fn a_replacement_changing_only_the_llvm_version_changes_the_identity() -> io::Re
     assert_ne!(
         before, after,
         "a replacement that changes only a verbose line must change the identity"
+    );
+    Ok(())
+}
+
+/// A compiler whose reported release is the `RSTEST_PROBE` variable.
+fn environment_compiler(root: &Path) -> io::Result<PathBuf> {
+    let compiler = root.join("rustc");
+    write_script(
+        &compiler,
+        "printf 'release: %s\\ncommit-hash: env\\nhost: host\\n' \"$RSTEST_PROBE\"",
+    )?;
+    Ok(compiler)
+}
+
+/// A configuration whose `[env]` table sets `RSTEST_PROBE`.
+fn write_probe_env(root: &Path, value: &str, force: bool) -> io::Result<()> {
+    let cargo = root.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    let setting = if force {
+        format!("{{ value = \"{value}\", force = true }}")
+    } else {
+        format!("\"{value}\"")
+    };
+    fs::write(
+        cargo.join("config.toml"),
+        format!("[env]\nRSTEST_PROBE = {setting}\n"),
+    )
+}
+
+/// The identity of `compiler` with an optional child `RSTEST_PROBE`.
+fn identity_with_probe(
+    root: &Path,
+    compiler: &Path,
+    child_probe: Option<&str>,
+) -> io::Result<String> {
+    let mut vars = vec![
+        ("RUSTC".into(), compiler.as_os_str().to_os_string()),
+        (
+            "CARGO_HOME".into(),
+            root.join("cargo-home").into_os_string(),
+        ),
+    ];
+    if let Some(value) = child_probe {
+        vars.push(("RSTEST_PROBE".into(), value.into()));
+    }
+    let environment = env_from_vars(vars, Some(&root.join("target")), ProfileDestination::Caller)?;
+    toolchain_identity(&environment, root)
+}
+
+#[test]
+fn a_configuration_env_value_reaches_the_compiler_probe() -> io::Result<()> {
+    // Cargo applies the merged `[env]` table to its `rustc -vV` invocation.
+    // The probe must see it, or it identifies a compiler under a different
+    // environment than the one Cargo fingerprints.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_probe_env(&root, "from-config", false)?;
+
+    let identity = identity_with_probe(&root, &compiler, None)?;
+    assert!(
+        identity.contains("release: from-config"),
+        "the configuration environment must reach the probe: {identity}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_forced_configuration_env_value_overrides_the_child() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_probe_env(&root, "from-config", true)?;
+
+    let identity = identity_with_probe(&root, &compiler, Some("child"))?;
+    assert!(
+        identity.contains("release: from-config"),
+        "force = true must override the child's value: {identity}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unforced_configuration_env_value_yields_to_the_child() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_probe_env(&root, "from-config", false)?;
+
+    let identity = identity_with_probe(&root, &compiler, Some("child"))?;
+    assert!(
+        identity.contains("release: child"),
+        "a value without force must leave the child's value in place: {identity}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_replacement_changing_only_trailing_output_changes_the_identity() -> io::Result<()> {
+    // Cargo hashes the raw stdout. One trailing newline and two must therefore
+    // compose different identities, or the stamp could survive a change
+    // Cargo's fingerprint notices.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = root.join("rustc");
+    write_script(
+        &compiler,
+        "printf 'release: same\\ncommit-hash: same\\nhost: host\\n'",
+    )?;
+    let environment = env_from_vars(
+        vec![
+            ("RUSTC".into(), compiler.as_os_str().to_os_string()),
+            (
+                "CARGO_HOME".into(),
+                root.join("cargo-home").into_os_string(),
+            ),
+        ],
+        Some(&root.join("target")),
+        ProfileDestination::Caller,
+    )?;
+
+    let before = toolchain_identity(&environment, &root)?;
+    write_script(
+        &compiler,
+        "printf 'release: same\\ncommit-hash: same\\nhost: host\\n\\n'",
+    )?;
+    let after = toolchain_identity(&environment, &root)?;
+
+    assert!(
+        before.ends_with('\n') && !before.ends_with("\n\n"),
+        "the first identity must keep one trailing newline: {before:?}"
+    );
+    assert!(
+        after.ends_with("\n\n"),
+        "the second identity must keep both trailing newlines: {after:?}"
+    );
+    assert_ne!(
+        before, after,
+        "trailing output must be part of the recorded identity"
     );
     Ok(())
 }

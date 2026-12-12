@@ -189,7 +189,9 @@
   process holds but the build will not see cannot decide the identity. The
   recorded identity is the compiler's complete `-vV` output, which is what
   Cargo hashes for its own fingerprint; a replacement reporting identical
-  complete output is outside the guarantee.
+  complete output is outside the guarantee. The probe also applies the effective
+  `[env]` configuration, honouring `force` and `relative`, as Cargo does for
+  its own `rustc -vV` invocation.
 
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
