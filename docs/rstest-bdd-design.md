@@ -3995,14 +3995,14 @@ annotation followed by the body with its source indentation.
 Rstest-bdd therefore normalizes the feature source before parsing:
 `parsing::feature::docstring::strip_media_type_from_source` removes the
 annotation from a docstring delimiter line when the text after the delimiter is
-a single media-type token (ASCII alphanumerics plus `.+-_/`, optionally
-followed by `;` parameters). `gherkin` then parses the same input it would see
-for a bare delimiter and applies its own dedent to the original body
-whitespace, so the result is byte-identical, including whitespace-only lines
-whose content influenced that dedent. Only the delimiter line of a multiline
-docstring is rewritten: a token on its own body line remains content, and a
-same-line docstring such as `"""json"""` is content as well (`json`), matching
-`gherkin`'s parse of the same-line form.
+a single media-type token (starting with an ASCII alphanumeric, then ASCII
+alphanumerics plus `.+-_/`, optionally followed by `;` parameters). `gherkin`
+then parses the same input it would see for a bare delimiter and applies its
+own dedent to the original body whitespace, so the result is byte-identical,
+including whitespace-only lines whose content influenced that dedent. Only the
+delimiter line of a multiline docstring is rewritten: a token on its own body
+line remains content, and a same-line docstring such as `"""json"""` is content
+as well (`json`), matching `gherkin`'s parse of the same-line form.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix

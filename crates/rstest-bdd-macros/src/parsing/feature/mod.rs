@@ -6,6 +6,7 @@ use std::{
     sync::{LazyLock, RwLock},
 };
 
+use camino::Utf8PathBuf;
 use gherkin::{Feature, GherkinEnv, Step};
 use rstest_bdd_patterns::RwLockExt;
 
@@ -141,6 +142,40 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
     }
 }
 
+/// Read a feature file through a capability scoped to its directory.
+///
+/// The path comes from `CARGO_MANIFEST_DIR` joined with the attribute's
+/// relative path, so it is absolute in practice; opening the parent directory
+/// still avoids granting the read ambient filesystem access.
+fn read_feature_source(feature_path: &Path) -> std::io::Result<String> {
+    let parent = feature_path.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "feature path must have a parent directory",
+        )
+    })?;
+    let file_name = feature_path.file_name().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "feature path must name a file",
+        )
+    })?;
+    let directory = Utf8PathBuf::from_path_buf(parent.to_path_buf()).map_err(|path| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("feature directory is not valid UTF-8: {}", path.display()),
+        )
+    })?;
+    let file_name = file_name.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "feature file name is not valid UTF-8",
+        )
+    })?;
+    cap_std::fs_utf8::Dir::open_ambient_dir(directory, cap_std::ambient_authority())?
+        .read_to_string(file_name)
+}
+
 /// Build the diagnostic for a feature file that cannot be read.
 fn read_diagnostic(feature_path: &Path, error: &std::io::Error) -> proc_macro2::TokenStream {
     let msg = format!(
@@ -204,8 +239,8 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
-    let source = std::fs::read_to_string(&feature_path)
-        .map_err(|err| read_diagnostic(&feature_path, &err))?;
+    let source =
+        read_feature_source(&feature_path).map_err(|err| read_diagnostic(&feature_path, &err))?;
     let rewritten = docstring::strip_media_type_from_source(&source)
         .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
     let feature = Feature::parse(&rewritten, GherkinEnv::default())

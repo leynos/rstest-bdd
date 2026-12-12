@@ -56,7 +56,6 @@ fn read_error_names_the_feature_path() {
     use std::io::Write;
 
     use tempfile::NamedTempFile;
-    super::clear_feature_cache();
     let mut tf = NamedTempFile::new().expect("create temp feature");
     tf.write_all(&[0xff, 0xfe]).expect("write invalid UTF-8");
     let path = tf.path().to_owned();
@@ -84,7 +83,6 @@ fn malformed_examples_diagnostic_wins_over_parse_failure() {
     use std::io::Write;
 
     use tempfile::NamedTempFile;
-    super::clear_feature_cache();
     let mut tf = NamedTempFile::new().expect("create temp feature");
     tf.write_all(
         concat!(

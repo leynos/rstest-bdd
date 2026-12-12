@@ -3574,7 +3574,9 @@ docstring is byte-identical to the same docstring with a bare delimiter.
   `Result<String, gherkin::ParseError>`; the leading parse is not hidden behind
   a string-returning transform. `parse_and_load_feature` is the only consumer.
   It maps the error to the feature-path diagnostic after giving the Examples
-  validator the original source, so the more specific diagnostic still wins.
+  validator the original source when the `compile-time-validation` feature is
+  enabled, so the more specific diagnostic still wins; without that feature the
+  parser error is reported directly.
 - **Removal condition:** delete the module and its call site once the pinned
   `gherkin` release parses media-type annotations itself. Do not extend the
   token grammar without first checking whether upstream has adopted it.

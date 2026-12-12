@@ -33,10 +33,10 @@ use gherkin::{Feature, GherkinEnv, Step};
 ///
 /// The source is parsed first to locate each step's docstring opener. A line
 /// is rewritten when that opener's text after the delimiter is a single
-/// media-type token, optionally followed by `;` parameters. A same-line
-/// docstring whose content is such a token is reduced to the bare same-line
-/// form. Bare delimiters, closing delimiters, description lines, and body
-/// content are left untouched.
+/// media-type token beginning with an ASCII letter or digit, optionally
+/// followed by `;` parameters. A same-line docstring is content and is left
+/// unchanged. Bare delimiters, closing delimiters, description lines, and
+/// body content are left untouched.
 ///
 /// # Errors
 ///
@@ -47,10 +47,24 @@ use gherkin::{Feature, GherkinEnv, Step};
 /// # Examples
 ///
 /// ```rust,ignore
-/// let source = "Given a step\n  \"\"\"json\n  body\n  \"\"\"\n";
+/// let source = concat!(
+///     "Feature: f\n",
+///     "  Scenario: s\n",
+///     "    Given a step\n",
+///     "      \"\"\"json\n",
+///     "      body\n",
+///     "      \"\"\"\n",
+/// );
 /// assert_eq!(
 ///     strip_media_type_from_source(source)?,
-///     "Given a step\n  \"\"\"\n  body\n  \"\"\"\n",
+///     concat!(
+///         "Feature: f\n",
+///         "  Scenario: s\n",
+///         "    Given a step\n",
+///         "      \"\"\"\n",
+///         "      body\n",
+///         "      \"\"\"\n",
+///     ),
 ///     "the annotation is removed and the body is left for gherkin to dedent"
 /// );
 /// ```

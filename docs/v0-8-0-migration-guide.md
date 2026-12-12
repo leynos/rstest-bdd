@@ -248,9 +248,10 @@ so a step that compensated for the retained indentation must stop doing so.
 `v0.8.0` removes the annotation before the parser computes the doc string
 value. A step now receives exactly the same text as for a bare delimiter,
 including the leading and trailing newlines contributed by the delimiter lines.
-The removed annotation is a single media-type token (ASCII letters and digits,
-plus `.`, `+`, `-`, `_` and `/`) with optional `;` parameters, written on the
-opening delimiter line of a multiline doc string.
+The removed annotation is a single media-type token (an ASCII letter or digit
+followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`) with
+optional `;` parameters, written on the opening delimiter line of a multiline
+doc string.
 
 ### Before: manual stripping
 

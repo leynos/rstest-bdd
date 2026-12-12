@@ -57,6 +57,7 @@ fn outside_snapshot_root_uses_native_trybuild_prefix(#[case] original: &str, #[c
 }
 
 #[test]
+#[serial_test::serial(trybuild_target_directory)]
 fn every_snapshot_naming_the_target_root_is_rewritten() -> io::Result<()> {
     let crate_root = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = Dir::open_ambient_dir(crate_root, ambient_authority())?;
@@ -66,8 +67,11 @@ fn every_snapshot_naming_the_target_root_is_rewritten() -> io::Result<()> {
     let mut missing = Vec::new();
     for snapshot in snapshots {
         let contents = dir.read_to_string(snapshot.as_std_path())?;
+        // The list uses forward slashes; native joins use the platform
+        // separator, so compare in the list's spelling.
+        let listed = snapshot.as_str().replace('\\', "/");
         if contents.contains("$WORKSPACE/target")
-            && !TARGET_ROOT_SNAPSHOTS.contains(&snapshot.as_str())
+            && !TARGET_ROOT_SNAPSHOTS.contains(&listed.as_str())
         {
             missing.push(snapshot.into_string());
         }
