@@ -375,6 +375,14 @@ by that evidence and by the measured diff.
   extensionless file's `build.rustc`.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 66
   of 66 after this round.
+- [x] (2026-12-12) Open inline review threads were re-checked against the head.
+  The target-gate fixture now compares the normalized resolved name and has a
+  non-matching-target control; refused publication is proved to preserve an
+  existing good record; the specification-key property excludes the fixed
+  value; a backslash-continued diagnostic uses `concat!`; and the testing
+  strategy distinguishes record-key staleness from stamp staleness.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 67
+  of 67 after the inline-thread repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.

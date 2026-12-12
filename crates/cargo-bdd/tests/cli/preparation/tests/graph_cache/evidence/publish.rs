@@ -6,6 +6,7 @@
 use rstest::rstest;
 
 use super::{
+    super::graph,
     METADATA_WITHOUT_FIXTURE,
     METADATA_WITHOUT_REACHABLE_DEPENDENCY,
     MetadataDefect,
@@ -46,15 +47,29 @@ fn publishing_an_incomplete_closure_is_refused(
         host: String::new(),
         host_cfg: Vec::new(),
     };
+
+    // A refused replacement must preserve the record that was already good:
+    // deleting it before validation would leave every timed reader refusing.
+    let good = graph(&["rstest-bdd"]);
+    let packages = good.metadata()?.packages.len();
+    store(root, "inputs", &good)?;
     let error = store(root, "inputs", &unreachable)
         .expect_err("a closure the graph does not reach must not publish");
     assert!(
         format!("{error:#}").contains("does not reach"),
         "the refusal must name the unreachable closure: {error:#}"
     );
-    assert!(
-        load(root, "inputs")?.is_none(),
-        "a refused publication must not leave a record behind"
+    let preserved = load(root, "inputs")?
+        .ok_or_else(|| eyre::eyre!("the refused replacement must preserve the record"))?;
+    assert_eq!(
+        preserved.closure(),
+        ["rstest-bdd"],
+        "the preserved record must keep its closure"
+    );
+    assert_eq!(
+        preserved.metadata()?.packages.len(),
+        packages,
+        "the preserved record must keep its metadata"
     );
     Ok(())
 }

@@ -125,6 +125,7 @@ proptest! {
     /// A named specification must always change the key.
     #[test]
     fn a_specification_always_changes_the_key(specification in ".{1,32}") {
+        prop_assume!(specification != FIXED.specifications);
         let named = Identity { toolchain: "toolchain", specifications: &specification };
         prop_assert_ne!(
             composed("inputs", "host", "env", FIXED),

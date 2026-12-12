@@ -265,10 +265,10 @@ fn probe_within(
         })
         .collect();
     if kept.is_empty() {
-        return Err(eyre::eyre!(
-            "`{label} -vV` printed no release, commit-hash or host line; the toolchain cannot be \
-             identified"
-        ));
+        return Err(eyre::eyre!(concat!(
+            "`{label} -vV` printed no release, commit-hash or host line; ",
+            "the toolchain cannot be identified"
+        )));
     }
     Ok(kept.join(" "))
 }

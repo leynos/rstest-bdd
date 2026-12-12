@@ -153,7 +153,10 @@ fn mark_target_gate(node: &mut serde_json::Value, selected: &SelectedDependency)
         return;
     };
     for dependency in deps {
-        if dependency.get("name").and_then(serde_json::Value::as_str) != Some(SELECTED_NAME) {
+        // A resolved dependency names its library target, which replaces
+        // hyphens with underscores; the manifest key may use hyphens.
+        let normalized = SELECTED_NAME.replace('-', "_");
+        if dependency.get("name").and_then(serde_json::Value::as_str) != Some(normalized.as_str()) {
             continue;
         }
         let Some(kinds) = dependency
@@ -166,6 +169,32 @@ fn mark_target_gate(node: &mut serde_json::Value, selected: &SelectedDependency)
             set(kind, "target", serde_json::Value::String(target.to_owned()));
         }
     }
+}
+
+/// Write a record whose target does not match the selected dependency.
+fn assert_unmatched_target_admits(scratch: &tempfile::TempDir) -> eyre::Result<()> {
+    let root = fixture_root(scratch)?;
+    let metadata = metadata_with_selected_dependency(false, Some("x86_64-unknown-linux-gnu"))?;
+    let record = serde_json::json!({
+        "format": 4,
+        "inputs": "inputs",
+        "closure": ["rstest-bdd"],
+        "metadata_json": metadata,
+        "targets": [{"name": "aarch64-unknown-linux-gnu", "cfg": []}],
+        "host": "",
+        "host_cfg": [],
+    });
+    write_raw(scratch, &serde_json::to_vec(&record)?)?;
+    load(root, "inputs")?
+        .ok_or_else(|| eyre::eyre!("a dependency gated to another target must not be required"))?;
+    Ok(())
+}
+
+#[rstest]
+fn a_dependency_gated_to_another_target_is_not_required(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    assert_unmatched_target_admits(&scratch?)
 }
 
 /// A metadata document with host- and target-evaluated dependencies.
