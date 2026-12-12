@@ -71,8 +71,10 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
     """
     for rest in _paths_after_root(code, root_prefix):
         if rest.startswith("{"):
-            body = _group_body(rest)
-            if body is not None and any(_member_is_prelude(m) for m in _members(body)):
+            body = group_body(rest)
+            if body is not None and any(
+                _member_is_prelude(m) for m in group_members(body)
+            ):
                 return True
         elif _first_token(rest) == "prelude":
             return True
@@ -89,7 +91,7 @@ def facade_members(code: str, root_prefix: str) -> list[str]:
         Rust source with comments and literals already blanked.
     root_prefix : str
         The crate root the paths are written against, such as
-        ``rstest_bdd``.
+        ``rstest_bdd`` or a local alias of it.
 
     Returns
     -------
@@ -102,7 +104,7 @@ def facade_members(code: str, root_prefix: str) -> list[str]:
     members: list[str] = []
     for _, rest, _ in _root_paths(code, root_prefix):
         if rest.startswith("{"):
-            body = _group_body(rest)
+            body = group_body(rest)
             if body is not None:
                 _collect_members(body, members)
         else:
@@ -112,10 +114,10 @@ def facade_members(code: str, root_prefix: str) -> list[str]:
 
 def _collect_members(group: str, members: list[str]) -> None:
     """Append every leaf member of use-tree *group* to *members*."""
-    for member in _members(group):
+    for member in group_members(group):
         member = member.strip()
         if member.startswith("{"):
-            body = _group_body(member)
+            body = group_body(member)
             if body is not None:
                 _collect_members(body, members)
         elif member:
@@ -143,8 +145,8 @@ def crate_root_reach(code: str, root_prefix: str) -> str | None:
     """
     for match, rest, token_start in _root_paths(code, root_prefix):
         if rest.startswith("{"):
-            body = _group_body(rest)
-            if body is None or any(_member_has_root(m) for m in _members(body)):
+            body = group_body(rest)
+            if body is None or any(_member_has_root(m) for m in group_members(body)):
                 return code[match.start() : _path_end(rest, token_start, group=True)]
         elif _first_token(rest) != "prelude":
             return code[match.start() : _path_end(rest, token_start, group=False)]
@@ -177,8 +179,10 @@ def _member_is_prelude(member: str) -> bool:
     """Return whether use-tree *member* sits under the prelude."""
     member = member.strip()
     if member.startswith("{"):
-        body = _group_body(member)
-        return body is not None and any(_member_is_prelude(m) for m in _members(body))
+        body = group_body(member)
+        return body is not None and any(
+            _member_is_prelude(m) for m in group_members(body)
+        )
     return _first_token(member) == "prelude"
 
 
@@ -188,12 +192,12 @@ def _member_has_root(member: str) -> bool:
     if not member:
         return False
     if member.startswith("{"):
-        body = _group_body(member)
-        return body is None or any(_member_has_root(m) for m in _members(body))
+        body = group_body(member)
+        return body is None or any(_member_has_root(m) for m in group_members(body))
     return _first_token(member) != "prelude"
 
 
-def _group_body(text: str) -> str | None:
+def group_body(text: str) -> str | None:
     """Return the text between the first balanced braces of *text*."""
     if not text.startswith("{"):
         return None
@@ -209,7 +213,7 @@ def _group_body(text: str) -> str | None:
     return None
 
 
-def _members(group: str) -> list[str]:
+def group_members(group: str) -> list[str]:
     """Split the body of a use tree at its top-level commas."""
     members: list[str] = []
     depth = 0

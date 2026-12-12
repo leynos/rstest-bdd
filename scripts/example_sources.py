@@ -28,6 +28,8 @@ from rust_source_syntax import (
     code_only,
     crate_root_reach,
     facade_members,
+    group_body,
+    group_members,
     reaches_prelude,
 )
 
@@ -52,15 +54,6 @@ STEP_ATTRIBUTE_PATH = re.compile(
 # import from an unrelated crate out of the rule.
 STEP_MEMBER_ALIAS = re.compile(
     r"^(?:scenarios|scenario|given|when|then)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
-)
-# A step attribute imported under another name through the prelude, which is
-# the compliant form of the same alias: `use rstest_bdd::prelude::{given as
-# setup};` and its direct and grouped variants. The alias still has to select
-# the source, though it must not be reported as a crate-root reach.
-PRELUDE_MEMBER_ALIAS = re.compile(
-    rf"\b{ROOT_PREFIX}\s*::\s*(?:\{{[^}}]*)?\s*prelude\s*::\s*"
-    r"(?:\{[^}]*)?\s*(?:scenarios|scenario|given|when|then)\s+as\s+"
-    r"([A-Za-z_][A-Za-z0-9_]*)\b"
 )
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
@@ -173,12 +166,34 @@ def _invokes_scenario_macro(code: str) -> bool:
 
 def _imported_step_aliases(code: str) -> set[str]:
     """Return every local name a step attribute is imported under."""
-    aliases = {match.group(1) for match in PRELUDE_MEMBER_ALIAS.finditer(code)}
-    for member in facade_members(code, ROOT_PREFIX):
-        match = STEP_MEMBER_ALIAS.match(member)
-        if match is not None:
-            aliases.add(match.group(1))
+    prefixes = {ROOT_PREFIX}
+    prefixes.update(match.group(1) for match in FACADE_ALIAS_IMPORT.finditer(code))
+    aliases: set[str] = set()
+    for prefix in prefixes:
+        for member in facade_members(code, prefix):
+            aliases.update(_step_aliases_in(member))
     return aliases
+
+
+def _step_aliases_in(text: str) -> set[str]:
+    """Return the step aliases declared by one use-tree member."""
+    text = text.strip()
+    if text.startswith("prelude"):
+        rest = text[len("prelude") :].lstrip()
+        if not rest.startswith("::"):
+            return set()
+        text = rest[2:].lstrip()
+    if text.startswith("{"):
+        body = group_body(text)
+        if body is None:
+            return set()
+        return {
+            alias
+            for member in group_members(body)
+            for alias in _step_aliases_in(member)
+        }
+    match = STEP_MEMBER_ALIAS.match(text)
+    return {match.group(1)} if match is not None else set()
 
 
 def step_attribute_sources(root: Path) -> list[Path]:
