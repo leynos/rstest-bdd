@@ -35,9 +35,6 @@ FACADE_CRATE = "rstest-bdd"
 ROOT_PREFIX = "rstest_bdd"
 MACROS_CRATE = "rstest-bdd-macros"
 TEST_MACROS_CRATE = "rstest-bdd-test-macros"
-# The function-like form of the bulk macro, which a source may invoke without
-# writing an attribute. Such a source is subject to the source rule too.
-SCENARIO_MACRO_INVOCATION = re.compile(r"\b(?:r#)?scenarios\s*!")
 PRELUDE_REMEDY = (
     f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
 )
@@ -93,7 +90,8 @@ def is_in_scope(source: str) -> bool:
     Return whether *source* is subject to the scenario-import rule.
 
     A file qualifies by writing an attribute the facade provides, invoking the
-    ``scenarios!`` macro, or naming the macro crate at all. The last part
+    bulk macro through a facade binding, or naming the macro crate at all.
+    The last part
     matters: without it, a file whose only reach past the facade is a
     macro-crate import would escape the rule that exists to catch exactly that.
 
@@ -120,9 +118,7 @@ def _is_in_scope_code(code: str) -> bool:
 
 
 def _invokes_scenario_macro(code: str) -> bool:
-    """Return whether *code* invokes the bulk macro under any bound name."""
-    if SCENARIO_MACRO_INVOCATION.search(code) is not None:
-        return True
+    """Return whether *code* invokes the bulk macro under a facade binding."""
     return any(
         re.search(
             rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*\b(?:r#)?"

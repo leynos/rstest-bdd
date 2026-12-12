@@ -335,3 +335,11 @@ version = "0.1.0"
 [dev-dependencies]
 bdd = { package = "rstest-bdd", version = "0.7.0" }
 """
+
+LOCAL_SCENARIO_MACRO_SOURCE = """\
+macro_rules! scenarios {
+    () => {};
+}
+
+scenarios!();
+"""

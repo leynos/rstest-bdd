@@ -1,4 +1,4 @@
-"""Scope tests for step attributes applied through ``cfg_attr``."""
+"""Scope tests for the example source policy."""
 
 import typing as typ
 
@@ -8,6 +8,7 @@ from example_import_cases import (
     CFG_ATTR_MULTI_SOURCE,
     FACADE_MANIFEST,
     FIXTURE_ONLY_SOURCE,
+    LOCAL_SCENARIO_MACRO_SOURCE,
     NESTED_CFG_ATTR_PREDICATE_SOURCE,
     PRELUDE_SOURCE,
     write_example,
@@ -84,4 +85,21 @@ def test_ignores_a_fixture_attribute_with_a_step_named_path(
 
     assert not check_example_imports(tmp_path), (
         "`#[support::scenario::fixture]` applies no step attribute"
+    )
+
+
+def test_ignores_an_unrelated_scenario_macro(tmp_path: Path) -> None:
+    """A local `scenarios!` macro is not the facade macro."""
+    write_example(
+        tmp_path,
+        "local-scenario-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/local.rs": LOCAL_SCENARIO_MACRO_SOURCE,
+            "tests/steps.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "a local `scenarios!` macro should not select the source"
     )
