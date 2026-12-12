@@ -1440,6 +1440,20 @@ trybuild-driven preparation, which spawns its own nested `cargo`, is bounded
 only by the preparation test's nextest `slow-timeout`. Without `cargo-nextest`
 the target runs the same selection under `cargo test`.
 
+The CLI preparation also caches its fixture's resolved graph — the `cargo tree`
+closure and the independent `cargo metadata` evidence — under the target root.
+Both queries take the shared package-cache lock, so the timed CLI gate and the
+ownership regression read the record instead of spawning them. The record is
+admitted only for the same input hash the stamp records, the target and host
+selection the queries used, a digest of the build-relevant environment, the
+resolved Cargo and compiler identities, and the contents of every target
+specification those configurations name, so a source, lockfile, target,
+compiler or specification change makes it stale together with the stamp. A hit
+is a local file read under both runners; a miss under nextest is refused by
+name with the preparation command, while plain `cargo test` resolves it live
+and stores the result. A clean target directory evicts the record with the
+artefacts, and the next successful preparation writes it again.
+
 `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` selects
 `profile.local-deep-queue` for that pass, which raises the preparation period
 to 480 m and the run ceiling to 1,440 m. A command-line setting reaches both
@@ -3104,25 +3118,18 @@ When updating macro code generation, keep this boundary intact:
   direct `rstest-bdd-harness` crate path and therefore require that dependency
   in the consuming crate.
 
-## Fallback binary build in integration tests
+## Binary lookup in integration tests
 
-`crates/cargo-bdd/tests/cli.rs` uses a two-phase strategy to locate the
-`cargo-bdd` binary, implemented by
-`rstest_bdd_harness::binary_test_support::locate_or_build_binary`; its CLI
-suite also builds fixture crates, and the named preparation tests prepare those
-builds. A package's own integration tests that only run its binary do not need
-the helper: Cargo builds the package's binary targets before running them and
-exports the path as `CARGO_BIN_EXE_<name>`, so `examples/todo-cli/tests/cli.rs`
-uses `assert_cmd::cargo::cargo_bin_cmd!`, which reads that path at compile time
-and can never compile anything inside a timed test. The helper's strategy is:
+`crates/cargo-bdd/tests/cli.rs` resolves the `cargo-bdd` binary with
+`env!("CARGO_BIN_EXE_cargo-bdd")`. Cargo builds a package's binary targets
+before running its integration tests and exports that path, so a timed test
+cannot start a late build. `examples/todo-cli/tests/cli.rs` likewise uses
+`assert_cmd::cargo::cargo_bin_cmd!`, which reads the same compile-time path.
 
-1. Try `assert_cmd::Command::cargo_bin("binary-name")`.
-2. On failure, compute the expected debug binary path via
-   `target_directory_for_manifest` and invoke `build_binary` if the binary is
-   absent.
-
-This pattern ensures tests run from a clean checkout without a separate
-pre-build step in every CI job.
+`rstest_bdd_harness::binary_test_support::locate_or_build_binary` remains
+available for callers that cannot rely on `CARGO_BIN_EXE_<name>`: it first asks
+`assert_cmd`, then resolves the expected debug binary path and builds it if it
+is absent. The CLI fixture path does not use it.
 
 The private `cli_child_environment` helper in `crates/cargo-bdd/tests/cli.rs`
 supplies the workspace `target/` directory as the fallback for CLI fixture
@@ -3193,7 +3200,7 @@ pub fn build_binary(
 ) -> std::io::Result<Output>;
 ```
 
-**Usage example** (from `crates/cargo-bdd/tests/cli.rs`):
+**Usage example** (illustrative; the CLI tests use `CARGO_BIN_EXE_cargo-bdd`):
 
 ```rust
 use assert_cmd::Command;

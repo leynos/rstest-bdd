@@ -9,7 +9,7 @@
 use eyre::{Context, Result};
 use rstest_bdd_harness::nested_cargo;
 
-use crate::{fixture_dir, locate_or_build_cargo_bdd_command};
+use crate::{cargo_bdd_program, fixture_dir};
 
 /// Marker introducing the line that reports this family's nested build.
 ///
@@ -80,12 +80,8 @@ fn capture_cargo_bdd_steps(
     child_env: &nested_cargo::NestedCargoEnv,
 ) -> Result<nested_cargo::CapturedOutput> {
     let fixture_dir = fixture_dir();
-    let program = locate_or_build_cargo_bdd_command()?;
-    let mut cmd = nested_cargo::filtered_command(
-        std::path::Path::new(program.get_program()),
-        child_env,
-        &fixture_dir,
-    );
+    let program = cargo_bdd_program();
+    let mut cmd = nested_cargo::filtered_command(program, child_env, &fixture_dir);
     cmd.arg("steps");
     let output =
         nested_cargo::run_bounded_with_timeout(&mut cmd, nested_cargo::PREPARATION_COMMAND_TIMEOUT)

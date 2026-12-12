@@ -186,6 +186,10 @@
 - [ADR 0036: non-unwinding skip routes][adr-0036] records the scenario
   precondition and returned-skip marker that record a skip under
   `panic = "abort"` and Cranelift.
+- [ADR 0037: read the CLI fixture graph from a preparation cache][adr-0037]
+  records caching the fixture's tree closure and metadata under the input hash
+  the build stamp uses, so timed tests do not wait on the shared package-cache
+  lock.
 
 ## Execution plans
 
@@ -222,6 +226,7 @@
 [adr-0034]: adrs/adr-0034-invocation-scoped-fixture-cache-validation.md
 [adr-0035]: adrs/adr-0035-pinned-nightly-build-toolchain.md
 [adr-0036]: adrs/adr-0036-non-unwinding-skip-routes.md
+[adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
