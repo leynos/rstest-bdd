@@ -87,10 +87,10 @@ def manifest_violations(root: Path) -> list[str]:
             continue
         try:
             declared = declared_dependencies(manifest, aliases)
+            renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
         except (OSError, tomllib.TOMLDecodeError) as error:
             violations.append(f"{manifest}: could not be read: {error}")
             continue
-        renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
         if renamed:
             names = ", ".join(f"`{name}`" for name in sorted(renamed))
             violations.append(
