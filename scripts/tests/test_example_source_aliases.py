@@ -6,7 +6,9 @@ import pytest
 from check_example_imports import check_example_imports
 from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
+    ABSOLUTE_GROUP_ALIAS_SOURCE,
     ALIASED_GLOB_SOURCE,
+    BRACED_USE_ALIAS_SOURCE,
     CFG_ATTR_ALIAS_SOURCE,
     COMBINING_ALIAS_SOURCE,
     COMBINING_ONLY_ALIAS_SOURCE,
@@ -50,7 +52,10 @@ from example_alias_cases import (
     UNICODE_CFG_ATTR_SOURCE,
     UNICODE_FACADE_ALIAS_SOURCE,
 )
+from example_aliases import imported_step_aliases
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
+from hypothesis import given
+from hypothesis import strategies as st
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -268,6 +273,18 @@ REJECTING_ALIAS_CASES = [
         "a Unicode facade alias must seed its prelude import",
     ),
     RejectingAliasCase(
+        "absolute-group-alias",
+        ABSOLUTE_GROUP_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "`use ::{rstest_bdd as bdd};` should bind the facade alias",
+    ),
+    RejectingAliasCase(
+        "braced-use-alias",
+        BRACED_USE_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "`use{rstest_bdd as bdd};` should bind the facade alias",
+    ),
+    RejectingAliasCase(
         "facade-alias-use",
         FACADE_ALIAS_SOURCE,
         "through the alias `bdd`",
@@ -319,3 +336,25 @@ def test_accepts_a_compliant_alias(tmp_path: Path, case: AcceptingAliasCase) -> 
     )
 
     assert not check_example_imports(tmp_path), "a compliant alias import should pass"
+
+
+ALIAS_IDENTIFIER = st.from_regex(r"[a-z][a-z0-9_]{0,8}", fullmatch=True)
+
+
+@given(names=st.lists(ALIAS_IDENTIFIER, min_size=1, max_size=5, unique=True))
+def test_alias_resolution_is_order_independent(names: list[str]) -> None:
+    """Independent direct imports resolve the same set in any order."""
+    forward = "\n".join(f"use rstest_bdd::given as {name};" for name in names)
+    backward = "\n".join(
+        f"use rstest_bdd::given as {name};" for name in reversed(names)
+    )
+
+    resolved = imported_step_aliases(forward, "rstest_bdd")
+
+    assert set(names) <= resolved, "every alias should resolve"
+    assert imported_step_aliases(backward, "rstest_bdd") == resolved, (
+        "independent bindings should not depend on their order"
+    )
+    assert imported_step_aliases(forward, "rstest_bdd") == resolved, (
+        "resolving the same bindings again should add no names"
+    )

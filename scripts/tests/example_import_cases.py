@@ -347,3 +347,25 @@ scenarios!();
 QUALIFIED_SCENARIO_MACRO_SOURCE = """\
 rstest_bdd::scenarios!("tests/steps.feature");
 """
+
+SELECTIVE_PRELUDE_SCENARIO_SOURCE = """\
+use rstest_bdd::prelude::Slot;
+use rstest_bdd::Slot;
+
+macro_rules! scenarios {
+    () => {};
+}
+
+scenarios!();
+"""
+
+LOCAL_GIVEN_MACRO_SOURCE = """\
+use rstest_bdd::prelude::*;
+use rstest_bdd::Slot;
+
+macro_rules! given {
+    () => {};
+}
+
+given!();
+"""

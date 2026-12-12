@@ -89,6 +89,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("step_fixture_requirements/mixed_mutability_fixtures.rs"),
         MacroFixtureCase::from("step_fixture_requirements/two_mutable_fixtures.rs"),
         MacroFixtureCase::from("step_return_dispatch_lint_clean.rs"),
+        MacroFixtureCase::from("statement_fixture_prelude.rs"),
     ] {
         t.pass(macros_fixture(case).as_std_path());
     }

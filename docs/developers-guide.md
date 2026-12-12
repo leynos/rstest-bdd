@@ -950,14 +950,28 @@ unresolvable. The check makes five claims. No example manifest may declare
 past the facade, or `rstest-bdd-test-macros`, which is unpublished. Nor may a
 manifest rename the facade dependency: the source half looks for imports of
 `rstest_bdd`, so a local key such as `bdd` would hide every import it makes.
+
 Every example source that writes a scenario or step attribute, under any
-imported name, or invokes the `scenarios!` macro must import the facade and
-name no macro crate; sources that write no such attribute, including the CLI
-driver, are out of scope for that half. Separately, no example source may name
-`rstest_bdd_test_macros` at all: a copied file cannot resolve an unpublished
-crate, so the examples keep their fixture bodies statement-shaped instead. An
-example that declares either forbidden crate is reported even when it never
-uses an attribute.
+imported name, or invokes the `scenarios!` macro is step-bearing. A
+step-bearing source must import the facade's prelude and must not reach the
+facade crate root; `use rstest_bdd::given;` fails both claims, because it
+imports the root without the prelude. A source that writes no scenario or step
+attribute is out of scope for those two claims unless it names
+`rstest_bdd_macros`, which brings it into scope so the crate-root and prelude
+claims can report the import that reaches past the facade. Separately, no
+example source may name `rstest_bdd_test_macros` at all: a copied file cannot
+resolve an unpublished crate, so the examples keep their fixture bodies
+statement-shaped instead. An example that declares either forbidden crate is
+reported even when it never uses an attribute.
+
+The comparison is split across modules so each half can be tested on its own:
+`check_example_imports.py` owns the manifest checks and the report,
+`example_dependencies.py` resolves dependency keys, `example_sources.py` owns
+the example inventory and source-side copyability rules, `example_aliases.py`
+resolves facade and step aliases, `rust_source_blanking.py` blanks comments and
+literals, `rust_source_syntax.py` finds facade paths and use-tree members,
+`rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
+detects step attributes. Each helper has a test module under `scripts/tests/`.
 
 ## Staging fixtures for trybuild tests
 
