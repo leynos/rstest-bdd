@@ -18,6 +18,7 @@ ROOT = "rstest_bdd"
         ("use support::{{rstest_bdd::Thing}};", False),
         ("return ::rstest_bdd::Slot::default();", True),
         ("support\u0301::rstest_bdd::helper()", False),
+        ("x\u0301rstest_bdd::helper()", False),
         ("type Borrow<'a> = &'a ::rstest_bdd::Slot<u32>;", True),
         ("use ::rstest_bdd::given;", True),
         ("support:: rstest_bdd::helper()", False),

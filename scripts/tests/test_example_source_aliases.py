@@ -20,6 +20,7 @@ from example_alias_cases import (
     GROUPED_SELF_STEP_ALIAS_SOURCE,
     IMPLICIT_PRELUDE_ROOT_SOURCE,
     IMPLICIT_PRELUDE_SOURCE,
+    LOCAL_FACADE_MODULE_SOURCE,
     MODULE_QUALIFIED_ALIAS_SOURCE,
     MODULE_SCOPED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
@@ -47,6 +48,7 @@ from example_alias_cases import (
     TRANSITIVE_ALIAS_SOURCE,
     UNICODE_ALIAS_SOURCE,
     UNICODE_CFG_ATTR_SOURCE,
+    UNICODE_FACADE_ALIAS_SOURCE,
 )
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 
@@ -260,6 +262,12 @@ REJECTING_ALIAS_CASES = [
         "a mark without a precomposed form must survive alias chaining",
     ),
     RejectingAliasCase(
+        "unicode-facade-alias",
+        UNICODE_FACADE_ALIAS_SOURCE,
+        "facade as `bddé`",
+        "a Unicode facade alias must seed its prelude import",
+    ),
+    RejectingAliasCase(
         "facade-alias-use",
         FACADE_ALIAS_SOURCE,
         "through the alias `bdd`",
@@ -280,6 +288,7 @@ ACCEPTING_ALIAS_CASES = [
     AcceptingAliasCase("prelude-raw-member", PRELUDE_RAW_MEMBER_SOURCE),
     AcceptingAliasCase("nested-prelude-alias", NESTED_PRELUDE_ALIAS_SOURCE),
     AcceptingAliasCase("implicit-prelude", IMPLICIT_PRELUDE_SOURCE),
+    AcceptingAliasCase("local-facade-module", LOCAL_FACADE_MODULE_SOURCE),
     AcceptingAliasCase("grouped-self-step", GROUPED_SELF_STEP_ALIAS_SOURCE),
 ]
 

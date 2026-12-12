@@ -169,7 +169,9 @@ def _is_path_start(code: str, start: int) -> bool:
     if boundary in "{,":
         return not _inherits_group_prefix(code, path_start)
     immediate = code[path_start - 1]
-    return immediate.isspace() or not (immediate.isalnum() or immediate in "_#")
+    return immediate.isspace() or not (
+        is_identifier_char(immediate) or immediate == "#"
+    )
 
 
 def _preceding_token(code: str, start: int) -> int | None:

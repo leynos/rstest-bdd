@@ -29,3 +29,10 @@ def test_reaches_prelude(code: str, *, expected: bool) -> None:
     assert reaches_prelude(code, ROOT) is expected, (
         "the prelude check should classify the path"
     )
+
+
+def test_reaches_prelude_through_a_unicode_alias() -> None:
+    """A Unicode alias is matched in full as a use-tree prefix."""
+    code = "use rstest_bdd as bddé;\nuse bddé::prelude::*;"
+
+    assert reaches_prelude(code, "bddé"), "the alias should resolve to the prelude"

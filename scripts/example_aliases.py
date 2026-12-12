@@ -55,7 +55,7 @@ def facade_aliases(code: str, root_prefix: str) -> set[str]:
 
 def _direct_aliases(code: str, prefix: str) -> set[str]:
     """Return the aliases *prefix* is bound to in *code*."""
-    aliases = _direct_step_aliases(code, prefix)
+    aliases = _direct_step_aliases(code, prefix, allow_qualified=False)
     for member in facade_members(code, prefix):
         match = GROUPED_SELF_ALIAS.match(member.strip())
         if match is not None:
@@ -97,7 +97,7 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
 
 def _step_rebindings(code: str, prefix: str) -> set[str]:
     """Return the names *prefix* can be rebound to, including in a group."""
-    found = _direct_step_aliases(code, prefix)
+    found = _direct_step_aliases(code, prefix, allow_qualified=True)
     for member in facade_members(code, prefix):
         found.update(_step_aliases_in(member))
     return found
@@ -167,18 +167,29 @@ def _imports_prelude_module(code: str, base: str) -> bool:
     return pattern.search(code) is not None
 
 
-def _direct_step_aliases(code: str, prefix: str) -> set[str]:
-    """Return the names *prefix* is rebound to by a later use declaration."""
-    pattern = _rebinding_pattern(prefix)
+def _direct_step_aliases(code: str, prefix: str, *, allow_qualified: bool) -> set[str]:
+    """Return the names *prefix* is rebound to by a later use declaration.
+
+    A facade alias must name the crate directly: a path through a local
+    module, such as ``crate::support::rstest_bdd``, binds a different item. A
+    step alias may be re-exported through a named module, so its chain is
+    followed wherever it leads.
+
+    Returns
+    -------
+    set[str]
+        Every name the rebinding declares.
+    """
+    pattern = _rebinding_pattern(prefix, allow_qualified=allow_qualified)
     return {match.group(1) for match in pattern.finditer(code)}
 
 
-def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
+def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern[str]:
     """Return the pattern that rebinds *root_prefix* to another name."""
     group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
+    qualifier = rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*{group}" if allow_qualified else ""
     return re.compile(
-        rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*"
-        rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*{group}"
+        rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*{qualifier}"
         rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
         rf"(?:r#)?({IDENTIFIER})\b"
     )

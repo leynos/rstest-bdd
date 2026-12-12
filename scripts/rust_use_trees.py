@@ -9,6 +9,7 @@ that question; scanning the rest of the source for facade paths lives in
 
 import re
 
+from rust_source_blanking import IDENTIFIER
 from rust_source_syntax import group_body, group_members
 
 # The start of a use declaration. A use tree ends at the next semicolon; its
@@ -78,7 +79,7 @@ def _tree_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
         ]
     if tree.startswith("*"):
         return [prefix]
-    match = re.match(r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)", tree)
+    match = re.match(rf"(?:r#)?({IDENTIFIER})", tree)
     if match is None:
         return []
     rest = tree[match.end() :].lstrip()

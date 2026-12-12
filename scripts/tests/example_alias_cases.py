@@ -344,3 +344,20 @@ use rstest_bdd::Slot;
 #[arrange("a step")]
 fn a_step() {}
 """
+
+LOCAL_FACADE_MODULE_SOURCE = """\
+use crate::support::rstest_bdd as helper;
+use rstest_bdd::prelude::*;
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+UNICODE_FACADE_ALIAS_SOURCE = """\
+use rstest_bdd as bddé;
+use bddé::prelude::*;
+use given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
