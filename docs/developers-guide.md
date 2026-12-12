@@ -1108,10 +1108,12 @@ assertion whose first nested build then recompiled the dependency graph inside
 its own deadline. The two identities occupy separate lines, so a Cargo identity
 cannot be spelled to look like a compiler one.
 
-The compiler identity is its self-reported `release`, `commit-hash` and `host`,
-which is the information Cargo itself fingerprints. A replacement binary that
-reports an identical triple is indistinguishable to this probe and would also
-leave Cargo's own rebuild decision unchanged, so the guarantee covers a changed
+The compiler identity is the probe's complete `rustc -vV` output, trimmed,
+which is what Cargo hashes in its own rebuild fingerprint. A replacement that
+keeps `release`, `commit-hash` and `host` but changes another reported line —
+an LLVM version, for example — therefore invalidates the stamp exactly as it
+invalidates Cargo's fingerprint. A replacement whose complete output is
+identical is indistinguishable to both, so the guarantee covers a changed
 reported toolchain identity rather than byte-level differences.
 
 The probes run on each fingerprint computation rather than being cached: they

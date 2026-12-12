@@ -42,6 +42,27 @@ fn a_mixed_case_cargo_home_is_found_like_cargo() -> io::Result<()> {
 }
 
 #[test]
+fn a_mixed_case_cargo_build_rustc_is_ignored_like_cargo() -> io::Result<()> {
+    // `CARGO_BUILD_RUSTC` is a typed configuration value, and Cargo's
+    // configuration lookup is case-sensitive even on Windows. A mixed-case
+    // spelling must not override the configuration file.
+    let (_directory, root) = checkout()?;
+    write_config(
+        &root,
+        "config.toml",
+        "[build]\nrustc = \"config-compiler\"\n",
+    )?;
+    let environment = environment(&[("Cargo_Build_Rustc", OsStr::new("env-compiler"))])?;
+
+    assert_eq!(
+        compiler_program(&environment, &root)?,
+        PathBuf::from("config-compiler"),
+        "a mixed-case CARGO_BUILD_RUSTC must be ignored, leaving the file value"
+    );
+    Ok(())
+}
+
+#[test]
 fn an_environment_without_user_profile_is_refused() -> io::Result<()> {
     // Cargo would use the child's OS profile, which this process cannot read
     // independently of its own variable. Using the parent's value could name a

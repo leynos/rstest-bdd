@@ -69,6 +69,12 @@ const RUSTC_NAME: &str = "rustc";
 /// configuration. A non-UTF-8 selector value is therefore ignored here too;
 /// accepting it would identify a compiler the build never runs.
 ///
+/// The direct `RUSTC` lookup follows the OS's case rule, while
+/// `CARGO_BUILD_RUSTC` is a typed configuration value and Cargo's configuration
+/// environment lookup is case-sensitive even on Windows. The two lookup forms
+/// are therefore kept apart; treating the config variable case-insensitively
+/// would let a spelling Cargo ignores select the probe's compiler.
+///
 /// The configuration hierarchy is read even when an environment selector
 /// wins, because Cargo loads every applicable file and a malformed one fails
 /// the build. Reporting it only when the configuration decides the compiler
@@ -88,8 +94,7 @@ pub(super) fn compiler_program(
     if let Some(configured) = utf8_selector(environment.get_environment_key(RUSTC_KEY)) {
         return Ok(resolve_direct_compiler_path(configured, working_directory));
     }
-    if let Some(configured) = utf8_selector(environment.get_environment_key(CARGO_BUILD_RUSTC_KEY))
-    {
+    if let Some(configured) = utf8_selector(environment.get(CARGO_BUILD_RUSTC_KEY)) {
         return Ok(resolve_config_compiler_path(configured, working_directory));
     }
     Ok(configured.unwrap_or_else(default_compiler))

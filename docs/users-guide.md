@@ -3327,9 +3327,9 @@ fingerprint of the build-relevant environment, the toolchain identity (Cargo's
 input hash. The compiler is selected the way Cargo selects it: `RUSTC`, then
 `CARGO_BUILD_RUSTC`, then `build.rustc` in the Cargo configuration the nested
 build reads, and only then does the probe identify the `rustc` beside Cargo.
-The identity recorded is the compiler's self-reported `release`, `commit-hash`
-and `host`; a replacement binary reporting an identical triple is
-indistinguishable, as it is to Cargo's own fingerprint. `input_hash` and
+The identity recorded is the compiler's complete `-vV` output, which is what
+Cargo hashes for its own fingerprint; a replacement reporting identical
+complete output is indistinguishable, as it is to Cargo. `input_hash` and
 `cargo_config_inputs` derive that hash from fixture sources and the workspace
 Cargo configuration; the latter returns an error, rather than skipping an
 entry, when a configuration path exists but cannot be inspected. A later run

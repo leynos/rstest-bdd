@@ -39,47 +39,6 @@ const CARGO: &str = "cargo";
 const COMPILER: &str = "rustc";
 
 #[test]
-fn the_toolchain_probe_keeps_only_release_commit_and_host() {
-    // The identity decides whether a stamp survives a compiler change, so the
-    // three fields must be kept and everything else dropped: a `-vV` line that
-    // varies per invocation would otherwise invalidate every stamp.
-    let identity = identity_from(
-        CARGO,
-        PROBE_OK,
-        "cargo 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: \
-         x86_64-unknown-linux-gnu\ncargo-features: some-unstable-flag\n",
-    )
-    .expect("a complete probe identifies the toolchain");
-    assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "the identity must name exactly the release, commit and host"
-    );
-    assert!(
-        !identity.contains("cargo-features"),
-        "an unstable feature list must not reach the fingerprint: {identity}"
-    );
-}
-
-#[test]
-fn the_compiler_probe_is_identified_by_its_own_program() {
-    // `rustc -vV` prints the same three field names as `cargo -vV`, so the same
-    // reduction applies; what must differ is which program a failure names. A
-    // message that said `cargo` for a compiler failure would send a reader to
-    // the wrong binary when the compiler path was the one that was wrong.
-    let identity = identity_from(
-        COMPILER,
-        PROBE_OK,
-        "rustc 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: \
-         x86_64-unknown-linux-gnu\n",
-    )
-    .expect("a complete compiler probe identifies the compiler");
-    assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "the compiler's identity must be the same three fields"
-    );
-}
-
-#[test]
 fn the_two_probed_identities_stay_distinguishable() {
     // The compiler is probed separately because a compiler can change while
     // Cargo does not. That only forces a rebuild if the two identities stay
@@ -129,8 +88,9 @@ fn a_probes_exit_status_decides_between_an_identity_and_a_named_failure(
     let identity = identity_from(program, PROBE_OK, complete)
         .expect("a complete probe that succeeded identifies the toolchain");
     assert_eq!(
-        identity, "release: 1.88.0 commit-hash: 1234abcd host: x86_64-unknown-linux-gnu",
-        "a successful probe yields the three identity fields"
+        identity,
+        complete.trim_end(),
+        "a successful probe yields its complete verbose output"
     );
 
     let error = identity_from(program, PROBE_FAILED, complete)
@@ -388,6 +348,7 @@ mod hand_off {
     }
 }
 
+mod identity;
 mod paths;
 #[cfg(unix)]
 mod selection;
