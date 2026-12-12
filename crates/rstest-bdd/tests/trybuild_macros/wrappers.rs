@@ -1,7 +1,7 @@
 //! Wrapper newtypes used by the trybuild macro fixtures and normalizer helpers.
 //! They centralize UTF-8 conversions so tests can work with camino paths and
 //! expose standard-path views when talking to trybuild.
-use std::{env, path::Path as StdPath};
+use std::{borrow::Cow, env, path::Path as StdPath};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use the_newtype::Newtype;
@@ -76,22 +76,27 @@ borrowed_str_newtype!(FixtureTestPath);
 
 borrowed_str_newtype!(FixtureStderr);
 
-/// Normalizes fixture paths in trybuild error output by stripping directory
-/// prefixes, making assertions platform-independent.
-pub(crate) fn normalize_fixture_paths(input: NormalizerInput<'_>) -> String {
-    let text = normalize_target_dir(input.as_ref());
-    let mut normalized = text
-        .lines()
-        .map(|line| normalize_fixture_path_line(FixturePathLine::from(line)))
-        .collect::<Vec<_>>()
-        .join("\n");
-    if text.ends_with('\n') {
+/// Joins `map` over every line of `text`, preserving a trailing newline.
+fn map_normalized_lines(text: NormalizerInput<'_>, map: impl Fn(&str) -> Cow<'_, str>) -> String {
+    let value = text.as_ref();
+    let mut normalized = value.lines().map(map).collect::<Vec<_>>().join("\n");
+    if value.ends_with('\n') {
         normalized.push('\n');
     }
     normalized
 }
 
-fn normalize_target_dir(text: &str) -> String {
+/// Normalizes fixture paths in trybuild error output by stripping directory
+/// prefixes, making assertions platform-independent.
+pub(crate) fn normalize_fixture_paths(input: NormalizerInput<'_>) -> String {
+    let text = normalize_target_dir(input);
+    map_normalized_lines(NormalizerInput::from(text.as_str()), |line| {
+        Cow::Owned(normalize_fixture_path_line(FixturePathLine::from(line)))
+    })
+}
+
+fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
+    let text = input.as_ref();
     env::var_os("CARGO_TARGET_DIR")
         .and_then(|value| value.into_string().ok())
         .map_or_else(
@@ -125,6 +130,107 @@ fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
         rebuilt.push_str(rest);
     }
     rebuilt
+}
+
+/// One rendered line of compiler output.
+#[derive(Clone, Copy)]
+struct OutputLine<'a>(&'a str);
+
+/// The rendered body of a debug-formatted set.
+#[derive(Clone, Copy)]
+struct DebugSet<'a>(&'a str);
+
+/// Canonicalizes the expected-token set of a Gherkin parse error.
+///
+/// `gherkin::ParseError` keeps its expected tokens in a `HashSet` and renders
+/// them in hash order, which varies between calls. Sorting the rendered
+/// tokens keeps snapshots stable whilst retaining the diagnostic text.
+pub(crate) fn normalize_gherkin_expected_tokens(input: NormalizerInput<'_>) -> String {
+    map_normalized_lines(input, |line| {
+        normalize_expected_token_line(OutputLine(line))
+    })
+}
+
+fn normalize_expected_token_line(line: OutputLine<'_>) -> Cow<'_, str> {
+    const MARKER: &str = ": Error at ";
+    let OutputLine(text) = line;
+    let Some((prefix, rest)) = text.split_once(MARKER) else {
+        return Cow::Borrowed(text);
+    };
+    let Some((position, expected)) = rest.split_once(": {") else {
+        return Cow::Borrowed(text);
+    };
+    let Some(tokens) = expected.strip_suffix('}') else {
+        return Cow::Borrowed(text);
+    };
+    let mut parts = split_expected_tokens(DebugSet(tokens));
+    if parts.len() < 2 {
+        return Cow::Borrowed(text);
+    }
+    parts.sort_unstable();
+    Cow::Owned(format!(
+        "{prefix}{MARKER}{position}: {{{}}}",
+        parts.join(", ")
+    ))
+}
+
+/// Split a rendered debug set on commas outside string literals.
+fn split_expected_tokens(tokens: DebugSet<'_>) -> Vec<&str> {
+    let mut splitter = TokenSplitter::default();
+    for (index, character) in tokens.0.char_indices() {
+        splitter.advance(index, character);
+    }
+    splitter.finish(tokens)
+}
+
+/// Tracks quote state while splitting a rendered debug set on commas.
+#[derive(Default)]
+struct TokenSplitter {
+    start: usize,
+    in_string: bool,
+    is_escaped: bool,
+    parts: Vec<(usize, usize)>,
+}
+
+impl TokenSplitter {
+    /// Note one character of the set.
+    fn advance(&mut self, index: usize, character: char) {
+        if self.is_escaped {
+            self.is_escaped = false;
+            return;
+        }
+        match character {
+            '\\' => self.mark_escape(),
+            '"' => self.in_string = !self.in_string,
+            ',' => self.split_at(index),
+            _ => {}
+        }
+    }
+
+    /// Start an escape sequence only inside a quoted token.
+    fn mark_escape(&mut self) {
+        if self.in_string {
+            self.is_escaped = true;
+        }
+    }
+
+    /// End the current part at a comma outside a quoted token.
+    fn split_at(&mut self, index: usize) {
+        if !self.in_string {
+            self.parts.push((self.start, index));
+            self.start = index + 1;
+        }
+    }
+
+    /// Return the trimmed parts, including the final one.
+    fn finish(mut self, tokens: DebugSet<'_>) -> Vec<&str> {
+        self.parts.push((self.start, tokens.0.len()));
+        self.parts
+            .into_iter()
+            .filter_map(|(start, end)| tokens.0.get(start..end))
+            .map(str::trim)
+            .collect()
+    }
 }
 
 /// Strips nightly-only macro backtrace hints from compiler output.

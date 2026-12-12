@@ -14,6 +14,8 @@ use super::{
 
 #[path = "helper_tests/fixture_write.rs"]
 mod fixture_write;
+#[path = "helper_tests/gherkin_tokens.rs"]
+mod gherkin_tokens;
 #[path = "helper_tests/wip_paths.rs"]
 mod wip_paths;
 

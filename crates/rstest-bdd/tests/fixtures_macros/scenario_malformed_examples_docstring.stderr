@@ -1,0 +1,7 @@
+error: Malformed Examples table: row 2 has 2 columns, expected 3
+ --> tests/fixtures_macros/scenario_malformed_examples_docstring.rs:8:1
+  |
+8 | #[scenario(path = "malformed_examples.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)
