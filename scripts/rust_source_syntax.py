@@ -171,8 +171,8 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
 
 def _first_token(text: str) -> str | None:
     """Return the identifier *text* starts with, if it starts with one."""
-    match = re.match(r"[A-Za-z_][A-Za-z0-9_]*", text)
-    return match.group() if match else None
+    match = re.match(r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)", text)
+    return match.group(1) if match else None
 
 
 def _member_is_prelude(member: str) -> bool:

@@ -216,6 +216,36 @@ use b::given as setup;
 fn a_step() {}
 """
 
+MODULE_QUALIFIED_ALIAS_SOURCE = """\
+use rstest_bdd::given as setup;
+
+#[self::setup("a step")]
+fn a_step() {}
+"""
+
+REBOUND_ALIAS_SOURCE = """\
+use rstest_bdd::given as setup;
+use setup as arrange;
+
+#[arrange("a step")]
+fn a_step() {}
+"""
+
+RAW_PRELUDE_SOURCE = """\
+use rstest_bdd::r#prelude::*;
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+ABSOLUTE_ALIAS_SOURCE = """\
+use ::rstest_bdd as bdd;
+use rstest_bdd::prelude::*;
+
+#[bdd::given("a step")]
+fn a_step() {}
+"""
+
 MULTI_PRELUDE_ALIAS_SOURCE = """\
 use rstest_bdd::prelude::{given as setup, when as act};
 
