@@ -263,7 +263,7 @@ class SourceScanner:
         if masked.startswith("#["):
             attribute_lines, self.index = collect_until(self.masked, self.index, "]")
             self.attributes.extend(attribute_lines)
-            remainder = _after_attribute(attribute_lines[-1]).strip()
+            remainder = _after_attribute(" ".join(attribute_lines)).strip()
             if _is_inline_item(remainder):
                 self._scan_inline_item(remainder)
                 self.docs = []
@@ -287,6 +287,9 @@ class SourceScanner:
             self.depth = max(0, self.depth + brace_delta(text))
             return
         if PREFIXED_USE_RE.match(text):
+            if ";" not in text:
+                continuation, self.index = collect_until(self.masked, self.index, ";")
+                text = f"{text} {' '.join(continuation)}"
             use_tree = PREFIXED_USE_RE.sub("", text, count=1)
             self.reexports.extend(
                 ReExport(path=self.path, target=target, is_hidden=hidden)

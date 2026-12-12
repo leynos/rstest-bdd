@@ -143,6 +143,23 @@ def test_stale_allowlist_entry_exits_one(
     )
 
 
+def test_non_utf8_source_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A source file that is not UTF-8 fails with an actionable diagnostic."""
+    source = tmp_path / "crates" / "demo" / "src" / "lib.rs"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"\xff\xfe")
+
+    exit_code = main(root=tmp_path)
+    captured = capsys.readouterr()
+
+    assert exit_code == 1, f"expected exit 1, got {exit_code}: {captured.err}"
+    assert "could not read a Rust source file" in captured.err, (
+        f"missing unreadable-source diagnostic: {captured.err}"
+    )
+
+
 @pytest.mark.parametrize(
     ("crate", "expected"),
     [

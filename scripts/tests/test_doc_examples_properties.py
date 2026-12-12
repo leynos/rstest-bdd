@@ -1,0 +1,84 @@
+"""Property tests for the documentation example checker's text handling.
+
+Two invariants resist example-based testing: masking must preserve the source's
+length and line structure while blanking every literal or comment brace, and
+use-tree flattening must agree with the text it parsed. Hypothesis drives both
+over generated input.
+"""
+
+from doc_examples_masking import mask_source
+from doc_examples_use_tree import UseTarget, parse_use_tree, split_top_level
+from hypothesis import given
+from hypothesis import strategies as st
+
+IDENTIFIERS = st.from_regex(r"[A-Za-z_][A-Za-z0-9_]{0,8}", fullmatch=True)
+UNIQUE_NAMES = st.lists(IDENTIFIERS, unique=True, min_size=1, max_size=4)
+
+
+@given(st.text())
+def test_mask_source_preserves_length_and_newlines(text: str) -> None:
+    """Masking replaces characters in place, so offsets and lines survive."""
+    masked = mask_source(text)
+
+    assert len(masked) == len(text), "masking must not change the source length"
+    assert masked.count("\n") == text.count("\n"), (
+        "masking must preserve every line break"
+    )
+
+
+@given(st.text(alphabet=st.characters(blacklist_characters='"\n\\')))
+def test_mask_source_blanks_a_string_literal(content: str) -> None:
+    """Braces inside a string literal never reach the masked text."""
+    masked = mask_source(f'"{content}"')
+
+    assert "{" not in masked, f"a literal brace survived masking: {masked!r}"
+    assert "}" not in masked, f"a literal brace survived masking: {masked!r}"
+
+
+@given(st.text(alphabet=st.characters(blacklist_characters="\n")))
+def test_mask_source_blanks_a_line_comment(content: str) -> None:
+    """Braces and code lookalikes inside a line comment are blanked."""
+    masked = mask_source(f"// {content}\npub fn f() {{}}")
+    comment_line, function_line = masked.split("\n", 1)
+
+    assert not comment_line.strip(), (
+        f"comment content survived masking: {comment_line!r}"
+    )
+    assert function_line == "pub fn f() {}", (
+        f"code after the comment was altered: {function_line!r}"
+    )
+
+
+@given(st.text())
+def test_split_top_level_round_trips(text: str) -> None:
+    """Rejoining the split parts reproduces the input exactly."""
+    parts = split_top_level(text)
+
+    assert ",".join(parts) == text, f"split lost text: {parts!r}"
+
+
+@given(st.lists(IDENTIFIERS, min_size=1, max_size=4))
+def test_parse_use_tree_keeps_plain_paths(segments: list[str]) -> None:
+    """A plain path flattens to its module segments and final name."""
+    targets = parse_use_tree("::".join(segments))
+
+    assert targets == [UseTarget(tuple(segments[:-1]), segments[-1], None)], (
+        f"plain path flattened incorrectly: {targets}"
+    )
+
+
+@given(
+    prefix=st.lists(IDENTIFIERS, min_size=1, max_size=3),
+    names=UNIQUE_NAMES,
+)
+def test_parse_use_tree_expands_a_braced_tree(
+    prefix: list[str], names: list[str]
+) -> None:
+    """Every name in a braced tree carries the shared module prefix."""
+    text = f"{'::'.join(prefix)}::{{{', '.join(names)}}}"
+
+    targets = parse_use_tree(text)
+
+    assert targets == [
+        UseTarget(module=tuple(prefix), name=name, alias=None) for name in names
+    ], f"braced tree flattened incorrectly: {targets}"
