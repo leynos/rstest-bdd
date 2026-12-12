@@ -11,13 +11,12 @@ import typing as typ
 import pytest
 from check_doc_examples import check_allowlist_integrity, load_allowlist
 from doc_examples_parsing import (
-    UseTarget,
     find_definition,
     has_fenced_example,
     parse_source,
-    parse_use_tree,
     public_api_functions,
 )
+from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -41,6 +40,11 @@ def write_tree(root: Path, files: cabc.Mapping[str, str]) -> None:
         pytest.param((" No example here.",), False, id="prose-only"),
         pytest.param((), False, id="empty-doc"),
         pytest.param((" `inline` is not a block",), False, id="inline-code"),
+        pytest.param(
+            (" ```value``` is returned.",),
+            False,
+            id="inline-triple-backtick-span",
+        ),
     ],
 )
 def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None:
@@ -149,6 +153,83 @@ fn private() {}
     functions, _ = parse_source(source)
 
     assert not functions, f"non-public functions were collected: {functions}"
+
+
+def test_parse_source_only_collects_module_scope_functions(tmp_path: Path) -> None:
+    """Functions inside inline modules, impl blocks, and bodies are excluded."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+pub fn root() {}
+
+mod private {
+    pub fn hidden_in_module() {}
+}
+
+impl Root {
+    pub fn method(&self) {}
+}
+
+trait Visible {
+    fn required(&self);
+}
+
+pub fn after() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["root", "after"], (
+        "only module-scope functions belong to the surface: "
+        f"{[item.name for item in functions]}"
+    )
+
+
+def test_parse_source_ignores_braces_in_literals_and_comments(tmp_path: Path) -> None:
+    """Braces in strings, chars, and comments do not change block depth."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+const OPEN: char = '{';
+const TEXT: &str = "a closing brace: }";
+const RAW: &str = r#"a raw brace: {"#;
+// A line comment with an opening brace: {
+/* A block comment with a brace: } */
+pub fn after() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["after"], (
+        "literal braces must not hide module-scope functions: "
+        f"{[item.name for item in functions]}"
+    )
+
+
+def test_find_definition_resolves_a_bare_self_reexport(tmp_path: Path) -> None:
+    """``pub use self::name as alias`` resolves to the current file."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\n",
+            "crates/demo/src/api.rs": """\
+/// Original.
+pub fn original() {}
+
+pub use self::original as exported;
+""",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "api.rs", "exported")
+
+    assert item is not None, "a bare self re-export should resolve to its definition"
+    assert item.name == "original", (
+        f"the alias should resolve to the original name, got {item.name}"
+    )
 
 
 def test_find_definition_follows_reexports(tmp_path: Path) -> None:
