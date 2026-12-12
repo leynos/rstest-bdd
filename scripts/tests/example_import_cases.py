@@ -137,13 +137,6 @@ use rstest_bdd:: prelude::*;
 fn a_step() {}
 """
 
-GROUPED_ALIAS_SOURCE = """\
-use {rstest_bdd as bdd, rstest_bdd::prelude::*};
-
-#[bdd::given("a step")]
-fn a_step() {}
-"""
-
 SCENARIO_MACRO_SOURCE = """\
 use rstest_bdd::scenarios;
 
@@ -154,137 +147,6 @@ ABSOLUTE_ATTRIBUTE_SOURCE = """\
 use rstest_bdd::prelude::*;
 
 #[::rstest_bdd::given("a step")]
-fn a_step() {}
-"""
-
-RENAMED_ATTRIBUTE_SOURCE = """\
-use rstest_bdd::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-GROUPED_RENAMED_ATTRIBUTE_SOURCE = """\
-use rstest_bdd::{given as setup};
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-RENAMED_SCENARIO_MACRO_SOURCE = """\
-use rstest_bdd::scenarios as cases;
-
-cases!("tests/steps.feature");
-"""
-
-PRELUDE_DIRECT_RENAMED_SOURCE = """\
-use rstest_bdd::prelude::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-PRELUDE_GROUPED_RENAMED_SOURCE = """\
-use rstest_bdd::prelude::{given as setup};
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-FACADE_CHAIN_ALIAS_SOURCE = """\
-use rstest_bdd as bdd;
-use bdd::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-GROUPED_SELF_ALIAS_SOURCE = """\
-use rstest_bdd::{self as bdd};
-use bdd::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-TRANSITIVE_ALIAS_SOURCE = """\
-use rstest_bdd as a;
-use a as b;
-use b::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-MODULE_QUALIFIED_ALIAS_SOURCE = """\
-use rstest_bdd::given as setup;
-
-#[self::setup("a step")]
-fn a_step() {}
-"""
-
-REBOUND_ALIAS_SOURCE = """\
-use rstest_bdd::given as setup;
-use setup as arrange;
-
-#[arrange("a step")]
-fn a_step() {}
-"""
-
-RAW_PRELUDE_SOURCE = """\
-use rstest_bdd::r#prelude::*;
-
-#[given("a step")]
-fn a_step() {}
-"""
-
-ABSOLUTE_ALIAS_SOURCE = """\
-use ::rstest_bdd as bdd;
-use rstest_bdd::prelude::*;
-
-#[bdd::given("a step")]
-fn a_step() {}
-"""
-
-PRELUDE_MODULE_ALIAS_SOURCE = """\
-use rstest_bdd as bdd;
-use bdd::prelude as steps;
-use steps::given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-SUPER_ALIAS_SOURCE = """\
-use rstest_bdd::given as setup;
-
-mod nested {
-    #[super::setup("a step")]
-    fn a_step() {}
-}
-"""
-
-MODULE_SCOPED_ALIAS_SOURCE = """\
-mod steps {
-    pub use rstest_bdd::given as setup;
-}
-
-#[steps::setup("a step")]
-fn a_step() {}
-"""
-
-REBOUND_ORDINARY_SOURCE = """\
-use rstest_bdd::given;
-use given as setup;
-
-#[setup("a step")]
-fn a_step() {}
-"""
-
-MULTI_PRELUDE_ALIAS_SOURCE = """\
-use rstest_bdd::prelude::{given as setup, when as act};
-
-#[setup("a step")]
 fn a_step() {}
 """
 
@@ -328,14 +190,6 @@ version = "0.1.0"
 
 [target.'cfg(unix)'.dependencies]
 rstest-bdd-macros = "0.7.0"
-"""
-
-FACADE_ALIAS_SOURCE = """\
-use rstest_bdd as bdd;
-use rstest_bdd::prelude::*;
-
-#[bdd::when("a step")]
-fn a_step() {}
 """
 
 NO_FACADE_SOURCE = """\

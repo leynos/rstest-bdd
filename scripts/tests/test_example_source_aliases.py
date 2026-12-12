@@ -4,11 +4,10 @@ import typing as typ
 
 import pytest
 from check_example_imports import check_example_imports
-from example_import_cases import (
+from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
-    FACADE_MANIFEST,
     GROUPED_ALIAS_SOURCE,
     GROUPED_RENAMED_ATTRIBUTE_SOURCE,
     GROUPED_SELF_ALIAS_SOURCE,
@@ -17,8 +16,9 @@ from example_import_cases import (
     MULTI_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
+    PRELUDE_GROUPED_SELF_ALIAS_SOURCE,
     PRELUDE_MODULE_ALIAS_SOURCE,
-    PRELUDE_SOURCE,
+    RAW_ATTRIBUTE_SOURCE,
     RAW_PRELUDE_SOURCE,
     REBOUND_ALIAS_SOURCE,
     REBOUND_ORDINARY_SOURCE,
@@ -26,347 +26,168 @@ from example_import_cases import (
     RENAMED_SCENARIO_MACRO_SOURCE,
     SUPER_ALIAS_SOURCE,
     TRANSITIVE_ALIAS_SOURCE,
-    write_example,
 )
+from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_reports_a_grouped_facade_alias(tmp_path: Path) -> None:
-    """An alias declared inside a grouped use tree still reaches past."""
-    write_example(
-        tmp_path,
+class RejectingAliasCase(typ.NamedTuple):
+    """One alias spelling that reaches past the facade, and its report."""
+
+    example: str
+    source: str
+    expected: str
+    reason: str
+
+
+class AcceptingAliasCase(typ.NamedTuple):
+    """One alias spelling that stays inside the prelude."""
+
+    example: str
+    source: str
+
+
+# Each case is compiled beside a compliant sibling so the empty-scan guard
+# cannot mask a source the scope filter wrongly skips.
+REJECTING_ALIAS_CASES = [
+    RejectingAliasCase(
         "grouped-alias",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": GROUPED_ALIAS_SOURCE},
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `bdd`" in violation for violation in violations), (
-        "the grouped alias declaration should be reported"
-    )
-
-
-@pytest.mark.parametrize(
-    ("example", "source"),
-    [
-        ("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
-        ("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
-    ],
-)
-def test_accepts_a_step_aliased_through_the_prelude(
-    tmp_path: Path, example: str, source: str
-) -> None:
-    """A prelude-imported alias selects the source without a violation."""
-    write_example(tmp_path, example, FACADE_MANIFEST, {"tests/steps.rs": source})
-
-    assert not check_example_imports(tmp_path), (
-        "an alias imported through the prelude is a compliant import"
-    )
-
-
-def test_reports_a_step_alias_resolved_through_a_facade_alias(
-    tmp_path: Path,
-) -> None:
-    """A step imported through a facade alias still selects the source."""
-    write_example(
-        tmp_path,
+        GROUPED_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "the grouped alias declaration should be reported",
+    ),
+    RejectingAliasCase(
         "facade-chain",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": FACADE_CHAIN_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `bdd`" in violation for violation in violations), (
-        "the facade alias should be reported once the file is in scope"
-    )
-
-
-def test_accepts_multiple_prelude_aliases(tmp_path: Path) -> None:
-    """Every alias in a grouped prelude import selects the source."""
-    write_example(
-        tmp_path,
-        "multi-prelude-alias",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": MULTI_PRELUDE_ALIAS_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "both aliases are compliant prelude imports"
-    )
-
-
-def test_reports_a_step_alias_resolved_through_a_grouped_self_alias(
-    tmp_path: Path,
-) -> None:
-    """A grouped `self as` alias still selects the source."""
-    write_example(
-        tmp_path,
+        FACADE_CHAIN_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "the facade alias should be reported once the file is in scope",
+    ),
+    RejectingAliasCase(
         "grouped-self-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": GROUPED_SELF_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `bdd`" in violation for violation in violations), (
-        "`use rstest_bdd::{self as bdd};` should be reported"
-    )
-
-
-def test_reports_a_step_alias_resolved_through_a_transitive_alias(
-    tmp_path: Path,
-) -> None:
-    """Aliases of aliases still resolve to the facade before scope."""
-    write_example(
-        tmp_path,
+        GROUPED_SELF_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "`use rstest_bdd::{self as bdd};` should be reported",
+    ),
+    RejectingAliasCase(
         "transitive-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": TRANSITIVE_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `a`" in violation for violation in violations), (
-        "the transitive facade aliases should be reported"
-    )
-
-
-def test_reports_a_module_qualified_alias_use(tmp_path: Path) -> None:
-    """`#[self::setup(...)]` still selects the source through its alias."""
-    write_example(
-        tmp_path,
+        TRANSITIVE_ALIAS_SOURCE,
+        "facade as `a`",
+        "the transitive facade aliases should be reported",
+    ),
+    RejectingAliasCase(
         "module-qualified-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": MODULE_QUALIFIED_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "the module-qualified alias use must not hide the import"
-    )
-
-
-def test_reports_a_rebound_step_alias(tmp_path: Path) -> None:
-    """Successive rebinding of a step alias still selects the source."""
-    write_example(
-        tmp_path,
+        MODULE_QUALIFIED_ALIAS_SOURCE,
+        "crate root",
+        "the module-qualified alias use must not hide the import",
+    ),
+    RejectingAliasCase(
         "rebound-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": REBOUND_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "`use setup as arrange;` must not hide the root import"
-    )
-
-
-def test_accepts_a_raw_identifier_prelude_import(tmp_path: Path) -> None:
-    """`r#prelude` names the same module as `prelude`."""
-    write_example(
-        tmp_path,
-        "raw-prelude",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": RAW_PRELUDE_SOURCE},
-    )
-
-    assert not check_example_imports(tmp_path), (
-        "the raw identifier spelling is a prelude import"
-    )
-
-
-def test_reports_an_absolute_facade_alias(tmp_path: Path) -> None:
-    """A leading `::` does not exempt a facade alias."""
-    write_example(
-        tmp_path,
-        "absolute-alias",
-        FACADE_MANIFEST,
-        {"tests/steps.rs": ABSOLUTE_ALIAS_SOURCE},
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `bdd`" in violation for violation in violations), (
-        "`use ::rstest_bdd as bdd;` should be reported"
-    )
-
-
-def test_reports_a_step_alias_through_a_prelude_module_alias(
-    tmp_path: Path,
-) -> None:
-    """A chained prelude module alias still selects the source."""
-    write_example(
-        tmp_path,
-        "prelude-module-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": PRELUDE_MODULE_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("facade as `bdd`" in violation for violation in violations), (
-        "the facade alias should be reported through the prelude alias"
-    )
-
-
-def test_reports_a_super_qualified_alias_use(tmp_path: Path) -> None:
-    """`#[super::setup(...)]` still selects the source through its alias."""
-    write_example(
-        tmp_path,
-        "super-qualified-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": SUPER_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "the super-qualified alias use must not hide the import"
-    )
-
-
-def test_reports_a_module_scoped_alias_use(tmp_path: Path) -> None:
-    """`#[steps::setup(...)]` still selects the source through its alias."""
-    write_example(
-        tmp_path,
-        "module-scoped-alias",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": MODULE_SCOPED_ALIAS_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "the module-scoped alias use must not hide the import"
-    )
-
-
-def test_reports_an_ordinary_step_import_rebound(tmp_path: Path) -> None:
-    """`use given as setup;` rebinds an ordinary step import."""
-    write_example(
-        tmp_path,
+        REBOUND_ALIAS_SOURCE,
+        "crate root",
+        "`use setup as arrange;` must not hide the root import",
+    ),
+    RejectingAliasCase(
         "rebound-ordinary",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": REBOUND_ORDINARY_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "the rebound ordinary import must not hide the root import"
-    )
-
-
-def test_reports_a_renamed_step_attribute(tmp_path: Path) -> None:
-    """An imported step attribute is in scope under its local name."""
-    write_example(
-        tmp_path,
+        REBOUND_ORDINARY_SOURCE,
+        "crate root",
+        "the rebound ordinary import must not hide the root import",
+    ),
+    RejectingAliasCase(
+        "absolute-alias",
+        ABSOLUTE_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "`use ::rstest_bdd as bdd;` should be reported",
+    ),
+    RejectingAliasCase(
+        "prelude-module-alias",
+        PRELUDE_MODULE_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "the facade alias should be reported through the prelude alias",
+    ),
+    RejectingAliasCase(
+        "super-qualified-alias",
+        SUPER_ALIAS_SOURCE,
+        "crate root",
+        "the super-qualified alias use must not hide the import",
+    ),
+    RejectingAliasCase(
+        "module-scoped-alias",
+        MODULE_SCOPED_ALIAS_SOURCE,
+        "crate root",
+        "the module-scoped alias use must not hide the import",
+    ),
+    RejectingAliasCase(
         "renamed-attribute",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": RENAMED_ATTRIBUTE_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "`use rstest_bdd::given as setup;` should be reported"
-    )
-
-
-def test_reports_a_grouped_renamed_step_attribute(tmp_path: Path) -> None:
-    """An alias declared inside a grouped import is resolved before scope."""
-    write_example(
-        tmp_path,
+        RENAMED_ATTRIBUTE_SOURCE,
+        "crate root",
+        "`use rstest_bdd::given as setup;` should be reported",
+    ),
+    RejectingAliasCase(
         "grouped-renamed-attribute",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": GROUPED_RENAMED_ATTRIBUTE_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
-
-    violations = check_example_imports(tmp_path)
-
-    assert any("crate root" in violation for violation in violations), (
-        "`use rstest_bdd::{given as setup};` should be reported"
-    )
-
-
-def test_reports_an_aliased_scenario_macro(tmp_path: Path) -> None:
-    """A renamed `scenarios!` invocation still selects the source."""
-    write_example(
-        tmp_path,
+        GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+        "crate root",
+        "`use rstest_bdd::{given as setup};` should be reported",
+    ),
+    RejectingAliasCase(
         "aliased-scenario-macro",
-        FACADE_MANIFEST,
-        {
-            "tests/steps.rs": RENAMED_SCENARIO_MACRO_SOURCE,
-            "tests/other.rs": PRELUDE_SOURCE,
-        },
-    )
+        RENAMED_SCENARIO_MACRO_SOURCE,
+        "crate root",
+        "`use rstest_bdd::scenarios as cases;` should be reported",
+    ),
+    RejectingAliasCase(
+        "raw-attribute",
+        RAW_ATTRIBUTE_SOURCE,
+        "crate root",
+        "`#[r#given(...)]` should be reported",
+    ),
+    RejectingAliasCase(
+        "facade-alias-import",
+        FACADE_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "the facade alias declaration should be reported",
+    ),
+    RejectingAliasCase(
+        "facade-alias-use",
+        FACADE_ALIAS_SOURCE,
+        "through the alias `bdd`",
+        "`#[bdd::when(...)]` should be reported through the alias",
+    ),
+]
 
-    violations = check_example_imports(tmp_path)
+ACCEPTING_ALIAS_CASES = [
+    AcceptingAliasCase("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
+    AcceptingAliasCase("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
+    AcceptingAliasCase("prelude-grouped-self-alias", PRELUDE_GROUPED_SELF_ALIAS_SOURCE),
+    AcceptingAliasCase("multi-prelude-alias", MULTI_PRELUDE_ALIAS_SOURCE),
+    AcceptingAliasCase("raw-prelude", RAW_PRELUDE_SOURCE),
+]
 
-    assert any("crate root" in violation for violation in violations), (
-        "`use rstest_bdd::scenarios as cases;` should be reported"
-    )
 
-
-@pytest.mark.parametrize(
-    "expected",
-    ["facade as `bdd`", "through the alias `bdd`"],
-    ids=["alias-import", "alias-use"],
-)
-def test_reports_a_facade_alias(tmp_path: Path, expected: str) -> None:
-    """An alias import, and an attribute written through it, both reach past.
-
-    The second row is the form the path rule cannot see: `#[bdd::when(...)]`
-    reaches the crate root without spelling `rstest_bdd::`.
-    """
+@pytest.mark.parametrize("case", REJECTING_ALIAS_CASES, ids=lambda case: case.example)
+def test_reports_a_rejecting_alias(tmp_path: Path, case: RejectingAliasCase) -> None:
+    """A rejecting alias spelling is reported in a scanned source."""
     write_example(
         tmp_path,
-        "facade-alias",
+        case.example,
         FACADE_MANIFEST,
-        {"tests/steps.rs": FACADE_ALIAS_SOURCE},
+        {"tests/steps.rs": case.source, "tests/other.rs": PRELUDE_SOURCE},
     )
 
     violations = check_example_imports(tmp_path)
 
-    assert any(expected in violation for violation in violations), (
-        f"a facade alias should be reported as {expected!r}"
+    assert any(case.expected in violation for violation in violations), case.reason
+
+
+@pytest.mark.parametrize("case", ACCEPTING_ALIAS_CASES, ids=lambda case: case.example)
+def test_accepts_a_compliant_alias(tmp_path: Path, case: AcceptingAliasCase) -> None:
+    """An alias spelling that stays inside the prelude passes."""
+    write_example(
+        tmp_path,
+        case.example,
+        FACADE_MANIFEST,
+        {"tests/steps.rs": case.source},
     )
+
+    assert not check_example_imports(tmp_path), "a compliant alias import should pass"
