@@ -8,14 +8,17 @@ structure; the path analysis then runs over the result.
 
 import re
 import typing as typ
+import unicodedata
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-# A Rust identifier, approximated with Python's Unicode word characters so a
-# non-ASCII name is matched too. Rust uses XID_Start and XID_Continue; Python's
-# ``\w`` is a close enough superset for scanning source text.
-IDENTIFIER = r"(?:[^\W\d]|_)\w*"
+# Combining marks, which ``\w`` omits even though Rust identifiers continue
+# with XID_Continue, which includes them.
+COMBINING_MARKS = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]"
+# A Rust identifier, approximated with Python's Unicode word characters and the
+# combining-mark blocks so a non-ASCII name is matched in full.
+IDENTIFIER = rf"(?:[^\W\d]|_)(?:\w|{COMBINING_MARKS})*"
 
 _CHAR_LITERAL = re.compile(r"(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'")
 
@@ -100,7 +103,7 @@ def _is_char_literal(source: str, index: int) -> bool:
 
 def is_identifier_char(char: str) -> bool:
     """Return whether *char* may appear in a Rust identifier."""
-    return char.isalnum() or char == "_"
+    return char.isalnum() or char == "_" or unicodedata.category(char).startswith("M")
 
 
 def _raw_prefix_length(source: str, index: int) -> int:

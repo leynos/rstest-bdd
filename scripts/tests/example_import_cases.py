@@ -321,3 +321,8 @@ CFG_ATTR_RAW_SOURCE = """\
 #[r#cfg_attr(test, rstest_bdd::given("a value"))]
 fn value() {}
 """
+
+FIXTURE_ONLY_SOURCE = """\
+#[support::scenario::fixture]
+fn helper() {}
+"""

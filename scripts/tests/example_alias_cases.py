@@ -326,3 +326,21 @@ fn empty_basket() {
     let _: Option<rstest_bdd::Slot<u8>> = None;
 }
 """
+
+COMBINING_ALIAS_SOURCE = """\
+use rstest_bdd::prelude::given as step\u0301;
+use step\u0301 as arrange;
+use rstest_bdd::Slot;
+
+#[arrange("a step")]
+fn a_step() {}
+"""
+
+COMBINING_ONLY_ALIAS_SOURCE = """\
+use rstest_bdd::prelude::given as x\u0301;
+use x\u0301 as arrange;
+use rstest_bdd::Slot;
+
+#[arrange("a step")]
+fn a_step() {}
+"""

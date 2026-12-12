@@ -27,7 +27,7 @@ STEP_NAMES = frozenset(("scenarios", "scenario", "given", "when", "then"))
 # alias reaches the facade is decided by the policy.
 STEP_ATTRIBUTE_PATH = re.compile(
     rf"#\s*\[\s*(?:::)?\s*(?:(?:r#)?{IDENTIFIER}\s*::\s*)*(?:r#)?"
-    r"(?:scenarios|scenario|given|when|then)\b"
+    r"(?:scenarios|scenario|given|when|then)\b(?!\s*::)"
 )
 # A conditional attribute call. Only the argument after the first top-level
 # comma is applied; the predicate before it is not an attribute.
@@ -65,7 +65,10 @@ def writes_step_attribute(code: str, aliases: cabc.Iterable[str]) -> bool:
         return True
     alias_list = list(aliases)
     if any(
-        re.search(rf"#\s*\[\s*(?:::)?\s*{_QUALIFIERS}{re.escape(alias)}\b", code)
+        re.search(
+            rf"#\s*\[\s*(?:::)?\s*{_QUALIFIERS}{re.escape(alias)}\b(?!\s*::)",
+            code,
+        )
         is not None
         for alias in alias_list
     ):
