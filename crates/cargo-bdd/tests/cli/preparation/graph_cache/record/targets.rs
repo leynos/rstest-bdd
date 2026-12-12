@@ -34,9 +34,6 @@ pub(in crate::preparation) fn configuration_specifications(
     specification_hashes(&configs)
 }
 
-/// The directory a configuration path without a parent resolves against.
-const CURRENT_DIRECTORY: &Path = Path::new(".");
-
 /// Hash the target specifications named by `configs`.
 ///
 /// A value that names an existing file is a specification; a target triple
@@ -59,11 +56,12 @@ pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Resul
         };
         for specification in target_values(target) {
             let path = Path::new(specification);
-            let directory = config.parent().unwrap_or(CURRENT_DIRECTORY);
             let resolved = if path.is_absolute() {
                 path.to_path_buf()
             } else {
-                directory.join(path)
+                config
+                    .parent()
+                    .map_or_else(|| path.to_path_buf(), |parent| parent.join(path))
             };
             if resolved.is_file() {
                 hashes.push(nested_cargo::input_hash(&[resolved])?);
