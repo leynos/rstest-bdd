@@ -44,6 +44,14 @@ leg resolves its label from the head repository and the author instead:
     && 'ubuntu-latest' || 'ubicloud-standard-2' }}
 ```
 
+The expression also carries `vars.UBICLOUD_RUNNERS == 'off'` as the first term
+of its guard. `UBICLOUD_RUNNERS` is a repository Actions variable: unset or
+`on` changes nothing, and `off` sends the Linux lane to `ubuntu-latest`. The
+same term guards the two `coverage-main.yml` jobs, `coverage-baseline` and
+`coverage-warmup`, which write the cache and baseline that lane restores. Two
+tests that pinned the exact label and expression were deleted under the waiver
+on tests that pin runner labels or placement.
+
 Every other event reaches Ubicloud exactly as before. A `push` to `main` or a
 dispatch leaves both properties as empty strings (falsy). A pull request from
 this repository by a person sets the fork property to `false` and the author

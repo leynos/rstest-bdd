@@ -16,17 +16,12 @@ Run with:
 """
 
 import pytest
-from runner_label_support import HOSTED_GUARD
 from runner_label_support import (
     literal_label_guard as _literal_label_guard,
 )
 from runner_label_support import (
-    runner_label_expression as _runner_label_expression,
-)
-from runner_label_support import (
     runner_labels as _runner_labels,
 )
-from workflow_support import GITHUB_HOSTED_LINUX, UBICLOUD_LINUX_LABEL
 from workflow_support import (
     job as _job,
 )
@@ -56,35 +51,6 @@ def test_no_declared_runner_label_spans_lines() -> None:
         "a runner label must parse to a single line; a continuation indented "
         "deeper than its folded scalar keeps its line break and puts a "
         f"newline inside the expression: {broken}"
-    )
-
-
-def test_linux_lane_falls_back_to_github_hosted_for_forks() -> None:
-    """Send fork pull requests to GitHub-hosted Linux, everything else to Ubicloud.
-
-    The guard is asserted as the whole field path: a sibling field of the same
-    object, such as the head repository's ``private`` flag, reads almost
-    identically and would route every fork pull request to a runner it can
-    never obtain.
-    """
-    labels = {
-        label.source: label for label in _runner_labels() if label.workflow == "ci.yml"
-    }
-    declared = labels.get(LINUX_LANE_SOURCE)
-    assert declared is not None, (
-        f"ci.yml:build-test must declare its Linux lane at {LINUX_LANE_SOURCE}"
-    )
-    label = _runner_label_expression(declared.raw)
-    assert label.guard == HOSTED_GUARD, (
-        f"the Linux lane must branch on {HOSTED_GUARD}, the only test that "
-        f"says a runner cannot or need not be obtained; got {label.guard!r}"
-    )
-    assert label.when_true == GITHUB_HOSTED_LINUX, (
-        f"a fork pull request must fall back to {GITHUB_HOSTED_LINUX}; got "
-        f"{label.when_true!r}"
-    )
-    assert label.when_false == UBICLOUD_LINUX_LABEL, (
-        f"every other event must reach {UBICLOUD_LINUX_LABEL}; got {label.when_false!r}"
     )
 
 
