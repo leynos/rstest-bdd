@@ -159,51 +159,15 @@ fn ensure_closure_is_complete(
     reachable: &BTreeSet<cargo_metadata::PackageId>,
     packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
 ) -> Result<()> {
-    let declared: BTreeSet<&str> = closure.iter().map(String::as_str).collect();
-    let missing = reachable
-        .iter()
-        .filter_map(|id| packages.get(id))
-        .filter(|package| package.source.is_none())
-        .map(|package| package.name.as_str())
-        .filter(|name| *name != crate::preparation::FIXTURE_PACKAGE)
-        .find(|name| !declared.contains(name));
-    missing.map_or_else(
-        || Ok(()),
-        |name| {
-            Err(eyre::eyre!(
-                "the cached closure omits a locally sourced package the resolved graph reaches: \
-                 {name}"
-            ))
-        },
+    ensure_declared(
+        closure,
+        reachable
+            .iter()
+            .filter_map(|id| packages.get(id))
+            .filter(|package| package.source.is_none())
+            .map(|package| package.name.as_str()),
+        "a locally sourced package the resolved graph reaches",
     )
-}
-
-/// The package ids reachable from `root` through the resolved dependency
-/// edges.
-fn reachable_ids(
-    root: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-) -> BTreeSet<cargo_metadata::PackageId> {
-    let mut seen = BTreeSet::new();
-    let mut pending = vec![root.clone()];
-    while let Some(id) = pending.pop() {
-        if seen.insert(id.clone()) {
-            push_dependencies(&id, nodes, &mut pending);
-        }
-    }
-    seen
-}
-
-/// Queue `id`'s resolved dependency ids for the reachability walk.
-fn push_dependencies(
-    id: &cargo_metadata::PackageId,
-    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
-    pending: &mut Vec<cargo_metadata::PackageId>,
-) {
-    if let Some(node) = nodes.get(id) {
-        pending.extend(node.dependencies.iter().cloned());
-        pending.extend(node.deps.iter().map(|dependency| dependency.pkg.clone()));
-    }
 }
 
 /// Refuse a closure that omits an unconditionally resolved dependency.
@@ -220,22 +184,39 @@ fn ensure_unconditional_dependencies_are_declared(
     nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
     packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
 ) -> Result<()> {
+    ensure_declared(
+        closure,
+        unconditional_ids(root, nodes, packages)
+            .into_iter()
+            .filter_map(|id| packages.get(&id))
+            .map(|package| package.name.as_str()),
+        "a dependency the metadata resolves unconditionally",
+    )
+}
+
+/// Refuse a closure that omits any of `names`.
+fn ensure_declared<'a>(
+    closure: &[String],
+    names: impl Iterator<Item = &'a str>,
+    what: &str,
+) -> Result<()> {
     let declared: BTreeSet<&str> = closure.iter().map(String::as_str).collect();
-    let missing = unconditional_ids(root, nodes, packages)
-        .into_iter()
-        .filter_map(|id| packages.get(&id))
-        .map(|package| package.name.as_str())
+    let missing = names
         .filter(|name| *name != crate::preparation::FIXTURE_PACKAGE)
         .find(|name| !declared.contains(name));
     missing.map_or_else(
         || Ok(()),
-        |name| {
-            Err(eyre::eyre!(
-                "the cached closure omits a dependency the metadata resolves unconditionally: \
-                 {name}"
-            ))
-        },
+        |name| Err(eyre::eyre!("the cached closure omits {what}: {name}")),
     )
+}
+
+/// The package ids reachable from `root` through the resolved dependency
+/// edges.
+fn reachable_ids(
+    root: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+) -> BTreeSet<cargo_metadata::PackageId> {
+    walk(root, |id, pending| push_dependencies(id, nodes, pending))
 }
 
 /// The package ids reachable from `root` through unconditional edges.
@@ -244,14 +225,36 @@ fn unconditional_ids(
     nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
     packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
 ) -> BTreeSet<cargo_metadata::PackageId> {
+    walk(root, |id, pending| {
+        queue_unconditional(id, nodes, packages, pending);
+    })
+}
+
+/// Walk the graph from `root`, queuing each newly reached node's neighbours.
+fn walk(
+    root: &cargo_metadata::PackageId,
+    mut queue: impl FnMut(&cargo_metadata::PackageId, &mut Vec<cargo_metadata::PackageId>),
+) -> BTreeSet<cargo_metadata::PackageId> {
     let mut seen = BTreeSet::new();
     let mut pending = vec![root.clone()];
     while let Some(id) = pending.pop() {
         if seen.insert(id.clone()) {
-            queue_unconditional(&id, nodes, packages, &mut pending);
+            queue(&id, &mut pending);
         }
     }
     seen
+}
+
+/// Queue `id`'s resolved dependency ids for the reachability walk.
+fn push_dependencies(
+    id: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    pending: &mut Vec<cargo_metadata::PackageId>,
+) {
+    if let Some(node) = nodes.get(id) {
+        pending.extend(node.dependencies.iter().cloned());
+        pending.extend(node.deps.iter().map(|dependency| dependency.pkg.clone()));
+    }
 }
 
 /// Queue `id`'s unconditional, non-optional dependency ids.

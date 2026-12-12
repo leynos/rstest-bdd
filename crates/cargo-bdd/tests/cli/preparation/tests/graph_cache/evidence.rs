@@ -268,7 +268,7 @@ fn an_omitted_unconditional_registry_dependency_is_refused_at_admission(
 }
 
 #[rstest]
-fn publishing_an_incomplete_graph_is_refused(
+fn publishing_an_incomplete_closure_is_refused(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {
     // The refusal has to happen before publication: a record that cannot be
@@ -287,26 +287,6 @@ fn publishing_an_incomplete_graph_is_refused(
         "the refusal must name the missing evidence: {error:#}"
     );
 
-    let unparsable = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: "not json".to_owned(),
-    };
-    let error =
-        store(root, "inputs", &unparsable).expect_err("unparsable evidence must not publish");
-    assert!(
-        format!("{error:#}").contains("must parse"),
-        "the refusal must name the metadata: {error:#}"
-    );
-    let unrelated = FixtureGraph {
-        closure: vec!["rstest-bdd".to_owned()],
-        metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
-    };
-    let error = store(root, "inputs", &unrelated)
-        .expect_err("metadata without the fixture must not publish");
-    assert!(
-        format!("{error:#}").contains("fixture package"),
-        "the refusal must name the missing package: {error:#}"
-    );
     let unreachable = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: METADATA_WITHOUT_REACHABLE_DEPENDENCY.to_owned(),
@@ -317,6 +297,42 @@ fn publishing_an_incomplete_graph_is_refused(
         format!("{error:#}").contains("does not reach"),
         "the refusal must name the unreachable closure: {error:#}"
     );
+    assert!(
+        load(root, "inputs")?.is_none(),
+        "a refused publication must not leave a record behind"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn publishing_unresolved_metadata_is_refused(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+
+    let unparsable = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: "not json".to_owned(),
+    };
+    let error =
+        store(root, "inputs", &unparsable).expect_err("unparsable evidence must not publish");
+    assert!(
+        format!("{error:#}").contains("must parse"),
+        "the refusal must name the metadata: {error:#}"
+    );
+
+    let unrelated = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
+    };
+    let error = store(root, "inputs", &unrelated)
+        .expect_err("metadata without the fixture must not publish");
+    assert!(
+        format!("{error:#}").contains("fixture package"),
+        "the refusal must name the missing package: {error:#}"
+    );
+
     let unresolved = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_without_dependency_node("rstest-bdd")?,
@@ -327,6 +343,7 @@ fn publishing_an_incomplete_graph_is_refused(
         format!("{error:#}").contains("does not resolve"),
         "the refusal must name the unresolved edge: {error:#}"
     );
+
     let partial = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
@@ -336,6 +353,7 @@ fn publishing_an_incomplete_graph_is_refused(
         format!("{error:#}").contains("omits a locally sourced package"),
         "the refusal must name the omitted package: {error:#}"
     );
+
     let registry = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_with_registry_dependency("serde")?,
@@ -345,10 +363,6 @@ fn publishing_an_incomplete_graph_is_refused(
     assert!(
         format!("{error:#}").contains("resolves unconditionally"),
         "the refusal must name the omitted dependency: {error:#}"
-    );
-    assert!(
-        load(root, "inputs")?.is_none(),
-        "a refused publication must not leave a record behind"
     );
     Ok(())
 }
