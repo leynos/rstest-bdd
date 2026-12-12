@@ -85,11 +85,16 @@ def _mask_raw_string(
 
 def _mask_quoted(chars: list[str], text: str, start: int, quote: str) -> int:
     """Blank a quoted literal with escapes, returning the next index."""
+    chars[start] = " "
     index = start + 1
     length = len(text)
     while index < length:
         if text[index] == "\\" and index + 1 < length:
-            chars[index] = chars[index + 1] = " "
+            chars[index] = " "
+            # Preserve a line feed in a string continuation, so masked text
+            # keeps the source's line count.
+            if text[index + 1] != "\n":
+                chars[index + 1] = " "
             index += 2
         elif text[index] == quote:
             chars[index] = " "
@@ -108,12 +113,17 @@ def _mask_char(chars: list[str], text: str, start: int) -> int:
     if after >= length:
         return length
     if text[after] == "\\":
-        end = text.find("'", after + 1)
-        if end == -1:
-            return length
-        for position in range(start, end + 1):
-            chars[position] = " "
-        return end + 1
+        index = after
+        while index < length:
+            if text[index] == "\\":
+                index += 2
+                continue
+            if text[index] == "'":
+                for position in range(start, index + 1):
+                    chars[position] = " "
+                return index + 1
+            index += 1
+        return length
     if after + 1 < length and text[after + 1] == "'":
         chars[start] = chars[after] = chars[after + 1] = " "
         return after + 2

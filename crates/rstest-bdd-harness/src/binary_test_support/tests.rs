@@ -1,7 +1,7 @@
 //! Fast unit tests that avoid spawning `cargo`; subprocess coverage lives in
 //! `tests/binary_test_support_cargo.rs` (non-Windows only).
 
-use std::path::Path;
+use camino::{Utf8Path, Utf8PathBuf};
 
 use super::{
     BinaryName,
@@ -9,6 +9,13 @@ use super::{
     fallback_binary_path,
     profile_dir_of_test_executable,
 };
+
+fn as_utf8(path: std::path::PathBuf) -> Utf8PathBuf {
+    let Ok(path) = Utf8PathBuf::from_path_buf(path) else {
+        panic!("test paths must be valid UTF-8");
+    };
+    path
+}
 
 // ── profile_dir_of_test_executable ─────────────────────────────────────
 
@@ -26,9 +33,12 @@ use super::{
 #[case::unrecognized_directory("/t/debug/examples/it-abc", "/t/debug/examples")]
 #[case::out_outside_build_directory("/t/x/pkg/abc/out/it-abc", "/t/x/pkg/abc/out")]
 fn profile_directory_follows_the_cargo_layout(#[case] executable: &str, #[case] expected: &str) {
+    let resolved = as_utf8(profile_dir_of_test_executable(
+        Utf8Path::new(executable).as_std_path(),
+    ));
     assert_eq!(
-        profile_dir_of_test_executable(Path::new(executable)),
-        Path::new(expected),
+        resolved,
+        Utf8Path::new(expected),
         "{executable} should resolve to {expected}"
     );
 }
@@ -37,8 +47,11 @@ fn profile_directory_follows_the_cargo_layout(#[case] executable: &str, #[case] 
 
 #[test]
 fn binary_path_appends_debug_and_exe_suffix() {
-    let target = Path::new("/workspace/target");
-    let path = binary_path_in_target_dir(target, BinaryName::new("my-tool"));
+    let target = Utf8Path::new("/workspace/target");
+    let path = as_utf8(binary_path_in_target_dir(
+        target.as_std_path(),
+        BinaryName::new("my-tool"),
+    ));
     let expected_name = format!("my-tool{}", std::env::consts::EXE_SUFFIX);
     assert_eq!(
         path,
@@ -49,8 +62,11 @@ fn binary_path_appends_debug_and_exe_suffix() {
 
 #[test]
 fn binary_path_uses_provided_target_directory() {
-    let target = Path::new("/custom/target/dir");
-    let path = binary_path_in_target_dir(target, BinaryName::new("tool"));
+    let target = Utf8Path::new("/custom/target/dir");
+    let path = as_utf8(binary_path_in_target_dir(
+        target.as_std_path(),
+        BinaryName::new("tool"),
+    ));
     assert!(
         path.starts_with(target),
         "binary path {path:?} should start with the provided target directory {target:?}"
@@ -69,23 +85,29 @@ fn the_binary_fallback_searches_the_profile_not_the_target_root() {
     // derivation alone would pass for both.
     let name = BinaryName::new("tool");
     let suffix = std::env::consts::EXE_SUFFIX;
-    let expected = Path::new("/cache/debug").join(format!("tool{suffix}"));
-    let from_deps = fallback_binary_path(name, Some(Path::new("/cache/debug/deps/test")));
+    let expected = Utf8Path::new("/cache/debug").join(format!("tool{suffix}"));
+    let from_deps = as_utf8(fallback_binary_path(
+        name,
+        Some(Utf8Path::new("/cache/debug/deps/test").as_std_path()),
+    ));
     assert_eq!(
         from_deps, expected,
         "a deps-layout executable should anchor the fallback on its profile directory: {from_deps:?}"
     );
     // A binary that is not under `deps` — a plain `cargo run` target —
     // is anchored on the profile directly.
-    let from_profile = fallback_binary_path(name, Some(Path::new("/cache/debug/tool")));
+    let from_profile = as_utf8(fallback_binary_path(
+        name,
+        Some(Utf8Path::new("/cache/debug/tool").as_std_path()),
+    ));
     assert_eq!(
         from_profile, expected,
         "a profile-layout executable should anchor the fallback on its own directory: {from_profile:?}"
     );
     // With no executable to inspect there is nothing to anchor on, and the
     // relative fallback must stay relative rather than guessing a root.
-    let relative = fallback_binary_path(name, None);
-    let expected_relative = Path::new(".").join(format!("tool{suffix}"));
+    let relative = as_utf8(fallback_binary_path(name, None));
+    let expected_relative = Utf8Path::new(".").join(format!("tool{suffix}"));
     assert_eq!(
         relative, expected_relative,
         "an absent executable should keep the fallback relative: {relative:?}"

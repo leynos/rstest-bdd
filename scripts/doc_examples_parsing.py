@@ -29,7 +29,7 @@ LIB_FILE_NAME = "lib.rs"
 # `pub fn`, excluding `pub(crate) fn`, with any of the modifiers that may
 # appear between `pub` and `fn` in the source this checker reads.
 FUNCTION_RE = re.compile(
-    r"^pub\s+(?:(?:const|async|unsafe|extern\s+\"[^\"]*\")\s+)*fn\s+([A-Za-z_]\w*)"
+    r"^pub\s+(?:(?:const|async|unsafe)\s+)*(?:extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+([A-Za-z_]\w*)"
 )
 PREFIXED_USE_RE = re.compile(r"^pub\s+use\s+")
 DOC_HIDDEN_RE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")
@@ -172,13 +172,14 @@ class SourceScanner:
         if not masked:
             self.index += 1
             return
-        hidden = any(DOC_HIDDEN_RE.search(attribute) for attribute in self.attributes)
+        hidden = DOC_HIDDEN_RE.search(" ".join(self.attributes)) is not None
         name = function_name(masked)
         if PREFIXED_USE_RE.match(masked):
             # Braces in a use tree select names; they do not open a block.
+            # Masked lines make comments inside the tree act as whitespace.
             self.index = parse_use_statement(
                 self.reexports,
-                self.lines,
+                self.masked,
                 self.index,
                 StatementContext(path=self.path, is_hidden=hidden),
             )
@@ -198,7 +199,7 @@ class SourceScanner:
             self.index += 1
             return True
         if original.startswith("#["):
-            attribute_lines, self.index = collect_attribute(self.lines, self.index)
+            attribute_lines, self.index = collect_attribute(self.masked, self.index)
             self.attributes.extend(attribute_lines)
             return True
         return False
@@ -231,140 +232,3 @@ def parse_source(path: Path) -> tuple[list[FunctionItem], list[ReExport]]:
         Module-scope functions and public re-exports declared in the file.
     """
     return SourceScanner(path, path.read_text(encoding="utf-8")).scan()
-
-
-def module_file(directory: Path, segment: str) -> Path | None:
-    """Resolve one module segment beneath *directory* to its source file."""
-    flat = directory / f"{segment}.rs"
-    if flat.is_file():
-        return flat
-    nested = directory / segment / "mod.rs"
-    return nested if nested.is_file() else None
-
-
-def module_directory(path: Path) -> Path:
-    """Return the directory in which *path*'s child modules live."""
-    if path.stem in {"lib", "mod"}:
-        return path.parent
-    return path.parent / path.stem
-
-
-def resolve_module(current: Path, segments: cabc.Sequence[str]) -> Path | None:
-    """Resolve module *segments* relative to *current* to a source file."""
-    directory = current
-    resolved: Path | None = None
-    for segment in segments:
-        resolved = module_file(directory, segment)
-        if resolved is None:
-            return None
-        directory = module_directory(resolved)
-    return resolved
-
-
-def module_file_for_directory(directory: Path, crate_src: Path) -> Path | None:
-    """Return the source file that declares items in *directory*."""
-    if directory == crate_src:
-        return crate_src / LIB_FILE_NAME
-    nested = directory / "mod.rs"
-    if nested.is_file():
-        return nested
-    flat = directory.parent / f"{directory.name}.rs"
-    return flat if flat.is_file() else None
-
-
-def resolve_use_module(
-    crate_src: Path, source: Path, module: tuple[str, ...]
-) -> Path | None:
-    """Resolve a ``use`` path to the file that owns the named item."""
-    head = module[:1]
-    if head == ("crate",):
-        return _resolve_crate(crate_src, module[1:])
-    if head == ("self",):
-        return _resolve_self(source, module[1:])
-    if head == ("super",):
-        return _resolve_super(crate_src, source, module)
-    return resolve_module(module_directory(source), module)
-
-
-def _resolve_crate(crate_src: Path, remaining: tuple[str, ...]) -> Path | None:
-    """Resolve a ``crate``-rooted path, whose empty tail is ``lib.rs``."""
-    if not remaining:
-        return crate_src / LIB_FILE_NAME
-    return resolve_module(crate_src, remaining)
-
-
-def _resolve_self(source: Path, remaining: tuple[str, ...]) -> Path | None:
-    """Resolve a ``self``-rooted path, whose empty tail is *source*."""
-    if not remaining:
-        return source
-    return resolve_module(module_directory(source), remaining)
-
-
-def _resolve_super(
-    crate_src: Path, source: Path, module: tuple[str, ...]
-) -> Path | None:
-    """Resolve a ``super``-rooted path, including a bare ``super``."""
-    base = module_directory(source)
-    remaining = module
-    while remaining[:1] == ("super",):
-        base = base.parent
-        remaining = remaining[1:]
-    if not remaining:
-        return module_file_for_directory(base, crate_src)
-    return resolve_module(base, remaining)
-
-
-def find_definition(
-    crate_src: Path,
-    source: Path,
-    requested_name: str,
-    *,
-    visited: set[tuple[Path, str]] | None = None,
-) -> FunctionItem | None:
-    """Find the local definition of *requested_name* reachable from *source*."""
-    seen = visited if visited is not None else set()
-    key = (source, requested_name)
-    if key in seen:
-        return None
-    seen.add(key)
-    functions, reexports = parse_source(source)
-    for item in functions:
-        if item.name == requested_name and not item.is_hidden:
-            return item
-    for reexport in reexports:
-        name = reexport.target.alias or reexport.target.name
-        if reexport.is_hidden or name != requested_name:
-            continue
-        module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
-        if module is None:
-            continue
-        item = find_definition(crate_src, module, reexport.target.name, visited=seen)
-        if item is not None:
-            return item
-    return None
-
-
-def public_api_functions(root: Path) -> list[FunctionItem]:
-    """Collect the public API functions defined or re-exported at crate roots."""
-    items: dict[tuple[Path, str], FunctionItem] = {}
-    for lib_file in sorted(root.glob(f"{CRATES_DIR}/*/src/{LIB_FILE_NAME}")):
-        crate_src = lib_file.parent
-        functions, reexports = parse_source(lib_file)
-        for item in functions:
-            if not item.is_hidden:
-                items[item.path, item.name] = item
-        for reexport in reexports:
-            if reexport.is_hidden:
-                continue
-            module = resolve_use_module(crate_src, lib_file, reexport.target.module)
-            if module is None:
-                continue
-            item = find_definition(crate_src, module, reexport.target.name)
-            if item is not None:
-                items[item.path, item.name] = item
-    return list(items.values())
-
-
-def identify(root: Path, item: FunctionItem) -> str:
-    """Return the stable allowlist identity for *item*."""
-    return f"{item.path.relative_to(root).as_posix()}:{item.name}"
