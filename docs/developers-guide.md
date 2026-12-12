@@ -1497,12 +1497,13 @@ than rediscovered per suite.
 ## Rust documentation policy and gates
 
 The workspace denies missing documentation on Rust items and crate roots. It
-also denies broken or private intra-doc links, bare URLs, invalid HTML tags,
-invalid code-block attributes, and unescaped backticks through the
-`[workspace.lints.rust]` and `[workspace.lints.rustdoc]` tables in
-`Cargo.toml`. Workspace crates inherit these lints with
-`lints.workspace = true`; keep new modules and public APIs documented instead
-of suppressing a lint.
+also denies `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, and
+`clippy::missing_docs_in_private_items` through `[workspace.lints.clippy]`, and
+denies broken or private intra-doc links, bare URLs, invalid HTML tags, invalid
+code-block attributes, and unescaped backticks through `[workspace.lints.rust]`
+and `[workspace.lints.rustdoc]` in `Cargo.toml`. Workspace crates inherit these
+lints with `lints.workspace = true`; keep new modules and public APIs
+documented instead of suppressing a lint.
 
 `make lint` builds the workspace documentation after Clippy with:
 
@@ -1516,6 +1517,44 @@ diagnostics. The committed default enables `docsrs`-conditional documentation
 and promotes every Rustdoc warning to an error. `--workspace` checks every
 member crate, while `--no-deps` keeps the gate focused on documentation owned
 by this repository.
+
+## Canonical documentation standard for public API
+
+The examples rule in the assistant instructions applies to **public API
+functions**: non-`#[doc(hidden)]` crate-root re-exports, locally-defined `pub`
+functions in a crate's `lib.rs`, and procedural-macro entry points. Types,
+constants, and functions reachable only through a module path remain subject to
+`missing_docs` and, where fallible, `missing_errors_doc`, but are out of scope
+for the examples checker. The scope and its rationale are recorded in
+[ADR-0037](adrs/adr-0037-scope-documentation-examples-to-public-api.md).
+
+- **Ownership:** `[workspace.lints.clippy]` in `Cargo.toml` owns the `# Errors`
+  and `# Panics` requirements through `missing_errors_doc` and
+  `missing_panics_doc`. `scripts/check_doc_examples.py` owns the examples rule
+  and runs from `make lint`. Widening or narrowing the checker's surface is a
+  policy change recorded in ADR-0037, not a local script edit.
+- **Permitted call-sites:** every public API function must carry a fenced code
+  block, conventionally under an `# Examples` heading. Every public function
+  that returns `Result` must carry an `# Errors` section describing the failure
+  conditions, whether or not the function is a crate-root export. Every public
+  function that can panic must carry a `# Panics` section.
+- **Composition rules:** add the example or error section to the item's own
+  `///` block; do not move the contract into a module document where the
+  generated item page cannot show it. When a `Result`-returning function has no
+  meaningful error contract, place
+  `#[expect(clippy::missing_errors_doc, reason = "...")]` on that item with a
+  specific reason; crate-level or module-level suppression is forbidden. Record
+  a known examples gap in `scripts/doc-examples-allowlist.txt` as
+  `<repository-relative path>:<item name>`, one entry per line, using `#`
+  comments to name the tracking work. The checker's integrity pass fails when
+  an entry no longer matches a violation, so adding an example requires
+  deleting its entry in the same change. Prefer writing the example over
+  extending the allowlist.
+
+The checker reports every violation on standard error and exits non-zero; it
+does not rewrite sources. Its unit and command-line behaviour are pinned by
+`scripts/tests/test_check_doc_examples.py` and
+`scripts/tests/test_check_doc_examples_cli.py`.
 
 ## Rust formatting and workspace lints (ADR-0016)
 

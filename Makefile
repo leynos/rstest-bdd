@@ -254,6 +254,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
+	$(PROJECT_PYTHON) scripts/check_doc_examples.py
 
 # Select the aggregated suite by name rather than with `--all`. The suite
 # already registers every constituent lint, so naming it loads the same lint

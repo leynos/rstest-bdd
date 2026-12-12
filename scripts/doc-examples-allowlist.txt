@@ -1,0 +1,21 @@
+# Public API functions that predate the examples rule (issue #766).
+#
+# Each entry is <repository-relative path>:<item name>. The checker fails when
+# an entry no longer matches a missing example, so delete an entry when the
+# item gains a fenced example. Prefer writing the example over extending this
+# list; new public API functions must not be added here.
+
+crates/rstest-bdd-macros/src/lib.rs:derive_data_table
+crates/rstest-bdd-macros/src/lib.rs:derive_data_table_row
+crates/rstest-bdd-macros/src/lib.rs:derive_step_args
+crates/rstest-bdd-macros/src/lib.rs:step_library
+crates/rstest-bdd-patterns/src/hint.rs:requires_quote_stripping
+crates/rstest-bdd/src/lib.rs:diagnostics_enabled
+crates/rstest-bdd/src/placeholder.rs:extract_placeholders
+crates/rstest-bdd/src/registry/introspection.rs:duplicate_steps
+crates/rstest-bdd/src/registry/introspection.rs:unused_steps
+crates/rstest-bdd/src/registry/mod.rs:find_step_with_metadata_in_scope
+crates/rstest-bdd/src/registry/projection_lookup.rs:find_step
+crates/rstest-bdd/src/registry/projection_lookup.rs:find_step_async
+crates/rstest-bdd/src/registry/projection_lookup.rs:lookup_step
+crates/rstest-bdd/src/registry/projection_lookup.rs:lookup_step_async

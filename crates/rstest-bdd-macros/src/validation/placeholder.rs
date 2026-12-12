@@ -58,8 +58,14 @@ impl<'a> ExampleHeaders<'a> {
 ///
 /// # Returns
 ///
-/// `Ok(())` if all placeholders are valid, or `Err` with a descriptive error
-/// message if any placeholder references a non-existent column.
+/// `Ok(())` if every placeholder is valid.
+///
+/// # Errors
+///
+/// Returns a `syn::Error` at the offending step's span when a placeholder in
+/// the step text, docstring, or data-table cell names a column that is absent
+/// from the Examples headers. The message names the placeholder and the
+/// available columns.
 pub fn validate_step_placeholders(
     steps: &[ParsedStep],
     headers: ExampleHeaders<'_>,
