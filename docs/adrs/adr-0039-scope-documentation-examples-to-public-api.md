@@ -82,6 +82,12 @@ for function documentation, and the issue measures `pub fn` counts. A type or
 constant is still documented under `missing_docs`, but the checker does not
 demand a code block for it.
 
+It also does not model every Rust name-resolution rule. Inline module contents
+are not retained, glob shadowing by an explicit import is not modelled, and two
+`#[cfg]` variants of the same function share one allowlist identity. No checked
+crate uses these shapes today; adding one is a deliberate extension with tests,
+not an incidental script edit.
+
 ## Rationale
 
 The supported surface is the part of the crate a consumer can name without

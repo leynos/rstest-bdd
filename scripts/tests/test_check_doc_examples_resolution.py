@@ -38,6 +38,32 @@ pub use self::original as exported;
     )
 
 
+def test_find_definition_resolves_an_unprefixed_braced_import(
+    tmp_path: Path,
+) -> None:
+    """``pub use {name as alias}`` resolves in the current module."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\n",
+            "crates/demo/src/api.rs": """\
+/// Original.
+pub fn original() {}
+
+pub use {original as exported};
+""",
+        },
+    )
+    crate_src = tmp_path / "crates" / "demo" / "src"
+
+    item = find_definition(crate_src, crate_src / "api.rs", "exported")
+
+    assert item is not None, "an unprefixed braced import should resolve locally"
+    assert item.name == "original", (
+        f"the alias should resolve to the original name, got {item.name}"
+    )
+
+
 def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
     """A comment, even one containing a semicolon, is whitespace in a use tree."""
     write_tree(
