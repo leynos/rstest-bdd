@@ -11,15 +11,13 @@ import re
 import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
+from rust_source_blanking import IDENTIFIER
 from rust_source_syntax import facade_members, group_body, group_members
 from rust_use_trees import reaches_prelude
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-# A Rust identifier, approximated with Python's Unicode word characters so an
-# alias such as `préparer` is captured as well as an ASCII one.
-IDENTIFIER = r"(?:[^\W\d]|_)\w*"
 # The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
 # member names `self` instead of repeating the crate.
 GROUPED_SELF_ALIAS = re.compile(rf"^self\s+as\s+(?:r#)?({IDENTIFIER})\b")
@@ -148,11 +146,19 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     aliases = {
         match.group(1) for pattern in renamed for match in pattern.finditer(code)
     }
-    if _imports_prelude_module(code, base):
+    if _imports_prelude_module(code, base) or _imports_prelude_self(code, base):
         # An unrenamed import binds the module under its own name, so a later
         # `use prelude::given as setup;` can rebind a step through it.
         aliases.add("prelude")
     return aliases
+
+
+def _imports_prelude_self(code: str, base: str) -> bool:
+    """Return whether *code* binds the prelude module via ``{self}``."""
+    pattern = re.compile(
+        base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{\s*self\s*(?:,|\})"
+    )
+    return pattern.search(code) is not None
 
 
 def _imports_prelude_module(code: str, base: str) -> bool:

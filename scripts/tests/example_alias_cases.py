@@ -297,3 +297,19 @@ use rstest_bdd::given as préparer;
 #[préparer("a step")]
 fn a_step() {}
 """
+
+PRELUDE_SELF_SOURCE = """\
+use rstest_bdd::prelude::{self};
+use prelude::scenarios as cases;
+use rstest_bdd::Slot;
+
+cases!("a scenario", fn a_step() {});
+"""
+
+UNICODE_CFG_ATTR_SOURCE = """\
+use rstest_bdd::prelude::given as préparer;
+use rstest_bdd::Slot;
+
+#[cfg_attr(test, préparer("a step"))]
+fn a_step() {}
+"""
