@@ -13,6 +13,8 @@ use std::{
     path::Path,
 };
 
+use rstest::rstest;
+
 use super::{super::select, checkout, environment as filtered_environment, write_config};
 
 /// The extra environment `select` resolves at `root`.
@@ -46,34 +48,24 @@ fn a_simple_env_value_is_applied() -> io::Result<()> {
     Ok(())
 }
 
-#[test]
-fn a_forced_env_value_overrides_the_child() -> io::Result<()> {
+#[rstest]
+#[case::forced(
+    "[env]\nRSTEST_PROBE = { value = \"one\", force = true }\n",
+    Some(OsStr::new("one"))
+)]
+#[case::unforced("[env]\nRSTEST_PROBE = \"one\"\n", None)]
+fn the_force_flag_decides_whether_the_child_value_survives(
+    #[case] config: &str,
+    #[case] expected: Option<&OsStr>,
+) -> io::Result<()> {
     let (_directory, root) = checkout()?;
-    write_config(
-        &root,
-        "config.toml",
-        "[env]\nRSTEST_PROBE = { value = \"one\", force = true }\n",
-    )?;
+    write_config(&root, "config.toml", config)?;
 
     let pairs = selected_environment(&root, &[("RSTEST_PROBE", OsStr::new("child"))])?;
     assert_eq!(
         value_of(&pairs, "RSTEST_PROBE"),
-        Some(OsStr::new("one")),
-        "force = true must override the child's value"
-    );
-    Ok(())
-}
-
-#[test]
-fn an_unforced_env_value_yields_to_the_child() -> io::Result<()> {
-    let (_directory, root) = checkout()?;
-    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"one\"\n")?;
-
-    let pairs = selected_environment(&root, &[("RSTEST_PROBE", OsStr::new("child"))])?;
-    assert_eq!(
-        value_of(&pairs, "RSTEST_PROBE"),
-        None,
-        "a value without force must leave the child's environment alone"
+        expected,
+        "force must decide whether the child's environment survives"
     );
     Ok(())
 }

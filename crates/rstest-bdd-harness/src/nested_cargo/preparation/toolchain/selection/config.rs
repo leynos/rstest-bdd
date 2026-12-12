@@ -5,7 +5,7 @@
 //! the compiler, and `[env]` values are applied to the `rustc -vV` invocation
 //! Cargo uses for its own fingerprint. The walk, the accepted file names and
 //! the Cargo home resolution live in `input_hash::config`; this module parses
-//! what those files contain and merges the parts the probe needs.
+//! what those files contain, and [`merge`] folds the parts the probe needs.
 //!
 //! The merge rules are Cargo's. A nearer file wins a key an ancestor also
 //! sets. A simple `[env]` value does not override a variable the child already
@@ -20,11 +20,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{
-    super::super::input_hash::{effective_cargo_configs_from_with, resolve_cargo_home},
-    resolve_config_compiler_path,
-};
+use super::super::super::input_hash::{effective_cargo_configs_from_with, resolve_cargo_home};
 use crate::nested_cargo::NestedCargoEnv;
+
+mod merge;
 
 /// The variable that names Cargo's home directory.
 const CARGO_HOME_KEY: &str = "CARGO_HOME";
@@ -89,35 +88,7 @@ pub(super) fn configuration(
         working_directory,
         cargo_home.as_deref().map(Path::as_os_str),
     )?;
-    let mut compiler = None;
-    let mut environment_values = BTreeMap::new();
-    for config in configs {
-        let entry = config_entry_in(&config)?;
-        if compiler.is_none()
-            && let Some(configured) = entry.rustc
-        {
-            compiler = Some(resolve_config_compiler_path(
-                &configured,
-                config_anchor(&config),
-            ));
-        }
-        for (key, setting) in entry.environment {
-            // The walk is nearest first, so the first file to name a key wins.
-            environment_values.entry(key).or_insert(setting);
-        }
-    }
-    for key in DISALLOWED_ENV_KEYS {
-        if environment_values.contains_key(key) {
-            return Err(invalid_data(format!(
-                "`[env]` setting `{key}` is not supported by Cargo, so the probe cannot reproduce \
-                 the nested build's environment"
-            )));
-        }
-    }
-    Ok(Configuration {
-        compiler,
-        environment: environment_values,
-    })
+    merge::merged_configuration(configs)
 }
 
 /// What one configuration file contributes.
@@ -350,6 +321,14 @@ fn config_anchor(config: &Path) -> &Path {
         .parent()
         .and_then(Path::parent)
         .unwrap_or_else(|| Path::new(""))
+}
+
+/// The error for an `[env]` key Cargo refuses to set.
+fn unsupported_key(key: &str) -> io::Error {
+    invalid_data(format!(
+        "`[env]` setting `{key}` is not supported by Cargo, so the probe cannot reproduce the \
+         nested build's environment"
+    ))
 }
 
 /// Build an invalid-configuration error with one message.
