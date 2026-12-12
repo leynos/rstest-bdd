@@ -15,7 +15,9 @@ use std::{
 use rstest_bdd::{
     ExecutionError,
     LocalizationError,
+    StepContext,
     StepError,
+    StepKeyword,
     localization::{
         __rstest_bdd_poison_localization_loader_for_test,
         ScopedLocalization,
@@ -24,7 +26,7 @@ use rstest_bdd::{
         message_with_args,
         select_localizations,
     },
-    runner::ScenarioFailure,
+    runner::{ScenarioFailure, ScenarioPlanBuilder, ScenarioScope, run_scenario},
 };
 use rstest_bdd_harness::nested_cargo::run_bounded;
 use unic_langid::langid;
@@ -106,6 +108,27 @@ fn language_list() -> String {
         .join(",")
 }
 
+/// Fold a one-step plan with no registered handler into a step failure.
+///
+/// The step text is deliberately unregistered so the runner reports a
+/// localized step-not-found failure, which the poisoned `Display` must replace
+/// with the fixed fallback.
+fn folded_step_failure() -> ScenarioFailure {
+    let mut ctx = StepContext::default();
+    let plan = ScenarioPlanBuilder::new("poisoned", "notes/poisoned.md")
+        .step_at(
+            StepKeyword::Given,
+            "a step the poison test never registers",
+            1,
+        )
+        .build();
+    let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+    let Err(failure) = outcome.into_harness_result() else {
+        panic!("an unregistered step must fold to a failure");
+    };
+    failure
+}
+
 /// Run every poisoned-state observation and print the child's report.
 #[expect(
     clippy::print_stdout,
@@ -132,10 +155,7 @@ fn run_poison_scenario() {
     println!("step_error={step_error}");
     let execution_error = ExecutionError::Skip { message: None };
     println!("execution_error={execution_error}");
-    let scenario_failure = ScenarioFailure::Step {
-        index: 0,
-        error: ExecutionError::Skip { message: None },
-    };
+    let scenario_failure = folded_step_failure();
     println!("scenario_failure={scenario_failure}");
 
     let Ok(override_guard) = ScopedLocalization::new(&[langid!("fr")]) else {
