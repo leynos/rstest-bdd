@@ -270,3 +270,28 @@ fn a_padded_specification_is_classified_after_trimming() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_relative_target_lookup_path_resolves_from_the_working_directory() -> eyre::Result<()> {
+    // Rustc resolves a relative `RUST_TARGET_PATH` entry against the command's
+    // working directory, not the test process's own directory.
+    let scratch = tempfile::tempdir()?;
+    let board = scratch.path().join("board.json");
+    std::fs::write(&board, "{}")?;
+    let environment = nested_cargo::env_from_vars(
+        vec![(OsString::from("RUST_TARGET_PATH"), OsString::from("."))],
+        Some(Path::new("/fixture-target")),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let values = vec!["board".to_owned()];
+    let first =
+        super::specifications::specification_hashes_in(&environment, &values, scratch.path())?;
+    std::fs::write(&board, "{\"llvm-target\":\"aarch64-unknown-none\"}")?;
+    let second =
+        super::specifications::specification_hashes_in(&environment, &values, scratch.path())?;
+    assert!(
+        !first.is_empty() && first != second,
+        "a relative lookup entry must resolve from the command's directory and be hashed"
+    );
+    Ok(())
+}

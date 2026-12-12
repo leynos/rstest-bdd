@@ -392,7 +392,18 @@ by that evidence and by the measured diff.
   control.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 75
   of 75 after the review repairs.
-- [ ] `make check-prepared-fixture-workflow` green.
+- [x] (2026-12-12) The literal `make test` completed on `aea5a5728` with exit
+  0: 935 CLI tests passed (11 skipped), the workspace suites and doctests
+  passed, and `pytest scripts/tests` reported 548 passed.
+- [x] (2026-12-12) The acceptance review then found that a relative
+  `RUST_TARGET_PATH` entry was searched from the test process's directory
+  rather than the fixture working directory. Hashing now resolves relative
+  entries from the command's directory, with a regression that edits such a
+  specification.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 76
+  of 76 after this repair.
+- [ ] `make check-prepared-fixture-workflow` green; hosted CI and the literal
+  `make test` are re-run on the final head.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
 - [ ] Repaired tree committed and pushed; issue assessment re-requested and

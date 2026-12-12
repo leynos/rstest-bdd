@@ -35,9 +35,26 @@ pub(in crate::preparation) fn specification_hashes_of(
     environment: &nested_cargo::NestedCargoEnv,
     values: &[String],
 ) -> Result<String> {
+    specification_hashes_in(
+        environment,
+        values,
+        &super::super::super::super::fixture_dir(),
+    )
+}
+
+/// [`specification_hashes_of`] with the command's working directory supplied.
+///
+/// Rustc resolves a relative `RUST_TARGET_PATH` entry against the directory
+/// the command runs in, which for both graph queries and the cfg probe is the
+/// fixture directory.
+pub(super) fn specification_hashes_in(
+    environment: &nested_cargo::NestedCargoEnv,
+    values: &[String],
+    working_directory: &Path,
+) -> Result<String> {
     let mut hashes = Vec::new();
     for value in values {
-        if let Some(path) = specification_file(environment, value) {
+        if let Some(path) = specification_file(environment, value, working_directory) {
             hashes.push(nested_cargo::input_hash(&[path])?);
         }
     }
@@ -51,7 +68,11 @@ pub(in crate::preparation) fn specification_hashes_of(
 /// A `.json` value names a file directly. A bare target name can resolve
 /// through `RUST_TARGET_PATH`, where rustc looks for `<name>.json`; editing
 /// that file changes the graph without changing the configured value.
-fn specification_file(environment: &nested_cargo::NestedCargoEnv, value: &str) -> Option<PathBuf> {
+fn specification_file(
+    environment: &nested_cargo::NestedCargoEnv,
+    value: &str,
+    working_directory: &Path,
+) -> Option<PathBuf> {
     let value = value.trim();
     if is_specification(value) {
         let path = PathBuf::from(value);
@@ -59,6 +80,13 @@ fn specification_file(environment: &nested_cargo::NestedCargoEnv, value: &str) -
     }
     let search = environment.get("RUST_TARGET_PATH")?;
     std::env::split_paths(&search)
+        .map(|directory| {
+            if directory.is_absolute() {
+                directory
+            } else {
+                working_directory.join(directory)
+            }
+        })
         .map(|directory| directory.join(format!("{value}.json")))
         .find(|candidate| candidate.is_file())
 }
