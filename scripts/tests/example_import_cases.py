@@ -91,6 +91,20 @@ use rstest_bdd::prelude::{given};
 fn a_step() {}
 """
 
+GROUPED_PRELUDE_SOURCE = """\
+use rstest_bdd::{prelude::given};
+
+#[given("a step")]
+fn a_step() {}
+"""
+
+WHITESPACE_ATTRIBUTE_SOURCE = """\
+use rstest_bdd::given;
+
+#[ given("a step")]
+fn a_step() {}
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 
