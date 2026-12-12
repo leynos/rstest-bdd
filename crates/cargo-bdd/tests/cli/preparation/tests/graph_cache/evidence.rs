@@ -17,12 +17,12 @@ use super::{
     write_raw,
 };
 
-/// A metadata document whose dependency id has no resolved node.
+/// Remove the resolved node for `name` from a metadata document.
 ///
-/// The package is listed in `packages` and named by the fixture's edges, but
-/// the resolved graph omits its node, so a walk would stop there.
-fn metadata_without_dependency_node(name: &str) -> eyre::Result<String> {
-    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&[name]))?;
+/// The package stays listed and any edge that names it stays in place, so the
+/// result is a graph with an unresolved id rather than a different graph.
+fn without_resolved_node(metadata: &str, name: &str) -> eyre::Result<String> {
+    let mut value: serde_json::Value = serde_json::from_str(metadata)?;
     let id = serde_json::Value::String(package_id(name));
     let nodes = value
         .get_mut("resolve")
@@ -33,18 +33,15 @@ fn metadata_without_dependency_node(name: &str) -> eyre::Result<String> {
     Ok(serde_json::to_string(&value)?)
 }
 
+/// A metadata document whose dependency id has no resolved node.
+fn metadata_without_dependency_node(name: &str) -> eyre::Result<String> {
+    without_resolved_node(&metadata_with(&[name]), name)
+}
+
 /// A metadata document whose resolve root has no node.
 fn metadata_without_root_node() -> eyre::Result<String> {
     let fixture = crate::preparation::FIXTURE_PACKAGE;
-    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&["rstest-bdd"]))?;
-    let id = serde_json::Value::String(package_id(fixture));
-    let nodes = value
-        .get_mut("resolve")
-        .and_then(|resolve| resolve.get_mut("nodes"))
-        .and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
-    nodes.retain(|node| node.get("id") != Some(&id));
-    Ok(serde_json::to_string(&value)?)
+    without_resolved_node(&metadata_with(&["rstest-bdd"]), fixture)
 }
 
 /// Write a record for `"inputs"`, bypassing [`store`]'s validation.
