@@ -29,7 +29,8 @@ LIB_FILE_NAME = "lib.rs"
 # `pub fn`, excluding `pub(crate) fn`, with any of the modifiers that may
 # appear between `pub` and `fn` in the source this checker reads.
 FUNCTION_RE = re.compile(
-    r"^pub\s+(?:(?:const|async|unsafe)\s+)*(?:extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+([A-Za-z_]\w*)"
+    r"^pub\s+(?:(?:const|async|unsafe)\s+)*(?:extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+"
+    r"((?:r#)?[A-Za-z_]\w*)"
 )
 PREFIXED_USE_RE = re.compile(r"^pub\s+use\s+")
 DOC_HIDDEN_RE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")

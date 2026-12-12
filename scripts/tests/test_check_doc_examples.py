@@ -234,6 +234,26 @@ pub fn exposed() {}
     )
 
 
+def test_parse_source_preserves_raw_identifiers(tmp_path: Path) -> None:
+    """A raw identifier is captured whole, so it cannot collide with its stem."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+/// Documented.
+pub fn r#type() {}
+
+/// Undocumented.
+pub fn r() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["r#type", "r"], (
+        f"raw identifiers must keep their prefix: {[item.name for item in functions]}"
+    )
+
+
 def test_parse_source_masks_escaped_literals(tmp_path: Path) -> None:
     """Escaped quotes and string continuations keep block depth and lines."""
     source = tmp_path / "lib.rs"

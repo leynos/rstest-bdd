@@ -64,6 +64,9 @@ def resolve_use_module(
     crate_src: Path, source: Path, module: tuple[str, ...]
 ) -> Path | None:
     """Resolve a ``use`` path to the file that owns the named item."""
+    if not module:
+        # An unprefixed braced import resolves in the current scope.
+        return source
     head = module[:1]
     if head == ("crate",):
         return _resolve_crate(crate_src, module[1:])
