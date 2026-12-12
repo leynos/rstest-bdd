@@ -40,14 +40,21 @@ fn binary_path_appends_debug_and_exe_suffix() {
     let target = Path::new("/workspace/target");
     let path = binary_path_in_target_dir(target, BinaryName::new("my-tool"));
     let expected_name = format!("my-tool{}", std::env::consts::EXE_SUFFIX);
-    assert_eq!(path, target.join("debug").join(expected_name));
+    assert_eq!(
+        path,
+        target.join("debug").join(expected_name),
+        "binary path should append the debug directory and the exe suffix: {path:?}"
+    );
 }
 
 #[test]
 fn binary_path_uses_provided_target_directory() {
     let target = Path::new("/custom/target/dir");
     let path = binary_path_in_target_dir(target, BinaryName::new("tool"));
-    assert!(path.starts_with(target));
+    assert!(
+        path.starts_with(target),
+        "binary path {path:?} should start with the provided target directory {target:?}"
+    );
 }
 
 #[test]
@@ -62,20 +69,25 @@ fn the_binary_fallback_searches_the_profile_not_the_target_root() {
     // derivation alone would pass for both.
     let name = BinaryName::new("tool");
     let suffix = std::env::consts::EXE_SUFFIX;
+    let expected = Path::new("/cache/debug").join(format!("tool{suffix}"));
+    let from_deps = fallback_binary_path(name, Some(Path::new("/cache/debug/deps/test")));
     assert_eq!(
-        fallback_binary_path(name, Some(Path::new("/cache/debug/deps/test"))),
-        Path::new("/cache/debug").join(format!("tool{suffix}"))
+        from_deps, expected,
+        "a deps-layout executable should anchor the fallback on its profile directory: {from_deps:?}"
     );
     // A binary that is not under `deps` — a plain `cargo run` target —
     // is anchored on the profile directly.
+    let from_profile = fallback_binary_path(name, Some(Path::new("/cache/debug/tool")));
     assert_eq!(
-        fallback_binary_path(name, Some(Path::new("/cache/debug/tool"))),
-        Path::new("/cache/debug").join(format!("tool{suffix}"))
+        from_profile, expected,
+        "a profile-layout executable should anchor the fallback on its own directory: {from_profile:?}"
     );
     // With no executable to inspect there is nothing to anchor on, and the
     // relative fallback must stay relative rather than guessing a root.
+    let relative = fallback_binary_path(name, None);
+    let expected_relative = Path::new(".").join(format!("tool{suffix}"));
     assert_eq!(
-        fallback_binary_path(name, None),
-        Path::new(".").join(format!("tool{suffix}"))
+        relative, expected_relative,
+        "an absent executable should keep the fallback relative: {relative:?}"
     );
 }

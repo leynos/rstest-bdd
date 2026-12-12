@@ -9,7 +9,7 @@
   fixture model, harness adapters, and Gherkin integration.
 - [Developer guide](developers-guide.md) explains contributor workflows,
   maintainer conventions, and implementation practices, including the
-  [canonical documentation standard for public API](developers-guide.md#canonical-documentation-standard-for-public-api).
+  [canonical documentation standard for public API][doc-standard].
 - [Repository layout](repository-layout.md) maps the workspace directories,
   crates, examples, support scripts, and vendored shims.
 - [Documentation style guide](documentation-style-guide.md) defines the
@@ -229,6 +229,7 @@
 [adr-0036]: adrs/adr-0036-non-unwinding-skip-routes.md
 [adr-0037]: adrs/adr-0037-scope-documentation-examples-to-public-api.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
+[doc-standard]: developers-guide.md#canonical-documentation-standard-for-public-api
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md
 [fluent-guide]: localizable-rust-libraries-with-fluent.md
