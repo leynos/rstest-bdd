@@ -70,9 +70,12 @@ assertion about the candidate, but it still failed the local commit gate.
    a different compiler or flags can change the resolved target's cfg set, and
    the workspace `rust-toolchain.toml` is hashed with the other build inputs.
    The resolved Cargo and compiler identities cover a toolchain selected
-   without a build variable, and the contents of every target specification
-   named by Cargo configuration cover an edit to a path the configuration
-   itself does not change.
+   without a build variable; the compiler probe follows Cargo's own selection
+   (`CARGO_BUILD_RUSTC`, `RUSTC`, `build.rustc`, then the compiler beside
+   Cargo). The contents of every target specification named by Cargo
+   configuration are hashed from the configuration's config-relative root (the
+   parent of its `.cargo` directory), so an edit at the path Cargo uses changes
+   the key.
 
 ## Decision outcome
 
@@ -86,7 +89,8 @@ identities, and the contents of every target specification named by Cargo
 configuration. It carries a format version; a record with another key or format
 is treated as absent, and one that cannot be parsed is reported rather than
 read as absent. Publication and admission both refuse a record whose closure is
-empty or whose metadata does not parse.
+empty, whose metadata does not parse, or whose metadata does not contain the
+fixture package with a resolved graph rooted at it.
 
 The timed gate and the ownership regression read the record. A matching key
 describes exactly the graph the queries would resolve, so a hit is read rather
@@ -120,6 +124,10 @@ record and writes one only on a miss.
   a miss, and the next warm-up resolves and stores the new graph. A change
   outside every keyed dimension would still be reused.
 - The key hashes target specifications named by `CARGO_BUILD_TARGET` and by
-  Cargo configuration, so editing either in place changes the key. A
-  specification reached through a discovery path this key does not model would
-  not be covered.
+  Cargo configuration, resolving config-relative paths from the parent of the
+  `.cargo` directory as Cargo does, so editing either in place changes the key.
+  A specification reached through a discovery path this key does not model
+  would not be covered.
+- The compiler probe follows Cargo's documented selection, but a wrapper
+  (`RUSTC_WRAPPER`) or an undocumented selection path could change the compiler
+  without changing the identity the probe reads.

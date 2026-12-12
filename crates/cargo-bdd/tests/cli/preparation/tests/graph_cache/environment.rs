@@ -98,7 +98,7 @@ fn configuration_discovery_walks_the_fixture_working_directory(
     directory.create_dir_all(".cargo")?;
     directory.write(".cargo/config.toml", b"[build]\ntarget = \"spec.json\"\n")?;
     directory.write(
-        ".cargo/spec.json",
+        "spec.json",
         br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
     )?;
 
@@ -144,13 +144,14 @@ fn a_configuration_named_target_specification_is_hashed_by_content(
     // specification's contents must reach the key too.
     let scratch = scratch?;
     let directory = Dir::open_ambient_dir(fixture_root(&scratch)?, ambient_authority())?;
-    directory.write("config.toml", b"[build]\ntarget = \"spec.json\"\n")?;
+    directory.create_dir_all(".cargo")?;
+    directory.write(".cargo/config.toml", b"[build]\ntarget = \"spec.json\"\n")?;
     directory.write(
         "spec.json",
         br#"{"llvm-target":"x86_64-unknown-linux-gnu"}"#,
     )?;
     let config = fixture_root(&scratch)?
-        .join("config.toml")
+        .join(".cargo/config.toml")
         .into_std_path_buf();
     let first = specification_hashes(std::slice::from_ref(&config))?;
 

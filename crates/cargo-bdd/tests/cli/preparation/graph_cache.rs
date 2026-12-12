@@ -34,6 +34,7 @@ use std::path::Path;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use eyre::Result;
+use rstest_bdd_harness::nested_cargo;
 
 use super::budget::{Budget, Inputs};
 
@@ -93,20 +94,51 @@ impl FixtureGraph {
 
     /// Check that the graph carries the evidence admission promises.
     ///
-    /// An empty closure names no units, and metadata that does not parse
-    /// leaves the ownership regression without its independent evidence. Both
-    /// are refused wherever a graph is published or admitted.
+    /// An empty closure names no units, and metadata that does not parse or
+    /// does not resolve the fixture leaves the ownership regression without
+    /// its independent evidence. A record is refused wherever it is published
+    /// or admitted unless both halves name the fixture and its resolved
+    /// dependency nodes.
     ///
     /// # Errors
     ///
-    /// Returns the empty-closure refusal and the metadata parse error.
+    /// Returns the empty-closure refusal, the metadata parse error, and the
+    /// refusals for metadata that lacks the fixture package, a resolved graph,
+    /// the fixture node, or the fixture as the resolve root.
     pub(super) fn validate(&self) -> Result<()> {
         if self.closure.is_empty() {
             return Err(eyre::eyre!(
                 "the fixture graph closure is empty, so it names no units"
             ));
         }
-        self.metadata().map(|_| ())
+        let metadata = self.metadata()?;
+        let fixture = metadata
+            .packages
+            .iter()
+            .find(|package| package.name.as_str() == super::FIXTURE_PACKAGE)
+            .ok_or_else(|| {
+                eyre::eyre!("the cached metadata does not contain the fixture package")
+            })?;
+        let resolve = metadata
+            .resolve
+            .as_ref()
+            .ok_or_else(|| eyre::eyre!("the cached metadata has no resolved graph"))?;
+        if resolve.nodes.is_empty() {
+            return Err(eyre::eyre!(
+                "the cached metadata has an empty resolved graph"
+            ));
+        }
+        if !resolve.nodes.iter().any(|node| node.id == fixture.id) {
+            return Err(eyre::eyre!(
+                "the cached metadata does not resolve the fixture package"
+            ));
+        }
+        if resolve.root.as_ref() != Some(&fixture.id) {
+            return Err(eyre::eyre!(
+                "the cached metadata's resolve root is not the fixture package"
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -156,17 +188,40 @@ where
 ///
 /// # Errors
 ///
-/// As [`load_or_resolve`], [`utf8_root`], [`record_key`], and
-/// [`live::resolve_live`]'s errors.
+/// As [`load_or_refresh_with`]'s errors.
 pub(super) fn load_or_refresh(
     inputs: &Inputs,
     budget: Budget,
     under_nextest: bool,
 ) -> Result<FixtureGraph> {
+    load_or_refresh_with(inputs, budget, under_nextest, |environment, budget| {
+        live::resolve_live(environment, budget)
+    })
+}
+
+/// [`load_or_refresh`] with the live resolution supplied by the caller.
+///
+/// Production passes [`live::resolve_live`]. A regression supplies a fake so
+/// it can drive a cold publication, a second warm-up and a timed consumer
+/// without spawning a package-resolving Cargo.
+///
+/// # Errors
+///
+/// As [`load_or_resolve`], [`utf8_root`], [`record_key`], `resolve`, and the
+/// publication guard's errors.
+pub(super) fn load_or_refresh_with<R>(
+    inputs: &Inputs,
+    budget: Budget,
+    under_nextest: bool,
+    resolve: R,
+) -> Result<FixtureGraph>
+where
+    R: FnOnce(&nested_cargo::NestedCargoEnv, Budget) -> Result<FixtureGraph>,
+{
     let target_root = utf8_root(&inputs.1)?;
     let key = record_key(inputs)?;
     load_or_resolve(&target_root, &key, under_nextest, || {
-        let graph = live::resolve_live(&inputs.0, budget)?;
+        let graph = resolve(&inputs.0, budget)?;
         // The queries ran after the caller hashed the inputs. If an edit
         // landed in between, `graph` describes the new inputs while `key`
         // names the old ones; publishing it would let the old key later

@@ -498,7 +498,15 @@ after resolution. A reader computes `k` from its own tuple and either reads
 - `INV-key-complete`: changing any component of the input tuple changes `k`.
 - `INV-key-injective`: distinct tuples never compose the same `k`.
 - `INV-record-complete`: an admitted record has a non-empty closure and
-  metadata that parses as `cargo_metadata::Metadata`.
+  metadata that parses as `cargo_metadata::Metadata`, contains the fixture
+  package, resolves that package in a non-empty node set, and names it as the
+  resolve root.
+- `INV-config-relative`: a specification named by `build.target` in a Cargo
+  configuration is hashed from the configuration's config-relative root, the
+  parent of its `.cargo` directory.
+- `INV-compiler-selection`: the compiler probe follows Cargo's selection:
+  `CARGO_BUILD_RUSTC`, then `RUSTC`, then `build.rustc` from configuration,
+  then the compiler beside Cargo.
 - `INV-miss-policy`: a miss under Nextest returns the named remedy; a miss under
   plain `cargo test` resolves once and stores.
 - `INV-offline`: every graph query carries `--frozen` or `--locked --offline`.
@@ -570,10 +578,25 @@ after resolution. A reader computes `k` from its own tuple and either reads
   Method: named refusal tests with a raw record write that bypasses `store`.
   Rationale: the defect is a malformed artefact, which `store` validation would
   otherwise prevent; writing raw bytes is the only way to exercise admission.
-  Domain: empty closure, malformed metadata, publication refusal. Artefact:
-  `admission.rs`. Evidence: the refusal tests pass; deleting `validate` from
-  `load` or `store` fails them. Non-vacuity: the tests assert the error text
-  names the missing evidence and that a refused publication leaves no record.
+  Domain: empty closure, malformed metadata, metadata without the fixture
+  package, publication refusal. Artefact: `admission.rs`. Evidence: the refusal
+  tests pass; deleting `validate` from `load` or `store` fails them.
+  Non-vacuity: the tests assert the error text names the missing evidence and
+  that a refused publication leaves no record.
+- Obligation: `INV-config-relative`, `INV-compiler-selection`.
+  Method: named example tests with configurations at Cargo's discovery paths.
+  Rationale: the defect is a path root or a selection source, each observable
+  from the key. Domain: a specification at the config-relative root; a
+  `build.rustc` path. Artefact: `environment.rs` and `identity.rs` tests.
+  Evidence: the tests pass; resolving from the `.cargo` directory or ignoring
+  `build.rustc` fails them.
+- Obligation: production warm-up reuse (the accepted end-to-end regression).
+  Method: a fake live resolver injected into `load_or_refresh_with`, driving a
+  cold publication, a second warm-up and a timed consumer. Rationale: the
+  production loader is the code under test, and a resolver that panics proves
+  the reuse path spawns no query. Domain: cold, warm and timed phases under the
+  real family hash. Artefact: `tests/graph_cache/warmup.rs`. Evidence: the test
+  passes; removing the record between phases fails it.
 - Obligation: `INV-offline`.
   Method: command-argument assertions plus a real failure witness. Rationale:
   the flags are a contract of the command builder; the witness proves the child

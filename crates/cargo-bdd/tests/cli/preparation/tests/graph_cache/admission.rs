@@ -10,6 +10,7 @@ use rstest::rstest;
 use super::{
     super::{FixtureGraph, load, load_or_resolve, store},
     METADATA_JSON,
+    METADATA_WITHOUT_FIXTURE,
     fixture_root,
     graph,
     names,
@@ -300,6 +301,26 @@ fn recorded_metadata_that_does_not_parse_is_refused_at_admission(
 }
 
 #[rstest]
+fn recorded_metadata_without_the_fixture_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // Parseable metadata is not enough: the record must resolve the fixture
+    // the ownership regression reads. Accepting an unrelated document would
+    // let the comparison pass against the wrong graph.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(&scratch, &["rstest-bdd"], METADATA_WITHOUT_FIXTURE)?;
+
+    let error = load(root, "inputs").expect_err("metadata without the fixture must be refused");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("does not contain the fixture package"),
+        "the error must name the missing package: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
 fn publishing_an_incomplete_graph_is_refused(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {
@@ -328,6 +349,16 @@ fn publishing_an_incomplete_graph_is_refused(
     assert!(
         format!("{error:#}").contains("must parse"),
         "the refusal must name the metadata: {error:#}"
+    );
+    let unrelated = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
+    };
+    let error = store(root, "inputs", &unrelated)
+        .expect_err("metadata without the fixture must not publish");
+    assert!(
+        format!("{error:#}").contains("fixture package"),
+        "the refusal must name the missing package: {error:#}"
     );
     assert!(
         load(root, "inputs")?.is_none(),

@@ -38,7 +38,8 @@ pub(in crate::preparation) fn configuration_specifications(
 ///
 /// A value that names an existing file is a specification; a target triple
 /// names no file and contributes nothing. Paths are resolved against the
-/// configuration's own directory, which is Cargo's rule for path values.
+/// parent of the configuration's `.cargo` directory, which is Cargo's rule for
+/// config-relative values.
 ///
 /// # Errors
 ///
@@ -56,12 +57,12 @@ pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Resul
         };
         for specification in target_values(target) {
             let path = Path::new(specification);
-            let resolved = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                config
-                    .parent()
-                    .map_or_else(|| path.to_path_buf(), |parent| parent.join(path))
+            // Cargo resolves a config-relative path from the parent of the
+            // directory holding the configuration, two levels above the file.
+            let base = config.parent().and_then(Path::parent);
+            let resolved = match (path.is_absolute(), base) {
+                (true, _) | (false, None) => path.to_path_buf(),
+                (false, Some(base)) => base.join(path),
             };
             if resolved.is_file() {
                 hashes.push(nested_cargo::input_hash(&[resolved])?);

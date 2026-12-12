@@ -3,9 +3,11 @@
 //! A graph key that names only files and environment variables can admit a
 //! closure resolved by a compiler selected some other way: a `rustup` default
 //! change sets no build variable, and a compiler replaced in place at a fixed
-//! `RUSTC` path keeps the path unchanged. Both probes are therefore run, in
-//! the fixture build's working directory and environment, and their `-vV`
-//! identities join the key.
+//! path keeps the path unchanged. Both probes are therefore run, in the
+//! fixture build's working directory and environment, and their `-vV`
+//! identities join the key. The compiler probe resolves the same selection
+//! Cargo does: `CARGO_BUILD_RUSTC`, then `RUSTC`, then `build.rustc` from the
+//! discovered configuration, and finally the compiler beside Cargo.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -23,7 +25,9 @@ use super::super::super::fixture_dir;
 const CARGO: &str = "cargo";
 /// The compiler probe's label and conventional program name.
 const RUSTC: &str = "rustc";
-/// The variable that selects the compiler the nested build invokes.
+/// The modern variable that selects the compiler the nested build invokes.
+const CARGO_BUILD_RUSTC_KEY: &str = "CARGO_BUILD_RUSTC";
+/// The legacy variable that selects the compiler the nested build invokes.
 const RUSTC_KEY: &str = "RUSTC";
 /// Wall-clock bound on one `-vV` probe.
 ///
@@ -41,7 +45,7 @@ pub(in crate::preparation) fn toolchain_identity(
     environment: &nested_cargo::NestedCargoEnv,
 ) -> Result<String> {
     let cargo = probe(CARGO, Path::new(env!("CARGO")), environment)?;
-    let rustc = probe(RUSTC, &compiler_program(environment), environment)?;
+    let rustc = probe(RUSTC, &compiler_program(environment)?, environment)?;
     Ok(format!("{CARGO}: {cargo}\n{RUSTC}: {rustc}"))
 }
 
@@ -92,17 +96,65 @@ fn probe(
     Ok(kept.join(" "))
 }
 
-/// The compiler the nested build invokes.
+/// The compiler the nested build invokes, resolved as Cargo resolves it.
 ///
-/// `RUSTC` wins when the child environment sets it, resolved like Cargo does.
-/// Otherwise the compiler shipped beside `env!("CARGO")` is used, falling back
-/// to the bare program name for an installation that keeps it elsewhere.
-fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> PathBuf {
-    environment
-        .get(RUSTC_KEY)
-        .map_or_else(adjacent_compiler, |configured| {
-            resolve_compiler_path(configured, &fixture_dir())
-        })
+/// The environment's `CARGO_BUILD_RUSTC` is Cargo's modern override and wins
+/// over the legacy `RUSTC`. A configuration's `build.rustc` is consulted next,
+/// and the compiler shipped beside `env!("CARGO")` is the fallback, with the
+/// bare program name for an installation that keeps it elsewhere.
+///
+/// # Errors
+///
+/// Returns the configuration discovery, read or parse error.
+fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> Result<PathBuf> {
+    let configured = environment
+        .get(CARGO_BUILD_RUSTC_KEY)
+        .or_else(|| environment.get(RUSTC_KEY));
+    match configured {
+        Some(configured) => Ok(resolve_compiler_path(configured, &fixture_dir())),
+        None => Ok(match configured_compiler()? {
+            Some(configured) => configured,
+            None => adjacent_compiler(),
+        }),
+    }
+}
+
+/// The compiler named by `build.rustc` in the discovered configuration.
+///
+/// The nearest configuration that names one wins, matching Cargo's merge
+/// order. A relative value is resolved from the parent of the configuration's
+/// `.cargo` directory, which is Cargo's rule for config-relative paths.
+///
+/// # Errors
+///
+/// Returns the configuration discovery, read or parse error.
+fn configured_compiler() -> Result<Option<PathBuf>> {
+    let configs = nested_cargo::cargo_config_inputs_from(&crate::workspace_root(), &fixture_dir())
+        .wrap_err("discovering Cargo configuration for the compiler")?;
+    for config in configs {
+        let text = std::fs::read_to_string(&config)
+            .wrap_err_with(|| format!("reading Cargo configuration {}", config.display()))?;
+        let value: toml::Value = toml::from_str(&text)
+            .wrap_err_with(|| format!("parsing Cargo configuration {}", config.display()))?;
+        let Some(configured) = value
+            .get("build")
+            .and_then(|build| build.get("rustc"))
+            .and_then(toml::Value::as_str)
+        else {
+            continue;
+        };
+        let Some(base) = config.parent().and_then(Path::parent) else {
+            continue;
+        };
+        let path = Path::new(configured);
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            base.join(path)
+        };
+        return Ok(Some(resolved));
+    }
+    Ok(None)
 }
 
 /// The compiler shipped beside `env!("CARGO")`, or its bare program name.

@@ -30,6 +30,8 @@ mod composition;
 mod environment;
 #[path = "graph_cache/key.rs"]
 mod key;
+#[path = "graph_cache/warmup.rs"]
+mod warmup;
 
 /// A fallible scratch directory shared by the cases.
 ///
@@ -60,6 +62,28 @@ fn fixture_root(scratch: &tempfile::TempDir) -> eyre::Result<&Utf8Path> {
 /// prints, so a placeholder would exercise the refusal rather than the
 /// admission these fixtures exist to support.
 const METADATA_JSON: &str = concat!(
+    r#"{"packages":[{"name":"rstest-bdd-cli-fixture","version":"0.0.0","#,
+    r#""id":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0","source":null,"#,
+    r#""description":null,"dependencies":[],"license":null,"license_file":null,"#,
+    r#""targets":[{"name":"rstest-bdd-cli-fixture","kind":["lib"],"#,
+    r#""crate_types":["lib"],"required-features":[],"src_path":"/fixture/src/lib.rs","#,
+    r#""edition":"2021"}],"features":{},"manifest_path":"/fixture/Cargo.toml","#,
+    r#""categories":[],"keywords":[],"readme":null,"repository":null,"homepage":null,"#,
+    r#""documentation":null,"edition":"2021","metadata":null,"links":null,"#,
+    r#""publish":null,"default_run":null}],"#,
+    r#""workspace_members":["path+file:///fixture#rstest-bdd-cli-fixture@0.0.0"],"#,
+    r#""resolve":{"nodes":[{"id":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0","#,
+    r#""deps":[],"dependencies":[],"features":[]}],"#,
+    r#""root":"path+file:///fixture#rstest-bdd-cli-fixture@0.0.0"},"#,
+    r#""workspace_root":"/fixture","target_directory":"/fixture/target","#,
+    r#""build_directory":null,"version":1}"#
+);
+
+/// A parseable metadata document that does not describe the fixture.
+///
+/// Admission must refuse it: parsing alone is not evidence that the resolved
+/// graph belongs to the fixture the ownership regression reads.
+const METADATA_WITHOUT_FIXTURE: &str = concat!(
     r#"{"packages":[],"workspace_members":[],"resolve":null,"#,
     r#""workspace_root":"/fixture","target_directory":"/fixture/target","#,
     r#""build_directory":null,"version":1}"#
