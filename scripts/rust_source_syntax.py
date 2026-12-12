@@ -138,12 +138,13 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
 
 def _is_path_start(code: str, start: int) -> bool:
     """Return whether the segment at *start* begins a path, not a sub-path."""
-    if start == 0:
+    path_start = start - 2 if code[max(0, start - 2) : start] == "r#" else start
+    if path_start == 0:
         return True
-    if code[max(0, start - 2) : start] == "::":
-        prior = start - 3
+    if code[max(0, path_start - 2) : path_start] == "::":
+        prior = path_start - 3
         return prior < 0 or not is_identifier_char(code[prior])
-    return not (code[start - 1].isalnum() or code[start - 1] in "_#")
+    return not (code[path_start - 1].isalnum() or code[path_start - 1] in "_#")
 
 
 def _first_token(text: str) -> str | None:
