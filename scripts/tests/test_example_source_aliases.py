@@ -39,7 +39,9 @@ from example_alias_cases import (
     RENAMED_ATTRIBUTE_SOURCE,
     RENAMED_SCENARIO_MACRO_SOURCE,
     SUPER_ALIAS_SOURCE,
+    SUPER_CHAIN_ALIAS_SOURCE,
     TRANSITIVE_ALIAS_SOURCE,
+    UNICODE_ALIAS_SOURCE,
 )
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 
@@ -209,6 +211,18 @@ REJECTING_ALIAS_CASES = [
         IMPLICIT_PRELUDE_ROOT_SOURCE,
         "crate root",
         "an unrenamed prelude import must let a later rebinding select the source",
+    ),
+    RejectingAliasCase(
+        "super-chain-alias",
+        SUPER_CHAIN_ALIAS_SOURCE,
+        "crate root",
+        "a repeated super qualifier must still seed the rebinding",
+    ),
+    RejectingAliasCase(
+        "unicode-alias",
+        UNICODE_ALIAS_SOURCE,
+        "crate root",
+        "a non-ASCII alias must select the source",
     ),
     RejectingAliasCase(
         "facade-alias-use",

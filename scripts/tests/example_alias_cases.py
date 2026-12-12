@@ -277,3 +277,23 @@ use self::{scenario as check};
 #[check("a step")]
 fn a_step() {}
 """
+
+SUPER_CHAIN_ALIAS_SOURCE = """\
+use rstest_bdd::given;
+
+mod inner {
+    mod deeper {
+        use super::super::given as arrange;
+
+        #[arrange("a step")]
+        fn a_step() {}
+    }
+}
+"""
+
+UNICODE_ALIAS_SOURCE = """\
+use rstest_bdd::given as préparer;
+
+#[préparer("a step")]
+fn a_step() {}
+"""

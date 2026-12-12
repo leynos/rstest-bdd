@@ -185,9 +185,19 @@ def _is_path_owner(code: str, index: int) -> bool:
     start = index
     while start >= 0 and is_identifier_char(code[start]):
         start -= 1
-    raw = start >= 1 and code[start] == "#" and code[start - 1] == "r"
+    if _is_raw_prefix(code, start):
+        return True
+    if start >= 0 and code[start] == "'":
+        # A lifetime such as `'a` is not a path segment; `&'a ::facade` is
+        # an absolute path.
+        return False
     word = code[start + 1 : index + 1]
-    return raw or word in _PATH_OWNER_KEYWORDS or word not in _KEYWORDS
+    return word in _PATH_OWNER_KEYWORDS or word not in _KEYWORDS
+
+
+def _is_raw_prefix(code: str, index: int) -> bool:
+    """Return whether *index* points just past a raw identifier's ``r#``."""
+    return index >= 1 and code[index] == "#" and code[index - 1] == "r"
 
 
 def _inherits_group_prefix(code: str, start: int) -> bool:

@@ -316,3 +316,8 @@ CFG_ATTR_MULTI_SOURCE = """\
 #[cfg_attr(test, allow(dead_code), given("a step"))]
 fn a_step() {}
 """
+
+CFG_ATTR_RAW_SOURCE = """\
+#[r#cfg_attr(test, rstest_bdd::given("a value"))]
+fn value() {}
+"""

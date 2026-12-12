@@ -17,15 +17,18 @@ from rust_use_trees import reaches_prelude
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+# A Rust identifier, approximated with Python's Unicode word characters so an
+# alias such as `préparer` is captured as well as an ASCII one.
+IDENTIFIER = r"(?:[^\W\d]|_)\w*"
 # The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
 # member names `self` instead of repeating the crate.
-GROUPED_SELF_ALIAS = re.compile(r"^self\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b")
+GROUPED_SELF_ALIAS = re.compile(rf"^self\s+as\s+(?:r#)?({IDENTIFIER})\b")
 # A step attribute imported under its own name or another name, such as
 # `use rstest_bdd::given;`, `use rstest_bdd::given as setup;`, or the grouped
 # form. Seeding the plain name lets a later `use given as setup;` rebind it.
 STEP_MEMBER = re.compile(
-    r"^(scenarios|scenario|given|when|then)\b"
-    r"(?:\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*))?"
+    rf"^(scenarios|scenario|given|when|then)\b"
+    rf"(?:\s+as\s+(?:r#)?({IDENTIFIER}))?"
 )
 
 
@@ -135,11 +138,11 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     renamed = (
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
-            r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
+            rf"(?:r#)?({IDENTIFIER})\b"
         ),
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{[^}]*"
-            r"\bself\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
+            rf"\bself\s+as\s+(?:r#)?({IDENTIFIER})\b"
         ),
     )
     aliases = {
@@ -169,9 +172,9 @@ def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
     return re.compile(
         rf"\b(?:use|extern\s+crate)\s+{group}(?:::)?\s*"
-        rf"(?:(?:self|super|crate)\s*::\s*{group})?"
+        rf"(?:(?:self|super|crate)\s*::\s*)*{group}"
         rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
-        r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
+        rf"(?:r#)?({IDENTIFIER})\b"
     )
 
 
