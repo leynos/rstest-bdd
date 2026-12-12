@@ -9,8 +9,17 @@ the result to collect only module-scope items.
 """
 
 import re
+import typing as typ
 
 RAW_STRING_RE = re.compile(r"(?:b|c)?r(?P<hashes>#{0,255})\"")
+
+
+class CommentState(typ.NamedTuple):
+    """Position and nesting depth while masking a block comment."""
+
+    index: int
+    depth: int
+    line: int
 
 
 def mask_source(text: str) -> str:
@@ -65,31 +74,33 @@ def _mask_block_comment(
     chars: list[str], text: str, start: int, block_lines: set[int]
 ) -> int:
     """Blank a possibly nested block comment, returning the next index."""
-    index = start
-    depth = 0
-    length = len(text)
-    line = text.count("\n", 0, start)
-    block_lines.add(line)
-    while index < length:
-        if text.startswith("/*", index):
-            depth += 1
-            chars[index] = chars[index + 1] = " "
-            index += 2
-        elif text.startswith("*/", index):
-            depth -= 1
-            chars[index] = chars[index + 1] = " "
-            index += 2
-        else:
-            if text[index] == "\n":
-                line += 1
-                if depth:
-                    block_lines.add(line)
-            else:
-                chars[index] = " "
-            index += 1
-        if depth == 0:
+    state = CommentState(index=start, depth=0, line=text.count("\n", 0, start))
+    block_lines.add(state.line)
+    while state.index < len(text):
+        state = _step_comment(chars, text, state, block_lines)
+        if state.depth == 0:
             break
-    return index
+    return state.index
+
+
+def _step_comment(
+    chars: list[str], text: str, state: CommentState, block_lines: set[int]
+) -> CommentState:
+    """Consume one token of a block comment, returning the updated state."""
+    index = state.index
+    if text.startswith("/*", index):
+        chars[index] = chars[index + 1] = " "
+        return CommentState(index + 2, state.depth + 1, state.line)
+    if text.startswith("*/", index):
+        chars[index] = chars[index + 1] = " "
+        return CommentState(index + 2, state.depth - 1, state.line)
+    if text[index] == "\n":
+        state = CommentState(index + 1, state.depth, state.line + 1)
+        if state.depth:
+            block_lines.add(state.line)
+        return state
+    chars[index] = " "
+    return CommentState(index + 1, state.depth, state.line)
 
 
 def _mask_raw_string(
@@ -135,22 +146,31 @@ def _mask_char(chars: list[str], text: str, start: int) -> int:
     if after >= length:
         return length
     if text[after] == "\\":
-        index = after
-        while index < length:
-            if text[index] == "\\":
-                index += 2
-                continue
-            if text[index] == "'":
-                for position in range(start, index + 1):
-                    chars[position] = " "
-                return index + 1
-            index += 1
-        return length
+        end = _closing_quote(text, after)
+        if end is None:
+            return length
+        for position in range(start, end + 1):
+            chars[position] = " "
+        return end + 1
     if after + 1 < length and text[after + 1] == "'":
         chars[start] = chars[after] = chars[after + 1] = " "
         return after + 2
     # A lifetime such as `'a`; it contains no brace and needs no masking.
     return after
+
+
+def _closing_quote(text: str, start: int) -> int | None:
+    """Return the index of the quote closing an escaped character literal."""
+    index = start
+    length = len(text)
+    while index < length:
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == "'":
+            return index
+        index += 1
+    return None
 
 
 def brace_delta(masked_line: str) -> int:

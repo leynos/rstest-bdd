@@ -119,9 +119,29 @@ def find_definition(
         return None
     seen.add(key)
     functions, reexports = parse_source(source)
+    item = _matching_function(functions, requested_name)
+    if item is not None:
+        return item
+    return _reexported_definition(crate_src, reexports, requested_name, seen)
+
+
+def _matching_function(
+    functions: list[FunctionItem], requested_name: str
+) -> FunctionItem | None:
+    """Return the visible function named *requested_name*, if present."""
     for item in functions:
         if item.name == requested_name and not item.is_hidden:
             return item
+    return None
+
+
+def _reexported_definition(
+    crate_src: Path,
+    reexports: list[ReExport],
+    requested_name: str,
+    seen: set[tuple[Path, str]],
+) -> FunctionItem | None:
+    """Return the first definition reached through *reexports*."""
     for reexport in reexports:
         item = _reexported_item(crate_src, reexport, requested_name, seen)
         if item is not None:
