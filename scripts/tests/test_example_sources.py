@@ -7,18 +7,21 @@ from check_example_imports import check_example_imports
 from example_import_cases import (
     ABSOLUTE_ATTRIBUTE_SOURCE,
     BRACED_PRELUDE_SOURCE,
+    CFG_ATTR_SOURCE,
     COMMENTED_PRELUDE_SOURCE,
     CRATE_ROOT_SOURCE,
     DRIVER_SOURCE,
     FACADE_MANIFEST,
     GROUPED_PRELUDE_SOURCE,
     GROUPED_ROOT_MEMBER_SOURCE,
+    INTERIOR_PATH_SOURCE,
     MACROS_ONLY_SOURCE,
     MACROS_SOURCE,
     NO_FACADE_SOURCE,
     PRELUDE_SOURCE,
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
+    QUALIFIED_PRELUDE_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
     SCENARIO_MACRO_SOURCE,
     SPACED_PRELUDE_SOURCE,
@@ -62,6 +65,12 @@ SOURCE_REACH_CASES = [
         {"tests/steps.rs": CRATE_ROOT_SOURCE},
         "crate root",
         "the root import should fail",
+    ),
+    SourceReachCase(
+        "cfg-attr",
+        {"tests/steps.rs": CFG_ATTR_SOURCE},
+        "crate root",
+        "a step attribute inside cfg_attr should be reported",
     ),
     SourceReachCase(
         "grouped-root-member",
@@ -284,3 +293,51 @@ def test_reports_a_source_scan_that_found_nothing(tmp_path: Path) -> None:
     assert any(
         "the source rule checked nothing" in violation for violation in violations
     ), "the source half should report an empty scan"
+
+
+def test_reports_a_qualified_prelude_attribute_without_an_import(
+    tmp_path: Path,
+) -> None:
+    """A qualified path is not the required prelude import."""
+    write_example(
+        tmp_path,
+        "qualified-prelude-attribute",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": QUALIFIED_PRELUDE_ATTRIBUTE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "only a `use` declaration imports the prelude"
+    )
+
+
+def test_accepts_an_interior_module_named_like_the_facade(
+    tmp_path: Path,
+) -> None:
+    """An interior path segment is not a reach into the facade crate."""
+    write_example(
+        tmp_path,
+        "interior-module",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": INTERIOR_PATH_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "`support::rstest_bdd::helper()` does not reach the facade"
+    )
+
+
+def test_reports_an_undecodable_source(tmp_path: Path) -> None:
+    """An unreadable source is reported rather than raising."""
+    crate = tmp_path / "examples" / "undecodable"
+    (crate / "tests").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text(FACADE_MANIFEST, encoding="utf-8")
+    (crate / "tests" / "broken.rs").write_bytes(b"\xff\xfe")
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("could not be read" in violation for violation in violations), (
+        "the unreadable source should be named in the report"
+    )

@@ -6,6 +6,7 @@ import pytest
 from check_example_imports import check_example_imports
 from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
+    ALIASED_GLOB_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
     GLOB_REBIND_SOURCE,
@@ -22,6 +23,8 @@ from example_alias_cases import (
     PRELUDE_MODULE_ALIAS_SOURCE,
     QUALIFIED_REBIND_SOURCE,
     RAW_ATTRIBUTE_SOURCE,
+    RAW_DESTINATION_SOURCE,
+    RAW_FACADE_DESTINATION_SOURCE,
     RAW_MEMBER_SOURCE,
     RAW_PRELUDE_SOURCE,
     REBOUND_ALIAS_SOURCE,
@@ -163,6 +166,24 @@ REJECTING_ALIAS_CASES = [
         GLOB_REBIND_SOURCE,
         "crate root",
         "a glob-imported name rebound as an alias must not hide the root import",
+    ),
+    RejectingAliasCase(
+        "raw-destination",
+        RAW_DESTINATION_SOURCE,
+        "crate root",
+        "`use rstest_bdd::given as r#setup;` should be reported",
+    ),
+    RejectingAliasCase(
+        "raw-facade-destination",
+        RAW_FACADE_DESTINATION_SOURCE,
+        "facade as `bdd`",
+        "`use rstest_bdd as r#bdd;` should be reported",
+    ),
+    RejectingAliasCase(
+        "aliased-glob",
+        ALIASED_GLOB_SOURCE,
+        "facade as `bdd`",
+        "an aliased prelude glob must seed the step names",
     ),
     RejectingAliasCase(
         "facade-alias-import",

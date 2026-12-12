@@ -25,7 +25,8 @@ import re
 from pathlib import Path
 
 from example_aliases import facade_aliases, imported_step_aliases
-from rust_source_syntax import code_only, crate_root_reach, reaches_prelude
+from rust_source_blanking import code_only
+from rust_source_syntax import crate_root_reach, reaches_prelude
 
 EXAMPLES = Path("examples")
 FACADE_CRATE = "rstest-bdd"
@@ -39,6 +40,13 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 # alias reaches the facade is decided by the rules below.
 STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+    r"(?:scenarios|scenario|given|when|then)\b"
+)
+# A step attribute applied conditionally, such as
+# `#[cfg_attr(all(), given("a step"))]`. The attribute path sits inside the
+# `cfg_attr` argument rather than immediately after `#[`.
+CFG_ATTR_STEP_PATH = re.compile(
+    r"#\s*\[\s*cfg_attr\s*\([^\]]*(?:r#)?"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
 # The function-like form of the bulk macro, which a source may invoke without
@@ -127,7 +135,10 @@ def _is_in_scope_code(code: str) -> bool:
 
 def _writes_step_attribute(code: str) -> bool:
     """Return whether *code* writes a step attribute under any bound name."""
-    if STEP_ATTRIBUTE_PATH.search(code) is not None:
+    if (
+        STEP_ATTRIBUTE_PATH.search(code) is not None
+        or CFG_ATTR_STEP_PATH.search(code) is not None
+    ):
         return True
     return any(
         re.search(
@@ -168,11 +179,17 @@ def step_attribute_sources(root: Path) -> list[Path]:
     list[Path]
         The in-scope sources, sorted by path.
     """
-    return [
-        path
-        for path in source_files(root)
-        if is_in_scope(path.read_text(encoding="utf-8"))
-    ]
+    sources: list[Path] = []
+    for path in source_files(root):
+        try:
+            source = path.read_text(encoding="utf-8")
+        except OSError, UnicodeError:
+            # The source check reports unreadable files; listing them here
+            # would only duplicate that report.
+            continue
+        if is_in_scope(source):
+            sources.append(path)
+    return sources
 
 
 def _reach_violations(path: Path, code: str) -> list[str]:
@@ -339,7 +356,7 @@ def source_violations(root: Path) -> list[str]:
     for path in source_files(root):
         try:
             source = path.read_text(encoding="utf-8")
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
             violations.append(f"{path}: could not be read: {error}")
             continue
         code = code_only(source)

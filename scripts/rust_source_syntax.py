@@ -1,47 +1,14 @@
-"""Read the small slice of Rust syntax the example policy needs.
+"""Read the use trees and facade paths of Rust source.
 
-The example checker matches textual paths, so a prelude import mentioned in a
-comment or a string must not satisfy its rule, and a crate-root path written
-there must not break it. :func:`code_only` blanks both while preserving line
-structure. :func:`reaches_prelude` and :func:`crate_root_reach` then classify
-the paths written after a given crate root, judging each member of a grouped
-use tree separately: ``use rstest_bdd::{prelude::when, given};`` imports the
-prelude *and* a crate-root item, and the crate-root item must still be
-reported.
+The example checker asks two questions of blanked source: does a ``use``
+declaration import the facade's prelude, and does a path reach the facade
+crate root outside it? This module answers both, including grouped use trees,
+aliases of the facade, and raw or absolute paths.
 """
 
 import re
-import typing as typ
 
-if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
-# One character-literal body followed by its closing quote: an escaped
-# character (including a Unicode escape) or one ordinary character.
-_CHAR_LITERAL = re.compile(r"(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'")
-
-
-def code_only(source: str) -> str:
-    """
-    Return *source* with comments and string or character literals blanked.
-
-    Parameters
-    ----------
-    source : str
-        The text of one Rust source file.
-
-    Returns
-    -------
-    str
-        *source* with the contents of line comments, block comments, string
-        literals, raw string literals and character literals replaced by
-        spaces. Newlines are preserved so reports keep their line structure.
-    """
-    chars = list(source)
-    index = 0
-    while index < len(source):
-        index = _blank_next(chars, source, index)
-    return "".join(chars)
+from rust_source_blanking import is_identifier_char
 
 
 def reaches_prelude(code: str, root_prefix: str) -> bool:
@@ -59,14 +26,19 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
     Returns
     -------
     bool
-        ``True`` when a path names ``prelude`` directly or when one member of
-        a grouped use tree sits under the prelude.
+        ``True`` when a ``use`` declaration imports the prelude, directly or
+        through one member of a grouped use tree. A qualified path outside a
+        ``use`` declaration is not an import.
     """
-    for rest in _paths_after_root(code, root_prefix):
+    pattern = re.compile(
+        rf"\buse\s+(?:\{{[^}}]*)?(?:::)?\s*{re.escape(root_prefix)}\s*::"
+    )
+    for match in pattern.finditer(code):
+        rest = code[match.end() :].lstrip()
         if rest.startswith("{"):
             body = group_body(rest)
             if body is not None and any(
-                _member_is_prelude(m) for m in group_members(body)
+                _member_is_prelude(member) for member in group_members(body)
             ):
                 return True
         elif _first_token(rest) == "prelude":
@@ -156,10 +128,22 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
     pattern = re.compile(rf"\b{re.escape(root_prefix)}\s*::")
     paths: list[tuple[re.Match[str], str, int]] = []
     for match in pattern.finditer(code):
+        if not _is_path_start(code, match.start()):
+            continue
         after = code[match.end() :]
         trimmed = after.lstrip()
         paths.append((match, trimmed, match.end() + len(after) - len(trimmed)))
     return paths
+
+
+def _is_path_start(code: str, start: int) -> bool:
+    """Return whether the segment at *start* begins a path, not a sub-path."""
+    if start == 0:
+        return True
+    if code[max(0, start - 2) : start] == "::":
+        prior = start - 3
+        return prior < 0 or not is_identifier_char(code[prior])
+    return not (code[start - 1].isalnum() or code[start - 1] in "_#")
 
 
 def _first_token(text: str) -> str | None:
@@ -258,136 +242,3 @@ def _path_end(rest: str, token_start: int, *, group: bool) -> int:
         return token_start + (close + 1 if close != -1 else 0)
     token = _first_token(rest)
     return token_start + (len(token) if token else 0)
-
-
-def _blank(chars: list[str], start: int, end: int) -> None:
-    """Blank ``chars[start:end]`` without removing newlines."""
-    for index in range(start, end):
-        if chars[index] != "\n":
-            chars[index] = " "
-
-
-def _blank_line_comment(chars: list[str], source: str, start: int) -> int:
-    """Blank a line comment beginning at *start* and return the next index."""
-    end = source.find("\n", start)
-    if end == -1:
-        end = len(source)
-    _blank(chars, start, end)
-    return end
-
-
-def _blank_block_comment(chars: list[str], source: str, start: int) -> int:
-    """Blank a possibly nested block comment and return the next index."""
-    depth = 1
-    index = start + 2
-    while index < len(source) and depth:
-        if source.startswith("/*", index):
-            depth += 1
-            index += 2
-        elif source.startswith("*/", index):
-            depth -= 1
-            index += 2
-        else:
-            index += 1
-    _blank(chars, start, index)
-    return index
-
-
-def _blank_quoted(chars: list[str], source: str, start: int, quote: str) -> int:
-    """Blank a quoted literal beginning at *start* and return the next index."""
-    _blank(chars, start, start + 1)
-    index = start + 1
-    while index < len(source):
-        if source[index] == "\\":
-            _blank(chars, index, min(index + 2, len(source)))
-            index += 2
-        elif source[index] == quote:
-            _blank(chars, index, index + 1)
-            return index + 1
-        else:
-            _blank(chars, index, index + 1)
-            index += 1
-    return index
-
-
-def _is_char_literal(source: str, index: int) -> bool:
-    """Return whether the quote at *index* opens a character literal."""
-    return _CHAR_LITERAL.match(source, index + 1) is not None
-
-
-def _is_identifier_char(char: str) -> bool:
-    """Return whether *char* may appear in a Rust identifier."""
-    return char.isalnum() or char == "_"
-
-
-def _raw_prefix_length(source: str, index: int) -> int:
-    """Return the length of the raw-string prefix at *index*, or zero."""
-    if source.startswith(("br", "cr"), index):
-        return 2
-    if source.startswith("r", index):
-        return 1
-    return 0
-
-
-def _is_raw_string_start(source: str, index: int) -> bool:
-    """Return whether a raw string literal begins at *index*."""
-    prefix_length = _raw_prefix_length(source, index)
-    if not prefix_length:
-        return False
-    if index and _is_identifier_char(source[index - 1]):
-        return False
-    cursor = index + prefix_length
-    while cursor < len(source) and source[cursor] == "#":
-        cursor += 1
-    return cursor < len(source) and source[cursor] == '"'
-
-
-def _blank_raw_string(chars: list[str], source: str, start: int) -> int:
-    """Blank a raw string literal and return the index after its closing hash."""
-    prefix_length = _raw_prefix_length(source, start)
-    cursor = start + prefix_length
-    hashes = 0
-    while cursor < len(source) and source[cursor] == "#":
-        hashes += 1
-        cursor += 1
-    cursor += 1  # opening quote
-    closer = '"' + "#" * hashes
-    end = source.find(closer, cursor)
-    end = len(source) if end == -1 else end + len(closer)
-    _blank(chars, start, end)
-    return end
-
-
-def _blank_double_quoted(chars: list[str], source: str, index: int) -> int:
-    """Blank a double-quoted literal and return the next index."""
-    return _blank_quoted(chars, source, index, '"')
-
-
-def _blank_char_literal(chars: list[str], source: str, index: int) -> int:
-    """Blank a character literal and return the next index."""
-    return _blank_quoted(chars, source, index, "'")
-
-
-# Ordered detectors and blankers. The comment checks must precede the quote
-# checks, and the raw-string detector must precede the plain quote check.
-_BLANKERS: tuple[
-    tuple[cabc.Callable[[str, int], bool], cabc.Callable[[list[str], str, int], int]],
-    ...,
-] = (
-    (lambda source, index: source.startswith("//", index), _blank_line_comment),
-    (lambda source, index: source.startswith("/*", index), _blank_block_comment),
-    (_is_raw_string_start, _blank_raw_string),
-    (lambda source, index: source[index] == '"', _blank_double_quoted),
-    (
-        lambda source, index: source[index] == "'" and _is_char_literal(source, index),
-        _blank_char_literal,
-    ),
-)
-
-
-def _blank_next(chars: list[str], source: str, index: int) -> int:
-    """Blank the construct at *index* and return the next position."""
-    for matches, blanker in _BLANKERS:
-        if matches(source, index):
-            return blanker(chars, source, index)
-    return index + 1

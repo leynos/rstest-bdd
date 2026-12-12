@@ -22,13 +22,13 @@ if typ.TYPE_CHECKING:
 
 # The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
 # member names `self` instead of repeating the crate.
-GROUPED_SELF_ALIAS = re.compile(r"^self\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+GROUPED_SELF_ALIAS = re.compile(r"^self\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b")
 # A step attribute imported under its own name or another name, such as
 # `use rstest_bdd::given;`, `use rstest_bdd::given as setup;`, or the grouped
 # form. Seeding the plain name lets a later `use given as setup;` rebind it.
 STEP_MEMBER = re.compile(
     r"^(scenarios|scenario|given|when|then)\b"
-    r"(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?"
+    r"(?:\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*))?"
 )
 # The names a prelude import makes available. A glob imports all of them, so
 # a later `use given as setup;` can rebind one the members never spell out.
@@ -93,7 +93,7 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         for member in facade_members(code, prefix)
         for alias in _step_aliases_in(member)
     }
-    if reaches_prelude(code, root_prefix):
+    if any(reaches_prelude(code, prefix) for prefix in prefixes):
         seed.update(KNOWN_STEP_NAMES)
     return _closure(seed, lambda prefix: _step_rebindings(code, prefix))
 
@@ -139,11 +139,11 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     patterns = (
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
-            r"([A-Za-z_][A-Za-z0-9_]*)\b"
+            r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
         re.compile(
             base + r"\s*::\s*(?:r#)?prelude\s*::\s*\{[^}]*\bself\s+as\s+"
-            r"([A-Za-z_][A-Za-z0-9_]*)\b"
+            r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
     )
     return {match.group(1) for pattern in patterns for match in pattern.finditer(code)}
@@ -160,7 +160,7 @@ def _rebinding_pattern(root_prefix: str) -> re.Pattern[str]:
     return re.compile(
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
         rf"(?:(?:self|super|crate)\s*::\s*)?(?:r#)?{re.escape(root_prefix)}"
-        r"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b"
+        r"\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
     )
 
 
