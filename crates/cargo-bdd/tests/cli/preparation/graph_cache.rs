@@ -49,7 +49,7 @@ mod record;
 mod validate;
 
 pub(super) use live::{CargoQueries, GraphQueries, resolve_live_with};
-pub(super) use record::{load, record_key, store};
+pub(super) use record::{load, record_key, record_key_within, store};
 
 /// One target Cargo resolved, and the cfg set it applied.
 ///
@@ -224,14 +224,14 @@ where
     R: FnOnce(&nested_cargo::NestedCargoEnv, Budget) -> Result<FixtureGraph>,
 {
     let target_root = utf8_root(&inputs.1)?;
-    let key = record_key(inputs)?;
+    let key = record_key_within(inputs, budget.deadline)?;
     load_or_resolve(&target_root, &key, under_nextest, || {
         let graph = resolve(&inputs.0, budget)?;
         // The queries ran after the caller hashed the inputs. If an edit
         // landed in between, `graph` describes the new inputs while `key`
         // names the old ones; publishing it would let the old key later
         // admit the wrong graph. Recompute before the store below.
-        record::ensure_key_stable(&key, inputs)?;
+        record::ensure_key_stable(&key, inputs, budget.deadline)?;
         Ok(graph)
     })
 }

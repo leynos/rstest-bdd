@@ -98,14 +98,9 @@ enum UnitKind {
 /// The package ids reachable from `root` through the selected-target edges.
 fn selected_ids(root: &PackageId, selection: &Selection) -> BTreeSet<PackageId> {
     let mut seen = BTreeSet::new();
-    let mut pending = Vec::new();
-    if selection.targets.is_empty() {
-        pending.push((root.clone(), UnitKind::Host));
-    } else {
-        for index in 0..selection.targets.len() {
-            pending.push((root.clone(), UnitKind::Target(index)));
-        }
-    }
+    let mut pending: Vec<(PackageId, UnitKind)> = (0..selection.targets.len())
+        .map(|index| (root.clone(), UnitKind::Target(index)))
+        .collect();
     while let Some((id, kind)) = pending.pop() {
         if seen.insert((id.clone(), kind)) {
             queue_selected(&id, kind, selection, &mut pending);

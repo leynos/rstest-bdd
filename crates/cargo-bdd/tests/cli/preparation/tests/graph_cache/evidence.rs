@@ -17,6 +17,10 @@ use super::{
     write_raw,
 };
 
+#[path = "evidence/gates.rs"]
+mod gates;
+#[path = "evidence/host.rs"]
+mod host;
 #[path = "evidence/publish.rs"]
 mod publish;
 #[path = "evidence/selected.rs"]
@@ -293,6 +297,77 @@ fn an_omitted_unconditional_registry_dependency_is_refused_at_admission(
     assert!(
         text.contains("a package the selected target resolves"),
         "the error must name the omitted dependency: {text}"
+    );
+    Ok(())
+}
+
+/// A metadata document whose legacy and resolved dependency lists disagree.
+fn metadata_with_disagreeing_dependency_lists() -> eyre::Result<String> {
+    let fixture = crate::preparation::FIXTURE_PACKAGE;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&metadata_with(&["rstest-bdd", "serde"]))?;
+    let nodes = value
+        .get_mut("resolve")
+        .and_then(|resolve| resolve.get_mut("nodes"))
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
+    for node in nodes {
+        if node.get("id").and_then(serde_json::Value::as_str) != Some(&package_id(fixture)) {
+            continue;
+        }
+        if let Some(object) = node.as_object_mut() {
+            object.insert("deps".to_owned(), serde_json::json!([]));
+        }
+    }
+    Ok(serde_json::to_string(&value)?)
+}
+
+#[rstest]
+fn recorded_metadata_with_disagreeing_dependency_lists_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The legacy list still names `serde`, but the resolved list omits it. The
+    // selected walk reads only `deps`, so without a cross-check it would admit
+    // a closure that omits a package reachability still finds.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(
+        &scratch,
+        &["rstest-bdd"],
+        &metadata_with_disagreeing_dependency_lists()?,
+    )?;
+
+    let error = load(root, "inputs")
+        .expect_err("disagreeing dependency lists must be refused at admission");
+    assert!(
+        format!("{error:#}").contains("dependency lists that disagree"),
+        "the refusal must name the disagreeing lists: {error:#}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_record_without_a_target_selection_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The walk would otherwise treat an empty selection as the host and admit
+    // a closure that omits a target-only package.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    let record = serde_json::json!({
+        "format": 4,
+        "inputs": "inputs",
+        "closure": ["rstest-bdd"],
+        "metadata_json": metadata_with(&["rstest-bdd"]),
+        "targets": [],
+        "host": "",
+        "host_cfg": [],
+    });
+    write_raw(&scratch, &serde_json::to_vec(&record)?)?;
+    let error = load(root, "inputs").expect_err("an empty target selection must be refused");
+    assert!(
+        format!("{error:#}").contains("no target selection"),
+        "the refusal must name the missing selection: {error:#}"
     );
     Ok(())
 }

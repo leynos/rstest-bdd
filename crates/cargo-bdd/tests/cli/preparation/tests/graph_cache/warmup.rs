@@ -20,12 +20,7 @@ use crate::preparation::{
     budget::{Budget, Inputs, timed_preparation_with},
     closure::TIMED_GRAPH_QUERY_TIMEOUT,
     graph_cache::{GraphQueries, resolve_live_with},
-    ownership::{
-        REQUIRED_DEPENDENCIES,
-        declaration_is_covered,
-        fixture_graph_from,
-        fixture_graph_from_with,
-    },
+    ownership::{REQUIRED_DEPENDENCIES, declaration_is_covered, fixture_graph_from_with},
     preparation_graph,
 };
 
@@ -135,9 +130,20 @@ fn the_ownership_consumer_admits_the_record_with_no_query_time_left(
         |_, _| Ok(graph(&["rstest-bdd"])),
     )?;
 
-    let spent = nested_cargo::Deadline::starting_now(Duration::ZERO);
+    // The seam proves no query runs; the deadline leaves room for the key's
+    // identity probes, which the timed operation also charges.
     for under_nextest in [false, true] {
-        let reused = fixture_graph_from(&inputs, spent, under_nextest)?;
+        let mut queries = RefusingQueries { calls: Vec::new() };
+        let reused = fixture_graph_from_with(
+            &inputs,
+            nested_cargo::Deadline::starting_now(Duration::from_secs(60)),
+            under_nextest,
+            &mut queries,
+        )?;
+        assert!(
+            queries.calls.is_empty(),
+            "a hit must answer without querying Cargo (under_nextest = {under_nextest})"
+        );
         assert_eq!(
             names(&reused),
             ["rstest-bdd"],
@@ -166,7 +172,11 @@ fn the_warmup_admits_the_record_with_no_query_time_left(
         |_, _| Ok(graph(&["rstest-bdd"])),
     )?;
 
-    let reused = preparation_graph(&inputs, Budget::starting_now(Duration::ZERO))?;
+    let no_query_time = Budget {
+        deadline: nested_cargo::Deadline::starting_now(Duration::from_secs(60)),
+        query_limit: Duration::ZERO,
+    };
+    let reused = preparation_graph(&inputs, no_query_time)?;
     assert_eq!(
         names(&reused),
         ["rstest-bdd"],

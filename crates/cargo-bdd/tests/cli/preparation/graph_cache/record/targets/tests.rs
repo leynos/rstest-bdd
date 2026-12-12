@@ -217,3 +217,56 @@ fn an_environment_value_joins_a_configured_array() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_rust_target_path_specification_is_hashed_by_content() -> eyre::Result<()> {
+    // A bare target name can resolve through `RUST_TARGET_PATH`; editing that
+    // file changes the graph without changing the configured value.
+    let scratch = tempfile::tempdir()?;
+    let board = scratch.path().join("board.json");
+    std::fs::write(&board, "{}")?;
+    let environment = nested_cargo::env_from_vars(
+        vec![(
+            OsString::from("RUST_TARGET_PATH"),
+            scratch.path().as_os_str().to_owned(),
+        )],
+        Some(Path::new("/fixture-target")),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let values = vec!["board".to_owned()];
+    let first = super::specification_hashes_of(&environment, &values)?;
+    std::fs::write(&board, "{\"llvm-target\":\"aarch64-unknown-none\"}")?;
+    let second = super::specification_hashes_of(&environment, &values)?;
+    assert!(
+        !first.is_empty() && first != second,
+        "a RUST_TARGET_PATH specification must be hashed by content"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_padded_specification_is_classified_after_trimming() -> eyre::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let configured = ConfiguredTargets::List {
+        root: scratch.path().to_path_buf(),
+        values: vec![
+            " board.json ".to_owned(),
+            " x86_64-unknown-linux-gnu ".to_owned(),
+        ],
+    };
+    let target = resolve_effective_target(Some(configured), None, scratch.path())
+        .ok_or_else(|| eyre::eyre!("the configured target must be effective"))?;
+    assert_eq!(
+        target.values(),
+        &[
+            scratch
+                .path()
+                .join("board.json")
+                .to_string_lossy()
+                .into_owned(),
+            "x86_64-unknown-linux-gnu".to_owned(),
+        ],
+        "Cargo trims a target before classifying it"
+    );
+    Ok(())
+}

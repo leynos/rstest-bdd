@@ -5,10 +5,11 @@
 //! contents of a target specification a Cargo configuration names. Each case
 //! drives `record_key` with the variable or file in place.
 
-use std::ffi::OsString;
+use std::{ffi::OsString, time::Duration};
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
+use rstest_bdd_harness::nested_cargo;
 
 use super::{
     super::{
@@ -27,6 +28,11 @@ use super::{
     inputs_with_vars,
     scratch,
 };
+
+/// A deadline generous enough for the identity probes in these cases.
+fn key_deadline() -> nested_cargo::Deadline {
+    nested_cargo::Deadline::starting_now(Duration::from_secs(300))
+}
 
 #[rstest]
 fn the_record_key_covers_the_build_environment() -> eyre::Result<()> {
@@ -86,6 +92,7 @@ fn the_record_key_includes_the_effective_specifications(
     let inputs = inputs_with_target(Some(&specification))?;
     let configured = effective_target(&inputs.0)?;
     let hashes = specification_hashes_of(
+        &inputs.0,
         configured
             .as_ref()
             .map_or(&[][..], ConfiguredTarget::values),
@@ -124,8 +131,11 @@ fn configuration_discovery_walks_the_fixture_working_directory(
     // Comparing against a separately hashed path would depend on how each
     // platform spells the same file (Windows may add an extended-length
     // prefix), so the difference the walk itself makes is the evidence.
-    let outside = configuration_specifications(root.as_std_path(), root.as_std_path())?;
-    let inside = configuration_specifications(root.as_std_path(), working.as_std_path())?;
+    let environment = inputs_with_target(None)?.0;
+    let outside =
+        configuration_specifications(&environment, root.as_std_path(), root.as_std_path())?;
+    let inside =
+        configuration_specifications(&environment, root.as_std_path(), working.as_std_path())?;
 
     assert_ne!(
         outside, inside,
@@ -142,7 +152,7 @@ fn the_record_key_names_the_resolved_toolchain() -> eyre::Result<()> {
     // identities the fixture build resolves, so such a change cannot admit a
     // graph resolved by the earlier pair.
     let inputs = inputs_with_target(None)?;
-    let identity = toolchain_identity(&inputs.0)?;
+    let identity = toolchain_identity(&inputs.0, key_deadline())?;
     let key = record_key(&inputs)?;
 
     assert!(
@@ -171,17 +181,32 @@ fn a_configuration_named_target_specification_is_hashed_by_content(
     let config = fixture_root(&scratch)?
         .join(".cargo/config.toml")
         .into_std_path_buf();
-    let first = specification_hashes(std::slice::from_ref(&config))?;
+    let environment = inputs_with_target(None)?.0;
+    let first = specification_hashes(&environment, std::slice::from_ref(&config))?;
 
     directory.write(
         "spec.json",
         br#"{"llvm-target":"aarch64-unknown-linux-gnu"}"#,
     )?;
-    let second = specification_hashes(std::slice::from_ref(&config))?;
+    let second = specification_hashes(&environment, std::slice::from_ref(&config))?;
 
     assert_ne!(
         first, second,
         "the key must change when a configuration-named specification's contents change"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn the_record_key_covers_the_target_lookup_path() -> eyre::Result<()> {
+    let base = record_key(&inputs_with_vars(vec![])?)?;
+    let moved = record_key(&inputs_with_vars(vec![(
+        OsString::from("RUST_TARGET_PATH"),
+        OsString::from("/elsewhere"),
+    )])?)?;
+    assert_ne!(
+        base, moved,
+        "a changed custom-target lookup directory must change the key"
     );
     Ok(())
 }

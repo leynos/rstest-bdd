@@ -5,10 +5,11 @@
 //! runners separately: a named refusal under nextest, a lazy resolution under
 //! plain `cargo test`.
 
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
 
 use super::{
-    super::{FixtureGraph, load, load_or_resolve, store},
+    super::{FixtureGraph, load, load_or_resolve, record::GRAPH_FILE, store},
     fixture_root,
     graph,
     names,
@@ -228,4 +229,36 @@ fn a_warm_record_is_reused_by_a_second_warmup_and_the_timed_reader(
 /// A resolver that fails the case when a cached record was not reused.
 fn refuse_to_resolve() -> eyre::Result<FixtureGraph> {
     panic!("a current record must be admitted without invoking the resolver")
+}
+
+#[rstest]
+fn a_failed_publication_leaves_no_temporary_record(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // A directory at the record path makes the rename fail after the sibling
+    // write. The temporary record must be removed rather than accumulate on
+    // every retry.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    let directory = Dir::open_ambient_dir(root, ambient_authority())?;
+    directory.create_dir(GRAPH_FILE)?;
+    let error = store(root, "inputs", &graph(&["rstest-bdd"]))
+        .expect_err("a destination directory must refuse publication");
+    assert!(
+        !format!("{error:#}").is_empty(),
+        "the refusal must be reported"
+    );
+
+    let mut leftovers = Vec::new();
+    for entry in directory.entries()? {
+        let name = entry?.file_name()?;
+        if name != GRAPH_FILE {
+            leftovers.push(name);
+        }
+    }
+    assert!(
+        leftovers.iter().all(|name| !name.contains(".tmp")),
+        "a failed publication must not leave a temporary record behind: {leftovers:?}"
+    );
+    Ok(())
 }

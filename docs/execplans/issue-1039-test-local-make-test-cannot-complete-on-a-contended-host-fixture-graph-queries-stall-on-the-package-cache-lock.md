@@ -383,6 +383,15 @@ by that evidence and by the measured diff.
   strategy distinguishes record-key staleness from stamp staleness.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 67
   of 67 after the inline-thread repairs.
+- [x] (2026-12-12) The resumed full review raised seven findings. The key now
+  covers `RUST_TARGET_PATH` and hashes its `<name>.json`; identity probes share
+  the operation's deadline for initial admission and the recheck; a failed
+  publication removes its temporary sibling; target values are trimmed before
+  classification; admission refuses disagreeing dependency lists and an empty
+  target selection; and an inactive optional dependency has an admission
+  control.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 75
+  of 75 after the review repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.

@@ -78,8 +78,12 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
             "the cached metadata's resolve root is not the fixture package"
         ));
     }
+    if graph.targets().is_empty() {
+        return Err(eyre::eyre!("the cached graph records no target selection"));
+    }
     let nodes = resolved_nodes(resolve);
     ensure_nodes_are_listed(&nodes, &packages)?;
+    ensure_dependency_lists_agree(&nodes)?;
     if !nodes.contains_key(&fixture.id) {
         return Err(eyre::eyre!(
             "the cached metadata's resolve root has no resolved node"
@@ -163,6 +167,28 @@ fn ensure_nodes_are_listed(
             ))
         },
     )
+}
+
+/// Refuse a graph whose legacy and resolved dependency lists disagree.
+///
+/// Cargo writes both lists from the same edges, and the selected walk reads
+/// only `deps`; a node that keeps an id in one list but not the other could
+/// hide a package from the walk while reachability still finds it.
+fn ensure_dependency_lists_agree(
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+) -> Result<()> {
+    for node in nodes.values() {
+        let declared: BTreeSet<&cargo_metadata::PackageId> = node.dependencies.iter().collect();
+        let resolved: BTreeSet<&cargo_metadata::PackageId> =
+            node.deps.iter().map(|dependency| &dependency.pkg).collect();
+        if declared != resolved {
+            return Err(eyre::eyre!(
+                "the cached graph's node {} has dependency lists that disagree",
+                node.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a closure that names a package the resolved graph does not reach.

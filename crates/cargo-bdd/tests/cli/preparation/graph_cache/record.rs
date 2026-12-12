@@ -77,6 +77,24 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
 /// discovered Cargo configuration, and the probe error when the toolchain
 /// cannot be identified.
 pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
+    record_key_within(
+        inputs,
+        nested_cargo::Deadline::starting_now(std::time::Duration::from_secs(300)),
+    )
+}
+
+/// [`record_key`] with the caller's deadline applied to every identity probe.
+///
+/// The timed admission and the publication recheck share one budget; two
+/// independent probe timeouts could let a key computation outlast it.
+///
+/// # Errors
+///
+/// As [`record_key`].
+pub(in crate::preparation) fn record_key_within(
+    inputs: &Inputs,
+    deadline: nested_cargo::Deadline,
+) -> Result<String> {
     let configured = targets::effective_target(&inputs.0)?;
     let target = configured
         .as_ref()
@@ -87,8 +105,9 @@ pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
         std::env::consts::ARCH
     );
     let environment = environment_digest(&inputs.0);
-    let toolchain = identity::toolchain_identity(&inputs.0)?;
+    let toolchain = identity::toolchain_identity(&inputs.0, deadline)?;
     let specifications = targets::specification_hashes_of(
+        &inputs.0,
         configured
             .as_ref()
             .map_or(&[][..], ConfiguredTarget::values),
@@ -150,12 +169,13 @@ pub(in crate::preparation) fn compose_key(parts: KeyParts<'_>) -> String {
 /// two nextest invocations — the preparation pass and the timed pass — carry
 /// different run identifiers, and hashing those would make every prepared
 /// record a miss.
-const BUILD_ENV_EXACT: [&str; 5] = [
+const BUILD_ENV_EXACT: [&str; 6] = [
     "RUSTFLAGS",
     "CARGO_ENCODED_RUSTFLAGS",
     "CARGO_INCREMENTAL",
     "RUSTDOCFLAGS",
     "RUSTUP_TOOLCHAIN",
+    "RUST_TARGET_PATH",
 ];
 
 /// Prefixes whose whole variable set can change the resolved graph.
@@ -206,8 +226,12 @@ fn escape_key_component(value: &str) -> String { value.replace('\\', "\\\\").rep
 /// # Errors
 ///
 /// Returns the recomputation error, or the mismatch error naming the remedy.
-pub(in crate::preparation) fn ensure_key_stable(expected: &str, inputs: &Inputs) -> Result<()> {
-    ensure_key_stable_with(expected, inputs, super::super::family_inputs)
+pub(in crate::preparation) fn ensure_key_stable(
+    expected: &str,
+    inputs: &Inputs,
+    deadline: nested_cargo::Deadline,
+) -> Result<()> {
+    ensure_key_stable_with(expected, inputs, deadline, super::super::family_inputs)
 }
 
 /// [`ensure_key_stable`] with the source digest supplied.
@@ -224,12 +248,13 @@ pub(in crate::preparation) fn ensure_key_stable(expected: &str, inputs: &Inputs)
 pub(in crate::preparation) fn ensure_key_stable_with<F>(
     expected: &str,
     inputs: &Inputs,
+    deadline: nested_cargo::Deadline,
     source_digest: F,
 ) -> Result<()>
 where
     F: FnOnce() -> Result<String>,
 {
-    if source_digest()? != inputs.2 || record_key(inputs)? != expected {
+    if source_digest()? != inputs.2 || record_key_within(inputs, deadline)? != expected {
         return Err(key_changed());
     }
     Ok(())

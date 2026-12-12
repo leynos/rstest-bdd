@@ -11,6 +11,7 @@ use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
     path::Path,
+    time::Duration,
 };
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
@@ -22,12 +23,18 @@ use super::{
         live::{metadata_command, resolve_live},
         record::{HOST_ENV, ensure_key_stable_with},
         record_key,
+        record_key_within,
     },
     fixture_root,
     inputs_with_target,
     scratch,
 };
 use crate::preparation::budget::Budget;
+
+/// A deadline generous enough for the identity probes in these cases.
+fn key_deadline() -> nested_cargo::Deadline {
+    nested_cargo::Deadline::starting_now(Duration::from_secs(300))
+}
 
 #[rstest]
 fn the_record_key_covers_the_target_selection() -> eyre::Result<()> {
@@ -96,9 +103,9 @@ fn a_changed_source_digest_refuses_publication() -> eyre::Result<()> {
     // manifests.
     let inputs = inputs_with_target(None)?;
     let current = record_key(&inputs)?;
-    ensure_key_stable_with(&current, &inputs, || Ok(inputs.2.clone()))?;
+    ensure_key_stable_with(&current, &inputs, key_deadline(), || Ok(inputs.2.clone()))?;
 
-    let error = ensure_key_stable_with(&current, &inputs, || {
+    let error = ensure_key_stable_with(&current, &inputs, key_deadline(), || {
         Ok("a-digest-from-after-an-edit".to_owned())
     })
     .expect_err("a changed source digest must refuse publication");
@@ -121,12 +128,13 @@ fn a_key_changed_during_resolution_is_refused() -> eyre::Result<()> {
     // family roots. This branch pins that comparison.
     let inputs = inputs_with_target(None)?;
     let current = record_key(&inputs)?;
-    ensure_key_stable_with(&current, &inputs, || Ok(inputs.2.clone()))?;
+    ensure_key_stable_with(&current, &inputs, key_deadline(), || Ok(inputs.2.clone()))?;
 
-    let error = ensure_key_stable_with("a-key-from-before-an-edit", &inputs, || {
-        Ok(inputs.2.clone())
-    })
-    .expect_err("a changed key must refuse publication");
+    let error =
+        ensure_key_stable_with("a-key-from-before-an-edit", &inputs, key_deadline(), || {
+            Ok(inputs.2.clone())
+        })
+        .expect_err("a changed key must refuse publication");
     let text = format!("{error:#}");
     assert!(
         text.contains("changed while their graph was being resolved"),
@@ -257,6 +265,21 @@ fn a_spent_budget_refuses_before_the_closure_query_starts() -> eyre::Result<()> 
     assert!(
         !text.contains("cargo tree"),
         "a spent budget must not report the query as having run and failed: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_spent_key_deadline_refuses_before_probing() -> eyre::Result<()> {
+    let inputs = inputs_with_target(None)?;
+    let error = record_key_within(
+        &inputs,
+        nested_cargo::Deadline::starting_now(Duration::ZERO),
+    )
+    .expect_err("a spent key deadline must refuse before probing");
+    assert!(
+        format!("{error:#}").contains("deadline expired"),
+        "the refusal must name the spent deadline: {error:#}"
     );
     Ok(())
 }

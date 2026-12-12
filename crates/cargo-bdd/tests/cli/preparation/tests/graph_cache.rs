@@ -20,7 +20,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::fixture;
 use rstest_bdd_harness::nested_cargo;
 
-use super::{super::budget::Inputs, FixtureGraph, record::GRAPH_FILE};
+use super::{super::budget::Inputs, FixtureGraph, TargetSpec, record::GRAPH_FILE};
 
 #[path = "graph_cache/admission.rs"]
 mod admission;
@@ -197,7 +197,10 @@ fn graph(closure: &[&str]) -> FixtureGraph {
     FixtureGraph {
         closure: closure.iter().map(|name| (*name).to_owned()).collect(),
         metadata_json: metadata_with(closure),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     }

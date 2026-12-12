@@ -139,12 +139,17 @@ pub(in crate::preparation) fn store(
         .wrap_err_with(|| format!("opening the CLI fixture target root {target_root}"))?;
     let write = TEMPORARY_WRITES.fetch_add(1, Ordering::Relaxed);
     let temporary = format!("{GRAPH_FILE}.{}.{write}.tmp", std::process::id());
-    directory
-        .write(&temporary, &json)
-        .wrap_err_with(|| format!("writing the fixture graph in {target_root}"))?;
-    directory
-        .rename(&temporary, &directory, GRAPH_FILE)
-        .wrap_err_with(|| format!("installing the fixture graph in {target_root}"))?;
+    if let Err(error) = directory.write(&temporary, &json) {
+        let _ = directory.remove_file(&temporary);
+        return Err(error).wrap_err_with(|| format!("writing the fixture graph in {target_root}"));
+    }
+    if let Err(error) = directory.rename(&temporary, &directory, GRAPH_FILE) {
+        // A failed rename must not leave the full temporary record behind;
+        // the published record is only replaced by the rename itself.
+        let _ = directory.remove_file(&temporary);
+        return Err(error)
+            .wrap_err_with(|| format!("installing the fixture graph in {target_root}"));
+    }
     Ok(())
 }
 

@@ -46,7 +46,7 @@ impl ConfiguredTarget {
     fn new(source: TargetSource, root: &Path, values: impl IntoIterator<Item = String>) -> Self {
         let values = values
             .into_iter()
-            .map(|value| resolve_specification(root, value))
+            .map(|value| resolve_specification(root, &value))
             .collect();
         Self { source, values }
     }
@@ -92,11 +92,10 @@ impl ConfiguredTargets {
     fn resolved_values(&self) -> Vec<String> {
         match self {
             Self::One { root, value } => {
-                vec![resolve_specification(root, value.clone())]
+                vec![resolve_specification(root, value)]
             }
             Self::List { root, values } => values
                 .iter()
-                .cloned()
                 .map(|value| resolve_specification(root, value))
                 .collect(),
         }
@@ -309,44 +308,16 @@ fn configuration_root(config: &Path) -> PathBuf {
 }
 
 /// Resolve a specification value against the definition that named the list.
-fn resolve_specification(root: &Path, value: String) -> String {
-    if is_specification(&value) {
-        root.join(&value).to_string_lossy().into_owned()
+///
+/// Cargo trims a configured target before classifying it, so the recorded
+/// value is trimmed too.
+fn resolve_specification(root: &Path, value: &str) -> String {
+    let value = value.trim();
+    if is_specification(value) {
+        root.join(value).to_string_lossy().into_owned()
     } else {
-        value
+        value.to_owned()
     }
-}
-
-/// Whether a configured value names a target specification.
-///
-/// Cargo treats a value ending in `.json` as a specification and everything
-/// else as a target triple. The comparison follows the platform's file-name
-/// case rules rather than the value's exact spelling.
-pub(in crate::preparation) fn is_specification(value: &str) -> bool {
-    Path::new(value)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-}
-
-/// Hash the specification files `values` name.
-///
-/// A value that names no file contributes nothing; a target triple names no
-/// file either.
-///
-/// # Errors
-///
-/// Returns the hash error for a specification that cannot be read.
-pub(in crate::preparation) fn specification_hashes_of(values: &[String]) -> Result<String> {
-    let mut hashes = Vec::new();
-    for value in values {
-        let path = PathBuf::from(value);
-        if is_specification(value) && path.is_file() {
-            hashes.push(nested_cargo::input_hash(&[path])?);
-        }
-    }
-    hashes.sort();
-    hashes.dedup();
-    Ok(hashes.join(","))
 }
 
 /// Read and parse one discovered Cargo configuration.
@@ -357,32 +328,15 @@ fn read_configuration(path: &Path) -> Result<toml::Value> {
         .wrap_err_with(|| format!("parsing Cargo configuration {}", path.display()))
 }
 
-/// Hash the target specifications named by the discovered configuration.
-///
-/// # Errors
-///
-/// Returns the discovery, read, parse or hash error.
-pub(in crate::preparation) fn configuration_specifications(
-    walk_root: &Path,
-    working_directory: &Path,
-) -> Result<String> {
-    let merged = configured_targets(walk_root, working_directory)?;
-    let values = merged.map_or_else(Vec::new, |targets| targets.resolved_values());
-    specification_hashes_of(&values)
-}
+pub(in crate::preparation) use self::specifications::{
+    configuration_specifications,
+    is_specification,
+    specification_hashes,
+    specification_hashes_of,
+};
 
-/// Hash the target specifications named by `configs`.
-///
-/// # Errors
-///
-/// Returns the read error for a configuration or specification, the parse
-/// error for an invalid configuration, and the hash error.
-pub(in crate::preparation) fn specification_hashes(configs: &[PathBuf]) -> Result<String> {
-    let merged = merge_configurations(configs)?;
-    let values = merged.map_or_else(Vec::new, |targets| targets.resolved_values());
-    specification_hashes_of(&values)
-}
-
+#[path = "targets/specifications.rs"]
+mod specifications;
 #[cfg(test)]
 #[path = "targets/tests.rs"]
 mod tests;

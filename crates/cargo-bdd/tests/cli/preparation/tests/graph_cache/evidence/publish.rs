@@ -15,7 +15,7 @@ use super::{
     metadata_with_defect,
     scratch,
 };
-use crate::preparation::graph_cache::{FixtureGraph, load, store};
+use crate::preparation::graph_cache::{FixtureGraph, TargetSpec, load, store};
 
 #[rstest]
 fn publishing_an_incomplete_closure_is_refused(
@@ -30,7 +30,10 @@ fn publishing_an_incomplete_closure_is_refused(
     let empty = FixtureGraph {
         closure: Vec::new(),
         metadata_json: metadata_with(&["rstest-bdd"]),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -43,7 +46,10 @@ fn publishing_an_incomplete_closure_is_refused(
     let unreachable = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: METADATA_WITHOUT_REACHABLE_DEPENDENCY.to_owned(),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -84,7 +90,10 @@ fn publishing_unparsable_or_unrelated_metadata_is_refused(
     let unparsable = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: "not json".to_owned(),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -98,7 +107,10 @@ fn publishing_unparsable_or_unrelated_metadata_is_refused(
     let unrelated = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: METADATA_WITHOUT_FIXTURE.to_owned(),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -121,7 +133,10 @@ fn publishing_an_unresolved_or_partial_graph_is_refused(
     let unresolved = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_with_defect(MetadataDefect::MissingDependencyNode("rstest-bdd"))?,
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -135,7 +150,10 @@ fn publishing_an_unresolved_or_partial_graph_is_refused(
     let partial = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };
@@ -148,7 +166,10 @@ fn publishing_an_unresolved_or_partial_graph_is_refused(
     let registry = FixtureGraph {
         closure: vec!["rstest-bdd".to_owned()],
         metadata_json: metadata_with_defect(MetadataDefect::RegistryDependency("serde"))?,
-        targets: Vec::new(),
+        targets: vec![TargetSpec {
+            name: "x86_64-unknown-linux-gnu".to_owned(),
+            cfg: Vec::new(),
+        }],
         host: String::new(),
         host_cfg: Vec::new(),
     };

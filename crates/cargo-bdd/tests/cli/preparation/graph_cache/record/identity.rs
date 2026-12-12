@@ -20,12 +20,17 @@ use std::{
 use eyre::{Context, Result};
 use rstest_bdd_harness::nested_cargo;
 
-use self::specification::{specification_name, specification_path};
+use self::{
+    compiler::configured_compiler_from,
+    specification::{specification_name, specification_path},
+};
 use super::{
     super::{super::fixture_dir, TargetSpec},
     targets::ConfiguredTarget,
 };
 
+#[path = "identity/compiler.rs"]
+mod compiler;
 #[path = "identity/specification.rs"]
 mod specification;
 
@@ -210,9 +215,15 @@ fn print_cfg(
 /// cannot be identified.
 pub(in crate::preparation) fn toolchain_identity(
     environment: &nested_cargo::NestedCargoEnv,
+    deadline: nested_cargo::Deadline,
 ) -> Result<String> {
-    let cargo = probe(CARGO, Path::new(env!("CARGO")), environment)?;
-    let rustc = probe(RUSTC, &compiler_program(environment)?, environment)?;
+    let cargo = probe(CARGO, Path::new(env!("CARGO")), environment, deadline)?;
+    let rustc = probe(
+        RUSTC,
+        &compiler_program(environment)?,
+        environment,
+        deadline,
+    )?;
     Ok(format!("{CARGO}: {cargo}\n{RUSTC}: {rustc}"))
 }
 
@@ -232,8 +243,10 @@ fn probe(
     label: &str,
     executable: &Path,
     environment: &nested_cargo::NestedCargoEnv,
+    deadline: nested_cargo::Deadline,
 ) -> Result<String> {
-    probe_within(label, executable, environment, PROBE_TIMEOUT)
+    let bound = deadline.cap(PROBE_TIMEOUT, "the toolchain identity probe")?;
+    probe_within(label, executable, environment, bound)
 }
 
 /// Run one bounded `-vV` probe with an explicit timeout.
@@ -308,41 +321,6 @@ fn configured_compiler() -> Result<Option<PathBuf>> {
     let configs = nested_cargo::cargo_config_inputs_from(&crate::workspace_root(), &fixture_dir())
         .wrap_err("discovering Cargo configuration for the compiler")?;
     configured_compiler_from(&configs)
-}
-
-/// The compiler named by the configuration files Cargo actually reads.
-///
-/// Discovery returns both `.cargo/config` and `.cargo/config.toml` when a
-/// directory holds both, but Cargo reads only the extensionless file, so the
-/// probe must consult the same file Cargo does.
-///
-/// # Errors
-///
-/// Returns the read or parse error for a configuration.
-fn configured_compiler_from(configs: &[PathBuf]) -> Result<Option<PathBuf>> {
-    for config in super::targets::effective_configurations(configs) {
-        let text = std::fs::read_to_string(config)
-            .wrap_err_with(|| format!("reading Cargo configuration {}", config.display()))?;
-        let value: toml::Value = toml::from_str(&text)
-            .wrap_err_with(|| format!("parsing Cargo configuration {}", config.display()))?;
-        let Some(configured) = value
-            .get("build")
-            .and_then(|build| build.get("rustc"))
-            .and_then(toml::Value::as_str)
-        else {
-            continue;
-        };
-        let path = Path::new(configured);
-        return Ok(Some(if path.is_absolute() || !names_a_location(path) {
-            path.to_path_buf()
-        } else {
-            let Some(base) = config.parent().and_then(Path::parent) else {
-                continue;
-            };
-            base.join(path)
-        }));
-    }
-    Ok(None)
 }
 
 /// The compiler shipped beside `env!("CARGO")`, or its bare program name.
