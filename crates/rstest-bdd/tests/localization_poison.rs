@@ -26,6 +26,7 @@ use rstest_bdd::{
     },
     runner::ScenarioFailure,
 };
+use rstest_bdd_harness::nested_cargo::run_bounded;
 use unic_langid::langid;
 
 /// Environment marker that selects the isolated child scenario.
@@ -73,13 +74,13 @@ fn spawn_child(qualified_test: &str) -> Output {
     let Ok(executable) = env::current_exe() else {
         panic!("the test executable path should resolve");
     };
-    let Ok(output) = Command::new(executable)
+    let mut child = Command::new(executable);
+    child
         .args(["--exact", libtest_name(qualified_test), "--nocapture"])
         .env(CHILD_MARKER, "1")
-        .env_remove("RUST_BACKTRACE")
-        .output()
-    else {
-        panic!("the isolated localization child should spawn");
+        .env_remove("RUST_BACKTRACE");
+    let Ok(output) = run_bounded(&mut child) else {
+        panic!("the isolated localization child should complete within its bound");
     };
     output
 }

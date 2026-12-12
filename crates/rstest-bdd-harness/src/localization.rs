@@ -218,9 +218,13 @@ pub fn render_or_fallback(render: impl FnOnce(&FluentLanguageLoader) -> String) 
 #[doc(hidden)]
 #[cfg(feature = "test-support")]
 pub fn __rstest_bdd_poison_localization_loader_for_test() {
+    assert!(
+        LANGUAGE_LOADER.read().is_ok(),
+        "the global localization loader should start unpoisoned",
+    );
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Ok(_guard) = LANGUAGE_LOADER.write() else {
-            panic!("the global localization loader should start unpoisoned");
+            unreachable!("the precondition above rules out a poisoned lock");
         };
         panic!("intentionally poison the global localization loader");
     }));
