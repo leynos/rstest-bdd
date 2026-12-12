@@ -11,14 +11,18 @@ use rstest_bdd_harness::nested_cargo;
 
 use super::fixture_dir;
 
-/// Bound on the graph query when a timed CLI test pays for it.
+/// Bound on the live graph query when a timed CLI test has no cached graph.
 ///
-/// `cargo tree` takes the package-cache lock, so it waits rather than fails
-/// while another Cargo process holds it. `.config/nextest.toml` gives this
-/// binary 180 s, and the query runs before the gate has read the stamp even
-/// when the fixture is already prepared, so the preparation budget of nine
-/// minutes would always lose: nextest would kill the test first, and the
-/// captured child output that names the wait is discarded with it.
+/// The timed gate normally reads the record the preparation wrote, which is a
+/// local file read. A miss under plain `cargo test` is resolved live: that
+/// runner's lazy preparation is the documented behaviour, and the record's key
+/// names the resolved toolchain, environment and specifications, so a hit
+/// cannot stand in for a different compiler. A live query still takes the
+/// shared package-cache lock, so it waits rather than fails while another
+/// Cargo process holds it. `.config/nextest.toml` gives this binary 180 s, so the
+/// preparation budget of twenty-five minutes would always lose: nextest would
+/// kill the test first, and the captured child output that names the wait is
+/// discarded with it.
 ///
 /// Two minutes rather than the resolution time itself. Measured on the
 /// development host against a warm fixture tree, the query took 50 s and then
@@ -27,22 +31,22 @@ use super::fixture_dir;
 /// query. The time is spent waiting for another process, not resolving, so the
 /// bound has to cover a queue position as well as the work.
 ///
-/// This figure is also the whole gate's budget, not only the query's. The
-/// timed gate creates one [`nested_cargo::Deadline`] from it, and
-/// [`cli_preparation_description`](super::cli_preparation_description) charges
-/// the query against it before handing back what is left for the two identity
+/// This figure is also the whole gate's budget, not only the query's. A
+/// live-resolution gate creates one [`nested_cargo::Deadline`] from it and charges
+/// both halves of the live resolution — the tree query and the metadata
+/// query — against it before handing back what is left for the two identity
 /// probes. So a query that *succeeds* after 119 s leaves the probes a second
 /// between them rather than a fresh minute each: a probe with no time left is
 /// refused by name, and the test reports that refusal instead of being killed
-/// by the runner.
+/// by the runner. A cache hit is a local file read and spends none of it.
 ///
 /// The stamp read and the witness that follow the probes are local filesystem
 /// work and are not charged. A query that spends the whole two minutes reports
 /// its own timeout, with the reason, before the runner's 180 s period expires.
 ///
 /// The named preparation test does not use this bound; it has its own period
-/// and passes [`nested_cargo::PREPARATION_COMMAND_TIMEOUT`] instead, with
-/// nothing else charged against it.
+/// and passes [`nested_cargo::PREPARATION_COMMAND_TIMEOUT`] instead, because
+/// it resolves the graph the timed tests will read.
 pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What to do when the offline graph query fails.
@@ -52,11 +56,37 @@ pub(super) const TIMED_GRAPH_QUERY_TIMEOUT: Duration = Duration::from_secs(120);
 /// warmed the cache. On a host whose package cache lacks the fixture's
 /// dependencies it fails with a bare resolution error; this names the
 /// remedy, which fetches the locked dependencies of every fixture.
-const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
+pub(super) const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fixture's \
      dependencies, the offline query cannot resolve them: run `make prefetch-fixture-deps`, \
      then `make prepare-nested-fixtures`. A relative `CARGO_HOME` names a different directory \
      from each working directory, so the fetch would warm a cache this query never reads: \
      use an absolute one.";
+
+/// Build the `cargo tree` command in the fixture build's environment.
+///
+/// Split from the query so a regression can assert the environment the query
+/// is given without spawning Cargo. The child starts from an empty environment
+/// and receives exactly the filtered fixture environment, so a `CARGO_HOME`,
+/// registry setting or toolchain override the build is given also applies to
+/// this query. `--frozen` is set before `apply_to`, so no environment variable
+/// can revoke the offline resolution.
+pub(super) fn closure_command(environment: &nested_cargo::NestedCargoEnv) -> std::process::Command {
+    let fixture = fixture_dir();
+    // The Cargo that resolves the graph has to be the one the fixture build
+    // runs, and that is `env!("CARGO")` rather than a `PATH` lookup: a host
+    // with several toolchains would otherwise measure one Cargo's resolution
+    // and hand the result to another's build.
+    let mut command = std::process::Command::new(env!("CARGO"));
+    command
+        .args(["tree", "--prefix", "none", "--frozen"])
+        .current_dir(&fixture);
+    // The fixture build's own environment, not this process's. The query has
+    // to resolve the graph the nested build resolves, and a `CARGO_HOME`,
+    // registry setting or toolchain override the build is given changes that
+    // graph without changing anything the test process can see.
+    environment.apply_to(&mut command);
+    command
+}
 
 /// The workspace crates preparing this fixture compiles.
 ///
@@ -99,32 +129,49 @@ const COLD_CACHE_REMEDY: &str = "If the Cargo package cache does not hold the fi
 /// position: the named preparation test owns its own period, while a timed
 /// assertion has 180 s and already spends part of it on the gate. See
 /// [`TIMED_GRAPH_QUERY_TIMEOUT`].
+/// The environment variable a regression sets to record and refuse queries.
+///
+/// The value is a file path. Each attempted graph query appends its name to the
+/// file and returns an error instead of spawning Cargo, which lets a
+/// child-process regression prove that no query ran on a record hit.
+pub(super) const QUERY_SEAM_KEY: &str = "RSTEST_BDD_GRAPH_QUERY_SEAM";
+
+/// Record and refuse a graph query when the regression seam is present.
+pub(super) fn seam_refusal(
+    environment: &nested_cargo::NestedCargoEnv,
+    query: &str,
+) -> Option<eyre::Report> {
+    let path = environment.get(QUERY_SEAM_KEY)?;
+    let line = format!("{query}\n");
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::path::Path::new(path))
+        .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+    match written {
+        Ok(()) => Some(eyre::eyre!(
+            "the graph query seam refused the {query} query"
+        )),
+        Err(error) => Some(eyre::eyre!(
+            "the graph query seam could not record the {query} query: {error}"
+        )),
+    }
+}
+
 pub(super) fn fixture_dependency_closure(
     environment: &nested_cargo::NestedCargoEnv,
     timeout: Duration,
 ) -> Result<Vec<String>> {
     let fixture = fixture_dir();
-    let mut command = std::process::Command::new(env!("CARGO"));
-    // `--frozen` is set before the environment is handed to `apply_to`: no
-    // environment variable revokes it, so the query stays offline whatever the
-    // fixture build's environment holds.
-    command
-        .args(["tree", "--prefix", "none", "--frozen"])
-        .current_dir(&fixture);
-    // The fixture build's own environment, not this process's. The query has
-    // to resolve the graph the nested build resolves, and a `CARGO_HOME`,
-    // registry setting or toolchain override the build is given changes that
-    // graph without changing anything the test process can see.
-    environment.apply_to(&mut command);
-    // The Cargo that resolves the graph has to be the one the fixture build
-    // runs, and that is `env!("CARGO")` rather than a `PATH` lookup: a host
-    // with several toolchains would otherwise measure one Cargo's resolution
-    // and hand the result to another's build. Bounded for the same reason the
-    // nested builds are — `cargo tree` takes the package-cache lock, so it can
+    let mut command = closure_command(environment);
+    // Bounded because `cargo tree` takes the package-cache lock, so it can
     // wait behind another process rather than fail, and a stall should name
     // itself instead of hanging the test. `--offline` stays: the fixture
     // commits its lockfile, so resolution needs no registry, and a probe that
     // reached one would turn a registry hiccup into a broken-graph report.
+    if let Some(error) = seam_refusal(environment, "closure") {
+        return Err(error);
+    }
     let output = nested_cargo::run_bounded_with_timeout(&mut command, timeout)
         .wrap_err_with(|| format!("resolving the fixture graph in {}", fixture.display()))?;
     let combined = || {

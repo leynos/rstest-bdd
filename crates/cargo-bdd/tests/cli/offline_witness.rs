@@ -17,7 +17,7 @@ use eyre::{Context, Result};
 use rstest_bdd_harness::nested_cargo;
 use serial_test::serial;
 
-use super::{cli_child_environment, locate_or_build_cargo_bdd_command};
+use super::{cargo_bdd_program, cli_child_environment};
 
 /// Write a scratch crate whose only dependency cannot exist.
 ///
@@ -58,12 +58,7 @@ fn cargo_bdd_fails_closed_without_cached_packages() -> Result<()> {
     write_unresolvable_manifest(scratch.path())?;
 
     let child_env = cli_child_environment(std::env::vars_os().collect())?;
-    let program = locate_or_build_cargo_bdd_command()?;
-    let mut cmd = nested_cargo::filtered_command(
-        Path::new(program.get_program()),
-        &child_env,
-        scratch.path(),
-    );
+    let mut cmd = nested_cargo::filtered_command(cargo_bdd_program(), &child_env, scratch.path());
     cmd.args(["steps"]);
     // Bounded: the CLI waits on its own nested Cargo, and this test holds the
     // `#[serial]` lock while it does. An unbounded wait here would stall every

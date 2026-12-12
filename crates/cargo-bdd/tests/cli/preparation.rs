@@ -6,6 +6,13 @@
 //! `.config/nextest.toml` runs first with its own budget. The timed tests gate
 //! on [`ensure_cli_prepared`], which under nextest fails fast with the
 //! preparation command rather than paying for the cold build itself.
+//!
+//! The same preparation also resolves the fixture's graph — its tree closure
+//! and the independent `cargo metadata` evidence — and caches it under the
+//! target root. Both queries take the shared package-cache lock, so a timed
+//! test that ran them could be killed by a lock wait that says nothing about
+//! the change under test. Timed readers take the cached record instead; see
+//! [`graph_cache`].
 
 use std::{env, path::PathBuf, time::Duration};
 
@@ -121,18 +128,25 @@ pub(super) fn family_roots() -> Result<Vec<PathBuf>> {
     // workspace compiles while leaving the fixture tree untouched; without them
     // the stamp would survive such an edit and the timed test would rebuild the
     // changed crates inside its own limit.
+    // rustup resolves the toolchain from the nested build's working directory
+    // upward, so the workspace toolchain file selects the compiler the build
+    // runs. It is an input for the same reason the manifests are.
     let workspace = super::workspace_root();
     let mut roots = vec![
         fixture_dir(),
         workspace.join("Cargo.toml"),
         workspace.join("Cargo.lock"),
         workspace.join("crates"),
+        workspace.join("rust-toolchain.toml"),
     ];
-    // Cargo discovers the workspace configuration from the nested build's
-    // working directory, so the development profile options and the Linux
-    // linker flags in it change dependency artefacts without touching a
-    // fixture source.
-    roots.extend(nested_cargo::cargo_config_inputs(&workspace)?);
+    // Cargo discovers configuration from the nested build's working
+    // directory (the fixture) upwards, so both that ancestry and the
+    // workspace's are hashed; a relative `CARGO_HOME` is resolved against the
+    // directory the graph commands run in, as Cargo resolves it.
+    roots.extend(nested_cargo::cargo_config_inputs_from(
+        &workspace,
+        &fixture_dir(),
+    )?);
     Ok(roots)
 }
 
@@ -141,6 +155,12 @@ pub(super) fn family_roots() -> Result<Vec<PathBuf>> {
 // same path the family description does.
 #[path = "preparation/closure.rs"]
 mod closure;
+
+// The cached graph evidence the timed tests read in place of a live query.
+// Split out because the record's admission and diagnostics are a second
+// concern beside the closure query that produces one half of it.
+#[path = "preparation/graph_cache.rs"]
+mod graph_cache;
 
 // The gate's one budget, carried from the closure query to the probes. Split
 // out so the hand-off is a function a regression can drive, and so this file
@@ -161,45 +181,6 @@ const FIXTURE_PACKAGE: &str = "rstest-bdd-cli-fixture";
 #[cfg(test)]
 fn an_ample_budget() -> nested_cargo::Deadline {
     nested_cargo::Deadline::starting_now(Duration::from_secs(3600))
-}
-
-/// Describe the CLI preparation family.
-///
-/// The family names its fixture package's whole dependency closure because it
-/// builds into the workspace `target/debug`, which the integration-test
-/// binaries and the rebuild scratch families also write to. A stamp that
-/// recorded the whole profile would vouch for units this family never built —
-/// and the rebuild suite's deliberate `cargo clean -p` would then leave this
-/// stamp refused for ever. Naming the closure is the opposite correction: those
-/// units *were* built here, and leaving them out would let their eviction pass.
-///
-/// `deadline` is the budget the whole gate has, and is the caller's because its
-/// two callers are not in the same position: see
-/// [`closure::TIMED_GRAPH_QUERY_TIMEOUT`]. It is charged for the closure query
-/// here and handed back so the caller can charge the identity probes against
-/// what is left, rather than giving them a fresh allowance. A query that
-/// succeeds just inside its own limit would otherwise spend the budget the
-/// probes need and let the runner kill the test before either reported.
-///
-/// # Errors
-///
-/// Returns the environment, target-directory or input-hash error from
-/// [`cli_preparation`], and the resolution error when the fixture's dependency
-/// closure cannot be read or its query outlives the deadline.
-fn cli_preparation_description(
-    deadline: nested_cargo::Deadline,
-    graph_query_timeout: Duration,
-) -> Result<budget::Described> {
-    let inputs = cli_preparation()?;
-    let environment = inputs.0.clone();
-    budget::described_from(
-        inputs,
-        budget::Budget {
-            deadline,
-            query_limit: graph_query_timeout,
-        },
-        |bound| closure::fixture_dependency_closure(&environment, bound),
-    )
 }
 
 /// The names the family's stamp speaks for: the closure and the test targets.
@@ -233,6 +214,14 @@ fn owned_units(mut closure: Vec<String>) -> Vec<String> {
 /// This also covers the reused-stamp path. `prepare_now` returns early from a
 /// matching stamp without running the preparation at all, so the preparation
 /// test's witness cannot run there either; this check does.
+///
+/// Before any of that, the gate reads the fixture graph the preparation
+/// cached. A missing record is refused by name under nextest rather than
+/// repaired with a live query: `cargo tree` and `cargo metadata` both take the
+/// shared package-cache lock, and a lock wait that outlasts this binary's
+/// period would kill the test for a condition unrelated to its subject. A hit
+/// is read under either runner; under plain `cargo test` a miss is resolved
+/// live and stored, matching the lazy preparation those runs already use.
 pub(super) fn ensure_cli_prepared() -> Result<()> {
     budget::gate_within(
         closure::TIMED_GRAPH_QUERY_TIMEOUT,
@@ -257,8 +246,9 @@ pub(super) fn ensure_cli_prepared() -> Result<()> {
 /// earlier, for a reason that says nothing about the witness.
 ///
 /// The probes are the commands still to run by this point, so their bounds come
-/// from what is left of `deadline`; the closure query has already been charged
-/// by [`cli_preparation_description`].
+/// from what is left of `deadline`; a cache-miss resolution has already been
+/// charged by [`budget::timed_preparation`], and a cache hit has spent
+/// nothing.
 fn ensure_gated_with<P>(
     preparation: &nested_cargo::Preparation,
     under_nextest: bool,
@@ -281,11 +271,32 @@ where
     witness_or_withdraw(preparation)
 }
 
-/// Prepare the CLI fixture's nested build before any timed assertion.
+/// The fixture graph the warm-up publishes for the timed tests.
+///
+/// Split from [`nested_fixture_preparation`] so the regression in
+/// `preparation::graph_cache::tests::warmup` can drive the warm-up's own
+/// admission step against a scratch record without running the nested build.
+///
+/// # Errors
+///
+/// As [`graph_cache::load_or_refresh`].
+fn preparation_graph(
+    inputs: &budget::Inputs,
+    budget: budget::Budget,
+) -> Result<graph_cache::FixtureGraph> {
+    graph_cache::load_or_refresh(inputs, budget, false)
+}
+
+/// Prepare the CLI fixture's nested build and cache its graph.
 ///
 /// The suite's timed tests only assert on the diagnostic output; the cold
 /// dependency compile they used to pay for now belongs to this test, which
 /// `.config/nextest.toml` runs first with its own budget.
+///
+/// The graph record is written before the build and only when it is missing
+/// or stale. It is the *evidence* the timed tests read, and it is keyed by the
+/// same input hash as the stamp: a matching record therefore describes exactly
+/// the inputs a warm stamp does, and a source edit makes both stale together.
 ///
 /// It also carries the regression this family exists to protect: preparation
 /// must leave the fixture's own test binaries in the profile the timed tests
@@ -307,14 +318,24 @@ where
 #[test]
 #[serial]
 fn nested_fixture_preparation() -> Result<()> {
-    // This test has its own nine-minute period rather than the timed
-    // assertions' 180 s, so the budget it shares between the closure query and
-    // the probes is the larger one. The deadline still applies: a query that
-    // spent the whole preparation bound would leave the probes nothing, and the
-    // runner would kill the test before either reported.
-    let budget = nested_cargo::PREPARATION_COMMAND_TIMEOUT;
-    let (preparation, child_env, deadline) =
-        cli_preparation_description(nested_cargo::Deadline::starting_now(budget), budget)?;
+    // This test owns its own twenty-five-minute command bound rather than the
+    // timed assertions' 180 s, so the budget it shares between the two graph
+    // queries and the probes is the larger one. The deadline still applies:
+    // queries that spent the whole bound would leave the probes nothing, and
+    // the runner would kill the test before either reported.
+    let period = nested_cargo::PREPARATION_COMMAND_TIMEOUT;
+    let inputs = cli_preparation()?;
+    let preparation_budget = budget::Budget::starting_now(period);
+    // This test is the warm-up. A record whose key names the current inputs,
+    // target selection, toolchain and specifications is reused; a miss is
+    // resolved under the preparation budget, which is the path a changed
+    // compiler or fixture takes.
+    let graph = preparation_graph(&inputs, preparation_budget)?;
+    let (preparation, child_env, deadline) = budget::described_from_units(
+        inputs,
+        preparation_budget,
+        owned_units(graph.into_closure()),
+    )?;
     nested_cargo::prepare_now_reported(
         &preparation,
         nested_cargo::instruments_within(&preparation, deadline),

@@ -280,6 +280,37 @@ deferral:
   still compile every fixture and compare diagnostics, and the CLI suites still
   assert on `cargo bdd`'s own output. Only the prerequisite compilation moved.
 
+The timed CLI suite also reads its fixture's resolved graph from a record the
+preparation writes beside the build stamp. `cargo tree` and `cargo metadata`
+both take the shared package-cache lock, and on a development host shared with
+other agents a lock wait can outlast the assertion's period while the
+declaration it checks is perfectly valid. The preparation resolves both under
+its own budget and caches them, keyed by the same input hash the stamp records,
+the target and host selection the queries used, a digest of the build-relevant
+environment, the resolved Cargo and compiler identities, and the contents of
+every target specification the configuration names, so a source, lockfile,
+target or compiler change stales the record together with the stamp. A
+specification's contents always reach the record key; they reach the stamp only
+when the specification lies inside the roots the stamp hashes. A hit is a local
+file read under both runners; a miss under nextest is refused by name, while
+plain `cargo test` resolves it live and stores the result. The record is
+refused at publication and admission unless its closure is non-empty, its
+metadata parses and resolves the fixture and every edge as a node, every
+closure name is reachable from the fixture, and every package the effective
+target resolves is in the closure. The record carries every target and its cfg
+set, from `CARGO_BUILD_TARGET` and `build.target` merged as Cargo merges them:
+an environment value replaces a configured string and joins a configured array,
+only the extensionless configuration is read when both spellings exist,
+higher-precedence array entries come later, and every relative specification
+resolves from the configuration that defined the merged list. A `host-tuple`
+placeholder resolves to the host, and a specification is canonicalized and
+named by its file stem. The walk keeps each recorded target with the path it
+reached, so a child gated to a different target is not required, and the
+closure must name the union of the paths' selections. Optional edges are
+evaluated through the matched manifest key, and build dependencies and proc
+macros are held to the recorded host cfg. A package that is both a normal and a
+build dependency contributes both its target and host units.
+
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do
 not use nextest. `make prepare-nested-fixtures` names the same preparation
