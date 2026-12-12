@@ -142,16 +142,13 @@ def step_attribute_sources(root: Path) -> list[Path]:
     Returns
     -------
     list[Path]
-        The in-scope sources, sorted by path.
+        The in-scope sources, sorted by path. An unreadable or undecodable
+        source propagates its read error to the caller rather than being
+        silently skipped.
     """
     sources: list[Path] = []
     for path in source_files(root):
-        try:
-            source = path.read_text(encoding="utf-8")
-        except OSError, UnicodeError:
-            # The source check reports unreadable files; listing them here
-            # would only duplicate that report.
-            continue
+        source = path.read_text(encoding="utf-8")
         if is_in_scope(source):
             sources.append(path)
     return sources

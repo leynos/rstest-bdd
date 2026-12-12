@@ -28,6 +28,7 @@ from example_alias_cases import (
     MODULE_SCOPED_ALIAS_SOURCE,
     MULTI_PRELUDE_ALIAS_SOURCE,
     NAMED_MODULE_ALIAS_SOURCE,
+    NESTED_GROUP_ALIAS_SOURCE,
     NESTED_PRELUDE_ALIAS_SOURCE,
     PRELUDE_DIRECT_RENAMED_SOURCE,
     PRELUDE_GROUPED_RENAMED_SOURCE,
@@ -306,6 +307,7 @@ ACCEPTING_ALIAS_CASES = [
     AcceptingAliasCase("prelude-raw-member", PRELUDE_RAW_MEMBER_SOURCE),
     AcceptingAliasCase("nested-prelude-alias", NESTED_PRELUDE_ALIAS_SOURCE),
     AcceptingAliasCase("implicit-prelude", IMPLICIT_PRELUDE_SOURCE),
+    AcceptingAliasCase("nested-group-alias", NESTED_GROUP_ALIAS_SOURCE),
     AcceptingAliasCase("local-facade-module", LOCAL_FACADE_MODULE_SOURCE),
     AcceptingAliasCase("grouped-self-step", GROUPED_SELF_STEP_ALIAS_SOURCE),
 ]

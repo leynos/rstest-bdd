@@ -35,7 +35,7 @@ from example_import_cases import (
     WHITESPACE_ATTRIBUTE_SOURCE,
     write_example,
 )
-from example_sources import TEST_MACROS_CRATE
+from example_sources import TEST_MACROS_CRATE, step_attribute_sources
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -372,3 +372,14 @@ def test_accepts_a_compliant_source(tmp_path: Path, case: AcceptingSourceCase) -
     )
 
     assert not check_example_imports(tmp_path), case.reason
+
+
+def test_reports_an_unreadable_source_when_listing_them(tmp_path: Path) -> None:
+    """Listing step-bearing sources propagates a read failure."""
+    crate = tmp_path / "examples" / "undecodable-listing"
+    (crate / "tests").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text(FACADE_MANIFEST, encoding="utf-8")
+    (crate / "tests" / "broken.rs").write_bytes(b"\xff\xfe")
+
+    with pytest.raises(UnicodeDecodeError):
+        step_attribute_sources(tmp_path)

@@ -377,3 +377,13 @@ use bdd::given as setup;
 #[setup("a step")]
 fn a_step() {}
 """
+
+NESTED_GROUP_ALIAS_SOURCE = """\
+use support::{Thing, rstest_bdd as helper};
+use rstest_bdd::prelude::*;
+
+#[given("a step")]
+fn a_step() {}
+
+fn _uses_helper(_: Thing) {}
+"""
