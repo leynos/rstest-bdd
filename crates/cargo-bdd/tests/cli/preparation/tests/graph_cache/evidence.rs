@@ -12,9 +12,40 @@ use super::{
     METADATA_WITHOUT_REACHABLE_DEPENDENCY,
     fixture_root,
     metadata_with,
+    package_id,
     scratch,
     write_raw,
 };
+
+/// A metadata document whose dependency id has no resolved node.
+///
+/// The package is listed in `packages` and named by the fixture's edges, but
+/// the resolved graph omits its node, so a walk would stop there.
+fn metadata_without_dependency_node(name: &str) -> eyre::Result<String> {
+    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&[name]))?;
+    let id = serde_json::Value::String(package_id(name));
+    let nodes = value
+        .get_mut("resolve")
+        .and_then(|resolve| resolve.get_mut("nodes"))
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
+    nodes.retain(|node| node.get("id") != Some(&id));
+    Ok(serde_json::to_string(&value)?)
+}
+
+/// A metadata document whose resolve root has no node.
+fn metadata_without_root_node() -> eyre::Result<String> {
+    let fixture = crate::preparation::FIXTURE_PACKAGE;
+    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&["rstest-bdd"]))?;
+    let id = serde_json::Value::String(package_id(fixture));
+    let nodes = value
+        .get_mut("resolve")
+        .and_then(|resolve| resolve.get_mut("nodes"))
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
+    nodes.retain(|node| node.get("id") != Some(&id));
+    Ok(serde_json::to_string(&value)?)
+}
 
 /// Write a record for `"inputs"`, bypassing [`store`]'s validation.
 ///
@@ -130,6 +161,74 @@ fn recorded_metadata_without_a_reachable_dependency_is_refused_at_admission(
 }
 
 #[rstest]
+fn recorded_metadata_without_a_dependency_node_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The edge names an id that is listed in `packages` but has no resolved
+    // node. The walk would stop there and treat the missing subtree as absent,
+    // so admission must refuse the graph rather than count it as reached.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(
+        &scratch,
+        &["rstest-bdd"],
+        &metadata_without_dependency_node("rstest-bdd")?,
+    )?;
+
+    let error = load(root, "inputs").expect_err("a missing dependency node must be refused");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("does not resolve"),
+        "the error must name the unresolved edge: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn recorded_metadata_without_a_root_node_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // A non-empty node set is not enough: the fixture itself must be resolved,
+    // or the walk has no starting point.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(&scratch, &["rstest-bdd"], &metadata_without_root_node()?)?;
+
+    let error = load(root, "inputs").expect_err("a missing root node must be refused");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("resolve root has no resolved node"),
+        "the error must name the missing root node: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
+fn a_partial_recorded_closure_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The closure is the declaration the gate vouches for. A closure that
+    // names only one of two reachable local packages leaves the other's units
+    // outside the declaration, which is the stale-declaration defect the
+    // ownership case exists to catch.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(
+        &scratch,
+        &["rstest-bdd"],
+        &metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
+    )?;
+
+    let error = load(root, "inputs").expect_err("a partial closure must be refused");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("omits a locally sourced package"),
+        "the error must name the omitted package: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
 fn publishing_an_incomplete_graph_is_refused(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {
@@ -178,6 +277,25 @@ fn publishing_an_incomplete_graph_is_refused(
     assert!(
         format!("{error:#}").contains("does not reach"),
         "the refusal must name the unreachable closure: {error:#}"
+    );
+    let unresolved = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: metadata_without_dependency_node("rstest-bdd")?,
+    };
+    let error = store(root, "inputs", &unresolved)
+        .expect_err("a graph with an unresolved dependency node must not publish");
+    assert!(
+        format!("{error:#}").contains("does not resolve"),
+        "the refusal must name the unresolved edge: {error:#}"
+    );
+    let partial = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: metadata_with(&["rstest-bdd", "rstest-bdd-macros"]),
+    };
+    let error = store(root, "inputs", &partial).expect_err("a partial closure must not publish");
+    assert!(
+        format!("{error:#}").contains("omits a locally sourced package"),
+        "the refusal must name the omitted package: {error:#}"
     );
     assert!(
         load(root, "inputs")?.is_none(),

@@ -263,6 +263,22 @@ by that evidence and by the measured diff.
 - [x] (2026-12-12) `make check-fmt`, `make lint` (Clippy, rustdoc, Whitaker,
   the Python linters and the script checks) and `make markdownlint` (0 errors)
   all pass on the rebased tree.
+- [x] (2026-12-12) Fourth assessment returned "incomplete" with two findings:
+  admission accepted an edge whose package had no resolved node (and a partial
+  closure), and the end-to-end regression did not drive the ownership assertion
+  through a query-disabled seam.
+- [x] (2026-12-12) Admission and publication now require a resolved node for
+  the root and every edge id, and require every locally sourced reachable
+  package to appear in the closure; `validate` moved to
+  `graph_cache/validate.rs`, and the refusals are exercised for a missing
+  dependency node, a missing root node and a partial closure.
+- [x] (2026-12-12) The live resolver's two queries are a `GraphQueries` seam.
+  The regression drives the warm-up with a recording seam, then the ownership
+  consumer's admission function with a refusing seam and the shared
+  `declaration_is_covered` comparison, so a hit reads the record without
+  invoking either query.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 43
+  of 43 after the fourth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -378,6 +394,14 @@ by that evidence and by the measured diff.
   the production boundaries a case can drive, and a spent deadline refuses a
   miss before Cargo starts. Date/Author: 2026-12-12, author, prompted by the
   third assessment.
+- D14. Decision: require a resolved node for the root and every edge id, and
+  require every locally sourced reachable package in the closure; expose the
+  live resolver's two queries as a `GraphQueries` seam for the regression.
+  Rationale: package presence alone let a walk stop at an unresolved id, and a
+  subset check let a partial closure leave compiled units outside the
+  declaration; a query seam records or refuses the two Cargo queries without
+  spawning a real graph query. Date/Author: 2026-12-12, author, prompted by the
+  fourth assessment.
 
 ## Outcomes & retrospective
 
@@ -565,8 +589,9 @@ after resolution. A reader computes `k` from its own tuple and either reads
 - `INV-record-complete`: an admitted record has a non-empty closure and
   metadata that parses as `cargo_metadata::Metadata`, contains the fixture
   package, resolves that package in a non-empty node set, names it as the
-  resolve root, lists every package its dependency edges name, and reaches
-  every package the closure names from the fixture.
+  resolve root, gives the root and every edge id a resolved node, reaches every
+  package the closure names from the fixture, and names every locally sourced
+  package the graph reaches in the closure.
 - `INV-config-relative`: a specification named by `build.target` in a Cargo
   configuration is hashed from the configuration's config-relative root, the
   parent of its `.cargo` directory.
@@ -645,10 +670,12 @@ after resolution. A reader computes `k` from its own tuple and either reads
   Rationale: the defect is a malformed artefact, which `store` validation would
   otherwise prevent; writing raw bytes is the only way to exercise admission.
   Domain: empty closure, malformed metadata, metadata without the fixture
-  package, unreachable closure, publication refusal. Artefact: `evidence.rs`.
-  Evidence: the refusal tests pass; deleting `validate` from `load` or `store`
-  fails them. Non-vacuity: the tests assert the error text names the missing
-  evidence and that a refused publication leaves no record.
+  package, a missing dependency node, a missing root node, an unreachable
+  closure, a partial closure, and publication refusal. Artefact:
+  `graph_cache/validate.rs` and `evidence.rs`. Evidence: the refusal tests
+  pass; deleting `validate` from `load` or `store` fails them. Non-vacuity: the
+  tests assert the error text names the missing evidence and that a refused
+  publication leaves no record.
 - Obligation: `INV-config-relative`, `INV-compiler-selection`.
   Method: named example tests with configurations at Cargo's discovery paths.
   Rationale: the defect is a path root or a selection source, each observable
@@ -658,16 +685,19 @@ after resolution. A reader computes `k` from its own tuple and either reads
   `build.rustc` fails them.
 - Obligation: production warm-up reuse (the accepted end-to-end regression).
   Method: a fake live resolver injected into `load_or_refresh_with`, driving a
-  cold publication, a second warm-up and a timed consumer; then the ownership
-  consumer's own admission function (`ownership::fixture_graph_from`) against
-  the published record with a deadline that has no query time left, under both
-  runner decisions. Rationale: the production loader and the consumer are the
-  code under test, and a resolver that panics — or a spent deadline that
-  refuses before a process starts — proves the reuse path spawns no query.
-  Domain: cold, warm and timed phases under the real family hash, and the
-  ownership reader's hit path. Artefact: `tests/graph_cache/warmup.rs` and
-  `tests/ownership.rs`. Evidence: the tests pass; removing the record between
-  phases fails them.
+  cold publication, a second warm-up and a timed consumer; the live
+  resolution's two queries as a `GraphQueries` seam, recording the warm-up's
+  queries and refusing the consumer's; and the ownership consumer's own
+  admission function (`ownership::fixture_graph_from_with`) followed by the
+  shared `declaration_is_covered` comparison. A spent deadline drives the
+  record-only path under both runner decisions. Rationale: the production
+  loader, the resolution composition and the consumer are the code under test,
+  and a recording or refusing seam — or a spent deadline — proves the reuse
+  path spawns no query. Domain: cold, warm and timed phases under the real
+  family hash, and the ownership reader's hit path. Artefact:
+  `tests/graph_cache/warmup.rs`, `tests/ownership.rs` and
+  `tests/ownership/declaration.rs`. Evidence: the tests pass; removing the
+  record between phases fails them.
 - Obligation: `INV-offline`.
   Method: command-argument assertions plus a real failure witness. Rationale:
   the flags are a contract of the command builder; the witness proves the child
@@ -959,3 +989,8 @@ and bounded execution; the test tree owns only the graph cache and its policy.
 - 2026-12-12: Whitaker's `bumpy-road-function` finding split `validate` into
   package/node maps and two refusal helpers, and the tolerance re-baseline
   records the measured scope against the rebased comparison base.
+- 2026-12-12: The fourth-assessment repairs added resolved-node completeness
+  and locally sourced closure completeness, moved validation into
+  `graph_cache/validate.rs`, and introduced the `GraphQueries` seam with the
+  recording/refusing warm-up and ownership-consumer regression. Focused tests
+  pass 43 of 43.

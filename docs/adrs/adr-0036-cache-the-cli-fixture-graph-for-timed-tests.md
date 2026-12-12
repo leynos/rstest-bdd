@@ -91,8 +91,9 @@ is treated as absent, and one that cannot be parsed is reported rather than
 read as absent. Publication and admission both refuse a record whose closure is
 empty, whose metadata does not parse, whose metadata does not contain the
 fixture package with a resolved graph rooted at it, whose dependency edges name
-packages the metadata does not list, or whose closure names a package the
-resolved graph does not reach from the fixture.
+packages the metadata does not list or resolve as nodes, whose closure names a
+package the resolved graph does not reach from the fixture, or whose closure
+omits a locally sourced package the graph reaches.
 
 The timed gate and the ownership regression read the record. A matching key
 describes exactly the graph the queries would resolve, so a hit is read rather

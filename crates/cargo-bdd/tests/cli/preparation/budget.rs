@@ -163,6 +163,31 @@ where
     Ok((described, graph))
 }
 
+/// Admit the cached graph through a supplied query seam.
+///
+/// Production passes [`graph_cache::CargoQueries`]; a regression passes a
+/// recording or refusing implementation so it exercises the real admission
+/// composition without spawning a package-resolving process.
+///
+/// # Errors
+///
+/// As [`graph_cache::load_or_refresh_with`].
+pub(super) fn fixture_graph_with(
+    inputs: &Inputs,
+    deadline: nested_cargo::Deadline,
+    under_nextest: bool,
+    queries: &mut dyn graph_cache::GraphQueries,
+) -> std::io::Result<graph_cache::FixtureGraph> {
+    let budget = Budget {
+        deadline,
+        query_limit: super::closure::TIMED_GRAPH_QUERY_TIMEOUT,
+    };
+    graph_cache::load_or_refresh_with(inputs, budget, under_nextest, |environment, budget| {
+        graph_cache::resolve_live_with(environment, budget, queries)
+    })
+    .map_err(|error| std::io::Error::other(format!("{error:#}")))
+}
+
 /// The timed gate, from one `period` through the graph record to the probes.
 ///
 /// The budget starts before the inputs are resolved, so the whole gate is

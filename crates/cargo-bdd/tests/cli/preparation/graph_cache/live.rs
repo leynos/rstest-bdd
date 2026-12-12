@@ -20,6 +20,56 @@ use super::{
     FixtureGraph,
 };
 
+/// The two graph queries a live resolution runs.
+///
+/// Production runs them through Cargo. A regression supplies a recording or
+/// refusing implementation so it exercises the real resolution composition
+/// without spawning a package-resolving process.
+pub(in crate::preparation) trait GraphQueries {
+    /// The fixture's dependency closure, as `cargo tree` prints it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the query's resolution or subprocess error.
+    fn closure(
+        &mut self,
+        environment: &nested_cargo::NestedCargoEnv,
+        timeout: Duration,
+    ) -> Result<Vec<String>>;
+
+    /// The fixture's raw `cargo metadata` JSON object.
+    ///
+    /// # Errors
+    ///
+    /// Returns the query's resolution or subprocess error.
+    fn metadata(
+        &mut self,
+        environment: &nested_cargo::NestedCargoEnv,
+        timeout: Duration,
+    ) -> Result<String>;
+}
+
+/// The production queries, run by the Cargo the fixture build uses.
+pub(in crate::preparation) struct CargoQueries;
+
+impl GraphQueries for CargoQueries {
+    fn closure(
+        &mut self,
+        environment: &nested_cargo::NestedCargoEnv,
+        timeout: Duration,
+    ) -> Result<Vec<String>> {
+        fixture_dependency_closure(environment, timeout)
+    }
+
+    fn metadata(
+        &mut self,
+        environment: &nested_cargo::NestedCargoEnv,
+        timeout: Duration,
+    ) -> Result<String> {
+        metadata(environment, timeout)
+    }
+}
+
 /// Resolve both halves of the graph with live, bounded Cargo commands.
 ///
 /// `budget` is shared by the two commands: the second is capped by what the
@@ -35,14 +85,32 @@ pub(super) fn resolve_live(
     environment: &nested_cargo::NestedCargoEnv,
     budget: Budget,
 ) -> Result<FixtureGraph> {
+    resolve_live_with(environment, budget, &mut CargoQueries)
+}
+
+/// [`resolve_live`] with the two queries supplied by the caller.
+///
+/// The resolution composition — deadline capping, query order, metadata
+/// parsing and storage — is production code; only the two queries are
+/// replaced. A regression uses this to prove the warm-up runs both queries and
+/// the matched consumer runs neither.
+///
+/// # Errors
+///
+/// As [`resolve_live`], and `queries`' own errors.
+pub(in crate::preparation) fn resolve_live_with(
+    environment: &nested_cargo::NestedCargoEnv,
+    budget: Budget,
+    queries: &mut dyn GraphQueries,
+) -> Result<FixtureGraph> {
     let closure_bound = budget
         .deadline
         .cap(budget.query_limit, "the fixture dependency closure")?;
-    let closure = fixture_dependency_closure(environment, closure_bound)?;
+    let closure = queries.closure(environment, closure_bound)?;
     let metadata_bound = budget
         .deadline
         .cap(budget.query_limit, "`cargo metadata` for the fixture")?;
-    let metadata_json = metadata(environment, metadata_bound)?;
+    let metadata_json = queries.metadata(environment, metadata_bound)?;
     Ok(FixtureGraph {
         closure,
         metadata_json,

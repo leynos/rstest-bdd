@@ -26,8 +26,15 @@
 
 use std::fs;
 
-use super::{FIXTURE_PACKAGE, budget, graph_cache, nested_cargo};
+use super::{budget, graph_cache, nested_cargo};
 use crate::preparation::closure::{TIMED_GRAPH_QUERY_TIMEOUT, fixture_dependency_closure};
+
+// The declaration's coverage check is a separate concern from the admission
+// fixtures and lives in its own file so this module keeps its line budget.
+#[path = "ownership/declaration.rs"]
+mod declaration;
+
+pub(super) use declaration::{REQUIRED_DEPENDENCIES, declaration_is_covered};
 
 /// The family's declared packages, read from the cached fixture graph.
 ///
@@ -82,12 +89,30 @@ pub(super) fn fixture_graph_from(
     deadline: nested_cargo::Deadline,
     under_nextest: bool,
 ) -> std::io::Result<graph_cache::FixtureGraph> {
-    let budget = budget::Budget {
+    budget::fixture_graph_with(
+        inputs,
         deadline,
-        query_limit: TIMED_GRAPH_QUERY_TIMEOUT,
-    };
-    graph_cache::load_or_refresh(inputs, budget, under_nextest)
-        .map_err(|error| std::io::Error::other(format!("{error:#}")))
+        under_nextest,
+        &mut graph_cache::CargoQueries,
+    )
+}
+
+/// [`fixture_graph_from`] with the two queries supplied by the caller.
+///
+/// The regression in `tests::graph_cache::warmup` passes a refusing seam, so a
+/// miss fails at the seam instead of spawning Cargo, and a hit returns the
+/// record without touching it.
+///
+/// # Errors
+///
+/// As [`budget::fixture_graph_with`].
+pub(super) fn fixture_graph_from_with(
+    inputs: &budget::Inputs,
+    deadline: nested_cargo::Deadline,
+    under_nextest: bool,
+    queries: &mut dyn graph_cache::GraphQueries,
+) -> std::io::Result<graph_cache::FixtureGraph> {
+    budget::fixture_graph_with(inputs, deadline, under_nextest, queries)
 }
 
 /// A scratch preparation carrying the real family's ownership list.
@@ -147,27 +172,6 @@ fn family_preparation(
     Ok((preparation, profile))
 }
 
-/// The workspace crates this family's preparation must vouch for, named
-/// independently.
-///
-/// Deliberately *not* read from the declaration. A case that iterated the
-/// declaration would inherit every omission it is meant to catch: drop a crate
-/// from the list and the loop simply stops checking it, so the case passes
-/// whether or not the defect is present.
-///
-/// Every entry but the first two is transitive. The fixture's manifest names
-/// only `rstest-bdd` and `rstest-bdd-macros`; `rstest-bdd` pulls in
-/// `rstest-bdd-patterns` and `rstest-bdd-policy`, and `rstest-bdd-macros` pulls
-/// in those two plus `rstest-bdd-harness`. All five are compiled by the
-/// preparation, so all five have to be declared.
-const REQUIRED_DEPENDENCIES: &[&str] = &[
-    "rstest-bdd",
-    "rstest-bdd-macros",
-    "rstest-bdd-harness",
-    "rstest-bdd-patterns",
-    "rstest-bdd-policy",
-];
-
 /// The declaration covers every workspace crate the fixture's manifest reaches.
 ///
 /// The independent evidence is the `cargo metadata` record the preparation
@@ -194,70 +198,10 @@ const REQUIRED_DEPENDENCIES: &[&str] = &[
 /// preparation command; plain `cargo test` reads a hit too, and resolves a miss
 /// live.
 #[test]
-fn the_declaration_covers_the_fixtures_workspace_dependencies() {
+fn the_declaration_covers_the_fixtures_workspace_dependencies() -> eyre::Result<()> {
     let deadline = nested_cargo::Deadline::starting_now(TIMED_GRAPH_QUERY_TIMEOUT);
-    let graph = fixture_graph(deadline).expect("the fixture graph must be cached");
-    let metadata = graph
-        .metadata()
-        .expect("the cached fixture metadata must parse");
-    let resolve = metadata.resolve.as_ref().expect("a resolved graph");
-    let packages: std::collections::BTreeMap<_, _> = metadata
-        .packages
-        .iter()
-        .map(|package| (&package.id, package))
-        .collect();
-
-    // Walk the resolved graph from the fixture. `deps` names the package ids
-    // each node resolved to, so following them reaches the whole closure
-    // without the fixture's sources being compiled.
-    let fixture = metadata
-        .packages
-        .iter()
-        .find(|package| package.name.as_str() == FIXTURE_PACKAGE)
-        .expect("the fixture is in its own manifest");
-    let nodes: std::collections::BTreeMap<_, _> =
-        resolve.nodes.iter().map(|node| (&node.id, node)).collect();
-    let mut reached = std::collections::BTreeSet::new();
-    let mut pending = vec![&fixture.id];
-    while let Some(id) = pending.pop() {
-        if !reached.insert(id) {
-            continue;
-        }
-        if let Some(node) = nodes.get(id) {
-            pending.extend(node.deps.iter().map(|dep| &dep.pkg));
-        }
-    }
-
-    // Only this checkout's packages: a registry crate is immutable, so the
-    // restated expectation names the workspace crates the fixture reaches.
-    let local: std::collections::BTreeSet<String> = reached
-        .into_iter()
-        .filter_map(|id| packages.get(id))
-        .filter(|package| package.source.is_none() && package.name.as_str() != FIXTURE_PACKAGE)
-        .map(|package| package.name.to_string())
-        .collect();
-    assert_eq!(
-        local,
-        REQUIRED_DEPENDENCIES
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect::<std::collections::BTreeSet<String>>(),
-        "the restated expectation drifted from the fixture's own graph; update it only together \
-         with the declaration"
-    );
-
-    // The declaration half of the same record. The closure and the metadata
-    // were produced by two separate Cargo commands, so the comparison remains
-    // between independent evidence rather than between a value and itself.
-    let declared: std::collections::BTreeSet<String> = graph.into_closure().into_iter().collect();
-    let missing: Vec<&String> = local.difference(&declared).collect();
-    assert!(
-        missing.is_empty(),
-        "the declaration must cover every workspace crate the fixture compiles; missing \
-         {missing:?}. A crate left out of `owned_packages` is filtered out of both the recorded \
-         and the present name lists, so an eviction of it passes the gate and the timed suite \
-         rebuilds it"
-    );
+    let graph = fixture_graph(deadline)?;
+    declaration_is_covered(&graph)
 }
 
 /// Evicting any required crate's fingerprint records must fail the gate.

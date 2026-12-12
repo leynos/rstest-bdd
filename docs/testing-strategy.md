@@ -293,9 +293,9 @@ target, compiler or specification change makes the record stale together with
 the stamp. A hit is a local file read under both runners; a miss under nextest
 is refused by name, while plain `cargo test` resolves it live and stores the
 result. The record is refused at publication and admission unless its closure
-is non-empty, its metadata parses and resolves the fixture as the root, every
-dependency edge names a listed package, and every closure name is reachable
-from the fixture.
+is non-empty, its metadata parses and resolves the fixture and every edge as a
+node, every closure name is reachable from the fixture, and every locally
+sourced reachable package is in the closure.
 
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do

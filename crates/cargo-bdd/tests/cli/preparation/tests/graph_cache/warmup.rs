@@ -18,7 +18,14 @@ use super::{
 };
 use crate::preparation::{
     budget::{Budget, Inputs, timed_preparation_with},
-    ownership::fixture_graph_from,
+    closure::TIMED_GRAPH_QUERY_TIMEOUT,
+    graph_cache::{GraphQueries, resolve_live_with},
+    ownership::{
+        REQUIRED_DEPENDENCIES,
+        declaration_is_covered,
+        fixture_graph_from,
+        fixture_graph_from_with,
+    },
     preparation_graph,
 };
 
@@ -166,4 +173,98 @@ fn the_warmup_admits_the_record_with_no_query_time_left(
         "the warm-up must read the record with no query budget"
     );
     Ok(())
+}
+
+/// A query seam that records which queries ran and answers with a packed graph.
+struct RecordingQueries {
+    calls: Vec<&'static str>,
+    closure: Vec<String>,
+    metadata: String,
+}
+
+impl GraphQueries for RecordingQueries {
+    fn closure(
+        &mut self,
+        _environment: &nested_cargo::NestedCargoEnv,
+        _timeout: Duration,
+    ) -> eyre::Result<Vec<String>> {
+        self.calls.push("closure");
+        Ok(self.closure.clone())
+    }
+
+    fn metadata(
+        &mut self,
+        _environment: &nested_cargo::NestedCargoEnv,
+        _timeout: Duration,
+    ) -> eyre::Result<String> {
+        self.calls.push("metadata");
+        Ok(self.metadata.clone())
+    }
+}
+
+/// A query seam that refuses to answer, recording any invocation.
+struct RefusingQueries {
+    calls: Vec<&'static str>,
+}
+
+impl GraphQueries for RefusingQueries {
+    fn closure(
+        &mut self,
+        _environment: &nested_cargo::NestedCargoEnv,
+        _timeout: Duration,
+    ) -> eyre::Result<Vec<String>> {
+        self.calls.push("closure");
+        Err(eyre::eyre!("the timed consumer must not query Cargo"))
+    }
+
+    fn metadata(
+        &mut self,
+        _environment: &nested_cargo::NestedCargoEnv,
+        _timeout: Duration,
+    ) -> eyre::Result<String> {
+        self.calls.push("metadata");
+        Err(eyre::eyre!("the timed consumer must not query Cargo"))
+    }
+}
+
+#[rstest]
+fn the_timed_ownership_consumer_reads_the_warmups_record_without_querying(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The recording seam proves the warm-up runs both queries through the real
+    // live-resolution composition; the refusing seam then drives the ownership
+    // consumer's admission function and the real declaration comparison. A hit
+    // answers both without invoking the seam, and a miss fails at the seam
+    // instead of spawning Cargo.
+    let scratch = scratch?;
+    let inputs = scratch_inputs(&scratch)?;
+    let FixtureGraph {
+        closure,
+        metadata_json,
+    } = graph(REQUIRED_DEPENDENCIES);
+    let mut warm = RecordingQueries {
+        calls: Vec::new(),
+        closure,
+        metadata: metadata_json,
+    };
+    load_or_refresh_with(
+        &inputs,
+        Budget::starting_now(Duration::from_secs(60)),
+        false,
+        |environment, budget| resolve_live_with(environment, budget, &mut warm),
+    )?;
+    assert_eq!(
+        warm.calls,
+        ["closure", "metadata"],
+        "the warm-up must run both graph queries through the seam"
+    );
+
+    let mut cold = RefusingQueries { calls: Vec::new() };
+    let deadline = nested_cargo::Deadline::starting_now(TIMED_GRAPH_QUERY_TIMEOUT);
+    let consumer = fixture_graph_from_with(&inputs, deadline, true, &mut cold)?;
+    assert!(
+        cold.calls.is_empty(),
+        "the timed consumer must read the record without querying Cargo"
+    );
+    declaration_is_covered(&consumer)
 }
