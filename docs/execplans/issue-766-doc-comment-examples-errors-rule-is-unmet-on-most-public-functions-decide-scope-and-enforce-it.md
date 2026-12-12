@@ -28,7 +28,7 @@ Observable outcomes:
    example, so the debt list can only shrink.
 3. `clippy::missing_errors_doc` is denied workspace-wide; every public
    `Result`-returning function documents its failure conditions.
-4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0035 state the same scope.
+4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0036 state the same scope.
 
 ## Context and orientation
 
@@ -94,18 +94,22 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-08: renamed the branch, set the Lody session title, and linked the
   session from issue #766.
 - [x] 2026-12-08: Phase 1, documented the scope in `AGENTS.md`,
-  `docs/developers-guide.md`, ADR-0035, and `docs/contents.md`.
+  `docs/developers-guide.md`, ADR-0036, and `docs/contents.md`.
 - [x] 2026-12-08: Phase 2, added `# Errors` sections to the eight measured
   `pub fn` items.
 - [x] 2026-12-08: Phase 3, denied `clippy::missing_errors_doc`.
 - [x] 2026-12-08: Phase 4, added the examples checker, allowlist, tests, and
   the `make lint` wiring.
 - [x] 2026-12-11: rebased onto `origin/main` (21 commits), renumbered the ADR
-  to ADR-0035, and shrank the allowlist for three functions main documented.
+  to ADR-0036, and shrank the allowlist for three functions main documented.
 - [x] 2026-12-12: all gate legs passed on revision `662c533e`: formatting,
   Markdown, Mermaid, Python linters and checkers, Clippy, rustdoc, Whitaker,
   2,860 workspace tests, 880 no-default-features tests, doctests, fixture
   lockfiles, and 570 Python tests.
+- [x] 2026-12-12: rebased again onto `origin/main` at `8fa80b9e`, which moved
+  the default toolchain to the pinned `nightly-2026-12-03` and added its own
+  ADR-0035. Our record became ADR-0036, and the gates must be re-run on the new
+  toolchain.
 - [ ] 2026-12-12: push, open a draft pull request, pass CodeRabbit and CI, and
   merge.
 
@@ -139,8 +143,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - 2026-12-11: `origin/main` advanced by 21 commits while this branch was in
   progress, including nested-preparation, fixture-cache, and nextest changes.
   The branch was rebased rather than merged so every gate could be re-run
-  against the final base. Main already used ADR-0031 through ADR-0034, so the
-  decision record was renumbered to ADR-0035.
+  against the final base. Main already used ADR-0031 through ADR-0035, so the
+  decision record was renumbered to ADR-0036.
 - 2026-12-11: the rebase made three allowlist entries stale because main added
   fenced examples to `current_languages`, `install_localization_loader`, and
   `select_localizations`. Removing them exercised the checker's integrity pass
@@ -156,6 +160,10 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   preparation for the no-default-features graph, 880 tests for that graph,
   fixture lockfiles, and the Python suite. Every leg passed on the same
   revision.
+- 2026-12-12: a further three commits landed on main and moved the default
+  toolchain to `nightly-2026-12-03`. That invalidates the stable-toolchain
+  build caches and requires the gates to be re-run; it also took ADR-0035, so
+  this change's record moved to ADR-0036.
 
 ## Decision log
 
@@ -180,7 +188,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   which survives line moves and does not depend on public aliases.
 - 2026-12-11: the rebase targets `origin/main` at `94d22dbb`, not the original
   `d170154d`, so the delivered change is evaluated against the current base.
-  The ADR is ADR-0035 and every reference was updated in the same rebase.
+  The ADR is ADR-0036 (main's ADR-0035 is the nightly toolchain pin) and every
+  reference was updated in the same rebase.
 - 2026-12-11: `DEEP_QUEUE_PREPARE=1` was used for the standalone preparation
   runs, matching main's documented opt-in for deeply queued hosts. The
   Makefile's default `local` profile is unchanged.
@@ -260,7 +269,7 @@ after any rebase.
 2026-12-08: initial revision, created before implementation.
 
 2026-12-11: recorded the rebase onto `origin/main`, the ADR renumbering to
-ADR-0035, the stale allowlist entries removed after main documented those
+ADR-0036, the stale allowlist entries removed after main documented those
 functions, and the environmental fixture-preparation timeouts.
 
 2026-12-12: recorded the completed gate evidence, the staged test runs, the
