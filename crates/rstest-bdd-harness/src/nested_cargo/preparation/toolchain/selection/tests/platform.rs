@@ -22,7 +22,7 @@ fn an_environment_without_a_home_is_refused() -> io::Result<()> {
     let (_directory, root) = checkout()?;
     let environment = env_from_vars(
         vec![],
-        Some(&std::env::temp_dir().join("selection-target")),
+        Some(&super::unique_temp_path("target")?),
         ProfileDestination::Caller,
     )?;
 
