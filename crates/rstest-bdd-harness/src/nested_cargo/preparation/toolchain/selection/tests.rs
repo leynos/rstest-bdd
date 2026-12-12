@@ -17,16 +17,26 @@ use std::{
 use super::compiler_program;
 use crate::nested_cargo::{NestedCargoEnv, ProfileDestination, env_from_vars};
 
+/// A unique path below a fresh temporary directory.
+///
+/// The directory itself is removed when the returned path is built; the cases
+/// only need a name that no other case shares. A fixed temporary path would let
+/// two cases that run in parallel read each other's Cargo home or target, which
+/// the isolation requirement forbids.
+fn unique_temp_path(name: &str) -> io::Result<PathBuf> {
+    Ok(tempfile::tempdir()?.path().join(name))
+}
+
 /// A filtered environment containing exactly `vars`, plus an isolated home.
 ///
 /// The children here never build, so the target directory is synthetic but
 /// absolute: [`env_from_vars`] requires one, and a relative value would be
 /// resolved against whatever directory the test process happens to have.
 ///
-/// A `CARGO_HOME` under the temporary directory is supplied unless the case
-/// names one. The resolver refuses an environment that names no home, because
-/// Cargo's own default would come from the child's account entry; the isolated
-/// home also keeps the host's real Cargo configuration out of every case.
+/// A unique `CARGO_HOME` is supplied unless the case names one. The resolver
+/// refuses an environment that names no home, because Cargo's own default would
+/// come from the child's account entry; the isolated home also keeps the host's
+/// real Cargo configuration out of every case.
 fn environment(vars: &[(&str, &OsStr)]) -> io::Result<NestedCargoEnv> {
     let mut pairs: Vec<(OsString, OsString)> = vars
         .iter()
@@ -38,16 +48,11 @@ fn environment(vars: &[(&str, &OsStr)]) -> io::Result<NestedCargoEnv> {
     {
         pairs.push((
             OsString::from("CARGO_HOME"),
-            std::env::temp_dir()
-                .join("selection-cargo-home")
-                .into_os_string(),
+            unique_temp_path("cargo-home")?.into_os_string(),
         ));
     }
-    env_from_vars(
-        pairs,
-        Some(&std::env::temp_dir().join("selection-target")),
-        ProfileDestination::Caller,
-    )
+    let target = unique_temp_path("target")?;
+    env_from_vars(pairs, Some(&target), ProfileDestination::Caller)
 }
 
 /// Write `contents` to `<directory>/.cargo/<entry>`.
