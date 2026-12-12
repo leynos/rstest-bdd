@@ -252,3 +252,27 @@ def write_example(
     (crate / "Cargo.toml").write_text(manifest, encoding="utf-8")
     for relative, source in sources.items():
         (crate / relative).write_text(source, encoding="utf-8")
+
+
+CFG_ATTR_SOURCE = """\
+use rstest_bdd::prelude::*;
+
+#[cfg_attr(all(), rstest_bdd::given("a step"))]
+fn a_step() {}
+"""
+
+QUALIFIED_PRELUDE_ATTRIBUTE_SOURCE = """\
+#[rstest_bdd::prelude::given("a step")]
+fn a_step() {}
+"""
+
+INTERIOR_PATH_SOURCE = """\
+use rstest_bdd::prelude::*;
+
+fn helper() {
+    support::rstest_bdd::helper();
+}
+
+#[given("a step")]
+fn a_step() {}
+"""

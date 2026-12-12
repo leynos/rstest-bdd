@@ -196,3 +196,27 @@ use given as setup;
 #[setup("a step")]
 fn a_step() {}
 """
+
+RAW_DESTINATION_SOURCE = """\
+use rstest_bdd::given as r#setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+RAW_FACADE_DESTINATION_SOURCE = """\
+use rstest_bdd as r#bdd;
+use rstest_bdd::prelude::*;
+
+#[bdd::given("a step")]
+fn a_step() {}
+"""
+
+ALIASED_GLOB_SOURCE = """\
+use rstest_bdd as bdd;
+use bdd::prelude::*;
+use given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
