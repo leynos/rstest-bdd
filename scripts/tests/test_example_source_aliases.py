@@ -1,5 +1,6 @@
 """Alias-focused tests for the example import policy."""
 
+import itertools
 import typing as typ
 
 import pytest
@@ -358,3 +359,17 @@ def test_alias_resolution_is_order_independent(names: list[str]) -> None:
     assert imported_step_aliases(forward, "rstest_bdd") == resolved, (
         "resolving the same bindings again should add no names"
     )
+
+
+@given(names=st.lists(ALIAS_IDENTIFIER, min_size=1, max_size=5, unique=True))
+def test_alias_resolution_follows_a_chain(names: list[str]) -> None:
+    """A chain of rebindings resolves every alias in the chain."""
+    bindings = [f"use rstest_bdd::given as {names[0]};"]
+    bindings.extend(
+        f"use {previous} as {current};"
+        for previous, current in itertools.pairwise(names)
+    )
+
+    resolved = imported_step_aliases("\n".join(bindings), "rstest_bdd")
+
+    assert set(names) <= resolved, "every alias in the chain should resolve"
