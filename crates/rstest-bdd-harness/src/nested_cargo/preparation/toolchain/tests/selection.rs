@@ -143,6 +143,30 @@ fn replacement_identities(root: &Path, first: &str, second: &str) -> io::Result<
     Ok((before, after))
 }
 
+#[test]
+fn option_fields_merge_across_files_before_the_probe_runs() -> io::Result<()> {
+    // Cargo merges configuration tables recursively before it reads an `[env]`
+    // entry, so a nearer file's `value` keeps an ancestor's `force = true`.
+    // Probing the nearer entry alone would let the child's value win and
+    // record an identity Cargo never sees.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_config_file(
+        &root,
+        "[env]\nRSTEST_PROBE = { value = \"parent\", force = true }\n",
+    )?;
+    let nested = root.join("nested");
+    write_config_file(&nested, "[env]\nRSTEST_PROBE = { value = \"near\" }\n")?;
+
+    let identity = identity_with_probe_in(&root, &nested, &compiler, Some("child"))?;
+    assert!(
+        identity.contains("release: near"),
+        "the ancestor's force must let the nearer value reach the probe: {identity}"
+    );
+    Ok(())
+}
+
 #[rstest]
 #[case::llvm(
     "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
@@ -200,24 +224,36 @@ fn environment_compiler(root: &Path) -> io::Result<PathBuf> {
     Ok(compiler)
 }
 
+/// Write `body` to `directory/.cargo/config.toml`.
+fn write_config_file(directory: &Path, body: &str) -> io::Result<()> {
+    let cargo = directory.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    fs::write(cargo.join("config.toml"), body)
+}
+
 /// A configuration whose `[env]` table sets `RSTEST_PROBE`.
 fn write_probe_env(root: &Path, value: &str, force: bool) -> io::Result<()> {
-    let cargo = root.join(".cargo");
-    fs::create_dir_all(&cargo)?;
     let setting = if force {
         format!("{{ value = \"{value}\", force = true }}")
     } else {
         format!("\"{value}\"")
     };
-    fs::write(
-        cargo.join("config.toml"),
-        format!("[env]\nRSTEST_PROBE = {setting}\n"),
-    )
+    write_config_file(root, &format!("[env]\nRSTEST_PROBE = {setting}\n"))
 }
 
 /// The identity of `compiler` with an optional child `RSTEST_PROBE`.
 fn identity_with_probe(
     root: &Path,
+    compiler: &Path,
+    child_probe: Option<&str>,
+) -> io::Result<String> {
+    identity_with_probe_in(root, root, compiler, child_probe)
+}
+
+/// The identity of `compiler` probed from `working_directory`.
+fn identity_with_probe_in(
+    root: &Path,
+    working_directory: &Path,
     compiler: &Path,
     child_probe: Option<&str>,
 ) -> io::Result<String> {
@@ -232,7 +268,7 @@ fn identity_with_probe(
         vars.push(("RSTEST_PROBE".into(), value.into()));
     }
     let environment = env_from_vars(vars, Some(&root.join("target")), ProfileDestination::Caller)?;
-    toolchain_identity(&environment, root)
+    toolchain_identity(&environment, working_directory)
 }
 
 #[test]

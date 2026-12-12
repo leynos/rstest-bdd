@@ -142,6 +142,76 @@ fn write_probe_config(root: &Path, value: &str) -> io::Result<()> {
     )
 }
 
+/// Set only the nearer `[env]` value; the ancestor supplies `force`.
+fn write_near_probe_config(root: &Path, value: &str) -> io::Result<()> {
+    let cargo = root.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    fs::write(
+        cargo.join("config.toml"),
+        format!("[env]\nRSTEST_BDD_PROBE = {{ value = \"{value}\" }}\n"),
+    )
+}
+
+#[test]
+fn an_option_field_merged_from_an_ancestor_refuses_the_stamp() -> io::Result<()> {
+    // Cargo merges the `[env]` tables recursively, so the ancestor's
+    // `force = true` applies to the nearer file's value and overrides the
+    // child's `RSTEST_BDD_PROBE`. If the probe took the nearer whole entry, the
+    // child's value would win, both identities would read the same, and
+    // changing the nearer value would leave the stamp reusable.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let target = root.join("target");
+    populate_profile(&target)?;
+    let compiler = root.join("tools/rustc");
+    write_env_compiler(&compiler)?;
+    let cargo_home = root.join("cargo-home");
+    fs::create_dir_all(&cargo_home)?;
+    fs::write(
+        cargo_home.join("config.toml"),
+        "[env]\nRSTEST_BDD_PROBE = { value = \"parent\", force = true }\n",
+    )?;
+    write_near_probe_config(&root, "one")?;
+    let environment = env_from_vars(
+        vec![
+            ("RUSTC".into(), compiler.as_os_str().to_os_string()),
+            ("CARGO_HOME".into(), cargo_home.into_os_string()),
+            ("RSTEST_BDD_PROBE".into(), "child".into()),
+        ],
+        Some(&target),
+        ProfileDestination::Caller,
+    )?;
+    let family = preparation(&root, &environment, "v", "hash")?;
+
+    prepare_now(&family, || Ok(PreparationSummary::default()))?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::Reusable,
+        "the probe must identify the compiler under the merged value, so the fresh stamp is reusable"
+    );
+    assert_eq!(
+        ensure_prepared_building(&family, true, || panic!("a fresh stamp must be reused"))?,
+        PreparationOutcome::Reused,
+        "the control must show the stamp accepted before the nearer value changes"
+    );
+
+    write_near_probe_config(&root, "two")?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the changed merged environment"
+    );
+    let error =
+        ensure_prepared_building(&family, true, || panic!("a timed test must never prepare"))
+            .expect_err("a changed merged [env] identity must invalidate the stamp");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "under nextest a stale stamp is a fail-fast refusal: {error}"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_configuration_environment_change_refuses_the_stamp() -> io::Result<()> {
     // Cargo applies `[env]` to its `rustc -vV` invocation, so changing that

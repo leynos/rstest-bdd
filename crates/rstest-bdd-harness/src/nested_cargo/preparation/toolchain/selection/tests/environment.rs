@@ -112,6 +112,115 @@ fn the_nearest_env_value_wins() -> io::Result<()> {
 }
 
 #[test]
+fn option_fields_merge_across_files() -> io::Result<()> {
+    // Cargo merges configuration tables recursively before it reads an entry,
+    // so a nearer `value` keeps an ancestor's `force`. Taking the nearest
+    // whole entry would let the child's value win and record an environment
+    // Cargo never uses.
+    let (_directory, root) = checkout()?;
+    write_config(
+        &root,
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"parent\", force = true }\n",
+    )?;
+    write_config(
+        &root.join("nested"),
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"near\" }\n",
+    )?;
+    let nested = root.join("nested/deeper");
+    fs::create_dir_all(&nested)?;
+
+    let pairs = selected_environment(&nested, &[("RSTEST_PROBE", OsStr::new("child"))])?;
+    assert_eq!(
+        value_of(&pairs, "RSTEST_PROBE"),
+        Some(OsStr::new("near")),
+        "the ancestor's force must apply to the nearer value"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_relative_option_from_an_ancestor_uses_the_nearer_value_anchor() -> io::Result<()> {
+    // The merged entry keeps the ancestor's `relative = true`, but the path is
+    // the nearer file's `value`, so Cargo anchors it at the nearer file.
+    let (_directory, root) = checkout()?;
+    write_config(
+        &root,
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"parent\", relative = true }\n",
+    )?;
+    write_config(
+        &root.join("nested"),
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"tools\" }\n",
+    )?;
+    let nested = root.join("nested/deeper");
+    fs::create_dir_all(&nested)?;
+
+    let pairs = selected_environment(&nested, &[])?;
+    assert_eq!(
+        value_of(&pairs, "RSTEST_PROBE"),
+        Some(root.join("nested/tools").as_os_str()),
+        "a relative value must resolve against the file that supplied it"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_ancestor_value_uses_the_ancestor_anchor() -> io::Result<()> {
+    // The nearer file sets only `relative = true`; the value comes from the
+    // ancestor's table form, so its anchor is the ancestor's root. (A nearer
+    // table cannot merge with an ancestor simple string; Cargo refuses that.)
+    let (_directory, root) = checkout()?;
+    write_config(
+        &root,
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"tools\" }\n",
+    )?;
+    write_config(
+        &root.join("nested"),
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { relative = true }\n",
+    )?;
+    let nested = root.join("nested/deeper");
+    fs::create_dir_all(&nested)?;
+
+    let pairs = selected_environment(&nested, &[])?;
+    assert_eq!(
+        value_of(&pairs, "RSTEST_PROBE"),
+        Some(root.join("tools").as_os_str()),
+        "a value from an ancestor must resolve against that ancestor"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_table_and_scalar_conflict_is_an_error() -> io::Result<()> {
+    // Cargo refuses to merge a table with a scalar, so the probe must refuse
+    // rather than choose one file's build to describe.
+    let (_directory, root) = checkout()?;
+    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"parent\"\n")?;
+    write_config(
+        &root.join("nested"),
+        "config.toml",
+        "[env]\nRSTEST_PROBE = { value = \"near\" }\n",
+    )?;
+    let nested = root.join("nested/deeper");
+    fs::create_dir_all(&nested)?;
+    let environment = filtered_environment(&[])?;
+
+    let error = select(&environment, &nested)
+        .expect_err("Cargo refuses a table/scalar merge, so the probe must too");
+    let text = error.to_string();
+    assert!(
+        text.contains("env.RSTEST_PROBE") && text.contains("cannot be merged"),
+        "the refusal must name the conflicting key, got: {text}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_disallowed_env_key_is_an_error() -> io::Result<()> {
     let (_directory, root) = checkout()?;
     write_config(
