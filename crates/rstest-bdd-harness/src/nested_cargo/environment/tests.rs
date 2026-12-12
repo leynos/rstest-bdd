@@ -25,6 +25,38 @@ fn absolute_fixture() -> PathBuf {
 }
 
 #[test]
+fn the_selector_lookup_follows_the_platform_case_rule() -> io::Result<()> {
+    // Windows environment names are case-insensitive, so Cargo finds `Rustc`
+    // when it asks for `RUSTC`; the exact map lookup must stay exact because
+    // the filtering rules distinguish the snapshot's own keys.
+    let environment = super::env_from_vars(
+        vec![("Rustc".into(), "from-rustc".into())],
+        Some(&std::env::temp_dir().join("selector-lookup-target")),
+        super::ProfileDestination::Caller,
+    )?;
+
+    let found = environment.get_environment_key("RUSTC");
+    if cfg!(windows) {
+        assert_eq!(
+            found,
+            Some(OsStr::new("from-rustc")),
+            "a Windows selector lookup must be case-insensitive"
+        );
+    } else {
+        assert_eq!(
+            found, None,
+            "a Unix selector lookup must remain case-sensitive"
+        );
+    }
+    assert_eq!(
+        environment.get("RUSTC"),
+        None,
+        "the exact lookup must not see a differently cased key"
+    );
+    Ok(())
+}
+
+#[test]
 fn an_absolute_value_never_consults_the_working_directory() {
     // The lookup is not merely unused here, it must not be called: an
     // absolute path is already resolved, and a process whose working
