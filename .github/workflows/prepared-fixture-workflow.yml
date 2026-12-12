@@ -38,10 +38,6 @@ on:
     # An off-hour, odd minute, away from the top of the hour.
     - cron: '37 3 * * *'
   workflow_dispatch:
-  # TEMPORARY: qualifies the workflow on this PR's own commit. Removed in the
-  # cutover commit.
-  push:
-    branches: [prepared-fixture-daily]
 
 permissions:
   contents: read

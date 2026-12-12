@@ -1482,6 +1482,15 @@ in `.github/workflows/ci.yml` runs it when `matrix.tools` is set; see
 exercises and [nextest configuration](#nextest-configuration-confignextesttoml)
 for the budgets its steps spend.
 
+The check no longer runs in `ci.yml`: it took 1,880 s of the Linux `build-test`
+job on Ubicloud. `.github/workflows/prepared-fixture-workflow.yml` runs it once
+a day (03:37 UTC) on a GitHub-hosted runner, and on dispatch. To qualify a
+candidate ref, run
+`gh workflow run prepared-fixture-workflow.yml --ref <branch>`. It is not a
+pull request check and not a required check. Run
+`make check-prepared-fixture-workflow` locally when changing the preparation,
+the stamp or either target.
+
 ### A bound must bound its own bookkeeping
 
 `run_bounded_with_timeout` pipes both streams and drains them on background
