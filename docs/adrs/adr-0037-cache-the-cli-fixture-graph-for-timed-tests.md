@@ -93,25 +93,29 @@ refuse a record whose closure is empty, whose metadata does not parse, whose
 metadata does not contain the fixture package with a resolved graph rooted at
 it, whose dependency edges name packages the metadata does not list or resolve
 as nodes, whose closure names a package the resolved graph does not reach from
-the fixture, or whose closure omits a package a selected target resolves. The
-record stores every effective target and the `rustc --print cfg` lines the tree
-query used. The effective targets come from `CARGO_BUILD_TARGET` and the
-`build.target` Cargo configuration value, merged as Cargo's reader merges them:
-an environment value replaces a configured string and joins a configured array,
-only the extensionless configuration is read when a directory holds both
-spellings, joined arrays keep higher-precedence entries later, and every
-relative specification resolves against the configuration that defined the
-merged list. `host-tuple` is substituted with the compiler's host triple, and a
-target-specification file is canonicalized and then named by its file stem, as
-Cargo names it when matching dependency platforms. Validation walks the
-metadata graph once per recorded target, keeping the target with each path so a
-child gated to another target is not required, and unions the results; it
+the fixture, whose target selection is empty, whose nodes carry dependency
+lists that disagree, or whose closure omits a package a selected target
+resolves. The record stores every effective target and the `rustc --print cfg`
+lines the tree query used. The effective targets come from `CARGO_BUILD_TARGET`
+and the `build.target` Cargo configuration value, merged as Cargo's reader
+merges them: an environment value replaces a configured string and joins a
+configured array, only the extensionless configuration is read when a directory
+holds both spellings, joined arrays keep higher-precedence entries later, and
+every relative specification resolves against the configuration that defined
+the merged list. `host-tuple` is substituted with the compiler's host triple,
+and a target-specification file is canonicalized and then named by its file
+stem, as Cargo names it when matching dependency platforms. Validation walks
+the metadata graph once per recorded target, keeping the target with each path
+so a child gated to another target is not required, and unions the results; it
 follows dev edges only from workspace members, evaluates build dependencies and
 proc-macro packages against the recorded host cfg, queues each distinct active
 unit when one package is both a normal and a build dependency, activates an
 optional dependency only when the parent's enabled features do, and uses the
-matched manifest dependency key for that lookup. The target probes share the
-caller's deadline.
+matched manifest dependency key for that lookup. The key also covers
+`RUST_TARGET_PATH` and hashes a bare custom target's `<name>.json`, resolving a
+relative lookup entry against the command's directory. The target and identity
+probes share the caller's deadline, for initial admission and for the
+publication recheck.
 
 The timed gate and the ownership regression read the record. A matching key
 describes exactly the graph the queries would resolve, so a hit is read rather

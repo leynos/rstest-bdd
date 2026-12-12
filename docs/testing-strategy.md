@@ -304,12 +304,16 @@ only the extensionless configuration is read when both spellings exist,
 higher-precedence array entries come later, and every relative specification
 resolves from the configuration that defined the merged list. A `host-tuple`
 placeholder resolves to the host, and a specification is canonicalized and
-named by its file stem. The walk keeps each recorded target with the path it
-reached, so a child gated to a different target is not required, and the
-closure must name the union of the paths' selections. Optional edges are
-evaluated through the matched manifest key, and build dependencies and proc
-macros are held to the recorded host cfg. A package that is both a normal and a
-build dependency contributes both its target and host units.
+named by its file stem; a bare custom target's `RUST_TARGET_PATH` lookup is
+hashed by content, with a relative entry resolved from the command's directory,
+and every identity probe shares the operation's deadline. Admission refuses an
+empty target selection and a node whose two dependency lists disagree. The walk
+keeps each recorded target with the path it reached, so a child gated to a
+different target is not required, and the closure must name the union of the
+paths' selections. Optional edges are evaluated through the matched manifest
+key, and build dependencies and proc macros are held to the recorded host cfg.
+A package that is both a normal and a build dependency contributes both its
+target and host units.
 
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do
