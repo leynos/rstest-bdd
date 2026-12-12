@@ -109,11 +109,34 @@ impl NestedCargoEnv {
 
     /// Whether `key` is set in the filtered environment.
     #[must_use]
-    pub fn contains_key(&self, key: &str) -> bool { self.0.contains_key(OsStr::new(key)) }
+    pub fn contains_key(&self, key: &str) -> bool { self.get(key).is_some() }
 
     /// The value of `key` in the filtered environment, if present.
+    ///
+    /// On Windows the lookup is case-insensitive, because the OS environment
+    /// is: a child that sets `Rustc` selects Cargo's compiler just as `RUSTC`
+    /// does. Matching that rule keeps the resolver from missing a selector the
+    /// build will use. On Unix the lookup is exact, as the environment is.
     #[must_use]
-    pub fn get(&self, key: &str) -> Option<&OsStr> {
+    pub fn get(&self, key: &str) -> Option<&OsStr> { self.lookup(key) }
+
+    /// The platform-correct key lookup behind [`Self::get`].
+    #[cfg(windows)]
+    fn lookup(&self, key: &str) -> Option<&OsStr> {
+        self.0
+            .get(OsStr::new(key))
+            .map(OsString::as_os_str)
+            .or_else(|| {
+                self.0
+                    .iter()
+                    .find(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case(key))
+                    .map(|(_, value)| value.as_os_str())
+            })
+    }
+
+    /// The platform-correct key lookup behind [`Self::get`].
+    #[cfg(not(windows))]
+    fn lookup(&self, key: &str) -> Option<&OsStr> {
         self.0.get(OsStr::new(key)).map(OsString::as_os_str)
     }
 
