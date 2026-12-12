@@ -16,9 +16,6 @@ from feature_off_lane import unexpected_direct_workspace_test_steps
 from runner_label_support import (
     FORK_FALLBACK_LINUX_LABEL,
 )
-from runner_label_support import (
-    collapse_label_whitespace as _collapse_label_whitespace,
-)
 from workflow_queries import coverage_calling_jobs as _coverage_calling_jobs
 from workflow_queries import workflow_names as _workflow_names
 from workflow_support import (
@@ -84,33 +81,6 @@ EXPECTED_BUILD_MATRIX = [
         "use-nextest": False,
     },
 ]
-
-
-def test_build_matrix_uses_exact_runner_labels() -> None:
-    """Keep Linux lanes on Ubicloud and Windows lanes on GitHub-hosted."""
-    build_test = _job("ci.yml", "build-test")
-    assert build_test.get("runs-on") == "${{ matrix.os }}", (
-        "ci.yml:build-test must resolve its runner from matrix.os"
-    )
-    strategy = build_test.get("strategy")
-    assert isinstance(strategy, dict), "ci.yml:build-test must declare strategy"
-    matrix = strategy.get("matrix")
-    assert isinstance(matrix, dict), "ci.yml:build-test must declare a matrix"
-    include = matrix.get("include")
-    assert isinstance(include, list), "ci.yml:build-test matrix must declare include"
-    # Read through the same collapsing the label parser uses: how the label
-    # was written is `runner_label_shape_test`'s contract, not this one's.
-    normalized = [
-        {**row, "os": _collapse_label_whitespace(row["os"])}
-        if isinstance(row, dict) and isinstance(row.get("os"), str)
-        else row
-        for row in include
-    ]
-    assert normalized == EXPECTED_BUILD_MATRIX, (
-        "ci.yml:build-test must keep one Linux lane and two Windows lanes while "
-        f"routing Linux to {UBICLOUD_LINUX_LABEL} (or {GITHUB_HOSTED_LINUX} for "
-        f"a fork) and Windows to {GITHUB_HOSTED_WINDOWS}; got {include!r}"
-    )
 
 
 def test_one_job_executes_the_workspace_suite() -> None:

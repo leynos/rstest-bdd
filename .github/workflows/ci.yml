@@ -84,7 +84,8 @@ jobs:
           # public repository); the author is tested, not the actor, which
           # changes when someone else pushes to the branch.
           - os: >-
-              ${{ (github.event.pull_request.head.repo.fork
+              ${{ (vars.UBICLOUD_RUNNERS == 'off'
+              || github.event.pull_request.head.repo.fork
               || github.event.pull_request.user.login == 'dependabot[bot]')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             platform: linux
