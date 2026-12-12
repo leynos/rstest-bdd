@@ -412,7 +412,7 @@ jobs:
   # a push, so a dispatch measures without publishing.
   coverage-baseline:
     needs: coverage-upload
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -429,7 +429,7 @@ jobs:
   # gate's; the compiler cache is written through sccache's backend on this
   # runner, or the local directory in the RSTEST_BDD_SCCACHE_LOCAL fallback.
   coverage-warmup:
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     # The watchdog below plus the job's measured non-coverage work; see
     # "Test timeouts: four tiers, outermost last" in
     # docs/developers-guide.md. Matches the other coverage lanes.
