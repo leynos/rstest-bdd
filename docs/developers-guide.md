@@ -339,11 +339,11 @@ Windows default-features and strict-validation lanes pair with
 `${{ matrix.* }}` references against the matrix cell each pairing names, holds
 every input either side declares equal, and requires each lane's `if:` to be
 the pull-request guard plus exactly the pairing's `guards`. A pairing lists
-what legitimately differs: `RUST_TOOLCHAIN` (the lane takes its toolchain from
-the matrix, the publisher from its job `env`), and for the strict lane its
-features and default-features flag. Inputs that name or ship the report, such as
-`publish-artefact`, are not compared: every pull-request lane declines the
-artefact, and the publisher keeps the default.
+what legitimately differs, which is now only the strict lane's features and
+default-features flag. Both sides read the toolchain from
+`rust-toolchain.toml`, so no pairing lists it. Inputs that name or ship the
+report, such as `publish-artefact`, are not compared: every pull-request lane
+declines the artefact, and the publisher keeps the default.
 
 The upload passes no `installer-checksum`. From shared-actions `f68e8e2e` the
 shared action pins `cs-coverage` through its own manifest and rejects a

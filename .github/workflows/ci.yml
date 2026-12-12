@@ -234,6 +234,10 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
@@ -277,6 +281,10 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           {
             printf 'SCCACHE_PUBLISH_CACHE_KEY=sccache-publish-v1-%s-%s-%s\n' \

@@ -68,4 +68,6 @@ Cranelift stays out of the default profile.
 The pin is the Thursday-dated `nightly-2026-12-03`. Workflows take the
 toolchain from `rust-toolchain.toml` and restate no date, so the CI matrix no
 longer has a `rust-toolchain` key and `coverage-main.yml` no longer has
-`RUST_TOOLCHAIN`. The cache keys read the channel from the file.
+`RUST_TOOLCHAIN`, and the CV-005 `differs` lists in `.github/cv005.toml` no
+longer name it. The cache keys read the channel from the file and fail if it is
+empty.

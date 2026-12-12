@@ -203,6 +203,10 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
@@ -523,6 +527,10 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
@@ -819,6 +827,10 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
           # Every key carries an explicit schema generation so a family can
           # be invalidated deliberately, and `runner.environment` so a
           # self-hosted Ubicloud archive is never restored onto a
