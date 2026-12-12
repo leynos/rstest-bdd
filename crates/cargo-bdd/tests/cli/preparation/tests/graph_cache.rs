@@ -100,6 +100,7 @@ fn package(name: &str) -> serde_json::Value {
 fn metadata_with(names: &[&str]) -> String {
     let fixture = crate::preparation::FIXTURE_PACKAGE;
     let fixture_id = package_id(fixture);
+    let mut manifest_dependencies = Vec::new();
     let mut packages = vec![package(fixture)];
     let mut nodes = Vec::new();
     let mut dependencies = Vec::new();
@@ -108,6 +109,18 @@ fn metadata_with(names: &[&str]) -> String {
         if *name == fixture {
             continue;
         }
+        manifest_dependencies.push(serde_json::json!({
+            "name": name,
+            "source": null,
+            "req": "*",
+            "kind": null,
+            "rename": null,
+            "optional": false,
+            "uses_default_features": true,
+            "features": [],
+            "target": null,
+            "registry": null
+        }));
         packages.push(package(name));
         nodes.push(serde_json::json!({
             "id": package_id(name),
@@ -119,8 +132,11 @@ fn metadata_with(names: &[&str]) -> String {
         deps.push(serde_json::json!({
             "name": name.replace('-', "_"),
             "pkg": package_id(name),
-            "dep_kinds": []
+            "dep_kinds": [{"kind": null, "target": null}]
         }));
+    }
+    if let Some(fixture_package) = packages.first_mut() {
+        fixture_package["dependencies"] = serde_json::Value::Array(manifest_dependencies);
     }
     nodes.insert(
         0,

@@ -268,3 +268,55 @@ fn the_timed_ownership_consumer_reads_the_warmups_record_without_querying(
     );
     declaration_is_covered(&consumer)
 }
+
+#[rstest]
+fn the_real_ownership_test_reads_the_record_in_a_child_process(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The parent publishes a record under a scratch target root, then runs the
+    // real ownership test in a child copy of this binary with NEXTEST_RUN_ID
+    // set. A miss under that runner refuses by name before spawning Cargo, so
+    // the child can only pass by reading the record.
+    let scratch = scratch?;
+    let target_root = scratch.path().join("target");
+    let mut variables: Vec<(std::ffi::OsString, std::ffi::OsString)> =
+        std::env::vars_os().collect();
+    variables.retain(|(key, _)| {
+        key != "CARGO_TARGET_DIR" && key != "NEXTEST" && key != "NEXTEST_RUN_ID"
+    });
+    variables.push((
+        std::ffi::OsString::from("CARGO_TARGET_DIR"),
+        target_root.as_os_str().to_owned(),
+    ));
+    variables.push((
+        std::ffi::OsString::from("NEXTEST_RUN_ID"),
+        "graph-cache-child".into(),
+    ));
+    let environment = crate::cli_child_environment(variables.clone())?;
+    let root = environment
+        .target_directory()?
+        .ok_or_else(|| eyre::eyre!("the child environment must define CARGO_TARGET_DIR"))?;
+    let inputs: Inputs = (environment, root, crate::preparation::family_inputs()?);
+    load_or_refresh_with(
+        &inputs,
+        Budget::starting_now(Duration::from_secs(60)),
+        false,
+        |_, _| Ok(graph(REQUIRED_DEPENDENCIES)),
+    )?;
+
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "preparation::ownership::the_declaration_covers_the_fixtures_workspace_dependencies",
+            "--nocapture",
+        ])
+        .envs(variables)
+        .output()?;
+    assert!(
+        output.status.success(),
+        "the child ownership test must read the prepared record; stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}

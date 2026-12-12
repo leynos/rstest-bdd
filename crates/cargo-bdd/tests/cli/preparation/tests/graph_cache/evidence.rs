@@ -44,6 +44,23 @@ fn metadata_without_root_node() -> eyre::Result<String> {
     without_resolved_node(&metadata_with(&["rstest-bdd"]), fixture)
 }
 
+/// A metadata document with an unconditional registry dependency.
+fn metadata_with_registry_dependency(name: &str) -> eyre::Result<String> {
+    let mut value: serde_json::Value = serde_json::from_str(&metadata_with(&["rstest-bdd", name]))?;
+    let packages = value
+        .get_mut("packages")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or_else(|| eyre::eyre!("the synthetic metadata must list packages"))?;
+    for package in packages {
+        if package.get("name").and_then(serde_json::Value::as_str) == Some(name) {
+            package["source"] = serde_json::Value::String(
+                "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
+            );
+        }
+    }
+    Ok(serde_json::to_string(&value)?)
+}
+
 /// Write a record for `"inputs"`, bypassing [`store`]'s validation.
 ///
 /// # Errors
@@ -226,6 +243,31 @@ fn a_partial_recorded_closure_is_refused_at_admission(
 }
 
 #[rstest]
+fn an_omitted_unconditional_registry_dependency_is_refused_at_admission(
+    scratch: std::io::Result<tempfile::TempDir>,
+) -> eyre::Result<()> {
+    // The local packages are all declared, but an unconditional registry
+    // dependency is not. Its units are compiled into the same profile, so an
+    // evicted fingerprint would pass the gate and rebuild in a timed test.
+    let scratch = scratch?;
+    let root = fixture_root(&scratch)?;
+    write_record(
+        &scratch,
+        &["rstest-bdd"],
+        &metadata_with_registry_dependency("serde")?,
+    )?;
+
+    let error = load(root, "inputs")
+        .expect_err("an omitted unconditional registry dependency must be refused");
+    let text = format!("{error:#}");
+    assert!(
+        text.contains("resolves unconditionally"),
+        "the error must name the omitted dependency: {text}"
+    );
+    Ok(())
+}
+
+#[rstest]
 fn publishing_an_incomplete_graph_is_refused(
     scratch: std::io::Result<tempfile::TempDir>,
 ) -> eyre::Result<()> {
@@ -293,6 +335,16 @@ fn publishing_an_incomplete_graph_is_refused(
     assert!(
         format!("{error:#}").contains("omits a locally sourced package"),
         "the refusal must name the omitted package: {error:#}"
+    );
+    let registry = FixtureGraph {
+        closure: vec!["rstest-bdd".to_owned()],
+        metadata_json: metadata_with_registry_dependency("serde")?,
+    };
+    let error = store(root, "inputs", &registry)
+        .expect_err("an omitted unconditional registry dependency must not publish");
+    assert!(
+        format!("{error:#}").contains("resolves unconditionally"),
+        "the refusal must name the omitted dependency: {error:#}"
     );
     assert!(
         load(root, "inputs")?.is_none(),

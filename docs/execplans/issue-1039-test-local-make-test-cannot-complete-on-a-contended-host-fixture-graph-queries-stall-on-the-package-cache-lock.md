@@ -279,6 +279,22 @@ by that evidence and by the measured diff.
   invoking either query.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 43
   of 43 after the fourth-assessment repairs.
+- [x] (2026-12-12) Fifth assessment returned "incomplete" with two findings:
+  a partial registry closure was accepted, and the query-disabled regression
+  ran in one process.
+- [x] (2026-12-12) Admission and publication now require every
+  unconditionally resolved, non-optional dependency to appear in the closure,
+  with an admission and publication refusal for an omitted transitive registry
+  package. The check deliberately does not require target-gated or optional
+  packages: a measured `cargo metadata --filter-platform` reachable set (138
+  names) is not a subset of the tree closure (135 names) because metadata
+  resolves optional packages the build graph does not enable, so equality would
+  reject the real record.
+- [x] (2026-12-12) The real ownership test now runs in a child copy of the test
+  binary against a scratch record with `NEXTEST_RUN_ID` set, so the child can
+  only pass by reading the record: a miss refuses before spawning Cargo.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 45
+  of 45 after the fifth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -314,6 +330,15 @@ by that evidence and by the measured diff.
   on the CLI family. Evidence: detached gate logs. Impact: the CLI family was
   prepared separately (9.2 s warm, 1,053 s cold), and all 67 `cargo-bdd::cli`
   tests passed; the residual is recorded rather than waived.
+- Observation: `cargo metadata --filter-platform` is not a usable proxy for
+  the tree closure. The filtered metadata's reachable names (138) include
+  `errno`, `zerofrom` and `zerovec`, which `cargo tree --frozen` omits (135),
+  because metadata resolves optional packages the build graph does not enable.
+  A containment check against the whole filtered graph would reject a valid
+  record, so validation requires only the unconditional non-optional subset (83
+  names) plus every locally sourced package. Evidence: the live queries
+  recorded under `/tmp`. Impact: the closure stays the tree query's own
+  evidence; the metadata check guards the packages that are always compiled.
 - Observation: `cargo tree` is spelled with `--frozen`, not
   `--offline --locked`, but is equivalent for this purpose. Evidence:
   `preparation/closure.rs`. Impact: documentation names `--frozen` for the tree
@@ -402,6 +427,16 @@ by that evidence and by the measured diff.
   declaration; a query seam records or refuses the two Cargo queries without
   spawning a real graph query. Date/Author: 2026-12-12, author, prompted by the
   fourth assessment.
+- D15. Decision: validate every unconditionally resolved, non-optional
+  dependency against the closure, but not target-gated or optional packages;
+  run the real ownership test in a child process with `NEXTEST_RUN_ID` set.
+  Rationale: a measured target-filtered metadata reachable set (138 names)
+  contains packages the tree closure omits (135 names) because metadata
+  resolves optional packages the build graph does not enable, so equality would
+  reject a valid record; the unconditional subset (83 names) is safely
+  contained. A child process with the nextest miss policy can only pass by
+  reading the prepared record. Date/Author: 2026-12-12, author, prompted by the
+  fifth assessment.
 
 ## Outcomes & retrospective
 
@@ -590,8 +625,9 @@ after resolution. A reader computes `k` from its own tuple and either reads
   metadata that parses as `cargo_metadata::Metadata`, contains the fixture
   package, resolves that package in a non-empty node set, names it as the
   resolve root, gives the root and every edge id a resolved node, reaches every
-  package the closure names from the fixture, and names every locally sourced
-  package the graph reaches in the closure.
+  package the closure names from the fixture, names every locally sourced
+  package the graph reaches, and names every unconditionally resolved
+  non-optional dependency.
 - `INV-config-relative`: a specification named by `build.target` in a Cargo
   configuration is hashed from the configuration's config-relative root, the
   parent of its `.cargo` directory.
@@ -671,11 +707,11 @@ after resolution. A reader computes `k` from its own tuple and either reads
   otherwise prevent; writing raw bytes is the only way to exercise admission.
   Domain: empty closure, malformed metadata, metadata without the fixture
   package, a missing dependency node, a missing root node, an unreachable
-  closure, a partial closure, and publication refusal. Artefact:
-  `graph_cache/validate.rs` and `evidence.rs`. Evidence: the refusal tests
-  pass; deleting `validate` from `load` or `store` fails them. Non-vacuity: the
-  tests assert the error text names the missing evidence and that a refused
-  publication leaves no record.
+  closure, a partial closure, an omitted unconditional registry dependency, and
+  publication refusal. Artefact: `graph_cache/validate.rs` and `evidence.rs`.
+  Evidence: the refusal tests pass; deleting `validate` from `load` or `store`
+  fails them. Non-vacuity: the tests assert the error text names the missing
+  evidence and that a refused publication leaves no record.
 - Obligation: `INV-config-relative`, `INV-compiler-selection`.
   Method: named example tests with configurations at Cargo's discovery paths.
   Rationale: the defect is a path root or a selection source, each observable
@@ -696,7 +732,9 @@ after resolution. A reader computes `k` from its own tuple and either reads
   path spawns no query. Domain: cold, warm and timed phases under the real
   family hash, and the ownership reader's hit path. Artefact:
   `tests/graph_cache/warmup.rs`, `tests/ownership.rs` and
-  `tests/ownership/declaration.rs`. Evidence: the tests pass; removing the
+  `tests/ownership/declaration.rs`. A child-process case runs the real
+  ownership test against a scratch record with `NEXTEST_RUN_ID` set; a miss
+  refuses there before Cargo starts. Evidence: the tests pass; removing the
   record between phases fails them.
 - Obligation: `INV-offline`.
   Method: command-argument assertions plus a real failure witness. Rationale:
@@ -992,5 +1030,6 @@ and bounded execution; the test tree owns only the graph cache and its policy.
 - 2026-12-12: The fourth-assessment repairs added resolved-node completeness
   and locally sourced closure completeness, moved validation into
   `graph_cache/validate.rs`, and introduced the `GraphQueries` seam with the
-  recording/refusing warm-up and ownership-consumer regression. Focused tests
-  pass 43 of 43.
+  recording/refusing warm-up and ownership-consumer regression. The fifth round
+  added unconditional dependency completeness and the child-process ownership
+  regression; focused tests pass 45 of 45.

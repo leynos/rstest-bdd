@@ -67,7 +67,8 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
     // resolved dependency edges, and it must not omit a locally sourced
     // package those edges reach.
     ensure_closure_is_reachable(graph.closure(), &reachable, &packages)?;
-    ensure_closure_is_complete(graph.closure(), &reachable, &packages)
+    ensure_closure_is_complete(graph.closure(), &reachable, &packages)?;
+    ensure_unconditional_dependencies_are_declared(graph.closure(), &fixture.id, &nodes, &packages)
 }
 
 /// The metadata's packages, by package id.
@@ -203,4 +204,81 @@ fn push_dependencies(
         pending.extend(node.dependencies.iter().cloned());
         pending.extend(node.deps.iter().map(|dependency| dependency.pkg.clone()));
     }
+}
+
+/// Refuse a closure that omits an unconditionally resolved dependency.
+///
+/// An edge is unconditional when its resolved `dep_kinds` carries no target
+/// filter and the manifest dependency is not optional. Such a package is
+/// compiled on every target, so it must be declared. Target-gated and optional
+/// edges are not required here: Cargo's metadata resolve includes optional
+/// packages the build graph may not enable, and target filtering belongs to the
+/// tree query rather than this metadata view.
+fn ensure_unconditional_dependencies_are_declared(
+    closure: &[String],
+    root: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
+) -> Result<()> {
+    let declared: BTreeSet<&str> = closure.iter().map(String::as_str).collect();
+    let missing = unconditional_ids(root, nodes, packages)
+        .into_iter()
+        .filter_map(|id| packages.get(&id))
+        .map(|package| package.name.as_str())
+        .filter(|name| *name != crate::preparation::FIXTURE_PACKAGE)
+        .find(|name| !declared.contains(name));
+    missing.map_or_else(
+        || Ok(()),
+        |name| {
+            Err(eyre::eyre!(
+                "the cached closure omits a dependency the metadata resolves unconditionally: \
+                 {name}"
+            ))
+        },
+    )
+}
+
+/// The package ids reachable from `root` through unconditional edges.
+fn unconditional_ids(
+    root: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
+) -> BTreeSet<cargo_metadata::PackageId> {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![root.clone()];
+    while let Some(id) = pending.pop() {
+        if seen.insert(id.clone()) {
+            queue_unconditional(&id, nodes, packages, &mut pending);
+        }
+    }
+    seen
+}
+
+/// Queue `id`'s unconditional, non-optional dependency ids.
+fn queue_unconditional(
+    id: &cargo_metadata::PackageId,
+    nodes: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Node>,
+    packages: &BTreeMap<cargo_metadata::PackageId, &cargo_metadata::Package>,
+    pending: &mut Vec<cargo_metadata::PackageId>,
+) {
+    let Some(node) = nodes.get(id) else {
+        return;
+    };
+    let Some(parent) = packages.get(id) else {
+        return;
+    };
+    pending.extend(node.deps.iter().filter_map(|dependency| {
+        let unconditional = dependency
+            .dep_kinds
+            .iter()
+            .any(|kind| kind.target.is_none());
+        let active = parent.dependencies.iter().any(|manifest| {
+            let names_child = packages
+                .get(&dependency.pkg)
+                .is_some_and(|child| child.name == manifest.name);
+            let names_alias = manifest.rename.as_deref() == Some(dependency.name.as_str());
+            (names_child || names_alias) && !manifest.optional
+        });
+        (unconditional && active).then(|| dependency.pkg.clone())
+    }));
 }
