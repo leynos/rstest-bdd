@@ -112,10 +112,7 @@ fn compiler_program(environment: &nested_cargo::NestedCargoEnv) -> Result<PathBu
         .or_else(|| environment.get(RUSTC_KEY));
     match configured {
         Some(configured) => Ok(resolve_compiler_path(configured, &fixture_dir())),
-        None => Ok(match configured_compiler()? {
-            Some(configured) => configured,
-            None => adjacent_compiler(),
-        }),
+        None => Ok(configured_compiler()?.unwrap_or_else(adjacent_compiler)),
     }
 }
 
