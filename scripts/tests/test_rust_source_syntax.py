@@ -89,3 +89,10 @@ def test_crate_root_reach(code: str, *, reported: bool) -> None:
     )
     if reported:
         assert ROOT in outcome, "the reported path should name the crate root"
+
+
+def test_unbalanced_group_is_reported_without_raising() -> None:
+    """A truncated use tree is reported rather than raising."""
+    outcome = crate_root_reach("use rstest_bdd::{given;", ROOT)
+
+    assert outcome is not None, "an unbalanced group still reaches the root"

@@ -11,6 +11,10 @@ reported.
 """
 
 import re
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 # One character-literal body followed by its closing quote: an escaped
 # character (including a Unicode escape) or one ordinary character.
@@ -36,18 +40,7 @@ def code_only(source: str) -> str:
     chars = list(source)
     index = 0
     while index < len(source):
-        if source.startswith("//", index):
-            index = _blank_line_comment(chars, source, index)
-        elif source.startswith("/*", index):
-            index = _blank_block_comment(chars, source, index)
-        elif _is_raw_string_start(source, index):
-            index = _blank_raw_string(chars, source, index)
-        elif source[index] == '"':
-            index = _blank_quoted(chars, source, index, '"')
-        elif source[index] == "'" and _is_char_literal(source, index):
-            index = _blank_quoted(chars, source, index, "'")
-        else:
-            index += 1
+        index = _blank_next(chars, source, index)
     return "".join(chars)
 
 
@@ -96,10 +89,10 @@ def facade_members(code: str, root_prefix: str) -> list[str]:
     Returns
     -------
     list[str]
-        A direct path is returned as a one-member list; a grouped use tree is
-        flattened, so an alias declared in ``rstest_bdd::{given as setup}``
-        appears as ``given as setup``. Later occurrences are returned after
-        earlier ones.
+        A direct path yields the full trailing text after the prefix,
+        left-trimmed, as a one-member list; a grouped use tree is flattened,
+        so an alias declared in ``rstest_bdd::{given as setup}`` appears as
+        ``given as setup``. Later occurrences are returned after earlier ones.
     """
     members: list[str] = []
     for _, rest, _ in _root_paths(code, root_prefix):
@@ -198,7 +191,20 @@ def _member_has_root(member: str) -> bool:
 
 
 def group_body(text: str) -> str | None:
-    """Return the text between the first balanced braces of *text*."""
+    """
+    Return the text between the first balanced braces of *text*.
+
+    Parameters
+    ----------
+    text : str
+        Text that may start with a use-tree group.
+
+    Returns
+    -------
+    str | None
+        The group's body without its braces, or ``None`` when *text* does not
+        open a balanced group.
+    """
     if not text.startswith("{"):
         return None
     depth = 0
@@ -214,7 +220,19 @@ def group_body(text: str) -> str | None:
 
 
 def group_members(group: str) -> list[str]:
-    """Split the body of a use tree at its top-level commas."""
+    """
+    Split the body of a use tree at its top-level commas.
+
+    Parameters
+    ----------
+    group : str
+        The text between a use tree's braces.
+
+    Returns
+    -------
+    list[str]
+        Each top-level member, in source order.
+    """
     members: list[str] = []
     depth = 0
     start = 0
@@ -234,7 +252,10 @@ def group_members(group: str) -> list[str]:
 def _path_end(rest: str, token_start: int, *, group: bool) -> int:
     """Return the index one past the path that starts at *token_start*."""
     if group:
-        return token_start + rest.index("}") + 1
+        close = rest.find("}")
+        if close == -1:
+            close = rest.find("{")
+        return token_start + (close + 1 if close != -1 else 0)
     token = _first_token(rest)
     return token_start + (len(token) if token else 0)
 
@@ -335,3 +356,38 @@ def _blank_raw_string(chars: list[str], source: str, start: int) -> int:
     end = len(source) if end == -1 else end + len(closer)
     _blank(chars, start, end)
     return end
+
+
+def _blank_double_quoted(chars: list[str], source: str, index: int) -> int:
+    """Blank a double-quoted literal and return the next index."""
+    return _blank_quoted(chars, source, index, '"')
+
+
+def _blank_char_literal(chars: list[str], source: str, index: int) -> int:
+    """Blank a character literal and return the next index."""
+    return _blank_quoted(chars, source, index, "'")
+
+
+# Ordered detectors and blankers. The comment checks must precede the quote
+# checks, and the raw-string detector must precede the plain quote check.
+_BLANKERS: tuple[
+    tuple[cabc.Callable[[str, int], bool], cabc.Callable[[list[str], str, int], int]],
+    ...,
+] = (
+    (lambda source, index: source.startswith("//", index), _blank_line_comment),
+    (lambda source, index: source.startswith("/*", index), _blank_block_comment),
+    (_is_raw_string_start, _blank_raw_string),
+    (lambda source, index: source[index] == '"', _blank_double_quoted),
+    (
+        lambda source, index: source[index] == "'" and _is_char_literal(source, index),
+        _blank_char_literal,
+    ),
+)
+
+
+def _blank_next(chars: list[str], source: str, index: int) -> int:
+    """Blank the construct at *index* and return the next position."""
+    for matches, blanker in _BLANKERS:
+        if matches(source, index):
+            return blanker(chars, source, index)
+    return index + 1
