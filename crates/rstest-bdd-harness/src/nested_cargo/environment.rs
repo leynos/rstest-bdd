@@ -108,21 +108,39 @@ impl NestedCargoEnv {
     }
 
     /// Whether `key` is set in the filtered environment.
+    ///
+    /// The lookup is exact, because the map's keys are the variables as given
+    /// to the child. Windows callers that need the OS's case-insensitive rule
+    /// use [`Self::get_environment_key`].
     #[must_use]
-    pub fn contains_key(&self, key: &str) -> bool { self.get(key).is_some() }
+    pub fn contains_key(&self, key: &str) -> bool { self.0.contains_key(OsStr::new(key)) }
 
     /// The value of `key` in the filtered environment, if present.
     ///
-    /// On Windows the lookup is case-insensitive, because the OS environment
-    /// is: a child that sets `Rustc` selects Cargo's compiler just as `RUSTC`
-    /// does. Matching that rule keeps the resolver from missing a selector the
-    /// build will use. On Unix the lookup is exact, as the environment is.
+    /// The lookup is exact: the environment snapshot preserves the spelling it
+    /// was given, and the filtering rules distinguish names by that spelling.
     #[must_use]
-    pub fn get(&self, key: &str) -> Option<&OsStr> { self.lookup(key) }
+    pub fn get(&self, key: &str) -> Option<&OsStr> {
+        self.0.get(OsStr::new(key)).map(OsString::as_os_str)
+    }
 
-    /// The platform-correct key lookup behind [`Self::get`].
+    /// The value of a variable Cargo resolves through its environment snapshot.
+    ///
+    /// On Windows environment names are case-insensitive, so a child that sets
+    /// `Rustc`, `Cargo_Home`, or a mixed-case `USERPROFILE` selects the same
+    /// variable Cargo reads. Matching that rule here keeps the resolver from
+    /// missing a selector the build will use. On Unix the lookup stays exact.
+    /// [`Self::get`] remains exact on every platform because the filtering
+    /// rules operate on the snapshot's own keys.
+    #[must_use]
+    pub(crate) fn get_environment_key(&self, key: &str) -> Option<&OsStr> {
+        self.lookup_environment_key(key)
+    }
+
+    /// The platform-correct selector lookup behind
+    /// [`Self::get_environment_key`].
     #[cfg(windows)]
-    fn lookup(&self, key: &str) -> Option<&OsStr> {
+    fn lookup_environment_key(&self, key: &str) -> Option<&OsStr> {
         self.0
             .get(OsStr::new(key))
             .map(OsString::as_os_str)
@@ -134,11 +152,10 @@ impl NestedCargoEnv {
             })
     }
 
-    /// The platform-correct key lookup behind [`Self::get`].
+    /// The platform-correct selector lookup behind
+    /// [`Self::get_environment_key`].
     #[cfg(not(windows))]
-    fn lookup(&self, key: &str) -> Option<&OsStr> {
-        self.0.get(OsStr::new(key)).map(OsString::as_os_str)
-    }
+    fn lookup_environment_key(&self, key: &str) -> Option<&OsStr> { self.get(key) }
 
     /// Iterate the filtered environment as sorted `(key, value)` pairs.
     pub fn iter(&self) -> impl Iterator<Item = (&OsString, &OsString)> { self.0.iter() }

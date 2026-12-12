@@ -85,10 +85,11 @@ pub(super) fn compiler_program(
     working_directory: &Path,
 ) -> io::Result<PathBuf> {
     let configured = configured_compiler(environment, working_directory)?;
-    if let Some(configured) = utf8_selector(environment.get(RUSTC_KEY)) {
+    if let Some(configured) = utf8_selector(environment.get_environment_key(RUSTC_KEY)) {
         return Ok(resolve_direct_compiler_path(configured, working_directory));
     }
-    if let Some(configured) = utf8_selector(environment.get(CARGO_BUILD_RUSTC_KEY)) {
+    if let Some(configured) = utf8_selector(environment.get_environment_key(CARGO_BUILD_RUSTC_KEY))
+    {
         return Ok(resolve_config_compiler_path(configured, working_directory));
     }
     Ok(configured.unwrap_or_else(default_compiler))
@@ -168,7 +169,7 @@ fn child_cargo_home(
     working_directory: &Path,
 ) -> io::Result<Option<PathBuf>> {
     if let Some(explicit) = environment
-        .get(CARGO_HOME_KEY)
+        .get_environment_key(CARGO_HOME_KEY)
         .filter(|value| !value.is_empty())
     {
         return Ok(resolve_cargo_home(
@@ -201,7 +202,7 @@ fn child_cargo_home(
 /// environment must supply.
 #[cfg(windows)]
 fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
-    match environment.get(HOME_KEY) {
+    match environment.get_environment_key(HOME_KEY) {
         Some(home) if !home.is_empty() => Ok(Some(PathBuf::from(home))),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -221,7 +222,7 @@ fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
 /// As the Windows variant.
 #[cfg(not(windows))]
 fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
-    if let Some(home) = environment.get(HOME_KEY) {
+    if let Some(home) = environment.get_environment_key(HOME_KEY) {
         return Ok(Some(PathBuf::from(home)));
     }
     if std::env::var_os(HOME_KEY).is_none() {
