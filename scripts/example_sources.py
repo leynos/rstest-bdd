@@ -131,7 +131,8 @@ def _writes_step_attribute(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"#\s*\[\s*(?:::)?\s*(?:self\s*::\s*)?{re.escape(alias)}\b",
+            rf"#\s*\[\s*(?:::)?\s*(?:(?:self|super|crate)\s*::\s*)*"
+            rf"{re.escape(alias)}\b",
             code,
         )
         is not None
@@ -145,7 +146,7 @@ def _invokes_scenario_macro(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"(?:\bself\s*::\s*)?\b{re.escape(alias)}\s*!",
+            rf"(?:(?:self|super|crate)\s*::\s*)*\b{re.escape(alias)}\s*!",
             code,
         )
         is not None

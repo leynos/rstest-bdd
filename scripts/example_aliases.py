@@ -82,7 +82,7 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         prelude, or a facade alias, including successive rebindings such as
         ``use setup as arrange;``.
     """
-    prefixes = {root_prefix} | facade_aliases(code, root_prefix)
+    prefixes = _module_prefixes(code, root_prefix)
     aliases = {
         alias
         for prefix in prefixes
@@ -103,6 +103,29 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
             aliases.add(alias)
             pending.append(alias)
     return aliases
+
+
+def _module_prefixes(code: str, root_prefix: str) -> set[str]:
+    """Return every local name that can prefix the facade's modules."""
+    prefixes = {root_prefix}
+    pending = [root_prefix]
+    while pending:
+        prefix = pending.pop()
+        found = _direct_aliases(code, prefix) | _prelude_aliases(code, prefix)
+        for alias in found - prefixes:
+            prefixes.add(alias)
+            pending.append(alias)
+    return prefixes
+
+
+def _prelude_aliases(code: str, prefix: str) -> set[str]:
+    """Return the names *prefix*'s prelude module is imported under."""
+    pattern = re.compile(
+        rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
+        rf"{re.escape(prefix)}\s*::\s*(?:\{{[^}}]*)?prelude\s+as\s+"
+        r"([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
+    return {match.group(1) for match in pattern.finditer(code)}
 
 
 def _direct_step_aliases(code: str, prefix: str) -> set[str]:
