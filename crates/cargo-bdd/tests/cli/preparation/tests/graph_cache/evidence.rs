@@ -5,12 +5,6 @@
 //! validation that must run before either admission or publication.
 
 use rstest::rstest;
-use support::{
-    metadata_with_registry_dependency,
-    metadata_without_dependency_node,
-    metadata_without_root_node,
-    write_record,
-};
 
 use super::{
     super::load,
@@ -20,14 +14,97 @@ use super::{
     metadata_with,
     package_id,
     scratch,
+    write_raw,
 };
 
 #[path = "evidence/publish.rs"]
 mod publish;
 #[path = "evidence/selected.rs"]
 mod selected;
-#[path = "evidence/support.rs"]
-mod support;
+#[path = "evidence/units.rs"]
+mod units;
+
+/// A defect a refusal case injects into synthetic metadata.
+#[derive(Clone, Copy)]
+enum MetadataDefect<'a> {
+    /// The named dependency's id has no resolved node.
+    MissingDependencyNode(&'a str),
+    /// The fixture itself, the resolve root, has no node.
+    MissingRootNode,
+    /// The named dependency is unconditional and comes from the registry.
+    RegistryDependency(&'a str),
+}
+
+/// A metadata document carrying `defect`.
+///
+/// The package stays listed and any edge that names a removed node stays in
+/// place, so a missing node is an unresolved id rather than a different graph.
+///
+/// # Errors
+///
+/// Returns the parse, shape or serialization error of the synthetic document.
+fn metadata_with_defect(defect: MetadataDefect<'_>) -> eyre::Result<String> {
+    let (mut value, missing): (serde_json::Value, Option<serde_json::Value>) = match defect {
+        MetadataDefect::MissingDependencyNode(name) => (
+            serde_json::from_str(&metadata_with(&[name]))?,
+            Some(serde_json::Value::String(package_id(name))),
+        ),
+        MetadataDefect::MissingRootNode => {
+            let fixture = crate::preparation::FIXTURE_PACKAGE;
+            (
+                serde_json::from_str(&metadata_with(&["rstest-bdd"]))?,
+                Some(serde_json::Value::String(package_id(fixture))),
+            )
+        }
+        MetadataDefect::RegistryDependency(name) => (
+            serde_json::from_str(&metadata_with(&["rstest-bdd", name]))?,
+            None,
+        ),
+    };
+    if let Some(missing) = missing {
+        let nodes = value
+            .get_mut("resolve")
+            .and_then(|resolve| resolve.get_mut("nodes"))
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or_else(|| eyre::eyre!("the synthetic metadata must have resolved nodes"))?;
+        nodes.retain(|node| node.get("id") != Some(&missing));
+    } else if let MetadataDefect::RegistryDependency(name) = defect {
+        let packages = value
+            .get_mut("packages")
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or_else(|| eyre::eyre!("the synthetic metadata must list packages"))?;
+        for package in packages {
+            if package.get("name").and_then(serde_json::Value::as_str) == Some(name) {
+                package["source"] = serde_json::Value::String(
+                    "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
+                );
+            }
+        }
+    }
+    Ok(serde_json::to_string(&value)?)
+}
+
+/// Write a record for `"inputs"`, bypassing `store`'s validation.
+///
+/// # Errors
+///
+/// Returns the serialization or write error.
+fn write_record(
+    scratch: &tempfile::TempDir,
+    closure: &[&str],
+    metadata_json: &str,
+) -> eyre::Result<()> {
+    let record = serde_json::json!({
+        "format": 4,
+        "inputs": "inputs",
+        "closure": closure,
+        "metadata_json": metadata_json,
+        "targets": [{"name": "", "cfg": []}],
+        "host": "",
+        "host_cfg": [],
+    });
+    write_raw(scratch, &serde_json::to_vec(&record)?)
+}
 
 #[rstest]
 fn an_empty_recorded_closure_is_refused_at_admission(
@@ -135,7 +212,7 @@ fn recorded_metadata_without_a_dependency_node_is_refused_at_admission(
     write_record(
         &scratch,
         &["rstest-bdd"],
-        &metadata_without_dependency_node("rstest-bdd")?,
+        &metadata_with_defect(MetadataDefect::MissingDependencyNode("rstest-bdd"))?,
     )?;
 
     let error = load(root, "inputs").expect_err("a missing dependency node must be refused");
@@ -155,7 +232,11 @@ fn recorded_metadata_without_a_root_node_is_refused_at_admission(
     // or the walk has no starting point.
     let scratch = scratch?;
     let root = fixture_root(&scratch)?;
-    write_record(&scratch, &["rstest-bdd"], &metadata_without_root_node()?)?;
+    write_record(
+        &scratch,
+        &["rstest-bdd"],
+        &metadata_with_defect(MetadataDefect::MissingRootNode)?,
+    )?;
 
     let error = load(root, "inputs").expect_err("a missing root node must be refused");
     let text = format!("{error:#}");
@@ -203,7 +284,7 @@ fn an_omitted_unconditional_registry_dependency_is_refused_at_admission(
     write_record(
         &scratch,
         &["rstest-bdd"],
-        &metadata_with_registry_dependency("serde")?,
+        &metadata_with_defect(MetadataDefect::RegistryDependency("serde"))?,
     )?;
 
     let error = load(root, "inputs")

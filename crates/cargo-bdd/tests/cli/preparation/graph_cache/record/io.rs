@@ -17,7 +17,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use eyre::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::super::FixtureGraph;
+use super::super::{FixtureGraph, TargetSpec};
 
 /// The file the record is stored in, below the target root.
 ///
@@ -29,7 +29,7 @@ pub(in crate::preparation) const GRAPH_FILE: &str = ".cargo-bdd-cli.rstest-bdd-g
 ///
 /// A record written in an older shape is a miss rather than a parse failure:
 /// the next preparation rewrites it.
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 
 /// Distinguishes temporary files written by threads of one process.
 ///
@@ -57,10 +57,8 @@ struct GraphRecord {
     closure: Vec<String>,
     /// The raw `cargo metadata` output.
     metadata_json: String,
-    /// The target triple the tree query resolved.
-    target: String,
-    /// The `rustc --print cfg` lines for that target.
-    cfg: Vec<String>,
+    /// The targets the tree query resolved, in Cargo's deduplicated order.
+    targets: Vec<TargetSpec>,
     /// The host triple build dependencies and proc macros compile for.
     host: String,
     /// The `rustc --print cfg` lines for the host.
@@ -91,8 +89,7 @@ pub(in crate::preparation) fn load(
     let graph = FixtureGraph {
         closure: record.closure,
         metadata_json: record.metadata_json,
-        target: record.target,
-        cfg: record.cfg,
+        targets: record.targets,
         host: record.host,
         host_cfg: record.host_cfg,
     };
@@ -131,8 +128,7 @@ pub(in crate::preparation) fn store(
         inputs: key.to_owned(),
         closure: graph.closure.clone(),
         metadata_json: graph.metadata_json.clone(),
-        target: graph.target.clone(),
-        cfg: graph.cfg.clone(),
+        targets: graph.targets.clone(),
         host: graph.host.clone(),
         host_cfg: graph.host_cfg.clone(),
     };

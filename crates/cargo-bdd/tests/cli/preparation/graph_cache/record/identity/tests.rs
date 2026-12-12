@@ -85,3 +85,55 @@ fn the_build_rustc_alias_is_used_without_rustc() -> eyre::Result<()> {
     );
     Ok(())
 }
+
+/// A specification is named by its file stem, as Cargo names it.
+///
+/// `llvm-target` may differ from the file's stem, and Cargo compares platform
+/// expressions against the stem, so the recorded selection must use it too.
+#[test]
+fn a_specification_is_named_by_its_file_stem() -> eyre::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let path = scratch.path().join("my-board.json");
+    std::fs::write(&path, r#"{"llvm-target":"aarch64-unknown-none"}"#)?;
+    let name = super::specification_name(&path)?;
+    assert_eq!(
+        name, "my-board",
+        "the selection must use Cargo's short name, not the llvm-target"
+    );
+    Ok(())
+}
+
+/// `host-tuple` resolves to the compiler's host, not to itself.
+///
+/// Passing the placeholder to `rustc --target` would name no known target, so
+/// the record must carry the host triple and the host cfg.
+#[test]
+fn the_host_tuple_placeholder_selects_the_host() -> eyre::Result<()> {
+    let fallback = std::env::temp_dir();
+    let environment = nested_cargo::env_from_vars(
+        vec![(
+            OsString::from("CARGO_BUILD_TARGET"),
+            OsString::from("host-tuple"),
+        )],
+        Some(fallback.as_path()),
+        nested_cargo::ProfileDestination::Caller,
+    )?;
+    let selection = super::target_selection(
+        &environment,
+        nested_cargo::Deadline::starting_now(std::time::Duration::from_secs(120)),
+    )?;
+    let Some(target) = selection.targets.first() else {
+        return Err(eyre::eyre!(
+            "the placeholder must select exactly one target"
+        ));
+    };
+    assert_eq!(
+        target.name, selection.host,
+        "`host-tuple` must substitute the compiler's host triple"
+    );
+    assert_eq!(
+        target.cfg, selection.host_cfg,
+        "the substituted target must use the host cfg"
+    );
+    Ok(())
+}

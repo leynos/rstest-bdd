@@ -15,9 +15,17 @@ use cargo_metadata::{
     NodeDep,
     Package,
     PackageId,
-    cargo_platform::{Cfg, Platform},
+    cargo_platform::Cfg,
 };
 use eyre::Result;
+
+/// One target the tree query resolved, with its parsed cfg set.
+pub(super) struct ResolvedTarget<'a> {
+    /// The name Cargo's platform expressions compare against.
+    pub(super) name: &'a str,
+    /// The target's cfg set.
+    pub(super) cfg: Vec<Cfg>,
+}
 
 /// The resolved graph and target selection a walk uses.
 pub(super) struct Selection<'a> {
@@ -27,10 +35,8 @@ pub(super) struct Selection<'a> {
     pub(super) packages: &'a BTreeMap<PackageId, &'a Package>,
     /// The workspace members, whose dev-dependencies `cargo tree` includes.
     pub(super) members: &'a BTreeSet<&'a PackageId>,
-    /// The target triple the tree query resolved.
-    pub(super) target: &'a str,
-    /// The target's cfg set.
-    pub(super) cfg: &'a [Cfg],
+    /// The targets the tree query resolved.
+    pub(super) targets: &'a [ResolvedTarget<'a>],
     /// The host triple build dependencies and proc macros compile for.
     pub(super) host: &'a str,
     /// The host's cfg set.
@@ -109,9 +115,12 @@ fn queue_selected(
                 kind,
                 host_unit,
             };
+            // The same package can be both a normal and a build dependency of
+            // one parent. Cargo then compiles it once for the target and once
+            // for the host, and each unit has its own selected edges, so every
+            // distinct active unit is queued rather than only the first.
             if let Some(child_host) = selected_child(&edge, selection) {
                 pending.push((dependency.pkg.clone(), child_host));
-                break;
             }
         }
     }
@@ -142,16 +151,25 @@ fn selected_child(edge: &Edge, selection: &Selection) -> Option<bool> {
 }
 
 /// Whether the edge's platform, kind and optional activation select it.
+///
+/// Cargo resolves every requested target and shows the union of their trees,
+/// so a target-gated edge is selected when it matches any recorded target. A
+/// build dependency or a host unit is compiled for the host regardless, so its
+/// platform is evaluated against the host cfg alone.
 fn edge_is_active(edge: &Edge, selection: &Selection) -> bool {
-    // A build dependency is compiled for the host even when its parent is a
-    // target unit, so its platform is evaluated against the host cfg.
     let host_edge = edge.host_unit || edge.kind.kind == DependencyKind::Build;
-    let (target, cfg) = if host_edge {
-        (selection.host, selection.host_cfg)
-    } else {
-        (selection.target, selection.cfg)
-    };
-    if !target_matches(edge.kind.target.as_ref(), target, cfg) {
+    let platform = edge.kind.target.as_ref();
+    let platform_selected = platform.is_none_or(|platform| {
+        if host_edge {
+            platform.matches(selection.host, selection.host_cfg)
+        } else {
+            selection
+                .targets
+                .iter()
+                .any(|target| platform.matches(target.name, &target.cfg))
+        }
+    });
+    if !platform_selected {
         return false;
     }
     let allow_dev = selection.members.contains(&edge.parent.id);
@@ -180,11 +198,6 @@ fn is_proc_macro(package: &Package) -> bool {
         .targets
         .iter()
         .any(|target| target.kind.contains(&cargo_metadata::TargetKind::ProcMacro))
-}
-
-/// Whether a platform expression matches the selected target's cfg.
-fn target_matches(platform: Option<&Platform>, target: &str, cfg: &[Cfg]) -> bool {
-    platform.is_none_or(|platform| platform.matches(target, cfg))
 }
 
 /// The manifest dependency entry a resolved kind refers to.

@@ -116,8 +116,7 @@ pub(in crate::preparation) fn resolve_live_with(
     Ok(FixtureGraph {
         closure,
         metadata_json,
-        target: selection.name,
-        cfg: selection.cfg,
+        targets: selection.targets,
         host: selection.host,
         host_cfg: selection.host_cfg,
     })

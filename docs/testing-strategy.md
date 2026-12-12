@@ -295,10 +295,14 @@ is refused by name, while plain `cargo test` resolves it live and stores the
 result. The record is refused at publication and admission unless its closure
 is non-empty, its metadata parses and resolves the fixture and every edge as a
 node, every closure name is reachable from the fixture, and every package the
-effective target resolves is in the closure. The record carries the target and
-its cfg set, including a `build.target` configuration value; target-gated and
-optional edges are evaluated as Cargo evaluates them, with build dependencies
-and proc macros held to the recorded host cfg.
+effective target resolves is in the closure. The record carries every target
+and its cfg set, including each `build.target` configuration value and a
+`host-tuple` placeholder resolved to the host; a specification is named by its
+file stem. Target-gated edges are satisfied by any recorded target, so the
+closure must name the union of their selections; optional edges are evaluated
+through the matched manifest key, and build dependencies and proc macros are
+held to the recorded host cfg. A package that is both a normal and a build
+dependency contributes both its target and host units.
 
 Preparation also runs under plain `cargo test`, lazily and behind a
 process-wide lock, because `cargo-mutants` and a developer's single-test run do

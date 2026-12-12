@@ -83,23 +83,28 @@ The preparation test resolves the fixture's tree closure and its
 `cargo metadata` evidence under its own budget and stores both in a record
 under the target root. The record is keyed by the family input hash together
 with the target selection the queries used — the host the binary was built for
-when no target is named, and a named target-specification file's contents — the
-build-relevant environment's digest, the resolved Cargo and compiler
-identities, and the contents of every target specification named by Cargo
-configuration. It carries a format version; a record with another key or format
-is treated as absent, and one that cannot be parsed is reported rather than
-read as absent. Publication and admission both refuse a record whose closure is
-empty, whose metadata does not parse, whose metadata does not contain the
-fixture package with a resolved graph rooted at it, whose dependency edges name
-packages the metadata does not list or resolve as nodes, whose closure names a
-package the resolved graph does not reach from the fixture, or whose closure
-omits a package the selected target resolves. The record stores the effective
-target triple and the `rustc --print cfg` lines the tree query used; the
-effective target is `CARGO_BUILD_TARGET` or the `build.target` Cargo
-configuration value. Validation walks the metadata graph's target-matching
-edges, follows dev edges only from workspace members, evaluates build
-dependencies and proc-macro packages against the recorded host cfg, activates
-an optional dependency only when the parent's enabled features do, and uses the
+when no target is named, the configured target list itself, and a named
+target-specification file's contents — the build-relevant environment's digest,
+the resolved Cargo and compiler identities, and the contents of every target
+specification named by Cargo configuration. It carries a format version; a
+record with another key or format is treated as absent, and one that cannot be
+parsed is reported rather than read as absent. Publication and admission both
+refuse a record whose closure is empty, whose metadata does not parse, whose
+metadata does not contain the fixture package with a resolved graph rooted at
+it, whose dependency edges name packages the metadata does not list or resolve
+as nodes, whose closure names a package the resolved graph does not reach from
+the fixture, or whose closure omits a package a selected target resolves. The
+record stores every effective target and the `rustc --print cfg` lines the tree
+query used. The effective targets are `CARGO_BUILD_TARGET` (a TOML list when it
+parses as one) or the `build.target` Cargo configuration value, which may list
+several targets; `host-tuple` is substituted with the compiler's host triple,
+and a target-specification file is named by its file stem, as Cargo names it
+when matching dependency platforms. Validation walks the metadata graph's
+target-matching edges and requires the union of the targets' selections,
+follows dev edges only from workspace members, evaluates build dependencies and
+proc-macro packages against the recorded host cfg, queues each distinct active
+unit when one package is both a normal and a build dependency, activates an
+optional dependency only when the parent's enabled features do, and uses the
 matched manifest dependency key for that lookup. The target probes share the
 caller's deadline.
 

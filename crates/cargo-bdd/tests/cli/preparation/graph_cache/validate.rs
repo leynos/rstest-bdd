@@ -14,7 +14,7 @@ use std::{
 use cargo_metadata::{Node, PackageId, cargo_platform::Cfg};
 use eyre::Result;
 
-use self::closure::{Selection, ensure_selected_closure_is_declared};
+use self::closure::{ResolvedTarget, Selection, ensure_selected_closure_is_declared};
 use super::FixtureGraph;
 
 #[path = "validate/closure.rs"]
@@ -91,15 +91,23 @@ pub(super) fn validate(graph: &FixtureGraph) -> Result<()> {
     // resolved dependency edges, and it must not omit a package the selected
     // target resolves for the build.
     ensure_closure_is_reachable(graph.closure(), &reachable, &packages)?;
-    let cfg = parse_cfg(graph.cfg())?;
+    let targets: Vec<ResolvedTarget<'_>> = graph
+        .targets()
+        .iter()
+        .map(|target| {
+            Ok(ResolvedTarget {
+                name: target.name.as_str(),
+                cfg: parse_cfg(&target.cfg)?,
+            })
+        })
+        .collect::<Result<_>>()?;
     let host_cfg = parse_cfg(graph.host_cfg())?;
     let members: BTreeSet<&PackageId> = metadata.workspace_members.iter().collect();
     let selection = Selection {
         nodes: &nodes,
         packages: &packages,
         members: &members,
-        target: graph.target(),
-        cfg: &cfg,
+        targets: &targets,
         host: graph.host(),
         host_cfg: &host_cfg,
     };

@@ -72,11 +72,8 @@ pub(super) const HOST_ENV: &str = if cfg!(target_env = "msvc") {
 /// discovered Cargo configuration, and the probe error when the toolchain
 /// cannot be identified.
 pub(in crate::preparation) fn record_key(inputs: &Inputs) -> Result<String> {
-    let target = inputs
-        .0
-        .get("CARGO_BUILD_TARGET")
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let target = targets::effective_target(&inputs.0)?
+        .map_or_else(String::new, |configured| configured.describe());
     let host = format!(
         "{}/{}/{HOST_ENV}",
         std::env::consts::OS,

@@ -324,6 +324,17 @@ by that evidence and by the measured diff.
   optional dependency, differing host and target cfg, and a spent probe budget.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 52
   of 52 after the seventh-assessment repairs.
+- [x] (2026-12-12) Eighth assessment returned "incomplete" with four findings:
+  the `host-tuple` placeholder, specification names versus `llvm-target`,
+  `build.target` arrays, and a second active dependency kind.
+- [x] (2026-12-12) The record now carries every selected target: the configured
+  list is read in full, `host-tuple` becomes the compiler's host, a
+  specification is named by its file stem, and the key includes the configured
+  list. Validation requires the union of the targets' selections, queues both
+  units of a package that is a normal and a build dependency, and regressions
+  cover a two-target union and a dual-unit dependency.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 59
+  of 59 after the eighth-assessment repairs.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
@@ -488,6 +499,16 @@ by that evidence and by the measured diff.
   Rationale: Cargo's tree query honours configured targets and compiles host
   units against the host cfg, and a stalled probe must not outlast the timed
   gate. Date/Author: 2026-12-12, author, prompted by the seventh assessment.
+- D18. Decision: record every configured target rather than one triple.
+  `CARGO_BUILD_TARGET` (parsed as a TOML list where it is one) or
+  `build.target` supplies the values; `host-tuple` is substituted with the
+  compiler's host triple, and a specification file is named by its stem.
+  Validation selects an edge when it matches any recorded target and queues
+  each distinct active unit of a dependency. Rationale: the pinned Cargo's tree
+  builder iterates every requested compile kind and compiles a package that is
+  both a normal and a build dependency once per unit, and its platform matching
+  uses the specification's stem. Date/Author: 2026-12-12, author, prompted by
+  the eighth assessment.
 
 ## Outcomes & retrospective
 

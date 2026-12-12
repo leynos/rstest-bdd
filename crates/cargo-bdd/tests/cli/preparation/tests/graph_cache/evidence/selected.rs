@@ -6,14 +6,7 @@
 
 use rstest::rstest;
 
-use super::{
-    super::write_raw,
-    fixture_root,
-    metadata_with,
-    package_id,
-    scratch,
-    support::{write_record, write_record_for_target},
-};
+use super::{super::write_raw, fixture_root, metadata_with, package_id, scratch};
 use crate::preparation::graph_cache::load;
 
 /// A dependency selected through an enabled feature or a target-gated edge.
@@ -181,7 +174,7 @@ fn mark_target_gate(node: &mut serde_json::Value, selected: &SelectedDependency)
 /// normal dependency to the target architecture, and another normal dependency
 /// to the host architecture. A selected-target walk must include the first and
 /// second and exclude the third.
-fn metadata_with_host_dependencies() -> eyre::Result<String> {
+pub(super) fn metadata_with_host_dependencies() -> eyre::Result<String> {
     let fixture = crate::preparation::FIXTURE_PACKAGE;
     let mut value: serde_json::Value =
         serde_json::from_str(&metadata_with(&["host-dep", "target-dep", "host-only-dep"]))?;
@@ -300,10 +293,19 @@ fn assert_selected_dependency_refused(
 ) -> eyre::Result<()> {
     let root = fixture_root(scratch)?;
     let metadata = metadata_with_selected_dependency(optional, target)?;
-    match target {
-        Some(target) => write_record_for_target(scratch, &["rstest-bdd"], &metadata, target)?,
-        None => write_record(scratch, &["rstest-bdd"], &metadata)?,
-    }
+    let targets = target.map_or_else(Vec::new, |name| {
+        vec![serde_json::json!({"name": name, "cfg": []})]
+    });
+    let record = serde_json::json!({
+        "format": 4,
+        "inputs": "inputs",
+        "closure": ["rstest-bdd"],
+        "metadata_json": metadata,
+        "targets": targets,
+        "host": "",
+        "host_cfg": [],
+    });
+    write_raw(scratch, &serde_json::to_vec(&record)?)?;
     let Err(error) = load(root, "inputs") else {
         return Err(eyre::eyre!(
             "an omitted selected dependency must be refused"
@@ -343,12 +345,14 @@ fn a_build_dependency_is_evaluated_against_the_host_cfg(
     let scratch = scratch?;
     let root = fixture_root(&scratch)?;
     let mut record = serde_json::json!({
-        "format": 3,
+        "format": 4,
         "inputs": "inputs",
         "closure": ["host-dep", "target-dep"],
         "metadata_json": metadata_with_host_dependencies()?,
-        "target": "x86_64-unknown-linux-gnu",
-        "cfg": ["target_arch=\"x86_64\""],
+        "targets": [{
+            "name": "x86_64-unknown-linux-gnu",
+            "cfg": ["target_arch=\"x86_64\""],
+        }],
         "host": "aarch64-unknown-linux-gnu",
         "host_cfg": ["target_arch=\"aarch64\""],
     });

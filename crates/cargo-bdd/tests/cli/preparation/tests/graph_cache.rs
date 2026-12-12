@@ -197,8 +197,7 @@ fn graph(closure: &[&str]) -> FixtureGraph {
     FixtureGraph {
         closure: closure.iter().map(|name| (*name).to_owned()).collect(),
         metadata_json: metadata_with(closure),
-        target: String::new(),
-        cfg: Vec::new(),
+        targets: Vec::new(),
         host: String::new(),
         host_cfg: Vec::new(),
     }

@@ -37,6 +37,7 @@ use std::path::Path;
 use camino::{Utf8Path, Utf8PathBuf};
 use eyre::Result;
 use rstest_bdd_harness::nested_cargo;
+use serde::{Deserialize, Serialize};
 
 use super::budget::{Budget, Inputs};
 
@@ -50,6 +51,21 @@ mod validate;
 pub(super) use live::{CargoQueries, GraphQueries, resolve_live_with};
 pub(super) use record::{load, record_key, store};
 
+/// One target Cargo resolved, and the cfg set it applied.
+///
+/// `cargo tree` resolves every requested target and shows the union of their
+/// packages, so the record carries one entry per target rather than a single
+/// triple. The name is what Cargo compares platform expressions against: the
+/// triple, the host triple for `host-tuple`, or a JSON specification's file
+/// stem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct TargetSpec {
+    /// The name Cargo's platform expressions compare against.
+    pub(super) name: String,
+    /// The `rustc --print cfg` lines for that target.
+    pub(super) cfg: Vec<String>,
+}
+
 /// The graph evidence the timed tests read.
 #[derive(Debug, Clone)]
 pub(super) struct FixtureGraph {
@@ -57,10 +73,8 @@ pub(super) struct FixtureGraph {
     closure: Vec<String>,
     /// The raw `cargo metadata --format-version 1` output.
     metadata_json: String,
-    /// The target triple the tree query resolved.
-    target: String,
-    /// The `rustc --print cfg` lines for that target.
-    cfg: Vec<String>,
+    /// The targets the tree query resolved, in Cargo's deduplicated order.
+    targets: Vec<TargetSpec>,
     /// The host triple build dependencies and proc macros compile for.
     host: String,
     /// The `rustc --print cfg` lines for the host.
@@ -76,13 +90,9 @@ impl FixtureGraph {
     #[must_use]
     pub(super) fn into_closure(self) -> Vec<String> { self.closure }
 
-    /// The target triple the tree query resolved.
+    /// The targets the tree query resolved.
     #[must_use]
-    pub(super) fn target(&self) -> &str { &self.target }
-
-    /// The `rustc --print cfg` lines for the resolved target.
-    #[must_use]
-    pub(super) fn cfg(&self) -> &[String] { &self.cfg }
+    pub(super) fn targets(&self) -> &[TargetSpec] { &self.targets }
 
     /// The host triple build dependencies and proc macros compile for.
     #[must_use]
@@ -96,15 +106,14 @@ impl FixtureGraph {
     ///
     /// The metadata is left as an empty document because these regressions
     /// exercise the deadline composition, not the evidence's contents. The
-    /// target and cfg are empty because those regressions never validate a
-    /// selected closure.
+    /// targets are empty because those regressions never validate a selected
+    /// closure.
     #[cfg(test)]
     pub(super) fn synthetic(closure: Vec<String>) -> Self {
         Self {
             closure,
             metadata_json: "{\"packages\":[]}".to_owned(),
-            target: String::new(),
-            cfg: Vec::new(),
+            targets: Vec::new(),
             host: String::new(),
             host_cfg: Vec::new(),
         }
