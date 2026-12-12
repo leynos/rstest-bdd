@@ -134,7 +134,7 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     """Return the names *prefix*'s prelude module is imported under."""
     base = (
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
-        rf"{re.escape(prefix)}"
+        rf"(?:r#)?{re.escape(prefix)}"
     )
     patterns = (
         re.compile(
@@ -142,8 +142,8 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
             r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
         re.compile(
-            base + r"\s*::\s*(?:r#)?prelude\s*::\s*\{[^}]*\bself\s+as\s+"
-            r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
+            base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{[^}]*"
+            r"\bself\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
     )
     return {match.group(1) for pattern in patterns for match in pattern.finditer(code)}
@@ -171,7 +171,7 @@ def _step_aliases_in(text: str) -> set[str]:
         rest = text[len("prelude") :].lstrip()
         if not rest.startswith("::"):
             return set()
-        text = rest[2:].lstrip()
+        text = rest[2:].lstrip().removeprefix("r#")
     if text.startswith("{"):
         body = group_body(text)
         if body is None:

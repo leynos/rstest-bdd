@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 
 from example_aliases import facade_aliases, imported_step_aliases
+from rust_attribute_syntax import writes_step_attribute
 from rust_source_blanking import code_only
 from rust_source_syntax import crate_root_reach, reaches_prelude
 
@@ -33,22 +34,6 @@ FACADE_CRATE = "rstest-bdd"
 ROOT_PREFIX = "rstest_bdd"
 MACROS_CRATE = "rstest-bdd-macros"
 TEST_MACROS_CRATE = "rstest-bdd-test-macros"
-# A scenario or step attribute, written bare or with any path prefix, so
-# `#[given(...)]` and `#[rstest_bdd::given(...)]` both select the file. Rust
-# ignores whitespace between tokens, so `#[ given(...)]` must select it too.
-# An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
-# alias reaches the facade is decided by the rules below.
-STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\s*\[\s*(?:::)?\s*(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
-    r"(?:scenarios|scenario|given|when|then)\b"
-)
-# A step attribute applied conditionally, such as
-# `#[cfg_attr(all(), given("a step"))]`. The attribute path sits inside the
-# `cfg_attr` argument rather than immediately after `#[`.
-CFG_ATTR_STEP_PATH = re.compile(
-    r"#\s*\[\s*cfg_attr\s*\([^\]]*(?:r#)?"
-    r"(?:scenarios|scenario|given|when|then)\b"
-)
 # The function-like form of the bulk macro, which a source may invoke without
 # writing an attribute. Such a source is subject to the source rule too.
 SCENARIO_MACRO_INVOCATION = re.compile(r"\b(?:r#)?scenarios\s*!")
@@ -127,36 +112,10 @@ def is_in_scope(source: str) -> bool:
 def _is_in_scope_code(code: str) -> bool:
     """Return whether blanked source *code* is subject to the source rule."""
     return any((
-        _writes_step_attribute(code),
+        writes_step_attribute(code, imported_step_aliases(code, ROOT_PREFIX)),
         _invokes_scenario_macro(code),
         MACROS_CRATE_PATH.search(code) is not None,
     ))
-
-
-def _writes_step_attribute(code: str) -> bool:
-    """Return whether *code* writes a step attribute under any bound name."""
-    if (
-        STEP_ATTRIBUTE_PATH.search(code) is not None
-        or CFG_ATTR_STEP_PATH.search(code) is not None
-    ):
-        return True
-    return any(
-        re.search(
-            rf"#\s*\[\s*(?:::)?\s*"
-            rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
-            rf"{re.escape(alias)}\b",
-            code,
-        )
-        is not None
-        or re.search(
-            rf"#\s*\[\s*cfg_attr\s*\([^\]]*"
-            rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
-            rf"{re.escape(alias)}\b",
-            code,
-        )
-        is not None
-        for alias in imported_step_aliases(code, ROOT_PREFIX)
-    )
 
 
 def _invokes_scenario_macro(code: str) -> bool:

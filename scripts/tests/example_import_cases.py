@@ -281,3 +281,9 @@ RAW_CRATE_PATH_SOURCE = """\
 #[r#rstest_bdd::given("a step")]
 fn a_step() {}
 """
+
+CFG_ATTR_PREDICATE_SOURCE = """\
+#[cfg_attr(given, derive(Debug))]
+#[derive(Debug)]
+struct Config;
+"""

@@ -7,6 +7,7 @@ from check_example_imports import check_example_imports
 from example_import_cases import (
     ABSOLUTE_ATTRIBUTE_SOURCE,
     BRACED_PRELUDE_SOURCE,
+    CFG_ATTR_PREDICATE_SOURCE,
     CFG_ATTR_SOURCE,
     COMMENTED_PRELUDE_SOURCE,
     CRATE_ROOT_SOURCE,
@@ -347,4 +348,21 @@ def test_reports_an_undecodable_source(tmp_path: Path) -> None:
 
     assert any("could not be read" in violation for violation in violations), (
         "the unreadable source should be named in the report"
+    )
+
+
+def test_ignores_a_cfg_attr_predicate(tmp_path: Path) -> None:
+    """A cfg predicate is not a step attribute."""
+    write_example(
+        tmp_path,
+        "cfg-attr-predicate",
+        FACADE_MANIFEST,
+        {
+            "tests/config.rs": CFG_ATTR_PREDICATE_SOURCE,
+            "tests/steps.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "`cfg_attr(given, ...)` applies no step attribute"
     )
