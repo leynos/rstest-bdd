@@ -79,6 +79,49 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
     return False
 
 
+def facade_members(code: str, root_prefix: str) -> list[str]:
+    """
+    Return each use-tree member written after *root_prefix*.
+
+    Parameters
+    ----------
+    code : str
+        Rust source with comments and literals already blanked.
+    root_prefix : str
+        The crate root the paths are written against, such as
+        ``rstest_bdd``.
+
+    Returns
+    -------
+    list[str]
+        A direct path is returned as a one-member list; a grouped use tree is
+        flattened, so an alias declared in ``rstest_bdd::{given as setup}``
+        appears as ``given as setup``. Later occurrences are returned after
+        earlier ones.
+    """
+    members: list[str] = []
+    for _, rest, _ in _root_paths(code, root_prefix):
+        if rest.startswith("{"):
+            body = _group_body(rest)
+            if body is not None:
+                _collect_members(body, members)
+        else:
+            members.append(rest)
+    return members
+
+
+def _collect_members(group: str, members: list[str]) -> None:
+    """Append every leaf member of use-tree *group* to *members*."""
+    for member in _members(group):
+        member = member.strip()
+        if member.startswith("{"):
+            body = _group_body(member)
+            if body is not None:
+                _collect_members(body, members)
+        elif member:
+            members.append(member)
+
+
 def crate_root_reach(code: str, root_prefix: str) -> str | None:
     """
     Return the first path that reaches *root_prefix* outside its prelude.

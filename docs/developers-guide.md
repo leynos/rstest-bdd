@@ -948,13 +948,14 @@ teaches the wrong shape, and a dependency that is not published leaves the copy
 unresolvable. The check makes four claims. No example manifest may declare
 `rstest-bdd-macros`, because declaring it is what lets a downstream crate reach
 past the facade, or `rstest-bdd-test-macros`, which is unpublished. Every
-example source that writes a scenario or step attribute must import the facade
-and name no macro crate; sources that write no such attribute, including the
-CLI driver, are out of scope for that half. Separately, no example source may
-name `rstest_bdd_test_macros` at all: a copied file cannot resolve an
-unpublished crate, so the fixture lint allowance is spelled out with built-in
-attributes instead. An example that declares either forbidden crate is reported
-even when it never uses an attribute.
+example source that writes a scenario or step attribute, under any imported
+name, or invokes the `scenarios!` macro must import the facade and name no
+macro crate; sources that write no such attribute, including the CLI driver,
+are out of scope for that half. Separately, no example source may name
+`rstest_bdd_test_macros` at all: a copied file cannot resolve an unpublished
+crate, so the examples keep their fixture bodies statement-shaped instead. An
+example that declares either forbidden crate is reported even when it never
+uses an attribute.
 
 ## Staging fixtures for trybuild tests
 
@@ -4705,24 +4706,24 @@ and pairs it with Clippy's conditional `allow_attributes` expectation.
 The example crates are the exception: they are source that users copy, and the
 helper crate is unpublished, so a copy would fail with
 `E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
-Examples write the expansion out with built-in attributes immediately above
-`#[fixture]`. The expectation is unconditional: Clippy's
-`unnecessary_clippy_cfg` rejects the `cfg_attr(clippy, ...)` form in
-first-party source, and plain `rustc` ignores an expectation for an inactive
-tool lint.
+Examples therefore write every fixture body as statements that end in the
+returned value, so the generated block is never a bare expression block and
+`unused_braces` does not fire. No lint attribute is needed, and the examples
+use none:
 
 ```rust
-#[allow(
-    unused_braces,
-    reason = "fixture macro expansion adds a redundant block around expression bodies"
-)]
-#[expect(
-    clippy::allow_attributes,
-    reason = "the fixture expansion needs a scoped unused-braces allowance"
-)]
 #[fixture]
-fn counter() -> Counter { Counter::default() }
+fn counter() -> Counter {
+    let counter = Counter::new();
+    std::hint::black_box(&counter);
+    counter
+}
 ```
+
+A fixture whose body is naturally one expression must not be an example
+fixture. Give it statement-shaped setup, or move it to a stand-alone fixture
+that spells the allowance out, as
+`crates/rstest-bdd/tests/fixtures/prelude_only` does.
 
 `scripts/check_example_imports.py` enforces both boundaries: no example
 manifest may declare the helper crate, and no example source may name

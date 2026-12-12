@@ -275,14 +275,6 @@ mod tests {
 
     use super::{PendingReminder, ReminderService, ReminderTask};
 
-    #[allow(
-        unused_braces,
-        reason = "fixture macro expansion adds a redundant block around expression bodies"
-    )]
-    #[expect(
-        clippy::allow_attributes,
-        reason = "the fixture expansion needs a scoped unused-braces allowance"
-    )]
     #[fixture]
     fn local_set() -> tokio::task::LocalSet {
         let local_set = tokio::task::LocalSet::new();
@@ -290,14 +282,6 @@ mod tests {
         local_set
     }
 
-    #[allow(
-        unused_braces,
-        reason = "fixture macro expansion adds a redundant block around expression bodies"
-    )]
-    #[expect(
-        clippy::allow_attributes,
-        reason = "the fixture expansion needs a scoped unused-braces allowance"
-    )]
     #[fixture]
     fn service() -> ReminderService {
         let service = ReminderService::new();
