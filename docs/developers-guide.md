@@ -5522,7 +5522,14 @@ Branch on `failure.site()` when the kind of failure matters.
 released runtime-error shape without `..`. If it fails to compile, a variant or
 field was added to `ExecutionError`, `StepError`, `MissingFixturesDetails`, or
 `StepExecutionRequest`; do not widen the tripwire. Carry the new information on
-the runner's outcome instead, or record why the released shape must change.
+the runner's outcome instead, or record why the released shape must change. Its
+downstream twin is `tests/ui_macros/runtime_error_shapes_compile.rs`, a
+trybuild pass case that destructures the same shapes field by field; it fails
+if a released field stops being nameable.
+`tests/ui_macros/runtime_error_shape_missing_field.rs` is the matching
+compile-fail case, pinning E0027 when a field is omitted. Both run in
+`step_macros_compile`; to exercise that driver after a change to this layer, run
+`cargo test -p rstest-bdd --test trybuild_macros step_macros_compile`.
 `runner/tests/surface.rs` polices the other direction: no frontend word may
 appear in the runner's non-comment text.
 

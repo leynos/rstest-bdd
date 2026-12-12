@@ -376,8 +376,9 @@ conflict in `Decision log`, and escalate.
   raised one inline design-guide finding and three pre-merge rows: the design
   guide's line-zero justification, the §3.11.1 module map, the missing v0.7.0
   migration-guide section and CHANGELOG entry, and trybuild coverage for the
-  compile-time tripwire. The first three are repaired; the trybuild decision is
-  recorded in D28 and the PR description.
+  compile-time tripwire. The first three are repaired; the trybuild pass and
+  compile-fail fixtures are recorded in D28 and registered in
+  `step_macros_compile`.
 - [x] (2026-12-11) Rebased onto `origin/main` at `3702257b` (19 commits,
   `d170154d..3702257b`), because the base moved and the PR became
   `CONFLICTING`, which stopped GitHub creating CI runs on the merge ref. One
@@ -913,18 +914,19 @@ conflict in `Decision log`, and escalate.
   `ScenarioIdentity`. (c) The v0.7.0 migration guide gains "Parser-neutral
   runner outcomes" (opaque `ScenarioFailure`, `FailureSite`, the accessors, and
   a link to the users' guide), and the crate CHANGELOG's Unreleased section
-  records the runner change. (d) Trybuild coverage: `ExecutionError` is
-  `#[non_exhaustive]`, so a downstream match needs a wildcard arm and cannot
-  detect an added variant; its struct-like variants are not individually
-  non-exhaustive, so an external fixture could detect an added field. A
-  downstream field check would not test the in-crate tripwire, whose own
-  pattern was observed firing (removing `scenario_name: _` produced E0027 at
-  `shape_tests.rs:33`), and the tripwire is `#[cfg(test)]`, compiled by the
-  test and lint gates rather than ordinary library builds. EP-M1 recorded that
-  an added field and a scratch variant were rejected by the non-test library
-  before the test target, so the variant experiment is not claimed as a
-  tripwire observation. The PR description records the decision; CodeRabbit
-  assessed the row as PASS on that basis.
+  records the runner change. (d) Trybuild coverage: the downstream twin of the
+  in-crate tripwire is now `tests/ui_macros/runtime_error_shapes_compile.rs`, a
+  pass case that destructures `ExecutionError`, `StepError`,
+  `MissingFixturesDetails`, and `StepExecutionRequest` field by field (with the
+  wildcard arm the `#[non_exhaustive]` enums require).
+  `tests/ui_macros/runtime_error_shape_missing_field.rs` is the compile-fail
+  case, pinning E0027 when `scenario_name` is omitted, with the committed
+  `.stderr` snapshot. Both are registered in `step_macros_compile`, and the
+  developers' guide records the fixture paths and the focused command. The
+  in-crate tripwire remains necessary for the variant direction, which a
+  downstream wildcard cannot detect; EP-M1's own-pattern observation (E0027
+  after removing `scenario_name: _`) is unchanged, and the scratch-variant
+  experiment is still not claimed as a tripwire observation.
 
 - D29. The rebase onto `3702257b`. The PR became `CONFLICTING` after #1007
   merged, and GitHub stopped creating CI runs for the new heads
@@ -1911,3 +1913,12 @@ guide conflict resolved by keeping both added sections and `drive.rs`
 auto-resolved by Weave; the scope is re-measured against the post-rebase
 merge-base and unchanged (D29). Effect on remaining work: the hosted lanes
 rerun on the rebased head, and the queued review resume covers the latest head.
+
+2026-12-11, revision 17: trybuild coverage for the runtime-error shapes.
+Changed: `tests/ui_macros/runtime_error_shapes_compile.rs` is a trybuild pass
+case that destructures each released shape field by field, and
+`tests/ui_macros/runtime_error_shape_missing_field.rs` is the compile-fail case
+pinning E0027 with a committed `.stderr`; both are registered in
+`step_macros_compile`, and the developers' guide records them. The pre-merge
+Testing row is addressed on the current head (D28d). Effect on remaining work:
+the hosted lanes and the review rerun on the new head.
