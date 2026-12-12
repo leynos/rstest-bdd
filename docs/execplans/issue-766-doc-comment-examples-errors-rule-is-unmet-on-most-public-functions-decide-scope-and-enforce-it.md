@@ -101,17 +101,20 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-08: Phase 4, added the examples checker, allowlist, tests, and
   the `make lint` wiring.
 - [x] 2026-12-11: rebased onto `origin/main` (21 commits), renumbered the ADR
-  to ADR-0037, and shrank the allowlist for three functions main documented.
-- [x] 2026-12-12: all gate legs passed on revision `f50f3cdf` on the pinned
+  to ADR-0035, and shrank the allowlist for three functions main documented.
+- [x] 2026-12-12: rebased onto `origin/main` at `8fa80b9e`, which moved the
+  default toolchain to the pinned `nightly-2026-12-03` and added its own
+  ADR-0035; our record became ADR-0036 and the gates were re-run.
+- [x] 2026-12-12: rebased onto `origin/main` at `5e0e93ae`, which added
+  ADR-0036 for non-unwinding skip routes; our record became ADR-0037 and the
+  gates were re-run.
+- [x] 2026-12-12: all gate legs passed on revision `b8db6013` on the pinned
   `nightly-2026-12-03`: formatting, Markdown, Mermaid, Python linters and
-  checkers, Clippy, rustdoc, Whitaker, 2,857 workspace tests, 880
+  checkers, Clippy, rustdoc, Whitaker, 2,916 workspace tests, 935
   no-default-features tests, doctests, fixture lockfiles, and 587 Python tests.
-- [x] 2026-12-12: rebased again onto `origin/main` at `8fa80b9e`, which moved
-  the default toolchain to the pinned `nightly-2026-12-03` and added its own
-  ADR-0035. Our record became ADR-0037, and the gates must be re-run on the new
-  toolchain.
-- [ ] 2026-12-12: push, open a draft pull request, pass CodeRabbit and CI, and
-  merge.
+- [x] 2026-12-12: opened draft pull request #1060 and began the review and
+  merge lifecycle.
+- [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
 
@@ -217,8 +220,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 
 ## Verification plan
 
-Every obligation was discharged on revision `f50f3cdf`, after the second rebase
-onto `origin/main` at `8fa80b9e` and its pinned nightly toolchain.
+Every obligation was discharged on revision `b8db6013`, after the final rebase
+onto `origin/main` at `5e0e93ae` and its pinned nightly toolchain.
 
 - Documentation scope (`EP-M1`): `make check-fmt`, `make markdownlint`, and
   `make nixie` pass. `CRUSH.md` remains a symlink to `AGENTS.md`.
@@ -227,12 +230,13 @@ onto `origin/main` at `8fa80b9e` and its pinned nightly toolchain.
   `# Errors`, and the one explicitly panicking function carries `# Panics`.
 - Lint hardening (`EP-M3`): the workspace Clippy run passes, and the explicit
   deny is visible in `Cargo.toml`.
-- Examples checker (`EP-M4`): the checker and its 22 unit and CLI tests pass;
-  the integrity pass rejected the three stale localization entries after the
-  rebase, and removing them restored a green run. The synthetic-crate tests
-  cover an undocumented public function, a stale entry, and the clean case.
-- Workspace tests: the main Nextest pass ran 2,857 tests with 2,857 passed and
-  18 skipped; the no-default-features pass ran 880 tests with 880 passed and 7
+- Examples checker (`EP-M4`): the checker and its 39 unit, resolution, and CLI
+  tests pass; the integrity pass rejected the three stale localization entries
+  after the rebase, and removing them restored a green run. The synthetic-crate
+  tests cover an undocumented public function, a stale entry, and the clean
+  case.
+- Workspace tests: the main Nextest pass ran 2,916 tests with 2,916 passed and
+  22 skipped; the no-default-features pass ran 935 tests with 935 passed and 11
   skipped; all doctests passed; 9 fixture lockfiles were up to date; and 587
   Python tests passed.
 - Non-vacuity: the checker fails on a new undocumented public API function and
