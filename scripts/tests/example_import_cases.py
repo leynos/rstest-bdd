@@ -177,6 +177,20 @@ use rstest_bdd::scenarios as cases;
 cases!("tests/steps.feature");
 """
 
+PRELUDE_DIRECT_RENAMED_SOURCE = """\
+use rstest_bdd::prelude::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+PRELUDE_GROUPED_RENAMED_SOURCE = """\
+use rstest_bdd::prelude::{given as setup};
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 

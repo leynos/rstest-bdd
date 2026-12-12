@@ -1,0 +1,137 @@
+"""Alias-focused tests for the example import policy."""
+
+import typing as typ
+
+import pytest
+from check_example_imports import check_example_imports
+from example_import_cases import (
+    FACADE_ALIAS_SOURCE,
+    FACADE_MANIFEST,
+    GROUPED_ALIAS_SOURCE,
+    GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+    PRELUDE_DIRECT_RENAMED_SOURCE,
+    PRELUDE_GROUPED_RENAMED_SOURCE,
+    PRELUDE_SOURCE,
+    RENAMED_ATTRIBUTE_SOURCE,
+    RENAMED_SCENARIO_MACRO_SOURCE,
+    write_example,
+)
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_reports_a_grouped_facade_alias(tmp_path: Path) -> None:
+    """An alias declared inside a grouped use tree still reaches past."""
+    write_example(
+        tmp_path,
+        "grouped-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": GROUPED_ALIAS_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("facade as `bdd`" in violation for violation in violations), (
+        "the grouped alias declaration should be reported"
+    )
+
+
+@pytest.mark.parametrize(
+    ("example", "source"),
+    [
+        ("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
+        ("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
+    ],
+)
+def test_accepts_a_step_aliased_through_the_prelude(
+    tmp_path: Path, example: str, source: str
+) -> None:
+    """A prelude-imported alias selects the source without a violation."""
+    write_example(tmp_path, example, FACADE_MANIFEST, {"tests/steps.rs": source})
+
+    assert not check_example_imports(tmp_path), (
+        "an alias imported through the prelude is a compliant import"
+    )
+
+
+def test_reports_a_renamed_step_attribute(tmp_path: Path) -> None:
+    """An imported step attribute is in scope under its local name."""
+    write_example(
+        tmp_path,
+        "renamed-attribute",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": RENAMED_ATTRIBUTE_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::given as setup;` should be reported"
+    )
+
+
+def test_reports_a_grouped_renamed_step_attribute(tmp_path: Path) -> None:
+    """An alias declared inside a grouped import is resolved before scope."""
+    write_example(
+        tmp_path,
+        "grouped-renamed-attribute",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": GROUPED_RENAMED_ATTRIBUTE_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::{given as setup};` should be reported"
+    )
+
+
+def test_reports_an_aliased_scenario_macro(tmp_path: Path) -> None:
+    """A renamed `scenarios!` invocation still selects the source."""
+    write_example(
+        tmp_path,
+        "aliased-scenario-macro",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": RENAMED_SCENARIO_MACRO_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "`use rstest_bdd::scenarios as cases;` should be reported"
+    )
+
+
+@pytest.mark.parametrize(
+    "expected",
+    ["facade as `bdd`", "through the alias `bdd`"],
+    ids=["alias-import", "alias-use"],
+)
+def test_reports_a_facade_alias(tmp_path: Path, expected: str) -> None:
+    """An alias import, and an attribute written through it, both reach past.
+
+    The second row is the form the path rule cannot see: `#[bdd::when(...)]`
+    reaches the crate root without spelling `rstest_bdd::`.
+    """
+    write_example(
+        tmp_path,
+        "facade-alias",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": FACADE_ALIAS_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any(expected in violation for violation in violations), (
+        f"a facade alias should be reported as {expected!r}"
+    )
