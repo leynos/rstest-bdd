@@ -323,12 +323,23 @@ def group_members(group: str) -> list[str]:
     return members
 
 
+def _group_end(rest: str) -> int:
+    """Return the index one past the balanced group that opens *rest*."""
+    depth = 0
+    for index, char in enumerate(rest):
+        match char:
+            case "{":
+                depth += 1
+            case "}":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+    return 0
+
+
 def _path_end(rest: str, token_start: int, *, group: bool) -> int:
     """Return the index one past the path that starts at *token_start*."""
     if group:
-        close = rest.find("}")
-        if close == -1:
-            close = rest.find("{")
-        return token_start + (close + 1 if close != -1 else 0)
+        return token_start + _group_end(rest)
     match = re.match(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*", rest)
     return token_start + (match.end() if match else 0)

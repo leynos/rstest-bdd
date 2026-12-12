@@ -17,6 +17,7 @@ ROOT = "rstest_bdd"
         ("use {Thing, rstest_bdd::helper};", True),
         ("use support::{{rstest_bdd::Thing}};", False),
         ("return ::rstest_bdd::Slot::default();", True),
+        ("support\u0301::rstest_bdd::helper()", False),
         ("type Borrow<'a> = &'a ::rstest_bdd::Slot<u32>;", True),
         ("use ::rstest_bdd::given;", True),
         ("support:: rstest_bdd::helper()", False),
@@ -49,3 +50,12 @@ def test_reports_a_raw_path_in_full() -> None:
     outcome = crate_root_reach("use rstest_bdd::r#given as setup;", ROOT)
 
     assert outcome == "rstest_bdd::r#given", "the raw prefix belongs to the path"
+
+
+def test_reports_a_group_path_in_full() -> None:
+    """A grouped path is reported through its matching closing brace."""
+    outcome = crate_root_reach("use rstest_bdd::{prelude::{given}, Slot};", ROOT)
+
+    assert outcome == "rstest_bdd::{prelude::{given}, Slot}", (
+        "the reported path should include every group member"
+    )

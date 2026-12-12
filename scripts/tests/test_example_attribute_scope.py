@@ -7,7 +7,9 @@ from example_import_cases import (
     CFG_ATTR_CANONICAL_SOURCE,
     CFG_ATTR_MULTI_SOURCE,
     FACADE_MANIFEST,
+    FIXTURE_ONLY_SOURCE,
     NESTED_CFG_ATTR_PREDICATE_SOURCE,
+    PRELUDE_SOURCE,
     write_example,
 )
 
@@ -66,4 +68,20 @@ def test_reports_steps_after_another_conditional_attribute(
 
     assert any("without importing" in violation for violation in violations), (
         "a step after another applied attribute should require the prelude import"
+    )
+
+
+def test_ignores_a_fixture_attribute_with_a_step_named_path(
+    tmp_path: Path,
+) -> None:
+    """An intermediate step-named path segment is not a step attribute."""
+    write_example(
+        tmp_path,
+        "fixture-only",
+        FACADE_MANIFEST,
+        {"tests/fixture.rs": FIXTURE_ONLY_SOURCE, "tests/steps.rs": PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "`#[support::scenario::fixture]` applies no step attribute"
     )

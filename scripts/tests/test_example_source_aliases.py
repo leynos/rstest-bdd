@@ -8,6 +8,8 @@ from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
     ALIASED_GLOB_SOURCE,
     CFG_ATTR_ALIAS_SOURCE,
+    COMBINING_ALIAS_SOURCE,
+    COMBINING_ONLY_ALIAS_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
     GLOB_REBIND_SOURCE,
@@ -244,6 +246,18 @@ REJECTING_ALIAS_CASES = [
         NAMED_MODULE_ALIAS_SOURCE,
         "crate root",
         "an alias re-exported through a named module must seed the rebinding",
+    ),
+    RejectingAliasCase(
+        "combining-alias",
+        COMBINING_ALIAS_SOURCE,
+        "crate root",
+        "a decomposed combining mark must survive alias chaining",
+    ),
+    RejectingAliasCase(
+        "combining-only-alias",
+        COMBINING_ONLY_ALIAS_SOURCE,
+        "crate root",
+        "a mark without a precomposed form must survive alias chaining",
     ),
     RejectingAliasCase(
         "facade-alias-use",
