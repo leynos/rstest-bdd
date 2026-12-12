@@ -68,29 +68,27 @@ def check_allowlist_integrity(allowlist: set[str], violations: set[str]) -> list
 
 def report(unlisted: cabc.Sequence[str], stale: cabc.Sequence[str]) -> None:
     """Write the violation report to standard error."""
-    if unlisted:
-        print(
-            "Public API functions without a fenced code example:",
-            file=sys.stderr,
-        )
-        for entry in unlisted:
-            print(f"  {entry}", file=sys.stderr)
-        print(
-            "Add a fenced example to the item's /// block, or record a tracked "
-            f"gap in {ALLOWLIST_FILE}.",
-            file=sys.stderr,
-        )
-    if stale:
-        print(
-            "Allowlist entries no longer match a missing example:",
-            file=sys.stderr,
-        )
-        for entry in stale:
-            print(f"  {entry}", file=sys.stderr)
-        print(
-            "Delete each entry; the allowlist may only shrink.",
-            file=sys.stderr,
-        )
+    _report_group(
+        "Public API functions without a fenced code example:",
+        unlisted,
+        "Add a fenced example to the item's /// block, or record a tracked "
+        f"gap in {ALLOWLIST_FILE}.",
+    )
+    _report_group(
+        "Allowlist entries no longer match a missing example:",
+        stale,
+        "Delete each entry; the allowlist may only shrink.",
+    )
+
+
+def _report_group(heading: str, entries: cabc.Sequence[str], advice: str) -> None:
+    """Write one report group when it has entries."""
+    if not entries:
+        return
+    print(heading, file=sys.stderr)
+    for entry in entries:
+        print(f"  {entry}", file=sys.stderr)
+    print(advice, file=sys.stderr)
 
 
 def parse_root(argv: cabc.Sequence[str] | None) -> Path | None:
