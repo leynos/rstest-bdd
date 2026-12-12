@@ -8,6 +8,7 @@ from example_import_cases import (
     ABSOLUTE_ATTRIBUTE_SOURCE,
     BRACED_PRELUDE_SOURCE,
     CFG_ATTR_PREDICATE_SOURCE,
+    CFG_ATTR_RAW_SOURCE,
     CFG_ATTR_ROOT_SOURCE,
     CFG_ATTR_SOURCE,
     COMMENTED_PRELUDE_SOURCE,
@@ -81,6 +82,12 @@ SOURCE_REACH_CASES = [
         {"tests/steps.rs": CFG_ATTR_SOURCE},
         "crate root",
         "a step attribute inside cfg_attr should be reported",
+    ),
+    SourceReachCase(
+        "cfg-attr-raw",
+        {"tests/steps.rs": CFG_ATTR_RAW_SOURCE},
+        "crate root",
+        "a raw cfg_attr should still select the source",
     ),
     SourceReachCase(
         "cfg-attr-root",

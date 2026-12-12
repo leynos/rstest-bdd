@@ -29,7 +29,7 @@ STEP_ATTRIBUTE_PATH = re.compile(
 )
 # A conditional attribute call. Only the argument after the first top-level
 # comma is applied; the predicate before it is not an attribute.
-CFG_ATTR_CALL = re.compile(r"cfg_attr\s*\(")
+CFG_ATTR_CALL = re.compile(r"(?:r#)?cfg_attr\s*\(")
 CFG_ATTR_START = re.compile(r"#\s*\[\s*" + CFG_ATTR_CALL.pattern)
 # What may precede an attribute's final name: Rust ignores whitespace, so any
 # path - raw identifiers included - may qualify the name.
