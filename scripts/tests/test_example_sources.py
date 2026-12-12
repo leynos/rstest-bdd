@@ -10,6 +10,7 @@ from example_import_cases import (
     DRIVER_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_MANIFEST,
+    GROUPED_PRELUDE_SOURCE,
     INLINE_ALLOWANCE_SOURCE,
     MACROS_ONLY_SOURCE,
     MACROS_SOURCE,
@@ -18,6 +19,7 @@ from example_import_cases import (
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
     RAW_MACROS_PATH_SOURCE,
+    WHITESPACE_ATTRIBUTE_SOURCE,
     write_example,
 )
 from example_sources import TEST_MACROS_CRATE
@@ -93,6 +95,41 @@ def test_accepts_a_braced_prelude_import(tmp_path: Path) -> None:
 
     assert not check_example_imports(tmp_path), (
         "any import from the prelude satisfies the source rule"
+    )
+
+
+def test_accepts_a_grouped_prelude_import(tmp_path: Path) -> None:
+    """A grouped use tree that names the prelude is the same import."""
+    write_example(
+        tmp_path,
+        "grouped-prelude",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": GROUPED_PRELUDE_SOURCE},
+    )
+
+    assert not check_example_imports(tmp_path), (
+        "`use rstest_bdd::{prelude::given};` reaches the prelude"
+    )
+
+
+def test_reports_a_crate_root_import_behind_a_whitespaced_attribute(
+    tmp_path: Path,
+) -> None:
+    """Rust ignores whitespace, so the scope guard must see `#[ given(...)]`."""
+    write_example(
+        tmp_path,
+        "whitespace-attribute",
+        FACADE_MANIFEST,
+        {
+            "tests/steps.rs": WHITESPACE_ATTRIBUTE_SOURCE,
+            "tests/other.rs": PRELUDE_SOURCE,
+        },
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("crate root" in violation for violation in violations), (
+        "the whitespaced attribute must not hide the crate-root import"
     )
 
 

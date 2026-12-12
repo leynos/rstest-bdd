@@ -28,13 +28,19 @@ ROOT_PREFIX = "rstest_bdd"
 MACROS_CRATE = "rstest-bdd-macros"
 TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 # A scenario or step attribute, written bare or with any path prefix, so
-# `#[given(...)]` and `#[rstest_bdd::given(...)]` both select the file. An
-# alias prefix such as `#[bdd::given(...)]` selects it too; whether that alias
-# reaches the facade is decided by the rules below.
+# `#[given(...)]` and `#[rstest_bdd::given(...)]` both select the file. Rust
+# ignores whitespace between tokens, so `#[ given(...)]` must select it too.
+# An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
+# alias reaches the facade is decided by the rules below.
 STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\[(?:[A-Za-z_][A-Za-z0-9_]*::)*(?:scenarios|scenario|given|when|then)\b"
+    r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:scenarios|scenario|given|when|then)\b"
 )
-PRELUDE_IMPORT_MARKER = f"use {ROOT_PREFIX}::prelude"
+# A prelude import, whether written directly or as the first item of a grouped
+# use tree (`use rstest_bdd::{prelude::given};`). Grouping is a spelling of the
+# same import, so both forms satisfy the prelude half of the rule.
+PRELUDE_IMPORT_PATH = re.compile(
+    rf"\b{ROOT_PREFIX}\s*::\s*(?:\{{[^}}]*\bprelude\b|prelude\b)"
+)
 PRELUDE_REMEDY = (
     f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
 )
@@ -42,7 +48,12 @@ PRELUDE_REMEDY = (
 # A path into the facade that is not the prelude. Matching the path rather than
 # the `use` statement is what catches a qualified attribute such as
 # `#[rstest_bdd::given(...)]`, which reaches the same item without importing it.
-CRATE_ROOT_PATH = re.compile(rf"\b{ROOT_PREFIX}::(?!prelude\b)")
+# A grouped use tree that contains the prelude is excluded as a whole, because
+# `use rstest_bdd::{prelude::given};` imports the same item as the accepted
+# direct form.
+CRATE_ROOT_PATH = re.compile(
+    rf"\b{ROOT_PREFIX}\s*::\s*(?!\{{[^}}]*\bprelude\b|prelude\b)"
+)
 # Any mention of the macro crate: an import, a qualified attribute, or a raw
 # path into a function-like macro such as `rstest_bdd_macros::scenarios!(...)`.
 MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_macros\b")
@@ -281,7 +292,7 @@ def _step_source_violations(path: Path, source: str) -> list[str]:
         Human-readable violations; empty when the source is compliant.
     """
     violations = _reach_violations(path, source) + _alias_violations(path, source)
-    if PRELUDE_IMPORT_MARKER not in source:
+    if PRELUDE_IMPORT_PATH.search(source) is None:
         violations.append(
             f"{path}: writes scenario or step attributes without importing the "
             f"{FACADE_CRATE} prelude; use `use {ROOT_PREFIX}::prelude::*;`"
