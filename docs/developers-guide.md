@@ -5151,9 +5151,11 @@ a literal.
 
 #### Fixture-expansion lint allowance
 
-`rstest` wraps a fixture body in a nested block. A single-expression body then
-trips `unused_braces` under denied warnings, while the workspace formatter
-collapses a multi-line workaround back into that shape.
+`rstest` wraps a fixture body in a nested block. A single-expression body can
+trip `unused_braces` under denied warnings, and the workspace formatter
+collapses a multi-line workaround back into that shape. Reproduce the exact
+case before relying on the lint firing: with the currently pinned `rstest`
+release, an expression-bodied fixture compiles under `#![deny(unused_braces)]`.
 
 `crates/rstest-bdd-test-macros` owns the narrow allowance that silences this in
 workspace test code. Apply its
@@ -5165,9 +5167,8 @@ The example crates are the exception: they are source that users copy, and the
 helper crate is unpublished, so a copy would fail with
 `E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
 Examples therefore write every fixture body as statements that end in the
-returned value, so the generated block is never a bare expression block and
-`unused_braces` does not fire. No lint attribute is needed, and the examples
-use none:
+returned value, so the generated block is never a bare expression block. No
+lint attribute is needed, and the examples use none:
 
 ```rust
 #[fixture]
