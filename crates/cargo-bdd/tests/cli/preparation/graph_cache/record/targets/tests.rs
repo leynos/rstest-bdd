@@ -4,7 +4,7 @@ use std::{ffi::OsString, path::Path};
 
 use rstest_bdd_harness::nested_cargo;
 
-use super::{ConfiguredTargets, configured_targets, effective_target};
+use super::{ConfiguredTargets, configured_targets, effective_target, resolve_effective_target};
 
 /// A scratch configuration naming `build.target`.
 fn scratch_config(value: &str) -> eyre::Result<tempfile::TempDir> {
@@ -150,6 +150,70 @@ fn a_single_environment_target_is_not_split() -> eyre::Result<()> {
         configured.values(),
         &["aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu".to_owned()],
         "an environment-only value names a single target"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_extensionless_configuration_wins_when_both_exist() -> eyre::Result<()> {
+    // Cargo reads `.cargo/config` alone when both spellings are present, so a
+    // merge must not combine targets Cargo never considers together.
+    let scratch = tempfile::tempdir()?;
+    let cargo = scratch.path().join(".cargo");
+    std::fs::create_dir_all(&cargo)?;
+    std::fs::write(
+        cargo.join("config.toml"),
+        "build.target = \"x86_64-unknown-linux-gnu\"\n",
+    )?;
+    std::fs::write(
+        cargo.join("config"),
+        "build.target = \"aarch64-unknown-linux-gnu\"\n",
+    )?;
+    let targets = resolved(configured_targets(scratch.path(), scratch.path())?);
+    assert_eq!(
+        targets,
+        vec!["aarch64-unknown-linux-gnu".to_owned()],
+        "the extensionless configuration must be the only one merged"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_environment_value_joins_a_configured_array() -> eyre::Result<()> {
+    // Cargo joins the environment value to an existing array, and the whole
+    // merged list resolves from the configuration's root, including the
+    // environment's relative specification.
+    let scratch = tempfile::tempdir()?;
+    let configured = ConfiguredTargets::List {
+        root: scratch.path().to_path_buf(),
+        values: vec!["config.json".to_owned()],
+    };
+    let target = resolve_effective_target(
+        Some(configured),
+        Some("env.json another-triple".to_owned()),
+        scratch.path(),
+    )
+    .ok_or_else(|| eyre::eyre!("the merged target must be effective"))?;
+    assert_eq!(
+        target.values().len(),
+        3,
+        "the array, both environment entries and the triple must survive"
+    );
+    for value in target.values().iter().take(2) {
+        assert_eq!(
+            std::fs::canonicalize(
+                Path::new(value)
+                    .parent()
+                    .ok_or_else(|| eyre::eyre!("a specification must have a parent"))?
+            )?,
+            std::fs::canonicalize(scratch.path())?,
+            "a merged specification must resolve from the list's definition: {value}"
+        );
+    }
+    assert_eq!(
+        target.values().get(2).map(String::as_str),
+        Some("another-triple"),
+        "a target triple must be preserved verbatim"
     );
     Ok(())
 }

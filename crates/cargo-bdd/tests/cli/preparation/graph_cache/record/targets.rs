@@ -6,7 +6,10 @@
 //! configuration. Each discovered configuration is therefore parsed and every
 //! existing specification it names is hashed into the graph key.
 
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use eyre::{Context, Result};
 use rstest_bdd_harness::nested_cargo;
@@ -122,25 +125,49 @@ pub(in crate::preparation) fn effective_target(
     let env = environment
         .get(CARGO_BUILD_TARGET_KEY)
         .map(|value| value.to_string_lossy().into_owned());
-    let target = match (configured, env) {
+    Ok(resolve_effective_target(
+        configured,
+        env,
+        &super::super::super::fixture_dir(),
+    ))
+}
+
+/// Combine a discovered configuration with the environment value Cargo merges.
+///
+/// `working_directory` is where an environment-only specification resolves,
+/// because Cargo's environment definition uses the command's directory for
+/// relative paths.
+fn resolve_effective_target(
+    configured: Option<ConfiguredTargets>,
+    env: Option<String>,
+    working_directory: &Path,
+) -> Option<ConfiguredTarget> {
+    match (configured, env) {
         (Some(ConfiguredTargets::List { root, mut values }), Some(env)) => {
             values.extend(env.split_whitespace().map(str::to_owned));
-            ConfiguredTarget::new(TargetSource::ConfigurationAndEnvironment, &root, values)
+            Some(ConfiguredTarget::new(
+                TargetSource::ConfigurationAndEnvironment,
+                &root,
+                values,
+            ))
         }
-        (Some(ConfiguredTargets::List { root, values }), None) => {
-            ConfiguredTarget::new(TargetSource::Configuration, &root, values)
-        }
-        (Some(ConfiguredTargets::One { .. }) | None, Some(env)) => ConfiguredTarget::new(
+        (Some(ConfiguredTargets::List { root, values }), None) => Some(ConfiguredTarget::new(
+            TargetSource::Configuration,
+            &root,
+            values,
+        )),
+        (Some(ConfiguredTargets::One { .. }) | None, Some(env)) => Some(ConfiguredTarget::new(
             TargetSource::Environment,
-            &super::super::super::fixture_dir(),
+            working_directory,
             [env],
-        ),
-        (Some(ConfiguredTargets::One { root, value }), None) => {
-            ConfiguredTarget::new(TargetSource::Configuration, &root, [value])
-        }
-        (None, None) => return Ok(None),
-    };
-    Ok(Some(target))
+        )),
+        (Some(ConfiguredTargets::One { root, value }), None) => Some(ConfiguredTarget::new(
+            TargetSource::Configuration,
+            &root,
+            [value],
+        )),
+        (None, None) => None,
+    }
 }
 
 /// The merged `build.target` value named by the discovered configuration.
@@ -169,7 +196,7 @@ fn configured_targets(
 /// two files define `build.target` with different shapes.
 fn merge_configurations(configs: &[PathBuf]) -> Result<Option<ConfiguredTargets>> {
     let mut merged = None;
-    for config in configs {
+    for config in effective_configurations(configs) {
         let value = read_configuration(config)?;
         let Some(target) = value.get("build").and_then(|build| build.get("target")) else {
             continue;
@@ -177,6 +204,23 @@ fn merge_configurations(configs: &[PathBuf]) -> Result<Option<ConfiguredTargets>
         merged = merge_layer(merged, target, configuration_root(config))?;
     }
     Ok(merged)
+}
+
+/// The configuration files Cargo actually reads.
+///
+/// A directory may hold both `config` and `config.toml`; Cargo uses the
+/// extensionless file alone, so merging both would combine targets Cargo never
+/// considers together.
+fn effective_configurations(configs: &[PathBuf]) -> Vec<&PathBuf> {
+    configs
+        .iter()
+        .filter(|config| {
+            if config.file_name() != Some(OsStr::new("config.toml")) {
+                return true;
+            }
+            !config.with_file_name("config").is_file()
+        })
+        .collect()
 }
 
 /// Merge one configuration layer, keeping an already-merged higher layer.

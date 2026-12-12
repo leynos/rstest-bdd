@@ -98,9 +98,10 @@ record stores every effective target and the `rustc --print cfg` lines the tree
 query used. The effective targets come from `CARGO_BUILD_TARGET` and the
 `build.target` Cargo configuration value, merged as Cargo's reader merges them:
 an environment value replaces a configured string and joins a configured array,
-joined arrays keep higher-precedence entries later, and every relative
-specification resolves against the configuration that defined the merged list.
-`host-tuple` is substituted with the compiler's host triple, and a
+only the extensionless configuration is read when a directory holds both
+spellings, joined arrays keep higher-precedence entries later, and every
+relative specification resolves against the configuration that defined the
+merged list. `host-tuple` is substituted with the compiler's host triple, and a
 target-specification file is canonicalized and then named by its file stem, as
 Cargo names it when matching dependency platforms. Validation walks the
 metadata graph once per recorded target, keeping the target with each path so a

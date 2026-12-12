@@ -298,9 +298,10 @@ node, every closure name is reachable from the fixture, and every package the
 effective target resolves is in the closure. The record carries every target
 and its cfg set, from `CARGO_BUILD_TARGET` and `build.target` merged as Cargo
 merges them: an environment value replaces a configured string and joins a
-configured array, higher-precedence array entries come later, and every
-relative specification resolves from the configuration that defined the merged
-list. A `host-tuple` placeholder resolves to the host, and a specification is
+configured array, only the extensionless configuration is read when both
+spellings exist, higher-precedence array entries come later, and every relative
+specification resolves from the configuration that defined the merged list. A
+`host-tuple` placeholder resolves to the host, and a specification is
 canonicalized and named by its file stem. The walk keeps each recorded target
 with the path it reached, so a child gated to a different target is not
 required, and the closure must name the union of the paths' selections.

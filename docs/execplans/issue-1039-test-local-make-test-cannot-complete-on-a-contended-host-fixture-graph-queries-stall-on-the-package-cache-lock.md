@@ -358,6 +358,15 @@ by that evidence and by the measured diff.
   regression records both targets.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 63
   of 63 after the tenth-assessment repairs.
+- [x] (2026-12-12) The latest assessment found that discovery returns both
+  `.cargo/config.toml` and `.cargo/config`, while Cargo reads only the
+  extensionless file, and asked for a combined configuration-and-environment
+  regression.
+- [x] (2026-12-12) Target merging now drops `config.toml` when its directory
+  holds `config`, and a combined-source regression proves the environment value
+  joins a configured array and resolves from the list's definition.
+- [x] (2026-12-12) `cargo test -p cargo-bdd --test cli graph_cache::` passed 65
+  of 65 after this round, on the tree merged with `main`.
 - [ ] `make check-prepared-fixture-workflow` green.
 - [ ] Unchanged literal `make test` green, or residual contention recorded by
   stage with hosted CI as the full-suite verdict.
