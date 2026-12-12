@@ -12,6 +12,9 @@ use super::{
     allowed_skip_without_message,
     assert_feature_path_suffix,
     disallowed_skip,
+    precondition_skip_allowed,
+    precondition_skip_disallowed,
+    returned_skip_disallowed,
     scenario_passes_without_skip,
 };
 
@@ -56,6 +59,77 @@ fn collector_marks_forced_failure_skips() {
         forced_failure = true,
     );
     assert_eq!(details.message(), Some("skip requested for coverage"));
+}
+
+/// Run a disallowed skip scenario and assert its recorded forced failure.
+///
+/// Returns an error when the scenario did not record exactly one skip; the
+/// calling test supplies its own failure context.
+fn assert_forced_skip(scenario: fn(), expected_message: &str) -> Result<(), String> {
+    let _ = drain_reports();
+    let result = std::panic::catch_unwind(scenario);
+    assert!(
+        result.is_err(),
+        "a disallowed skip should panic under fail_on_skipped",
+    );
+    let records = drain_reports();
+    let [record] = records.as_slice() else {
+        return Err(format!(
+            "expected a single skip record for '{expected_message}', got {}",
+            records.len()
+        ));
+    };
+    let details = assert_scenario_skipped!(
+        record.status(),
+        message = expected_message,
+        allow_skipped = false,
+        forced_failure = true,
+    );
+    assert_eq!(
+        details.message(),
+        Some(expected_message),
+        "the recorded skip reason must equal the expected reason",
+    );
+    Ok(())
+}
+
+/// A precondition skip without `@allow_skipped` is recorded and forced.
+#[test]
+#[serial(skip_reporting)]
+fn collector_marks_precondition_forced_failure() {
+    assert_forced_skip(precondition_skip_disallowed, "precondition gate closed")
+        .expect("a disallowed precondition skip must record one skip");
+}
+
+/// A precondition skip carrying `@allow_skipped` stays permitted.
+#[test]
+#[serial(skip_reporting)]
+fn collector_allows_precondition_skip_when_tagged() {
+    let _ = drain_reports();
+    precondition_skip_allowed();
+    let records = drain_reports();
+    let [record] = records.as_slice() else {
+        panic!("expected a single allowed precondition skip record");
+    };
+    let details = assert_scenario_skipped!(
+        record.status(),
+        message = "precondition gate closed",
+        allow_skipped = true,
+        forced_failure = false,
+    );
+    assert_eq!(
+        details.message(),
+        Some("precondition gate closed"),
+        "the recorded skip reason must equal the expected reason",
+    );
+}
+
+/// A returned skip without `@allow_skipped` is recorded and forced.
+#[test]
+#[serial(skip_reporting)]
+fn collector_marks_returned_skip_forced_failure() {
+    assert_forced_skip(returned_skip_disallowed, "step returned a skip")
+        .expect("a disallowed returned skip must record one skip");
 }
 
 #[test]

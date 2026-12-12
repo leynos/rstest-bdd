@@ -101,12 +101,13 @@ fn parse_named_argument(name: &syn::Ident, input: ParseStream<'_>) -> syn::Resul
         "fixtures" => skip_bracketed(input),
         "index" => skip_value::<syn::LitInt>(input),
         "name" | "tags" | "runtime" => skip_value::<LitStr>(input),
-        "harness" | "attributes" => skip_value::<syn::Path>(input),
+        "harness" | "attributes" | "skip_unless" => skip_value::<syn::Path>(input),
         _ => Err(syn::Error::new(
             name.span(),
             concat!(
                 "unknown scenario-binding argument; expected `path`, `dir`, `libraries`, ",
-                "`fixtures`, `index`, `name`, `tags`, `runtime`, `harness`, or `attributes`",
+                "`fixtures`, `index`, `name`, `tags`, `runtime`, `harness`, `attributes`, ",
+                "or `skip_unless`",
             ),
         )),
     }

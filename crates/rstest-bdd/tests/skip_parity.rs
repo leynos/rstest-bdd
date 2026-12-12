@@ -64,6 +64,16 @@ fn a_parity_step_skips() {
     rstest_bdd::skip!("parity wanted a skip");
 }
 
+/// A step that returns its skip request instead of raising a panic.
+///
+/// The parser-neutral runner reaches steps through the same generated
+/// wrapper as `#[scenario]`, so this step proves the returned-skip mapping is
+/// shared rather than scenario-only.
+#[given("a parity step returns a skip")]
+fn a_parity_step_returns_a_skip() -> rstest_bdd::StepResult<()> {
+    rstest_bdd::skipped("parity returned a skip")
+}
+
 /// A plan with one skipping step, opted in to skipping or not.
 fn plan(allow_skipped: bool) -> rstest_bdd::runner::ScenarioPlan {
     ScenarioPlanBuilder::new("Parity", "notes/parity.md")
@@ -83,6 +93,35 @@ fn run_with(allow_skipped: bool, fail_on_skipped: bool) -> ScenarioOutcome {
     let mut ctx = StepContext::default();
     let scope = ScenarioScope::new(&mut ctx).with_skip_policy(fail_on_skipped);
     run_scenario(&plan(allow_skipped), scope)
+}
+
+/// The parser-neutral runner observes a returned skip as a skip.
+#[test]
+fn returned_skip_reaches_the_parser_neutral_runner() {
+    let plan = ScenarioPlanBuilder::new("Returned skip", "notes/parity.md")
+        .step_at(StepKeyword::Given, "a parity step returns a skip", 3)
+        .build();
+    let mut ctx = StepContext::default();
+    let scope = ScenarioScope::new(&mut ctx).with_skip_policy(false);
+    let outcome = run_scenario(&plan, scope);
+
+    assert_eq!(
+        outcome.status(),
+        ScenarioStatus::Skipped,
+        "a returned skip must be a skipped scenario, not a failure: {outcome:?}",
+    );
+    let Some(skip) = outcome.skip() else {
+        panic!("a skipped run must carry a skip record: {outcome:?}");
+    };
+    assert_eq!(
+        skip.message(),
+        Some("parity returned a skip"),
+        "the returned reason must survive into the runner's record",
+    );
+    assert!(
+        !skip.forced_failure(),
+        "fail_on_skipped is disabled, so the returned skip must not be forced",
+    );
 }
 
 /// INV-6's row set: `forced_failure == !allow_skipped && fail_on_skipped`.

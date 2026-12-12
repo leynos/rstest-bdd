@@ -31,6 +31,12 @@
   recommended `runtime = "tokio-current-thread"`, which was the configuration
   that produced it.
 
+- `#[scenario(skip_unless = predicate)]` and `rstest_bdd::skipped(reason)`
+  record a skipped scenario without unwinding, so skips work under
+  `panic = "abort"` and the Cranelift backend. Both honour `fail_on_skipped` and
+  `@allow_skipped`; `skip!` still requires unwinding. See the
+  [migration section](v0-8-0-migration-guide.md#3-move-skips-that-must-not-unwind-to-the-new-routes).
+
 - `rstest-bdd-harness::macrotest_support::snapshot_refresh_is_enabled`, a
   `#[doc(hidden)]` test-support function, now returns `io::Result<bool>`. A
   failure to spawn `cargo expand --version` is returned as an error instead of

@@ -9,6 +9,18 @@
 /// steps. When the [`config::fail_on_skipped`](crate::config::fail_on_skipped)
 /// flag is enabled, scenarios without the `@allow_skipped` tag panic after the
 /// last executed step instead of being recorded as skipped.
+///
+/// # Unwinding requirement
+///
+/// The macro records the skip by raising a panic payload that generated step
+/// wrappers catch with `catch_unwind`. A build compiled with
+/// `panic = "abort"`, or with the Cranelift backend shipped by rustup, cannot
+/// unwind, so `skip!` aborts the test process instead of recording a skip.
+/// Use the `skip_unless` argument of the `#[scenario]` attribute for a
+/// precondition decided before any step, or return
+/// [`skipped`](crate::skipped) from a step declared to return
+/// [`StepResult`](crate::StepResult). Both alternatives are documented in the
+/// users' guide.
 #[macro_export]
 macro_rules! skip {
     () => {{

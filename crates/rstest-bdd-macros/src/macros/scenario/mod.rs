@@ -6,6 +6,11 @@
 //! scenarios before selector resolution, keeping tests focused on the relevant
 //! examples.
 //!
+//! An optional `skip_unless = path` argument names a
+//! `fn() -> Result<(), E>` precondition (`E: Display`). The generated test
+//! evaluates it before any step runs and records the scenario as skipped when
+//! it returns `Err`, so skipping works in builds that abort on panic.
+//!
 //! Tag expressions combine case-sensitive tag names with the operators `not`,
 //! `and`, and `or`. The parser applies the precedence `not` > `and` > `or`, and
 //! parentheses may override the default binding. For instance, the following
@@ -268,6 +273,7 @@ fn try_scenario(
         return_kind,
         harness: args.harness.as_ref(),
         attributes: args.attributes.as_ref(),
+        skip_unless: args.skip_unless.as_ref(),
         resolutions: Some(&resolutions),
         fallback_diagnostics: Some(&fallback_diagnostics),
         scope,

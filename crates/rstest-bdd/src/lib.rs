@@ -8,6 +8,8 @@ pub mod config;
 pub mod execution;
 mod macros;
 mod skip;
+mod skip_outcome;
+mod step_failure;
 #[doc(hidden)]
 pub mod step_return;
 
@@ -277,30 +279,26 @@ pub enum StepError {
         /// Panic payload converted to a string.
         message: String,
     },
+    /// Returned when a step asks the scenario to be skipped without unwinding.
+    ///
+    /// A step declared to return [`StepResult<T>`] can return [`skipped`] from
+    /// anywhere in its body. The generated wrapper maps this variant to a
+    /// skipped scenario, so it also works in builds compiled with
+    /// `panic = "abort"` or the Cranelift backend. It is never a step failure.
+    Skipped {
+        /// Optional reason describing why execution stopped.
+        message: Option<String>,
+    },
 }
 
-/// Map `StepError` variants to their Fluent identifiers without repeating
-/// localization boilerplate in each match arm.
-macro_rules! step_error_message {
-    (
-        $self:expr,
-        $loader:expr,
-        $( $variant:ident { $( $field:ident ),* } => $id:literal ),+ $(,)?
-    ) => {{
-        match $self {
-            $(
-                Self::$variant { $( $field ),* } => {
-                    $crate::localization::message_with_loader($loader, $id, |args| {
-                        $( args.set(stringify!($field), $field.clone()); )*
-                    })
-                }
-            ),+
-        }
-    }};
-}
+use step_failure::{StepFailureContext, rendered_step_context};
 
 impl StepError {
     /// Render the error message using the provided Fluent loader.
+    ///
+    /// [`Skipped`](Self::Skipped) carries a caller-supplied reason rather than
+    /// a localized diagnostic, so it renders verbatim. Every other variant
+    /// resolves a Fluent identifier and interpolates its fields.
     ///
     /// # Examples
     /// ```
@@ -326,13 +324,44 @@ impl StepError {
     /// ```
     #[must_use]
     pub fn format_with_loader(&self, loader: &FluentLanguageLoader) -> String {
-        step_error_message!(
-            self,
-            loader,
-            MissingFixture { name, ty, step } => "step-error-missing-fixture",
-            ExecutionError { pattern, function, message } => "step-error-execution",
-            PanicError { pattern, function, message } => "step-error-panic",
-        )
+        match self {
+            Self::MissingFixture { name, ty, step } => {
+                localization::message_with_loader(loader, "step-error-missing-fixture", |args| {
+                    args.set("name", name.clone());
+                    args.set("ty", ty.clone());
+                    args.set("step", step.clone());
+                })
+            }
+            Self::ExecutionError {
+                pattern,
+                function,
+                message,
+            } => rendered_step_context(
+                loader,
+                &StepFailureContext {
+                    id: "step-error-execution",
+                    pattern,
+                    function,
+                    message,
+                },
+            ),
+            Self::PanicError {
+                pattern,
+                function,
+                message,
+            } => rendered_step_context(
+                loader,
+                &StepFailureContext {
+                    id: "step-error-panic",
+                    pattern,
+                    function,
+                    message,
+                },
+            ),
+            Self::Skipped { message } => message
+                .clone()
+                .unwrap_or_else(|| "scenario skipped".to_owned()),
+        }
     }
 }
 
@@ -344,6 +373,8 @@ impl std::fmt::Display for StepError {
 }
 
 impl std::error::Error for StepError {}
+
+pub use skip_outcome::skipped;
 
 /// Convenient alias for fallible step return values.
 ///

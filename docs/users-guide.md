@@ -1138,7 +1138,7 @@ For migrations from a cucumber `World`, map the concepts as follows:
 ## Binding tests to scenarios
 
 The `#[scenario]` macro is the entry point that ties a Rust test function to a
-scenario defined in a `.feature` file. It accepts seven arguments:
+scenario defined in a `.feature` file. It accepts eight arguments:
 
 | Argument                 | Purpose                                                                    | Status                                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -1149,6 +1149,7 @@ scenario defined in a `.feature` file. It accepts seven arguments:
 | `harness: Path`          | Optional harness adapter type implementing `HarnessAdapter + Default`.     | **Implemented**: emits trait-bound assertions and delegates execution when specified.                                |
 | `attributes: Path`       | Optional attribute policy type implementing `AttributePolicy`.             | **Implemented**: emits a compile-time trait-bound assertion and resolves policy-backed test attributes.              |
 | `libraries: [path, ...]` | Optional list of step-library module paths to search for step definitions. | **Implemented**: adds the listed libraries to the scenario's resolution scope.                                       |
+| `skip_unless: Path`      | Optional `fn() -> Result<(), E>` guard (`E: Display`).                     | **Implemented**: records a skip before any step when the guard returns `Err`.                                        |
 
 Tag filters run at macro-expansion time against the union of tags on the
 feature, the matched scenario, and—when dealing with `Scenario Outline`—the
@@ -2383,6 +2384,13 @@ environment variable to `1`, or call
 into test failures unless the feature or scenario carries an `@allow_skipped`
 tag. (Example-level tags are not yet evaluated.)
 
+`skip!` records the skip by raising a panic payload that the generated wrapper
+catches. A build that cannot unwind—a test profile compiled with
+`panic = "abort"`, or the Cranelift backend shipped by rustup—aborts the test
+process instead of recording the skip. A failing step still fails in those
+builds; skipping is the one path that needs unwinding in order to succeed. Use
+one of the non-unwinding routes below for those builds.
+
 The macro captures the current execution scope internally, so helper functions
 may freely call `skip!` as long as they eventually run within a step or hook.
 When code outside that context—for example, a unit test or module
@@ -2426,6 +2434,71 @@ scenario to document that the skip is expected:
 Scenario: Behaviour pending external contract
   Given a dependent service is unavailable
 ```
+
+#### Skipping without unwinding
+
+Two routes record a skip without raising a panic. Both honour `fail_on_skipped`
+and `@allow_skipped` exactly as `skip!` does: a skip without `@allow_skipped`
+fails the test when `fail_on_skipped` is enabled, and its report carries the
+same `forced_failure` flag.
+
+A precondition decides before any step runs. Pass a path to a
+`fn() -> Result<(), E>` with `E: Display` through `skip_unless`; an `Err`
+records the scenario as skipped, using the error's `Display` text as the
+reason, and the generated test enters no step. `Ok(())` proceeds normally. This
+suits a credentials or environment gate:
+
+```rust,no_run
+use rstest_bdd::prelude::*;
+
+fn scaleway_available() -> Result<(), String> {
+    if std::env::var_os("SCALEWAY_ACCESS_KEY").is_some_and(|value| !value.is_empty()) {
+        Ok(())
+    } else {
+        Err("Scaleway credentials are not configured".to_owned())
+    }
+}
+
+#[scenario(
+    path = "tests/features/scaleway.feature",
+    skip_unless = scaleway_available,
+)]
+fn scaleway_lifecycle() {}
+```
+
+The predicate runs once per generated test, so each row of a scenario outline
+decides independently. It takes no fixtures and is evaluated before the
+generated fixture prelude, so a rejected predicate records a skip even when a
+fixture would return an error; a passing predicate leaves the fixture error to
+propagate. An outer `rstest` attribute may still prepare its own arguments
+before the test body runs. A gate that needs fixture state should decide inside
+a step and use the returned-skip route instead. When the scenario delegates to
+a harness adapter, the predicate runs before the adapter is constructed, so a
+rejected scenario never initializes the harness.
+
+A fallible step decides partway through execution. A step declared to return
+`StepResult<T>` may return `rstest_bdd::skipped("reason")`; the generated
+wrapper recognizes `StepError::Skipped` and stops the scenario without a panic:
+
+```rust,no_run
+use rstest_bdd::{StepResult, given, skipped};
+
+fn permission_granted() -> bool { true }
+
+#[given("the caller has permission")]
+fn caller_has_permission() -> StepResult<()> {
+    if permission_granted() {
+        Ok(())
+    } else {
+        return skipped("permissions denied");
+    }
+}
+```
+
+`skip!` remains the more ergonomic choice wherever unwinding is available,
+because it also works from nested helper functions whose own return type cannot
+carry the marker. Under `panic = "abort"` and Cranelift, use the two routes
+above: `skip!` cannot record a skip there, and the process aborts instead.
 
 To record the step definitions bypassed by a skip, build a `BypassedScenario`
 descriptor and pass the bypassed steps to `record_bypassed_steps`:

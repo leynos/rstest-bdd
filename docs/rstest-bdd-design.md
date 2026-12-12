@@ -1441,6 +1441,49 @@ Tokio current-thread mode has documented limitations that affect step authoring:
 These constraints are inherent to the current-thread execution model and should
 be considered when designing step implementations.
 
+#### 2.5.8 Skip routes that do not unwind
+
+`skip!` implements skipping as a panic carrying a `SkipRequest` payload, which
+a generated wrapper catches. That mechanism is unavailable in a test profile
+compiled with `panic = "abort"`, and in the Cranelift backend shipped by
+rustup, which cannot unwind. In those builds a `skip!` aborts the test process
+instead of recording a skip. A failing step still fails there; skipping is the
+only outcome that depends on unwinding in order to succeed.
+
+Two routes record a skip without a panic. ADR-0036 records the decision and its
+alternatives.
+
+The first is a scenario precondition,
+`#[scenario(path = "…", skip_unless = predicate)]`, where `predicate` is a
+`fn() -> Result<(), E>` with `E: Display`. The generated test calls it before
+the step loop. An `Err` feeds its `Display` text into the same skip handler that
+`skip!` uses, so `fail_on_skipped`, `@allow_skipped` and the reporting schema
+are unchanged. A precondition skip has no executed step, so diagnostics record
+every scenario step as bypassed by treating the absent skip index as "before
+step 0". The predicate takes no fixtures and runs once per generated test,
+including each outline row. It is evaluated before the generated fixture
+prelude, so a rejected predicate records a skip even when a fixture would
+return an error; a passing predicate leaves the fixture error to propagate.
+When a harness adapter is configured, the predicate is evaluated before the
+adapter runs, and a rejected scenario records its skip through the same handler
+without constructing the adapter.
+
+The second is a returned skip. `StepError` gains a `Skipped { message }`
+variant, and `rstest_bdd::skipped("reason")` constructs it as a `StepResult`.
+The wrapper's return bridge detects `Result<T, StepError>` by type identity,
+using the same inherent-method precedence as the Result/value probe in
+ADR-0019, and maps the variant to `StepExecution::Skipped` before failure
+classification. No `Any`, `'static`, `Send` or `Error` bound is added to step
+error types, so existing borrowed error types keep working. Because the mapping
+lives in the shared wrapper emission, `#[scenario]`, `scenarios!` and the
+parser-neutral runner all observe the returned skip identically.
+
+The retained contract is that `fail_on_skipped` still fails a scenario that
+lacks `@allow_skipped`. That forced failure is intentional, is recorded before
+the failure, and can terminate an abort build; the non-unwinding routes remove
+the dependency on unwinding for *successful* skips, not for deliberate policy
+failures. `skip!` remains supported and documented as requiring unwinding.
+
 ### 2.6 Runtime execution module
 
 The `rstest_bdd::execution` module provides the runtime infrastructure for step
@@ -4162,7 +4205,7 @@ that their argument lists carry `--frozen` or `--locked --offline`. A timed
 reader on a record spawns neither query, so it introduces no unasserted spawn;
 a cache miss under plain `cargo test` resolves through those asserted commands
 rather than through an unflagged shortcut. The cache decision is recorded in
-[ADR-0036](adrs/adr-0036-cache-the-cli-fixture-graph-for-timed-tests.md).
+[ADR-0037](adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md).
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.

@@ -1,0 +1,5 @@
+error: expected identifier
+  --> tests/fixtures_macros/scenario_skip_unless_not_path.rs:14:50
+   |
+14 | #[scenario(path = "basic.feature", skip_unless = "not a path")]
+   |                                                  ^^^^^^^^^^^^

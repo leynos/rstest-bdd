@@ -13,8 +13,14 @@ mod scenario;
 mod step;
 mod step_loop;
 
-pub(super) use outline::generate_step_executor_loop_outline;
-pub(super) use scenario::{PassRecording, generate_scenario_guard, generate_skip_handler};
+pub(super) use outline::{generate_outline_steps_declaration, generate_step_executor_loop_outline};
+pub(super) use scenario::{
+    PassRecording,
+    generate_scenario_guard,
+    generate_scenario_guard_instance,
+    generate_skip_handler,
+    generate_skip_precondition_binding,
+};
 pub(super) use step::{
     generate_async_step_executor,
     generate_harness_step_executor,

@@ -43,6 +43,8 @@ pub(crate) struct ScenarioMetadata<'a> {
     pub(crate) return_kind: ScenarioReturnKind,
     /// Optional harness adapter type path for execution delegation.
     pub(crate) harness: Option<&'a syn::Path>,
+    /// Optional `fn() -> Result<(), E>` guard evaluated before the first step.
+    pub(crate) skip_unless: Option<&'a syn::Path>,
     /// Base harness API path selected once at the expansion boundary.
     pub(crate) harness_api_path: Option<TokenStream2>,
     /// Closed step-library scope for this scenario.
@@ -123,6 +125,10 @@ pub(crate) struct CodeComponents {
     pub(super) step_executor_loop: TokenStream2,
     /// Stores the internal `skip_handler` value.
     pub(super) skip_handler: TokenStream2,
+    /// Precondition binding evaluated before the fixture prelude or adapter.
+    pub(super) skip_precondition: TokenStream2,
+    /// Steps declared outside the fixture prelude for precondition diagnostics.
+    pub(super) precondition_steps: TokenStream2,
 }
 
 #[derive(Debug, Clone, Copy)]

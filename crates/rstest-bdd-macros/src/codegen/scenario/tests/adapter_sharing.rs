@@ -70,6 +70,7 @@ fn scenario_output_with_shared_resolutions(
         return_kind: ScenarioReturnKind::Unit,
         harness,
         attributes: None,
+        skip_unless: None,
         resolutions: Some(resolutions),
         fallback_diagnostics: None,
         scope: quote::quote!(::rstest_bdd::StepScope::global()),

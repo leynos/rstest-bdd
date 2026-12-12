@@ -88,6 +88,25 @@ fn defaults_harness_and_attributes_to_none() {
         parse_scenario_args(quote!(path = "test.feature")).expect("scenario args should parse");
     assert!(args.harness.is_none());
     assert!(args.attributes.is_none());
+    assert!(
+        args.skip_unless.is_none(),
+        "skip_unless must default to None when the argument is absent",
+    );
+}
+
+#[test]
+fn parses_skip_unless_precondition() {
+    let args = parse_scenario_args(quote!(
+        path = "test.feature",
+        skip_unless = gates::credentials_available
+    ))
+    .expect("scenario args should parse");
+    let predicate = args.skip_unless.expect("skip_unless should be set");
+    assert_eq!(
+        quote!(#predicate).to_string(),
+        "gates :: credentials_available",
+        "the predicate path should survive parsing verbatim",
+    );
 }
 
 #[test]
@@ -131,6 +150,10 @@ fn assert_duplicate_argument_error(result: syn::Result<ScenarioArgs>, label: &st
 #[case::libraries(
     quote!(path = "a.feature", libraries = [a], libraries = [b]),
     "libraries"
+)]
+#[case::skip_unless(
+    quote!(path = "a.feature", skip_unless = a::gate, skip_unless = b::gate),
+    "skip_unless"
 )]
 fn rejects_duplicate_arguments_with_exact_messages(
     #[case] tokens: proc_macro2::TokenStream,

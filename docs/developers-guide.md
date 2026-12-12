@@ -1585,6 +1585,36 @@ former validates generated documentation and links under the docs.rs
 configuration, while the latter verifies that executable examples compile and
 behave as documented.
 
+`make test-skip-abort` proves that the non-unwinding skip routes work in a
+build that aborts on panic. Cargo cannot apply `panic = "abort"` to a test
+target on stable, so the target sets `CARGO_PROFILE_TEST_PANIC=abort` and runs
+two dedicated test binaries with nightly `-Z panic-abort-tests`. It reuses the
+pinned `FMT_TOOLCHAIN` nightly; `ABORT_TEST_TOOLCHAIN` overrides it. The Linux
+continuous-integration tools lane runs the target after installing that nightly
+for formatting. The lane is deliberately narrow: the workspace suite contains
+`#[should_panic]` and `catch_unwind` tests that require unwinding, so the whole
+suite must not move to abort semantics.
+
+`skip_without_unwinding` covers the tagged, `@allow_skipped` routes with
+`fail_on_skipped` enabled. `skip_without_unwinding_untagged` covers the default
+policy instead: an untagged skip is recorded without forcing a failure, and it
+stops both the steps that follow it and the scenario body. Keep both binaries
+free of `#[should_panic]`, `catch_unwind`, and deliberate panics.
+
+`make test-skip-cranelift` runs the same binaries through the opt-in Cranelift
+configuration (`DEV_FAST_TOOLCHAIN` and `DEV_FAST_CONFIG`). Continuous
+integration does not install the Cranelift component, so this is the local
+smoke proof for the other backend that cannot unwind. It runs without
+`--include-ignored`: the `panic = "abort"` guard is ignored in an unwinding
+build and must not run there.
+
+`make test-doc-compile-fail` runs the `rstest-bdd` doctests with the pinned
+nightly rustdoc. Stable rustdoc treats an error number after `compile_fail` as
+plain text, so only nightly verifies that the skip probe's two examples fail
+with E0034, the ambiguous-method diagnostic, rather than for an unrelated
+reason. The Linux tools lane runs it after the abort proof;
+`DOC_COMPILE_FAIL_TOOLCHAIN` overrides the nightly.
+
 For documentation changes, run `make fmt`, `make markdownlint`,
 `make spellcheck`, and `make nixie`. `make markdownlint` also runs the spelling
 gate.
@@ -3333,6 +3363,31 @@ wrappers around `Result` values opaque, and keep nested `Result` and
 `#[doc(hidden)]`, changing or removing this bridge is a breaking change for
 existing step macro expansions.
 
+The bridge also carries the returned-skip marker. `StepSkipProbe<'a, T>` is a
+borrowing probe whose inherent method applies only to `Result<T, StepError>`;
+the blanket `StepSkipPayload` implementation answers "not a skip" for every
+other return shape. `StepReturnOutcome` exposes the resulting decision as
+`Continue`, `Failure`, or `Skip`. Keep the probe's inherent method on that
+concrete shape and keep both probe traits' methods taking `self` by value: a
+by-value caller trait is resolved before an inherent method taking `&self`, so
+an `&self` receiver would let caller code intercept skip classification.
+Generated wrappers do not call the probe directly; they invoke the
+`__rstest_bdd_skip_payload!` macro, which defines a hygienic local probe and
+fallback. The probe's inherent method wins for a skip even under a caller
+blanket trait; a blanket trait makes non-skip shapes ambiguous at compile time
+instead of silently classifying them. `tests/skip_probe_caller_trait.rs`
+exercises the skip shape through a generated wrapper under a blanket trait, and
+the `step_return` module's `compile_fail` examples pin the ambiguous plain
+value and unrelated error shapes.
+
+`StepError::Skipped { message }` and `rstest_bdd::skipped(reason)` are the
+author-facing form of that marker. They add no `Any`, `'static`, `Send`, or
+`Error` bound to step error types. Generated wrappers map the variant to
+`StepExecution::Skipped` before failure classification, so
+`runner/outcome/failure.rs` never treats it as a failure. The parser-neutral
+runner applies the same mapping, which is why the matrix and the generated
+scenario loop agree.
+
 ### Shared scenario-token assembly
 
 The private `ScenarioTestConfig` trait in
@@ -3347,6 +3402,16 @@ materializes the context iterators, creates scenario literals, wraps the user
 block for its return and async semantics, and selects the harness or
 non-harness assembly path. Keep behaviour shared here when it applies to both
 scenario shapes.
+
+`ComponentConfig` and `CodeComponents` carry the `skip_unless` precondition
+binding and a steps declaration for the rejection branch. The binding is
+evaluated once per generated test, including each outline row, before the
+generated fixture prelude and any harness adapter. A rejected precondition
+enters the shared skip handler and returns before the fixture prelude; the
+later skip state is initialized to `None` and is not populated by the
+precondition. In a harness scenario the assembler emits the binding and branch
+before `HarnessAdapter::run`, so a rejected precondition never constructs the
+adapter. The step loop stays guarded when a precondition exists.
 
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
@@ -4305,6 +4370,12 @@ entry point were removed; generated code and manual callers must use the
 descriptor form. With the `diagnostics` feature disabled, the function remains
 callable and drops the iterator without iterating it, keeping generated
 wrappers feature-independent.
+
+A `skip_unless` precondition skip has no executed step. The generated skip
+handler treats the absent skip index as "before step 0", so it records every
+scenario step as bypassed and uses the predicate's `Display` text as the
+reason. A step-returned skip keeps its step index and therefore bypasses only
+the steps after the step that requested it.
 
 ## cargo-bdd configuration boundary
 

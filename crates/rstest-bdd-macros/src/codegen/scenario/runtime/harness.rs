@@ -1,19 +1,25 @@
 //! Token assembly for harness-delegated scenario execution.
 //!
 //! When a harness adapter type is specified via the `harness` parameter, the
-//! runtime portion of the test (context setup, step executor loop, skip handler,
-//! postlude, and user block) is wrapped in an async scenario body passed to
-//! `HarnessAdapter::run()`. The harness decides how that body is driven: a
-//! harness that awaits it runs each step through its native async handler,
-//! and one that drives it synchronously runs each step through its
-//! synchronous handler. Item definitions (constants, inner functions,
-//! structs) remain outside the body because they are Rust items visible by
-//! name resolution, not captured variables.
+//! runtime portion of the test (context setup, step executor loop, skip
+//! handler, postlude, and user block) is wrapped in an async scenario body
+//! passed to `HarnessAdapter::run()`. A `skip_unless` precondition is
+//! evaluated before the adapter is constructed, so a rejected scenario never
+//! initializes it. The harness decides how that body is driven: a harness that
+//! awaits it runs each step through its native async handler, and one that
+//! drives it synchronously runs each step through its synchronous handler.
+//! Item definitions (constants, inner functions, structs) remain outside the
+//! body because they are Rust items visible by name resolution, not captured
+//! variables.
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext};
+use super::{
+    components::generate_precondition_prelude,
+    generators::generate_scenario_guard_instance,
+    types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
+};
 
 /// Generates the const/static metadata declarations and item definitions
 /// (step executor, skip extractor, scenario guard) that live outside the
@@ -94,6 +100,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         path,
         harness_context_ty,
     } = params;
+    let scenario_guard_instance = generate_scenario_guard_instance();
 
     quote! {
         let __rstest_bdd_allow_skipped: bool = #allow_literal;
@@ -109,13 +116,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             ctx
         };
 
-        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
-            __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
-            __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
-            __RSTEST_BDD_STEP_SCOPE,
-        );
+        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
         #step_executor_loop
@@ -129,53 +130,31 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
     }
 }
 
-/// The resolved harness paths threaded through harness token assembly.
-///
-/// Grouping the adapter type path with the harness API crate path keeps them
-/// travelling together: both come from the same harness resolution step, and
-/// mixing a path from one resolution with a crate path from another would
-/// generate tokens that name a type in the wrong crate.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct HarnessAssemblyPaths<'a> {
-    /// Path to the user-supplied `HarnessAdapter` implementor.
-    pub(super) harness_path: &'a syn::Path,
-    /// Tokens naming the harness API crate the adapter's traits resolve in.
-    pub(super) harness_crate: &'a TokenStream2,
+/// Parameters for generating the harness invocation around the runner closure.
+#[derive(Clone, Copy)]
+struct HarnessInvocation<'a> {
+    /// Tokens naming the harness API crate.
+    harness_crate: &'a TokenStream2,
+    /// The user-supplied adapter type.
+    harness_path: &'a syn::Path,
+    /// Tokens naming the adapter's context type.
+    harness_context_ty: &'a TokenStream2,
+    /// The generated async runner body.
+    closure_body: &'a TokenStream2,
+    /// Literal tags for the scenario metadata.
+    tag_literals: &'a [syn::LitStr],
 }
-/// Assembles test tokens with harness delegation.
-pub(super) fn assemble_test_tokens_with_harness(
-    literals: &ScenarioLiterals,
-    components: &CodeComponents,
-    context: TokenAssemblyContext<'_>,
-    harness: HarnessAssemblyPaths<'_>,
-) -> TokenStream2 {
-    let HarnessAssemblyPaths {
-        harness_path,
+
+/// Generates the adapter construction and invocation around the runner closure.
+fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
+    let HarnessInvocation {
         harness_crate,
-    } = harness;
-    let path = crate::codegen::rstest_bdd_path();
-    let harness_context_ty = quote! {
-        <#harness_path as #harness_crate::HarnessAdapter>::Context
-    };
-
-    let constants = generate_metadata_constants(literals, components, &path);
-    let closure_body = generate_runner_closure_body(RunnerClosureParams {
-        allow_literal: &literals.allow_literal,
-        ctx_prelude: context.ctx_prelude,
-        ctx_inserts: context.ctx_inserts,
-        ctx_postlude: context.ctx_postlude,
-        block: context.block,
-        step_executor_loop: &components.step_executor_loop,
-        skip_handler: &components.skip_handler,
-        path: &path,
-        harness_context_ty: &harness_context_ty,
-    });
-
-    let tag_literals = &literals.tag_literals;
-
+        harness_path,
+        harness_context_ty,
+        closure_body,
+        tag_literals,
+    } = params;
     quote! {
-        #constants
-
         let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
             __RSTEST_BDD_FEATURE_PATH,
             __RSTEST_BDD_SCENARIO_NAME,
@@ -220,5 +199,66 @@ pub(super) fn assemble_test_tokens_with_harness(
             );
             panic!("harness failed to initialize scenario: {err}")
         })
+    }
+}
+
+/// The resolved harness paths threaded through harness token assembly.
+///
+/// Grouping the adapter type path with the harness API crate path keeps them
+/// travelling together: both come from the same harness resolution step, and
+/// mixing a path from one resolution with a crate path from another would
+/// generate tokens that name a type in the wrong crate.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HarnessAssemblyPaths<'a> {
+    /// Path to the user-supplied `HarnessAdapter` implementor.
+    pub(super) harness_path: &'a syn::Path,
+    /// Tokens naming the harness API crate the adapter's traits resolve in.
+    pub(super) harness_crate: &'a TokenStream2,
+}
+
+/// Assembles test tokens with harness delegation.
+pub(super) fn assemble_test_tokens_with_harness(
+    literals: &ScenarioLiterals,
+    components: &CodeComponents,
+    context: TokenAssemblyContext<'_>,
+    harness: HarnessAssemblyPaths<'_>,
+) -> TokenStream2 {
+    let HarnessAssemblyPaths {
+        harness_path,
+        harness_crate,
+    } = harness;
+    let path = crate::codegen::rstest_bdd_path();
+    let harness_context_ty = quote! {
+        <#harness_path as #harness_crate::HarnessAdapter>::Context
+    };
+
+    let constants = generate_metadata_constants(literals, components, &path);
+    let closure_body = generate_runner_closure_body(RunnerClosureParams {
+        allow_literal: &literals.allow_literal,
+        ctx_prelude: context.ctx_prelude,
+        ctx_inserts: context.ctx_inserts,
+        ctx_postlude: context.ctx_postlude,
+        block: context.block,
+        step_executor_loop: &components.step_executor_loop,
+        skip_handler: &components.skip_handler,
+        path: &path,
+        harness_context_ty: &harness_context_ty,
+    });
+    let precondition_prelude = generate_precondition_prelude(components, &literals.allow_literal);
+
+    let invocation = generate_harness_invocation(HarnessInvocation {
+        harness_crate,
+        harness_path,
+        harness_context_ty: &harness_context_ty,
+        closure_body: &closure_body,
+        tag_literals: &literals.tag_literals,
+    });
+
+    quote! {
+        #constants
+
+        #precondition_prelude
+
+        #invocation
     }
 }

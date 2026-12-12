@@ -10,6 +10,7 @@ VALE ?= vale
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow
 .PHONY: test-workflow-contracts
+.PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
 
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(HOME)/.local/bin:$(PATH)
@@ -22,6 +23,13 @@ CARGO ?= $(or $(shell command -v cargo 2>/dev/null),$(HOME)/.cargo/bin/cargo)
 # fixed so that an upstream rustfmt change cannot do so either.
 FMT_TOOLCHAIN ?= nightly-2026-08-07
 CARGO_FMT ?= $(CARGO) +$(FMT_TOOLCHAIN) fmt
+# `-Z panic-abort-tests` is nightly-only. Reuse the pinned rustfmt nightly,
+# which CI's tools lane already installs, so the abort proof needs no second
+# toolchain download.
+ABORT_TEST_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
+# Error-number annotations on `compile_fail` doctests are also nightly-only, so
+# the diagnostic check reuses the same pinned nightly.
+DOC_COMPILE_FAIL_TOOLCHAIN ?= $(FMT_TOOLCHAIN)
 BUILD_JOBS ?=
 RUST_FLAGS ?= -D warnings
 # The development build standard (concordat rule `rust-build-defaults`): the
@@ -195,6 +203,41 @@ test: build-python prefetch-fixture-deps ## Run tests with warnings treated as e
 	# The receipt is scoped to this invocation; a later `make test` derives a
 	# new path. Removing it leaves no persistent "cache warm" marker behind.
 	rm -f -- "$(RSTEST_BDD_FIXTURE_CACHE_RECEIPT)"
+
+# Prove that the non-unwinding skip routes succeed where panics abort.
+#
+# `panic = "abort"` cannot be configured for a test target on stable, so the
+# profile's panic strategy is set through the environment and nightly's
+# `-Z panic-abort-tests` teaches the harness to run it. The test binaries are
+# deliberately narrow: the workspace suite contains `#[should_panic]` and
+# `catch_unwind` tests that require unwinding. `skip_without_unwinding` covers
+# the tagged policy-on routes; `skip_without_unwinding_untagged` covers
+# untagged skips with the default policy off, including the steps and scenario
+# bodies that must not run.
+test-skip-abort: ## Prove non-unwinding skip routes under panic=abort
+	CARGO_PROFILE_TEST_PANIC=abort \
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
+	$(CARGO) +$(ABORT_TEST_TOOLCHAIN) test -Z panic-abort-tests --locked \
+		-p rstest-bdd --test skip_without_unwinding \
+		--test skip_without_unwinding_untagged $(BUILD_JOBS) \
+		-- --include-ignored
+
+# Prove the same routes under the opt-in Cranelift backend. CI does not
+# install the Cranelift component, so this is the local smoke proof that
+# accompanies the Linux abort lane.
+test-skip-cranelift: ## Prove non-unwinding skip routes under Cranelift
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
+	$(CARGO) +$(DEV_FAST_TOOLCHAIN) --config "$(DEV_FAST_CONFIG)" test \
+		-p rstest-bdd --test skip_without_unwinding \
+		--test skip_without_unwinding_untagged $(BUILD_JOBS)
+
+# Verify the `compile_fail,E0034` doctests. Stable rustdoc treats an error
+# number after `compile_fail` as plain text, so only the pinned nightly rustdoc
+# proves that the skip probe's examples fail with the ambiguous-method error.
+test-doc-compile-fail: ## Verify skip-probe compile-fail doctests on nightly
+	RUSTFLAGS="$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" \
+	$(CARGO) +$(DOC_COMPILE_FAIL_TOOLCHAIN) test --doc --locked \
+		-p rstest-bdd --all-features $(BUILD_JOBS)
 
 target/%/$(APP): ## Build binary in debug or release mode
 	$(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release) --bin $(APP)

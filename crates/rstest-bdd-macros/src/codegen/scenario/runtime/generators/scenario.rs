@@ -21,6 +21,43 @@ pub(in crate::codegen::scenario::runtime) enum PassRecording {
     OnCompletion,
 }
 
+/// Generates a local holding the `skip_unless` precondition outcome.
+///
+/// The binding lets the assembly evaluate the predicate before the generated
+/// fixture prelude or the harness adapter runs, then decide whether to record
+/// a skip and return.
+pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
+    predicate: Option<&syn::Path>,
+) -> TokenStream2 {
+    let Some(predicate) = predicate else {
+        return TokenStream2::new();
+    };
+    quote! {
+        let __rstest_bdd_precondition_skip: ::core::option::Option<::core::option::Option<String>> =
+            match #predicate() {
+                ::core::result::Result::Ok(()) => ::core::option::Option::None,
+                ::core::result::Result::Err(__rstest_bdd_precondition_error) => {
+                    ::core::option::Option::Some(::core::option::Option::Some(
+                        ::std::string::ToString::to_string(&__rstest_bdd_precondition_error),
+                    ))
+                }
+            };
+    }
+}
+
+/// Initializes the scenario report guard in the current scope.
+pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance() -> TokenStream2 {
+    quote! {
+        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
+            __RSTEST_BDD_FEATURE_PATH,
+            __RSTEST_BDD_SCENARIO_NAME,
+            __RSTEST_BDD_SCENARIO_LINE,
+            __RSTEST_BDD_SCENARIO_TAGS.clone(),
+            __RSTEST_BDD_STEP_SCOPE,
+        );
+    }
+}
+
 /// Generates the `__RstestBddScenarioReportGuard` struct that records scenario
 /// results on drop if not already recorded.
 ///
@@ -189,7 +226,8 @@ fn guard_drop_impl(path: &TokenStream2, is_pass: &TokenStream2) -> TokenStream2 
 /// ```text
 /// if let Some(message) = __rstest_bdd_skipped {
 ///     // Check fail_on_skipped configuration
-///     // Record bypassed steps if diagnostics enabled
+///     // Record bypassed steps if diagnostics enabled, starting after the
+///     // step that skipped or at the first step when a precondition skipped
 ///     // Mark scenario as recorded
 ///     // Record skip status
 ///     // Panic if forced failure
@@ -209,24 +247,27 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             let __rstest_bdd_fail_on_skipped_enabled = #path::config::fail_on_skipped();
             let __rstest_bdd_forced_failure = __rstest_bdd_fail_on_skipped_enabled && !__rstest_bdd_allow_skipped;
             if #path::diagnostics_enabled() {
-                if let Some(__rstest_bdd_start) = __rstest_bdd_skipped_at {
-                    let __rstest_bdd_bypassed = __rstest_bdd_steps
-                        .iter()
-                        .enumerate()
-                        .skip(__rstest_bdd_start + 1)
-                        .map(|(_, (__rstest_bdd_kw, __rstest_bdd_txt, _, _))| (*__rstest_bdd_kw, *__rstest_bdd_txt));
-                    #path::record_bypassed_steps(
-                        #path::BypassedScenario::new(
-                            __RSTEST_BDD_FEATURE_PATH,
-                            __RSTEST_BDD_SCENARIO_NAME,
-                            __RSTEST_BDD_SCENARIO_LINE,
-                        )
-                        .with_tags(__rstest_bdd_scenario_guard.tags())
-                        .with_reason(__rstest_bdd_message.as_deref())
-                        .with_scope(__RSTEST_BDD_STEP_SCOPE),
-                        __rstest_bdd_bypassed,
-                    );
-                }
+                // A missing skip index means the scenario skipped before its
+                // first step (a `skip_unless` precondition), so every step is
+                // bypassed. An index `i` bypasses the steps after it.
+                let __rstest_bdd_first_bypassed = __rstest_bdd_skipped_at
+                    .map_or(0, |__rstest_bdd_start| __rstest_bdd_start + 1);
+                let __rstest_bdd_bypassed = __rstest_bdd_steps
+                    .iter()
+                    .enumerate()
+                    .skip(__rstest_bdd_first_bypassed)
+                    .map(|(_, (__rstest_bdd_kw, __rstest_bdd_txt, _, _))| (*__rstest_bdd_kw, *__rstest_bdd_txt));
+                #path::record_bypassed_steps(
+                    #path::BypassedScenario::new(
+                        __RSTEST_BDD_FEATURE_PATH,
+                        __RSTEST_BDD_SCENARIO_NAME,
+                        __RSTEST_BDD_SCENARIO_LINE,
+                    )
+                    .with_tags(__rstest_bdd_scenario_guard.tags())
+                    .with_reason(__rstest_bdd_message.as_deref())
+                    .with_scope(__RSTEST_BDD_STEP_SCOPE),
+                    __rstest_bdd_bypassed,
+                );
             }
             __rstest_bdd_scenario_guard.mark_recorded();
             let __rstest_bdd_scenario_tags_owned = __rstest_bdd_scenario_guard.take_tags();
