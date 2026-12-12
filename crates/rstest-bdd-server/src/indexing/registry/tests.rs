@@ -99,10 +99,99 @@ fn invalidates_swapped_keyword_entries_by_their_updated_position() {
     registry.replace_rust_file(&first);
     registry.replace_rust_file(&middle);
     registry.replace_rust_file(&final_index);
+    // Removing the middle entry swaps the final entry into its slot, so the
+    // final entry's recorded position must be re-keyed before it can be
+    // removed by identity. Assert the displaced keyword entry itself, not only
+    // the per-file maps, or a stale position would leave the wrong entry in
+    // the keyword bucket and this test would still pass.
     registry.invalidate_file(&middle_path);
+    let after_middle = registry.steps_for_keyword(StepType::Given);
+    assert_eq!(
+        after_middle.len(),
+        2,
+        "the first and displaced final entries should remain: {after_middle:?}"
+    );
+    assert_eq!(
+        after_middle.get(1).map(|step| step.source_path.as_path()),
+        Some(final_path.as_path()),
+        "the final entry should occupy the middle entry's slot: {after_middle:?}"
+    );
+
     registry.invalidate_file(&final_path);
+    let remaining = registry.steps_for_keyword(StepType::Given);
+    assert_eq!(
+        remaining.len(),
+        1,
+        "only the first file's keyword entry should remain: {remaining:?}"
+    );
+    assert_eq!(
+        remaining.first().map(|step| step.source_path.as_path()),
+        Some(first_path.as_path()),
+        "the surviving keyword entry must belong to the first file: {remaining:?}"
+    );
+    assert!(
+        remaining.iter().all(|step| step.source_path == first_path),
+        "no keyword entry should survive from an invalidated file: {remaining:?}"
+    );
     assert_eq!(registry.steps_for_file(&first_path).len(), 1);
-    assert_eq!(registry.steps_for_keyword(StepType::Given).len(), 1);
     assert!(registry.steps_for_file(&middle_path).is_empty());
     assert!(registry.steps_for_file(&final_path).is_empty());
+}
+
+/// Return the live registry identities for Given steps.
+fn given_step_ids(registry: &StepDefinitionRegistry) -> Vec<StepId> {
+    let Some(positions) = registry.keyword_positions.get(&StepType::Given) else {
+        return Vec::new();
+    };
+    positions.keys().copied().collect()
+}
+
+#[test]
+fn step_ids_are_unique_and_are_not_reused() {
+    let path = PathBuf::from("/tmp/reused_steps.rs");
+    let source = concat!(
+        "use rstest_bdd_macros::given;\n",
+        "#[given(\"first step\")] fn first_step() {}\n",
+        "#[given(\"second step\")] fn second_step() {}\n",
+    );
+    let index = index_rust_source(path.clone(), source).expect("index rust source");
+    let mut registry = StepDefinitionRegistry::default();
+    registry.replace_rust_file(&index);
+
+    let retired_ids = given_step_ids(&registry);
+    assert_eq!(
+        retired_ids.len(),
+        2,
+        "both Given steps should be registered with distinct identities: {retired_ids:?}"
+    );
+
+    registry.invalidate_file(&path);
+    assert!(
+        given_step_ids(&registry).is_empty(),
+        "invalidation should retire every identity for the file"
+    );
+
+    registry.replace_rust_file(&index);
+    let reinserted_ids = given_step_ids(&registry);
+    assert_eq!(
+        reinserted_ids.len(),
+        2,
+        "both Given steps should be re-registered: {reinserted_ids:?}"
+    );
+
+    let highest_retired = retired_ids
+        .iter()
+        .map(|id| id.0)
+        .max()
+        .expect("retired step identities");
+    let lowest_reinserted = reinserted_ids
+        .iter()
+        .map(|id| id.0)
+        .min()
+        .expect("reinserted step identities");
+    assert!(
+        lowest_reinserted > highest_retired,
+        "reinserted identities must not reuse retired identities: \
+         {lowest_reinserted} <= {highest_retired}"
+    );
 }

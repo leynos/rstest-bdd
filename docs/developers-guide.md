@@ -4513,6 +4513,42 @@ step appear executed, while `cargo bdd unused` still reflects steps that ran.
 The two rules do not conflict: the scoped query is the pure read, and
 `ResolvedStep::new` is where a read that is meant to count as usage becomes one.
 
+## Canonical step-definition registry keying
+
+`StepDefinitionRegistry` in `crates/rstest-bdd-server/src/indexing/registry.rs`
+owns the language server's compiled step index. The registry assigns every
+compiled step a monotonic `StepId(u64)` and uses that identity as the cross-map
+key for the reverse index (`reverse_index`) and the per-keyword position map
+(`keyword_positions`). The four maps remain: `steps_by_file`,
+`steps_by_keyword`, `reverse_index`, and `keyword_positions`.
+
+- **Ownership:** the `indexing` module owns the registry, the `StepId` type,
+  and its allocation counter. `reverse_index`, `keyword_positions`, and
+  `StepId` stay private to `indexing/registry.rs`; other modules receive
+  compiled steps only through the registry's queries.
+- **Permitted call-sites:** mutation happens only through `replace_rust_file`
+  and `invalidate_file`. Reads happen only through `steps_for_keyword`,
+  `steps_for_keyword_in_scope`, and `steps_for_file`. Callers must not derive
+  their own keys, index compiled steps by pointer, or reach into the private
+  maps.
+- **Composition rules:** `StepId` is monotonic and unique for the registry's
+  lifetime, and a retired identity is never reissued. The identity keys the
+  cross-map references that support per-file invalidation and `swap_remove`
+  re-keying, so replacing a file never aliases a stale entry with a newer
+  compiled step. The parallel identity vector inside the private keyword bucket
+  is the only other copy; keep the pairs aligned by mutating them through
+  `KeywordBucket`'s `push` and `swap_remove` methods rather than touching
+  either vector directly.
+
+The registry tests in `crates/rstest-bdd-server/src/indexing/registry/tests.rs`
+pin the contract. `step_ids_are_unique_and_are_not_reused` inserts,
+invalidates, and reinserts one file and asserts that the replacement identities
+are strictly greater than the retired ones.
+`invalidates_swapped_keyword_entries_by_their_updated_position` removes a
+middle entry and then removes the displaced final entry by identity.
+`invalidates_entries_for_a_single_file_incrementally` checks that only the
+saved file's keyword entries are retired.
+
 ## Step-library lookup invariant
 
 `StepScope` is a closed, scenario-owned list of `StepLibraryId` values.

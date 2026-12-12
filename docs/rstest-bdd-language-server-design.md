@@ -289,19 +289,35 @@ to Rust Analyzer.
 - **Step Definition Registry (in LSP):** The server maintains an in-memory
   `StepDefinitionRegistry` that indexes Rust step definitions at analysis time,
   mirroring the runtime registry that the test framework builds via
-  `inventory`[^13]. Its four `HashMap` fields are:
+  `inventory`[^13]. Its four index maps are:
 
   - `steps_by_file`, which groups compiled steps by their source file path;
   - `steps_by_keyword`, which groups compiled steps by Gherkin `StepType`;
   - `reverse_index`, which maps a file path to its per-keyword entries; and
-  - `keyword_positions`, which maps each keyword to pointer-keyed positions in
-    its compiled-step vector.
+  - `keyword_positions`, which maps each keyword to the positions of its
+    compiled steps, keyed by `StepId`.
 
-  Together, `reverse_index` and `keyword_positions` form a pointer-keyed
-  reverse index. They use `Arc::as_ptr(step) as usize` to invalidate and
-  re-index one file efficiently without scanning every keyword bucket. Each
-  entry is a `CompiledStepDefinition` holding signature metadata, including
-  parameter data, `expects_table`, and `expects_docstring`, for diagnostics.
+  Together, `reverse_index` and `keyword_positions` form a reverse index that
+  invalidates and re-indexes one file without scanning every keyword bucket.
+  The registry allocates a monotonic `StepId` for each compiled step and uses
+  it as the cross-map key. An earlier revision used
+  `Arc::as_ptr(step) as usize`; that key relied on the allocator never reusing
+  an address while a stale entry was reachable, an invariant nothing enforced.
+  A monotonic identity is unique by construction and is never reused for the
+  lifetime of the registry. The registry updates incrementally per file on
+  save: saving a Rust file removes that file's previous entries and inserts its
+  newly compiled steps.
+
+  **Registry keying boundary:** `indexing::registry` owns the four maps, the
+  `StepId` allocation, and the mapping from each identity to its keyword
+  position. Handlers read compiled steps only through the registry's queries;
+  they must not derive keys or reach into the private maps. The ownership
+  boundary, permitted call-sites, and composition rules are recorded in the
+  [developers' guide](developers-guide.md#canonical-step-definition-registry-keying).
+
+  Each entry is a `CompiledStepDefinition` holding signature metadata,
+  including parameter data, `expects_table`, and `expects_docstring`, for
+  diagnostics.
 
 #### Step extraction semantics (implemented)
 
