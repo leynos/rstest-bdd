@@ -171,7 +171,7 @@ by that evidence and by the measured diff.
 - [x] (2026-12-10) Problem reproduced and mapped: the ownership case is killed
   at 120 s behind the shared package-cache lock; both graph queries are offline
   but lock-taking.
-- [x] (2026-12-10) ADR-0035 drafted and indexed; developer guide and testing
+- [x] (2026-12-10) ADR-0036 drafted and indexed; developer guide and testing
   strategy updated.
 - [x] (2026-12-10) Record I/O, key composition, live resolution, timed
   admission, and the ownership reader implemented; pushed as head `125cfe44`.
@@ -202,8 +202,8 @@ by that evidence and by the measured diff.
 - [x] (2026-12-12) `cargo test -p cargo-bdd --test cli preparation::` with the
   ownership and warm-up cases skipped passed 52 tests, 0 failed.
 - [x] (2026-12-12) Rebased onto `main` (`94d22dbb`), resolving the
-  `docs/contents.md` conflict by keeping main's ADR-0034 and renumbering this
-  change's ADR to 0035.
+  `docs/contents.md` conflict by keeping main's ADR-0034 and ADR-0035 (pinned
+  nightly) and renumbering this change's ADR to 0036.
 - [x] (2026-12-12) `make prefetch-fixture-deps` passed: 9 of 9 fixtures
   prefetched in 581 s while a concurrent `make test` in another worktree held
   the package cache.
@@ -392,7 +392,7 @@ does not compile them as separate test targets. The relevant modules are:
   `run_bounded_with_timeout`).
 - `.config/nextest.toml`: the preparation lane, the `cargo-spawning` group, and
   the 180 s period for the `cargo-bdd::cli` binary.
-- `docs/adrs/adr-0035-cache-the-cli-fixture-graph-for-timed-tests.md`: the ADR
+- `docs/adrs/adr-0036-cache-the-cli-fixture-graph-for-timed-tests.md`: the ADR
   for this change.
 - `docs/developers-guide.md`, `docs/testing-strategy.md`, and
   `docs/rstest-bdd-design.md` section 3.13: the live documentation updated by
@@ -431,7 +431,7 @@ The upstream artefacts are:
   `7563369251`, read on 2026-12-11. It supplies the outcome, the design, the
   coverage requirements and the validation plan, and it requires a new ExecPlan.
 - ADR-0025 (read-only admission versus build-capable preparation), ADR-0030
-  (test-owned Cargo runs offline), and ADR-0035 (this cache), all read on
+  (test-owned Cargo runs offline), and ADR-0036 (this cache), all read on
   2026-12-11.
 - Repository instructions in `AGENTS.md` (code style, line limits, testing,
   spelling) and the user's global instructions (gates, logging, compile
@@ -653,7 +653,7 @@ against the refresh-on-read implementation. The milestone ends when the
 
 Update `docs/rstest-bdd-design.md` section 3.13 with the record's place in the
 offline contract; update the developer guide and testing strategy with the
-cache-first policy and the completed key; amend ADR-0035 (unreleased in this
+cache-first policy and the completed key; amend ADR-0036 (unreleased in this
 branch) to record the key dimensions and the changed miss policy. Run the
 Markdown and spelling gates.
 
@@ -689,7 +689,7 @@ assessment, and merge after a clear verdict and green hosted checks.
 - Identifier and outcome: `EP-M3` — live documentation and the ADR match the
   behaviour. Requirements: `REQ-offline`, `REQ-docs`. Acceptance evidence:
   `make markdownlint` and `make spelling` pass. Conformance check: no stale
-  "always resolves" claim remains; ADR-0035 is the only amended ADR and it is
+  "always resolves" claim remains; ADR-0036 is the only amended ADR and it is
   unreleased in this branch; completed ExecPlans are untouched. Recovery:
   revert the documentation hunks. Remaining gaps: delivery evidence.
   Compatibility decision: none.
@@ -856,7 +856,7 @@ and bounded execution; the test tree owns only the graph cache and its policy.
   verification obligations, and the remaining gate and delivery work. The plan
   is IN PROGRESS until the gates and assessment are clear.
 - 2026-12-12: Focused compile and unit suites are green, the ADR is renumbered
-  to 0035 to avoid the collision with main's ADR-0034, and the Progress,
-  Verification plan and Coverage entries record the added key and refusal
-  tests. The prepared warm-up, timed Nextest lane, wider gates and assessment
-  remain.
+  to 0036 to avoid the collisions with main's ADR-0034 and ADR-0035, and the
+  Progress, Verification plan and Coverage entries record the added key and
+  refusal tests. The prepared warm-up, timed Nextest lane, wider gates and
+  assessment remain.

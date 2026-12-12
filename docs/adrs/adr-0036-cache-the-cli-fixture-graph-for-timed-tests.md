@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0035: read the CLI fixture graph from a preparation cache
+# Architectural decision record (ADR) 0036: read the CLI fixture graph from a preparation cache
 
 ## Status
 

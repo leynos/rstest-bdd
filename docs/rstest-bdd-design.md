@@ -4162,7 +4162,7 @@ that their argument lists carry `--frozen` or `--locked --offline`. A timed
 reader on a record spawns neither query, so it introduces no unasserted spawn;
 a cache miss under plain `cargo test` resolves through those asserted commands
 rather than through an unflagged shortcut. The cache decision is recorded in
-[ADR-0035](adrs/adr-0035-cache-the-cli-fixture-graph-for-timed-tests.md).
+[ADR-0036](adrs/adr-0036-cache-the-cli-fixture-graph-for-timed-tests.md).
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.
