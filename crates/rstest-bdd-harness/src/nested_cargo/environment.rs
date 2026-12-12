@@ -110,8 +110,8 @@ impl NestedCargoEnv {
     /// Whether `key` is set in the filtered environment.
     ///
     /// The lookup is exact, because the map's keys are the variables as given
-    /// to the child. Windows callers that need the OS's case-insensitive rule
-    /// use [`Self::get_environment_key`].
+    /// to the child. The resolver's selector lookup applies the OS's
+    /// case-insensitive rule on Windows; the filtering rules do not.
     #[must_use]
     pub fn contains_key(&self, key: &str) -> bool { self.0.contains_key(OsStr::new(key)) }
 
