@@ -137,6 +137,19 @@ use rstest_bdd:: prelude::*;
 fn a_step() {}
 """
 
+GROUPED_ALIAS_SOURCE = """\
+use {rstest_bdd as bdd, rstest_bdd::prelude::*};
+
+#[bdd::given("a step")]
+fn a_step() {}
+"""
+
+SCENARIO_MACRO_SOURCE = """\
+use rstest_bdd::scenarios;
+
+scenarios!("tests/steps.feature");
+"""
+
 MACROS_SOURCE = """\
 use rstest_bdd_macros::given;
 

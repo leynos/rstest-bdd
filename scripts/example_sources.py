@@ -40,6 +40,9 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 STEP_ATTRIBUTE_PATH = re.compile(
     r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:scenarios|scenario|given|when|then)\b"
 )
+# The function-like form of the bulk macro, which a source may invoke without
+# writing an attribute. Such a source is subject to the source rule too.
+SCENARIO_MACRO_INVOCATION = re.compile(r"\bscenarios\s*!")
 PRELUDE_REMEDY = (
     f"an example reaches the facade through `use {ROOT_PREFIX}::prelude::*;` alone"
 )
@@ -49,11 +52,10 @@ MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_macros\b")
 # The unpublished test-scaffolding crate, which no copyable example may name.
 TEST_MACROS_CRATE_PATH = re.compile(rf"\b{ROOT_PREFIX}_test_macros\b")
 # A facade import that gives the crate another name, such as
-# `use rstest_bdd as bdd;`. The path rule cannot see this form: `bdd::when`
-# reaches the crate root without ever spelling `rstest_bdd::`.
-FACADE_ALIAS_IMPORT = re.compile(
-    rf"\b(?:use|extern\s+crate)\s+{ROOT_PREFIX}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
-)
+# `use rstest_bdd as bdd;`, including the same declaration inside a grouped
+# use tree. The path rule cannot see this form: `bdd::when` reaches the crate
+# root without ever spelling `rstest_bdd::`.
+FACADE_ALIAS_IMPORT = re.compile(rf"\b{ROOT_PREFIX}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 
 
 def example_directories(root: Path) -> list[Path]:
@@ -100,10 +102,10 @@ def is_in_scope(source: str) -> bool:
     """
     Return whether *source* is subject to the scenario-import rule.
 
-    A file qualifies by writing an attribute the facade provides, or by naming
-    the macro crate at all. The second half matters: without it, a file whose
-    only reach past the facade is a macro-crate import would escape the rule
-    that exists to catch exactly that.
+    A file qualifies by writing an attribute the facade provides, invoking the
+    ``scenarios!`` macro, or naming the macro crate at all. The last part
+    matters: without it, a file whose only reach past the facade is a
+    macro-crate import would escape the rule that exists to catch exactly that.
 
     Parameters
     ----------
@@ -120,8 +122,13 @@ def is_in_scope(source: str) -> bool:
 
 def _is_in_scope_code(code: str) -> bool:
     """Return whether blanked source *code* is subject to the source rule."""
-    return STEP_ATTRIBUTE_PATH.search(code) is not None or (
-        MACROS_CRATE_PATH.search(code) is not None
+    return any(
+        pattern.search(code) is not None
+        for pattern in (
+            STEP_ATTRIBUTE_PATH,
+            SCENARIO_MACRO_INVOCATION,
+            MACROS_CRATE_PATH,
+        )
     )
 
 
