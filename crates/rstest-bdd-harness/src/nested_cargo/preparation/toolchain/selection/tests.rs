@@ -384,6 +384,7 @@ fn a_backslash_only_build_rustc_file_follows_cargos_platform_rule() -> io::Resul
     Ok(())
 }
 
+mod environment;
 #[cfg(unix)]
 mod platform;
 #[cfg(windows)]

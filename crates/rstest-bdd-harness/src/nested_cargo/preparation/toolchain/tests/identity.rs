@@ -19,8 +19,7 @@ fn the_toolchain_probe_keeps_the_complete_verbose_output() {
     let identity = identity_from(CARGO, PROBE_OK, complete)
         .expect("a complete probe identifies the toolchain");
     assert_eq!(
-        identity,
-        complete.trim_end(),
+        identity, complete,
         "the identity must keep the complete verbose output"
     );
 }
@@ -36,8 +35,7 @@ fn the_compiler_probe_is_identified_by_its_own_program() {
     let identity = identity_from(COMPILER, PROBE_OK, complete)
         .expect("a complete compiler probe identifies the compiler");
     assert_eq!(
-        identity,
-        complete.trim_end(),
+        identity, complete,
         "the compiler's identity must keep its complete verbose output"
     );
 }
@@ -70,4 +68,32 @@ fn a_change_outside_the_three_identity_fields_changes_the_identity() {
         one, other,
         "a changed verbose line must change the identity even when the three fields match"
     );
+}
+
+#[test]
+fn trailing_output_is_preserved() {
+    // Cargo hashes the raw stdout. Trimming would make one trailing newline
+    // and two compose the same identity, hiding a change Cargo notices.
+    let one = identity_from(
+        COMPILER,
+        PROBE_OK,
+        "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: host\n",
+    )
+    .expect("the first compiler output is usable");
+    let two = identity_from(
+        COMPILER,
+        PROBE_OK,
+        "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: host\n\n",
+    )
+    .expect("the second compiler output is usable");
+
+    assert!(
+        one.ends_with('\n') && !one.ends_with("\n\n"),
+        "the first identity must keep exactly one trailing newline: {one:?}"
+    );
+    assert!(
+        two.ends_with("\n\n"),
+        "the second identity must keep both trailing newlines: {two:?}"
+    );
+    assert_ne!(one, two, "trailing output must be part of the identity");
 }

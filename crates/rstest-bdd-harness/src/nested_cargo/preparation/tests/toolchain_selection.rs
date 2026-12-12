@@ -29,7 +29,7 @@ use crate::nested_cargo::{
     admit,
     ensure_prepared_building,
     env_from_vars,
-    preparation::test_shims::write_compiler,
+    preparation::test_shims::{write_compiler, write_env_compiler},
     prepare_now,
 };
 
@@ -128,6 +128,68 @@ fn a_compiler_replaced_in_place_refuses_the_stamp(#[case] selector: Selector) ->
     assert!(
         text.contains(&family.family) && text.contains("missing or stale"),
         "the refusal must name the family and the stale stamp: {text}"
+    );
+    Ok(())
+}
+
+/// Point the family's configuration at the shim and set its probe value.
+fn write_probe_config(root: &Path, value: &str) -> io::Result<()> {
+    let cargo = root.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    fs::write(
+        cargo.join("config.toml"),
+        format!("[build]\nrustc = \"tools/rustc\"\n[env]\nRSTEST_BDD_PROBE = \"{value}\"\n"),
+    )
+}
+
+#[test]
+fn a_configuration_environment_change_refuses_the_stamp() -> io::Result<()> {
+    // Cargo applies `[env]` to its `rustc -vV` invocation, so changing that
+    // table changes the compiler identity even though the compiler path and
+    // the child environment are identical. The probe must record the effective
+    // environment for the gate to refuse the old stamp.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let target = root.join("target");
+    populate_profile(&target)?;
+    let compiler = root.join("tools/rustc");
+    write_env_compiler(&compiler)?;
+    write_probe_config(&root, "one")?;
+    let environment = env_from_vars(
+        vec![(
+            "CARGO_HOME".into(),
+            root.join("cargo-home").into_os_string(),
+        )],
+        Some(&target),
+        ProfileDestination::Caller,
+    )?;
+    let family = preparation(&root, &environment, "v", "hash")?;
+
+    prepare_now(&family, || Ok(PreparationSummary::default()))?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::Reusable,
+        "the fresh stamp must be reusable"
+    );
+    assert_eq!(
+        ensure_prepared_building(&family, true, || panic!("a fresh stamp must be reused"))?,
+        PreparationOutcome::Reused,
+        "the control must show the stamp accepted before the environment change"
+    );
+
+    write_probe_config(&root, "two")?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the changed compiler environment"
+    );
+    let error =
+        ensure_prepared_building(&family, true, || panic!("a timed test must never prepare"))
+            .expect_err("a changed [env] compiler identity must invalidate the stamp");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "under nextest a stale stamp is a fail-fast refusal: {error}"
     );
     Ok(())
 }
