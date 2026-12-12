@@ -118,7 +118,7 @@ fn assert_untagged_skip(record: &ScenarioRecord, reason: &str, context: &str) {
 }
 
 /// Drive an untagged skip scenario and assert no step or body ran.
-fn run_untagged_skip_scenario(scenario: fn(), reason: &str, context: &str) {
+fn run_untagged_skip_scenario(scenario: fn(), reason: &str, context: &str) -> Result<(), String> {
     reset_flags();
     let _ = drain_reports();
     scenario();
@@ -130,8 +130,9 @@ fn run_untagged_skip_scenario(scenario: fn(), reason: &str, context: &str) {
         !BODY_RAN.load(Ordering::SeqCst),
         "{context}: a skip must not run the scenario body",
     );
-    let record = only_record(context).expect("one record");
+    let record = only_record(context)?;
     assert_untagged_skip(&record, reason, context);
+    Ok(())
 }
 
 /// A rejected precondition stops the first step and the scenario body.
@@ -142,7 +143,8 @@ fn untagged_precondition_skip_stops_steps_and_body() {
         untagged_precondition_skips,
         "credentials are not configured",
         "untagged precondition skip",
-    );
+    )
+    .expect("the untagged precondition skip must record one scenario");
 }
 
 /// A returned skip stops the steps that follow it and the scenario body.
@@ -153,5 +155,6 @@ fn untagged_returned_skip_stops_later_steps_and_body() {
         untagged_returned_skip,
         "permissions denied",
         "untagged returned skip",
-    );
+    )
+    .expect("the untagged returned skip must record one scenario");
 }
