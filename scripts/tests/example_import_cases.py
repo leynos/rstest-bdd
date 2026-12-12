@@ -343,3 +343,7 @@ macro_rules! scenarios {
 
 scenarios!();
 """
+
+QUALIFIED_SCENARIO_MACRO_SOURCE = """\
+rstest_bdd::scenarios!("tests/steps.feature");
+"""
