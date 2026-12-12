@@ -39,7 +39,7 @@ TEST_MACROS_CRATE = "rstest-bdd-test-macros"
 # An alias prefix such as `#[bdd::given(...)]` selects it as well; whether that
 # alias reaches the facade is decided by the rules below.
 STEP_ATTRIBUTE_PATH = re.compile(
-    r"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+    r"#\s*\[\s*(?:::)?\s*(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
     r"(?:scenarios|scenario|given|when|then)\b"
 )
 # A step attribute applied conditionally, such as
@@ -142,7 +142,15 @@ def _writes_step_attribute(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"#\s*\[\s*(?:::)?\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+            rf"#\s*\[\s*(?:::)?\s*"
+            rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
+            rf"{re.escape(alias)}\b",
+            code,
+        )
+        is not None
+        or re.search(
+            rf"#\s*\[\s*cfg_attr\s*\([^\]]*"
+            rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*(?:r#)?"
             rf"{re.escape(alias)}\b",
             code,
         )
@@ -157,7 +165,8 @@ def _invokes_scenario_macro(code: str) -> bool:
         return True
     return any(
         re.search(
-            rf"(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*\b(?:r#)?{re.escape(alias)}\s*!",
+            rf"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*\b(?:r#)?"
+            rf"{re.escape(alias)}\s*!",
             code,
         )
         is not None

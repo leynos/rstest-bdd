@@ -7,6 +7,7 @@ from check_example_imports import check_example_imports
 from example_alias_cases import (
     ABSOLUTE_ALIAS_SOURCE,
     ALIASED_GLOB_SOURCE,
+    CFG_ATTR_ALIAS_SOURCE,
     FACADE_ALIAS_SOURCE,
     FACADE_CHAIN_ALIAS_SOURCE,
     GLOB_REBIND_SOURCE,
@@ -166,6 +167,12 @@ REJECTING_ALIAS_CASES = [
         GLOB_REBIND_SOURCE,
         "crate root",
         "a glob-imported name rebound as an alias must not hide the root import",
+    ),
+    RejectingAliasCase(
+        "cfg-attr-alias",
+        CFG_ATTR_ALIAS_SOURCE,
+        "crate root",
+        "an alias inside cfg_attr should select the source",
     ),
     RejectingAliasCase(
         "raw-destination",

@@ -276,3 +276,8 @@ fn helper() {
 #[given("a step")]
 fn a_step() {}
 """
+
+RAW_CRATE_PATH_SOURCE = """\
+#[r#rstest_bdd::given("a step")]
+fn a_step() {}
+"""

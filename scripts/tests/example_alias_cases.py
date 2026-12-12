@@ -220,3 +220,10 @@ use given as setup;
 #[setup("a step")]
 fn a_step() {}
 """
+
+CFG_ATTR_ALIAS_SOURCE = """\
+use rstest_bdd::given as setup;
+
+#[cfg_attr(all(), setup("a step"))]
+fn a_step() {}
+"""

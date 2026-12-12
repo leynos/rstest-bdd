@@ -22,6 +22,7 @@ from example_import_cases import (
     PRIVATE_ATTRIBUTE_SOURCE,
     QUALIFIED_ATTRIBUTE_SOURCE,
     QUALIFIED_PRELUDE_ATTRIBUTE_SOURCE,
+    RAW_CRATE_PATH_SOURCE,
     RAW_MACROS_PATH_SOURCE,
     SCENARIO_MACRO_SOURCE,
     SPACED_PRELUDE_SOURCE,
@@ -65,6 +66,12 @@ SOURCE_REACH_CASES = [
         {"tests/steps.rs": CRATE_ROOT_SOURCE},
         "crate root",
         "the root import should fail",
+    ),
+    SourceReachCase(
+        "raw-crate-path",
+        {"tests/steps.rs": RAW_CRATE_PATH_SOURCE},
+        "crate root",
+        "a raw-qualified crate path should be reported",
     ),
     SourceReachCase(
         "cfg-attr",
