@@ -1,0 +1,50 @@
+"""Scope tests for step attributes applied through ``cfg_attr``."""
+
+import typing as typ
+
+from check_example_imports import check_example_imports
+from example_import_cases import (
+    CFG_ATTR_CANONICAL_SOURCE,
+    FACADE_MANIFEST,
+    NESTED_CFG_ATTR_PREDICATE_SOURCE,
+    write_example,
+)
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_reports_a_canonical_step_name_in_a_conditional_attribute(
+    tmp_path: Path,
+) -> None:
+    """A canonical step name applied by cfg_attr still selects the source."""
+    write_example(
+        tmp_path,
+        "cfg-attr-canonical",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": CFG_ATTR_CANONICAL_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("without importing" in violation for violation in violations), (
+        "a step applied by cfg_attr should require the prelude import"
+    )
+
+
+def test_reports_a_nested_cfg_attr_predicate_as_no_scan(
+    tmp_path: Path,
+) -> None:
+    """A nested cfg_attr predicate supplies no step attribute."""
+    write_example(
+        tmp_path,
+        "nested-cfg-attr-predicate",
+        FACADE_MANIFEST,
+        {"tests/steps.rs": NESTED_CFG_ATTR_PREDICATE_SOURCE},
+    )
+
+    violations = check_example_imports(tmp_path)
+
+    assert any(
+        "the source rule checked nothing" in violation for violation in violations
+    ), "`given` as a nested predicate is not an applied step attribute"

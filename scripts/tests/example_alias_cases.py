@@ -249,3 +249,23 @@ use p::given as setup;
 #[setup("a step")]
 fn a_step() {}
 """
+
+IMPLICIT_PRELUDE_SOURCE = """\
+use rstest_bdd::prelude;
+use prelude::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+IMPLICIT_PRELUDE_ROOT_SOURCE = """\
+use rstest_bdd::prelude;
+use prelude::given as setup;
+
+fn helper() {
+    rstest_bdd::helper();
+}
+
+#[setup("a step")]
+fn a_step() {}
+"""

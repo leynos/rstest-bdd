@@ -10,6 +10,7 @@ This module collects those names; the policy decides what to report.
 import re
 import typing as typ
 
+from rust_attribute_syntax import STEP_NAMES
 from rust_source_syntax import (
     facade_members,
     group_body,
@@ -30,9 +31,6 @@ STEP_MEMBER = re.compile(
     r"^(scenarios|scenario|given|when|then)\b"
     r"(?:\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*))?"
 )
-# The names a prelude import makes available. A glob imports all of them, so
-# a later `use given as setup;` can rebind one the members never spell out.
-KNOWN_STEP_NAMES = frozenset(("scenarios", "scenario", "given", "when", "then"))
 
 
 def facade_aliases(code: str, root_prefix: str) -> set[str]:
@@ -94,7 +92,9 @@ def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
         for alias in _step_aliases_in(member)
     }
     if any(reaches_prelude(code, prefix) for prefix in prefixes):
-        seed.update(KNOWN_STEP_NAMES)
+        # A glob import binds every step name, so a later
+        # `use given as setup;` can rebind one the members never spell out.
+        seed.update(STEP_NAMES)
     return _closure(seed, lambda prefix: _step_rebindings(code, prefix))
 
 
@@ -136,7 +136,7 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
         rf"\b(?:use|extern\s+crate)\s+(?:\{{[^}}]*)?(?:::)?\s*"
         rf"(?:r#)?{re.escape(prefix)}"
     )
-    patterns = (
+    renamed = (
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
             r"(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
@@ -146,7 +146,20 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
             r"\bself\s+as\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\b"
         ),
     )
-    return {match.group(1) for pattern in patterns for match in pattern.finditer(code)}
+    aliases = {
+        match.group(1) for pattern in renamed for match in pattern.finditer(code)
+    }
+    if _imports_prelude_module(code, base):
+        # An unrenamed import binds the module under its own name, so a later
+        # `use prelude::given as setup;` can rebind a step through it.
+        aliases.add("prelude")
+    return aliases
+
+
+def _imports_prelude_module(code: str, base: str) -> bool:
+    """Return whether *code* imports the prelude module without renaming it."""
+    pattern = re.compile(base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*(?:,|\}|;)")
+    return pattern.search(code) is not None
 
 
 def _direct_step_aliases(code: str, prefix: str) -> set[str]:
