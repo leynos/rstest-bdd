@@ -69,14 +69,22 @@ def _tree_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
         prefix = ()
         tree = tree[2:].lstrip()
     if tree.startswith("{"):
-        body = group_body(tree)
-        if body is None:
-            return []
-        return [
-            path
-            for member in group_members(body)
-            for path in _tree_paths(member, prefix)
-        ]
+        return _group_paths(tree, prefix)
+    return _member_paths(tree, prefix)
+
+
+def _group_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """Return the leaf paths of a grouped use tree."""
+    body = group_body(tree)
+    if body is None:
+        return []
+    return [
+        path for member in group_members(body) for path in _tree_paths(member, prefix)
+    ]
+
+
+def _member_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """Return the leaf paths of one ungrouped use-tree member."""
     if tree.startswith("*"):
         return [prefix]
     match = re.match(rf"(?:r#)?({IDENTIFIER})", tree)

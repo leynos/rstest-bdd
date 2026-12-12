@@ -152,21 +152,40 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
 
 def _is_path_start(code: str, start: int) -> bool:
     """Return whether the segment at *start* begins a path, not a sub-path."""
-    path_start = start - 2 if code[max(0, start - 2) : start] == "r#" else start
+    path_start = _token_start(code, start)
     if path_start == 0:
         return True
     index = _preceding_token(code, path_start)
     if index is None:
         return True
-    if index >= 1 and code[index - 1 : index + 1] == "::":
-        owner = _preceding_token(code, index - 1)
-        if owner is None or not is_identifier_char(code[owner]):
-            return True
-        # `support::facade` is an interior path; after a keyword such as
-        # `use` or `return`, the `::` makes the path absolute.
-        return not _is_path_owner(code, owner)
-    boundary = code[index]
-    if boundary in "{,":
+    if _ends_with_separator(code, index):
+        return _follows_separator(code, index)
+    return _follows_boundary(code, path_start, index)
+
+
+def _token_start(code: str, start: int) -> int:
+    """Return the start of the token at *start*, before a raw ``r#``."""
+    return start - 2 if code[max(0, start - 2) : start] == "r#" else start
+
+
+def _ends_with_separator(code: str, index: int) -> bool:
+    """Return whether the two characters ending at *index* are ``::``."""
+    return index >= 1 and code[index - 1 : index + 1] == "::"
+
+
+def _follows_separator(code: str, index: int) -> bool:
+    """Return whether a ``::`` ending at *index* makes a path absolute."""
+    owner = _preceding_token(code, index - 1)
+    if owner is None or not is_identifier_char(code[owner]):
+        return True
+    # `support::facade` is an interior path; after a keyword such as `use` or
+    # `return`, the `::` makes the path absolute.
+    return not _is_path_owner(code, owner)
+
+
+def _follows_boundary(code: str, path_start: int, index: int) -> bool:
+    """Return whether the character before *path_start* is a separator."""
+    if code[index] in "{,":
         return not _inherits_group_prefix(code, path_start)
     immediate = code[path_start - 1]
     return immediate.isspace() or not (

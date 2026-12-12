@@ -81,33 +81,38 @@ def manifest_violations(root: Path) -> list[str]:
     aliases = dependency_aliases(root)
     violations: list[str] = []
     for example in examples:
-        manifest = example / "Cargo.toml"
-        if not manifest.is_file():
-            violations.append(f"{manifest}: example crate has no manifest")
-            continue
-        try:
-            declared = declared_dependencies(manifest, aliases)
-            renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
-        except (OSError, tomllib.TOMLDecodeError) as error:
-            violations.append(f"{manifest}: could not be read: {error}")
-            continue
-        if renamed:
-            names = ", ".join(f"`{name}`" for name in sorted(renamed))
-            violations.append(
-                f"{manifest}: declares the {FACADE_CRATE} facade as {names}; "
-                "declare it under its own name so the source rule can see "
-                f"`{ROOT_PREFIX}` imports"
-            )
-        if MACROS_CRATE in declared:
-            violations.append(
-                f"{manifest}: names {MACROS_CRATE}; the {FACADE_CRATE} facade "
-                "re-exports it, so no example should depend on it"
-            )
-        if TEST_MACROS_CRATE in declared:
-            violations.append(
-                f"{manifest}: names {TEST_MACROS_CRATE}; the crate is "
-                "unpublished, so a copy of the example cannot resolve it"
-            )
+        violations.extend(_example_manifest_violations(example, aliases))
+    return violations
+
+
+def _example_manifest_violations(example: Path, aliases: dict[str, str]) -> list[str]:
+    """Report what one example manifest declares against the policy."""
+    manifest = example / "Cargo.toml"
+    if not manifest.is_file():
+        return [f"{manifest}: example crate has no manifest"]
+    try:
+        declared = declared_dependencies(manifest, aliases)
+        renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        return [f"{manifest}: could not be read: {error}"]
+    violations: list[str] = []
+    if renamed:
+        names = ", ".join(f"`{name}`" for name in sorted(renamed))
+        violations.append(
+            f"{manifest}: declares the {FACADE_CRATE} facade as {names}; "
+            "declare it under its own name so the source rule can see "
+            f"`{ROOT_PREFIX}` imports"
+        )
+    if MACROS_CRATE in declared:
+        violations.append(
+            f"{manifest}: names {MACROS_CRATE}; the {FACADE_CRATE} facade "
+            "re-exports it, so no example should depend on it"
+        )
+    if TEST_MACROS_CRATE in declared:
+        violations.append(
+            f"{manifest}: names {TEST_MACROS_CRATE}; the crate is "
+            "unpublished, so a copy of the example cannot resolve it"
+        )
     return violations
 
 
