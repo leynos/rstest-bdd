@@ -4757,9 +4757,44 @@ equivalent, so `rstest-bdd-patterns` remains its only owner.
 
 These call sites recover rather than propagate poison because they retain
 process-local diagnostics, registries, caches, and test capture state after a
-separate panic. Public `Result`-returning functions in `localization.rs`
-intentionally propagate `LocalizationError::Poisoned` and must not use the
-helper. The unit tests in `sync.rs` pin the recovery behaviour.
+separate panic. Public `Result`-returning functions in the harness localization
+module (`crates/rstest-bdd-harness/src/localization.rs`) intentionally propagate
+`LocalizationError::Poisoned` and must not use the helper. The unit tests in
+`sync.rs` pin the recovery behaviour.
+
+## Canonical localization loader access
+
+`with_active_loader` in `crates/rstest-bdd-harness/src/localization.rs` owns
+the single override-then-global traversal for reading the active Fluent loader.
+The `rstest-bdd` runtime re-exports that module as `rstest_bdd::localization`.
+The helper checks the thread-local `ScopedLocalization` override first;
+otherwise it takes a read lock on `LANGUAGE_LOADER` and maps lock poisoning to
+`LocalizationError::Poisoned`.
+
+- **Ownership:** the harness localization module owns the traversal and its
+  poison policy. `with_active_loader` is crate-private, and
+  `render_or_fallback` is a `#[doc(hidden)]` implementation interface used by
+  the runtime's `Display` implementations. `install_localization_loader` keeps
+  its own write-lock `Poisoned` mapping.
+- **Permitted call-sites:** the localization module's own API —
+  `select_localizations`, `current_languages`, `message`, and
+  `message_with_args` — plus the runtime's `StepError` and `ExecutionError`
+  `Display` implementations and `ScenarioFailure::render_with`. The
+  `test-support`-gated `__rstest_bdd_poison_localization_loader_for_test` seam
+  exists only for the runtime's process-isolated poison test.
+- **Composition rules:** route every override-then-global read through
+  `with_active_loader`; do not reintroduce a second traversal. Map its
+  `Poisoned` error to the caller's contract: public `Result`-returning
+  functions propagate it, while infallible surfaces (`Display`, `message`, and
+  `message_with_args`) use `render_or_fallback` to render the deterministic
+  `POISONED_LOCALIZATION_MESSAGE` rather than panicking. Unlike the
+  workspace-wide `read_ignoring_poison` helper, this path deliberately reports
+  poisoning instead of recovering from it.
+
+The normal paths are pinned by `crates/rstest-bdd/tests/localization.rs` and the
+`StepError`/`ExecutionError` Display suites. The poison mapping, the literal
+fallback text, and the override-wins behaviour are pinned by the child-process
+test in `crates/rstest-bdd/tests/localization_poison.rs`.
 
 ## Step-return overrides and `InsertOutcome` (ADR-0015)
 

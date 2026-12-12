@@ -9,7 +9,7 @@
 
 use std::{
     cell::RefCell,
-    sync::{LazyLock, RwLock},
+    sync::{LazyLock, RwLock, RwLockReadGuard},
 };
 
 use fluent::FluentArgs;
@@ -17,7 +17,6 @@ use i18n_embed::{
     I18nEmbedError,
     fluent::{FluentLanguageLoader, fluent_language_loader},
 };
-use rstest_bdd_patterns::RwLockExt;
 use rust_embed::RustEmbed;
 use thiserror::Error;
 use unic_langid::LanguageIdentifier;
@@ -135,6 +134,102 @@ pub fn install_localization_loader(loader: FluentLanguageLoader) -> Result<(), L
     Ok(())
 }
 
+/// Acquire a read guard, reporting lock poisoning as [`LocalizationError::Poisoned`].
+///
+/// This is the localization module's single poison policy. Unlike the
+/// workspace-wide `RwLockExt::read_ignoring_poison` helper, the localization API
+/// promises to report poisoning rather than recover from it.
+fn read_or_poisoned<T>(lock: &RwLock<T>) -> Result<RwLockReadGuard<'_, T>, LocalizationError> {
+    lock.read().map_err(|_| LocalizationError::Poisoned)
+}
+
+/// Text rendered when poisoned localization state prevents a localized message.
+///
+/// Infallible surfaces — [`Display`](std::fmt::Display) implementations and the
+/// [`message`] helpers — cannot return [`LocalizationError::Poisoned`], so they
+/// render this fixed text instead. The fallback runs only when the global
+/// `LANGUAGE_LOADER` lock is poisoned; the thread-local override cannot fail.
+const POISONED_LOCALIZATION_MESSAGE: &str = "localization state is poisoned";
+
+/// Run `callback` against the active thread-local or global loader.
+///
+/// The thread-local [`ScopedLocalization`] override wins when present;
+/// otherwise the global loader is read under a shared lock. A poisoned global
+/// lock is reported as [`LocalizationError::Poisoned`] rather than recovered.
+///
+/// # Errors
+///
+/// Returns [`LocalizationError::Poisoned`] when the global loader lock is
+/// poisoned and no thread-local override is active.
+pub(crate) fn with_active_loader<R>(
+    callback: impl FnOnce(&FluentLanguageLoader) -> R,
+) -> Result<R, LocalizationError> {
+    OVERRIDE_LOADER.with(|cell| {
+        let borrow = cell.borrow();
+        if let Some(loader) = borrow.as_ref() {
+            return Ok(callback(loader));
+        }
+        drop(borrow);
+        let guard = read_or_poisoned(&LANGUAGE_LOADER)?;
+        Ok(callback(&guard))
+    })
+}
+
+/// Resolve a localization result, rendering the fallback on failure.
+///
+/// Today only [`LocalizationError::Poisoned`] can reach this point, because
+/// [`with_active_loader`] acquires nothing that can fail to load. The
+/// [`Loader`](LocalizationError::Loader) arm keeps the mapping total and
+/// defensive: both failures have no localized text to offer, so both render
+/// the same deterministic fallback rather than panicking.
+fn fallback_on_error(result: Result<String, LocalizationError>) -> String {
+    match result {
+        Ok(text) => text,
+        Err(LocalizationError::Poisoned | LocalizationError::Loader(_)) => {
+            POISONED_LOCALIZATION_MESSAGE.to_owned()
+        }
+    }
+}
+
+/// Render localized text, or [`POISONED_LOCALIZATION_MESSAGE`] when poisoned.
+///
+/// This is the infallible companion to [`with_active_loader`] for the runtime's
+/// [`Display`](std::fmt::Display) implementations and the public [`message`]
+/// helpers. It is an implementation interface between the harness and the
+/// runtime, hidden from the generated documentation; use [`message`] or
+/// [`message_with_args`] instead unless you are implementing that shared
+/// formatting path.
+#[doc(hidden)]
+#[must_use]
+pub fn render_or_fallback(render: impl FnOnce(&FluentLanguageLoader) -> String) -> String {
+    fallback_on_error(with_active_loader(render))
+}
+
+/// Poison the global loader so a process-isolated test can observe the
+/// degraded behaviour.
+///
+/// This is a test seam for the runtime crate, whose integration tests must
+/// poison this module's private loader. It is compiled only with the
+/// `test-support` feature.
+///
+/// # Panics
+///
+/// Panics if the global loader lock was already poisoned before the call.
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+pub fn __rstest_bdd_poison_localization_loader_for_test() {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Ok(_guard) = LANGUAGE_LOADER.write() else {
+            panic!("the global localization loader should start unpoisoned");
+        };
+        panic!("intentionally poison the global localization loader");
+    }));
+    assert!(
+        outcome.is_err(),
+        "the poisoning closure must panic while the write lock is held",
+    );
+}
+
 /// Activate the best matching localizations for the provided language identifiers.
 ///
 /// # Errors
@@ -144,17 +239,9 @@ pub fn install_localization_loader(loader: FluentLanguageLoader) -> Result<(), L
 pub fn select_localizations(
     requested: &[LanguageIdentifier],
 ) -> Result<Vec<LanguageIdentifier>, LocalizationError> {
-    OVERRIDE_LOADER.with(|cell| -> Result<_, LocalizationError> {
-        if let Some(loader) = cell.borrow_mut().as_mut() {
-            let selected = i18n_embed::select(loader, &Localizations, requested)?;
-            return Ok(selected);
-        }
-        let guard = LANGUAGE_LOADER
-            .read()
-            .map_err(|_| LocalizationError::Poisoned)?;
-        let selected = i18n_embed::select(&*guard, &Localizations, requested)?;
-        Ok(selected)
-    })
+    let selected =
+        with_active_loader(|loader| i18n_embed::select(loader, &Localizations, requested))?;
+    selected.map_err(LocalizationError::Loader)
 }
 
 /// Query the currently active localizations.
@@ -163,15 +250,7 @@ pub fn select_localizations(
 ///
 /// Returns [`LocalizationError::Poisoned`] if the loader lock is poisoned.
 pub fn current_languages() -> Result<Vec<LanguageIdentifier>, LocalizationError> {
-    OVERRIDE_LOADER.with(|cell| -> Result<_, LocalizationError> {
-        if let Some(loader) = cell.borrow().as_ref() {
-            return Ok(loader.current_languages());
-        }
-        let guard = LANGUAGE_LOADER
-            .read()
-            .map_err(|_| LocalizationError::Poisoned)?;
-        Ok(guard.current_languages())
-    })
+    with_active_loader(FluentLanguageLoader::current_languages)
 }
 
 /// Retrieve a localized string without interpolation arguments.
@@ -186,7 +265,7 @@ pub fn current_languages() -> Result<Vec<LanguageIdentifier>, LocalizationError>
 /// );
 /// ```
 #[must_use]
-pub fn message(id: &str) -> String { with_loader(|loader| loader.get(id)) }
+pub fn message(id: &str) -> String { render_or_fallback(|loader| loader.get(id)) }
 
 /// Retrieve a localized string with Fluent arguments supplied via a closure.
 ///
@@ -206,7 +285,7 @@ pub fn message_with_args<F>(id: &str, configure: F) -> String
 where
     F: FnOnce(&mut FluentArgs<'static>),
 {
-    with_loader(|loader| message_with_loader(loader, id, configure))
+    render_or_fallback(|loader| message_with_loader(loader, id, configure))
 }
 
 /// Render a localized message using a specific Fluent loader.
@@ -243,37 +322,6 @@ where
     let mut args: FluentArgs<'static> = FluentArgs::new();
     configure(&mut args);
     loader.get_args_fluent(id, Some(&args))
-}
-
-/// Run a callback against the active thread-local or global loader.
-///
-/// A thread-local scope installed by [`ScopedLocalization`] shadows the global
-/// loader for the current thread; otherwise the global loader is used. This is
-/// an implementation interface between the harness and the runtime, hidden
-/// from the generated documentation; use [`message`] or [`message_with_args`]
-/// instead unless you are implementing that shared-loader path.
-///
-/// # Examples
-/// ```
-/// # use rstest_bdd_harness::localization::with_loader;
-/// let message = with_loader(|loader| loader.get("assert-step-err-success"));
-/// assert!(
-///     !message.is_empty(),
-///     "the active loader must render a non-empty message",
-/// );
-/// ```
-#[doc(hidden)]
-#[must_use]
-pub fn with_loader<R>(callback: impl FnOnce(&FluentLanguageLoader) -> R) -> R {
-    OVERRIDE_LOADER.with(|cell| {
-        let borrow = cell.borrow();
-        if let Some(loader) = borrow.as_ref() {
-            return callback(loader);
-        }
-        drop(borrow);
-        let guard = LANGUAGE_LOADER.read_ignoring_poison();
-        callback(&guard)
-    })
 }
 
 /// Remove Unicode directional isolates inserted by Fluent during interpolation.

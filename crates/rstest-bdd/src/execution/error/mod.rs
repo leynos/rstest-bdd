@@ -295,7 +295,8 @@ impl MissingFixturesDetails {
 
 impl std::fmt::Display for ExecutionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let message = crate::localization::with_loader(|loader| self.format_with_loader(loader));
+        let message =
+            crate::localization::render_or_fallback(|loader| self.format_with_loader(loader));
         f.write_str(&message)
     }
 }
