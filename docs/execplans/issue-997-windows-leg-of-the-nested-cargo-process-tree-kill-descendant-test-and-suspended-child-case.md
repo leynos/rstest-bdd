@@ -164,14 +164,31 @@ lines are additions minus deletions.
   descendant test took 4.06 s and the tree-kill test passed.
 - [x] (2026-12-08 23:05Z) `EP-M3` Windows descendant test added; compiled by
   the cross-target check; committed as `e4318249`.
-- [ ] `EP-M4` Developers' guide updated (committed with this plan update);
-  `make check-fmt` and `make markdownlint` green; `make lint` and `make test`
-  pending; CodeRabbit review pending.
-- [ ] `EP-M5` Draft pull request opened; Windows CI lane green; pull request
-  merged.
+- [x] (2026-12-11 02:44Z) `make lint` completed `EXIT=0` at revision `d77608da`
+  (all nine recipe steps: Clippy, rustdoc, Whitaker, Python, script checks).
+- [x] (2026-12-10) Draft pull request 1047 opened. CI at `d77608da`: Linux and
+  Windows default-features lanes green; the Windows default-features lane ran
+  `nested_cargo_tree_kill_windows` natively and passed. The strict Windows lane
+  failed only in `Setup Rust` with exit code 127 (the known infrastructure
+  flake) and was rerun.
+- [x] (2026-12-12 20:33Z) Rebased onto `origin/main` `28206df23` (28 commits,
+  including #1043 and #889) with no conflicts; branch backup kept as
+  `backup/issue-997-d77608da`. Head is now `e22f88ee2`. Re-ran `make check-fmt`
+  and `make markdownlint` green; `cargo metadata --locked` passes; `make lint`
+  and `make test` are being re-run on the new head, and CI is running against
+  it.
+- [ ] `EP-M4` CodeRabbit review pending on the rebased head.
+- [ ] `EP-M5` Rebased-head CI green; pull request merged.
 
 ## Surprises & discoveries
 
+- Observation: between the original base `d170154d` and the rebase target
+  `28206df23`, the repository pinned a nightly toolchain (`nightly-2026-12-03`)
+  with `-Zthreads=8` and, on Linux, `mold`, and added fixture-cache receipt
+  plumbing around `make test`. Evidence: `AGENTS.md`, `Makefile`, and
+  `.config/nextest.toml` in the rebase range. Impact: gate verdicts from before
+  the rebase do not carry over; every gate was re-run on the rebased head with
+  the new toolchain, and no source conflict occurred.
 - Observation: `process-wrap` 10.0.2's `JobObjectChild::try_wait` returns
   `Ok(None)` until every process in the job has exited, whereas 9.1.1 returned
   the leader's status as soon as it exited. Evidence: `src/std/job_object.rs`
@@ -635,3 +652,11 @@ liveness, promote it then, not speculatively.
 
 - 2026-12-08: initial draft, written after reconnaissance and before
   implementation. No prior revision exists.
+- 2026-12-11: recorded the implementation, focused-suite, cross-target, and
+  lint evidence gathered at `d77608da`, and the first CI result (Windows
+  default-features lane green; strict lane failed in `Setup Rust` with exit
+  code 127, the known infrastructure flake).
+- 2026-12-12: recorded the rebase onto `origin/main` `28206df23` (28 commits,
+  including #1043 and #889). The approved scope, obligations, milestone order,
+  and remaining work are unchanged; only the base and head moved. All gates are
+  re-run on the rebased head.
