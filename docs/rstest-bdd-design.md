@@ -3997,7 +3997,8 @@ Rstest-bdd therefore normalizes the feature source before parsing:
 `parsing::feature::docstring::strip_media_type_from_source` removes the
 annotation from a docstring delimiter line when the text after the delimiter is
 a single media-type token (starting with an ASCII alphanumeric, then ASCII
-alphanumerics plus `.+-_/`, optionally followed by `;` parameters). `gherkin`
+alphanumerics plus `.+-_/`, optionally followed by `;` parameters; everything
+after the first `;` is removed without validating the parameters). `gherkin`
 then parses the same input it would see for a bare delimiter and applies its
 own dedent to the original body whitespace, so the result is byte-identical,
 including whitespace-only lines whose content influenced that dedent. Only the
@@ -4013,6 +4014,12 @@ diagnostic that names the feature file, after running the Examples validation
 over the original source. That validation is compiled only under the
 `compile-time-validation` feature, which the crate's development dependency
 enables for the macro test suite.
+
+The loader resolves the requested path before reading it and opens the resolved
+file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
+target lies outside the link's own directory remains readable; diagnostics keep
+the requested path. `Feature::parse_path` is no longer used: the rewritten
+source is parsed with `Feature::parse`.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

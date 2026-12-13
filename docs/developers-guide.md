@@ -3589,6 +3589,26 @@ behavioural test `crates/rstest-bdd/tests/docstring_media_type.rs`, and by the
 by the compile-fail fixtures `scenario_parse_error`, `scenario_invalid_utf8` and
 `scenario_malformed_examples_docstring` in the same directory.
 
+### Feature-loader read path
+
+`parse_and_load_feature` resolves the requested path with
+`std::fs::canonicalize` when one exists, then reads the source through
+`read_feature_source`. That helper opens the resolved file's parent directory
+as a `cap_std::fs_utf8::Dir` capability and reads the file name through it, so
+the read never falls back to ambient filesystem access.
+
+Resolution happens before the parent capability is chosen: a feature symlink
+whose target lies outside the link's own directory remains readable, because
+the capability is opened on the target's directory. The requested path is kept
+for diagnostics regardless. Read failures are mapped through `read_diagnostic`
+and parse failures through `parse_diagnostic`; both name the requested feature
+path, and `parse_diagnostic` runs the Examples validation over the original
+source when `compile-time-validation` is enabled.
+
+The loader no longer calls `Feature::parse_path`: it parses the rewritten
+source with `Feature::parse`, so the media-type rewrite and the parser see the
+same text and a parse error can be reported with the feature path.
+
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
 This workspace's test suites use three assertion tools, each for a distinct

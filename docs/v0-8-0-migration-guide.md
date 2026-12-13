@@ -254,7 +254,9 @@ contribute; a closing delimiter placed directly after the body contributes
 none. The removed annotation is a single media-type token (an ASCII letter or
 digit followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`)
 with optional `;` parameters, written on the opening delimiter line of a
-multiline doc string.
+multiline doc string. Everything after the first `;` is removed whether or not
+it forms valid parameters, so do not place content after a semicolon on that
+line.
 
 ### Before: manual stripping
 
