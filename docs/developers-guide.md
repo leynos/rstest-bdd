@@ -126,13 +126,14 @@ percent hit rate, and the larger shape passed. Peak memory was 2,841 MiB and
 3,294 MiB, so memory was never close to pressure on either.
 
 The cause is several full build trees held at once. The lint step leaves a
-debug tree, the two published-GPUI fixtures leave one each, the coverage run
-builds an instrumented tree, and `make publish-check` then compiles the
-workspace again into `target/package`. None of the first four has a consumer
-once the coverage report exists, so the lane discards all of them before the
-publish build starts, printing the disk before and after so the saving is
-measured. sccache holds every object the publish build could have reused from
-them, so nothing is recompiled that would not have been.
+debug tree, the coverage run builds an instrumented tree, and
+`make publish-check` then compiles the workspace again into `target/package`.
+The published-GPUI fixtures once added two more trees; they now build in the
+separate hosted `published-gpui` job, so this lane never holds them. Neither of
+the first two has a consumer once the coverage report exists, so the lane
+discards both before the publish build starts, printing the disk before and
+after so the saving is measured. sccache holds every object the publish build
+could have reused from them, so nothing is recompiled that would not have been.
 
 Every Linux job samples memory and disk every fifteen seconds from just after
 checkout and reports the peak used memory, the peak used disk, and the least
@@ -2018,14 +2019,15 @@ numbers unchanged; later shared-cache runs required the larger current budgets
 documented above.
 
 The job timer starts when the job starts, long before coverage and long after
-it finishes. On the Linux lane, formatting, linting, type checking and the
-published-GPUI end-to-end scenario run first, and the publish dry run follows.
-Measured across runs rather than one: 14 m 03 s before coverage and 36 m 41 s
-after on run 33971821695, against 37 m 34 s before and 30 m 59 s after on the
-cold run that carried this change, where the published-GPUI fixture check and
-end-to-end scenario took 8 m 19 s and 13 m 07 s rather than about three minutes
-each. Just over 68 minutes of that job lay outside the watchdog's window. The
-coverage lane's ceiling is therefore 165 m + 75 m = 240 m.
+it finishes. On the Linux lane, formatting, linting and type checking run
+first, and the publish dry run follows; the published-GPUI checks run in their
+own hosted job and no longer count against this lane's timer. Measured across
+runs rather than one: 14 m 03 s before coverage and 36 m 41 s after on run
+33971821695, against 37 m 34 s before and 30 m 59 s after on a cold run, which
+then included the published-GPUI fixture check and end-to-end scenario (8 m 19
+s and 13 m 07 s rather than about three minutes each). Just over 68 minutes of
+that job lay outside the watchdog's window. The coverage lane's ceiling is
+therefore 165 m + 75 m = 240 m.
 
 The blocking `--no-default-features` leg runs after coverage and outside the
 watchdog's window, so the job ceiling adds its own 90-minute `timeout-minutes`:
