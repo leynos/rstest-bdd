@@ -79,7 +79,7 @@ jobs:
         # The same shared-actions pin as `ci.yml`. The toolchain comes from
         # `rust-toolchain.toml`. No compiler cache, no Ubicloud proxy and no
         # credentials step.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         with:
           cache-provider: external
           use-sccache: 'false'

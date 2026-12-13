@@ -409,7 +409,7 @@ jobs:
         # re-export for every later step; the server then addresses GitHub's
         # results service and every write fails. Measured on
         # ubicloud-standard-2. Do not set this to 'true'.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -503,7 +503,7 @@ jobs:
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
         if: ${{ matrix.tools }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         with:
           version: "0.6.1"
 
@@ -669,7 +669,7 @@ jobs:
         if: >-
           ${{ runner.os == 'Linux'
           && github.event_name == 'pull_request' }}
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         env:
           # The cargo watchdog, one of four tiers that can end a run. It
           # must cover the 90 m nextest global-timeout in
@@ -722,7 +722,7 @@ jobs:
           ${{ runner.os == 'Windows' && matrix.features == ''
           && github.event_name == 'pull_request' }}
         # Merged shared-actions whole-workspace coverage revision.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         env:
           # Windows coverage runs (build plus doctests) needed headroom
           # over the shared action's default, and take the same budget as
@@ -756,7 +756,7 @@ jobs:
           ${{ runner.os == 'Windows' && matrix.features != ''
           && github.event_name == 'pull_request' }}
         # Merged shared-actions whole-workspace coverage revision.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         env:
           # Windows coverage runs (build plus doctests) needed headroom
           # over the shared action's default, and take the same budget as
@@ -1154,7 +1154,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust at the declared MSRV
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@ddc2cac5d2b565f829f4d427035ff83359c2ed49
         with:
           toolchain: ${{ matrix.version }}
           cache-provider: external
