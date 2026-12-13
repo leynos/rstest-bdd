@@ -10,8 +10,8 @@ struct ExpectedDiagnostics<'a> {
 }
 
 #[rstest]
-#[case::missing_column(
-    // Step uses <count> but Examples only has | name |
+#[case::undeclared_reference_is_literal(
+    // <count> is not declared, so it is literal text rather than a missing column
     concat!(
         "Feature: test\n",
         "  Scenario Outline: outline\n",
@@ -21,9 +21,25 @@ struct ExpectedDiagnostics<'a> {
         "      | foo  |\n",
     ),
     ExpectedDiagnostics {
-        count: 1,
-        fragment: Some("count"),
-        secondary_fragment: Some("no matching column"),
+        count: 0,
+        fragment: None,
+        secondary_fragment: None,
+    },
+)]
+#[case::xml_literal_with_declared_reference(
+    // XML tags are literal; <label> is declared and referenced
+    concat!(
+        "Feature: test\n",
+        "  Scenario Outline: outline\n",
+        "    Given <message><item><label></item></message>\n",
+        "    Examples:\n",
+        "      | label  |\n",
+        "      | apples |\n",
+    ),
+    ExpectedDiagnostics {
+        count: 0,
+        fragment: None,
+        secondary_fragment: None,
     },
 )]
 #[case::surplus_column(
@@ -75,8 +91,8 @@ struct ExpectedDiagnostics<'a> {
         secondary_fragment: None,
     },
 )]
-#[case::missing_and_surplus(
-    // Step uses <count>, Examples has | other | - both issues
+#[case::undeclared_literal_and_surplus(
+    // <count> is literal; | other | is genuinely surplus
     concat!(
         "Feature: test\n",
         "  Scenario Outline: outline\n",
@@ -85,11 +101,10 @@ struct ExpectedDiagnostics<'a> {
         "      | other |\n",
         "      | value |\n",
     ),
-    // Both missing (count) and surplus (other)
     ExpectedDiagnostics {
-        count: 2,
-        fragment: None,
-        secondary_fragment: None,
+        count: 1,
+        fragment: Some("other"),
+        secondary_fragment: Some("not referenced"),
     },
 )]
 fn scenario_outline_column_validation(

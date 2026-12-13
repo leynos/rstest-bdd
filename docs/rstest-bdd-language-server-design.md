@@ -1059,14 +1059,11 @@ consistency issues between feature files and Rust step definitions.
    string, but the feature step does not provide one, or when a feature step
    provides a doc string, but the implementation does not expect one.
 
-6. **Missing Examples column** (`example-column-missing`): Warning diagnostic
-   on steps in a Scenario Outline that use a placeholder (e.g., `<count>`) with
-   no matching column header in the Examples table. The message includes the
-   list of available columns.
-
-7. **Surplus Examples column** (`example-column-surplus`): Warning diagnostic
+6. **Surplus Examples column** (`example-column-surplus`): Warning diagnostic
    on Examples table column headers that are not referenced by any step
-   placeholder in the Scenario Outline.
+   placeholder in the Scenario Outline. A reference is a `<name>` token whose
+   interior exactly matches a declared header; undeclared angle-bracket text is
+   literal and produces no diagnostic.
 
 **Matching algorithm:**
 
@@ -1161,8 +1158,7 @@ enhancements include:
 
 1. **Real-time diagnostics** — Update diagnostics on each keystroke rather than
    only on file save, possibly using Tree-sitter for incremental parsing.
-2. **Quick fixes** — Provide code actions to generate missing step definitions
-   or add missing Examples columns.
+2. **Quick fixes** — Provide code actions to generate missing step definitions.
 
 ## Conclusion
 

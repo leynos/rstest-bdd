@@ -2952,7 +2952,13 @@ incrementally.
 - Implement support for `Scenario Outline`. The `#[scenario]` macro detects this
   Gherkin construct and generates the corresponding `#[rstest]` `#[case(…)]`
   attributes on the test function. This behaviour is implemented and verified
-  by the test suite.
+  by the test suite. Substitution follows Gherkin's declared-header rule: only a
+  `<name>` token whose interior exactly matches a declared Examples header is
+  replaced, and every other angle-bracket sequence is literal text. The rule
+  lives in `rstest-bdd-patterns` so macro generation and language-server
+  diagnostics agree, and it deliberately allows XML payloads, attributes, and
+  generic-type-like text without escaping
+  ([ADR-0038](adrs/adr-0038-match-declared-examples-headers-in-outlines.md)).
 - Introduced lightweight `ExampleTable` and `ScenarioData` structs in the
   macros crate. They encapsulate outline table rows and scenario metadata,
   replacing a complex tuple return and enabling clearer helper functions.

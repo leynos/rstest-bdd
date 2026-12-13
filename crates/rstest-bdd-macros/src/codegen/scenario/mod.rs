@@ -22,6 +22,7 @@
 use std::borrow::Cow;
 
 use proc_macro2::TokenStream as TokenStream2;
+use rstest_bdd_patterns::find_outline_placeholders;
 
 mod adapters;
 
@@ -57,7 +58,7 @@ use runtime::{
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
 use crate::{
     macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::{examples::OutlineRow, placeholder::contains_placeholders},
+    parsing::examples::OutlineRow,
 };
 
 /// Return kinds supported by scenario bodies.
@@ -139,17 +140,31 @@ pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
     tags.iter().any(|tag| tag == "@allow_skipped")
 }
 
-/// Checks if any step in the scenario contains placeholder tokens.
-fn steps_contain_placeholders(steps: &[crate::parsing::feature::ParsedStep]) -> bool {
+/// Returns whether `text` references a declared Examples header.
+fn text_references_headers(text: &str, headers: &[String]) -> bool {
+    !find_outline_placeholders(text, headers).is_empty()
+}
+
+/// Checks if any step content references a declared Examples header.
+///
+/// Undeclared angle-bracket text is literal, so it does not select the
+/// substitution path. An outline whose content has no references keeps the
+/// regular step-processing path and still emits one case per Examples row.
+fn steps_reference_headers(
+    steps: &[crate::parsing::feature::ParsedStep],
+    headers: &[String],
+) -> bool {
     steps.iter().any(|step| {
-        contains_placeholders(&step.text)
+        text_references_headers(&step.text, headers)
             || step
                 .docstring
-                .as_ref()
-                .is_some_and(|d| contains_placeholders(d))
-            || step.table.as_ref().is_some_and(|t| {
-                t.iter()
-                    .any(|row| row.iter().any(|cell| contains_placeholders(cell)))
+                .as_deref()
+                .is_some_and(|docstring| text_references_headers(docstring, headers))
+            || step.table.as_ref().is_some_and(|table| {
+                table.iter().any(|row| {
+                    row.iter()
+                        .any(|cell| text_references_headers(cell, headers))
+                })
             })
     })
 }
@@ -196,13 +211,12 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
-    let is_outline_with_placeholders =
-        config.examples.is_some() && steps_contain_placeholders(&config.steps);
-    let item = if is_outline_with_placeholders {
-        match assemble_outline_scenario(config, metadata, ctx) {
-            Ok(item) => item,
-            Err(error) => return error,
-        }
+    let outline_examples = config
+        .examples
+        .as_ref()
+        .filter(|examples| steps_reference_headers(&config.steps, &examples.headers));
+    let item = if let Some(examples) = outline_examples {
+        assemble_outline_scenario(config, examples, metadata, ctx)
     } else {
         assemble_regular_scenario(config, metadata, ctx)
     };
@@ -304,24 +318,28 @@ where
         body,
     }
 }
-
-/// Substitute each Examples row's placeholders into the scenario's steps.
+/// Assemble the body, signature, and case attributes for a scenario outline.
 ///
-/// Rows without values are skipped rather than rejected: a blank Examples line
-/// is how a table stays readable between groups, and Gherkin itself does not
-/// give it meaning. The first failing row aborts the whole outline, because a
-/// partially generated `#[rstest]` case list would bind later cases to the
-/// wrong row. The same retained-row iterator feeds the case attributes, so the
-/// hidden index and this step array stay aligned.
-fn substituted_outline_steps<'a>(
+/// An outline substitutes each Examples row into the steps and prepends the
+/// hidden case-index parameter, so the generated test can select the row's
+/// substituted step array at runtime. Rows without values are skipped rather
+/// than rejected: a blank Examples line is how a table stays readable between
+/// groups, and Gherkin itself does not give it meaning. The row index in each
+/// case attribute is the unfiltered index, so skipping a blank row never
+/// shifts a later case onto the wrong step array.
+fn assemble_outline_scenario<'a, P, I, Q>(
     config: &'a ScenarioConfig<'_>,
-) -> Option<(
-    &'a crate::parsing::examples::ExampleTable,
-    Result<Vec<helpers::ProcessedStepTokens>, TokenStream2>,
-)> {
-    let examples = config.examples.as_ref()?;
+    examples: &'a crate::parsing::examples::ExampleTable,
+    metadata: ScenarioMetadata<'a>,
+    ctx: ContextConfig<P, I, Q>,
+) -> ScenarioItem<'a>
+where
+    P: Iterator<Item = TokenStream2>,
+    I: Iterator<Item = TokenStream2>,
+    Q: Iterator<Item = TokenStream2>,
+{
     let headers = ExampleHeaders::new(examples.headers.clone());
-    let substituted = examples
+    let all_rows_steps: Vec<helpers::ProcessedStepTokens> = examples
         .rows
         .iter()
         .filter_map(OutlineRow::as_case)
@@ -330,33 +348,6 @@ fn substituted_outline_steps<'a>(
             process_steps_substituted(&config.steps, &headers, &row)
         })
         .collect();
-
-    Some((examples, substituted))
-}
-
-/// Assemble the body, signature, and case attributes for a scenario outline.
-///
-/// An outline substitutes each Examples row into the steps and prepends the
-/// hidden case-index parameter, so the generated test can select the row's
-/// substituted step array at runtime.
-fn assemble_outline_scenario<'a, P, I, Q>(
-    config: &'a ScenarioConfig<'_>,
-    metadata: ScenarioMetadata<'a>,
-    ctx: ContextConfig<P, I, Q>,
-) -> Result<ScenarioItem<'a>, TokenStream2>
-where
-    P: Iterator<Item = TokenStream2>,
-    I: Iterator<Item = TokenStream2>,
-    Q: Iterator<Item = TokenStream2>,
-{
-    let Some((examples, substituted)) = substituted_outline_steps(config) else {
-        let error = syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Scenario outline examples missing",
-        );
-        return Err(error.into_compile_error());
-    };
-    let all_rows_steps = substituted?;
     let step_lines = helpers::process_step_lines(&config.step_lines);
     debug_assert_eq!(
         step_lines.len(),
@@ -383,11 +374,11 @@ where
     };
     signature.to_mut().inputs.insert(0, case_idx_param);
 
-    Ok(ScenarioItem {
+    ScenarioItem {
         signature,
         case_attrs,
         body,
-    })
+    }
 }
 
 #[cfg(test)]

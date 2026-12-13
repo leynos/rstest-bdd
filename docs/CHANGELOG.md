@@ -2,12 +2,16 @@
 
 ## Unreleased
 
-- Fixed Scenario Outline substitution replacing placeholders inside values it
-  had already substituted. With Examples values `first = "<second>"` and
-  `second = "x"`, the step text `<first> <second>` now becomes `<second> x`
-  instead of `x x`. In step text, docstrings and table cells, each value is
-  inserted once and never rescanned. An unknown placeholder is still a compile
-  error.
+- Scenario Outline substitution now replaces only `<name>` tokens whose
+  interior exactly matches a declared Examples header. Other angle-bracket
+  text, including XML/HTML tags, attributes, and generic-type-like text, is
+  passed to the step unchanged in step text, DocStrings, and data-table cells,
+  so payloads require no escaping. Each value is inserted once and never
+  rescanned, so an Examples value that itself looks like a placeholder, such as
+  `<second>`, reaches the step verbatim. An undeclared reference is now literal
+  text rather than a compile error, so the `example-column-missing` editor
+  warning is removed; the `example-column-surplus` warning remains. See
+  ADR-0038.
 
 - Doc strings annotated with a media type after the opening delimiter
   (`"""json`, ```` ```application/json ````) now reach steps without the

@@ -1,8 +1,11 @@
-//! Compile-time fixture for scenario outline with undefined placeholder.
+//! Compile-time fixture for literal angle-bracket text in a Scenario Outline.
 //!
-//! This test verifies that the scenario macro emits an error when step text
-//! contains a placeholder that does not match any column in the Examples table.
-use rstest_bdd_macros::scenario;
+//! An angle-bracket sequence that does not name a declared Examples column is
+//! literal step text, so the scenario compiles and the step matches as written.
+use rstest_bdd_macros::{given, scenario};
+
+#[given("step with <undefined>")]
+fn step_with_undefined() {}
 
 #[scenario(path = "../features/macros/outline_undefined_placeholder.feature")]
 fn undefined_placeholder(valid: &'static str) {}

@@ -51,8 +51,7 @@ fn substituted_step_populates_value_docstring_and_table_tokens() {
     let headers = ExampleHeaders::new(vec!["count".to_owned(), "item".to_owned()]);
     let row = ExampleRow::new(vec!["5".to_owned(), "apples".to_owned()]);
 
-    let (keywords, values, docstrings, tables) =
-        process_steps_substituted(&[step], &headers, &row).expect("substitution should succeed");
+    let (keywords, values, docstrings, tables) = process_steps_substituted(&[step], &headers, &row);
 
     assert_eq!(keywords.len(), 1, "a one-step scenario yields one keyword");
     let value = values.first().expect("one value token for one step");
@@ -90,7 +89,7 @@ fn placeholder_free_steps_share_tokens_across_both_processors() {
     let (plain_keywords, plain_values, plain_docstrings, plain_tables) =
         process_steps(std::slice::from_ref(&step));
     let (sub_keywords, sub_values, sub_docstrings, sub_tables) =
-        process_steps_substituted(&[step], &headers, &row).expect("substitution should succeed");
+        process_steps_substituted(&[step], &headers, &row);
 
     assert_eq!(
         plain_keywords.len(),
@@ -155,22 +154,70 @@ fn step_lines_render_present_and_absent_positions() {
 }
 
 #[test]
-fn unknown_placeholder_surfaces_compile_error_tokens() {
-    let step = step_with_content("I have <missing>", None, None);
-    let headers = ExampleHeaders::new(vec!["count".to_owned()]);
-    let row = ExampleRow::new(vec!["5".to_owned()]);
-
-    let Err(tokens) = process_steps_substituted(&[step], &headers, &row) else {
-        panic!("an unknown placeholder must fail substitution");
-    };
-
-    let rendered = tokens.to_string();
-    assert!(
-        rendered.contains("Placeholder '<missing>' not found in Examples table"),
-        "compile error should name the missing placeholder: {rendered}"
+fn undeclared_angle_bracket_text_survives_substitution() {
+    let step = step_with_content(
+        "I send <message><item><label></item></message>",
+        Some("<message><item><label></item></message>"),
+        Some(vec![vec!["<message>".to_owned(), "<label>".to_owned()]]),
     );
-    assert!(
-        rendered.contains("compile_error"),
-        "substitution failure should render a compile error: {rendered}"
+    let headers = ExampleHeaders::new(vec!["label".to_owned()]);
+    let row = ExampleRow::new(vec!["apples".to_owned()]);
+
+    let (_keywords, values, docstrings, tables) =
+        process_steps_substituted(&[step], &headers, &row);
+
+    let value = values.first().expect("one value token for one step");
+    assert_tokens(
+        value,
+        &quote! { "I send <message><item>apples</item></message>" },
+        "undeclared tags stay literal while the declared reference is substituted",
+    );
+    let docstring = docstrings
+        .first()
+        .expect("one docstring token for one step");
+    assert_tokens(
+        docstring,
+        &quote! { Some("<message><item>apples</item></message>") },
+        "docstring tags stay literal while the declared reference is substituted",
+    );
+    let table = tables.first().expect("one table token for one step");
+    assert_tokens(
+        table,
+        &quote! { Some(&[&["<message>", "apples"][..]][..]) },
+        "table cells preserve undeclared tags and substitute declared references",
+    );
+}
+
+#[test]
+fn repeated_references_substitute_each_occurrence() {
+    let step = step_with_content("<label> and <message><label>", None, None);
+    let headers = ExampleHeaders::new(vec!["label".to_owned()]);
+    let row = ExampleRow::new(vec!["x".to_owned()]);
+
+    let (_keywords, values, _docstrings, _tables) =
+        process_steps_substituted(&[step], &headers, &row);
+
+    let value = values.first().expect("one value token for one step");
+    assert_tokens(
+        value,
+        &quote! { "x and <message>x" },
+        "every occurrence of a declared reference should be substituted",
+    );
+}
+
+#[test]
+fn substituted_values_are_never_rescanned() {
+    let step = step_with_content("<first> <second>", None, None);
+    let headers = ExampleHeaders::new(vec!["first".to_owned(), "second".to_owned()]);
+    let row = ExampleRow::new(vec!["<second>".to_owned(), "x".to_owned()]);
+
+    let (_keywords, values, _docstrings, _tables) =
+        process_steps_substituted(&[step], &headers, &row);
+
+    let value = values.first().expect("one value token for one step");
+    assert_tokens(
+        value,
+        &quote! { "<second> x" },
+        "a value that looks like a later reference stays verbatim",
     );
 }

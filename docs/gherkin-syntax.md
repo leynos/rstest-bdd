@@ -221,6 +221,16 @@ different data sets.[^13] **Syntax:**
    entire scenario once for each data row in the `Examples` table, substituting
    the placeholder variables with the values from that row.[^15]
 
+A token is substituted only when its interior exactly matches a declared
+Examples header. Other angle-bracket text—XML or HTML tags, attributes, and
+generic-type-like text—is passed to the step unchanged, so payloads need no
+escaping. This matches the Cucumber pickle compiler, which interpolates
+declared headers and leaves unrelated angle-bracket text intact. An undeclared
+reference is therefore literal text rather than an error; check the Examples
+header spelling when a token stays literal. A declared header wins over markup:
+naming a header `item` makes a literal `<item>` tag indistinguishable from a
+reference, so avoid header names that collide with payload tags.
+
 ```gherkin
 Feature: Calculator Addition
   Scenario Outline: Add two numbers
@@ -240,6 +250,24 @@ Feature: Calculator Addition
 
 In this example, the scenario will run four times, testing each combination of
 numbers and expected results defined in the `Examples` table.
+
+Literal angle-bracket content works without escaping. In the outline below,
+`label` is a declared header, so `<label>` is substituted in the DocString;
+`<message>` and `<item>` are not declared, so they remain literal tags:
+
+```gherkin
+Feature: Payloads
+  Scenario Outline: Send an XML message
+    When I send the payload
+      """
+      <message><item><label></item></message>
+      """
+    Examples:
+      | label  |
+      | apples |
+```
+
+The step receives the DocString `<message><item>apples</item></message>`.
 
 ### Section 2.3: Passing complex data with `Data Tables`
 
