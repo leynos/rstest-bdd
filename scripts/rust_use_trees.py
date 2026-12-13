@@ -39,43 +39,41 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
         outside a ``use`` declaration is not an import.
     """
     root = root_prefix.removeprefix("r#")
-    for match in _USE_START.finditer(code):
-        end = code.find(";", match.end())
-        tree = code[match.end() : None if end == -1 else end]
-        if any(path[:2] == (root, "prelude") for path in _tree_paths(tree, ())):
-            return True
-    return False
+    return any(
+        path[:2] == (root, "prelude")
+        for path, _ in alias_bindings(code, declarations=_USE_START)
+    )
 
 
-def _tree_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+def imports_prelude_glob(code: str, root_prefix: str) -> bool:
     """
-    Return every leaf path of a use tree, resolved against *prefix*.
+    Return whether *code* glob-imports *root_prefix*'s prelude.
 
     Parameters
     ----------
-    tree : str
-        A use tree such as ``rstest_bdd::{prelude::*, given}``.
-    prefix : tuple[str, ...]
-        The resolved segments of the enclosing tree, if any.
+    code : str
+        Rust source with comments and literals already blanked.
+    root_prefix : str
+        The crate root the paths are written against, such as
+        ``rstest_bdd``.
 
     Returns
     -------
-    list[tuple[str, ...]]
-        Each imported path's segments. An alias is dropped, a glob contributes
-        its parent path, and a leading ``::`` resets the path to absolute. A
-        group member inherits its enclosing prefix, so a nested
-        ``support::{Thing, rstest_bdd::x}`` yields ``support::rstest_bdd::x``.
+    bool
+        ``True`` only for a glob such as ``use rstest_bdd::prelude::*;``. A
+        selective import such as ``use rstest_bdd::prelude::Slot;`` binds one
+        name, not every name the prelude exports.
     """
-    tree = tree.strip()
-    if tree.startswith("::"):
-        prefix = ()
-        tree = tree[2:].lstrip()
-    if tree.startswith("{"):
-        return _group_paths(tree, prefix)
-    return _member_paths(tree, prefix)
+    root = root_prefix.removeprefix("r#")
+    return any(
+        path[:2] == (root, "prelude") and path[-1] == "*"
+        for path, _ in alias_bindings(code, declarations=_USE_START)
+    )
 
 
-def alias_bindings(code: str) -> list[tuple[tuple[str, ...], str]]:
+def alias_bindings(
+    code: str, *, declarations: re.Pattern[str] = _BINDING_START
+) -> list[tuple[tuple[str, ...], str]]:
     """
     Return the local name every import leaf binds, with its resolved path.
 
@@ -83,6 +81,10 @@ def alias_bindings(code: str) -> list[tuple[tuple[str, ...], str]]:
     ----------
     code : str
         Rust source with comments and literals already blanked.
+    declarations : re.Pattern[str]
+        The declarations to read. The default covers ``use`` and
+        ``extern crate``; a caller interested only in imports can pass the
+        narrower use pattern.
 
     Returns
     -------
@@ -94,7 +96,7 @@ def alias_bindings(code: str) -> list[tuple[tuple[str, ...], str]]:
         ``(("support", "rstest_bdd"), "helper")``. A glob binds ``*``.
     """
     bindings: list[tuple[tuple[str, ...], str]] = []
-    for match in _BINDING_START.finditer(code):
+    for match in declarations.finditer(code):
         end = code.find(";", match.end())
         tree = code[match.end() : None if end == -1 else end]
         bindings.extend(_leaf_bindings(tree, ()))
@@ -158,57 +160,3 @@ def _named_binding(
     if name == "self":
         return [(prefix, prefix[-1])] if prefix else []
     return [((*prefix, name), name)]
-
-
-def imports_prelude_glob(code: str, root_prefix: str) -> bool:
-    """
-    Return whether *code* glob-imports *root_prefix*'s prelude.
-
-    Parameters
-    ----------
-    code : str
-        Rust source with comments and literals already blanked.
-    root_prefix : str
-        The crate root the paths are written against, such as
-        ``rstest_bdd``.
-
-    Returns
-    -------
-    bool
-        ``True`` only for a glob such as ``use rstest_bdd::prelude::*;``. A
-        selective import such as ``use rstest_bdd::prelude::Slot;`` binds one
-        name, not every name the prelude exports.
-    """
-    root = root_prefix.removeprefix("r#")
-    for match in _USE_START.finditer(code):
-        end = code.find(";", match.end())
-        tree = code[match.end() : None if end == -1 else end]
-        if any(
-            path[:2] == (root, "prelude") and path[-1] == "*"
-            for path in _tree_paths(tree, ())
-        ):
-            return True
-    return False
-
-
-def _group_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
-    """Return the leaf paths of a grouped use tree."""
-    body = group_body(tree)
-    if body is None:
-        return []
-    return [
-        path for member in group_members(body) for path in _tree_paths(member, prefix)
-    ]
-
-
-def _member_paths(tree: str, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
-    """Return the leaf paths of one ungrouped use-tree member."""
-    if tree.startswith("*"):
-        return [(*prefix, "*")]
-    match = re.match(rf"(?:r#)?({IDENTIFIER})", tree)
-    if match is None:
-        return []
-    rest = tree[match.end() :].lstrip()
-    if not rest.startswith("::"):
-        return [(*prefix, match.group(1))]
-    return _tree_paths(rest[2:], (*prefix, match.group(1)))
