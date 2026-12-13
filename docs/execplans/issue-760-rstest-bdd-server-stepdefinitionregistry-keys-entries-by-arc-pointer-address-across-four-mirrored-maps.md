@@ -146,8 +146,21 @@ policy requires.
   strengthen the displaced-entry keyword assertions, update this plan's
   progress, and correct the identity-overflow rationale. Findings 2-4 are
   repaired in the follow-up commit; finding 1 remains open on the local host.
-- [ ] (2026-12-08) Run `make test` to completion locally and obtain clear
-  reassessments for the repaired head before readiness and merge.
+- [x] (2026-12-12T20:33Z) Rebased onto `origin/main` at `28206df23`, which
+  includes #1043 (`test: cache the CLI fixture graph for timed tests (#1039)`),
+  the merged fix for local issue #1039. The rebase applied cleanly with no
+  conflicts; the five task commits are now `f0cf36f5b`, `157e8e176`,
+  `1da09e3c9`, `2771e11e6` and `706ba8056`.
+- [x] (2026-12-12T20:39Z) `make check-fmt` passes on the rebased head.
+- [x] (2026-12-13T00:13Z) `make lint` passes on the rebased head (Clippy,
+  rustdoc, the Whitaker suite, Python linters, and scripts).
+- [x] (2026-12-13T14:36Z) `make prepare-nested-fixtures` passes 7/7 in a
+  dedicated isolated worktree (`/tmp/issue760-live-nx2tzC`, 14,786 s). The
+  earlier preparation timeouts are lock contention from other agents' work and
+  from this worktree's cold trees, not defects.
+- [ ] (2026-12-13) Complete the literal `make test` in a tree whose fallback
+  target is warm enough for `cargo-bdd::cli::nested_target`'s 180 s period, and
+  obtain clear reassessments for the rebased head before readiness and merge.
 
 ## Surprises & discoveries
 
@@ -180,6 +193,18 @@ policy requires.
   --bin step_return_dispatch_lint_clean`
   in `crates/rstest-bdd`; and trybuild's exact `cargo check --bins` command
   for the `target/tests/trybuild/rstest-bdd-server` project.
+- After the rebase, a different environment-bound test became the last
+  failure:
+  `cargo-bdd::cli::nested_target::an_absent_target_falls_back_to_the_workspace_target`.
+  It deliberately removes `CARGO_TARGET_DIR`, so its nested build resolves the
+  workspace `target/` and writes into the *default* target tree — not the
+  `CARGO_TARGET_DIR` tree every other gate uses. Under nextest's 180 s
+  `cargo-bdd::cli` period that cold build is killed unless the default tree is
+  already warm; the same command takes 2.7 s when warm. This is a distinct
+  environment condition from the #1043 graph cache, which only covers the
+  fixture's resolution evidence. A longer, isolated `make test` run (standalone
+  clone, own target, the Artifacts-step `cargo clean -p` disabled) is the
+  accurate way to complete the literal gate.
 - The first hosted head failed `make check-fmt` only because edits to this plan
   were made after the last `mdtablefix` check. Markdown lint alone does not
   reflow prose, so both `mdtablefix --check` and `markdownlint` must run after
