@@ -235,6 +235,7 @@ The following public items are new and optional:
   `handlers::util::position_to_byte_offset` for cached conversions.
 - `util::MAX_LINE_INDEX_SOURCE_LEN` for the size boundary.
 - `ServerState::remove_feature_index` for dropping a stale feature index.
+
 ## 5. Stop stripping doc string media types by hand
 
 Gherkin lets a doc string name its media type after the opening delimiter, as in
