@@ -230,36 +230,29 @@ class SourceScanner:
     def _consume_documentation(self) -> bool:
         """Consume a doc comment, line comment, or attribute line."""
         original = self.lines[self.index].strip()
+        if self.index in self.literal_lines:
+            # A doc-looking line inside a string literal is literal text, not
+            # documentation for the next item.
+            self.index += 1
+            return True
         if is_outer_block_doc(original):
             return self._consume_block_docs()
-        if self._consumes_opaque_line():
+        if self._is_comment_content():
+            # A doc-looking line continuing an ordinary block comment is
+            # comment content, not documentation for the next item.
             self.index += 1
             return True
-        masked = self._masked_line().strip()
         if original.startswith("///"):
             self.docs.append(original[3:])
-            self.index += 1
-            return True
         if original.startswith("//"):
             self.index += 1
             return True
-        if masked.startswith("#["):
+        if self._masked_line().strip().startswith("#["):
             return self._consume_attribute()
         return False
 
-    def _consumes_opaque_line(self) -> bool:
-        """Return ``True`` when the line's content begins inside a span.
-
-        A ``///``-looking line inside a string literal or an ordinary block
-        comment is span content, not documentation for the next item.
-
-        Returns
-        -------
-        bool
-            Whether the current line belongs to a literal or a block comment.
-        """
-        if self.index in self.literal_lines:
-            return True
+    def _is_comment_content(self) -> bool:
+        """Return whether the line is a non-blank line inside a block comment."""
         return self.index in self.comment_lines and not self._masked_line().strip()
 
     def _consume_block_docs(self) -> bool:
@@ -274,10 +267,11 @@ class SourceScanner:
         start = self.index
         masked_lines, self.index = collect_until(self.masked, start, "]")
         original_lines = self.lines[start : self.index]
-        masked = " ".join(masked_lines)
+        masked = "\n".join(masked_lines)
+        original = "\n".join(original_lines)
         self.attributes.extend(masked_lines)
-        self.docs.extend(doc_lines_from_attribute(" ".join(original_lines), masked))
-        remainder = after_attribute(masked).strip()
+        self.docs.extend(doc_lines_from_attribute(original, masked))
+        remainder = after_attribute(original).strip()
         if _is_inline_item(remainder):
             self._scan_inline_item(remainder)
             self.docs = []

@@ -129,6 +129,41 @@ pub use api::*;
     )
 
 
+def test_public_api_functions_keeps_crate_namespaces_separate(tmp_path: Path) -> None:
+    """Two crates that export the same name are both checked."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/alpha/src/lib.rs": "/// Alpha.\npub fn run() {}\n",
+            "crates/beta/src/lib.rs": "/// Beta.\npub fn run() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert sorted(item.path.parent.parent.name for item in items) == [
+        "alpha",
+        "beta",
+    ], f"one crate's run hid the other's: {[(i.path, i.name) for i in items]}"
+
+
+def test_public_api_functions_uses_a_root_alias_name(tmp_path: Path) -> None:
+    """A root alias exports under the alias, not the definition's name."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": ("pub mod api;\npub use api::run as execute;\n"),
+            "crates/demo/src/api.rs": "/// Run.\npub fn run() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [item.name for item in items] == ["run"], (
+        f"the aliased definition should be reached: {[i.name for i in items]}"
+    )
+
+
 def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
     """A comment, even one containing a semicolon, is whitespace in a use tree."""
     write_tree(

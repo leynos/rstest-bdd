@@ -210,30 +210,39 @@ def _extend_from_reexport(
 def public_api_functions(root: Path) -> list[FunctionItem]:
     """Collect the public API functions defined or re-exported at crate roots.
 
-    A crate root exports one definition per name. A locally defined name takes
-    precedence over a glob import of the same name, so local definitions are
-    collected first and later re-exports fill only the names still unclaimed.
+    Each crate root has its own export namespace, and within it a locally
+    defined name takes precedence over a glob import of the same name. Crates
+    are therefore collected separately and their results concatenated, so a
+    documented `run` in one crate cannot stand in for an undocumented `run` in
+    another.
 
     Returns
     -------
     list[FunctionItem]
-        One item per exported name across every crate root beneath *root*.
+        One item per exported name at each crate root beneath *root*.
     """
-    items: dict[str, FunctionItem] = {}
+    exported: list[FunctionItem] = []
     for lib_file in sorted(root.glob(f"{CRATES_DIR}/*/src/{LIB_FILE_NAME}")):
-        crate_src = lib_file.parent
-        functions, reexports = parse_source(lib_file)
-        for item in functions:
-            _insert(items, item)
-        for reexport in reexports:
-            _collect_reexport(crate_src, reexport, items)
-    return list(items.values())
+        exported.extend(_crate_exports(lib_file))
+    return exported
+
+
+def _crate_exports(lib_file: Path) -> list[FunctionItem]:
+    """Collect one crate root's exported functions, keyed by exported name."""
+    crate_src = lib_file.parent
+    functions, reexports = parse_source(lib_file)
+    names: dict[str, FunctionItem] = {}
+    for item in functions:
+        _insert(names, item.name, item)
+    for reexport in reexports:
+        _collect_reexport(crate_src, reexport, names)
+    return list(names.values())
 
 
 def _collect_reexport(
     crate_src: Path,
     reexport: ReExport,
-    items: dict[str, FunctionItem],
+    names: dict[str, FunctionItem],
 ) -> None:
     """Add the functions reached through one crate-root re-export."""
     if reexport.is_hidden:
@@ -243,17 +252,19 @@ def _collect_reexport(
         return
     if reexport.target.name == "*":
         for item in glob_functions(crate_src, module):
-            _insert(items, item)
+            _insert(names, item.name, item)
         return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None:
-        _insert(items, item)
+        _insert(names, reexport.target.alias or item.name, item)
 
 
-def _insert(items: dict[str, FunctionItem], item: FunctionItem) -> None:
-    """Claim *item*'s name unless the root already exports that name."""
+def _insert(
+    names: dict[str, FunctionItem], exported_name: str, item: FunctionItem
+) -> None:
+    """Claim *exported_name* unless the root already exports that name."""
     if not item.is_hidden:
-        items.setdefault(item.name, item)
+        names.setdefault(exported_name, item)
 
 
 def identify(root: Path, item: FunctionItem) -> str:
