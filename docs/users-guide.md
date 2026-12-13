@@ -4558,7 +4558,7 @@ three amigos in the specification process.
 [gherkin-syntax]: https://github.com/leynos/rstest-bdd/blob/main/docs/gherkin-syntax.md#section-12-the-anatomy-of-a-feature-file
 [migration-async-patterns]: https://github.com/leynos/rstest-bdd/blob/main/docs/cucumber-rs-migration-and-async-patterns.md
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md
-[docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#4-stop-stripping-doc-string-media-types-by-hand
+[docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#5-stop-stripping-doc-string-media-types-by-hand
 [rstest-bdd-design]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics
