@@ -36,9 +36,6 @@ impl Spawned {
     /// Poll the child without blocking.
     pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.0.try_wait() }
 
-    /// Nothing to drain without the tree feature; a plain child has no job.
-    pub(super) fn drain_job_notifications(&mut self) -> io::Result<()> { Ok(()) }
-
     /// Kill the direct child and reap it within a bound.
     ///
     /// The reap is polled, not waited for, so a child that does not exit cannot
