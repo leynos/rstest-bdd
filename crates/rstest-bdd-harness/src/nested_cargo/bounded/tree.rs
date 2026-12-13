@@ -76,24 +76,20 @@ impl Spawned {
         self.0.inner_mut().try_wait()
     }
 
-    /// Consume the Windows job-notification queue, reporting any failure.
+    /// Consume the job-notification queue, reporting any failure.
     ///
-    /// Not every platform has a queue to drain, so off Windows this is a
-    /// no-op that cannot fail. On Windows, `process-wrap` posts a notification
-    /// per process start and exit onto the job's completion port; polling the
-    /// wrapper consumes them, so a long build cannot grow the queue without
-    /// bound. This is a command with a side effect, and its error is returned
-    /// rather than discarded: the polling caller in `bounded` owns the
-    /// decision about what a bookkeeping failure means for the command.
+    /// Only Windows has the queue: `process-wrap` posts a notification per
+    /// process start and exit onto the job's completion port, and polling the
+    /// wrapper consumes them so a long build cannot grow the queue without
+    /// bound. Unix has a process group and no such port, so this method does
+    /// not exist there and neither does its call site in `bounded`.
+    ///
+    /// This is a command with a side effect, and its error is returned rather
+    /// than discarded: the polling caller owns the decision about what a
+    /// bookkeeping failure means for the command.
+    #[cfg(windows)]
     pub(super) fn drain_job_notifications(&mut self) -> io::Result<()> {
-        #[cfg(windows)]
-        {
-            self.0.try_wait().map(|_status| ())
-        }
-        #[cfg(not(windows))]
-        {
-            Ok(())
-        }
+        self.0.try_wait().map(|_status| ())
     }
 
     /// End the child and its descendants, then reap the direct child within

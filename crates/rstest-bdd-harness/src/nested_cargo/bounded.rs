@@ -156,6 +156,7 @@ enum Outcome {
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
+        #[cfg(windows)]
         if let Err(err) = child.drain_job_notifications() {
             tracing::warn!(
                 error = %err,
