@@ -3020,8 +3020,8 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   run through `make test-workflow-contracts` — enforce this contract, including
   a Hypothesis test that executes the push step against generated hostile ref
   names.
-- The mutation lane pre-fetches standalone fixture dependencies with
-  `make prefetch-fixture-deps`, which runs
+- The mutation lane, and every CI lane before its test step, pre-fetches
+  standalone fixture dependencies with `make prefetch-fixture-deps`, which runs
   `scripts/check_fixture_lockfiles.py --fetch`: that mode runs `cargo fetch
   --locked --manifest-path <fixture>/Cargo.toml` for every discovered fixture,
   filling `~/.cargo/registry` from the committed lockfile without building
