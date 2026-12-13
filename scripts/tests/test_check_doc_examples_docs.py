@@ -9,10 +9,24 @@ detection and surface collection live in ``test_check_doc_examples.py`` and
 
 import typing as typ
 
+import pytest
 from doc_examples_parsing import has_fenced_example, parse_source
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
+
+
+def assert_leading_item_has_no_docs(root: Path, text: str) -> None:
+    """Write *text* as ``lib.rs`` and assert its first item has no docs."""
+    source = root / "lib.rs"
+    source.write_text(text)
+
+    functions, _ = parse_source(source)
+
+    assert len(functions) == 1, f"expected one item, got {[f.name for f in functions]}"
+    assert functions[0].docs == (), (
+        f"comment content must not document the item: {functions[0].docs}"
+    )
 
 
 def test_parse_source_reads_a_doc_block_attribute(tmp_path: Path) -> None:
@@ -164,50 +178,25 @@ pub fn exposed() {}
     )
 
 
-def test_parse_source_ignores_a_triple_star_comment(tmp_path: Path) -> None:
-    """``/*** ... */`` is an ordinary comment, not documentation."""
-    source = tmp_path / "lib.rs"
-    source.write_text(
-        """\
-/***
- * ```
- * undocumented();
- * ```
- */
-pub fn undocumented() {}
-"""
-    )
-
-    functions, _ = parse_source(source)
-
-    assert functions[0].docs == (), (
-        f"a /*** comment must not document the item: {functions[0].docs}"
-    )
-
-
-def test_parse_source_ignores_a_doc_lookalike_nested_in_a_comment(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(
+            "/***\n * ```\n * undocumented();\n * ```\n */\npub fn undocumented() {}\n",
+            id="triple-star",
+        ),
+        pytest.param(
+            "/* an ordinary comment\n/**\n * ```\n * undocumented();\n"
+            " * ```\n */\n*/\npub fn undocumented() {}\n",
+            id="nested-lookalike",
+        ),
+    ],
+)
+def test_parse_source_ignores_a_comment_doc_lookalike(
+    tmp_path: Path, text: str
 ) -> None:
-    """A ``/**`` inside an ordinary block comment does not document the item."""
-    source = tmp_path / "lib.rs"
-    source.write_text(
-        """\
-/* an ordinary comment
-/**
- * ```
- * undocumented();
- * ```
- */
-*/
-pub fn undocumented() {}
-"""
-    )
-
-    functions, _ = parse_source(source)
-
-    assert functions[0].docs == (), (
-        f"a nested doc lookalike must not document the item: {functions[0].docs}"
-    )
+    """A comment's doc lookalike is not documentation for the following item."""
+    assert_leading_item_has_no_docs(tmp_path, text)
 
 
 def test_parse_source_scans_an_item_after_a_block_doc_close(
