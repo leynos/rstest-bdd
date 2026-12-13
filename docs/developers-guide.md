@@ -329,7 +329,11 @@ required by coverage.
 The v0.6 maintenance branch pins Rust 1.100 in `rust-toolchain.toml` and in
 the CI matrix, rather than following `stable`, so that a later Clippy release
 cannot fail the lint gate on code the patch release does not change. The
-declared `rust-version` of each crate remains the supported floor.
+declared `rust-version` of each crate remains the supported floor. The `msrv`
+job checks that floor on pull requests and manual runs with
+`cargo +1.88.0 check --locked --workspace --lib --bins`, so the committed
+lockfile must keep resolving on Rust 1.88; it covers libraries and binaries
+only, because the development dependencies need a newer compiler.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in

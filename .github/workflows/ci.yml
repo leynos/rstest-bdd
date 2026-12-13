@@ -854,3 +854,31 @@ jobs:
             cat sccache-stats.txt
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  msrv:
+    # The declared `rust-version`, exercised by a check and nothing more: no
+    # tests, no lints, no formatter. Every crate on the v0.6 line declares
+    # 1.88, so there is one leg. Libraries and binaries only: the
+    # dev-dependencies need a newer compiler than the published crates do.
+    # `--locked` keeps the committed lockfile resolvable at the floor.
+    # GitHub-hosted: a check takes a few minutes and needs no Ubicloud cache.
+    name: MSRV (Rust 1.88.0)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+      - name: Setup Rust at the declared MSRV
+        uses: leynos/shared-actions/.github/actions/setup-rust@6b5cdc2d4c0bb72cafd5a66d24d248ac25827db9
+        with:
+          toolchain: '1.88.0'
+          cache-provider: external
+          use-sccache: 'false'
+      - name: Check at the MSRV
+        run: cargo +1.88.0 check --locked --workspace --lib --bins
