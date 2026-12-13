@@ -137,6 +137,11 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   block comments; and a crate-root definition shadows a glob import of the same
   name, so each exported name is counted once. New tests and a literal-line
   property test bring the checker suite to 67 tests.
+- [x] 2026-12-13: split `_decode` to clear a CodeScene "Bumpy Road Ahead"
+  failure on the previous head; all changed Python files score 10.0 under
+  `cs review`. CI on `dfb6269ce` is green, including CodeScene. Both Codex
+  inline threads were answered and resolved, and `gh pr checks --required`
+  passes with `mergeStateStatus` `CLEAN`.
 - [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
