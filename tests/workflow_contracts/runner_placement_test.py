@@ -39,7 +39,7 @@ from workflow_support import (
 EXPECTED_BUILD_MATRIX = [
     {
         "os": UBICLOUD_LINUX_LABEL,
-        "rust-toolchain": "stable",
+        "rust-toolchain": "1.100",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -48,7 +48,7 @@ EXPECTED_BUILD_MATRIX = [
     },
     {
         "os": GITHUB_HOSTED_WINDOWS,
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
+        "rust-toolchain": "1.100-x86_64-pc-windows-msvc",
         "coverage": True,
         "features": "",
         "with-default-features": True,
@@ -57,7 +57,7 @@ EXPECTED_BUILD_MATRIX = [
     },
     {
         "os": GITHUB_HOSTED_WINDOWS,
-        "rust-toolchain": "stable-x86_64-pc-windows-msvc",
+        "rust-toolchain": "1.100-x86_64-pc-windows-msvc",
         "coverage": True,
         "features": "strict-compile-time-validation",
         "with-default-features": False,
@@ -156,8 +156,8 @@ def test_linux_coverage_is_the_only_linux_test_execution() -> None:
 def test_shared_cache_keys_name_the_pinned_default_toolchain() -> None:
     """The Linux lanes request the toolchain that rust-toolchain.toml pins."""
     toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
-    assert 'channel = "stable"' in toolchain, (
-        "the Linux lanes request 'stable' explicitly; the cache keys and the "
+    assert 'channel = "1.100"' in toolchain, (
+        "the Linux lanes request '1.100' explicitly; the cache keys and the "
         "pinned channel must not disagree"
     )
 

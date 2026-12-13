@@ -322,9 +322,14 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
 but not GNU Make, which `make publish-check` needs on every lane, so the
 Windows lane installs it before anything else. The matrix pins
-`stable-x86_64-pc-windows-msvc`; relying on the runner's default Rust host can
+`1.100-x86_64-pc-windows-msvc`; relying on the runner's default Rust host can
 select the GNU toolchain, whose distribution lacks the profiler runtime
 required by coverage.
+
+The v0.6 maintenance branch pins Rust 1.100 in `rust-toolchain.toml` and in
+the CI matrix, rather than following `stable`, so that a later Clippy release
+cannot fail the lint gate on code the patch release does not change. The
+declared `rust-version` of each crate remains the supported floor.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in

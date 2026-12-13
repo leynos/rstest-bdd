@@ -61,14 +61,14 @@ jobs:
       matrix:
         include:
           - os: ubicloud-standard-2
-            rust-toolchain: stable
+            rust-toolchain: '1.100'
             coverage: true
             features: ''
             with-default-features: true
             tools: true
             use-nextest: true
           - os: windows-latest
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: 1.100-x86_64-pc-windows-msvc
             coverage: true
             features: ''
             with-default-features: true
@@ -77,7 +77,7 @@ jobs:
             # rust-lang/cargo#15744 and nextest-rs/nextest#2463.
             use-nextest: false
           - os: windows-latest
-            rust-toolchain: stable-x86_64-pc-windows-msvc
+            rust-toolchain: 1.100-x86_64-pc-windows-msvc
             coverage: true
             features: strict-compile-time-validation
             with-default-features: false
