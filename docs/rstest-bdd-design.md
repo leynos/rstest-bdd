@@ -3994,24 +3994,29 @@ before the token changes the common prefix), so steps receive the annotation
 followed by the body with much of its source indentation.
 
 Rstest-bdd therefore normalizes the feature source before parsing:
-`parsing::feature::docstring::strip_media_type_from_source` removes the
-annotation from a docstring delimiter line when the text after the delimiter is
-a single media-type token (starting with an ASCII alphanumeric, then ASCII
-alphanumerics plus `.+-_/`, optionally followed by `;` parameters; everything
-after the first `;` is removed without validating the parameters). `gherkin`
-then parses the same input it would see for a bare delimiter and applies its
-own dedent to the original body whitespace, so the result is byte-identical,
-including whitespace-only lines whose content influenced that dedent. Only the
-delimiter line of a multiline docstring is rewritten: a token on its own body
-line remains content, and a same-line docstring such as `"""json"""` is content
-as well (`json`), matching `gherkin`'s parse of the same-line form.
+`parsing::feature::docstring::strip_media_type_from_source` parses the original
+source once to locate the docstring openers, so invalid original Gherkin fails
+there, before any rewrite, and the rewrite cannot repair it. It then removes
+the annotation from a docstring delimiter line when the text after the
+delimiter is a single media-type token (starting with an ASCII alphanumeric,
+then ASCII alphanumerics plus `.+-_/`, optionally followed by `;` parameters;
+everything after the first `;` is removed without validating the parameters).
+`gherkin` then parses the same input it would see for a bare delimiter and
+applies its own dedent to the original body whitespace, so the result is
+byte-identical, including whitespace-only lines whose content influenced that
+dedent. Only the delimiter line of a multiline docstring is rewritten: a token
+on its own body line remains content, and a same-line docstring such as
+`"""json"""` is content as well (`json`), matching `gherkin`'s parse of the
+same-line form.
 
 Normalizing the already-parsed value is not equivalent: `gherkin` has already
 emptied whitespace-only lines, so a second dedent cannot reproduce the prefix
 the parser computed from their original content. The rewrite returns the parser
 error rather than a silently unchanged string; the loader maps it to the
 diagnostic that names the feature file, after running the Examples validation
-over the original source. That validation is compiled only under the
+over the original source. When that validation fails, the loader returns the
+validation error instead of the path-bearing parse diagnostic, so the more
+specific message wins. The validation is compiled only under the
 `compile-time-validation` feature, which the crate's development dependency
 enables for the macro test suite.
 

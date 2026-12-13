@@ -3551,11 +3551,14 @@ conflict messages and spans in both argument orders.
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
 (`"""json`, ```` ```application/json ````) as the first content line, at column
 zero, so its dedent usually removes little or nothing.
-`parsing::feature::docstring::strip_media_type_from_source` rewrites the
-feature source before `gherkin` parses it, removing the annotation from the
-delimiter line. The parser then sees the same input as a bare docstring and
-applies its own dedent to the original body whitespace, so an annotated
-docstring is byte-identical to the same docstring with a bare delimiter.
+`parsing::feature::docstring::strip_media_type_from_source` parses the original
+source once to locate the docstring openers, then rewrites the source before
+the loader's own `Feature::parse`, removing the annotation from the delimiter
+line. The final parse sees the same input as a bare docstring and applies its
+own dedent to the original body whitespace, so an annotated docstring is
+byte-identical to the same docstring with a bare delimiter. The rewrite cannot
+repair invalid Gherkin: a rejection during the leading parse is returned
+unchanged, before any line is rewritten.
 
 - **Ownership:** `strip_media_type_from_source` and its private helpers live in
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`. The module is
