@@ -87,6 +87,18 @@ before each `Scenario` in a feature file, enabling shared setup across
 scenarios. Advanced constructs such as data tables and doc strings provide
 structured or free‑form arguments to steps.
 
+In a Scenario Outline, a `<name>` token in step text, doc strings, and data
+table cells is a placeholder only when `name` is a column header of the
+outline's `Examples` table; it is then replaced by that column's value for the
+row. Every occurrence of a declared placeholder is replaced. Any other
+angle-bracket text, such as XML markup or a generic type, is literal and
+reaches the step unchanged, so no escaping is needed to carry
+`<message><label></message>` when only `label` is a column. Values are inserted
+once and never rescanned, so a value that itself looks like a placeholder, such
+as `<none>`, reaches the step verbatim. Because an undeclared token is valid
+literal text, a misspelt placeholder is not a compile error; the language
+server's `example-column-missing` warning reports such tokens in the editor.
+
 ### Example feature file
 
 ```gherkin
@@ -3249,10 +3261,12 @@ offending attributes is omitted.
   one, a warning diagnostic is published on the doc string in the feature file.
 
 - **Missing Examples column** (`example-column-missing`): When a step in a
-  Scenario Outline uses a placeholder (e.g., `<count>`) that has no matching
-  column header in the Examples table, a warning diagnostic is published on the
-  step that references the undefined placeholder. The message lists the
-  available columns to help identify typos or missing data.
+  Scenario Outline uses a placeholder-shaped token (e.g., `<count>`) that has
+  no matching column header in the Examples table, a warning diagnostic is
+  published on the step that holds the token. The message lists the available
+  columns to help identify typos or missing data. The macros treat such a token
+  as literal text, so the warning is advisory: it also appears for intentional
+  markup such as `<message>`.
 
 - **Surplus Examples column** (`example-column-surplus`): When an Examples
   table includes a column header that is not referenced by any `<placeholder>`

@@ -1,0 +1,7 @@
+error: Malformed Examples table: row 2 has 2 columns, expected 3
+ --> tests/fixtures_macros/outline_missing_column.rs:6:1
+  |
+6 | #[scenario(path = "../features/macros/outline_missing_column.feature")]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

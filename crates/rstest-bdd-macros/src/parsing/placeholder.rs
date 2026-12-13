@@ -4,17 +4,22 @@
 //! Gherkin step text with values from an Examples table row. This enables the
 //! cucumber-rs-style parameterization where `Given I have <count> items` with
 //! an Examples row `| count | = | 5 |` becomes `Given I have 5 items`.
+//!
+//! Only a token that names a declared Examples column is a placeholder. Any
+//! other angle-bracket text, such as XML or a generic type, is literal and is
+//! left untouched, matching the Cucumber pickle compiler.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
-use thiserror::Error;
 
-/// Regex pattern matching `<placeholder>` tokens in step text.
+/// Regex pattern matching text shaped like a `<placeholder>` token.
 ///
-/// Captures the placeholder name without the angle brackets, including spaces
-/// and punctuation commonly used in Gherkin Examples headers.
-pub(crate) static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| {
+/// Captures the name without the angle brackets, including spaces and
+/// punctuation commonly used in Gherkin Examples headers. A match says only
+/// that the text *could* hold a placeholder; whether it does depends on the
+/// declared Examples columns, which [`substitute_placeholders`] consults.
+static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| {
     // Safe: The regex pattern is a compile-time constant and is valid.
     let Ok(regex) = Regex::new(r"<([^>\s][^>]*)>") else {
         unreachable!("placeholder regex is valid");
@@ -22,25 +27,15 @@ pub(crate) static PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| {
     regex
 });
 
-/// Error returned when a placeholder references a non-existent column.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error(
-    "Placeholder '<{placeholder}>' not found in Examples table. Available columns: \
-     [{available_columns_display}]"
-)]
-pub struct PlaceholderError {
-    /// The placeholder name that was not found.
-    pub placeholder: String,
-    /// The available column headers in the Examples table.
-    pub available_columns: Vec<String>,
-    /// Stores the internal `available_columns_display` value.
-    available_columns_display: String,
-}
-
 /// Substitutes `<placeholder>` tokens in text with values from an Examples row.
 ///
-/// Each placeholder token (e.g., `<count>`) is replaced with the corresponding
-/// value from the row, matched by column header name.
+/// A token is a placeholder only when the text between `<` and the next `>`
+/// is exactly a declared column header; it is then replaced by that column's
+/// value in `row`. Every other `<...>` sequence is literal text and is copied
+/// unchanged, so markup such as `<message>` survives when no `message` column
+/// exists. The text is scanned once, left to right, and inserted values are
+/// never rescanned: a value that itself looks like a placeholder (for example
+/// a cell holding `<b>`) reaches the step verbatim.
 ///
 /// # Arguments
 ///
@@ -50,60 +45,97 @@ pub struct PlaceholderError {
 ///
 /// # Returns
 ///
-/// The text with all placeholders substituted, or an error if any placeholder
-/// references a column that doesn't exist in the headers.
+/// The text with every declared placeholder substituted.
+///
+/// # Panics
+///
+/// Panics when `row` is shorter than `headers`; the outline parser guarantees
+/// they are aligned, so a mismatch is a parsing bug.
 ///
 /// # Examples
 ///
 /// ```ignore
-/// let text = "I have <count> <item>";
+/// let text = "<note>I have <count> <item></note>";
 /// let headers = vec!["count".to_string(), "item".to_string()];
-/// let row = vec!["5".to_string(), "apples".to_string()];
-/// let result = substitute_placeholders(text, &headers, &row);
-/// assert_eq!(result.unwrap(), "I have 5 apples");
+/// let row = vec!["5".to_string(), "<count>".to_string()];
+/// assert_eq!(
+///     substitute_placeholders(text, &headers, &row),
+///     "<note>I have 5 <count></note>",
+///     "declared columns are substituted once; other markup is literal",
+/// );
 /// ```
-pub fn substitute_placeholders(
-    text: &str,
-    headers: &[String],
-    row: &[String],
-) -> Result<String, PlaceholderError> {
-    let mut result = text.to_owned();
+pub fn substitute_placeholders(text: &str, headers: &[String], row: &[String]) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
 
-    for cap in PLACEHOLDER_RE.captures_iter(text) {
-        // Safe: capture group 0 always exists for a successful match.
-        let Some(full_match) = cap.get(0) else {
-            continue;
-        };
-        let placeholder = &cap[1];
-
-        let idx = headers
-            .iter()
-            .position(|h| h == placeholder)
-            .ok_or_else(|| PlaceholderError {
-                placeholder: placeholder.to_owned(),
-                available_columns: headers.to_vec(),
-                available_columns_display: headers.join(", "),
-            })?;
-
-        // Invariant: headers and row must have equal length; panic if violated.
-        let Some(value) = row.get(idx) else {
-            panic!("row length must match headers length; this indicates a parsing bug");
-        };
-        result = result.replace(full_match.as_str(), value);
+    while let Some(open) = rest.find('<') {
+        let (literal, candidate) = rest.split_at(open);
+        result.push_str(literal);
+        if let Some((value, token_len)) = declared_placeholder_at(candidate, headers, row) {
+            result.push_str(value);
+            rest = candidate.get(token_len..).unwrap_or_default();
+        } else {
+            // Not a declared placeholder: keep the bracket and resume just
+            // after it, so a later `<` in the same span is still considered.
+            result.push('<');
+            rest = candidate.get(1..).unwrap_or_default();
+        }
     }
 
-    Ok(result)
+    result.push_str(rest);
+    result
 }
 
-/// Checks if a text contains any placeholder tokens.
+/// Resolves a declared placeholder token at the start of `candidate`.
+///
+/// `candidate` must begin with `<`. Returns the row value for the named
+/// column and the byte length of the whole `<name>` token, or `None` when the
+/// text up to the next `>` does not name a declared column.
+///
+/// Scope: private to this module and called only by
+/// [`substitute_placeholders`], which owns the single-pass scan.
+fn declared_placeholder_at<'a>(
+    candidate: &str,
+    headers: &[String],
+    row: &'a [String],
+) -> Option<(&'a str, usize)> {
+    let after_open = candidate.strip_prefix('<')?;
+    let close = after_open.find('>')?;
+    let name = after_open.get(..close)?;
+    if !is_placeholder_name(name) {
+        return None;
+    }
+    let index = headers.iter().position(|header| header == name)?;
+
+    // Invariant: headers and row must have equal length; panic if violated.
+    let Some(value) = row.get(index) else {
+        panic!("row length must match headers length; this indicates a parsing bug");
+    };
+    // The token spans both brackets and the name between them.
+    Some((value, name.len() + 2))
+}
+
+/// Returns whether `name` has the shape of a placeholder name.
+///
+/// A name is non-empty and does not begin with whitespace, so `<>` and
+/// `< count>` stay literal even if an Examples header is empty or padded.
+fn is_placeholder_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|first| !first.is_whitespace())
+}
+
+/// Checks if a text contains any placeholder-shaped tokens.
 ///
 /// Returns `true` if the text contains at least one `<placeholder>` pattern.
+/// This is a superset of the tokens [`substitute_placeholders`] replaces: it
+/// does not know the declared columns, so it also reports literal markup.
 pub fn contains_placeholders(text: &str) -> bool { PLACEHOLDER_RE.is_match(text) }
 
-/// Extracts all placeholder names from a text.
+/// Extracts all placeholder-shaped names from a text.
 ///
-/// Returns a vector of placeholder names (without angle brackets) found in the
-/// text, preserving the order of first occurrence.
+/// Returns a vector of names (without angle brackets) found in the text,
+/// preserving the order of first occurrence.
 #[cfg(test)]
 fn extract_placeholder_names(text: &str) -> Vec<String> {
     PLACEHOLDER_RE
@@ -113,115 +145,5 @@ fn extract_placeholder_names(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for parsing placeholder syntax.
-
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    #[case(
-        "I have <count> items",
-        vec!["count".to_owned()],
-        vec!["5".to_owned()],
-        "I have 5 items"
-    )]
-    #[case(
-        "I have <count> <item>",
-        vec!["count".to_owned(), "item".to_owned()],
-        vec!["5".to_owned(), "apples".to_owned()],
-        "I have 5 apples"
-    )]
-    #[case(
-        "<val> plus <val> equals double <val>",
-        vec!["val".to_owned()],
-        vec!["3".to_owned()],
-        "3 plus 3 equals double 3"
-    )]
-    #[case(
-        "I have 5 items",
-        vec!["count".to_owned()],
-        vec!["10".to_owned()],
-        "I have 5 items"
-    )]
-    #[case(
-        "I have <count> items",
-        vec!["count".to_owned()],
-        vec![String::new()],
-        "I have  items"
-    )]
-    fn substitute_placeholders_cases(
-        #[case] text: &str,
-        #[case] headers: Vec<String>,
-        #[case] row: Vec<String>,
-        #[case] expected: &str,
-    ) {
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, expected);
-    }
-
-    #[test]
-    fn error_on_undefined_placeholder() {
-        let text = "I have <undefined> items";
-        let headers = vec!["count".to_owned()];
-        let row = vec!["5".to_owned()];
-
-        let Err(err) = substitute_placeholders(text, &headers, &row) else {
-            panic!("undefined placeholder should fail substitution");
-        };
-        assert_eq!(err.placeholder, "undefined");
-        assert_eq!(err.available_columns, vec!["count".to_owned()]);
-    }
-
-    #[test]
-    fn placeholder_with_underscores() {
-        let text = "The <user_name> has <item_count> items";
-        let headers = vec!["user_name".to_owned(), "item_count".to_owned()];
-        let row = vec!["Alice".to_owned(), "42".to_owned()];
-
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, "The Alice has 42 items");
-    }
-
-    #[test]
-    fn placeholder_with_spaces_and_hyphens() {
-        let text = "The <start count> includes <item-id>";
-        let headers = vec!["start count".to_owned(), "item-id".to_owned()];
-        let row = vec!["3".to_owned(), "apples".to_owned()];
-
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, "The 3 includes apples");
-    }
-
-    #[test]
-    fn contains_placeholders_returns_true() {
-        assert!(contains_placeholders("I have <count> items"));
-        assert!(contains_placeholders("<a> and <b>"));
-    }
-
-    #[test]
-    fn contains_placeholders_returns_false() {
-        assert!(!contains_placeholders("I have 5 items"));
-        assert!(!contains_placeholders("No placeholders here"));
-        assert!(!contains_placeholders("Angle brackets < > without names"));
-    }
-
-    #[test]
-    fn extract_placeholder_names_finds_all() {
-        let names = extract_placeholder_names("I have <count> <item> and <count> more");
-        assert_eq!(names, vec!["count", "item", "count"]);
-    }
-
-    #[test]
-    fn extract_placeholder_names_empty_when_none() {
-        let names = extract_placeholder_names("No placeholders here");
-        assert!(names.is_empty());
-    }
-}
+#[path = "placeholder/tests.rs"]
+mod tests;

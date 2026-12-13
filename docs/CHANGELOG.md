@@ -29,6 +29,19 @@ the v0.6.0 release.
   longer ceilings and makes `make test` run it first; the timed suite and the
   default `make test` route are unchanged. This is contributor tooling and
   changes no published crate.
+- Scenario Outline substitution now treats only the Examples table's column
+  headers as placeholders. Any other angle-bracket text in step text, doc
+  strings and data-table cells, such as `<message>` or `Vec<T>`, is literal and
+  reaches the step unchanged. Substitution is a single pass: every occurrence
+  of a declared placeholder is replaced, and an inserted value is never
+  rescanned, so an Examples value such as `<second>` arrives verbatim even when
+  `second` is also a column.
+- **Changed diagnostic:** an undeclared `<name>` token in an outline step is no
+  longer a compile error (`Placeholder '<name>' not found in Examples table`).
+  A misspelt placeholder now reaches the step as literal text and typically
+  fails there, at run time, or as a missing step definition. Malformed Examples
+  rows are still rejected at compile time. The language server's
+  `example-column-missing` warning still reports such tokens.
 
 ## 0.6.0
 
