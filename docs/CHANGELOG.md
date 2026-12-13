@@ -141,7 +141,9 @@
   extractor parameters, and inserts `'_` for an elided outer lifetime. Aliases
   and renamed imports are not recognized; targeted diagnostics cover every
   rejected attribute, reference, placeholder, reserved name, unsized context,
-  and lifetime combination.
+  and lifetime combination. A crate that glob-imports `rstest_bdd::prelude`
+  alongside another module exporting `Harness` or `HarnessMut` can now need to
+  disambiguate the name.
 - A step whose harness borrows can never all be held is now a compile error
   rather than a run-time missing-fixture failure: at most one exclusive harness
   borrow, and no shared borrow alongside it. The diagnostic is spanned at the

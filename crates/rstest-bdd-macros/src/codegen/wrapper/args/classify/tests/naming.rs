@@ -57,13 +57,22 @@ fn classify_fixture_or_step_normalizes_implicit_fixture_name(
     let expected_pat = ident(expected_pat);
     let expected_name = ident(expected_name);
 
-    assert!(handled);
-    assert!(matches!(
-        extracted.args.as_slice(),
-        [Arg::Fixture { pat, name, .. }]
-        if matches!(pat, ParamLabel::Named(label_ident) if label_ident == &expected_pat)
-            && name == &expected_name
-    ));
+    assert!(handled, "the argument should classify as a fixture");
+    assert!(
+        matches!(
+            extracted.args.as_slice(),
+            [Arg::Fixture { pat, name, .. }]
+            if matches!(pat, ParamLabel::Named(label_ident) if label_ident == &expected_pat)
+                && name == &expected_name
+        ),
+        concat!(
+            "expected one fixture labelled `{expected_pat}` named ",
+            "`{expected_name}`, got {} arguments",
+        ),
+        extracted.args.len(),
+        expected_pat = expected_pat,
+        expected_name = expected_name,
+    );
 
     Ok(())
 }
@@ -107,11 +116,15 @@ fn classify_fixture_or_step_keeps_explicit_from_name_exact() {
         Err(err) => panic!("classification should succeed: {err}"),
     };
 
-    assert!(handled);
-    assert!(matches!(
-        extracted.args.as_slice(),
-        [Arg::Fixture { pat, name, .. }]
-        if matches!(pat, ParamLabel::Named(label_ident) if label_ident == &ident("state"))
-            && name == &ident("_world")
-    ));
+    assert!(handled, "the argument should classify as a fixture");
+    assert!(
+        matches!(
+            extracted.args.as_slice(),
+            [Arg::Fixture { pat, name, .. }]
+            if matches!(pat, ParamLabel::Named(label_ident) if label_ident == &ident("state"))
+                && name == &ident("_world")
+        ),
+        "expected one `state` fixture bound to `_world`, got {} arguments",
+        extracted.args.len()
+    );
 }

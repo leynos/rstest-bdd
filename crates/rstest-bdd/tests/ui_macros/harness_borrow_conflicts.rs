@@ -3,7 +3,6 @@
 //! One fixture proves the check spans the marker and extractor spellings and
 //! that ordinary parameters between the requests do not hide the conflict.
 
-#![allow(dead_code)]
 
 use rstest_bdd::{Harness, HarnessMut};
 use rstest_bdd_macros::when;
@@ -34,4 +33,4 @@ fn separated(
     let _ = (first, one, two, last);
 }
 
-fn main() {}
+fn main() { let _ = (Ctx, World); }

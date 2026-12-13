@@ -136,3 +136,36 @@ def test_missing_contract_attribute_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(BridgeError, match="verified kernel contract"):
         check_bridge(tmp_path)
+
+
+def test_commented_import_does_not_shadow_the_active_copy(tmp_path: Path) -> None:
+    """A commented production import cannot hide an active import of a copy."""
+    kernel_path = write_tree(tmp_path)
+    copy = tmp_path / "elsewhere/kernel.rs"
+    copy.parent.mkdir()
+    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    production = os.path.relpath(kernel_path, proof_root.parent)
+    copied = os.path.relpath(copy, proof_root.parent)
+    proof_root.write_text(
+        f'/* #[path = "{production}"]\nmod kernel; */\n'
+        f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="expected"):
+        check_bridge(tmp_path)
+
+
+def test_commented_contract_is_refused(tmp_path: Path) -> None:
+    """A `kernel_contract` mention in a comment is not the attached attribute."""
+    function = (
+        "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+        "    result => ensures crate::spec::kernel_contract(requests@, result),\n"
+        "))]\n"
+    )
+    body = KERNEL_BODY.replace(function, "// kernel_contract\n")
+    write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified kernel contract"):
+        check_bridge(tmp_path)

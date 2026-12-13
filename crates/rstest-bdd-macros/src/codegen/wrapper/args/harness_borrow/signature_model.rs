@@ -216,10 +216,14 @@ impl SignatureContext<'_> {
         if err.span().start().column != expected_column {
             let request = label(self.letters, self.conflict.request);
             return Err(format!(
-                "the diagnostic should be spanned at `{request}` (column \
-                 {expected_column}) for {}, got column {}",
+                concat!(
+                    "the diagnostic should be spanned at `{request}` (column ",
+                    "{expected_column}) for {}, got column {}",
+                ),
                 self.source,
-                err.span().start().column
+                err.span().start().column,
+                request = request,
+                expected_column = expected_column,
             ));
         }
         Ok(())

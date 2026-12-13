@@ -143,16 +143,17 @@ fn classify_argument(
     state: &mut ExtractedArgs,
     input: &mut syn::FnArg,
     placeholders: &mut HashSet<String>,
+    declared: &HashSet<String>,
 ) -> syn::Result<()> {
     let (arg, pattern, ty) = next_typed_argument(input)?;
     if let Some(request) = extractor_request(arg, &ty) {
         return harness_extractor::classify_harness_extractor(
             state,
             arg,
-            placeholders,
             harness_extractor::ExtractorRequest {
                 label: parameter_label(pattern, state.args.len()),
                 request,
+                declared,
             },
         );
     }
@@ -267,9 +268,12 @@ pub fn extract_args(
     placeholders: &mut HashSet<String>,
 ) -> syn::Result<ExtractedArgs> {
     let mut state = ExtractedArgs::default();
+    // The extractor stage validates names against every placeholder the step
+    // pattern declared, not the shrinking set earlier parameters consume.
+    let declared = placeholders.clone();
 
     for input in &mut func.sig.inputs {
-        classify_argument(&mut state, input, placeholders)?;
+        classify_argument(&mut state, input, placeholders, &declared)?;
     }
     harness_borrow::check_harness_borrows(&state.args)?;
     if !placeholders.is_empty() {

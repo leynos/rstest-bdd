@@ -4454,9 +4454,11 @@ their recorded types.
 
 The kernel file is the verified unit. `verus/harness_borrow/main.rs` imports it
 with `#[path]`, and `scripts/check_verus_kernel_bridge.py` (run by `make lint`)
-checks that the import, the function, its contract, and the two
-`cfg(verus_keep_ghost)` type declarations agree. Any change to `HarnessAccess`,
-`BorrowConflict`, or the kernel contract must keep that check green.
+checks that the import names the production kernel, that the function carries
+its `verus_spec` contract attribute, and that the two `cfg(verus_keep_ghost)`
+type declarations agree. The bridge check does not run Verus; use `make verus`
+to validate the proofs. Any change to `HarnessAccess`, `BorrowConflict`, or the
+kernel contract must keep both green.
 
 The `ui_lints` lane carries both a positive and a negative control. The
 positive fixture,
@@ -4480,14 +4482,13 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` measures 42 verified functions and zero errors for the main root
-in the revision this guide describes. That count is a revision measurement: it
-is recorded in the ExecPlan's transcripts, and a silent drop means part of the
-proof stopped being checked.
+`make verus` must report zero errors for the main root, and the
+verified-function count is a revision measurement recorded in the ExecPlan's
+transcripts: a silent drop means part of the proof stopped being checked.
 
 - `verus/harness_borrow/main.rs` is the proof root. It imports the production
   kernel with `#[path]` and assembles the modules; the verified-function count
-  above is measured here.
+  is measured here.
 - `verus/harness_borrow/spec.rs` defines the counting rule, the modelled
   `RefCell` transition system, and the kernel contract. It carries the
   specification behind T1, T4, and T5, and N5 replaces part of it.

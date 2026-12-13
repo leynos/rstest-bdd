@@ -90,20 +90,26 @@ fn conflict_error(args: &[Arg], conflict: BorrowConflict) -> syn::Error {
     else {
         return syn::Error::new(
             Span::call_site(),
-            "conflicting harness-context borrows: the reported parameters are not harness \
-             requests",
+            concat!(
+                "conflicting harness-context borrows: the reported parameters are not ",
+                "harness requests",
+            ),
         );
     };
     syn::Error::new(
         request_label.span(),
         format!(
-            "conflicting harness-context borrows: {} borrows the harness context {} \
-             (`{request_ty}`) while {} already borrows it {} (`{earlier_ty}`); a step may hold \
-             one exclusive borrow or any number of shared borrows",
+            concat!(
+                "conflicting harness-context borrows: {} borrows the harness context {} ",
+                "(`{request_ty}`) while {} already borrows it {} (`{earlier_ty}`); ",
+                "a step may hold one exclusive borrow or any number of shared borrows",
+            ),
             request_label.display(),
             access_word(request_access),
             earlier_label.display(),
             access_word(earlier_access),
+            request_ty = request_ty,
+            earlier_ty = earlier_ty,
         ),
     )
 }

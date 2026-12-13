@@ -4,7 +4,6 @@
 //! `HarnessView` trait, whose `on_unimplemented` diagnostic names the
 //! `#[from(..)]` opt-out.
 
-#![allow(dead_code)]
 
 use rstest_bdd_macros::when;
 
@@ -21,4 +20,4 @@ struct Harness<'a, T>(&'a T);
 #[when("a foreign harness type is not opted out")]
 fn foreign(cx: Harness<Ctx>) { let _ = cx.0; }
 
-fn main() {}
+fn main() { let _ = Ctx; }

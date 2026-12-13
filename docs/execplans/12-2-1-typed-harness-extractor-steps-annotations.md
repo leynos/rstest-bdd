@@ -1868,8 +1868,8 @@ the named region:
   (the `X <= 1` fault). T4 fails.
 - N2 (adjacency only): a kernel that compares each request only with the
   immediately preceding parameter. T4 fails on a conflict separated by `None`.
-- N3 (early stop): a kernel that stops scanning after the first `Exclusive`.
-  T4 fails on a later conflict.
+- N3 (second exclusive accepted): a kernel that accepts a second `Exclusive`
+  request. T4 fails on that conflict.
 - N4 (wrong witness): a kernel that reports the most recent earlier harness
   request instead of the first. T5(c) fails.
 - N5 (wrong model): a transition system that lets `Exclusive` succeed while

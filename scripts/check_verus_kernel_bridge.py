@@ -31,11 +31,13 @@ Exit codes
     A check failed; each failure is reported on standard error.
 """
 
-import argparse
 import dataclasses as dc
 import re
 import sys
+import typing as typ
 from pathlib import Path
+
+from cyclopts import App, Parameter
 
 PROOF_ROOT = Path("verus/harness_borrow/main.rs")
 KERNEL_PATH = Path(
@@ -57,6 +59,47 @@ class Declaration:
     name: str
     derives: tuple[str, ...]
     body: str
+
+
+def _skip_line_comment(text: str, index: int) -> int:
+    """Return the offset of the newline ending the line comment at `index`."""
+    newline = text.find("\n", index)
+    return len(text) if newline < 0 else newline
+
+
+def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
+    """
+    Classify one step of a comment-aware scan.
+
+    Returns
+    -------
+    tuple[int, int, bool]
+        Characters consumed, the new block depth, and whether the character is
+        source text to keep.
+    """
+    pair = text[index : index + 2]
+    if depth == 0 and pair == "//":
+        return _skip_line_comment(text, index) - index, 0, False
+    if pair == "/*":
+        return 2, depth + 1, False
+    if pair == "*/" and depth > 0:
+        return 2, depth - 1, False
+    if depth == 0:
+        return 1, depth, True
+    return 1, depth, False
+
+
+def _strip_comments(text: str) -> str:
+    """Remove line and nested block comments from Rust source."""
+    result: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(text):
+        consumed, depth, keep = _comment_step(text, index, depth)
+        if keep:
+            result.append(text[index])
+        index += consumed
+    return "".join(result)
 
 
 def proof_module_path(root: Path) -> Path:
@@ -82,7 +125,7 @@ def proof_module_path(root: Path) -> Path:
     if not proof_root.is_file():
         msg = f"proof root does not exist: {PROOF_ROOT}"
         raise BridgeError(msg)
-    text = proof_root.read_text(encoding="utf-8")
+    text = _strip_comments(proof_root.read_text(encoding="utf-8"))
     pattern = re.compile(r'#\[path\s*=\s*"([^"]+)"\]\s*\n\s*mod\s+kernel\s*;')
     match = pattern.search(text)
     if match is None:
@@ -160,7 +203,8 @@ def parse_declarations(text: str) -> list[Declaration]:
     list[Declaration]
         The gated declarations followed by the shipped declarations.
     """
-    return _items(text, gated=True) + _items(text, gated=False)
+    active = _strip_comments(text)
+    return _items(active, gated=True) + _items(active, gated=False)
 
 
 def _declaration(declarations: list[Declaration], start: int, name: str) -> Declaration:
@@ -240,6 +284,10 @@ def _require_kernel_contract(text: str) -> None:
     """
     Check that the imported file declares the kernel and its contract.
 
+    The contract must be the `verus_spec` attribute attached to the function;
+    an occurrence in a comment elsewhere is not evidence that Verus checks the
+    postcondition.
+
     Parameters
     ----------
     text : str
@@ -248,13 +296,21 @@ def _require_kernel_contract(text: str) -> None:
     Raises
     ------
     BridgeError
-        Raised when the function or the contract is absent.
+        Raised when the function or its attached contract attribute is absent.
     """
-    if not re.search(r"\bfn\s+first_harness_conflict\b", text):
+    active = _strip_comments(text)
+    match = re.search(r"pub\s+fn\s+first_harness_conflict\b", active)
+    if match is None:
         msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
         raise BridgeError(msg)
-    if "kernel_contract" not in text:
-        msg = f"{KERNEL_PATH} does not carry the verified kernel contract"
+    window_start = max(0, match.start() - 512)
+    attribute = active.rfind("#[cfg_attr(", window_start, match.start())
+    attached = active[attribute : match.start()] if attribute >= 0 else ""
+    if "verus_spec(" not in attached or "kernel_contract" not in attached:
+        msg = (
+            f"{KERNEL_PATH} does not attach the verified kernel contract "
+            "(verus_spec) to first_harness_conflict"
+        )
         raise BridgeError(msg)
 
 
@@ -278,35 +334,38 @@ def check_bridge(root: Path) -> None:
         check_declaration_pair(declarations, name)
 
 
-def main(argv: list[str] | None = None) -> int:
+#: The command-line application, following the scripting standards' Cyclopts
+#: convention; the repository root is settable from `RSTEST_BDD_REPO_ROOT`.
+app = App(name="check-verus-kernel-bridge", help=__doc__)
+
+
+@app.default
+def main(
+    *,
+    repo_root: typ.Annotated[
+        Path | None, Parameter(env_var="RSTEST_BDD_REPO_ROOT")
+    ] = None,
+) -> None:
     """
-    Run the bridge check as a command.
+    Check the proof-to-production bridge.
 
     Parameters
     ----------
-    argv : list[str] | None
-        Command-line arguments, defaulting to ``sys.argv[1:]``.
+    repo_root : Path | None
+        Repository root to check, defaulting to the current directory.
 
-    Returns
-    -------
-    int
-        Process exit status: 0 on success, 1 on a failed check.
+    Raises
+    ------
+    SystemExit
+        Raised with status 1 when a check fails.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--repo-root",
-        type=Path,
-        default=Path.cwd(),
-        help="Repository root to check (default: current directory)",
-    )
-    args = parser.parse_args(argv)
+    root = Path.cwd() if repo_root is None else repo_root
     try:
-        check_bridge(args.repo_root.resolve())
+        check_bridge(root.resolve())
     except BridgeError as error:
         print(f"verus-kernel-bridge: {error}", file=sys.stderr)
-        return 1
-    return 0
+        raise SystemExit(1) from error
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    app()

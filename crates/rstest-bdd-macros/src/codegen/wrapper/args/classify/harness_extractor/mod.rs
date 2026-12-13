@@ -38,30 +38,40 @@ const WITH_STEP_ARGS_ERROR: &str =
     "`#[step_args]` cannot be combined with a harness extractor parameter";
 
 /// Diagnostic for `#[harness_context]` combined with a harness extractor.
-const WITH_MARKER_ERROR: &str = "`#[harness_context]` cannot be combined with a harness \
-                                 extractor parameter; the extractor type already requests the \
-                                 harness context";
+const WITH_MARKER_ERROR: &str = concat!(
+    "`#[harness_context]` cannot be combined with a harness ",
+    "extractor parameter; the extractor type already requests the ",
+    "harness context",
+);
 
 /// Diagnostic for `#[datatable]` combined with a harness extractor.
 const WITH_DATATABLE_ERROR: &str =
     "`#[datatable]` cannot be combined with a harness extractor parameter";
 
 /// Diagnostic for the reserved `#[from(..)]` name on a harness extractor.
-const WITH_RESERVED_FROM_ERROR: &str = "`#[from(rstest_bdd_harness_context)]` cannot be combined with a harness extractor \
-     parameter";
+const WITH_RESERVED_FROM_ERROR: &str = concat!(
+    "`#[from(rstest_bdd_harness_context)]` cannot be combined with a ",
+    "harness extractor parameter",
+);
 
 /// Diagnostic for an extractor written behind a reference.
-const BEHIND_REFERENCE_ERROR: &str = "a harness extractor is taken by value; write `Harness<T>` \
-                                      rather than `&Harness<T>` (`Harness` is `Copy`) or \
-                                      `HarnessMut<T>` rather than `&mut HarnessMut<T>`";
+const BEHIND_REFERENCE_ERROR: &str = concat!(
+    "a harness extractor is taken by value; write `Harness<T>` ",
+    "rather than `&Harness<T>` (`Harness` is `Copy`) or ",
+    "`HarnessMut<T>` rather than `&mut HarnessMut<T>`",
+);
 
 /// Diagnostic for an extractor bound to a step-pattern placeholder.
-const PLACEHOLDER_ERROR: &str = "a harness extractor parameter cannot bind a step-argument \
-                                 placeholder";
+const PLACEHOLDER_ERROR: &str = concat!(
+    "a harness extractor parameter cannot bind a step-argument ",
+    "placeholder",
+);
 
 /// Diagnostic for an extractor named after a reserved Gherkin parameter.
-const RESERVED_NAME_ERROR: &str = "parameter name `{name}` is reserved for the {kind} argument; \
-                                   rename the harness extractor";
+const RESERVED_NAME_ERROR: &str = concat!(
+    "parameter name `{name}` is reserved for the {kind} argument; ",
+    "rename the harness extractor",
+);
 
 /// How a harness-context parameter was written.
 #[derive(Clone, PartialEq)]
@@ -86,11 +96,13 @@ pub(crate) enum HarnessForm {
 ///
 /// Grouped so the classifier stage takes one value per parameter rather than
 /// a widening argument list.
-pub(crate) struct ExtractorRequest {
+pub(crate) struct ExtractorRequest<'a> {
     /// The parameter's diagnostic label.
     pub(crate) label: ParamLabel,
     /// The borrow request the written type expresses.
     pub(crate) request: HarnessRequest,
+    /// Every placeholder the step pattern declared.
+    pub(crate) declared: &'a HashSet<String>,
 }
 
 /// A classified request for the harness context.
@@ -260,10 +272,13 @@ pub(crate) fn reads_opt_out(arg: &syn::PatType) -> bool {
 pub(crate) fn classify_harness_extractor(
     st: &mut ExtractedArgs,
     arg: &mut syn::PatType,
-    placeholders: &HashSet<String>,
-    extractor: ExtractorRequest,
+    extractor: ExtractorRequest<'_>,
 ) -> syn::Result<()> {
-    let ExtractorRequest { label, request } = extractor;
+    let ExtractorRequest {
+        label,
+        request,
+        declared,
+    } = extractor;
     if matches!(
         request.form,
         HarnessForm::Reference | HarnessForm::MutReference
@@ -271,7 +286,7 @@ pub(crate) fn classify_harness_extractor(
         return Err(syn::Error::new_spanned(&*arg.ty, BEHIND_REFERENCE_ERROR));
     }
     validate_attributes(arg)?;
-    validate_label(&label, placeholders)?;
+    validate_label(&label, declared)?;
     let shape = lifetimes::parse(&arg.ty).ok_or_else(|| {
         syn::Error::new_spanned(&*arg.ty, "recognized extractor type could not be parsed")
     })?;

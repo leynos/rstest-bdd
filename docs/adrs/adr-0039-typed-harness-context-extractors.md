@@ -57,15 +57,16 @@ lifetime. Aliases and renamed imports are not recognized. A foreign type that
 merely looks like an extractor fails to compile through the sealed trait's
 `on_unimplemented` diagnostic, which names the `#[from(..)]` opt-out.
 
-A bare `#[from]` or `#[from(other_name)]` opts out: the parameter is an
-ordinary fixture, as `#[from]` means everywhere else. `#[harness_context]`,
-`#[step_args]`, `#[datatable]`, `#[from(rstest_bdd_harness_context)]`, an
-extractor behind a reference, a placeholder binding, the reserved parameter
-names `datatable` and `docstring`, an explicit `'static` outer lifetime, a
-named lifetime in the context type, and an unsized context are targeted compile
-errors. The macro inserts `'_` when the outer lifetime is elided, and rewrites
-nothing else in the author's signature; the wrapper always uses `'_` because it
-cannot name the author's lifetimes.
+A bare `#[from]` or `#[from(other_name)]` opts out: the parameter stays on the
+ordinary pipeline, so it binds a step-pattern placeholder when the requested
+name matches one, and is an ordinary fixture otherwise, as `#[from]` means
+everywhere else. `#[harness_context]`, `#[step_args]`, `#[datatable]`,
+`#[from(rstest_bdd_harness_context)]`, an extractor behind a reference, a
+placeholder binding, the reserved parameter names `datatable` and `docstring`,
+an explicit `'static` outer lifetime, a named lifetime in the context type, and
+an unsized context are targeted compile errors. The macro inserts `'_` when the
+outer lifetime is elided, and rewrites nothing else in the author's signature;
+the wrapper always uses `'_` because it cannot name the author's lifetimes.
 
 For classification precedence, the extractor stage runs before `#[step_args]`
 and before the placeholder short-circuit, gated on the extractor shape and the
@@ -104,7 +105,7 @@ finite sequence of requests:
 
 Six committed negative controls each replace one item and are rejected: N0 is a
 vacuity probe, N1 makes the count rule permissive, N2 compares only adjacent
-parameters, N3 stops at the first exclusive request, N4 reports the most recent
+parameters, N3 accepts a second exclusive request, N4 reports the most recent
 witness, and N5 makes an exclusive transition succeed while readers are held.
 Each reports exactly one failing function, located by
 `prover-tools verus analyse-log --expect-failure`. A trust audit over every

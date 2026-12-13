@@ -19,13 +19,15 @@ use super::{
 
 #[rstest]
 #[case("Harness<'static, Ctx>", "'static")]
-#[case("Harness<'a, Ctx<'a>>", "named lifetime")]
-#[case("Harness<Ctx<'a>>", "named lifetime")]
+#[case("Harness<'a, Ctx<'a>>", "remove the lifetime")]
+#[case("Harness<Ctx<'a>>", "remove the lifetime")]
+#[case("Harness<Ctx<'_>>", "remove the lifetime")]
+#[case("Harness<(Ctx<'a>,)>", "remove the lifetime")]
 #[case("Harness<str>", "unsized")]
 #[case("Harness<[u8]>", "unsized")]
 #[case("Harness<dyn Tr>", "unsized")]
 #[case("HarnessMut<impl Tr>", "unsized")]
-#[case("Harness<some::Pair<'static, 'a>>", "named lifetime")]
+#[case("Harness<some::Pair<'static, 'a>>", "remove the lifetime")]
 fn invalid_context_types_are_rejected(#[case] written: &str, #[case] expected: &str) {
     let source = if written.contains("'a") {
         format!("fn s<'a>(cx: {written}) {{}}")
@@ -49,11 +51,14 @@ fn invalid_context_types_are_rejected(#[case] written: &str, #[case] expected: &
     );
 }
 
-#[test]
-fn inner_static_lifetime_is_preserved() {
-    let mut func: syn::ItemFn = parse_quote!(
-        fn s<'a>(cx: Harness<'a, Ctx<'static>>) {}
-    );
+#[rstest]
+#[case::plain("fn s<'a>(cx: Harness<'a, Ctx<'static>>) {}")]
+#[case::grouped("fn s<'a>(cx: Harness<'a, (Ctx<'static>,)>) {}")]
+fn inner_static_lifetime_is_preserved(#[case] source: &str) {
+    let mut func: syn::ItemFn = match syn::parse_str(source) {
+        Ok(func) => func,
+        Err(err) => panic!("test source should parse: {err}"),
+    };
     let mut placeholders = HashSet::new();
     let args: ExtractedArgs = match extract_args(&mut func, &mut placeholders) {
         Ok(args) => args,
@@ -63,7 +68,7 @@ fn inner_static_lifetime_is_preserved() {
     let (_, _, ty, _) = fixture(only_arg(&args));
     let rendered = quote::quote!(#ty).to_string();
     assert!(
-        rendered.contains("Ctx < 'static >") || rendered.contains("Ctx<'static>"),
+        rendered.contains("'static"),
         "the inner 'static must be preserved, got {rendered}"
     );
 }

@@ -70,11 +70,23 @@ fn separated_conflict() -> impl Strategy<Value = Vec<Letter>> {
         })
 }
 
+/// The generated sample: uniform signatures plus targeted far and separated
+/// conflicts.
+///
+/// The property and the tally share this strategy so both classify the same
+/// mix; a narrowed arm cannot make the tally pass while the property stops
+/// reaching a shape.
+fn signature_strategy() -> impl Strategy<Value = Vec<Letter>> {
+    prop_oneof![
+        8 => proptest::collection::vec(letter(), 0..=16),
+        1 => far_conflict(),
+        1 => separated_conflict(),
+    ]
+}
+
 proptest! {
     #[test]
-    fn classifier_matches_the_oracle_on_generated_signatures(
-        letters in proptest::collection::vec(letter(), 0..=16)
-    ) {
+    fn classifier_matches_the_oracle_on_generated_signatures(letters in signature_strategy()) {
         prop_assume!(is_rendered(&letters));
         if let Err(report) = verify(&letters) {
             prop_assert!(false, "{report}");
@@ -115,8 +127,9 @@ fn a_conflict_separated_by_ordinary_parameters_is_reported() {
 /// A uniform draw over the twelve letters reaches a conflict at parameter 8 or
 /// later in only about 2.5% of cases, below the plan's 5% floor. The sample
 /// therefore mixes the uniform arm with two arms that construct the shapes
-/// directly; every sampled signature is still classified and compared with the
-/// oracle by the property above.
+/// directly. Every sampled signature is classified here as well as by the
+/// property above, so the tally measures exactly the shapes the property
+/// checks.
 ///
 /// The runner is seeded deterministically: this test measures the generator
 /// itself, and a seed from the environment would let a lucky draw hide a
@@ -130,18 +143,16 @@ fn generated_signatures_reach_far_and_separated_conflicts() {
         },
         TestRng::deterministic_rng(RngAlgorithm::ChaCha),
     );
-    let strategy = prop_oneof![
-        8 => proptest::collection::vec(letter(), 0..=16),
-        1 => far_conflict(),
-        1 => separated_conflict(),
-    ];
     let sampled = Cell::new(0usize);
     let far = Cell::new(0usize);
     let separated = Cell::new(0usize);
 
-    let outcome = runner.run(&strategy, |letters| {
+    let outcome = runner.run(&signature_strategy(), |letters| {
         if !is_rendered(&letters) {
             return Ok(());
+        }
+        if let Err(report) = verify(&letters) {
+            return Err(proptest::test_runner::TestCaseError::fail(report));
         }
         sampled.set(sampled.get() + 1);
         let modes: Vec<Option<super::HarnessAccess>> =
@@ -150,8 +161,10 @@ fn generated_signatures_reach_far_and_separated_conflicts() {
             if conflict.request >= 8 {
                 far.set(far.get() + 1);
             }
-            // Three ordinary parameters strictly between the two requests.
-            if conflict.request >= conflict.earlier + 4 {
+            // Three parameters with no harness request strictly between the
+            // first request and the conflicting one.
+            let between = &letters[conflict.earlier + 1..conflict.request];
+            if between.len() >= 3 && between.iter().all(|letter| letter.mode().is_none()) {
                 separated.set(separated.get() + 1);
             }
         }
@@ -168,15 +181,19 @@ fn generated_signatures_reach_far_and_separated_conflicts() {
     );
     assert!(
         far.get() * 20 >= sampled.get(),
-        "at least 5% of sampled signatures should conflict at parameter 8 or later: \
-         {}/{}, sample",
+        concat!(
+            "at least 5% of sampled signatures should conflict at parameter 8 or later: ",
+            "{}/{}, sample",
+        ),
         far.get(),
         sampled.get()
     );
     assert!(
         separated.get() * 20 >= sampled.get(),
-        "at least 5% should separate the conflicting requests by three ordinary \
-         parameters: {}/{}, sample",
+        concat!(
+            "at least 5% should separate the conflicting requests by three ordinary ",
+            "parameters: {}/{}, sample",
+        ),
         separated.get(),
         sampled.get()
     );

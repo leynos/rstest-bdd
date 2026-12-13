@@ -156,49 +156,66 @@ pub(super) fn wrapper_type(shape: &ExtractorShape) -> syn::Result<Type> {
 ///
 /// # Errors
 ///
-/// Returns an error when the context type names a lifetime other than `'_` or
-/// `'static` (the context must be `'static` and the wrapper cannot name it), or
-/// when it is unsized (`str`, a slice, a trait object, or `impl Trait`). Other
-/// unsized or non-`'static` contexts are rejected by the `Any` bound at
-/// monomorphization.
+/// Returns an error when the context type carries any lifetime other than
+/// `'static`, including an elided `'_` (the context is stored for the whole
+/// scenario, so a borrowed lifetime cannot satisfy the requirement and the
+/// generated guard cannot name it), or when it is unsized (`str`, a slice, a
+/// trait object, or `impl Trait`). Other unsized contexts are rejected by the
+/// `Any` bound at monomorphization.
 pub(super) fn validate_context(shape: &ExtractorShape) -> syn::Result<()> {
-    if let Some(named) = named_lifetime(&shape.context) {
+    if let Some(lifetime) = non_static_lifetime(&shape.context) {
         return Err(syn::Error::new(
-            named.span(),
+            lifetime.span(),
             format!(
-                "a harness extractor's context type must be `'static`; remove the named \
-                 lifetime `{named}`"
+                concat!(
+                    "a harness extractor's context type must be `'static`; ",
+                    "remove the lifetime `{lifetime}`",
+                ),
+                lifetime = lifetime,
             ),
         ));
     }
     if is_unsized_context(&shape.context) {
         return Err(syn::Error::new(
             shape.context.span(),
-            "a harness extractor's context type must be sized and `'static`; this type is \
-             unsized",
+            concat!(
+                "a harness extractor's context type must be sized and `'static`; ",
+                "this type is unsized",
+            ),
         ));
     }
     Ok(())
 }
 
-/// Find the first named lifetime inside `ty`, if any.
-fn named_lifetime(ty: &Type) -> Option<Lifetime> {
+/// Find the first lifetime inside `ty` that is not `'static`, if any.
+///
+/// An elided `'_` counts: the context is stored for the whole scenario, so a
+/// borrowed lifetime cannot satisfy the `'static` requirement, and rejecting
+/// it here produces a targeted diagnostic instead of the generated code's
+/// "missing lifetime specifier" error.
+fn non_static_lifetime(ty: &Type) -> Option<Lifetime> {
     let mut lifetimes = Vec::new();
     collect_lifetimes(ty, &mut lifetimes);
     lifetimes
         .into_iter()
-        .find(|lifetime| lifetime.ident != "_" && lifetime.ident != "static")
+        .find(|lifetime| lifetime.ident != "static")
 }
 
 /// Collect every lifetime token in `ty`'s token stream.
 ///
 /// A lifetime is a `'` punctuation glued to an identifier. Comments and
 /// literals cannot produce that pair, so this is exact for type syntax without
-/// pulling in the visitor API.
+/// pulling in the visitor API. Token groups (tuples, arrays, parenthesized
+/// types) keep their own streams, so the scan descends into them.
 fn collect_lifetimes(ty: &Type, lifetimes: &mut Vec<Lifetime>) {
+    collect_stream(quote::ToTokens::to_token_stream(ty), lifetimes);
+}
+
+/// Collect lifetimes from one token stream, descending into groups.
+fn collect_stream(stream: proc_macro2::TokenStream, lifetimes: &mut Vec<Lifetime>) {
     use proc_macro2::{Spacing, TokenTree};
 
-    let tokens: Vec<_> = quote::ToTokens::to_token_stream(ty).into_iter().collect();
+    let tokens: Vec<_> = stream.into_iter().collect();
     let mut index = 0;
     while index + 1 < tokens.len() {
         let is_apostrophe = matches!(
@@ -210,6 +227,9 @@ fn collect_lifetimes(ty: &Type, lifetimes: &mut Vec<Lifetime>) {
             lifetimes.push(Lifetime::new(&format!("'{ident}"), ident.span()));
             index += 2;
             continue;
+        }
+        if let Some(TokenTree::Group(group)) = tokens.get(index) {
+            collect_stream(group.stream(), lifetimes);
         }
         index += 1;
     }
