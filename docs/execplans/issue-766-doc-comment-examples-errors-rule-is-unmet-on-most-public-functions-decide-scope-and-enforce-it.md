@@ -142,6 +142,12 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   `cs review`. CI on `dfb6269ce` is green, including CodeScene. Both Codex
   inline threads were answered and resolved, and `gh pr checks --required`
   passes with `mergeStateStatus` `CLEAN`.
+- [x] 2026-12-13: a further local CodeRabbit pass found six verified gaps,
+  all fixed: raw doc attributes keep their literal kind, `\xHH` and `\u{...}`
+  escapes decode, nested block comments are tracked, `/**` lookalikes inside
+  literals are skipped, multiline doc attributes keep their newlines, and each
+  crate root keeps its own namespace with root aliases exported under their
+  alias. The checker suite holds 72 tests; every changed file scores 10.0.
 - [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
