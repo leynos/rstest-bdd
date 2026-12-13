@@ -2459,14 +2459,16 @@ The release strategy is therefore split by compatibility risk:
   [ADR-0007 addendum](adrs/adr-0007-harness-context-injection.md). Delivered:
   the public prelude for common integration imports (roadmap 11.2.2).
   `rstest_bdd::prelude` publishes the step attributes, the scenario macros,
-  `ScenarioState`, `StepArgs`, `Slot`, `StepContext`, `StepError`, and
-  `StepResult` as a strict subset of the crate root, and the facade re-exports
-  each of them, so an integration test reaches its whole surface through one
-  import. See [ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md). Delivered:
-  harness and attribute-policy diagnostics (roadmap 11.2.3). Five code-prefixed
-  diagnostics report a non-canonical first-party path, a missing attribute
-  policy, conflicting framework selectors, a missing executor, and the runtime
-  alias combined with a harness. See
+  `ScenarioState`, `StepArgs`, `Slot`, `StepContext`, `StepError`,
+  `StepResult`, and the typed data table set (`DataTable`, `DataTableRow`,
+  `Rows`, `DataTableError`) as a strict subset of the crate root, and the
+  facade re-exports each of them, so an integration test reaches its whole
+  surface through one import. See
+  [ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md). Delivered: harness and
+  attribute-policy diagnostics (roadmap 11.2.3). Five code-prefixed diagnostics
+  report a non-canonical first-party path, a missing attribute policy,
+  conflicting framework selectors, a missing executor, and the runtime alias
+  combined with a harness. See
   [ADR-0029](adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md)
   and ExecPlan
   `docs/execplans/11-2-3-diagnostics-detect-non-canonical-harness-paths.md`.

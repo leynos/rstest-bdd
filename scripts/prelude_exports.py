@@ -54,6 +54,8 @@ DEFINING_CRATES = {"rstest_bdd_macros": MACROS_CRATE, "crate": RUNTIME_CRATE}
 # by spelling, so `pub use` cannot carry this: `ScenarioState` is both a derive
 # macro and a trait, and the table must say which row delivers which.
 ITEM_KINDS = {
+    (MACROS_CRATE, "DataTable"): "derive macro",
+    (MACROS_CRATE, "DataTableRow"): "derive macro",
     (MACROS_CRATE, "ScenarioState"): "derive macro",
     (MACROS_CRATE, "StepArgs"): "derive macro",
     (MACROS_CRATE, "given"): "attribute macro",
@@ -61,6 +63,9 @@ ITEM_KINDS = {
     (MACROS_CRATE, "scenarios"): "function-like macro",
     (MACROS_CRATE, "then"): "attribute macro",
     (MACROS_CRATE, "when"): "attribute macro",
+    (RUNTIME_CRATE, "DataTableError"): "enum",
+    (RUNTIME_CRATE, "DataTableRow"): "trait",
+    (RUNTIME_CRATE, "Rows"): "struct",
     (RUNTIME_CRATE, "ScenarioState"): "trait",
     (RUNTIME_CRATE, "StepArgs"): "trait",
     (RUNTIME_CRATE, "Slot"): "struct",

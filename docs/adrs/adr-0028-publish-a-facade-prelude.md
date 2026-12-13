@@ -244,3 +244,23 @@ premise no longer holds. The Option C rejection still stands on the other three
 defects: the stable `doc(cfg)` constraint, the misleading
 `cannot find attribute 'given'` failure for a `default-features = false`
 consumer, and the requirement that the prelude mean one thing in every build.
+
+### 2026-12-13: the typed data table set enters the prelude
+
+Issue #955 revisited the boundary for the datatable items. The four-item set
+`DataTable`, `DataTableRow`, `Rows`, and `DataTableError` now enters the
+prelude and the crate root, admitted as a recorded exception to the
+example-based entry rule. A step that receives a Gherkin data table names all
+four: `Rows<T>` or a `#[derive(DataTable)]` wrapper in its signature, the
+`DataTableRow` trait or derive on its row type, and `DataTableError` in the
+conversion a manual parser or `try_map` hook returns. No example currently
+receives a table, so the exception rests on the step surface rather than on an
+example; the set is admitted whole because admitting part of it would leave a
+data-table step reaching past the prelude for the remainder.
+
+`DataTableRow` joins `ScenarioState` and `StepArgs` as a name that resolves to
+both a trait and a derive macro. The specialized helpers (`RowSpec`,
+`HeaderSpec`, `truthy_bool`, `CachedTable`) remain outside the prelude and stay
+reachable at `rstest_bdd::datatable`. This is an addition, so it carries the
+glob-import disambiguation caveat recorded under "Known risks and limitations"
+and in the changelog.

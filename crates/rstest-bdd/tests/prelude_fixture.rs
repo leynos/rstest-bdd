@@ -1,11 +1,12 @@
 //! Builds and runs the standalone consumer fixtures under `tests/fixtures/`.
 //!
 //! `prelude_only` is the load-bearing claim of roadmap 11.2.2: a real crate
-//! whose manifest names only `rstest-bdd` and `rstest` writes a complete
-//! scenario through `rstest_bdd::prelude` and runs it. Only a separate manifest
-//! exercises that, because the derive resolves the runtime path from the
-//! *consuming* manifest through `proc_macro_crate`; an in-crate test hits
-//! `FoundCrate::Itself` and proves nothing about the case users are in.
+//! whose manifest names only `rstest-bdd` and `rstest` writes complete
+//! scenarios through `rstest_bdd::prelude`, including a typed data table, and
+//! runs them. Only a separate manifest exercises that, because the derive
+//! resolves the runtime path from the *consuming* manifest through
+//! `proc_macro_crate`; an in-crate test hits `FoundCrate::Itself` and proves
+//! nothing about the case users are in.
 //!
 //! `macros_direct` is the negative control and R-10's coverage. It names
 //! `rstest-bdd-macros` and imports the attributes from there, so the manifest

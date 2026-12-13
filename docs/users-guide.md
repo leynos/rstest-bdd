@@ -219,8 +219,9 @@ the structure into their projects.
 ## Importing `rstest-bdd`
 
 An integration test that drives BDD scenarios usually needs the step
-attributes, the scenario macros, the state and capture types, and the runtime
-context. One glob import supplies them all:
+attributes, the scenario macros, the state and capture types, the runtime
+context, and, when a step receives a table, the typed data table set. One glob
+import supplies them all:
 
 <!-- tested-example: prelude-glob-import -->
 
@@ -236,6 +237,10 @@ of its own, so spelling the same import out in full needs no second path:
 
 ```rust
 use rstest_bdd::{
+    DataTable,
+    DataTableError,
+    DataTableRow,
+    Rows,
     ScenarioState,
     Slot,
     StepArgs,
@@ -250,29 +255,35 @@ use rstest_bdd::{
 };
 ```
 
-`ScenarioState` and `StepArgs` each name two items, a trait and a derive macro.
-Rust keeps traits and macros in separate namespaces, so the single import above
-brings both halves into scope, exactly as `serde::Serialize` does. The table
-records which item each spelling delivers and which crate defines it. The
-canonical path is the crate root rather than the defining module, because the
-prelude re-exports these items instead of redefining them.
+`ScenarioState`, `StepArgs`, and `DataTableRow` each name two items, a trait
+and a derive macro. Rust keeps traits and macros in separate namespaces, so the
+single import above brings both halves into scope, exactly as
+`serde::Serialize` does. The table records which item each spelling delivers
+and which crate defines it. The canonical path is the crate root rather than
+the defining module, because the prelude re-exports these items instead of
+redefining them.
 
-| Item                 | Kind                | Defining crate      | Canonical path              |
-| -------------------- | ------------------- | ------------------- | --------------------------- |
-| `given`              | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::given`         |
-| `when`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::when`          |
-| `then`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::then`          |
-| `scenario`           | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::scenario`      |
-| `scenarios`          | function-like macro | `rstest-bdd-macros` | `rstest_bdd::scenarios`     |
-| `ScenarioState`      | derive macro        | `rstest-bdd-macros` | `rstest_bdd::ScenarioState` |
-| `ScenarioState`      | trait               | `rstest-bdd`        | `rstest_bdd::ScenarioState` |
-| `StepArgs`           | derive macro        | `rstest-bdd-macros` | `rstest_bdd::StepArgs`      |
-| `StepArgs`           | trait               | `rstest-bdd`        | `rstest_bdd::StepArgs`      |
-| `Slot`               | struct              | `rstest-bdd`        | `rstest_bdd::Slot`          |
-| `StepContext`        | struct              | `rstest-bdd`        | `rstest_bdd::StepContext`   |
-| `StepError`          | enum                | `rstest-bdd`        | `rstest_bdd::StepError`     |
-| `StepResult`         | type alias          | `rstest-bdd`        | `rstest_bdd::StepResult`    |
-| `#[harness_context]` | parameter marker    | none                | no import required          |
+| Item                 | Kind                | Defining crate      | Canonical path               |
+| -------------------- | ------------------- | ------------------- | ---------------------------- |
+| `given`              | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::given`          |
+| `when`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::when`           |
+| `then`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::then`           |
+| `scenario`           | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::scenario`       |
+| `scenarios`          | function-like macro | `rstest-bdd-macros` | `rstest_bdd::scenarios`      |
+| `DataTable`          | derive macro        | `rstest-bdd-macros` | `rstest_bdd::DataTable`      |
+| `DataTableRow`       | derive macro        | `rstest-bdd-macros` | `rstest_bdd::DataTableRow`   |
+| `ScenarioState`      | derive macro        | `rstest-bdd-macros` | `rstest_bdd::ScenarioState`  |
+| `ScenarioState`      | trait               | `rstest-bdd`        | `rstest_bdd::ScenarioState`  |
+| `StepArgs`           | derive macro        | `rstest-bdd-macros` | `rstest_bdd::StepArgs`       |
+| `StepArgs`           | trait               | `rstest-bdd`        | `rstest_bdd::StepArgs`       |
+| `DataTableRow`       | trait               | `rstest-bdd`        | `rstest_bdd::DataTableRow`   |
+| `DataTableError`     | enum                | `rstest-bdd`        | `rstest_bdd::DataTableError` |
+| `Rows`               | struct              | `rstest-bdd`        | `rstest_bdd::Rows`           |
+| `Slot`               | struct              | `rstest-bdd`        | `rstest_bdd::Slot`           |
+| `StepContext`        | struct              | `rstest-bdd`        | `rstest_bdd::StepContext`    |
+| `StepError`          | enum                | `rstest-bdd`        | `rstest_bdd::StepError`      |
+| `StepResult`         | type alias          | `rstest-bdd`        | `rstest_bdd::StepResult`     |
+| `#[harness_context]` | parameter marker    | none                | no import required           |
 
 `#[harness_context]` is an inert marker that the step macros read from the
 parameter's attribute syntax, so it needs no import at all.
@@ -280,9 +291,13 @@ parameter's attribute syntax, so it needs no import at all.
 The import a user writes never names the macro crate `rstest-bdd-macros`
 directly: it is an implementation detail of the facade, which re-exports every
 macro that crate publishes. The prelude carries the subset a step definition or
-a scenario needs. `#[step_library]` sits outside it, at
-`rstest_bdd::step_library`, and the datatable derives sit at the crate root.
-The prelude deliberately carries no harness traits, for the reason given in
+a scenario needs, including the typed data table set: a step that receives a
+table names `Rows<T>` or a `DataTable` wrapper, derives or implements
+`DataTableRow`, and reports failures as `DataTableError`. `#[step_library]`
+sits outside it, at `rstest_bdd::step_library`, and the specialized datatable
+helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) stay in
+`rstest_bdd::datatable`. The prelude deliberately carries no harness traits,
+for the reason given in
 [Harness adapter and attribute policy](#harness-adapter-and-attribute-policy).
 
 `scripts/check_prelude_exports.py` compares this table, the spelled example
@@ -3748,18 +3763,17 @@ named `datatable`. The declared type must implement
 Existing code can continue to accept a raw `Vec<Vec<String>>`, while the
 `rstest_bdd::datatable` module offers strongly typed helpers.
 
-`datatable::Rows<T>` wraps a vector of parsed rows and derives
-`Deref<Target = [T]>`, `From<Vec<T>>`, and `IntoIterator`, enabling direct
-consumption of the table. The `datatable::DataTableRow` trait describes how
-each row should be interpreted for a given type. When `T::REQUIRES_HEADER` is
-`true`, the first table row is treated as a header and exposed via the
-`HeaderSpec` helpers.
+`Rows<T>` wraps a vector of parsed rows and derives `Deref<Target = [T]>`,
+`From<Vec<T>>`, and `IntoIterator`, enabling direct consumption of the table.
+The `DataTableRow` trait describes how each row should be interpreted for a
+given type. When `T::REQUIRES_HEADER` is `true`, the first table row is treated
+as a header and exposed via the `HeaderSpec` helpers. The four items a typed
+table step names are in the prelude; `RowSpec`, `HeaderSpec`, `truthy_bool` and
+`CachedTable` stay in `rstest_bdd::datatable`.
 
 ```rust,no_run
-use rstest_bdd::datatable::{
-    self, DataTableError, DataTableRow, RowSpec, Rows,
-};
-# use rstest_bdd::prelude::*;
+use rstest_bdd::datatable::{self, RowSpec};
+use rstest_bdd::prelude::*;
 
 #[derive(Debug, PartialEq, Eq)]
 struct UserRow {
@@ -3828,8 +3842,7 @@ attributes:
   `Result<T, E>`.
 
 ```rust,no_run
-use rstest_bdd::datatable::{self, DataTableError, Rows};
-use rstest_bdd::DataTableRow;
+use rstest_bdd::prelude::*;
 
 fn default_region() -> String { String::from("EMEA") }
 
@@ -3874,8 +3887,7 @@ rows before exposing them to the step function:
   a `DataTableError` on failure.
 
 ```rust,no_run
-use rstest_bdd::datatable::{DataTableError, Rows};
-use rstest_bdd::{DataTable, DataTableRow};
+use rstest_bdd::prelude::*;
 
 #[derive(Debug, PartialEq, Eq, DataTableRow)]
 struct UserRow {
@@ -3952,10 +3964,7 @@ inspection of the row and column that triggered the failure:
 
 <!-- tested-example: datatable-missing-column-error -->
 ```rust,no_run
-# use rstest_bdd::{
-#     DataTableRow,
-#     datatable::{DataTableError, Rows},
-# };
+# use rstest_bdd::prelude::*;
 #
 # #[derive(Debug, PartialEq, Eq, DataTableRow)]
 # struct UserRow {
