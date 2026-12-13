@@ -326,6 +326,15 @@ and property tests. The `b8db6013` evidence stands for that revision; the
 review repairs were validated by `make lint-python`, the 59-test checker suite,
 and the checker itself on the repair revision.
 
+2026-12-13: rebased the branch onto `origin/main` (`a9b9ae455`) after the
+automatic-conflict-style rebase landed clean, then restacked it onto PR #1071's
+branch `jm5-gpui-hosted` per the maintainer's request. The stack is `main`,
+then PR #1071 (`jm5-gpui-hosted`), then this PR, so #1041's docstring
+media-type work is intentionally outside this layer's tree until #1071 is
+itself rebased onto current `main`. The stack's lower layer therefore carries
+the `main` history it was cut from; this layer's own diff is unchanged in scope
+(29 files, same as the pre-stack intent).
+
 2026-12-16: rebased onto current `origin/main` after #1071 landed. Main's #1049
 deleted `parsing/placeholder.rs` and `validation/placeholder.rs` and replaced
 their exported helpers with a single-pass substitution, so the
