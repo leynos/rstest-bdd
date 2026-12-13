@@ -328,6 +328,8 @@ jobs:
             core.exportVariable('ACTIONS_CACHE_SERVICE_V2', '');
 
       - name: Install prebuilt sccache
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
