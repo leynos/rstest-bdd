@@ -2526,11 +2526,12 @@ The release strategy is therefore split by compatibility risk:
   outer lifetime. Aliases and renamed imports are not recognized, and a foreign
   type that merely looks like an extractor fails to compile through the sealed
   `HarnessView` trait. A bare `#[from]` or `#[from(other_name)]` opts out and
-  makes the parameter an ordinary fixture. The macro inserts `'_` when the
-  outer lifetime is elided and rewrites nothing else in the signature; an
-  explicit `'static` outer lifetime, a named lifetime inside the context type,
-  and an unsized context are compile errors, because step macros support only
-  sized `T: Any` contexts.
+  leaves the parameter on the ordinary pipeline, where it binds a step-pattern
+  placeholder when the requested name matches one and is an ordinary fixture
+  otherwise. The macro inserts `'_` when the outer lifetime is elided and
+  rewrites nothing else in the signature; an explicit `'static` outer lifetime,
+  a named lifetime inside the context type, and an unsized context are compile
+  errors, because step macros support only sized `T: Any` contexts.
 
   Classifier precedence follows the contract recorded as ExecPlan decision D15.
   The extractor stage runs before `#[step_args]` and before the placeholder

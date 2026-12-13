@@ -123,7 +123,11 @@ pub const HARNESS_CONTEXT_FIXTURE: &str = "rstest_bdd_harness_context";
 /// ```
 /// use rstest_bdd_policy::HARNESS_VIEW_PATH;
 ///
-/// assert_eq!(HARNESS_VIEW_PATH, &["rstest_bdd", "Harness"][..]);
+/// assert_eq!(
+///     HARNESS_VIEW_PATH,
+///     &["rstest_bdd", "Harness"][..],
+///     "the shared view path should name the runtime type"
+/// );
 /// ```
 pub const HARNESS_VIEW_PATH: &[&str] = &["rstest_bdd", "Harness"];
 
@@ -134,7 +138,11 @@ pub const HARNESS_VIEW_PATH: &[&str] = &["rstest_bdd", "Harness"];
 /// ```
 /// use rstest_bdd_policy::HARNESS_VIEW_MUT_PATH;
 ///
-/// assert_eq!(HARNESS_VIEW_MUT_PATH, &["rstest_bdd", "HarnessMut"][..]);
+/// assert_eq!(
+///     HARNESS_VIEW_MUT_PATH,
+///     &["rstest_bdd", "HarnessMut"][..],
+///     "the exclusive view path should name the runtime type"
+/// );
 /// ```
 pub const HARNESS_VIEW_MUT_PATH: &[&str] = &["rstest_bdd", "HarnessMut"];
 

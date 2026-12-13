@@ -71,8 +71,11 @@
   `Select a harness-backed scenario so rstest_bdd_harness_context is inserted`.
   Both messages name the extractor type recorded for the parameter, so the
   failure still points back to the step's own signature.
-- **Workaround:** Bind the scenario to a harness whose context is not `()` and
-  whose `run` calls `request.run(context)`. The reserved key is an
+- **Workaround:** Bind the scenario to a harness whose
+  `HarnessAdapter::Context` matches the type the step requests, and whose `run`
+  calls `request.run(context)`. A non-unit context is not enough on its own:
+  `TokioHarness` supplies `TokioTestContext`, which does not satisfy a step
+  requesting `Harness<'_, gpui::TestAppContext>`. The reserved key is an
   implementation detail of that injection, not a fixture a suite should add
   itself.
 - **Next steps:** Roadmap 12.2.8 replaces the wording with a harness-aware

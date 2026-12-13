@@ -188,6 +188,16 @@ pub(super) fn extract_error(source: &str, placeholders: &[&str]) -> syn::Error {
     "taken by value"
 )]
 #[case::placeholder_bound("fn s(cx: Harness<Ctx>) {}", &["cx"], "placeholder")]
+#[case::placeholder_claimed_before_extractor(
+    "fn s(value: u32, _value: Harness<Ctx>) {}",
+    &["value"],
+    "placeholder"
+)]
+#[case::placeholder_declared_after_extractor(
+    "fn s(_value: Harness<Ctx>, value: u32) {}",
+    &["value"],
+    "placeholder"
+)]
 #[case::harness_context_attribute(
     "fn s(#[harness_context] cx: Harness<Ctx>) {}",
     &[],

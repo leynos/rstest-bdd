@@ -12,9 +12,13 @@
 //! fn bump(mut cx: HarnessMut<'_, u32>) { *cx += 1; }
 //!
 //! let mut context = 41;
-//! assert_eq!(read(Harness::new(&context)), 41);
+//! assert_eq!(
+//!     read(Harness::new(&context)),
+//!     41,
+//!     "a shared view should read the context"
+//! );
 //! bump(HarnessMut::new(&mut context));
-//! assert_eq!(context, 42);
+//! assert_eq!(context, 42, "the mutable view should write the context");
 //! ```
 //!
 //! Both types view the harness *context* — the value the adapter hands to the
@@ -53,7 +57,11 @@ use std::{
 ///
 /// let context = String::from("ready");
 /// let view = Harness::new(&context);
-/// assert_eq!(view.as_str(), "ready");
+/// assert_eq!(
+///     view.as_str(),
+///     "ready",
+///     "the view should dereference to the context"
+/// );
 /// ```
 pub struct Harness<'a, T: ?Sized>(&'a T);
 
@@ -66,7 +74,11 @@ impl<'a, T: ?Sized> Harness<'a, T> {
     /// use rstest_bdd::Harness;
     ///
     /// let context = 7_u32;
-    /// assert_eq!(*Harness::new(&context), 7);
+    /// assert_eq!(
+    ///     *Harness::new(&context),
+    ///     7,
+    ///     "the constructor should view the passed reference"
+    /// );
     /// ```
     #[must_use]
     pub const fn new(context: &'a T) -> Self { Self(context) }
@@ -113,7 +125,7 @@ impl<T: fmt::Debug + ?Sized> fmt::Debug for Harness<'_, T> {
 ///     let mut view = HarnessMut::new(&mut context);
 ///     *view += 1;
 /// }
-/// assert_eq!(context, 2);
+/// assert_eq!(context, 2, "the view should write through to the context");
 /// ```
 pub struct HarnessMut<'a, T: ?Sized>(&'a mut T);
 
@@ -127,7 +139,10 @@ impl<'a, T: ?Sized> HarnessMut<'a, T> {
     ///
     /// let mut context = 1_u32;
     /// *HarnessMut::new(&mut context) = 9;
-    /// assert_eq!(context, 9);
+    /// assert_eq!(
+    ///     context, 9,
+    ///     "assignment through the view should reach the context"
+    /// );
     /// ```
     #[must_use]
     pub const fn new(context: &'a mut T) -> Self { Self(context) }

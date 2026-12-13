@@ -10,10 +10,16 @@
 //! has exactly `name`, `ty`, and `step`, so comparing those three fields is a
 //! full-value comparison apart from the documented type difference.
 
+use std::{
+    any::Any,
+    cell::{Cell, RefCell},
+};
+
 use rstest::rstest;
 use rstest_bdd::{
     Harness,
     HarnessMut,
+    InsertOutcome,
     RSTEST_BDD_HARNESS_CONTEXT_FIXTURE,
     StepContext,
     StepError,
@@ -22,6 +28,19 @@ use rstest_bdd::{
 use rstest_bdd_macros::when;
 
 use super::{CountingContext, step};
+
+/// The counter the original owned context starts with.
+const OWNED_COUNTER: usize = 0;
+/// The counter the inserted override starts with.
+///
+/// Distinct from [`OWNED_COUNTER`] so a probe's read identifies which context
+/// the wrapper actually reached.
+const OVERRIDE_COUNTER: usize = 7;
+
+thread_local! {
+    /// The counter the last shared probe read on this thread.
+    static OBSERVED_COUNTER: Cell<Option<usize>> = const { Cell::new(None) };
+}
 
 /// A second context type, so a wrong-type state is genuinely different.
 #[derive(Debug, Default)]
@@ -110,7 +129,9 @@ mod extractor {
     use super::*;
 
     #[when("shared extractor probe")]
-    pub(super) fn probe(cx: Harness<'_, CountingContext>) { let _ = cx.counter; }
+    pub(super) fn probe(cx: Harness<'_, CountingContext>) {
+        OBSERVED_COUNTER.with(|cell| cell.set(Some(cx.counter)));
+    }
 
     #[when("exclusive extractor probe")]
     pub(super) fn probe_exclusive(mut cx: HarnessMut<'_, CountingContext>) { cx.counter += 1; }
@@ -122,7 +143,9 @@ mod marker {
     use super::*;
 
     #[when("shared marker probe")]
-    pub(super) fn probe(#[harness_context] cx: &CountingContext) { let _ = cx.counter; }
+    pub(super) fn probe(#[harness_context] cx: &CountingContext) {
+        OBSERVED_COUNTER.with(|cell| cell.set(Some(cx.counter)));
+    }
 
     #[when("exclusive marker probe")]
     pub(super) fn probe_exclusive(#[harness_context] cx: &mut CountingContext) { cx.counter += 1; }
@@ -153,9 +176,13 @@ fn outcome(result: Result<rstest_bdd::StepExecution, StepError>) -> Outcome {
 
 /// Run one cell's probe against a freshly built context.
 fn run(state: ContextState, spelling: Spelling, mode: Mode) -> Outcome {
-    let owned = StepContext::owned_cell(CountingContext::default());
+    let owned = StepContext::owned_cell(CountingContext {
+        counter: OWNED_COUNTER,
+    });
     let other = StepContext::owned_cell(OtherContext);
-    let shared = CountingContext::default();
+    let shared = CountingContext {
+        counter: OWNED_COUNTER,
+    };
     let mut ctx = StepContext::default();
     let mut exclusive_guard = None;
     let mut shared_guard = None;
@@ -178,14 +205,66 @@ fn run(state: ContextState, spelling: Spelling, mode: Mode) -> Outcome {
         }
         ContextState::Override => {
             ctx.insert_owned_harness_context::<CountingContext>(&owned);
-            let _ = ctx.insert_value(Box::new(CountingContext::default()));
+            let inserted = ctx.insert_value(Box::new(CountingContext {
+                counter: OVERRIDE_COUNTER,
+            }));
+            assert!(
+                matches!(inserted, InsertOutcome::Inserted(_)),
+                "the override value should insert under the harness key, got {inserted:?}"
+            );
         }
     }
     let (step, pattern) = probe(spelling, mode);
+    OBSERVED_COUNTER.with(|cell| cell.set(None));
     let result = step(&mut ctx, pattern, None, None);
     drop(exclusive_guard);
     drop(shared_guard);
+    if matches!(state, ContextState::Override) {
+        verify_override(mode, &owned, &ctx);
+    }
     outcome(result)
+}
+
+/// The counter held by the context stored under the harness key.
+fn harness_counter(ctx: &StepContext<'_>) -> Option<usize> {
+    ctx.borrow_harness_context::<CountingContext>()
+        .map(|guard| guard.counter)
+}
+
+/// Assert the Override cell reaches the inserted value, not the owned cell.
+fn verify_override(mode: Mode, owned: &RefCell<Box<dyn Any>>, ctx: &StepContext<'_>) {
+    let owned_counter = owned
+        .borrow()
+        .downcast_ref::<CountingContext>()
+        .map(|context| context.counter);
+    assert_eq!(
+        owned_counter,
+        Some(OWNED_COUNTER),
+        "the original context must stay untouched"
+    );
+    let observed = OBSERVED_COUNTER.with(Cell::get);
+    let override_counter = harness_counter(ctx);
+    match mode {
+        Mode::Shared => {
+            assert_eq!(
+                observed,
+                Some(OVERRIDE_COUNTER),
+                "the shared probe should read the inserted override"
+            );
+            assert_eq!(
+                override_counter,
+                Some(OVERRIDE_COUNTER),
+                "an exclusive write must not reach the shared read"
+            );
+        }
+        Mode::Exclusive => {
+            assert_eq!(
+                override_counter,
+                Some(OVERRIDE_COUNTER + 1),
+                "the exclusive probe should write the inserted override"
+            );
+        }
+    }
 }
 
 #[rstest]

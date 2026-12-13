@@ -162,8 +162,11 @@ kernel still fails a normal gate.
   schedule, on manual dispatch, and on pull requests that touch a proof input.
 - [scripts/check_verus_kernel_bridge.py](../scripts/check_verus_kernel_bridge.py)
   is the bridge check run by `make lint`. It verifies that the proof root
-  imports the production kernel, that the function and its contract are
-  present, and that the two `cfg(verus_keep_ghost)` type declarations agree.
+  imports the production kernel, that `first_harness_conflict` carries the
+  `verus_spec` contract attribute, and that the
+  `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration pairs for
+  `HarnessAccess` and `BorrowConflict` agree. It does not run Verus; use
+  `make verus` to validate the proofs.
 
 ## Vendored support code
 
