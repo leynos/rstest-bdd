@@ -10,10 +10,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Serialize per ref so a superseded pull-request run releases its runners.
+# Group per pull request so a superseded run releases its runners; any other
+# run gets a group of its own and is never queued behind or cancelled.
 # Trunk runs are the cache writers and must never be cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
