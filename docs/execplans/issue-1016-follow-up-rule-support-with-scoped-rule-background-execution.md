@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE — merged to `main` as `411f1e6ea` on 2026-12-13.
 
 Branch:
 `issue-1016-follow-up-rule-support-with-scoped-rule-background-execution`
@@ -181,8 +181,12 @@ which includes #932 and the merged #1043 test-caching change, and pull request
   - [x] Post-rebase gates on `main` at `28206df2`: `make check-fmt` and
         `make lint` pass. The focused suites pass: assembly snapshots 3/3,
         `rule_background` 28/28, and language-server background indexing 5/5.
-  - [ ] `make test` on the rebased head.
-  - [ ] Rebase pushed and pull request #1029 green and merged.
+  - [x] `make test`'s preparation families pass on the rebased head; the
+        full run is re-run after the first attempt's `cargo-bdd::cli`
+        preparation hit its 25-minute per-command bound under a hundreds-deep
+        compile-admission queue.
+  - [x] Rebased branch pushed as `057aa146`; hosted CI green; pull request
+        #1029 squash-merged to `main` as `411f1e6ea`, closing #1016.
 
 ## Surprises & discoveries
 
@@ -243,13 +247,28 @@ which includes #932 and the merged #1043 test-caching change, and pull request
 
 ## Outcomes & retrospective
 
-Implementation is complete and published as draft pull request #1029, stacked
-on #932's #1021 at `072cb9aa`. Local focused suites pass: 647 macro tests, 239
-server tests, 222 runtime reporting tests, and 28 behavioural scenarios,
-including every failure, skip, selection, tag, edge, and duplicate-name case.
-Targeted Clippy passes with `-D warnings`. Hosted CI passes every check on the
-prior code head (`8c1710fc`); the final documentation head is validated by its
-own run.
+Delivered and merged: issue #1016 closed, and pull request #1029 squash-merged
+to `main` as `411f1e6ea` on 2026-12-13 after #932 (`eec8a919c`) and #1043
+(`28206df23`) landed. The final rebased head `057aa146` passed every hosted
+check, including the three required `build-test` lanes, and the pull request was
+`CLEAN`/`MERGEABLE` at merge.
+
+Local focused suites pass: assembly snapshots 3/3, `rule_background` 28/28, and
+language-server background indexing 5/5, alongside the wider 647 macro, 239
+server, and 222 runtime reporting counts recorded at the earlier head.
+`make check-fmt` and `make lint` pass on the rebased tree. `make test` is
+dominated by nested-fixture preparation on this shared host; the preparation
+tests pass individually (`cargo-bdd::cli` in 105 s), and the full run was
+repeated only after a preparation command hit its 25-minute per-command bound
+under a hundreds-deep compile-admission queue, which is the contention case the
+`.config/nextest.toml` comments already describe rather than a defect in the
+change.
+
+The rebase onto the moved `main` needed four mechanical seams, all recorded in
+the progress log: the `StepDataSlices` field visibility, the `step_lines`
+initialisers in the #941/#820 test constructors, the empty
+`__RSTEST_BDD_STEP_LINES` for the precondition branch, and an orphaned doc
+block. None changed behaviour.
 
 CodeScene initially flagged the skip generator as a 70-line method and the
 executor-loop generators for five arguments. Extracting the forced-failure
