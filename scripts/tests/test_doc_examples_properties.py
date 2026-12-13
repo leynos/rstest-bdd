@@ -6,7 +6,7 @@ use-tree flattening must agree with the text it parsed. Hypothesis drives both
 over generated input.
 """
 
-from doc_examples_masking import mask_source
+from doc_examples_masking import mask_source, mask_source_with_opaque_lines
 from doc_examples_use_tree import UseTarget, parse_use_tree, split_top_level
 from hypothesis import given
 from hypothesis import strategies as st
@@ -23,6 +23,27 @@ def test_mask_source_preserves_length_and_newlines(text: str) -> None:
     assert len(masked) == len(text), "masking must not change the source length"
     assert masked.count("\n") == text.count("\n"), (
         "masking must preserve every line break"
+    )
+
+
+@given(
+    before=st.text(alphabet=st.characters(blacklist_characters='"\\'), max_size=40),
+    body=st.text(alphabet=st.characters(blacklist_characters='"\\')),
+    after=st.text(alphabet=st.characters(blacklist_characters='"\\'), max_size=40),
+)
+def test_mask_source_reports_every_literal_line(
+    before: str, body: str, after: str
+) -> None:
+    """Each line that opens inside a multi-line literal is reported."""
+    text = f'{before}"{body}"{after}'
+
+    _, opaque = mask_source_with_opaque_lines(text)
+
+    first = text.count("\n", 0, text.index('"')) + 1
+    last = text.count("\n", 0, text.rindex('"') - 1)
+    expected = set(range(first, last + 1))
+    assert expected <= opaque.literal, (
+        f"literal lines were not reported: expected {expected}, got {opaque.literal}"
     )
 
 
