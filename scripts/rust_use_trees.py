@@ -39,10 +39,7 @@ def reaches_prelude(code: str, root_prefix: str) -> bool:
         outside a ``use`` declaration is not an import.
     """
     root = root_prefix.removeprefix("r#")
-    return any(
-        path[:2] == (root, "prelude")
-        for path, _ in alias_bindings(code, declarations=_USE_START)
-    )
+    return any(path[:2] == (root, "prelude") for path in _imported_paths(code))
 
 
 def imports_prelude_glob(code: str, root_prefix: str) -> bool:
@@ -67,8 +64,13 @@ def imports_prelude_glob(code: str, root_prefix: str) -> bool:
     root = root_prefix.removeprefix("r#")
     return any(
         path[:2] == (root, "prelude") and path[-1] == "*"
-        for path, _ in alias_bindings(code, declarations=_USE_START)
+        for path in _imported_paths(code)
     )
+
+
+def _imported_paths(code: str) -> list[tuple[str, ...]]:
+    """Return the resolved path of every use-declaration leaf."""
+    return [path for path, _ in alias_bindings(code, declarations=_USE_START)]
 
 
 def alias_bindings(
