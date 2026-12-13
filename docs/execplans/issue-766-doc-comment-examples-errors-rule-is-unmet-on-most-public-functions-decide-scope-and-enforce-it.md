@@ -148,6 +148,13 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   literals are skipped, multiline doc attributes keep their newlines, and each
   crate root keeps its own namespace with root aliases exported under their
   alias. The checker suite holds 72 tests; every changed file scores 10.0.
+- [x] 2026-12-13: the CodeRabbit App reviewed `cbcff4f9` and raised seven
+  inline findings, all verified and fixed: `/***` and nested `/**` openers are
+  not documentation, an item after a block comment's `*/` is scanned, masked
+  and original attribute spans stay offset-aligned, the attribute boundary is
+  found in masked text, inline attributed depth counts masked braces, and
+  explicit re-exports precede globs. The checker suite holds 79 tests and the
+  changed files score 10.0.
 - [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
