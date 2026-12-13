@@ -285,9 +285,8 @@ fn assert_failure_and_sibling(case: TestName, sibling: TestName) {
         stdout.contains(&format!("test {} ... FAILED", failing.case)),
         "libtest should report the failing case; stdout: {stdout}",
     );
-    assert_eq!(
-        output.status.success(),
-        false,
+    assert!(
+        !output.status.success(),
         "the failing case should exit non-zero; stdout: {stdout}",
     );
     let combined = child_output(&output);
