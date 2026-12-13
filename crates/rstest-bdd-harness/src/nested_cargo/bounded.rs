@@ -147,9 +147,21 @@ enum Outcome {
 }
 
 /// Poll the child until it exits, the deadline passes, or waiting fails.
+///
+/// Each iteration drains the platform's job-notification queue before asking
+/// the leader whether it has exited. A drain failure means bookkeeping could
+/// not be kept up to date, not that the child failed: it is reported as a
+/// warning and the wait continues, because ending a healthy build over a
+/// notification-port hiccup would be worse than a bounded queue.
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
+        if let Err(err) = child.drain_job_notifications() {
+            tracing::warn!(
+                error = %err,
+                "nested cargo could not drain its job notifications; continuing to poll"
+            );
+        }
         match child.try_wait() {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {
