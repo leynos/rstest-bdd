@@ -246,22 +246,33 @@ content and revision, not by name or mtime.
   changelog are committed; the full repository gates are tracked above.
 - [ ] Ready pull request with CodeRabbit review cleared and CI green.
 
-Current execution state at 2026-12-08 23:00Z: Phase 1 is committed as
-`033af2eb`; the CodeRabbit milestone finding was fixed and committed as
-`c836b230`. Both Phase 2 validations passed under task `bsy98askn` (exit 0):
-the doctest reported `running 1 test` and
-`crates/rstest-bdd/src/lib.rs - CallableScenarioExample (line 30) ... ok`, and
-the integration target reported
-`callable_scenario_returns_the_body_error_unchanged ... ok`. Workspace
-`cargo +nightly-2026-08-07 fmt --all -- --check` also exits 0. Phase 2 is about
-to be committed in code and documentation commits. `origin/main` has advanced by
-`d9511505` and `870d6d29`; the overlap with this branch is limited to
-`Makefile` and the language-server design document, neither of which this
-branch edits, so the rebase is expected to be clean and must happen before the
-gates. Next actions: commit Phase 2, rebase onto `origin/main`, run
-`make check-fmt`, `make lint`, `make test`, `make markdownlint`, and
-`make nixie` sequentially, request the CodeRabbit milestone review after the
-gates, open the draft pull request, and babysit it to merge.
+Current execution state at 2026-12-13 21:00Z: the branch was replayed onto
+`origin/main` at `a9b9ae455` from the exclusive boundary `d9511505`. Thirty-three
+inherited commits had landed since the previous rebase, including rule-owned
+scenarios, `skip_unless`, the `rstest` path resolution, the prepared-fixture
+`local` profile, and a pinned nightly toolchain. Resolution decisions:
+
+- `finalize_scenario_signature` keeps the upstream four-argument
+  `generate_test_attrs_with_boundary(..., resolutions.rstest())` inside the
+  non-callable branch that this change introduces.
+- `ScenarioConfig` keeps both the upstream `skip_unless` field and this
+  change's `is_callable` field; every literal updated in the rebase sets both.
+- `ScenarioArgs` keeps the upstream `skip_unless` argument beside the
+  callable-aware `AttributeSelection`, and `parse_named_argument` in the
+  language server routes `skip_unless` through `skip_value` while `attributes`
+  keeps its three-form parser.
+- The callable ADR was renumbered from 0031 to 0038 because upstream had
+  already published ADR-0031 for `rstest` path resolution. The ADR file,
+  changelog, design section, contents index, and ExecPlan references were
+  updated together.
+- The design document keeps the upstream §2.8 DocStrings section and places
+  §2.7.7 callable emission before it.
+
+The resolution is being compiled with
+`cargo build -p rstest-bdd-macros --lib` (log
+`/tmp/compile-macros-978.out`). The rebase left the target directory empty, so
+that build is cold. Next actions: fix any compile errors, run the macro and
+server focused suites, then run the full gates before pushing.
 
 ## Surprises & discoveries
 
