@@ -2064,19 +2064,19 @@ override and third-party escape hatch. The deprecated
 `runtime = "tokio-current-thread"` form remains compatibility syntax for
 `scenarios!`, not the primary configuration surface.
 
-**The `rstest` attribute is always emitted for tests.** Every generated scenario test is
-decorated with an `rstest` attribute because the framework fundamentally relies
-on rstest for fixture injection, regardless of the harness or attribute policy
-in use. The path is resolved from the consuming manifest through
-`proc_macro_crate`, once per expansion boundary, so a renamed `rstest`
+**The `rstest` attribute is always emitted for tests.** Every generated
+scenario test is decorated with an `rstest` attribute because the framework
+fundamentally relies on rstest for fixture injection, regardless of the harness
+or attribute policy in use. The path is resolved from the consuming manifest
+through `proc_macro_crate`, once per expansion boundary, so a renamed `rstest`
 dependency is addressed by its alias. `FoundCrate::Itself` maps to the
 canonical root, matching the existing crate-path convention. A consumer that
 omits the dependency receives one actionable `rstest-bdd[E003]` error instead
 of a bare `unresolved import rstest` in generated code. An unreadable manifest
 retains its own error, and an empty `scenarios!` expansion does not report the
 missing dependency because it emits no attribute; an unreadable manifest is
-still reported even when no test is generated. The explicit callable opt-in in §2.7.7 is the one exception: it emits no
-generated test attribute at all.
+still reported even when no test is generated. The explicit callable opt-in in
+§2.7.7 is the one exception: it emits no generated test attribute at all.
 
 **Dependency addition.** The macro crate (`rstest-bdd-macros`) gains a
 compile-time dependency on `rstest-bdd-harness` so it can emit fully-qualified

@@ -1213,7 +1213,7 @@ scenario defined in a `.feature` file. It accepts eight arguments:
 | `name: &str`             | Optional scenario title; resolves when unique.                             | **Implemented**: searches feature-level and rule-owned cases; errors when missing and directs duplicates to `index`. |
 | `tags: &str`             | Optional tag-expression filter applied at expansion.                       | **Implemented**: filters scenarios and outline example rows; errors when nothing matches.                            |
 | `harness: Path`          | Optional harness adapter type implementing `HarnessAdapter + Default`.     | **Implemented**: emits trait-bound assertions and delegates execution when specified.                                |
-| `attributes: Path or []` | Optional attribute policy type, or `[]` for callable emission.             | **Implemented**: resolves policy-backed attributes, or emits a plain callable function (see below).                   |
+| `attributes: Path or []` | Optional attribute policy type, or `[]` for callable emission.             | **Implemented**: resolves policy-backed attributes, or emits a plain callable function (see below).                  |
 | `libraries: [path, ...]` | Optional list of step-library module paths to search for step definitions. | **Implemented**: adds the listed libraries to the scenario's resolution scope.                                       |
 | `skip_unless: Path`      | Optional `fn() -> Result<(), E>` guard (`E: Display`).                     | **Implemented**: records a skip before any step when the guard returns `Err`.                                        |
 
