@@ -22,7 +22,11 @@ from doc_examples_docs import (
     is_outer_block_doc,
     outer_block_doc,
 )
-from doc_examples_masking import brace_delta, mask_source_with_opaque_lines
+from doc_examples_masking import (
+    brace_delta,
+    mask_source,
+    mask_source_with_opaque_lines,
+)
 from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:
@@ -156,6 +160,24 @@ def _is_inline_item(text: str) -> bool:
     return text.startswith(ITEM_PREFIXES) or FUNCTION_RE.match(text) is not None
 
 
+def _left_strip_lines(lines: cabc.Sequence[str]) -> str:
+    """Join *lines* with newlines, removing the indent shared by the first line.
+
+    The first line opens the attribute, so it carries the same indentation in
+    the masked and the original span. Stripping that same count from both keeps
+    character offsets identical between them.
+
+    Returns
+    -------
+    str
+        The lines joined by newlines with the first line's indent removed.
+    """
+    if not lines:
+        return ""
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    return "\n".join(line[indent:] for line in lines)
+
+
 class SourceScanner:
     """Scan one Rust source file for module-scope functions and re-exports.
 
@@ -173,6 +195,7 @@ class SourceScanner:
         masked, opaque = mask_source_with_opaque_lines(text)
         self.comment_lines = opaque.comment
         self.literal_lines = opaque.literal
+        self.comment_start_lines = opaque.comment_start
         self.masked = masked.splitlines()
         self.functions: list[FunctionItem] = []
         self.reexports: list[ReExport] = []
@@ -235,7 +258,7 @@ class SourceScanner:
             # documentation for the next item.
             self.index += 1
             return True
-        if is_outer_block_doc(original):
+        if self.index in self.comment_start_lines and is_outer_block_doc(original):
             return self._consume_block_docs()
         if self._is_comment_content():
             # A doc-looking line continuing an ordinary block comment is
@@ -257,31 +280,56 @@ class SourceScanner:
 
     def _consume_block_docs(self) -> bool:
         """Consume a ``/** ... */`` block and append its documentation text."""
-        docs, self.index = outer_block_doc(self.lines, self.index)
-        self.docs.extend(docs)
+        block = outer_block_doc(self.lines, self.index)
+        self.docs.extend(block.lines)
+        self.index = block.end
+        remainder = block.remainder.strip()
+        if remainder:
+            self._scan_inline_item(remainder, mask_source(remainder))
+            self.docs = []
+            self.attributes = []
         self.index += 1
         return True
 
     def _consume_attribute(self) -> bool:
         """Consume an attribute, keeping documentation and hidden state."""
-        start = self.index
-        masked_lines, self.index = collect_until(self.masked, start, "]")
-        original_lines = self.lines[start : self.index]
-        masked = "\n".join(masked_lines)
-        original = "\n".join(original_lines)
-        self.attributes.extend(masked_lines)
+        masked, original = self._collect_attribute()
+        self.attributes.extend(masked.splitlines())
         self.docs.extend(doc_lines_from_attribute(original, masked))
-        remainder = after_attribute(original).strip()
+        remainder = after_attribute(masked).strip()
         if _is_inline_item(remainder):
             self._scan_inline_item(remainder)
             self.docs = []
             self.attributes = []
         return True
 
-    def _scan_inline_item(self, text: str) -> None:
-        """Record an item that follows an attribute on the same line."""
+    def _collect_attribute(self) -> tuple[str, str]:
+        """Return the current attribute's masked and original text, aligned.
+
+        Both spans are joined from the same raw lines, so masking preserving
+        line lengths keeps character offsets identical between them.
+
+        Returns
+        -------
+        tuple[str, str]
+            The masked and original attribute text, offset-aligned.
+        """
+        _, end = collect_until(self.masked, self.index, "]")
+        masked = _left_strip_lines(self.masked[self.index : end])
+        original = _left_strip_lines(self.lines[self.index : end])
+        self.index = end
+        return masked, original
+
+    def _scan_inline_item(self, text: str, masked: str | None = None) -> None:
+        """Record an item that shares a line with an attribute or block doc.
+
+        *text* is the original remainder, used for the function name and a
+        ``use`` tree; *masked* is the same region with literals blanked, used
+        to count block braces so a brace in a string cannot change the depth.
+        """
         hidden = DOC_HIDDEN_RE.search(" ".join(self.attributes)) is not None
-        name = function_name(text)
+        brace_text = text if masked is None else masked
+        name = function_name(text.strip())
         if name is not None:
             self.functions.append(
                 FunctionItem(
@@ -291,21 +339,25 @@ class SourceScanner:
                     is_hidden=hidden,
                 )
             )
-            self.depth = max(0, self.depth + brace_delta(text))
+            self.depth = max(0, self.depth + brace_delta(brace_text))
             return
         if PREFIXED_USE_RE.match(text):
-            if ";" not in text:
-                continuation, self.index = collect_until(self.masked, self.index, ";")
-                text = f"{text} {' '.join(continuation)}"
-            use_tree = PREFIXED_USE_RE.sub("", text, count=1)
-            self.reexports.extend(
-                ReExport(path=self.path, target=target, is_hidden=hidden)
-                for target in parse_use_tree(use_tree)
-            )
+            self._record_inline_use(text, hidden=hidden)
             return
         # An attributed module, impl, or trait opens a block; its contents are
         # not module-scope items.
-        self.depth = max(0, self.depth + brace_delta(text))
+        self.depth = max(0, self.depth + brace_delta(brace_text))
+
+    def _record_inline_use(self, text: str, *, hidden: bool) -> None:
+        """Record the re-exports of an inline ``pub use`` statement."""
+        if ";" not in text:
+            continuation, self.index = collect_until(self.masked, self.index, ";")
+            text = f"{text} {' '.join(continuation)}"
+        use_tree = PREFIXED_USE_RE.sub("", text, count=1)
+        self.reexports.extend(
+            ReExport(path=self.path, target=target, is_hidden=hidden)
+            for target in parse_use_tree(use_tree)
+        )
 
     def _record_function(self, name: str | None, *, hidden: bool) -> None:
         """Record a module-scope function and advance past its line."""

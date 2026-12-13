@@ -96,34 +96,55 @@ def doc_lines_from_attribute(original: str, masked: str) -> list[str]:
 
 
 def is_outer_block_doc(line: str) -> bool:
-    """Return ``True`` when *line* starts an outer block doc comment."""
+    """Return ``True`` when *line* starts an outer block doc comment.
+
+    ``/***`` begins an ordinary comment (the first ``*`` after ``/*`` is
+    content), and ``/**/`` is an empty one; neither documents its item.
+
+    Returns
+    -------
+    bool
+        Whether *line* opens documentation for the following item.
+    """
     body = line.lstrip()
-    return body.startswith("/**") and not body.startswith("/**/")
+    if not body.startswith("/**"):
+        return False
+    return not body.startswith("/**/") and not body.startswith("/***")
 
 
-def outer_block_doc(lines: cabc.Sequence[str], start: int) -> tuple[list[str], int]:
+class BlockDoc(typ.NamedTuple):
+    """The documentation a block comment contributes and what follows it."""
+
+    lines: list[str]
+    end: int
+    remainder: str
+
+
+def outer_block_doc(lines: cabc.Sequence[str], start: int) -> BlockDoc:
     """Collect the outer block doc comment at *start*.
 
     Returns
     -------
-    tuple[list[str], int]
-        The documentation lines and the index of the line holding the outer
-        comment's closing ``*/``.
+    BlockDoc
+        The documentation lines, the index of the line holding the closing
+        ``*/``, and any text on that line after the delimiter.
     """
     collected: list[str] = []
     depth = 1
     index = start
     body = lines[index].lstrip()[3:]
+    remainder = ""
     while True:
         body, depth = _scan_block_body(body, depth, collected)
         if depth == 0:
+            remainder = body
             break
         index += 1
         if index >= len(lines):
             index = len(lines) - 1
             break
         body = lines[index].strip()
-    return _trim_block(collected), index
+    return BlockDoc(_trim_block(collected), index, remainder)
 
 
 def _scan_block_body(body: str, depth: int, collected: list[str]) -> tuple[str, int]:

@@ -164,6 +164,117 @@ pub fn exposed() {}
     )
 
 
+def test_parse_source_ignores_a_triple_star_comment(tmp_path: Path) -> None:
+    """``/*** ... */`` is an ordinary comment, not documentation."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+/***
+ * ```
+ * undocumented();
+ * ```
+ */
+pub fn undocumented() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert functions[0].docs == (), (
+        f"a /*** comment must not document the item: {functions[0].docs}"
+    )
+
+
+def test_parse_source_ignores_a_doc_lookalike_nested_in_a_comment(
+    tmp_path: Path,
+) -> None:
+    """A ``/**`` inside an ordinary block comment does not document the item."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+/* an ordinary comment
+/**
+ * ```
+ * undocumented();
+ * ```
+ */
+*/
+pub fn undocumented() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert functions[0].docs == (), (
+        f"a nested doc lookalike must not document the item: {functions[0].docs}"
+    )
+
+
+def test_parse_source_scans_an_item_after_a_block_doc_close(
+    tmp_path: Path,
+) -> None:
+    """A function sharing a line with a block doc's close is still scanned."""
+    source = tmp_path / "lib.rs"
+    source.write_text("/** Summary. */ pub fn exposed() {}\n")
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed"], (
+        f"the item after the close was skipped: {[i.name for i in functions]}"
+    )
+
+
+def test_parse_source_reads_an_indented_doc_attribute(tmp_path: Path) -> None:
+    """An indented ``#[doc]`` attribute keeps its documentation."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        '    #[doc = " ```rust"]\n'
+        '    #[doc = " exposed();"]\n'
+        '    #[doc = " ```"]\n'
+        "    pub fn exposed() {}\n"
+    )
+
+    functions, _ = parse_source(source)
+
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"indentation broke the doc attribute: {functions[0].docs}"
+    )
+
+
+def test_parse_source_finds_the_bracket_outside_a_string(
+    tmp_path: Path,
+) -> None:
+    """A ``]`` inside an attribute string is not the attribute's end."""
+    source = tmp_path / "lib.rs"
+    source.write_text('#[deprecated(note = "]")] pub fn exposed() {}\n')
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed"], (
+        f"a string bracket hid the item: {[i.name for i in functions]}"
+    )
+
+
+def test_parse_source_keeps_depth_from_masked_inline_item(
+    tmp_path: Path,
+) -> None:
+    """A brace in an inline function's string body does not open a block."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        """\
+#[inline] pub fn label() -> &'static str { "{" }
+
+pub fn after() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["label", "after"], (
+        f"a literal brace changed the block depth: {[item.name for item in functions]}"
+    )
+
+
 def test_parse_source_keeps_an_item_after_a_multiline_block_doc(
     tmp_path: Path,
 ) -> None:
