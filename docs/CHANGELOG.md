@@ -88,9 +88,8 @@
   using the sanitized first Examples cell prefixed by the Examples block name;
   rstest reports `case_<n>_<label>`. Labels are fixed before tag filtering, so
   a filtered row keeps its suffix, and all-empty rows still generate no case.
-  This changes every outline test's Rust name, so exact test filters and
-  runner history keyed by that name need updating. See the v0.7.0 migration
-  guide.
+  This changes every outline test's Rust name, so exact test filters and runner
+  history keyed by that name need updating. See the v0.7.0 migration guide.
 
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base

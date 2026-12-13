@@ -1185,9 +1185,9 @@ expression.
 
 Every retained `Examples` row becomes one generated test case. The case is
 named after the sanitized value in the row's first column; when the `Examples`
-block has a name, that name is prefixed to the column value. rstest reports
-the case as `case_<n>_<name>`. For a `#[scenario]` function named
-`withdrawals`, these rows run as `withdrawals::case_1_v_10` and
+block has a name, that name is prefixed to the column value. rstest reports the
+case as `case_<n>_<name>`. For a `#[scenario]` function named `withdrawals`,
+these rows run as `withdrawals::case_1_v_10` and
 `withdrawals::case_2_overdrafts_150`:
 
 ```gherkin
@@ -1206,11 +1206,11 @@ the case as `case_<n>_<name>`. For a `#[scenario]` function named
 
 A label that would otherwise start with a digit gains a `v_` prefix, a label
 that is a Rust keyword gains a trailing underscore, and a label that sanitizes
-to nothing becomes `row`.
-Repeated labels gain `_2`, `_3`, and so on. Labels are allocated before tag
-filtering, so a surviving row keeps its descriptive suffix when `tags = ...`
-removes other rows; rstest may renumber the `case_<n>` prefix. A row whose
-cells are all empty does not generate a case and consumes no label.
+to nothing becomes `row`. Repeated labels gain `_2`, `_3`, and so on. Labels
+are allocated before tag filtering, so a surviving row keeps its descriptive
+suffix when `tags = ...` removes other rows; rstest may renumber the `case_<n>`
+prefix. A row whose cells are all empty does not generate a case and consumes
+no label.
 
 The generated test name is part of the filter syntax and of runner history. An
 exact filter that named an anonymous `case_1` must name the new case instead,

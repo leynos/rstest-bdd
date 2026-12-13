@@ -78,8 +78,8 @@ outline into new entries after the upgrade.
 
 Labels are allocated before tag filtering, so pruning rows with `tags = ...`
 does not rename the survivors, although rstest may renumber the `case_<n>`
-prefix. An all-empty row still generates no case. The full naming rule is in
-the [users' guide](users-guide.md#scenario-outline-case-names).
+prefix. An all-empty row still generates no case. The full naming rule is in the
+[users' guide](users-guide.md#scenario-outline-case-names).
 
 ### Replace `encode_skip_message` and `decode_skip_message`
 

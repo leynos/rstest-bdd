@@ -7,8 +7,7 @@ be kept up to date as work proceeds.
 
 Status: IN PROGRESS
 
-Branch:
-`issue-933-name-scenario-outline-cases-after-their-examples-rows`
+Branch: `issue-933-name-scenario-outline-cases-after-their-examples-rows`
 
 Roadmap item: `12.2.5` in `docs/roadmap.md`. This plan delivers the readable
 per-row test-name part of that item and deliberately leaves the item open for
@@ -75,8 +74,8 @@ v0.7.0 migration guide record the rule and the migration.
 - Code: if changes exceed 900 net lines of code (production, tests, and
   fixtures), stop and escalate. The first estimate was 450 to 600 lines, but
   the required `--list`, `--exact`, filtered-row, empty-row, and child-process
-  coverage makes the integration target alone roughly 245 lines; the
-  calibrated total is about 780.
+  coverage makes the integration target alone roughly 245 lines; the calibrated
+  total is about 780.
 - Configuration: no configuration change is expected. If a manifest, lockfile,
   or CI file must change, stop and escalate.
 - Documentation: if changes exceed 250 net lines excluding ExecPlan files, stop
@@ -141,18 +140,17 @@ production change to cover tests and fixtures.
 - Observation: the current emitter filters all-empty rows, and
   `substituted_outline_steps` also filters them, but the case attribute
   enumerates before filtering. An all-empty row before a retained row therefore
-  emits an index that is out of bounds for the substituted step array.
-  Evidence: `helpers/case_attrs.rs` calls `.enumerate().filter(...)`, while
+  emits an index that is out of bounds for the substituted step array. Evidence:
+  `helpers/case_attrs.rs` calls `.enumerate().filter(...)`, while
   `codegen/scenario/mod.rs` builds `all_rows_steps` from a filtered iterator.
   Impact: this plan fixes the alignment as part of naming instead of adding a
   separate bug fix.
 - Observation: the fork patch and its follow-up choose a different blank-row
   policy: they emit all-empty rows as cases named `row`. This plan follows the
   CodeRabbit plan supplied with the issue, which keeps the existing exclusion
-  and allocates no label to empty rows.
-  Evidence: the issue's coding plan, Task 1 and Task 3.
-  Impact: the integration features include an empty row to pin the dense-index
-  fix.
+  and allocates no label to empty rows. Evidence: the issue's coding plan, Task
+  1 and Task 3. Impact: the integration features include an empty row to pin
+  the dense-index fix.
 
 ## Decision log
 
@@ -169,8 +167,8 @@ production change to cover tests and fixtures.
 - D3. Decision: keep skipping all-empty rows and allocate no label to them.
   Rationale: preserves current case-collection behaviour while fixing the
   hidden-index alignment by enumerating retained rows. Rejected: emitting empty
-  rows as cases named `row`, which changes which scenarios execute. Date/Author:
-  2026-12-08.
+  rows as cases named `row`, which changes which scenarios execute.
+  Date/Author: 2026-12-08.
 - D4. Decision: replace the parallel `rows` and `row_tags` vectors with a
   private `OutlineRow` record containing cells, merged tags, and an optional
   case label. Rationale: one record makes tag filtering retain all three
@@ -192,8 +190,8 @@ production change to cover tests and fixtures.
 - D8. Decision: raise the code-line tolerance from 700 to 900 after the
   integration target's explicit name, filtered-row, empty-row, and
   child-process assertions were written. Rationale: the plan requires each of
-  those proofs, and the estimate undercounted the test body. Rejected:
-  trimming assertions that discharge `REQ-default`, `REQ-stability`, and
+  those proofs, and the estimate undercounted the test body. Rejected: trimming
+  assertions that discharge `REQ-default`, `REQ-stability`, and
   `REQ-alignment`. Date/Author: 2026-12-08.
 
 ## Outcomes & retrospective
@@ -239,11 +237,11 @@ the oracle: it prints `test <name> ... ok` or `test <name> ... FAILED` and a
 ## Conformance basis
 
 - Issue `#933`, "Name Scenario Outline cases after their Examples rows", with
-  the CodeRabbit coding plan reviewed on 2026-12-07. Requirements:
-  `REQ-name` (each retained row has a readable generated name), `REQ-default`
-  (both macros emit the names by default), `REQ-stability` (the label survives
-  tag filtering), `REQ-alignment` (the hidden index and the substituted steps
-  refer to the same row), and `REQ-docs` (users are told about the rename).
+  the CodeRabbit coding plan reviewed on 2026-12-07. Requirements: `REQ-name`
+  (each retained row has a readable generated name), `REQ-default` (both macros
+  emit the names by default), `REQ-stability` (the label survives tag
+  filtering), `REQ-alignment` (the hidden index and the substituted steps refer
+  to the same row), and `REQ-docs` (users are told about the rename).
 - `docs/roadmap.md` item 12.2.5: `REQ-roadmap` requires integration tests that
   assert generated names for both macros. This plan discharges the name part
   and leaves lifecycle isolation and failure reporting open.
@@ -268,14 +266,14 @@ REQ-docs -> EP-M4 -> users guide, design, changelog, migration guide
 
 ### Abstract model
 
-An outline is an ordered sequence of Examples blocks. Each block has an optional
-name, a list of tags, and a table whose first row is the header. Flattening the
-data rows across blocks yields the input sequence. Each element is either
-retained (at least one non-empty cell) or discarded. Retained elements receive
-labels in input order, using the set of labels already allocated across all
-blocks to resolve collisions. Tag filtering then removes whole records without
-renaming the survivors, and case generation enumerates the surviving retained
-records densely.
+An outline is an ordered sequence of Examples blocks. Each block has an
+optional name, a list of tags, and a table whose first row is the header.
+Flattening the data rows across blocks yields the input sequence. Each element
+is either retained (at least one non-empty cell) or discarded. Retained
+elements receive labels in input order, using the set of labels already
+allocated across all blocks to resolve collisions. Tag filtering then removes
+whole records without renaming the survivors, and case generation enumerates
+the surviving retained records densely.
 
 ### Invariants and lemmas
 
@@ -312,49 +310,45 @@ records densely.
   Method: parameterized `rstest` table over labels (case folding, punctuation
   and JSON, repeated separators, digit-led values, keywords including `gen`,
   duplicate keywords, empty and non-ASCII-only values, block prefixes,
-  cross-block collisions, and an existing numeric suffix).
-  Rationale: the label classes are finite and each class has a distinct rule.
-  Artefact: `crates/rstest-bdd-macros/src/parsing/case_names.rs` tests.
-  Evidence: `cargo test -p rstest-bdd-macros --lib case_names`.
-  Non-vacuity: each rule has at least one changing input; the `same_2` case
-  proves the allocator consults allocated labels rather than only the current
-  base.
+  cross-block collisions, and an existing numeric suffix). Rationale: the label
+  classes are finite and each class has a distinct rule. Artefact:
+  `crates/rstest-bdd-macros/src/parsing/case_names.rs` tests. Evidence:
+  `cargo test -p rstest-bdd-macros --lib case_names`. Non-vacuity: each rule
+  has at least one changing input; the `same_2` case proves the allocator
+  consults allocated labels rather than only the current base.
 - Obligation: `INV-index-dense`, `L-empty`.
   Method: token-shape unit test with rows `a`, empty, `b`, asserting the
   emitted attributes are `case::a(0usize, "a")` and `case::b(1usize, "b")`,
-  plus an integration `--exact` run of the case after the empty row.
-  Rationale: the defect is an off-by-one and the smallest witness is a blank
-  row before a retained row.
-  Artefact: `helpers/case_attrs.rs` tests and `tests/outline_case_names.rs`.
-  Evidence: the focused test fails on the current emitter with an index of 2
-  and passes after the fix; the integration child prints `1 passed`.
-  Non-vacuity: the empty row is present in the input and would shift the index
-  if the old enumeration survived.
+  plus an integration `--exact` run of the case after the empty row. Rationale:
+  the defect is an off-by-one and the smallest witness is a blank row before a
+  retained row. Artefact: `helpers/case_attrs.rs` tests and
+  `tests/outline_case_names.rs`. Evidence: the focused test fails on the
+  current emitter with an index of 2 and passes after the fix; the integration
+  child prints `1 passed`. Non-vacuity: the empty row is present in the input
+  and would shift the index if the old enumeration survived.
 - Obligation: `INV-label-stable`.
   Method: unit test on `retain_rows_by_tags` with two colliding labels, and an
   integration `--list`/`--exact` run of a filtered outline whose surviving
-  label is `repeated_same_2`.
-  Rationale: filtering is the only mutation between allocation and emission.
-  Artefact: `parsing/examples.rs` tests and `tests/outline_case_names.rs`.
-  Evidence: presence of `case_1_repeated_same_2` and absence of
-  `case_1_repeated_same` in the filtered binding.
-  Non-vacuity: the first colliding row is removed by the filter, so a
-  reallocation would produce `repeated_same`, which the assertion rejects.
+  label is `repeated_same_2`. Rationale: filtering is the only mutation between
+  allocation and emission. Artefact: `parsing/examples.rs` tests and
+  `tests/outline_case_names.rs`. Evidence: presence of `case_1_repeated_same_2`
+  and absence of `case_1_repeated_same` in the filtered binding. Non-vacuity:
+  the first colliding row is removed by the filter, so a reallocation would
+  produce `repeated_same`, which the assertion rejects.
 - Obligation: `INV-no-op-plain`.
   Method: the existing `regular_scenario_item_is_stable` snapshot stays
-  unchanged, and the plain-scenario tests continue to pass.
-  Rationale: no Examples means no case attributes in either implementation.
-  Artefact: `codegen/scenario/tests/snapshots/...regular_scenario_item.snap`.
-  Evidence: `git diff` shows no change to that snapshot.
+  unchanged, and the plain-scenario tests continue to pass. Rationale: no
+  Examples means no case attributes in either implementation. Artefact:
+  `codegen/scenario/tests/snapshots/...regular_scenario_item.snap`. Evidence:
+  `git diff` shows no change to that snapshot.
 - Obligation: `REQ-default`, `REQ-roadmap`.
   Method: compile-pass warnings-denied trybuild fixture plus an integration
-  target that lists both macros' generated names.
-  Rationale: names are only observable at the expansion boundary; the fixture
-  proves the identifiers survive `#![deny(warnings)]`.
-  Artefact: `tests/fixtures_macros/outline_case_names_lint_clean.rs` and
-  `tests/outline_case_names.rs`.
-  Evidence: `cargo test -p rstest-bdd --test trybuild_macros` and the
-  `--list` assertions.
+  target that lists both macros' generated names. Rationale: names are only
+  observable at the expansion boundary; the fixture proves the identifiers
+  survive `#![deny(warnings)]`. Artefact:
+  `tests/fixtures_macros/outline_case_names_lint_clean.rs` and
+  `tests/outline_case_names.rs`. Evidence:
+  `cargo test -p rstest-bdd --test trybuild_macros` and the `--list` assertions.
 
 ### Formal verification decision
 
@@ -430,8 +424,8 @@ labels `alpha_basic`, no label for the empty row, `alpha_pro`, and a cross-block
 
 Update `helpers/case_attrs.rs` to emit `#[case::<label>(...)]` and
 `#[case::<label>(<idx>usize, ...)]`. Build both case attributes and substituted
-steps from `OutlineRow::as_case()`, then enumerate, so indices are dense.
-Update `codegen/scenario/mod.rs` to use the record. Remove the now-unused
+steps from `OutlineRow::as_case()`, then enumerate, so indices are dense. Update
+`codegen/scenario/mod.rs` to use the record. Remove the now-unused
 `row_has_values`. Update the outline snapshot; the regular snapshot must not
 change.
 
@@ -441,8 +435,8 @@ snapshot diff.
 ### `EP-M3` behavioural and lint-clean coverage
 
 Add `crates/rstest-bdd/tests/features/outline_case_names/placeholder.feature`
-and `regular.feature`, and `crates/rstest-bdd/tests/outline_case_names.rs`.
-The integration test:
+and `regular.feature`, and `crates/rstest-bdd/tests/outline_case_names.rs`. The
+integration test:
 
 - runs `current_exe --list` once and asserts the expected names for the
   `#[scenario]` bindings, the `scenarios!` module, and the filtered binding;
@@ -548,11 +542,10 @@ Quality criteria:
 
 Every step is additive or a pure rename; rerunning a failed focused test is
 safe. The snapshot update is confined to the outline snapshot and is reviewed
-with `git diff` before committing; restore it with
-`git checkout -- <path>` if the diff touches unrelated tokens. If a gate is
-interrupted, rerun the same gate; do not run two gates for this worktree at
-once. The child-process tests spawn only the current test binary and leave no
-files behind.
+with `git diff` before committing; restore it with `git checkout -- <path>` if
+the diff touches unrelated tokens. If a gate is interrupted, rerun the same
+gate; do not run two gates for this worktree at once. The child-process tests
+spawn only the current test binary and leave no files behind.
 
 ## Artefacts and notes
 
@@ -601,8 +594,8 @@ the only place that applies keyword, digit, empty-row, and collision rules.
 - 2026-12-13: Rebased onto `origin/main` at `a9b9ae455`. `main` added per-step
   source lines (`step_lines`) to the outline assembly, a `Rule`-tag merge test
   against the old `row_tags` vector, and a `scenario_skip_unless_pass` trybuild
-  fixture. The row-record change replaced `row_tags`, so the inherited
-  rule-tag test now reads `OutlineRow::tags`. The outline snapshot was
-  regenerated against the merged generator, so it carries both this branch's
-  `case::<label>` attributes and `main`'s `step_lines` and
-  `insert_step_return` output. No API, obligation, or milestone order changed.
+  fixture. The row-record change replaced `row_tags`, so the inherited rule-tag
+  test now reads `OutlineRow::tags`. The outline snapshot was regenerated
+  against the merged generator, so it carries both this branch's
+  `case::<label>` attributes and `main`'s `step_lines` and `insert_step_return`
+  output. No API, obligation, or milestone order changed.
