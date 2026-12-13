@@ -1,0 +1,179 @@
+//! Descriptive rstest case names for Scenario Outline rows.
+//!
+//! Upstream emits anonymous `#[case(...)]` attributes, so rstest names the
+//! generated tests `case_1` to `case_N`, which says nothing about the row or
+//! the Examples block that failed. Each retained row is therefore named after
+//! its first cell, prefixed with the Examples block name when the block has
+//! one, and emitted in rstest's named form `#[case::<name>(...)]`; rstest then
+//! reports the test as `case_<n>_<name>`.
+//!
+//! Because rstest joins the name onto `case_<n>_`, a label must never start
+//! with an underscore: `case_1__5` would trip the `non_snake_case` lint in
+//! crates that deny warnings. Labels that begin with a digit therefore gain a
+//! `v_` prefix (`5` becomes `v_5`), Rust keywords gain a trailing underscore
+//! (`type` becomes `type_`), and a label that sanitizes to nothing becomes
+//! `row`.
+//!
+//! Names are allocated once, before tag filtering, so a surviving row keeps
+//! its descriptive suffix even when rstest renumbers the `case_<n>` prefix.
+
+use std::collections::HashSet;
+
+use crate::utils::ident::{is_rust_keyword, sanitize_ident};
+
+/// Fallback name for a row whose label sanitizes to nothing.
+const UNNAMED_ROW: &str = "row";
+
+/// Edition-specific keywords that the shared catalogue predates.
+///
+/// `gen` is reserved from edition 2024. Keeping the list here leaves the
+/// shared `sanitize_ident` helper's output unchanged for every other caller.
+const EDITION_SPECIFIC_KEYWORDS: &[&str] = &["gen"];
+
+/// Allocates unique case names across every Examples block of one outline.
+#[derive(Debug, Default)]
+pub(crate) struct CaseNamer {
+    /// Names handed out so far.
+    used: HashSet<String>,
+}
+
+impl CaseNamer {
+    /// Return the unique case name for a row of the named Examples block.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,ignore
+    /// let mut namer = CaseNamer::default();
+    /// assert_eq!(namer.name(None, &["Alice".to_owned()]), "alice");
+    /// assert_eq!(namer.name(None, &["alice".to_owned()]), "alice_2");
+    /// assert_eq!(
+    ///     namer.name(Some("Edge cases"), &[String::new()]),
+    ///     "edge_cases",
+    /// );
+    /// ```
+    pub(crate) fn name(&mut self, examples_name: Option<&str>, row: &[String]) -> String {
+        let base = row_label(examples_name, row);
+        let mut candidate = base.clone();
+        let mut suffix = 2usize;
+        while self.used.contains(&candidate) {
+            candidate = format!("{}_{suffix}", base.trim_end_matches('_'));
+            suffix += 1;
+        }
+        self.used.insert(candidate.clone());
+        candidate
+    }
+}
+
+/// Sanitize the Examples block name and first cell into one identifier.
+fn row_label(examples_name: Option<&str>, row: &[String]) -> String {
+    let first_cell = row.first().map_or("", String::as_str);
+    let raw = examples_name.map_or_else(
+        || first_cell.to_owned(),
+        |prefix| format!("{prefix} {first_cell}"),
+    );
+    label_from(&sanitize_ident(&raw))
+}
+
+/// Convert a sanitized identifier into a label rstest can append to `case_<n>_`.
+fn label_from(sanitized: &str) -> String {
+    let trimmed = sanitized.trim_start_matches('_');
+    if trimmed.is_empty() {
+        return UNNAMED_ROW.to_owned();
+    }
+    if trimmed.starts_with(|c: char| c.is_ascii_digit()) {
+        return format!("v_{trimmed}");
+    }
+    if is_reserved_word(trimmed) {
+        return format!("{trimmed}_");
+    }
+    trimmed.to_owned()
+}
+
+/// Returns true when `word` cannot be used as a bare identifier.
+fn is_reserved_word(word: &str) -> bool {
+    is_rust_keyword(word) || EDITION_SPECIFIC_KEYWORDS.contains(&word)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for outline case naming.
+
+    use rstest::rstest;
+
+    use super::*;
+
+    /// Build one Examples row from string cells.
+    fn row(cells: &[&str]) -> Vec<String> { cells.iter().copied().map(str::to_owned).collect() }
+
+    #[rstest]
+    #[case::case_folding(None, &["Alice", "x"], "alice")]
+    #[case::punctuation(None, &["a-b c!", "x"], "a_b_c")]
+    #[case::json_cell(None, &[r#"{"voter":1}"#], "voter_1")]
+    #[case::repeated_separators(None, &["a--b__c"], "a_b_c")]
+    #[case::digit_led(None, &["5"], "v_5")]
+    #[case::digit_led_phrase(None, &["5 apples"], "v_5_apples")]
+    #[case::keyword(None, &["type"], "type_")]
+    #[case::edition_2024_keyword(None, &["gen"], "gen_")]
+    #[case::keyword_case_insensitive(None, &["Type"], "type_")]
+    #[case::empty(None, &[""], "row")]
+    #[case::punctuation_only(None, &["!!!"], "row")]
+    #[case::non_ascii_only(None, &["🙈🙉🙊"], "row")]
+    #[case::block_prefix(Some("Edge cases"), &["5"], "edge_cases_5")]
+    #[case::block_prefix_empty_cell(Some("Edge cases"), &[""], "edge_cases")]
+    fn names_rows(
+        #[case] examples_name: Option<&str>,
+        #[case] cells: &[&str],
+        #[case] expected: &str,
+    ) {
+        assert_eq!(
+            CaseNamer::default().name(examples_name, &row(cells)),
+            expected,
+            "case label did not match the naming rule",
+        );
+    }
+
+    #[test]
+    fn dedupes_labels_and_skips_allocated_suffixes() {
+        let mut namer = CaseNamer::default();
+        let allocated: Vec<_> = [&["same"][..], &["Same"], &[""], &[""], &["same_2"]]
+            .iter()
+            .copied()
+            .map(|cells| namer.name(None, &row(cells)))
+            .collect();
+        assert_eq!(
+            allocated,
+            ["same", "same_2", "row", "row_2", "same_2_2"],
+            "duplicate labels must gain the first unused numeric suffix",
+        );
+    }
+
+    #[test]
+    fn dedupes_keywords_without_doubling_underscores() {
+        let mut namer = CaseNamer::default();
+        let allocated: Vec<_> = ["type", "Type", "gen", "gen"]
+            .iter()
+            .copied()
+            .map(|cell| namer.name(None, &row(&[cell])))
+            .collect();
+        assert_eq!(
+            allocated,
+            ["type_", "type_2", "gen_", "gen_2"],
+            "keyword labels must not gain a second underscore before the suffix",
+        );
+    }
+
+    #[test]
+    fn dedupes_across_blocks_with_the_same_name() {
+        let mut namer = CaseNamer::default();
+        let allocated: Vec<_> = ["same", "same"]
+            .iter()
+            .copied()
+            .map(|cell| namer.name(Some("Repeated"), &row(&[cell])))
+            .collect();
+        assert_eq!(
+            allocated,
+            ["repeated_same", "repeated_same_2"],
+            "collisions must be resolved across every Examples block of the outline",
+        );
+    }
+}

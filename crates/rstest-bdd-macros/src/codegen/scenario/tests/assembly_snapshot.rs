@@ -16,7 +16,7 @@ use super::{
     blank,
     generate_scenario_code,
 };
-use crate::parsing::examples::ExampleTable;
+use crate::parsing::examples::{ExampleTable, OutlineRow};
 
 /// Build a parsed step with the supplied keyword and text.
 fn step(keyword: crate::StepKeyword, text: &str) -> ParsedStep {
@@ -126,8 +126,10 @@ fn outline_scenario_item_is_stable() {
     let steps = vec![step(crate::StepKeyword::Given, "I have <count> items")];
     let examples = ExampleTable {
         headers: vec!["count".to_owned()],
-        rows: vec![vec!["1".to_owned()], vec!["2".to_owned()]],
-        row_tags: vec![Vec::new(), Vec::new()],
+        rows: vec![
+            OutlineRow::new(vec!["1".to_owned()], Vec::new(), Some("v_1".to_owned())),
+            OutlineRow::new(vec!["2".to_owned()], Vec::new(), Some("v_2".to_owned())),
+        ],
     };
     let config = ScenarioConfig {
         attrs: &attrs,

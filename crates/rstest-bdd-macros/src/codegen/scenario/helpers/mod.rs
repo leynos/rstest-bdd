@@ -2,8 +2,8 @@
 //!
 //! The module groups three concerns: [`steps`] converts parsed steps (with or
 //! without placeholder substitution) into token vectors, [`case_attrs`] turns
-//! Examples rows into `#[case(...)]` attributes, and the items here are shared
-//! by both — the cell literal builder, the Examples-row predicate, and the
+//! retained Examples rows into named `#[case::<label>(...)]` attributes, and
+//! the items here are shared by both — the cell literal builder and the
 //! underscore-parameter expectation emitted for generated tests.
 
 use proc_macro2::TokenStream as TokenStream2;
@@ -26,9 +26,6 @@ pub(crate) use steps::{
 fn cell_to_lit(value: &str) -> syn::LitStr {
     syn::LitStr::new(value, proc_macro2::Span::call_site())
 }
-
-/// Returns true when an Examples row contains at least one non-empty cell.
-pub(crate) fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
 /// Returns true when any parameter uses an underscore-prefixed identifier.
 ///
