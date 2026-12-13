@@ -2804,11 +2804,12 @@ same directory). The test module
 ## Config-only pull requests
 
 A pull request that changes only configuration no CI job reads (Dependabot
-configuration, issue and pull request templates, CODEOWNERS, funding and
-CodeRabbit configuration) skips the paid `build-test` lanes. The `changes` job
-runs the shared `config-only-changes` action and publishes `config-only`; it is
-always `false` on a push or a manual run, so trunk runs everything. Workflow
-and action files are never config-only.
+configuration, CODEOWNERS, funding and CodeRabbit configuration) skips the paid
+`build-test` lanes. Issue and pull request templates are Markdown that
+`make markdownlint` reads, so `ci.yml` passes its own `config-only-paths` list
+without them. The `changes` job runs the shared `config-only-changes` action
+and publishes `config-only`; it is always `false` on a push or a manual run, so
+trunk runs everything. Workflow and action files are never config-only.
 
 Three jobs keep the required contexts reporting:
 

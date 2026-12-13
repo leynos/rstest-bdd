@@ -38,6 +38,17 @@ jobs:
     steps:
       - id: classify
         uses: leynos/shared-actions/.github/actions/config-only-changes@e9da5ed43467844f245c1df9998cec1986570477  # config-only-changes
+        with:
+          # The default list also holds the Markdown issue and pull request
+          # templates, which `make markdownlint` reads inside build-test.
+          config-only-paths: |
+            .github/dependabot.yml
+            .github/dependabot.yaml
+            CODEOWNERS
+            .github/CODEOWNERS
+            docs/CODEOWNERS
+            .github/FUNDING.yml
+            .coderabbit.yaml
 
   build-test:
     # `!cancelled()` keeps the lanes running when `changes` itself fails: a job

@@ -13,8 +13,11 @@ Run with:
     pytest tests/workflow_contracts/config_scope_shim_test.py
 """
 
+import typing as typ
+
 import pytest
 from job_name_support import JobRef, matrix_jobs, matrix_rows, render_job_name
+from workflow_support import jobs
 
 #: The classifier output whose value decides between a lane and its shim.
 _OUTPUT = "config-only"
@@ -127,3 +130,31 @@ def test_both_sides_wait_for_the_classifier(side: int) -> None:
         job.where for job in _gated_jobs()[side] if not _needs_changes(job.document)
     ]
     assert not missing, f"these jobs read the classifier without needing it: {missing}"
+
+
+def test_the_classifier_never_skips_markdown_the_lane_lints() -> None:
+    """Keep Markdown out of the classifier's config-only list.
+
+    ``make markdownlint`` runs inside the skipped lane, so a pull request that
+    changes a Markdown file, an issue or pull request template included, has
+    to run it. The classifier's own default list holds those templates, so the
+    workflow must pass an explicit list without them.
+    """
+    steps = [
+        step
+        for job in jobs("ci.yml").values()
+        for step in typ.cast("list[dict[str, object]]", job.get("steps") or [])
+        if step.get("id") == "classify"
+    ]
+    assert steps, "ci.yml should classify the pull request in a step"
+    inputs = steps[0].get("with")
+    listed = (
+        str(inputs.get("config-only-paths", "")) if isinstance(inputs, dict) else ""
+    )
+    assert listed.strip(), "ci.yml must pass an explicit config-only-paths list"
+    markdown = [
+        line
+        for line in listed.split()
+        if line.endswith((".md", "/**")) or "TEMPLATE" in line
+    ]
+    assert not markdown, f"these config-only paths hold Markdown: {markdown}"
