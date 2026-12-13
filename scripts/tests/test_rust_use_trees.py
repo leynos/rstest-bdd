@@ -3,7 +3,7 @@
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
-from rust_use_trees import imports_prelude_glob, reaches_prelude
+from rust_use_trees import alias_bindings, imports_prelude_glob, reaches_prelude
 
 ROOT = "rstest_bdd"
 
@@ -87,3 +87,18 @@ def test_reaches_prelude_is_stable_under_grouping(root: str, space: str) -> None
     assert reaches_prelude(plain, root), "the plain import should reach"
     assert reaches_prelude(grouped, root), "grouping should not lose the import"
     assert reaches_prelude(spaced, root), "spacing should not lose the import"
+
+
+def test_alias_bindings_resolve_grouped_prefixes() -> None:
+    """Each grouped member keeps its own resolved path."""
+    bindings = alias_bindings(
+        "use {support::{Thing, rstest_bdd as helper}, rstest_bdd as bdd};"
+    )
+
+    by_alias = {alias: path for path, alias in bindings}
+    assert by_alias["helper"] == ("support", "rstest_bdd"), (
+        "the nested member should inherit the support prefix"
+    )
+    assert by_alias["bdd"] == ("rstest_bdd",), (
+        "the root member must not inherit the nested prefix"
+    )

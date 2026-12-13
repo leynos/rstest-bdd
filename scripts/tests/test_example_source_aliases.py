@@ -55,6 +55,7 @@ from example_alias_cases import (
     UNICODE_CFG_ATTR_SOURCE,
     UNICODE_FACADE_ALIAS_SOURCE,
 )
+from example_alias_scope_cases import MIXED_NESTED_ROOT_ALIAS_SOURCE
 from example_aliases import imported_step_aliases
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 from hypothesis import given
@@ -220,6 +221,12 @@ REJECTING_ALIAS_CASES = [
         FACADE_ALIAS_SOURCE,
         "facade as `bdd`",
         "the facade alias declaration should be reported",
+    ),
+    RejectingAliasCase(
+        "mixed-nested-root",
+        MIXED_NESTED_ROOT_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "a root member of a group must not be masked by a nested sibling",
     ),
     RejectingAliasCase(
         "implicit-prelude-root",

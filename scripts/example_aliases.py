@@ -12,20 +12,12 @@ import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
 from rust_source_blanking import IDENTIFIER
-from rust_source_syntax import (
-    facade_members,
-    group_body,
-    group_members,
-    is_path_start,
-)
-from rust_use_trees import imports_prelude_glob
+from rust_source_syntax import facade_members, group_body, group_members
+from rust_use_trees import alias_bindings, imports_prelude_glob
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-# The grouped facade declaration, `use rstest_bdd::{self as bdd};`, where the
-# member names `self` instead of repeating the crate.
-GROUPED_SELF_ALIAS = re.compile(rf"^self\s+as\s+(?:r#)?({IDENTIFIER})\b")
 # A step attribute imported under its own name or another name, such as
 # `use rstest_bdd::given;`, `use rstest_bdd::given as setup;`, or the grouped
 # form. Seeding the plain name lets a later `use given as setup;` rebind it.
@@ -61,13 +53,12 @@ def facade_aliases(code: str, root_prefix: str) -> set[str]:
 
 
 def _direct_aliases(code: str, prefix: str) -> set[str]:
-    """Return the aliases *prefix* is bound to in *code*."""
-    aliases = _direct_step_aliases(code, prefix, allow_qualified=False)
-    for member in facade_members(code, prefix):
-        match = GROUPED_SELF_ALIAS.match(member.strip())
-        if match is not None:
-            aliases.add(match.group(1))
-    return aliases
+    """Return the aliases *prefix* binds directly, without a module path."""
+    return {
+        alias
+        for path, alias in alias_bindings(code)
+        if path == (prefix.removeprefix("r#"),)
+    }
 
 
 def imported_step_aliases(code: str, root_prefix: str) -> set[str]:
@@ -130,9 +121,31 @@ def _aliases_for(code: str, root_prefix: str, names: frozenset[str]) -> set[str]
 
 def _rebindings(code: str, prefix: str, names: frozenset[str]) -> set[str]:
     """Return the names *prefix* can be rebound to, including in a group."""
-    found = _direct_step_aliases(code, prefix, allow_qualified=True)
+    found = _qualified_step_aliases(code, prefix, names)
     for member in facade_members(code, prefix):
         found.update(_member_aliases(member, names))
+    return found
+
+
+def _qualified_step_aliases(code: str, prefix: str, names: frozenset[str]) -> set[str]:
+    """Return step aliases bound through *prefix*, wherever the path starts.
+
+    A step chain may run through a named module, as in
+    ``use steps::setup as arrange;``, so the binding is matched on the name it
+    rebinds rather than on the start of its path.
+
+    Returns
+    -------
+    set[str]
+        Every local name that rebinds *prefix* or one of *names*.
+    """
+    root = prefix.removeprefix("r#")
+    found: set[str] = set()
+    for path, alias in alias_bindings(code):
+        rebinds_prefix = path[-1].removeprefix("r#") == root
+        rebinds_member = path[:-1] == (root,) and path[-1].removeprefix("r#") in names
+        if rebinds_prefix or rebinds_member:
+            found.add(alias)
     return found
 
 
@@ -199,39 +212,6 @@ def _imports_prelude_module(code: str, base: str) -> bool:
     """Return whether *code* imports the prelude module without renaming it."""
     pattern = re.compile(base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*(?:,|\}|;)")
     return pattern.search(code) is not None
-
-
-def _direct_step_aliases(code: str, prefix: str, *, allow_qualified: bool) -> set[str]:
-    """Return the names *prefix* is rebound to by a later use declaration.
-
-    A facade alias must name the crate directly: a path through a local
-    module, such as ``crate::support::rstest_bdd``, binds a different item. A
-    step alias may be re-exported through a named module, so its chain is
-    followed wherever it leads.
-
-    Returns
-    -------
-    set[str]
-        Every name the rebinding declares.
-    """
-    pattern = _rebinding_pattern(prefix, allow_qualified=allow_qualified)
-    return {
-        match.group(2)
-        for match in pattern.finditer(code)
-        if allow_qualified or is_path_start(code, match.start(1))
-    }
-
-
-def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern[str]:
-    """Return the pattern that rebinds *root_prefix* to another name."""
-    group = r"(?:(?:\{[^}]*,\s*)|(?:\{))?"
-    qualifier = rf"(?:(?:r#)?{IDENTIFIER}\s*::\s*)*{group}" if allow_qualified else ""
-    return re.compile(
-        rf"\b(?:use|extern\s+crate)(?=\s|\{{|::)\s*"
-        rf"(?:::)?\s*{group}(?:::)?\s*{qualifier}"
-        rf"((?:r#)?{re.escape(root_prefix)})\s+as\s+"
-        rf"(?:r#)?({IDENTIFIER})\b"
-    )
 
 
 def _member_aliases(text: str, names: frozenset[str]) -> set[str]:
