@@ -245,9 +245,10 @@
   variable replaces an entry with a plain string before its shape is examined,
   keeping the key's spelling, and an override of a field the table defines
   (`CARGO_ENV_<key>_<field>`, lowercase field spelling) replaces that field. A
-  field the table omits keeps its default. A table/scalar pair Cargo refuses to
-  merge, or an override Cargo cannot read as an `[env]` value, is a preparation
-  error.
+  field the table omits keeps its default, and a malformed boolean field in the
+  file is refused even when an override supplies a usable value. A table/scalar
+  pair Cargo refuses to merge, or an override Cargo cannot read as an `[env]`
+  value, is a preparation error.
 
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and

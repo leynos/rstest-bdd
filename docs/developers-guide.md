@@ -1202,8 +1202,10 @@ override is `CARGO_ENV_<key>_<field>` with the field's own lowercase spelling
 table defines: a table that omits `force` keeps `false` however the environment
 spells an override, and a table that omits `value` is still an error. `value`
 is untyped, so `_value=3` supplies the string `"3"`, while `force` and
-`relative` are read as booleans and a malformed override of a defined field is
-an error.
+`relative` are read as booleans. The file's own field is parsed before any
+override is compared, so a non-boolean `force` or `relative` in the file fails
+preparation even when the environment holds a usable override — Cargo refuses
+that configuration rather than building with the override.
 
 A key Cargo refuses to set from `[env]`, or a value whose shape the probe
 cannot reproduce, refuses the preparation rather than identifying a compiler

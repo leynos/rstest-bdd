@@ -238,3 +238,30 @@ fn a_malformed_defined_field_override_is_an_error() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_malformed_file_field_is_an_error_despite_a_valid_override() -> io::Result<()> {
+    // Cargo deserializes the merged table before it compares an override, so a
+    // non-boolean `force` or `relative` fails the build whatever the
+    // environment holds. Checked against Cargo 1.88: both fields are refused
+    // with and without a valid override, and no compiler runs.
+    for field in ["force", "relative"] {
+        let (_directory, root) = checkout()?;
+        write_config(
+            &root,
+            "config.toml",
+            &format!("[env]\nRSTEST_PROBE = {{ value = \"file\", {field} = \"bad\" }}\n"),
+        )?;
+        let override_name = format!("CARGO_ENV_RSTEST_PROBE_{field}");
+        let environment = filtered_environment(&[(override_name.as_str(), OsStr::new("true"))])?;
+
+        let error = select(&environment, &root)
+            .expect_err("a non-boolean file field must refuse despite a valid override");
+        let text = error.to_string();
+        assert!(
+            text.contains(field) && text.contains("boolean"),
+            "the refusal must name the malformed `{field}` field, got: {text}"
+        );
+    }
+    Ok(())
+}

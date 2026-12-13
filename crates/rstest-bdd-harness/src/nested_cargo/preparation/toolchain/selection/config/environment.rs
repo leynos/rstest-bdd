@@ -135,6 +135,12 @@ impl Options<'_> {
     /// A field the table omits stays at its default: Cargo does not read an
     /// override for a field the deserializer never asks for.
     ///
+    /// The file's field is parsed first, even when an override exists. Cargo
+    /// deserializes the merged table before it compares an override, so a
+    /// non-boolean `force` or `relative` fails the build whatever the
+    /// environment says; accepting the override would prepare a configuration
+    /// the nested build then refuses.
+    ///
     /// # Errors
     ///
     /// Returns [`io::ErrorKind::InvalidData`] when the file's field or the
@@ -143,21 +149,21 @@ impl Options<'_> {
         let Some(configured) = self.table.get(field) else {
             return Ok(false);
         };
-        let name = field_override_name(self.key, field);
-        if let Some(text) = override_text(child, &name) {
-            return text.parse::<bool>().map_err(|_| {
-                invalid_data(format!(
-                    "`{name}` must be `true` or `false`, as Cargo reads it"
-                ))
-            });
-        }
-        configured.as_bool().ok_or_else(|| {
+        let file = configured.as_bool().ok_or_else(|| {
             invalid_data(format!(
                 "`env.{}.{}` in Cargo configuration {} must be a boolean",
                 self.key,
                 field,
                 self.source.display()
             ))
+        })?;
+        let name = field_override_name(self.key, field);
+        override_text(child, &name).map_or(Ok(file), |text| {
+            text.parse::<bool>().map_err(|_| {
+                invalid_data(format!(
+                    "`{name}` must be `true` or `false`, as Cargo reads it"
+                ))
+            })
         })
     }
 }

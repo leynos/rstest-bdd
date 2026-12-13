@@ -21,7 +21,7 @@ use super::{
     preparation,
     prepare_now,
 };
-use crate::nested_cargo::preparation::test_shims::write_env_compiler;
+use crate::nested_cargo::preparation::test_shims::{write_compiler, write_env_compiler};
 
 /// Point the family's configuration at the shim and set its probe value.
 fn write_probe_config(root: &Path, value: &str) -> io::Result<()> {
@@ -312,6 +312,65 @@ fn an_omitted_fields_override_leaves_the_stamp_reusable() -> io::Result<()> {
         admit(&build_family("true")?, true)?,
         Admission::Reusable,
         "an override for a field the table omits must not invalidate the stamp"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_compiler_replaced_in_place_refuses_the_stamp_under_a_field_override() -> io::Result<()> {
+    // The configuration, the override and the compiler's path are identical
+    // before and after the replacement, so only the probed identity can tell
+    // the two compilers apart. Looking only at the configuration text would
+    // leave the stamp reusable and let the timed assertion rebuild inside its
+    // own deadline.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let target = root.join("target");
+    populate_profile(&target)?;
+    let compiler = root.join("tools/rustc");
+    write_compiler(&compiler, "one")?;
+    let cargo = root.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    fs::write(
+        cargo.join("config.toml"),
+        concat!(
+            "[build]\nrustc = \"tools/rustc\"\n",
+            "[env]\nRSTEST_BDD_PROBE = { value = \"file\", force = false }\n"
+        ),
+    )?;
+    let environment = env_from_vars(
+        vec![
+            (
+                "CARGO_HOME".into(),
+                root.join("cargo-home").into_os_string(),
+            ),
+            ("CARGO_ENV_RSTEST_BDD_PROBE_force".into(), "true".into()),
+        ],
+        Some(&target),
+        ProfileDestination::Caller,
+    )?;
+    let family = preparation(&root, &environment, "v", "hash")?;
+
+    prepare_now(&family, || Ok(PreparationSummary::default()))?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::Reusable,
+        "the fresh stamp must be reusable under the field override"
+    );
+
+    write_compiler(&compiler, "two")?;
+    assert_eq!(
+        admit(&family, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the replaced compiler"
+    );
+    let error =
+        ensure_prepared_building(&family, true, || panic!("a timed test must never prepare"))
+            .expect_err("a compiler replaced at the same path must invalidate the stamp");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "under nextest a stale stamp is a fail-fast refusal: {error}"
     );
     Ok(())
 }
