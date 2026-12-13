@@ -106,6 +106,14 @@ def test_no_shim_name_collides_with_another_shim_row() -> None:
     assert len(set(names)) == len(names), f"duplicate shim contexts: {names}"
 
 
+def _needs_changes(document: object) -> bool:
+    """Return whether a job mapping lists ``changes`` among its ``needs``."""
+    needs = document.get("needs") if isinstance(document, dict) else None
+    if isinstance(needs, str):
+        return needs == "changes"
+    return isinstance(needs, list) and "changes" in needs
+
+
 @pytest.mark.parametrize("side", [0, 1], ids=["lane", "shim"])
 def test_both_sides_wait_for_the_classifier(side: int) -> None:
     """Make both sides depend on ``changes``, so the output they read exists.
@@ -116,9 +124,6 @@ def test_both_sides_wait_for_the_classifier(side: int) -> None:
         ``0`` for the lanes, ``1`` for the shims.
     """
     missing = [
-        job.where
-        for job in _gated_jobs()[side]
-        if "changes" not in (job.document.get("needs") or [])
-        and job.document.get("needs") != "changes"
+        job.where for job in _gated_jobs()[side] if not _needs_changes(job.document)
     ]
     assert not missing, f"these jobs read the classifier without needing it: {missing}"
