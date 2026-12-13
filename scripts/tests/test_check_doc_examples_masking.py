@@ -23,6 +23,18 @@ def test_mask_source_keeps_lifetime_braces() -> None:
     assert masked == text, "masking a lifetime-bearing signature changed it"
 
 
+def test_mask_source_keeps_a_newline_inside_a_malformed_char_literal() -> None:
+    """An escaped line break in a malformed literal does not vanish."""
+    text = "'\\\n' pub fn after() {}"
+
+    masked = mask_source(text)
+
+    assert masked.count("\n") == text.count("\n"), (
+        f"masking a malformed literal dropped a line break: {masked!r}"
+    )
+    assert "pub fn after" in masked, f"code after the literal was masked: {masked!r}"
+
+
 def test_mask_source_handles_nested_block_comments() -> None:
     """Nested comment delimiters are consumed without leaking braces."""
     text = "/* outer /* inner */ still */ pub fn f() {}"
