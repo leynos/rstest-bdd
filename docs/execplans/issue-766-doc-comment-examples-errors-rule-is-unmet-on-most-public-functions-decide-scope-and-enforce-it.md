@@ -127,6 +127,10 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   masking now preserves line breaks inside a malformed literal, with an
   explicit regression case and the existing escaped-character cases unchanged.
   The checker suite holds 60 tests.
+- [x] 2026-12-13: confirmed #1043's merge commit `28206df2` is already an
+  ancestor of the branch, so no rebase was needed. A local CodeRabbit agent
+  review flagged the unpinned Cyclopts requirement; it is now pinned to the
+  locked `4.25.3`, matching the other exact pins in the dependency group.
 - [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
 
 ## Surprises & discoveries
