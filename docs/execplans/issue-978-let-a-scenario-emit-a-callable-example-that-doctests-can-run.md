@@ -247,10 +247,11 @@ content and revision, not by name or mtime.
 - [ ] Ready pull request with CodeRabbit review cleared and CI green.
 
 Current execution state at 2026-12-13 21:00Z: the branch was replayed onto
-`origin/main` at `a9b9ae455` from the exclusive boundary `d9511505`. Thirty-three
-inherited commits had landed since the previous rebase, including rule-owned
-scenarios, `skip_unless`, the `rstest` path resolution, the prepared-fixture
-`local` profile, and a pinned nightly toolchain. Resolution decisions:
+`origin/main` at `a9b9ae455` from the exclusive boundary `d9511505`.
+Thirty-three inherited commits had landed since the previous rebase, including
+rule-owned scenarios, `skip_unless`, the `rstest` path resolution, the
+prepared-fixture `local` profile, and a pinned nightly toolchain. Resolution
+decisions:
 
 - `finalize_scenario_signature` keeps the upstream four-argument
   `generate_test_attrs_with_boundary(..., resolutions.rstest())` inside the
@@ -268,11 +269,15 @@ scenarios, `skip_unless`, the `rstest` path resolution, the prepared-fixture
 - The design document keeps the upstream §2.8 DocStrings section and places
   §2.7.7 callable emission before it.
 
-The resolution is being compiled with
-`cargo build -p rstest-bdd-macros --lib` (log
-`/tmp/compile-macros-978.out`). The rebase left the target directory empty, so
-that build is cold. Next actions: fix any compile errors, run the macro and
-server focused suites, then run the full gates before pushing.
+The resolution is being compiled with `cargo build -p rstest-bdd-macros --lib`
+(log `/tmp/compile-macros-978.out`). The rebase left the target directory
+empty, so that build is cold. The cold build passed (15m09s), and the macro
+unit suite now reports 747 passed, 0 failed. The merge left twelve
+`ScenarioConfig` literals and two `SharedPolicyDiagnostics` literals missing
+the newly added fields; a second pass filled them in and the suite is green at
+`c239eaca1`. The server scenario-binding suite is running next. Next actions:
+confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
+`make markdownlint`, and `make nixie` on the rebased candidate before pushing.
 
 ## Surprises & discoveries
 
