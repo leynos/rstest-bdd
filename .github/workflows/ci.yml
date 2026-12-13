@@ -282,6 +282,9 @@ jobs:
           key: ${{ env.SCCACHE_CACHE_KEY }}
           restore-keys: ${{ env.SCCACHE_CACHE_RESTORE_PREFIX }}
 
+      - name: Provide unzip for cargo-binstall
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust
         # Merged shared-actions PR #421 cache-provider revision.
         #
