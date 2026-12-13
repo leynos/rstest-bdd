@@ -149,7 +149,18 @@ def _mask_escape(chars: list[str], text: str, index: int) -> int:
 
 
 def _mask_char(chars: list[str], text: str, start: int) -> int:
-    """Blank a character literal, leaving a lifetime untouched."""
+    r"""Blank a character literal, leaving a lifetime untouched.
+
+    A malformed literal can span a newline, for example ``'\`` followed by a
+    line break and a closing quote. Blanking must not swallow that break: the
+    masked text keeps every line so block depth and item ownership stay aligned
+    with the original source.
+
+    Returns
+    -------
+    int
+        The index after the literal, or after the lifetime's character.
+    """
     length = len(text)
     after = start + 1
     if after >= length:
@@ -158,14 +169,20 @@ def _mask_char(chars: list[str], text: str, start: int) -> int:
         end = _closing_quote(text, after)
         if end is None:
             return length
-        for position in range(start, end + 1):
-            chars[position] = " "
+        _blank_range(chars, text, start, end)
         return end + 1
     if after + 1 < length and text[after + 1] == "'":
-        chars[start] = chars[after] = chars[after + 1] = " "
+        _blank_range(chars, text, start, after + 1)
         return after + 2
     # A lifetime such as `'a`; it contains no brace and needs no masking.
     return after
+
+
+def _blank_range(chars: list[str], text: str, start: int, end: int) -> None:
+    """Blank *text* from *start* through *end* inclusive, keeping line breaks."""
+    for position in range(start, end + 1):
+        if text[position] != "\n":
+            chars[position] = " "
 
 
 def _closing_quote(text: str, start: int) -> int | None:
