@@ -3502,10 +3502,11 @@ Cargo does for the `rustc -vV` invocation it fingerprints. Option fields merge
 across configuration files as Cargo merges them, so a nearer `value` can keep
 an ancestor's `force` or `relative`; a relative value is anchored at the
 nearest file that defines the entry, and a table/scalar pair Cargo refuses to
-merge is a preparation error. A typed `CARGO_ENV_<KEY>` variable overrides an
-entry, keeping the key's spelling, and an option field can be overridden through
-`CARGO_ENV_<KEY>_VALUE`, `_FORCE` or `_RELATIVE`; both apply exactly as they
-do for Cargo, and a whole-entry override replaces the entry with a plain string.
+merge is a preparation error. A `CARGO_ENV_<key>` variable overrides an entry,
+keeping the key's spelling, and replaces it with a plain string. A field the
+entry's table defines can be overridden through `CARGO_ENV_<key>_<field>` with
+the field's lowercase spelling (`_value`, `_force`, `_relative`); a field the
+table omits keeps its default. Both run exactly as they do for Cargo.
 `input_hash` and `cargo_config_inputs` derive that hash from fixture sources
 and the workspace Cargo configuration; the latter returns an error, rather than
 skipping an entry, when a configuration path exists but cannot be inspected. A

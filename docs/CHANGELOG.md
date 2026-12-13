@@ -241,12 +241,13 @@
   its own `rustc -vV` invocation. Option fields merge across files the way
   Cargo merges configuration tables, so a nearer file may set `value` while an
   ancestor's `force` or `relative` still applies, and a relative value is
-  anchored at the nearest file that defines the entry. Typed configuration
-  variables override an entry and its `value`, `force` and `relative` fields as
-  Cargo reads them, with a whole-entry override keeping the map key's spelling
-  and replacing the entry before its shape is examined. A table/scalar pair
-  Cargo refuses to merge, or an override Cargo cannot read as an `[env]` value,
-  is a preparation error.
+  anchored at the nearest file that defines the entry. A `CARGO_ENV_<key>`
+  variable replaces an entry with a plain string before its shape is examined,
+  keeping the key's spelling, and an override of a field the table defines
+  (`CARGO_ENV_<key>_<field>`, lowercase field spelling) replaces that field. A
+  field the table omits keeps its default. A table/scalar pair Cargo refuses to
+  merge, or an override Cargo cannot read as an `[env]` value, is a preparation
+  error.
 
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and

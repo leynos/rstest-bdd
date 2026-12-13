@@ -6,11 +6,11 @@
 //! including an options table missing its required `value`, and a field
 //! override supplies `value`, `force` or `relative` individually.
 //!
-//! A map key keeps its spelling. Cargo builds an `[env]` entry's variable name
-//! through its case-sensitive key form, so `probe_mode` is overridden by
-//! `CARGO_ENV_probe_mode`, not `CARGO_ENV_PROBE_MODE`; upper-casing would read
-//! a variable Cargo ignores. The option fields are fixed names, so their
-//! variables are upper-cased as Cargo spells them.
+//! Names keep the entry's spelling. Cargo builds an `[env]` entry's variable
+//! name through its case-sensitive key form, so `probe_mode` is overridden by
+//! `CARGO_ENV_probe_mode`, not `CARGO_ENV_PROBE_MODE`, and an option field by
+//! `CARGO_ENV_probe_mode_force`, not `..._FORCE`; upper-casing either would
+//! read a variable Cargo ignores.
 //!
 //! The file merge lives in [`super::merge`] and the entry interpretation in
 //! [`super::environment`]; this module owns only the override names and the
@@ -61,7 +61,9 @@ pub(super) fn typed_override(name: &str) -> io::Error {
 
 /// The configuration variable Cargo reads as an override of an option field.
 ///
-/// The option fields are fixed names, so Cargo's key form upper-cases them.
+/// Cargo reaches the field through its case-sensitive table entry, so the
+/// field keeps its spelling: `CARGO_ENV_probe_mode_force`, never
+/// `..._FORCE`. An upper-cased spelling is a variable Cargo ignores.
 pub(super) fn field_override_name(key: &str, field: &str) -> String {
-    format!("CARGO_ENV_{key}_{}", field.to_uppercase())
+    format!("CARGO_ENV_{key}_{field}")
 }

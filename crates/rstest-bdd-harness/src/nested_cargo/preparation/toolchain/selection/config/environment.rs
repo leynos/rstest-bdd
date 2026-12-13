@@ -1,15 +1,17 @@
 //! Reading one merged `[env]` entry the way Cargo's deserializer does.
 //!
-//! A whole-entry `CARGO_ENV_<KEY>` override wins before the entry's shape is
+//! A whole-entry `CARGO_ENV_<key>` override wins before the entry's shape is
 //! examined, so an options table with no `value` is replaced rather than
-//! refused. Inside an options table each field is read through its own typed
-//! configuration key: an environment value outranks the file's field, but a
-//! file field of the wrong type is still an error, because Cargo reads both
-//! before it chooses.
+//! refused. Option fields are different: Cargo reads a field's override only
+//! for a field the table actually defines, and only under the field's own
+//! spelling. A field the table omits keeps its default however the environment
+//! spells an override, and a table with no `value` is still an error.
 //!
-//! The variable names follow Cargo's key forms: the entry's spelling is kept
-//! (`CARGO_ENV_probe_mode`), while each fixed option field is upper-cased
-//! (`CARGO_ENV_probe_mode_FORCE`).
+//! The variable names follow Cargo's key forms. The entry keeps its spelling
+//! (`CARGO_ENV_probe_mode`), and each option field keeps its lowercase
+//! spelling too (`CARGO_ENV_probe_mode_force`), because Cargo reaches both
+//! through its case-sensitive map and key forms rather than an upper-cased
+//! environment name.
 
 use std::{
     ffi::OsString,
@@ -31,14 +33,14 @@ use crate::nested_cargo::NestedCargoEnv;
 ///
 /// `source` is the nearest configuration file that defines the entry; Cargo
 /// resolves a relative value against that file's root. `child` supplies any
-/// `CARGO_ENV_<KEY>` and `CARGO_ENV_<KEY>_<FIELD>` overrides.
+/// whole-entry and option-field overrides.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidData`] when the entry is neither a string
-/// nor a table, when `value` is missing or not a string, when `force` or
-/// `relative` is not a boolean, or when an override holds a value Cargo cannot
-/// read as that field's type.
+/// nor a table, when an options table supplies no `value`, when `value` is not
+/// a string, when `force` or `relative` is not a boolean, or when an override
+/// of a defined field holds a value Cargo cannot read as that field's type.
 pub(super) fn environment_setting(
     key: &str,
     value: &Value,
@@ -91,7 +93,7 @@ struct Options<'a> {
 }
 
 impl Options<'_> {
-    /// Interpret the options table, letting overrides outrank its fields.
+    /// Interpret the options table, letting a defined field's override win.
     ///
     /// # Errors
     ///
@@ -105,67 +107,67 @@ impl Options<'_> {
         })
     }
 
-    /// The entry's `value`, from the file or an override.
+    /// The entry's `value`, from the file or from its override.
     ///
-    /// Cargo reads this field as a typed `String`, so any UTF-8 override is
-    /// usable and the file's field is only consulted when none exists.
+    /// Cargo reads this field as an untyped string, so `3` stays `"3"`. The
+    /// override only applies because the table defines `value`; a table
+    /// without it is an error, which is what Cargo reports for such a table
+    /// when no whole-entry override replaces it.
     ///
     /// # Errors
     ///
-    /// Returns [`io::ErrorKind::InvalidData`] when neither source supplies a
-    /// string, or when the file's `value` is not a string.
+    /// Returns [`io::ErrorKind::InvalidData`] when the table supplies no
+    /// `value` or the file's `value` is not a string.
     fn value(&self, child: &NestedCargoEnv) -> io::Result<String> {
-        if let Some(text) = child
-            .get(&field_override_name(self.key, "value"))
-            .and_then(|value| value.to_str())
-        {
-            return Ok(text.to_owned());
-        }
-        self.table
-            .get("value")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| missing_value(self))
-    }
-
-    /// A boolean field, an override outranking the file's value.
-    ///
-    /// Cargo reads the file's field and the override before it compares them,
-    /// so a wrong type on either side is an error even when the other is fine.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`io::ErrorKind::InvalidData`] when either source holds
-    /// something other than a boolean.
-    fn flag(&self, field: &str, child: &NestedCargoEnv) -> io::Result<bool> {
         let file = self
             .table
-            .get(field)
-            .map(|value| {
-                value.as_bool().ok_or_else(|| {
-                    invalid_data(format!(
-                        "`env.{}.{}` in Cargo configuration {} must be a boolean",
-                        self.key,
-                        field,
-                        self.source.display()
-                    ))
-                })
-            })
-            .transpose()?;
-        let name = field_override_name(self.key, field);
-        let override_value = child
-            .get(&name)
-            .and_then(|value| value.to_str())
-            .map(|text| {
-                text.parse::<bool>().map_err(|_| {
-                    invalid_data(format!(
-                        "`{name}` must be `true` or `false`, as Cargo reads it"
-                    ))
-                })
-            })
-            .transpose()?;
-        Ok(override_value.or(file).unwrap_or(false))
+            .get("value")
+            .and_then(Value::as_str)
+            .ok_or_else(|| missing_value(self))?;
+        Ok(
+            override_text(child, &field_override_name(self.key, "value"))
+                .unwrap_or_else(|| file.to_owned()),
+        )
     }
+
+    /// A boolean field, defined by the table, with its override outranking.
+    ///
+    /// A field the table omits stays at its default: Cargo does not read an
+    /// override for a field the deserializer never asks for.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidData`] when the file's field or the
+    /// override holds something other than a boolean.
+    fn flag(&self, field: &str, child: &NestedCargoEnv) -> io::Result<bool> {
+        let Some(configured) = self.table.get(field) else {
+            return Ok(false);
+        };
+        let name = field_override_name(self.key, field);
+        if let Some(text) = override_text(child, &name) {
+            return text.parse::<bool>().map_err(|_| {
+                invalid_data(format!(
+                    "`{name}` must be `true` or `false`, as Cargo reads it"
+                ))
+            });
+        }
+        configured.as_bool().ok_or_else(|| {
+            invalid_data(format!(
+                "`env.{}.{}` in Cargo configuration {} must be a boolean",
+                self.key,
+                field,
+                self.source.display()
+            ))
+        })
+    }
+}
+
+/// A UTF-8 override value, looked up exactly as Cargo looks it up.
+fn override_text(child: &NestedCargoEnv, name: &str) -> Option<String> {
+    child
+        .get(name)
+        .and_then(|value| value.to_str())
+        .map(str::to_owned)
 }
 
 /// The error for an options table that supplies no `value`.

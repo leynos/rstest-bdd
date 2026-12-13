@@ -186,13 +186,45 @@ fn a_typed_override_reaches_the_probe() -> io::Result<()> {
 
 #[test]
 fn a_field_override_changes_the_probed_environment() -> io::Result<()> {
-    // The file's options table leaves `force` unset and the child sets the
-    // variable; Cargo's `_FORCE` override makes the file's value win. A probe
+    // The table defines `force` as `false` and the child sets the variable;
+    // Cargo's lower-case `_force` override makes the file's value win. A probe
     // that ignored the field override would record the child's identity.
     let directory = tempfile::tempdir()?;
     let root = fs::canonicalize(directory.path())?;
     let compiler = environment_compiler(&root)?;
-    write_config_file(&root, "[env]\nRSTEST_PROBE = { value = \"file\" }\n")?;
+    write_config_file(
+        &root,
+        "[env]\nRSTEST_PROBE = { value = \"file\", force = false }\n",
+    )?;
+
+    let identity = identity_with_vars(
+        &root,
+        &root,
+        &compiler,
+        &[
+            ("CARGO_ENV_RSTEST_PROBE_force", "true"),
+            ("RSTEST_PROBE", "child"),
+        ],
+    )?;
+    assert!(
+        identity.contains("release: file"),
+        "the force override must make the file's value reach the probe: {identity}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_upper_cased_field_override_does_not_reach_the_probe() -> io::Result<()> {
+    // Cargo ignores the upper-cased spelling, so the child's value reaches the
+    // compiler. Recording the file's value here would name an identity no
+    // build runs.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_config_file(
+        &root,
+        "[env]\nRSTEST_PROBE = { value = \"file\", force = false }\n",
+    )?;
 
     let identity = identity_with_vars(
         &root,
@@ -204,8 +236,8 @@ fn a_field_override_changes_the_probed_environment() -> io::Result<()> {
         ],
     )?;
     assert!(
-        identity.contains("release: file"),
-        "the force override must make the file's value reach the probe: {identity}"
+        identity.contains("release: child"),
+        "an upper-cased field override must not change the probed identity: {identity}"
     );
     Ok(())
 }
