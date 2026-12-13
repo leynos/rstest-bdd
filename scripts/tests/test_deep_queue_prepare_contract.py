@@ -30,6 +30,8 @@ OPT_IN = "DEEP_QUEUE_PREPARE"
 
 #: The profile the opt-in selects.
 DEEP_QUEUE_PROFILE = "local-deep-queue"
+#: The profile every local nextest pass selects without the opt-in.
+LOCAL_PROFILE = "local"
 
 #: One nextest invocation, up to the end of its shell command.
 NEXTEST_INVOCATION = re.compile(r"nextest run[^;]*")
@@ -90,6 +92,11 @@ def selects_deep_queue(invocation: str) -> bool:
     return f"--profile {DEEP_QUEUE_PROFILE} " in invocation
 
 
+def selects_local(invocation: str) -> bool:
+    """Return whether *invocation* selects the ordinary local profile."""
+    return f"--profile {LOCAL_PROFILE} " in invocation
+
+
 def nextest_filter(invocation: str) -> str:
     """Return the filter expression *invocation* passes with ``-E``."""
     match = re.search(r"-E '(?P<filter>[^']*)'", invocation)
@@ -105,16 +112,16 @@ def deep_queue_override_filter() -> str:
     return overrides[0]["filter"]
 
 
-def test_preparation_uses_the_default_profile_when_unset() -> None:
-    """Without the opt-in the warm-up names no profile at all."""
+def test_preparation_uses_the_local_profile_when_unset() -> None:
+    """Without the opt-in the warm-up selects the ordinary local profile."""
     invocations = nextest_invocations(dry_run(PREPARE))
 
     assert len(invocations) == 1, f"expected one warm-up, got {invocations!r}"
     assert is_preparation(invocations[0]), (
         f"the warm-up must be filtered to the fixture binaries, got {invocations[0]!r}"
     )
-    assert "--profile" not in invocations[0], (
-        f"the default warm-up must not select a profile, got {invocations[0]!r}"
+    assert selects_local(invocations[0]), (
+        f"the default warm-up must select {LOCAL_PROFILE}, got {invocations[0]!r}"
     )
 
 
@@ -150,8 +157,9 @@ def test_only_the_exact_value_opts_in(value: str) -> None:
 
     for target in (PREPARE, SUITE):
         commands = dry_run(target, assignment)
-        assert "--profile" not in commands, (
-            f"{assignment} must not select a profile for {target}, got {commands!r}"
+        assert DEEP_QUEUE_PROFILE not in commands, (
+            f"{assignment} must not select {DEEP_QUEUE_PROFILE} for {target},"
+            f" got {commands!r}"
         )
     assert not any(
         is_preparation(invocation)
@@ -160,7 +168,7 @@ def test_only_the_exact_value_opts_in(value: str) -> None:
 
 
 def test_suite_is_unchanged_without_the_opt_in() -> None:
-    """``make test`` alone runs one unfiltered, unprofiled nextest pass."""
+    """``make test`` alone runs one unfiltered pass under the local profile."""
     commands = dry_run(SUITE)
     invocations = nextest_invocations(commands)
 
@@ -168,8 +176,11 @@ def test_suite_is_unchanged_without_the_opt_in() -> None:
     assert not is_preparation(invocations[0]), (
         f"the timed pass must not be filtered, got {invocations[0]!r}"
     )
-    assert "--profile" not in commands, (
-        f"the default suite must not select a profile, got {commands!r}"
+    assert selects_local(invocations[0]), (
+        f"the timed pass must select {LOCAL_PROFILE}, got {invocations[0]!r}"
+    )
+    assert DEEP_QUEUE_PROFILE not in commands, (
+        f"the default suite must not select {DEEP_QUEUE_PROFILE}, got {commands!r}"
     )
     assert commands == dry_run(SUITE, f"{OPT_IN}=0"), (
         "an explicit DEEP_QUEUE_PREPARE=0 must expand exactly as the unset default"
@@ -189,11 +200,11 @@ def test_opt_in_never_reaches_the_timed_suite() -> None:
     assert selects_deep_queue(warm_up), (
         f"the warm-up must select {DEEP_QUEUE_PROFILE}, got {warm_up!r}"
     )
-    assert "--profile" not in timed, (
-        f"the timed pass must keep the default profile, got {timed!r}"
+    assert selects_local(timed), (
+        f"the timed pass must keep {LOCAL_PROFILE}, got {timed!r}"
     )
-    assert commands.count("--profile") == 1, (
-        f"only the warm-up may name a profile, got {commands!r}"
+    assert commands.count(DEEP_QUEUE_PROFILE) == 1, (
+        f"only the warm-up may name {DEEP_QUEUE_PROFILE}, got {commands!r}"
     )
 
 

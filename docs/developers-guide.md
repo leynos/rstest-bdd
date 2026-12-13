@@ -582,7 +582,7 @@ workspace root; this is the only nextest configuration file the runner loads.
 The file sets the timeout policy for the test suite:
 
 - The default profile kills any test that runs past a 60 s `slow-timeout`
-  (`terminate-after = 1`, 5 s grace period) and applies a 75 m `global-timeout`
+  (`terminate-after = 1`, 5 s grace period) and applies a 90 m `global-timeout`
   to the whole run. This allows the cargo-spawning group to run its bounded
   tests one at a time without exhausting the whole-suite budget. The global
   timeout must stay above the largest per-test budget below, or the run is
@@ -613,7 +613,7 @@ The file sets the timeout policy for the test suite:
   contending for CPU with concurrent `cargo` builds. Their worst-case serial
   budget is 180 s + (20 m × 4) + (600 s × 3) = 6,180 s (103 m). That figure is
   a bound, not an expectation: it assumes every member of the group exhausts
-  its own allowance in the same run, which has never happened. The 75 m
+  its own allowance in the same run, which has never happened. The 90 m
   `global-timeout` is deliberately below it, because a run that genuinely took
   103 minutes would be a fault worth failing rather than waiting out. The group
   bound only serializes execution; it does not cap it.
@@ -625,6 +625,13 @@ Windows; use a TOML serializer for any broader configuration-writing need.
 
 - A `long` profile (`--profile long`) relaxes the limits further (180 s
   `slow-timeout`, 30 m `global-timeout`) for deliberately slow local runs.
+- A `local` profile, which `make test` selects for its nextest pass and CI
+  does not, raises the four trybuild binaries' period to 120 m and the run
+  ceiling to 360 m. A development host shares its cores with other builds, so
+  a healthy compile test can outlast the default period while it waits for a
+  compile slot. The profile inherits every other override from the default
+  one, and `local_profile_outlasts_the_default_budgets` keeps its ceilings
+  above the defaults.
 - A `local-deep-queue` profile raises the four trybuild binaries' period to
   480 m and the run ceiling to 1,440 m. Only the fixture preparation described
   below selects it, and only on request.
@@ -640,14 +647,14 @@ tree can outlast the period while the build is healthy.
 `make prepare-nested-fixtures` runs those four binaries on their own, which
 leaves the tree warm for a later timed pass. Its routing is deliberately narrow:
 
-- By default the target uses nextest's default profile, and `make test` does
-  not run it. `make test` therefore expands to the commands it always has.
+- By default the target uses nextest's `local` profile, as the timed pass of
+  `make test` does, and `make test` does not run it.
 - `DEEP_QUEUE_PREPARE=1` selects `--profile local-deep-queue` for the
   preparation pass and makes `make test` run that pass first. Only the exact
   value `1` opts in, whether assigned on the command line or exported.
 - The opt-in never reaches the timed suite. The workspace pass that follows
-  the preparation keeps the default profile, so every timed test keeps its
-  default period, and the assertions inside the tests are unchanged.
+  the preparation keeps the `local` profile, so no timed test inherits a
+  deep queue ceiling, and the assertions inside the tests are unchanged.
 - The deep queue ceilings still count admission wait, and `trybuild` spawns its
   own nested `cargo`, so the period is the only bound on that child. A failed
   preparation fails the gate; the longer ceilings delay that report rather
@@ -674,7 +681,7 @@ so it is worth knowing which is which and in what order they can fire.
 | Tier                     | What it bounds                     | Where it is set                                                 | Current value                                |
 | ------------------------ | ---------------------------------- | --------------------------------------------------------------- | -------------------------------------------- |
 | Per-test `slow-timeout`  | one test                           | `.config/nextest.toml`                                          | 60 s default, 20 m for the trybuild binaries |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                          | 75 m                                         |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                          | 90 m                                         |
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` | 6,600 s (110 m)                              |
 | Job `timeout-minutes`    | the whole job                      | `ci.yml`, job level                                             | 190 m                                        |
 
@@ -703,7 +710,7 @@ reads it from the configuration so a profile that raises it raises the
 requirement too.
 
 The watchdog is therefore sized as the global timeout, plus a termination
-allowance, plus a cold-build allowance: 75 m + 65 s + 15 m, taken up to 110 m.
+allowance, plus a cold-build allowance: 90 m + 65 s + 15 m, taken up to 110 m.
 The termination allowance is derived, not fixed: the largest configured grace
 period, five seconds here, or nextest's ten-second default when none is named,
 plus a sixty-second margin for the teardown and report writing that follow. The

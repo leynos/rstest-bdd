@@ -101,7 +101,7 @@ clean: ## Remove build artefacts
 # timed suite spends only the per-fixture checks. `PREPARE_FILTER` must name
 # the same binaries as the trybuild override in `.config/nextest.toml`.
 #
-# By default this pass uses nextest's default profile, exactly as the timed
+# By default this pass uses nextest's `local` profile, exactly as the timed
 # suite does, and `make test` does not run it. `DEEP_QUEUE_PREPARE=1` (that
 # exact value) changes both: this pass selects `profile.local-deep-queue`,
 # whose ceilings suit a host where nested builds queue behind hundreds of
@@ -117,7 +117,7 @@ ifeq ($(DEEP_QUEUE_PREPARE),1)
 PREPARE_PROFILE_FLAG := --profile local-deep-queue
 TEST_PREPARATION := prepare-nested-fixtures
 else
-PREPARE_PROFILE_FLAG :=
+PREPARE_PROFILE_FLAG := --profile local
 TEST_PREPARATION :=
 endif
 
@@ -133,7 +133,7 @@ prepare-nested-fixtures: ## Warm the trybuild fixture build trees before a test 
 test: build-python $(TEST_PREPARATION) ## Run tests with warnings treated as errors
 	RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) build --bin $(APP) --bin todo-cli $(BUILD_JOBS)
 	if command -v cargo-nextest >/dev/null 2>&1; then \
-		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(CARGO_FLAGS) $(BUILD_JOBS); \
+		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run --profile local $(CARGO_FLAGS) $(BUILD_JOBS); \
 	else \
 		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) test $(CARGO_FLAGS) $(BUILD_JOBS); \
 	fi

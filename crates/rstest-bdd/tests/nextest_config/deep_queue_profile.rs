@@ -138,7 +138,7 @@ fn single_deep_queue_override(configuration: &Value) -> Result<&Value, io::Error
 }
 
 /// Return the default profile's trybuild override.
-fn default_trybuild_override(configuration: &Value) -> Result<&Value, io::Error> {
+pub(super) fn default_trybuild_override(configuration: &Value) -> Result<&Value, io::Error> {
     let overrides = default_overrides(configuration)?;
     match trybuild_override_candidates(overrides).as_slice() {
         [index] => overrides
@@ -160,7 +160,7 @@ fn slow_timeout(override_value: &Value) -> Result<&toml::value::Table, io::Error
 }
 
 /// Return an override's `slow-timeout` period.
-fn period(override_value: &Value) -> Result<&str, io::Error> {
+pub(super) fn period(override_value: &Value) -> Result<&str, io::Error> {
     slow_timeout(override_value)?
         .get("period")
         .and_then(Value::as_str)
