@@ -28,6 +28,7 @@ class OpaqueLines(typ.NamedTuple):
 
     comment: set[int]
     literal: set[int]
+    comment_start: set[int]
 
 
 class LiteralSpan(typ.NamedTuple):
@@ -70,7 +71,7 @@ def mask_source_with_opaque_lines(text: str) -> tuple[str, OpaqueLines]:
         in either set is span content, not documentation for the next item.
     """
     chars = list(text)
-    lines = OpaqueLines(comment=set(), literal=set())
+    lines = OpaqueLines(comment=set(), literal=set(), comment_start=set())
     index = 0
     while index < len(text):
         index = _mask_token(chars, text, index, lines)
@@ -82,7 +83,7 @@ def _mask_token(chars: list[str], text: str, index: int, lines: OpaqueLines) -> 
     if text.startswith("//", index):
         return _mask_line_comment(chars, text, index)
     if text.startswith("/*", index):
-        return _mask_block_comment(chars, text, index, lines.comment)
+        return _mask_block_comment(chars, text, index, lines)
     if RAW_STRING_RE.match(text, index) is not None:
         return _mask_raw_string(chars, text, index, lines.literal)
     if text[index] == '"':
@@ -102,13 +103,14 @@ def _mask_line_comment(chars: list[str], text: str, start: int) -> int:
 
 
 def _mask_block_comment(
-    chars: list[str], text: str, start: int, block_lines: set[int]
+    chars: list[str], text: str, start: int, lines: OpaqueLines
 ) -> int:
     """Blank a possibly nested block comment, returning the next index."""
     state = CommentState(index=start, depth=0, line=text.count("\n", 0, start))
-    block_lines.add(state.line)
+    lines.comment.add(state.line)
+    lines.comment_start.add(state.line)
     while state.index < len(text):
-        state = _step_comment(chars, text, state, block_lines)
+        state = _step_comment(chars, text, state, lines.comment)
         if state.depth == 0:
             break
     return state.index

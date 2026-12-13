@@ -164,6 +164,31 @@ def test_public_api_functions_uses_a_root_alias_name(tmp_path: Path) -> None:
     )
 
 
+def test_public_api_functions_prefers_an_explicit_reexport_over_a_glob(
+    tmp_path: Path,
+) -> None:
+    """An explicit re-export outranks a glob of the same name, in any order."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "pub mod api;\npub mod other;\n"
+                "pub use api::*;\npub use other::shared;\n"
+            ),
+            "crates/demo/src/api.rs": "/// From api.\npub fn shared() {}\n",
+            "crates/demo/src/other.rs": "/// From other.\npub fn shared() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    shared = [item for item in items if item.name == "shared"]
+    assert len(shared) == 1, f"expected one shared, got {shared}"
+    assert shared[0].path.name == "other.rs", (
+        f"the explicit re-export must win over the glob: {shared[0].path}"
+    )
+
+
 def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
     """A comment, even one containing a semicolon, is whitespace in a use tree."""
     write_tree(

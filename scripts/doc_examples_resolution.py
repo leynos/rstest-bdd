@@ -234,7 +234,11 @@ def _crate_exports(lib_file: Path) -> list[FunctionItem]:
     names: dict[str, FunctionItem] = {}
     for item in functions:
         _insert(names, item.name, item)
-    for reexport in reexports:
+    # An explicit `use` outranks a glob import of the same name, so apply the
+    # explicit re-exports first and let the globs fill only unclaimed names.
+    explicit = [reexport for reexport in reexports if reexport.target.name != "*"]
+    globs = [reexport for reexport in reexports if reexport.target.name == "*"]
+    for reexport in (*explicit, *globs):
         _collect_reexport(crate_src, reexport, names)
     return list(names.values())
 
