@@ -5,7 +5,8 @@ A checker that reads Rust as text must not treat a brace inside a string, a
 character literal, or a comment as opening or closing a block. This module
 replaces those spans with spaces while preserving newlines, so ``{`` and ``}``
 left in the masked text describe block structure. ``doc_examples_parsing`` uses
-the result to collect only module-scope items.
+the result to collect only module-scope items, and needs to know which lines
+begin inside a comment or a literal so it can ignore lookalike documentation.
 """
 
 import re
@@ -22,6 +23,30 @@ class CommentState(typ.NamedTuple):
     line: int
 
 
+class OpaqueLines(typ.NamedTuple):
+    """Zero-based line indices whose content begins inside an opaque span."""
+
+    comment: set[int]
+    literal: set[int]
+
+
+class LiteralSpan(typ.NamedTuple):
+    """A literal's source range and the line set that records it."""
+
+    chars: list[str]
+    text: str
+    start: int
+    end: int
+    lines: set[int]
+
+    def blank_and_record(self) -> None:
+        """Blank the span, keeping line breaks, and record its inner lines."""
+        _blank_range(self.chars, self.text, self.start, self.end)
+        first = self.text.count("\n", 0, self.start) + 1
+        last = self.text.count("\n", 0, self.end)
+        self.lines.update(range(first, last + 1))
+
+
 def mask_source(text: str) -> str:
     """Blank comments and string or character literals in *text*.
 
@@ -31,39 +56,39 @@ def mask_source(text: str) -> str:
         *text* with comments and literal contents replaced by spaces. Newlines
         are preserved so line numbers and block braces remain meaningful.
     """
-    return mask_source_with_block_lines(text)[0]
+    return mask_source_with_opaque_lines(text)[0]
 
 
-def mask_source_with_block_lines(text: str) -> tuple[str, set[int]]:
-    """Mask *text* and report the lines that begin inside a block comment.
+def mask_source_with_opaque_lines(text: str) -> tuple[str, OpaqueLines]:
+    """Mask *text* and report the lines that begin inside an opaque span.
 
     Returns
     -------
-    tuple[str, set[int]]
-        The masked text and the zero-based line indices whose content lies
-        inside an ordinary block comment. A ``///``-looking line in that set is
-        comment content, not documentation attached to the next item.
+    tuple[str, OpaqueLines]
+        The masked text and the line indices that begin inside an ordinary
+        block comment or a string or character literal. A ``///``-looking line
+        in either set is span content, not documentation for the next item.
     """
     chars = list(text)
-    block_lines: set[int] = set()
+    lines = OpaqueLines(comment=set(), literal=set())
     index = 0
     while index < len(text):
-        index = _mask_token(chars, text, index, block_lines)
-    return "".join(chars), block_lines
+        index = _mask_token(chars, text, index, lines)
+    return "".join(chars), lines
 
 
-def _mask_token(chars: list[str], text: str, index: int, block_lines: set[int]) -> int:
+def _mask_token(chars: list[str], text: str, index: int, lines: OpaqueLines) -> int:
     """Mask the token at *index*, returning the index after it."""
     if text.startswith("//", index):
         return _mask_line_comment(chars, text, index)
     if text.startswith("/*", index):
-        return _mask_block_comment(chars, text, index, block_lines)
-    if (raw := RAW_STRING_RE.match(text, index)) is not None:
-        return _mask_raw_string(chars, text, index, raw)
+        return _mask_block_comment(chars, text, index, lines.comment)
+    if RAW_STRING_RE.match(text, index) is not None:
+        return _mask_raw_string(chars, text, index, lines.literal)
     if text[index] == '"':
-        return _mask_quoted(chars, text, index, '"')
+        return _mask_quoted(chars, text, index, lines.literal)
     if text[index] == "'":
-        return _mask_char(chars, text, index)
+        return _mask_char(chars, text, index, lines.literal)
     return index + 1
 
 
@@ -110,45 +135,39 @@ def _step_comment(
 
 
 def _mask_raw_string(
-    chars: list[str], text: str, start: int, raw: re.Match[str]
+    chars: list[str], text: str, start: int, literal_lines: set[int]
 ) -> int:
     """Blank a raw string, returning the index after its closing delimiter."""
+    raw = RAW_STRING_RE.match(text, start)
+    if raw is None:
+        return start + 1
     closing = '"' + raw.group("hashes")
     end = text.find(closing, raw.end())
     end = len(text) if end == -1 else end + len(closing)
-    for position in range(start, end):
-        if text[position] != "\n":
-            chars[position] = " "
+    span = LiteralSpan(chars, text, start, end - 1, literal_lines)
+    span.blank_and_record()
     return end
 
 
-def _mask_quoted(chars: list[str], text: str, start: int, quote: str) -> int:
+def _mask_quoted(
+    chars: list[str], text: str, start: int, literal_lines: set[int]
+) -> int:
     """Blank a quoted literal with escapes, returning the next index."""
-    chars[start] = " "
     index = start + 1
     length = len(text)
     while index < length:
         if text[index] == "\\" and index + 1 < length:
-            index = _mask_escape(chars, text, index)
+            index += 2
             continue
-        if text[index] == quote:
-            chars[index] = " "
-            return index + 1
-        if text[index] != "\n":
-            chars[index] = " "
+        if text[index] == '"':
+            break
         index += 1
-    return index
+    end = min(index, length - 1)
+    LiteralSpan(chars, text, start, end, literal_lines).blank_and_record()
+    return end + 1
 
 
-def _mask_escape(chars: list[str], text: str, index: int) -> int:
-    """Blank an escape pair, preserving a line feed in a continuation."""
-    chars[index] = " "
-    if text[index + 1] != "\n":
-        chars[index + 1] = " "
-    return index + 2
-
-
-def _mask_char(chars: list[str], text: str, start: int) -> int:
+def _mask_char(chars: list[str], text: str, start: int, literal_lines: set[int]) -> int:
     r"""Blank a character literal, leaving a lifetime untouched.
 
     A malformed literal can span a newline, for example ``'\`` followed by a
@@ -169,20 +188,13 @@ def _mask_char(chars: list[str], text: str, start: int) -> int:
         end = _closing_quote(text, after)
         if end is None:
             return length
-        _blank_range(chars, text, start, end)
+        LiteralSpan(chars, text, start, end, literal_lines).blank_and_record()
         return end + 1
     if after + 1 < length and text[after + 1] == "'":
         _blank_range(chars, text, start, after + 1)
         return after + 2
     # A lifetime such as `'a`; it contains no brace and needs no masking.
     return after
-
-
-def _blank_range(chars: list[str], text: str, start: int, end: int) -> None:
-    """Blank *text* from *start* through *end* inclusive, keeping line breaks."""
-    for position in range(start, end + 1):
-        if text[position] != "\n":
-            chars[position] = " "
 
 
 def _closing_quote(text: str, start: int) -> int | None:
@@ -197,6 +209,13 @@ def _closing_quote(text: str, start: int) -> int | None:
             return index
         index += 1
     return None
+
+
+def _blank_range(chars: list[str], text: str, start: int, end: int) -> None:
+    """Blank *text* from *start* through *end* inclusive, keeping line breaks."""
+    for position in range(start, end + 1):
+        if text[position] != "\n":
+            chars[position] = " "
 
 
 def brace_delta(masked_line: str) -> int:

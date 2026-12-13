@@ -82,10 +82,17 @@ for function documentation, and the issue measures `pub fn` counts. A type or
 constant is still documented under `missing_docs`, but the checker does not
 demand a code block for it.
 
+Documentation is read in all three forms Rust treats as equivalent: `///` lines,
+`/** ... */` blocks, and `#[doc = "..."]` attributes, with the escapes and
+line continuations a string literal allows. A `///`-looking line inside a
+string literal or an ordinary block comment is span content, not documentation,
+so it cannot satisfy the example rule for a later item.
+
 It also does not model every Rust name-resolution rule. Inline module contents
-are not retained, glob shadowing by an explicit import is not modelled, and two
-`#[cfg]` variants of the same function share one allowlist identity. No checked
-crate uses these shapes today; adding one is a deliberate extension with tests,
+are not retained, and two `#[cfg]` variants of the same function share one
+allowlist identity. A crate root exports one function per name: a locally
+defined name shadows a glob import of the same name, and the checker counts
+each name once. Adding a further shape is a deliberate extension with tests,
 not an incidental script edit.
 
 ## Rationale

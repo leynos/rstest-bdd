@@ -16,7 +16,13 @@ only through a module path are outside this surface.
 import re
 import typing as typ
 
-from doc_examples_masking import brace_delta, mask_source_with_block_lines
+from doc_examples_docs import (
+    after_attribute,
+    doc_lines_from_attribute,
+    is_outer_block_doc,
+    outer_block_doc,
+)
+from doc_examples_masking import brace_delta, mask_source_with_opaque_lines
 from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:
@@ -145,31 +151,6 @@ def function_name(line: str) -> str | None:
     return None if match is None else match.group(1)
 
 
-def _after_attribute(line: str) -> str:
-    """Return the text following an attribute's matching closing bracket."""
-    remainder = line.lstrip()
-    while remainder.startswith("#["):
-        end = _attribute_end(remainder)
-        if end is None:
-            return ""
-        remainder = remainder[end + 1 :].lstrip()
-    return remainder
-
-
-def _attribute_end(text: str) -> int | None:
-    """Return the index of the bracket closing the attribute at *text*."""
-    depth = 0
-    for index, character in enumerate(text):
-        match character:
-            case "[":
-                depth += 1
-            case "]":
-                depth -= 1
-                if depth == 0:
-                    return index
-    return None
-
-
 def _is_inline_item(text: str) -> bool:
     """Return ``True`` when *text* starts an item rather than punctuation."""
     return text.startswith(ITEM_PREFIXES) or FUNCTION_RE.match(text) is not None
@@ -189,7 +170,9 @@ class SourceScanner:
         """Create a scanner for *text*, which was read from *path*."""
         self.path = path
         self.lines = text.splitlines()
-        masked, self.block_lines = mask_source_with_block_lines(text)
+        masked, opaque = mask_source_with_opaque_lines(text)
+        self.comment_lines = opaque.comment
+        self.literal_lines = opaque.literal
         self.masked = masked.splitlines()
         self.functions: list[FunctionItem] = []
         self.reexports: list[ReExport] = []
@@ -246,12 +229,12 @@ class SourceScanner:
 
     def _consume_documentation(self) -> bool:
         """Consume a doc comment, line comment, or attribute line."""
-        if self.index in self.block_lines and not self._masked_line().strip():
-            # A ``///``-looking line inside an ordinary block comment is
-            # comment content, not documentation for the next item.
+        original = self.lines[self.index].strip()
+        if is_outer_block_doc(original):
+            return self._consume_block_docs()
+        if self._consumes_opaque_line():
             self.index += 1
             return True
-        original = self.lines[self.index].strip()
         masked = self._masked_line().strip()
         if original.startswith("///"):
             self.docs.append(original[3:])
@@ -261,15 +244,45 @@ class SourceScanner:
             self.index += 1
             return True
         if masked.startswith("#["):
-            attribute_lines, self.index = collect_until(self.masked, self.index, "]")
-            self.attributes.extend(attribute_lines)
-            remainder = _after_attribute(" ".join(attribute_lines)).strip()
-            if _is_inline_item(remainder):
-                self._scan_inline_item(remainder)
-                self.docs = []
-                self.attributes = []
-            return True
+            return self._consume_attribute()
         return False
+
+    def _consumes_opaque_line(self) -> bool:
+        """Return ``True`` when the line's content begins inside a span.
+
+        A ``///``-looking line inside a string literal or an ordinary block
+        comment is span content, not documentation for the next item.
+
+        Returns
+        -------
+        bool
+            Whether the current line belongs to a literal or a block comment.
+        """
+        if self.index in self.literal_lines:
+            return True
+        return self.index in self.comment_lines and not self._masked_line().strip()
+
+    def _consume_block_docs(self) -> bool:
+        """Consume a ``/** ... */`` block and append its documentation text."""
+        docs, self.index = outer_block_doc(self.lines, self.index)
+        self.docs.extend(docs)
+        self.index += 1
+        return True
+
+    def _consume_attribute(self) -> bool:
+        """Consume an attribute, keeping documentation and hidden state."""
+        start = self.index
+        masked_lines, self.index = collect_until(self.masked, start, "]")
+        original_lines = self.lines[start : self.index]
+        masked = " ".join(masked_lines)
+        self.attributes.extend(masked_lines)
+        self.docs.extend(doc_lines_from_attribute(" ".join(original_lines), masked))
+        remainder = after_attribute(masked).strip()
+        if _is_inline_item(remainder):
+            self._scan_inline_item(remainder)
+            self.docs = []
+            self.attributes = []
+        return True
 
     def _scan_inline_item(self, text: str) -> None:
         """Record an item that follows an attribute on the same line."""

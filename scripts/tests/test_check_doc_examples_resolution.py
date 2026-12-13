@@ -93,6 +93,42 @@ def test_public_api_functions_terminates_on_cyclic_globs(tmp_path: Path) -> None
     )
 
 
+def test_public_api_functions_prefers_a_local_definition_over_a_glob(
+    tmp_path: Path,
+) -> None:
+    """A root definition shadows an undocumented glob of the same name."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": """\
+/// Local.
+///
+/// ```
+/// demo::shared();
+/// ```
+pub fn shared() {}
+
+pub mod api;
+pub use api::*;
+""",
+            "crates/demo/src/api.rs": (
+                "/// Shadowed.\npub fn shared() {}\n\n/// Other.\npub fn other() {}\n"
+            ),
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [item.path.name for item in items if item.name == "shared"] == ["lib.rs"], (
+        "the root definition must shadow the glob import: "
+        f"{[(item.path.name, item.name) for item in items]}"
+    )
+    assert [item.name for item in items if item.name != "shared"] == ["other"], (
+        "an unshadowed glob export must survive: "
+        f"{[(item.path.name, item.name) for item in items]}"
+    )
+
+
 def test_find_definition_ignores_comments_in_use_trees(tmp_path: Path) -> None:
     """A comment, even one containing a semicolon, is whitespace in a use tree."""
     write_tree(

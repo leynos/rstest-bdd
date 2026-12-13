@@ -208,8 +208,18 @@ def _extend_from_reexport(
 
 
 def public_api_functions(root: Path) -> list[FunctionItem]:
-    """Collect the public API functions defined or re-exported at crate roots."""
-    items: dict[tuple[Path, str], FunctionItem] = {}
+    """Collect the public API functions defined or re-exported at crate roots.
+
+    A crate root exports one definition per name. A locally defined name takes
+    precedence over a glob import of the same name, so local definitions are
+    collected first and later re-exports fill only the names still unclaimed.
+
+    Returns
+    -------
+    list[FunctionItem]
+        One item per exported name across every crate root beneath *root*.
+    """
+    items: dict[str, FunctionItem] = {}
     for lib_file in sorted(root.glob(f"{CRATES_DIR}/*/src/{LIB_FILE_NAME}")):
         crate_src = lib_file.parent
         functions, reexports = parse_source(lib_file)
@@ -223,7 +233,7 @@ def public_api_functions(root: Path) -> list[FunctionItem]:
 def _collect_reexport(
     crate_src: Path,
     reexport: ReExport,
-    items: dict[tuple[Path, str], FunctionItem],
+    items: dict[str, FunctionItem],
 ) -> None:
     """Add the functions reached through one crate-root re-export."""
     if reexport.is_hidden:
@@ -240,10 +250,10 @@ def _collect_reexport(
         _insert(items, item)
 
 
-def _insert(items: dict[tuple[Path, str], FunctionItem], item: FunctionItem) -> None:
-    """Insert a visible function into the surface map."""
+def _insert(items: dict[str, FunctionItem], item: FunctionItem) -> None:
+    """Claim *item*'s name unless the root already exports that name."""
     if not item.is_hidden:
-        items[item.path, item.name] = item
+        items.setdefault(item.name, item)
 
 
 def identify(root: Path, item: FunctionItem) -> str:
