@@ -183,3 +183,29 @@ fn a_typed_override_reaches_the_probe() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_field_override_changes_the_probed_environment() -> io::Result<()> {
+    // The file's options table leaves `force` unset and the child sets the
+    // variable; Cargo's `_FORCE` override makes the file's value win. A probe
+    // that ignored the field override would record the child's identity.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let compiler = environment_compiler(&root)?;
+    write_config_file(&root, "[env]\nRSTEST_PROBE = { value = \"file\" }\n")?;
+
+    let identity = identity_with_vars(
+        &root,
+        &root,
+        &compiler,
+        &[
+            ("CARGO_ENV_RSTEST_PROBE_FORCE", "true"),
+            ("RSTEST_PROBE", "child"),
+        ],
+    )?;
+    assert!(
+        identity.contains("release: file"),
+        "the force override must make the file's value reach the probe: {identity}"
+    );
+    Ok(())
+}

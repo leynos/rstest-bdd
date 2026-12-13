@@ -28,10 +28,11 @@ use super::{
     DISALLOWED_ENV_KEYS,
     config_anchor,
     config_entry_in,
-    environment_setting,
+    environment::environment_setting,
     invalid_data,
     unsupported_key,
 };
+use crate::nested_cargo::NestedCargoEnv;
 
 /// Merge the effective files, nearest first, into the facts the probe needs.
 ///
@@ -39,12 +40,15 @@ use super::{
 ///
 /// Returns the read or parse error of any file, a `build.rustc` or `[env]`
 /// shape Cargo cannot merge, or a disallowed `[env]` key.
-pub(super) fn merged_configuration(configs: Vec<PathBuf>) -> io::Result<Configuration> {
+pub(super) fn merged_configuration(
+    configs: Vec<PathBuf>,
+    child: &NestedCargoEnv,
+) -> io::Result<Configuration> {
     let mut merged = MergedConfiguration::default();
     for config in configs {
         merged.add(&config)?;
     }
-    merged.finish()
+    merged.finish(child)
 }
 
 /// The parts of the configuration hierarchy the probe uses, as merged so far.
@@ -120,18 +124,22 @@ impl MergedConfiguration {
 
     /// Refuse the keys Cargo refuses, then hand over the merged facts.
     ///
+    /// Each entry is interpreted under the child's typed overrides only after
+    /// the whole hierarchy is merged, because a whole-entry override replaces
+    /// the file's shape before Cargo reads it.
+    ///
     /// # Errors
     ///
     /// Returns [`io::ErrorKind::InvalidData`] when an `[env]` key is one Cargo
     /// will not set, or when a merged entry has a shape the probe cannot
     /// interpret.
-    fn finish(self) -> io::Result<Configuration> {
+    fn finish(self, child: &NestedCargoEnv) -> io::Result<Configuration> {
         let mut environment = BTreeMap::new();
         for (key, merged) in self.environment {
             if DISALLOWED_ENV_KEYS.contains(&key.as_str()) {
                 return Err(unsupported_key(&key));
             }
-            let setting = environment_setting(&key, &merged.value, &merged.source)?;
+            let setting = environment_setting(&key, &merged.value, &merged.source, child)?;
             environment.insert(key, setting);
         }
         Ok(Configuration {

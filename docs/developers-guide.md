@@ -1186,13 +1186,17 @@ merged entry's definition, which is the nearest file that defines the entry,
 whatever file supplied the `value` or `relative`. A table/scalar pair Cargo
 refuses to merge refuses the preparation.
 
-Cargo also lets a typed `CARGO_ENV_<KEY>` variable override an entry the
-configuration defines. The probe applies the same override, built by
-uppercasing the entry and replacing `-` with `_`, and looked up exactly as
-Cargo looks it up. The override replaces the whole entry with a plain string,
-so the file's `force` and `relative` no longer apply. `true`, `false` and
-integers are typed values an `[env]` entry cannot hold, so Cargo fails to read
-such a table and the probe refuses it too.
+Cargo also lets typed configuration variables override an `[env]` entry. A
+whole-entry `CARGO_ENV_<KEY>` keeps the map key's spelling, because Cargo
+builds its variable name from the key with its case-sensitive form, and it is
+looked up exactly as Cargo looks it up. The override replaces the whole entry
+with a plain string, so the file's `force` and `relative` no longer apply, and
+it wins before the entry's shape is examined: an options table with no `value`
+is replaced rather than refused. Each option field is read through its own
+typed key too, with the fixed field name upper-cased (`CARGO_ENV_<KEY>_VALUE`,
+`_FORCE`, `_RELATIVE`), and an environment value outranks the file's field.
+`true`, `false` and integers are typed values an `[env]` entry cannot hold, so
+Cargo fails to read such a table and the probe refuses it too.
 
 A key Cargo refuses to set from `[env]`, or a value whose shape the probe
 cannot reproduce, refuses the preparation rather than identifying a compiler

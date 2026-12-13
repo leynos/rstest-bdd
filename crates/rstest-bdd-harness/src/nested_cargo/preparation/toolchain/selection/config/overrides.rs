@@ -1,58 +1,46 @@
 //! Cargo's typed environment overrides for the `[env]` table.
 //!
-//! Cargo reads `CARGO_ENV_<KEY>` for every `[env]` entry the configuration
-//! defines and lets it replace the whole entry with a plain string. The probe
-//! must apply the same replacement, or it identifies a compiler under a value
-//! Cargo never uses. The file merge lives in [`super::merge`]; this module owns
-//! only the override step.
+//! Cargo reads a typed `CARGO_ENV_<KEY>` variable for every `[env]` entry and
+//! for every field of an option table, and the variable's definition outranks
+//! the file's. A whole-entry override replaces whatever shape the file used,
+//! including an options table missing its required `value`, and a field
+//! override supplies `value`, `force` or `relative` individually.
+//!
+//! A map key keeps its spelling. Cargo builds an `[env]` entry's variable name
+//! through its case-sensitive key form, so `probe_mode` is overridden by
+//! `CARGO_ENV_probe_mode`, not `CARGO_ENV_PROBE_MODE`; upper-casing would read
+//! a variable Cargo ignores. The option fields are fixed names, so their
+//! variables are upper-cased as Cargo spells them.
+//!
+//! The file merge lives in [`super::merge`] and the entry interpretation in
+//! [`super::environment`]; this module owns only the override names and the
+//! whole-entry lookup.
 
-use std::{collections::BTreeMap, ffi::OsString, io, path::PathBuf};
+use std::io;
 
-use super::{EnvironmentSetting, invalid_data};
+use super::invalid_data;
 use crate::nested_cargo::NestedCargoEnv;
 
-/// Apply Cargo's typed environment overrides to the merged `[env]` table.
+/// The whole-entry override Cargo reads for `key`, if the child sets one.
 ///
-/// The override replaces the whole entry with a plain string, so `force` and
-/// `relative` from the file no longer apply. Cargo converts `true`, `false`
-/// and integers to typed values that an `[env]` entry cannot hold, so it fails
-/// to read the table; the probe refuses those as well rather than inventing a
-/// value Cargo would not use.
-///
-/// The lookup is exact, even on Windows: Cargo reads typed configuration
-/// variables through its case-sensitive snapshot, unlike its direct
-/// environment lookups.
+/// The variable's name keeps the map key's spelling, and the lookup is exact:
+/// Cargo reads typed configuration variables through its case-sensitive
+/// snapshot. A non-UTF-8 value is invisible to that snapshot, so it is ignored
+/// and the file's entry stands.
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidData`] when an override holds a boolean or
+/// Returns [`io::ErrorKind::InvalidData`] when the override holds a boolean or
 /// integer that Cargo cannot use as an `[env]` value.
-pub(super) fn apply_environment_overrides(
-    entries: &mut BTreeMap<String, EnvironmentSetting>,
-    child: &NestedCargoEnv,
-) -> io::Result<()> {
-    for (key, setting) in entries.iter_mut() {
-        let name = override_name(key);
-        let Some(value) = child.get(&name) else {
-            continue;
-        };
-        let Some(text) = value.to_str() else {
-            continue;
-        };
-        if is_typed_value(text) {
-            return Err(invalid_data(format!(
-                "`{name}` is read by Cargo as a boolean or integer, which cannot be an `[env]` \
-                 value"
-            )));
-        }
-        *setting = EnvironmentSetting {
-            value: OsString::from(text),
-            force: false,
-            relative: false,
-            anchor: PathBuf::new(),
-        };
+pub(super) fn whole_entry(child: &NestedCargoEnv, key: &str) -> io::Result<Option<String>> {
+    let name = format!("CARGO_ENV_{key}");
+    let Some(text) = child.get(&name).and_then(|value| value.to_str()) else {
+        return Ok(None);
+    };
+    if is_typed_value(text) {
+        return Err(typed_override(&name));
     }
-    Ok(())
+    Ok(Some(text.to_owned()))
 }
 
 /// Whether Cargo reads an override value as a boolean or integer.
@@ -64,11 +52,16 @@ fn is_typed_value(text: &str) -> bool {
     matches!(text, "true" | "false") || text.parse::<i64>().is_ok()
 }
 
-/// The configuration variable Cargo reads as an override of `env.<key>`.
+/// The error for an override Cargo cannot use as an `[env]` value.
+pub(super) fn typed_override(name: &str) -> io::Error {
+    invalid_data(format!(
+        "`{name}` is read by Cargo as a boolean or integer, which cannot be an `[env]` value"
+    ))
+}
+
+/// The configuration variable Cargo reads as an override of an option field.
 ///
-/// Cargo uppercases the entry and replaces `-` with `_` to build the variable
-/// name, so a key named `rstest-probe` is overridden by
-/// `CARGO_ENV_RSTEST_PROBE`.
-fn override_name(key: &str) -> String {
-    format!("CARGO_ENV_{}", key.replace('-', "_").to_uppercase())
+/// The option fields are fixed names, so Cargo's key form upper-cases them.
+pub(super) fn field_override_name(key: &str, field: &str) -> String {
+    format!("CARGO_ENV_{key}_{}", field.to_uppercase())
 }

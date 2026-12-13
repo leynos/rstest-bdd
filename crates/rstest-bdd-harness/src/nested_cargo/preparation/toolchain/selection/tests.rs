@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::compiler_program;
+use super::{compiler_program, select};
 use crate::nested_cargo::{NestedCargoEnv, ProfileDestination, env_from_vars};
 
 /// A unique path below a fresh temporary directory.

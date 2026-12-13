@@ -315,3 +315,65 @@ fn a_typed_override_change_refuses_the_stamp() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_field_override_change_refuses_the_stamp() -> io::Result<()> {
+    // Cargo reads `CARGO_ENV_<KEY>_FORCE` for an entry's `force` field, so the
+    // environment it applies to `rustc -vV` changes when that override
+    // changes. A probe that read only the file would keep both identities
+    // identical and leave the stamp reusable.
+    let directory = tempfile::tempdir()?;
+    let root = fs::canonicalize(directory.path())?;
+    let target = root.join("target");
+    populate_profile(&target)?;
+    let compiler = root.join("tools/rustc");
+    write_env_compiler(&compiler)?;
+    let cargo = root.join(".cargo");
+    fs::create_dir_all(&cargo)?;
+    fs::write(
+        cargo.join("config.toml"),
+        "[build]\nrustc = \"tools/rustc\"\n[env]\nRSTEST_BDD_PROBE = { value = \"file\" }\n",
+    )?;
+    let build_family = |force: &str| -> io::Result<Preparation> {
+        let environment = env_from_vars(
+            vec![
+                (
+                    "CARGO_HOME".into(),
+                    root.join("cargo-home").into_os_string(),
+                ),
+                ("CARGO_ENV_RSTEST_BDD_PROBE_FORCE".into(), force.into()),
+                ("RSTEST_BDD_PROBE".into(), "child".into()),
+            ],
+            Some(&target),
+            ProfileDestination::Caller,
+        )?;
+        preparation(&root, &environment, "v", "hash")
+    };
+
+    prepare_now(
+        &build_family("false")?,
+        || Ok(PreparationSummary::default()),
+    )?;
+    let unforced = build_family("false")?;
+    assert_eq!(
+        admit(&unforced, true)?,
+        Admission::Reusable,
+        "the child's value wins while the override leaves force off"
+    );
+
+    let forced = build_family("true")?;
+    assert_eq!(
+        admit(&forced, true)?,
+        Admission::NotPrepared,
+        "the read-only query must see the changed field override"
+    );
+    let error =
+        ensure_prepared_building(&forced, true, || panic!("a timed test must never prepare"))
+            .expect_err("a changed field override must invalidate the stamp");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::NotFound,
+        "under nextest a stale stamp is a fail-fast refusal: {error}"
+    );
+    Ok(())
+}

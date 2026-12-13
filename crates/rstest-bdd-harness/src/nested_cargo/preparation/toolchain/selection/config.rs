@@ -5,12 +5,16 @@
 //! the compiler, and `[env]` values are applied to the `rustc -vV` invocation
 //! Cargo uses for its own fingerprint. The walk, the accepted file names and
 //! the Cargo home resolution live in `input_hash::config`; this module parses
-//! what those files contain, and [`merge`] folds the parts the probe needs.
+//! what those files contain, [`merge`] folds the parts the probe needs, and
+//! [`environment`] reads each merged entry under Cargo's typed overrides.
 //!
 //! The merge rules are Cargo's. A nearer file wins a key an ancestor also
 //! sets. A simple `[env]` value does not override a variable the child already
 //! receives; `force = true` does. A `relative = true` value is a path resolved
-//! against the configuration's anchor, the same anchor as `build.rustc`.
+//! against the merged entry's configuration anchor, the nearest file that
+//! defines the entry. A typed override replaces the whole entry before its
+//! shape is examined, so an options table missing its required `value` is
+//! replaced rather than refused.
 
 use std::{
     collections::BTreeMap,
@@ -23,6 +27,7 @@ use std::{
 use super::super::super::input_hash::{effective_cargo_configs_from_with, resolve_cargo_home};
 use crate::nested_cargo::NestedCargoEnv;
 
+mod environment;
 mod merge;
 mod overrides;
 
@@ -89,9 +94,7 @@ pub(super) fn configuration(
         working_directory,
         cargo_home.as_deref().map(Path::as_os_str),
     )?;
-    let mut configuration = merge::merged_configuration(configs)?;
-    overrides::apply_environment_overrides(&mut configuration.environment, environment)?;
-    Ok(configuration)
+    merge::merged_configuration(configs, environment)
 }
 
 /// What one configuration file contributes.
@@ -157,71 +160,6 @@ fn config_entry_in(config: &Path) -> io::Result<ConfigEntry> {
         ),
     };
     Ok(ConfigEntry { rustc, environment })
-}
-
-/// Interpret one merged `[env]` entry.
-///
-/// `source` is the configuration file whose `value` the merge kept, because
-/// that file's anchor is what resolves a relative value. The option fields may
-/// have come from another file.
-///
-/// # Errors
-///
-/// Returns [`io::ErrorKind::InvalidData`] when the entry is neither a string
-/// nor a table, when `value` is missing or not a string, or when `force` or
-/// `relative` is not a boolean.
-pub(super) fn environment_setting(
-    key: &str,
-    value: &toml::Value,
-    source: &Path,
-) -> io::Result<EnvironmentSetting> {
-    let anchor = config_anchor(source).to_path_buf();
-    if let Some(simple) = value.as_str() {
-        return Ok(EnvironmentSetting {
-            value: OsString::from(simple),
-            force: false,
-            relative: false,
-            anchor,
-        });
-    }
-    let table = value.as_table().ok_or_else(|| {
-        invalid_data(format!(
-            "`env.{key}` in Cargo configuration {} must be a string or table",
-            source.display()
-        ))
-    })?;
-    let configured = table
-        .get("value")
-        .and_then(toml::Value::as_str)
-        .ok_or_else(|| {
-            invalid_data(format!(
-                "`env.{key}.value` in Cargo configuration {} must be a string",
-                source.display()
-            ))
-        })?;
-    Ok(EnvironmentSetting {
-        value: OsString::from(configured),
-        force: optional_bool(table, "force", key, source)?,
-        relative: optional_bool(table, "relative", key, source)?,
-        anchor,
-    })
-}
-
-/// Read an optional boolean field from an `[env]` options table.
-///
-/// # Errors
-///
-/// Returns [`io::ErrorKind::InvalidData`] when the field is present but not a
-/// boolean.
-fn optional_bool(table: &toml::Table, field: &str, key: &str, source: &Path) -> io::Result<bool> {
-    table.get(field).map_or(Ok(false), |value| {
-        value.as_bool().ok_or_else(|| {
-            invalid_data(format!(
-                "`env.{key}.{field}` in Cargo configuration {} must be a boolean",
-                source.display()
-            ))
-        })
-    })
 }
 
 /// The Cargo home the nested build resolves.

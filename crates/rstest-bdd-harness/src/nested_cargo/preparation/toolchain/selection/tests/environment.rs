@@ -71,68 +71,6 @@ fn the_force_flag_decides_whether_the_child_value_survives(
 }
 
 #[test]
-fn a_typed_override_replaces_a_file_entry() -> io::Result<()> {
-    // Cargo reads `CARGO_ENV_<KEY>` as a typed override of an `[env]` entry.
-    // Ignoring it would identify a compiler under the file's value while the
-    // build runs with the override.
-    let (_directory, root) = checkout()?;
-    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"file\"\n")?;
-
-    let pairs = selected_environment(&root, &[("CARGO_ENV_RSTEST_PROBE", OsStr::new("override"))])?;
-    assert_eq!(
-        value_of(&pairs, "RSTEST_PROBE"),
-        Some(OsStr::new("override")),
-        "a typed override must replace the file's entry"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_typed_override_discards_the_file_force() -> io::Result<()> {
-    // The override becomes a plain string entry, so a file `force = true` no
-    // longer applies and the child's own value survives.
-    let (_directory, root) = checkout()?;
-    write_config(
-        &root,
-        "config.toml",
-        "[env]\nRSTEST_PROBE = { value = \"file\", force = true }\n",
-    )?;
-
-    let pairs = selected_environment(
-        &root,
-        &[
-            ("CARGO_ENV_RSTEST_PROBE", OsStr::new("override")),
-            ("RSTEST_PROBE", OsStr::new("child")),
-        ],
-    )?;
-    assert_eq!(
-        value_of(&pairs, "RSTEST_PROBE"),
-        None,
-        "an override without force must leave the child's value in place"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_boolean_override_is_an_error() -> io::Result<()> {
-    // Cargo turns `true` into a boolean, which an `[env]` entry cannot hold,
-    // so reading the table fails. The probe refuses rather than inventing the
-    // string Cargo never uses.
-    let (_directory, root) = checkout()?;
-    write_config(&root, "config.toml", "[env]\nRSTEST_PROBE = \"file\"\n")?;
-    let environment = filtered_environment(&[("CARGO_ENV_RSTEST_PROBE", OsStr::new("true"))])?;
-
-    let error =
-        select(&environment, &root).expect_err("Cargo cannot read a boolean as an [env] entry");
-    let text = error.to_string();
-    assert!(
-        text.contains("CARGO_ENV_RSTEST_PROBE") && text.contains("boolean"),
-        "the refusal must name the override and its type, got: {text}"
-    );
-    Ok(())
-}
-
-#[test]
 fn a_relative_env_value_is_anchored_to_the_configuration() -> io::Result<()> {
     let (_directory, root) = checkout()?;
     write_config(
@@ -318,3 +256,5 @@ fn a_malformed_env_value_is_an_error() -> io::Result<()> {
     );
     Ok(())
 }
+
+mod overrides;
