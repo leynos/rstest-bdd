@@ -157,7 +157,11 @@ fn find_step_with_metadata_returns_empty_fixtures_for_no_fixture_step() {
         .expect("step 'behavioural' not found in registry");
 
     assert_eq!(step.pattern.as_str(), "behavioural");
-    assert!(step.fixtures.is_empty());
+    assert_eq!(
+        step.fixtures,
+        [] as [&str; 0],
+        "a step without fixture parameters should declare none"
+    );
 }
 
 #[test]
@@ -195,7 +199,11 @@ fn fixture_validation_detects_missing_fixtures() {
         .filter(|f| !available.contains(f))
         .collect();
 
-    assert!(!missing.is_empty());
+    assert_ne!(
+        missing,
+        Vec::<&str>::new(),
+        "an absent fixture should be reported as missing"
+    );
     assert!(missing.contains(&"missing"));
 }
 
@@ -217,7 +225,11 @@ fn fixture_validation_passes_when_all_fixtures_present() {
         .filter(|f| !available.contains(f))
         .collect();
 
-    assert!(missing.is_empty());
+    assert_eq!(
+        missing,
+        Vec::<&str>::new(),
+        "no fixture should be missing when all are present"
+    );
 }
 
 #[test]
