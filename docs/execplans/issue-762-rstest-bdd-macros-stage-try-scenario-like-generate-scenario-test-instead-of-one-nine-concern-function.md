@@ -85,6 +85,17 @@ diagnostic message, and every span stay byte-for-byte identical; the trybuild
 - [x] The literal `make test` recipe was not invoked in CI; the CI coverage,
   doctest, and no-default-features steps are recorded as the accepted
   substitute for this candidate, as requested by both hosted assessments.
+- [x] Rebased onto `a9b9ae455` (main) with the built-in merge driver. The
+  conflicts were the main-side additions the branch had to adopt: the
+  `try_scenario` rewrite keeps the new `skip_unless` module paragraph, and the
+  stage module carries `step_lines` and `skip_unless` into `ScenarioConfig`.
+  The developers' guide keeps both new sections (main's docstring normalization
+  and the staged expansion note).
+- [x] Post-rebase gates: `make check-fmt`, targeted clippy, rustdoc, the
+  Whittaker suite, the Python linters, the seven script checks, and the full
+  all-targets `make typecheck` all pass. The literal `make test` reached the
+  nested-fixture preparation and is environment-bound on this host, so hosted
+  CI remains the full-suite gate.
 - [ ] Merge of PR #1044.
 
 ## Surprises & discoveries
