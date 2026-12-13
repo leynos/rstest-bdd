@@ -574,6 +574,7 @@ that owns an async runtime can opt in by awaiting the new
 An adapter that starts a Tokio runtime and keeps calling `run` still cannot
 resume a suspended step, and the error such a step reports now says that it was
 run synchronously while a runtime was active.
+
 ## Typed harness-context extractors
 
 Roadmap 12.2.1 adds `Harness<T>` and `HarnessMut<T>`, two views over the
@@ -606,9 +607,10 @@ path. To keep an ordinary fixture whose type is genuinely named `Harness` or
 Write the elided form `Harness<Ctx>` and let the macro insert `'_`; an explicit
 named outer lifetime is kept as written. The context type must be sized and
 `'static`, so `Harness<str>`, `Harness<[u8]>`, trait-object contexts, an
-explicit `'static` outer lifetime, and any lifetime other than `'static`
-inside the context type (including an elided `'_`) are rejected. A step that takes an extractor remains an ordinary function, so a
-unit test can call it with `Harness::new(&ctx)` or `HarnessMut::new(&mut ctx)`.
+explicit `'static` outer lifetime, and any lifetime other than `'static` inside
+the context type (including an elided `'_`) are rejected. A step that takes an
+extractor remains an ordinary function, so a unit test can call it with
+`Harness::new(&ctx)` or `HarnessMut::new(&mut ctx)`.
 
 One compile-time rule is new behaviour rather than a new spelling: a step may
 hold at most one exclusive harness borrow and no shared borrow alongside it.
