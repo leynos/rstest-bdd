@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
 The entries in this section are the v0.6.1 maintenance changes, backported onto
 the v0.6.0 release.
