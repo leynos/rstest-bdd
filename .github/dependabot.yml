@@ -1,6 +1,7 @@
 version: 2
 updates:
-  # Enable version updates for GitHub Actions
+  # Enable version updates for GitHub Actions, including the pinned
+  # shared-actions calls.
   - package-ecosystem: "github-actions"
     groups:
       shared-actions:
