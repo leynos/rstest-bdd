@@ -29,6 +29,7 @@ pub(crate) use types::{
 };
 
 use crate::codegen::scenario::ScenarioReturnKind;
+
 /// Common interface for scenario test configuration types.
 pub(crate) trait ScenarioTestConfig {
     /// Generates the code components for this scenario type.
@@ -72,6 +73,7 @@ impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
+            &self.step_lines,
             &ComponentConfig::from_metadata(&self.metadata),
         )
     }

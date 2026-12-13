@@ -216,6 +216,7 @@ fn shared_scenario_generation_uses_the_boundary_resolution() {
         feature_path: FeaturePath::new("tests/features/renamed.feature".to_owned()),
         scenario_name: ScenarioName::new("renamed dependency".to_owned()),
         steps: vec![blank()],
+        step_lines: vec![Some(1)],
         examples: None,
         allow_skipped: false,
         line: 1,

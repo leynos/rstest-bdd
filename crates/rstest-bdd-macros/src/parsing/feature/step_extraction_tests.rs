@@ -7,7 +7,7 @@
 //! These tests live separately from `tests.rs` to keep the entry-point test
 //! module small, whilst still covering the richer step-extraction surface area.
 
-use gherkin::StepType;
+use gherkin::{Feature, GherkinEnv, StepType};
 use rstest::rstest;
 
 use super::{
@@ -324,4 +324,29 @@ fn extracts_scenario_steps(
     #[case] index: Option<usize>,
 ) {
     assert_feature_extraction(feature, &expected, index);
+}
+
+#[test]
+fn preserves_each_steps_source_line_including_backgrounds() {
+    let source = concat!(
+        "Feature: lines\n",
+        "  Background:\n",
+        "    Given a background step\n",
+        "\n",
+        "  Rule: late\n",
+        "    Background:\n",
+        "      Given a rule background step\n",
+        "\n",
+        "    Scenario: case\n",
+        "      When an action\n",
+        "      Then a result\n",
+    );
+    let feature =
+        Feature::parse(source, GherkinEnv::default()).expect("source fixture should parse");
+    let data = extract_scenario_steps(&feature, Some(0)).expect("rule case should extract");
+    assert_eq!(
+        data.step_lines,
+        vec![Some(3), Some(7), Some(10), Some(11)],
+        "each step must carry the line of the container that declared it",
+    );
 }

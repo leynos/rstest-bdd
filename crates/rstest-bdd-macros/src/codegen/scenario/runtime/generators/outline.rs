@@ -53,11 +53,14 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// * `step_call` - The executor call the scenario shape makes for each step.
 /// * `all_rows_steps` - A vector where each element contains the processed steps for one Examples
 ///   row. Each inner tuple contains (keywords, values, docstrings, tables).
+/// * `step_lines` - One optional source line per step, rendered for the panic.
 ///
 /// # Generated code
 ///
 /// ```text
 /// let mut __rstest_bdd_failed: Option<String> = None;
+/// let mut __rstest_bdd_failed_at: Option<usize> = None;
+/// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(5), ...];
 /// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
 ///     &[(kw0, "substituted text row 0", ...), ...],
 ///     &[(kw0, "substituted text row 1", ...), ...],
@@ -66,16 +69,18 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// for (index, (keyword, text, docstring, table)) in steps.iter().copied().enumerate() {
 ///     match __rstest_bdd_execute_single_step(...) {
 ///         Ok(value) => { /* insert value into context */ }
-///         Err(error) => { /* extract skip or store error, break */ }
+///         Err(error) => { /* extract skip or store error and index, break */ }
 ///     }
 /// }
 /// if let Some(error_msg) = __rstest_bdd_failed {
-///     panic!("{}", error_msg);
+///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
+///     panic!("{}{}", error_msg, suffix);
 /// }
 /// ```
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     step_call: &StepCall,
     all_rows_steps: &[ProcessedStepTokens],
+    step_lines: &[TokenStream2],
     guard_with_skip: bool,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
@@ -100,13 +105,20 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
 
     quote! {
         let mut __rstest_bdd_failed: Option<String> = None;
+        let mut __rstest_bdd_failed_at: Option<usize> = None;
+        const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
         const __RSTEST_BDD_ALL_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
             #(#row_arrays),*
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_ALL_STEPS[__rstest_bdd_case_idx];
         #step_loop
         if let Some(error_msg) = __rstest_bdd_failed {
-            panic!("{}", error_msg);
+            let __rstest_bdd_suffix = __rstest_bdd_failed_at
+                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
+                .map_or_else(String::new, |line| {
+                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
+                });
+            panic!("{}{}", error_msg, __rstest_bdd_suffix);
         }
     }
 }

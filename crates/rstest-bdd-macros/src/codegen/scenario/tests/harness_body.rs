@@ -58,6 +58,7 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
             text: text.to_owned(),
             ..blank()
         }],
+        step_lines: vec![Some(1)],
         examples,
         allow_skipped: false,
         line: 3,
@@ -189,6 +190,7 @@ fn harness_body_keeps_the_user_block_in_a_synchronous_closure() {
             text: "a step".to_owned(),
             ..blank()
         }],
+        step_lines: vec![Some(1)],
         examples: None,
         allow_skipped: false,
         line: 3,

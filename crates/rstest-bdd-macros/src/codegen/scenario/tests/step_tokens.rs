@@ -16,6 +16,7 @@ use super::{
     process_steps,
     process_steps_substituted,
 };
+use crate::codegen::scenario::helpers::process_step_lines;
 
 /// Build a step with the supplied content, keeping the shared blank defaults.
 fn step_with_content(
@@ -139,6 +140,17 @@ fn placeholder_free_steps_share_tokens_across_both_processors() {
             .map(TokenStream2::to_string)
             .collect::<Vec<_>>(),
         "a placeholder-free step keeps its table tokens through substitution"
+    );
+}
+
+#[test]
+fn step_lines_render_present_and_absent_positions() {
+    let tokens = process_step_lines(&[Some(5), None, Some(9)]);
+    let rendered: Vec<String> = tokens.iter().map(TokenStream2::to_string).collect();
+    assert_eq!(
+        rendered,
+        vec!["Some (5)", "None", "Some (9)"],
+        "each line must render as its own optional integer literal",
     );
 }
 
