@@ -155,7 +155,8 @@ lines are additions minus deletions.
 - [x] (2026-12-08 19:40Z) `EP-M1` ExecPlan committed as `60de7c8d` after
   `make check-fmt` and `make markdownlint` passed.
 - [x] (2026-12-08 22:09Z) `EP-M2` `process-wrap` 10.0.2 adopted and the adapter
-  completes on the leader; committed as `41c3bba8`. The Windows-target
+  completes on the leader. The pre-rebase commit was `41c3bba8`; after the
+  rebase the same change is `04d5177c7`. The Windows-target
   `cargo check -p rstest-bdd-harness --all-targets` finished `EXIT=0` in 36m03s
   at revision `60de7c8d`.
 - [x] (2026-12-08 22:57Z) Focused Unix suite:
@@ -163,7 +164,8 @@ lines are additions minus deletions.
   tests, all passed, at revision `60de7c8d`; the success-with-lingering-
   descendant test took 4.06 s and the tree-kill test passed.
 - [x] (2026-12-08 23:05Z) `EP-M3` Windows descendant test added; compiled by
-  the cross-target check; committed as `e4318249`.
+  the cross-target check. The pre-rebase commit was `e4318249`; after the
+  rebase the same change is `7bec8a0f6`.
 - [x] (2026-12-11 02:44Z) `make lint` completed `EXIT=0` at revision `d77608da`
   (all nine recipe steps: Clippy, rustdoc, Whitaker, Python, script checks).
 - [x] (2026-12-10) Draft pull request 1047 opened. CI at `d77608da`: Linux and
@@ -173,12 +175,25 @@ lines are additions minus deletions.
   flake) and was rerun.
 - [x] (2026-12-12 20:33Z) Rebased onto `origin/main` `28206df23` (28 commits,
   including #1043 and #889) with no conflicts; branch backup kept as
-  `backup/issue-997-d77608da`. Head is now `e22f88ee2`. Re-ran `make check-fmt`
-  and `make markdownlint` green; `cargo metadata --locked` passes; `make lint`
-  and `make test` are being re-run on the new head, and CI is running against
-  it.
-- [ ] `EP-M4` CodeRabbit review pending on the rebased head.
-- [ ] `EP-M5` Rebased-head CI green; pull request merged.
+  `backup/issue-997-d77608da`. The rebased code head is `e22f88ee2`, carrying
+  the developers' guide change.
+- [x] (2026-12-13 00:00Z) Rebased-head gates: `make check-fmt`,
+  `make markdownlint`, `make lint` (`EXIT=0`, all nine recipe steps), and
+  `cargo metadata --locked` passed at `e22f88ee2`. Hosted CI at `e22f88ee2` was
+  green on all five jobs, including both Windows lanes and both MSRV lanes, so
+  every required status check passed.
+- [ ] `EP-M4` `make test` on the rebased head. Two attempts were blocked by
+  the documented shared-cache contention (issue 1039): one preparation hit its
+  1500 s per-command bound under `profile.local`, and under
+  `DEEP_QUEUE_PREPARE=1` the `trybuild_macros` preparation reached that same
+  per-command bound. Hosted CI runs the same suite with a warm build and is
+  green; the local verdict remains outstanding until the queue eases.
+- [ ] CodeRabbit pre-merge checks: the "Testing (Overall)" error asked for a
+  Windows test of the successful-leader-with-lingering-descendant path.
+  `nested_cargo_tree_kill_windows.rs` now has
+  `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`;
+  the documentation warning about this plan's staleness is addressed here.
+- [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
 
@@ -316,7 +331,10 @@ Trace links:
 ```plaintext
 REQ-WIN-DESCENDANT -> EP-M3 -> tests/nested_cargo_tree_kill_windows.rs::run_bounded_kills_the_descendants_of_a_timed_out_child
 REQ-SUSPENDED-CLEANUP -> EP-M2 -> process-wrap 10.0.2 wrap_child failure paths
-REQ-LEADER-COMPLETION -> EP-M2 -> bounded/tree.rs::Spawned::try_wait and nested_cargo_env.rs success-path tests
+REQ-LEADER-COMPLETION -> EP-M2, EP-M3 ->
+  bounded/tree.rs::Spawned::try_wait,
+  nested_cargo_env.rs success-path test (Unix),
+  nested_cargo_tree_kill_windows.rs::run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant (Windows)
 REQ-UNIX-UNCHANGED -> EP-M2, EP-M4 -> cargo nextest run -p rstest-bdd-harness --test nested_cargo_env
 ```
 
@@ -330,16 +348,22 @@ signalled). Transitions: spawn → running; running → exited when the leader
 exits; running → killed when the bound expires. Output collection is a separate
 bounded transition that never waits on a descendant.
 
-For the Windows test, the model is two related processes, leader `L` and
-descendant `D`, with `L` spawning `D` into `L`'s job. The test drives running →
-killed and then observes the liveness predicate for `L` and for `D`.
+For the Windows tests, the model is two related processes, leader `L` and
+descendant `D`, with `L` spawning `D` into `L`'s job. The timeout test drives
+running → killed and then observes the liveness predicate for `L` and `D`. The
+completion test drives running → exited while `D` still holds the inherited
+pipes, and observes that the call returns `Ok` below the drain bound with `D`
+still alive.
 
 ### Invariants and lemmas
 
 - `INV-LEADER-COMPLETION`: for every successful spawn, if the leader exits with
   status `s` before the bound, the call returns `Ok` carrying `s`, even if a
-  descendant still holds the pipe write ends. Established by the unchanged Unix
-  tests and by the Windows test's leader pid disappearing.
+  descendant still holds the pipe write ends. Established on Unix by the
+  unchanged success-path test, and on Windows by
+  `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`,
+  which would report a timeout or exceed its elapsed bound if completion
+  reverted to the wrapper's job-wide rule.
 - `INV-TREE-KILL`: if the bound expires first, the call returns a
   `TimedOut` error and every process in the leader's group or job is
   terminated. Established by the Unix descendant test and the new Windows
@@ -396,15 +420,22 @@ killed and then observes the liveness predicate for `L` and for `D`.
   `terminate_child` calls, and the pre-fix 9.1.1 source shows the absence of
   those calls.
 - Obligation: `INV-LEADER-COMPLETION`.
-  Method: existing named tests, unmodified. Rationale: a behaviour change here
-  is a regression that the current suite already rejects on Unix; keeping the
-  tests untouched makes that rejection independent of this change. Domain: a
-  successful leader whose descendant holds both pipes for 30 s. Artefact:
-  `nested_cargo_env.rs::run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`.
-  Evidence: the test passes before and after; on Windows it does not run, so
-  the Windows test's success path is covered by the leader exit being observed
-  at all. Non-vacuity: the test fails if the call waits for the descendant (it
-  asserts the elapsed time is under 20 s while the descendant lives 30 s).
+  Method: existing named Unix test, unmodified, plus a matching Windows test.
+  Rationale: on Unix the current suite already rejects a regression, and
+  keeping that test untouched makes the rejection independent of this change.
+  On Windows the completion rule is the change under review and the only
+  existing success-path test is Unix-gated, so it needs its own proof. Domain:
+  a successful leader whose descendant holds both pipes for 30 s. Artefacts:
+  `nested_cargo_env.rs::run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
+  and
+  `nested_cargo_tree_kill_windows.rs::run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`.
+  Evidence: each test fails if the call waits for the descendant, because each
+  asserts the elapsed time is under 20 s while the descendant lives 30 s. On
+  Windows the test also requires the descendant to be alive at the moment the
+  call returned, so it is not vacuous on a runner where the descendant died
+  early; the test then ends that descendant itself. Non-vacuity: the Windows
+  assertion `descendant_still_running` holds the precondition the case depends
+  on, and would fail if the fixture never produced a live descendant.
 - Obligation: `REQ-UNIX-UNCHANGED`.
   Method: the existing suite. Rationale: no Unix file changes, so a Unix
   failure is a genuine regression from the dependency bump and must block.
@@ -459,20 +490,35 @@ passes with the Unix tests unchanged, and
 `cargo check -p rstest-bdd-harness --all-targets --target x86_64-pc-windows-msvc`
 passes.
 
-### `EP-M3` Windows descendant test
+### `EP-M3` Windows descendant and completion tests
 
 Add `crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs` gated
 `#![cfg(windows)]`. It spawns the current test binary with
 `--exact descendant_helper --nocapture` and a role marker in its environment.
 The helper (a `#[test]` that passes trivially in an ordinary run) prints its
-own pid, spawns a descendant that sleeps for two minutes, prints the descendant
-pid, and waits. The outer test runs it through `run_bounded_with_timeout` with
-a 20 s bound, requires a `TimedOut` error, parses both pids from the captured
-output, and polls both under one 10 s deadline using a handwritten Win32 probe.
-The probe is first validated against the running test process.
+own pid, spawns a descendant, prints the descendant pid, and either waits for
+it or exits without waiting, according to the role.
+
+Two outer tests use it:
+
+- `run_bounded_kills_the_descendants_of_a_timed_out_child` runs the waiting
+  role through `run_bounded_with_timeout` with a 20 s bound, requires a
+  `TimedOut` error, parses both pids from the captured output, and polls both
+  under one 10 s deadline.
+- `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
+  runs the exiting role with the same bound, requires `Ok` with a success
+  status and the output written before the exit, requires the call to return in
+  under 20 s, and requires the descendant to still be running at that moment.
+  It then ends that descendant itself, so a failing assertion leaves no long
+  process on the runner.
+
+Both use a handwritten Win32 probe, first validated against the running test
+process for liveness; the shell-less design is required because the runner may
+not provide a shell with the right quoting.
 
 Acceptance: the cross-target check builds the new target; the native Windows
-lane runs it and passes. Before that lane exists, no local claim is made.
+lane runs both tests and passes. Before that lane exists, no local claim is
+made.
 
 ### `EP-M4` Documentation and full gates
 
@@ -660,3 +706,9 @@ liveness, promote it then, not speculatively.
   including #1043 and #889). The approved scope, obligations, milestone order,
   and remaining work are unchanged; only the base and head moved. All gates are
   re-run on the rebased head.
+- 2026-12-13: added the Windows completion test to `EP-M3` after CodeRabbit's
+  "Testing (Overall)" pre-merge check found the Windows completion rule
+  unguarded, and corrected the Progress section's stale pre-rebase commit
+  hashes and pending claims. No requirement or obligation changed; the new test
+  discharges `INV-LEADER-COMPLETION` on Windows rather than leaving it to the
+  Unix-only test.
