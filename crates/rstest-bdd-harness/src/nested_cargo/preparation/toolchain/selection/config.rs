@@ -122,7 +122,7 @@ fn apply_environment_overrides(
         let Some(text) = value.to_str() else {
             continue;
         };
-        if text == "true" || text == "false" || text.parse::<i64>().is_ok() {
+        if is_typed_value(text) {
             return Err(invalid_data(format!(
                 "`{name}` is read by Cargo as a boolean or integer, which cannot be an `[env]` \
                  value"
@@ -136,6 +136,15 @@ fn apply_environment_overrides(
         };
     }
     Ok(())
+}
+
+/// Whether Cargo reads an override value as a boolean or integer.
+///
+/// Cargo's configuration deserializer turns `true`, `false` and integers into
+/// typed values before `[env]` is read, and an `[env]` entry can only be a
+/// string or a table, so such an override makes the table unreadable.
+fn is_typed_value(text: &str) -> bool {
+    matches!(text, "true" | "false") || text.parse::<i64>().is_ok()
 }
 
 /// The configuration variable Cargo reads as an override of `env.<key>`.

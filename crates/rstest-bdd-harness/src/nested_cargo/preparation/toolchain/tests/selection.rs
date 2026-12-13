@@ -138,24 +138,44 @@ fn replacement_identities(root: &Path, first: &str, second: &str) -> io::Result<
     Ok((before, after))
 }
 
+/// One verbose detail a same-path replacement can change.
+#[derive(Clone, Copy)]
+enum VerboseDetail {
+    /// The LLVM version line.
+    Llvm,
+    /// The trailing output.
+    TrailingOutput,
+}
+
+impl VerboseDetail {
+    /// The shim scripts before and after the replacement.
+    fn scripts(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Llvm => (
+                "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
+                "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 19\\n'",
+            ),
+            Self::TrailingOutput => (
+                "printf 'release: same\\ncommit-hash: same\\nhost: host\\n'",
+                "printf 'release: same\\ncommit-hash: same\\nhost: host\\n\\n'",
+            ),
+        }
+    }
+
+    /// The fragment only the first, and only the second, identity carries.
+    fn fragments(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Llvm => ("LLVM version: 18", "LLVM version: 19"),
+            Self::TrailingOutput => ("host: host\n", "host: host\n\n"),
+        }
+    }
+}
+
 #[rstest]
-#[case::llvm(
-    "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 18\\n'",
-    "printf 'release: same\\ncommit-hash: same\\nhost: host\\nLLVM version: 19\\n'",
-    "LLVM version: 18",
-    "LLVM version: 19"
-)]
-#[case::trailing_output(
-    "printf 'release: same\\ncommit-hash: same\\nhost: host\\n'",
-    "printf 'release: same\\ncommit-hash: same\\nhost: host\\n\\n'",
-    "host: host\n",
-    "host: host\n\n"
-)]
+#[case::llvm(VerboseDetail::Llvm)]
+#[case::trailing_output(VerboseDetail::TrailingOutput)]
 fn a_replacement_changing_one_verbose_detail_changes_the_identity(
-    #[case] first: &str,
-    #[case] second: &str,
-    #[case] first_fragment: &str,
-    #[case] second_fragment: &str,
+    #[case] detail: VerboseDetail,
 ) -> io::Result<()> {
     // Cargo hashes the complete `rustc -vV` output. A replacement that keeps
     // release, commit-hash and host but changes another reported line — an
@@ -163,6 +183,8 @@ fn a_replacement_changing_one_verbose_detail_changes_the_identity(
     // the stamp would survive a rebuild Cargo performs.
     let directory = tempfile::tempdir()?;
     let root = fs::canonicalize(directory.path())?;
+    let (first, second) = detail.scripts();
+    let (first_fragment, second_fragment) = detail.fragments();
 
     let (before, after) = replacement_identities(&root, first, second)?;
 
