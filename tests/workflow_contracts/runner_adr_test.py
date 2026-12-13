@@ -70,7 +70,7 @@ def test_runner_addendum_records_the_current_runner_contract() -> None:
         "Ubuntu 24.04",
         f"{UBICLOUD_LINUX_VCPUS} vCPU, 8 GB, and a 72 GB disk",
         "samples disk as well as memory",
-        "`whitaker-installer` at `0.2.7`",
+        "`whitaker-installer` at `0.2.12`",
         "install-whitaker",
         "GITHUB_PATH",
         "GNU Make",

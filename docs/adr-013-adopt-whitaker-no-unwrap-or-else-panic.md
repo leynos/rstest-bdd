@@ -218,7 +218,7 @@ the runner environment, and it reduces the lane count from four to three:
   as well as memory. Escalate only if the reclaimed shape still peaks within 5
   GB of a full disk. The Ubuntu 24.04 GNU C Library baseline can execute
   Whitaker's repository-hosted Dylint dependency binaries.
-- CI pins `whitaker-installer` at `0.2.7` and invokes the SHA-pinned
+- CI pins `whitaker-installer` at `0.2.12` and invokes the SHA-pinned
   `leynos/shared-actions/.github/actions/install-whitaker` action. The shared
   action normalizes Cargo home and executes the installer by absolute path.
 - The shared Rust setup publishes `${CARGO_HOME:-$HOME/.cargo}/bin` through
