@@ -540,9 +540,12 @@ jobs:
           # xdist workers race on the cargo package-cache lock. This is an
           # explicit worker count, never `-n auto`.
           pytest-workers: ''
-          # The sole Linux lane writes the trunk baseline that every
-          # pull-request run compares against.
-          with-ratchet: 'true'
+          # The v0.6 maintenance branch does not ratchet. The only baseline
+          # the action can restore is the one a push to `main` wrote, and
+          # trunk's coverage does not describe this release line, so the
+          # comparison failed every run without measuring a regression. The
+          # lane still measures and reports coverage.
+          with-ratchet: 'false'
 
       # Windows keeps its two feature lanes and its `cargo test` driver.
       - name: Test and Measure Coverage (Windows, default features)

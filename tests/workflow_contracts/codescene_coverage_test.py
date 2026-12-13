@@ -49,7 +49,7 @@ EXPECTED_GENERATOR_INPUTS = {
     "doctests": "true",
     "use-cargo-nextest": "true",
     "pytest-workers": "",
-    "with-ratchet": "true",
+    "with-ratchet": "false",
 }
 EXPECTED_CODESCENE_INPUTS = {
     "format": "cobertura",

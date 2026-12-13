@@ -135,8 +135,8 @@ def test_linux_coverage_is_the_only_linux_test_execution() -> None:
     assert inputs.get("use-cargo-nextest") == "true", (
         "the Linux lane runs nextest under llvm-cov"
     )
-    assert inputs.get("with-ratchet") == "true", (
-        "the sole Linux lane owns the ratchet baseline"
+    assert inputs.get("with-ratchet") == "false", (
+        "the maintenance branch must not ratchet against trunk's baseline"
     )
     assert inputs.get("doctests") == "true", (
         "llvm-cov's nextest path cannot execute doc tests, so the action must "

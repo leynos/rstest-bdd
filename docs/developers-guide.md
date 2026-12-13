@@ -161,6 +161,12 @@ workflow. Before it, each pull request advanced the baseline it was then
 measured against, which a green run cannot show: a ratchet comparing a branch
 against itself passes while coverage falls.
 
+The v0.6 maintenance branch sets `with-ratchet: 'false'`. The only baseline a
+run there can restore is trunk's, and trunk's coverage does not describe the
+release line, so the comparison failed every run without measuring a
+regression. The Linux lane still measures and reports coverage, and
+`ratchet_publication_test.py` keeps any lane from re-enabling the ratchet.
+
 Two Linux steps look like test runs but are not part of the workspace suite and
 stay. `make test-workflow-contracts` exercises the Python contracts in this
 directory, and `make e2e-published-gpui` builds a standalone fixture workspace

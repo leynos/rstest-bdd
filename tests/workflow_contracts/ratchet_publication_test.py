@@ -1,9 +1,12 @@
 """Contract for the caller's coverage-ratchet workflow configuration.
 
-The local workflow must invoke one SHA-pinned shared coverage action revision,
-enable the ratchet in its designated lane, and let the action apply its default
-publication guard. It must also run on pull requests and pushes to ``main`` so
-the workflow supplies the events that the local caller contract requires.
+The local workflow must invoke one SHA-pinned shared coverage action revision
+and, on the v0.6 maintenance branch, enable the ratchet in no lane: the only
+baseline the action can restore is the one a push to ``main`` wrote, and
+trunk's coverage does not describe this release line. Should a lane ever
+ratchet again, it must leave the publication guard to the action. The workflow
+must also run on pull requests and pushes to ``main`` so it supplies the
+events that the local caller contract requires.
 
 Dependabot owns the shared-action revision. This test verifies the local
 invocation shape and cross-lane consistency without making a claim about the
@@ -22,9 +25,6 @@ WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / 
 GENERATE_COVERAGE_USES_RE = re.compile(
     r"^leynos/shared-actions/\.github/actions/generate-coverage@[0-9a-f]{40}$"
 )
-
-#: The lane that enables the ratchet, and so the only one the guard governs.
-RATCHET_LANE = "Test and Measure Coverage (Linux)"
 
 
 @pytest.fixture(scope="module")
@@ -90,20 +90,20 @@ def test_every_coverage_step_is_sha_pinned_and_uses_one_revision(
     )
 
 
-def test_one_lane_ratchets_and_it_is_the_documented_one(
+def test_no_lane_ratchets_on_the_maintenance_branch(
     coverage_steps: list[dict[str, typ.Any]],
 ) -> None:
-    """Only one step may write the baseline, and it must be the known one.
+    """No step may compare this release line against trunk's baseline.
 
-    Checking the expected lane alone would prove only that it exists. A second
-    lane enabling the ratchet would be another baseline writer, and could opt
-    itself out of the guard without this contract noticing.
+    A lane that enabled the ratchet here would restore the baseline a push to
+    ``main`` wrote and fail on the difference between two code bases, which
+    says nothing about a regression on this branch.
     """
     ratcheting = _ratcheting_steps(coverage_steps)
 
-    assert set(ratcheting) == {RATCHET_LANE}, (
-        f"exactly one coverage step may enable the ratchet, and it must be "
-        f"{RATCHET_LANE!r}; found {sorted(ratcheting)}"
+    assert not ratcheting, (
+        "no coverage step may enable the ratchet on the maintenance branch; "
+        f"found {sorted(ratcheting)}"
     )
 
 
