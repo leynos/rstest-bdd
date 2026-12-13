@@ -659,30 +659,6 @@ jobs:
         if: ${{ matrix.tools }}
         run: make check-fixture-lockfiles
 
-      - name: Check published GPUI documentation fixture
-        if: ${{ matrix.tools && matrix.with-default-features }}
-        run: make check-published-gpui
-
-      - name: Run published GPUI end-to-end scenario
-        if: ${{ matrix.tools && matrix.with-default-features }}
-        run: |
-          set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes \
-            libfontconfig1-dev \
-            libwayland-dev \
-            libx11-dev \
-            libx11-xcb-dev \
-            libxcb-render0-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            libxkbcommon-dev \
-            libxkbcommon-x11-dev \
-            libxrandr-dev \
-            pkg-config
-          rustup toolchain install nightly-2026-08-07 --profile minimal
-          make e2e-published-gpui
-
       # The Nextest setup scripts fetch with `--offline`, so every package has
       # to be in the cache before the suite starts. This is the one step in
       # the test route allowed to reach the network. It runs on every lane,
@@ -896,8 +872,8 @@ jobs:
       # on a GitHub-hosted runner, and on dispatch for a candidate ref.
 
       # `make publish-check` compiles the workspace a second time, into
-      # `target/package`. By this point the lint tree, the two GPUI fixture
-      # trees and the instrumented coverage tree have no consumer left, and
+      # `target/package`. By this point the lint tree and the instrumented
+      # coverage tree have no consumer left, and
       # sccache holds every object the publish build could have reused from
       # them, so discard them rather than pay for every tree at once on a
       # 72 GB disk. Mirrors the scratch-discard rule Whitaker landed in its
@@ -912,9 +888,7 @@ jobs:
           for tree in \
             target/llvm-cov-target \
             target/llvm-cov \
-            target/debug \
-            tests/fixtures/published-gpui-0-2-2/target \
-            tests/fixtures/published-gpui-e2e/target
+            target/debug
           do
             if [[ -d "$tree" ]]; then
               du -sh "$tree"
@@ -1210,6 +1184,95 @@ jobs:
       - name: Workflow contract tests
         if: ${{ matrix.tools }}
         run: make test-workflow-contracts
+
+  # The published-GPUI fixtures compile a second dependency graph (the
+  # published gpui 0.2.2 and the packaged first-party crates), which no other
+  # step shares, so they run here, beside the paid build rather than inside it.
+  # The job starts as soon as the classifier reports, needs nothing from
+  # `build-test`, and runs on free GitHub-hosted compute. It is its own
+  # required context: a failure here blocks merge exactly as it did when the
+  # steps lived in `build-test`. Toolchains come from the repository's own pin
+  # files, so a bump needs no edit here.
+  published-gpui:
+    name: published-gpui
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+
+      - name: Install native libraries
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxrandr-dev \
+            pkg-config
+
+      # The workspace pin runs `make check-published-gpui` and the packaging
+      # step of the end-to-end scenario; the fixture's own pin runs its tests.
+      # Both are read from their files.
+      - name: Install pinned toolchains
+        run: |
+          set -euo pipefail
+          for pin in rust-toolchain.toml tests/fixtures/published-gpui-e2e/rust-toolchain.toml; do
+            channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$pin")"
+            test -n "$channel"
+            rustup toolchain install "$channel" --profile minimal --no-self-update
+          done
+
+      # The fixtures resolve from a locked graph, so the registry and each
+      # fixture's build tree are the only state worth keeping. The key carries
+      # both lockfiles and both pins; a pull request restores trunk's archive.
+      - name: Restore fixture caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tests/fixtures/published-gpui-0-2-2/target
+            tests/fixtures/published-gpui-e2e/target
+          key: published-gpui-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: published-gpui-v1-${{ runner.os }}-
+
+      - name: Check published GPUI documentation fixture
+        run: make check-published-gpui
+
+      - name: Run published GPUI end-to-end scenario
+        run: make e2e-published-gpui
+
+  # `published-gpui` has a static name, so a skip reports that name as passing,
+  # but a required context should never rest on how a skipped job is reported.
+  # This job publishes the same name for the config-only case, when the real
+  # one does not run.
+  published-gpui-config-only:
+    name: published-gpui
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Report the skip
+        run: echo "Config-only pull request; the published-GPUI checks were skipped."
 
   msrv:
     # Each declared `rust-version`, exercised by a check and nothing more

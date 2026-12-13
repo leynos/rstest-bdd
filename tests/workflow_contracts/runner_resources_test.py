@@ -135,8 +135,6 @@ def test_publish_check_runs_without_the_spent_build_trees() -> None:
     for tree in (
         "target/llvm-cov-target",
         "target/debug",
-        "tests/fixtures/published-gpui-0-2-2/target",
-        "tests/fixtures/published-gpui-e2e/target",
     ):
         assert tree in script, (
             f"{tree!r} has no consumer past the coverage report, so the "

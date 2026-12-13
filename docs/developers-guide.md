@@ -2416,14 +2416,13 @@ exists exactly so the executable suite can run without them. Anyone changing
 the fixture should treat compilation, not assertion, as the gate.
 
 Unlike the GPUI mapping-table check described above, this is a dedicated CI
-step invoked directly, not part of `make lint` or `make test`. It runs as a
-standalone step in `.github/workflows/ci.yml`:
-
-```yaml
-- name: Check published GPUI documentation fixture
-  if: ${{ matrix.tools && matrix.with-default-features }}
-  run: make check-published-gpui
-```
+step invoked directly, not part of `make lint` or `make test`. It runs, with
+the end-to-end scenario below, in the `published-gpui` job of
+`.github/workflows/ci.yml`: a GitHub-hosted `ubuntu-24.04` job that needs only
+the config-only classifier, so it starts beside the paid `build-test` lanes and
+not after them. The job's check name is `published-gpui`; a failure in either
+target fails it, and a config-only pull request skips it, with
+`published-gpui-config-only` publishing the same name.
 
 Consequently it does not run in a plain local `make lint`; developers touching
 the published snippets should run it by hand.
@@ -2463,9 +2462,8 @@ libxrandr-dev
 pkg-config
 ```
 
-Continuous Integration installs these packages only in the explicitly gated
-`Run published GPUI end-to-end scenario` step; they are not prerequisites for
-the ordinary workspace checks.
+Continuous Integration installs these packages only in the `published-gpui`
+job; they are not prerequisites for the ordinary workspace checks.
 
 Its target first stages the packaged crates, then invokes the fixture from its
 own directory:
