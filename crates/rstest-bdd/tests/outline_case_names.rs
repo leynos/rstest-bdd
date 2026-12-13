@@ -53,6 +53,7 @@ enum Verdict {
 }
 
 /// The arguments the child test binary runs under.
+#[derive(Clone, Copy)]
 struct ChildRun {
     /// The case the child executes.
     case: TestName,
