@@ -182,6 +182,11 @@ lines are additions minus deletions.
   `cargo metadata --locked` passed at `e22f88ee2`. Hosted CI at `e22f88ee2` was
   green on all five jobs, including both Windows lanes and both MSRV lanes, so
   every required status check passed.
+- [x] (2026-12-13 15:27Z) Native rollback experiment on a throwaway branch
+  (run `49127641740`): with a job-setup failure injected at `make_job_object`,
+  `process-wrap` 9.1.1 left the suspended child running and 10.0.2 stopped it.
+  The branch and its vendored copies were deleted; the shipped test uses the
+  unmodified published crate.
 - [ ] `EP-M4` `make test` on the rebased head. Two attempts were blocked by
   the documented shared-cache contention (issue 1039): one preparation hit its
   1500 s per-command bound under `profile.local`, and under
@@ -409,16 +414,19 @@ still alive.
   parsed from captured output, so an empty or trivially absent process cannot
   pass.
 - Obligation: `INV-SUSPENDED-CLEANUP`.
-  Method: source-level evidence plus native compatibility evidence; no injected
-  failure test. Rationale: injecting a `make_job_object` or `resume_threads`
-  failure requires either a production fault-injection API or a local Win32
-  spawn implementation, both excluded by the issue's coding plan. Domain: the
-  three failure paths in `JobObject::wrap_child`. Artefact: this plan's
-  `Surprises & discoveries` and `Decision log`, and the dependency bump.
-  Evidence: the pinned version and the native Windows lane passing.
-  Non-vacuity: the citation names the three branches and their
-  `terminate_child` calls, and the pre-fix 9.1.1 source shows the absence of
-  those calls.
+  Method: a disposable native experiment on vendored copies of both releases,
+  plus source-level evidence in the shipped dependency. No injected-failure
+  code exists in the product. Rationale: the injection belongs in throwaway
+  copies of the published crates, which the issue's coding plan explicitly
+  allows, while a production fault-injection API or a local Win32 spawn
+  implementation stays excluded. Domain: the job-setup failure path in
+  `JobObject::wrap_child`. Artefact: the throwaway experiment branch (deleted
+  after use) and the native rollback evidence recorded above. Evidence: native
+  Windows run 49127641740 — 9.1.1's child stayed running, 10.0.2's child
+  stopped — and the pinned version with the Windows lanes passing. Non-vacuity:
+  the experiment reports the child's own pid and polls it through an
+  independent handle, so a child that never spawned would fail the pid parse
+  rather than pass; the pre-fix 9.1.1 row is the negative control.
 - Obligation: `INV-LEADER-COMPLETION`.
   Method: existing named Unix test, unmodified, plus a matching Windows test.
   Rationale: on Unix the current suite already rejects a regression, and
@@ -677,6 +685,42 @@ The global compiler pool was saturated for most of this work (several hundred
 to over eight hundred queued requests). Two runs were stopped at their
 background limits while still queued; both resumed from cached artefacts. That
 is queue behaviour, not a gate failure.
+
+### Native rollback experiment (disposable)
+
+The coding plan asked for the spawn rollback to be reproduced with controlled
+failure injection on native Windows. It was, on a throwaway branch that never
+touched the pull request's patch. Vendored copies of the published
+`process-wrap` 9.1.1 and 10.0.2 sources (cloned from their release tags) had a
+test I/O error injected at the `make_job_object` boundary inside
+`JobObject::wrap_child`; the error carries the pid of the already-spawned
+suspended child, which an independent Win32 handle observer then polls. The
+experiment lived in a standalone crate so CI compiled only the two copies. Run
+`49127641740` on `windows-latest`:
+
+```plaintext
+running 2 tests
+test version_10_stops_the_child_after_the_injected_failure ...
+  10.0.2 error: rstest-bdd injected job-setup failure pid=6776
+  RESULT version=10.0.2 pid=6776 stopped=true after=14.9999966s
+test version_9_leaves_the_suspended_child_running ...
+  9.1.1 error: rstest-bdd injected job-setup failure pid=8920
+  RESULT version=9.1.1 pid=8920 stopped=false after=0ns
+  9.1.1 cleanup of pid 8920: Ok(true)
+test result: ok. 2 passed; 0 failed; 0 ignored
+```
+
+So 9.1.1 leaves the suspended child running and 10.0.2 terminates it within a
+generous outer deadline, which is the compatibility gap and the rollback
+evidence the plan required. The injector never enters the workspace patch: the
+experiment branch and its vendored copies were deleted after the run, and the
+test that ships in this pull request uses the unmodified published crate.
+
+A first attempt injected at the top of `wrap_child`, before 10.0.2's own
+cleanup, so both versions leaked; its runs were cancelled by the job cap
+because the leaked child held the runner's stdout pipe. That is recorded here
+because it is the reason the injection point is the job-setup boundary rather
+than the wrapper entry.
 
 ## Interfaces and dependencies
 
