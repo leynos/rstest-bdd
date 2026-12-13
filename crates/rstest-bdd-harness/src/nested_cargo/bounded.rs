@@ -156,7 +156,11 @@ enum Outcome {
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
-        #[cfg(windows)]
+        // The drain exists only on the tree-kill `Spawned`, which is itself
+        // feature-gated, so the call site needs both conditions. A build
+        // without the feature uses `plain::Spawned`, which has no job object
+        // and therefore no queue.
+        #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
         if let Err(err) = child.drain_job_notifications() {
             tracing::warn!(
                 error = %err,
