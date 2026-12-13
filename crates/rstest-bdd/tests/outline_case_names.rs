@@ -26,12 +26,12 @@ thread_local! {
 
 /// Records the substituted label so the scenario body can compare it with the
 /// case parameters rstest supplied for the same row.
-#[given("the label {label:string} is recorded")]
+#[given("the label {label} is recorded")]
 fn record_label(label: String) { RECORDED_LABEL.with(|slot| *slot.borrow_mut() = Some(label)); }
 
 /// Fails only when the parent deliberately injects this row's label into the
 /// child process, keeping the normal suite green.
-#[given("the label {label:string} is checked")]
+#[given("the label {label} is checked")]
 fn check_label(label: String) {
     if std::env::var_os(FAILURE_MARKER).as_deref() == Some(OsStr::new(label.as_str())) {
         panic!("intentional failure for row `{label}`");

@@ -10,7 +10,7 @@
 use rstest_bdd_macros::{given, scenario};
 
 /// Accept any substituted label so the outline executes without assertions.
-#[given("the label {label:string} is accepted")]
+#[given("the label {label} is accepted")]
 fn accept_label(label: String) { let _ = label; }
 
 /// Bind the outline whose case labels exercise every sanitization rule.

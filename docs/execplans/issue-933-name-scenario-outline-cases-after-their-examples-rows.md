@@ -598,3 +598,11 @@ the only place that applies keyword, digit, empty-row, and collision rules.
 
 - 2026-12-08: Initial draft, informed by the issue's CodeRabbit plan, the fork
   patch, and reconnaissance at revision `d170154d`.
+- 2026-12-13: Rebased onto `origin/main` at `a9b9ae455`. `main` added per-step
+  source lines (`step_lines`) to the outline assembly, a `Rule`-tag merge test
+  against the old `row_tags` vector, and a `scenario_skip_unless_pass` trybuild
+  fixture. The row-record change replaced `row_tags`, so the inherited
+  rule-tag test now reads `OutlineRow::tags`. The outline snapshot was
+  regenerated against the merged generator, so it carries both this branch's
+  `case::<label>` attributes and `main`'s `step_lines` and
+  `insert_step_return` output. No API, obligation, or milestone order changed.
