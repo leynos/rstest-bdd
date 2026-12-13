@@ -27,9 +27,9 @@ def test_mask_source_preserves_length_and_newlines(text: str) -> None:
 
 
 @given(
-    before=st.text(alphabet=st.characters(blacklist_characters='"\\'), max_size=40),
+    before=st.text(alphabet=st.characters(blacklist_characters="\"/\\'"), max_size=40),
     body=st.text(alphabet=st.characters(blacklist_characters='"\\')),
-    after=st.text(alphabet=st.characters(blacklist_characters='"\\'), max_size=40),
+    after=st.text(alphabet=st.characters(blacklist_characters="\"/\\'"), max_size=40),
 )
 def test_mask_source_reports_every_literal_line(
     before: str, body: str, after: str

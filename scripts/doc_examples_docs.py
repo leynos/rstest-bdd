@@ -9,17 +9,30 @@ attribute's text.
 """
 
 import re
+import string
 import typing as typ
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 DOC_ATTRIBUTE_RE = re.compile(r"#\[\s*doc\s*=\s*(?P<value>.*)\]$", re.DOTALL)
+
+
+class DocLiteral(typ.NamedTuple):
+    """One string literal inside a ``#[doc = ...]`` attribute."""
+
+    text: str
+    is_raw: bool
+
+
 DOC_STRING_RE = re.compile(
     r'r(?P<hashes>#{0,255})"(?P<raw>.*?)"(?P=hashes)'
     r'|"(?P<escaped>(?:[^"\\]|\\.)*)"',
     re.DOTALL,
 )
+HEX_RADIX = 16
+HEX_ESCAPE_LEN = 2
+
 ESCAPES = {
     "n": "\n",
     "t": "\t",
@@ -77,8 +90,8 @@ def doc_lines_from_attribute(original: str, masked: str) -> list[str]:
         return []
     return [
         line
-        for value in _doc_strings(match.group("value"))
-        for line in _decode(value).splitlines()
+        for literal in _doc_strings(match.group("value"))
+        for line in _doc_text(literal).splitlines()
     ]
 
 
@@ -94,17 +107,17 @@ def outer_block_doc(lines: cabc.Sequence[str], start: int) -> tuple[list[str], i
     Returns
     -------
     tuple[list[str], int]
-        The documentation lines and the index of the line holding ``*/``.
+        The documentation lines and the index of the line holding the outer
+        comment's closing ``*/``.
     """
     collected: list[str] = []
+    depth = 1
     index = start
     body = lines[index].lstrip()[3:]
     while True:
-        close = body.find("*/")
-        if close != -1:
-            collected.append(body[:close])
+        body, depth = _scan_block_body(body, depth, collected)
+        if depth == 0:
             break
-        collected.append(body)
         index += 1
         if index >= len(lines):
             index = len(lines) - 1
@@ -113,17 +126,56 @@ def outer_block_doc(lines: cabc.Sequence[str], start: int) -> tuple[list[str], i
     return _trim_block(collected), index
 
 
-def _doc_strings(value: str) -> list[str]:
-    """Return the contents of the string literals in *value*, in order."""
-    contents: list[str] = []
+def _scan_block_body(body: str, depth: int, collected: list[str]) -> tuple[str, int]:
+    """Scan one line of a block comment, honouring nested delimiters.
+
+    Returns
+    -------
+    tuple[str, int]
+        The text that carries past this line and the remaining nesting depth.
+        Text before the outer close is appended to *collected*.
+    """
+    position = 0
+    while position < len(body):
+        delta = _delimiter_at(body, position)
+        if delta is None:
+            position += 1
+            continue
+        depth += delta
+        if depth == 0:
+            collected.append(body[:position])
+            return body[position + 2 :], 0
+        position += 2
+    collected.append(body)
+    return "", depth
+
+
+def _delimiter_at(body: str, position: int) -> int | None:
+    """Return the depth change of the comment delimiter at *position*."""
+    if body.startswith("/*", position):
+        return 1
+    if body.startswith("*/", position):
+        return -1
+    return None
+
+
+def _doc_strings(value: str) -> list[DocLiteral]:
+    """Return the string literals in *value*, in order, keeping their kind."""
+    literals: list[DocLiteral] = []
     for match in DOC_STRING_RE.finditer(value):
         raw = match.group("raw")
-        contents.append(raw if raw is not None else match.group("escaped"))
-    return contents
+        text = raw if raw is not None else match.group("escaped")
+        literals.append(DocLiteral(text=text, is_raw=raw is not None))
+    return literals
+
+
+def _doc_text(literal: DocLiteral) -> str:
+    """Decode a literal's text; a raw string keeps its backslashes verbatim."""
+    return literal.text if literal.is_raw else _decode(literal.text)
 
 
 def _decode(text: str) -> str:
-    """Resolve the escape sequences Rust allows in a string literal."""
+    """Resolve the escape sequences Rust allows in an ordinary string literal."""
     result: list[str] = []
     index = 0
     while index < len(text):
@@ -140,7 +192,35 @@ def _decode_step(text: str, index: int) -> tuple[str, int]:
     if following == "\n":
         # A line continuation drops the break and the next line's indent.
         return "", _skip_indentation(text, index + 2)
+    if following == "x":
+        return _decode_hex(text, index + 2)
+    if following == "u":
+        return _decode_unicode(text, index + 2)
     return ESCAPES.get(following, following), index + 2
+
+
+def _decode_hex(text: str, start: int) -> tuple[str, int]:
+    r"""Decode a ``\xHH`` escape beginning at *start*."""
+    digits = text[start : start + HEX_ESCAPE_LEN]
+    if len(digits) != HEX_ESCAPE_LEN or not all(_is_hex(char) for char in digits):
+        return "x", start
+    return chr(int(digits, HEX_RADIX)), start + HEX_ESCAPE_LEN
+
+
+def _decode_unicode(text: str, start: int) -> tuple[str, int]:
+    r"""Decode a ``\u{...}`` escape beginning at *start*."""
+    if start >= len(text) or text[start] != "{":
+        return "u", start
+    close = text.find("}", start)
+    digits = text[start + 1 : close] if close != -1 else ""
+    if not digits or not all(_is_hex(char) for char in digits):
+        return "u", start
+    return chr(int(digits, HEX_RADIX)), close + 1
+
+
+def _is_hex(character: str) -> bool:
+    """Return whether *character* is an ASCII hex digit."""
+    return character in string.hexdigits
 
 
 def _skip_indentation(text: str, index: int) -> int:
