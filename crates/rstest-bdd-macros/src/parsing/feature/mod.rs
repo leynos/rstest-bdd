@@ -9,19 +9,18 @@ use std::{
 use gherkin::{Feature, GherkinEnv, Step};
 use rstest_bdd_patterns::RwLockExt;
 
+mod docstring;
+mod io;
+
 pub(crate) mod scenario_view;
 
+use io::{parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 
 use crate::{
     parsing::{examples::ExampleTable, tags::TagExpression},
     utils::errors::error_to_tokens,
 };
-cfg_if::cfg_if! {
-    if #[cfg(feature = "compile-time-validation")] {
-        use crate::validation::examples::{validate_examples_in_feature_text, FeatureText};
-    }
-}
 
 /// Step extracted from a scenario with optional arguments (data table and doc string).
 #[derive(Debug, Clone)]
@@ -169,19 +168,13 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
-    let feature = Feature::parse_path(&feature_path, GherkinEnv::default()).map_err(|err| {
-        #[cfg(feature = "compile-time-validation")]
-        {
-            if let Ok(text) = std::fs::read_to_string(&feature_path)
-                && let Err(validation_err) =
-                    validate_examples_in_feature_text(FeatureText::new(&text))
-            {
-                return validation_err;
-            }
-        }
-        let msg = format!("failed to parse feature file: {err}");
-        error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
-    })?;
+    let resolved = canonical.as_deref().unwrap_or(&feature_path);
+    let source =
+        read_feature_source(resolved).map_err(|err| read_diagnostic(&feature_path, &err))?;
+    let rewritten = docstring::strip_media_type_from_source(&source)
+        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
+    let feature = Feature::parse(&rewritten, GherkinEnv::default())
+        .map_err(|err| parse_diagnostic(&feature_path, &source, &err))?;
 
     let key = canonical.unwrap_or_else(|| feature_path.clone());
     // Recover from a poisoned lock: the cache only holds parsed features,

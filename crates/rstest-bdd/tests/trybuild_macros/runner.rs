@@ -14,13 +14,14 @@ use camino::Utf8Path;
 
 use super::{
     MacroFixtureCase,
+    lint,
     macros_fixture,
+    normalized,
     run_conditional_ambiguous_step_test,
     run_conditional_ordering_tests,
     run_failing_macro_tests,
     run_failing_ui_tests,
     run_feature_tracking_test,
-    run_lint_ui_tests,
     run_passing_macro_tests,
     run_passing_ui_tests,
     scoped_child,
@@ -78,6 +79,7 @@ fn step_macros_compile() -> io::Result<()> {
             #[cfg(windows)]
             let alternate_root = staging::stage_unrelatable_feature_root()?;
             run_failing_macro_tests(&t);
+            normalized::run_macro_diagnostics()?;
             // POSIX absolute paths share `/`. Windows exercises D4 only when
             // the staged C: fixture differs from trybuild's target drive.
             #[cfg(windows)]
@@ -89,7 +91,7 @@ fn step_macros_compile() -> io::Result<()> {
             }
             run_passing_ui_tests(&t);
             run_failing_ui_tests(&t)?;
-            run_lint_ui_tests()?;
+            lint::run_lint_ui_tests()?;
             t.compile_fail(
                 macros_fixture(MacroFixtureCase::from("scenarios_missing_dir.rs")).as_std_path(),
             );

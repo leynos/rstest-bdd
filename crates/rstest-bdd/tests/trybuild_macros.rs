@@ -36,6 +36,14 @@ mod preparation;
 #[path = "trybuild_macros/runner.rs"]
 mod runner;
 
+// Feature-loader diagnostics whose output needs normalization keep their own
+// registration, so the main fixture list stays within the file-size budget.
+#[path = "trybuild_macros/normalized.rs"]
+mod normalized;
+
+#[path = "trybuild_macros/lint.rs"]
+mod lint;
+
 #[path = "trybuild_macros/scoped_child.rs"]
 mod scoped_child;
 
@@ -66,6 +74,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
     for case in [
         MacroFixtureCase::from("step_macros.rs"),
         MacroFixtureCase::from("step_macros_unicode.rs"),
+        MacroFixtureCase::from("docstring_media_type.rs"),
         MacroFixtureCase::from("scenario_single_match.rs"),
         MacroFixtureCase::from("scenario_outline_datatable.rs"),
         MacroFixtureCase::from("scenario_state_default.rs"),
@@ -104,6 +113,7 @@ fn run_feature_tracking_test(t: &trybuild::TestCases) {
 fn run_failing_macro_tests(t: &trybuild::TestCases) {
     for case in [
         MacroFixtureCase::from("scenario_missing_file.rs"),
+        MacroFixtureCase::from("scenario_malformed_examples_docstring.rs"),
         MacroFixtureCase::from("scenario_missing_name.rs"),
         MacroFixtureCase::from("scenario_missing_name_empty.rs"),
         MacroFixtureCase::from("scenario_missing_path.rs"),
@@ -195,50 +205,6 @@ fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
             &[normalize_conditional_trait_help],
         )?;
     }
-    Ok(())
-}
-
-fn run_lint_ui_tests() -> io::Result<()> {
-    let cases = [
-        (
-            "scenario_unused_fixture_param",
-            &["-D", "unused_variables"][..],
-        ),
-        (
-            "scenario_underscore_fixture_param",
-            &["-D", "clippy::used_underscore_binding"][..],
-        ),
-        ("step_return_dispatch_lint_clean", &["-D", "warnings"][..]),
-        ("registry_lookup_api", &["-D", "warnings"][..]),
-        ("registry_lookup_projection", &["-D", "warnings"][..]),
-    ];
-
-    for (bin, lint_args) in cases {
-        run_lint_ui_case(bin, lint_args)?;
-    }
-
-    Ok(())
-}
-
-fn run_lint_ui_case(bin: &str, lint_args: &[&str]) -> io::Result<()> {
-    // Keep lint runs isolated from the workspace target directory to avoid
-    // artefact/cache conflicts and cross-test contamination; this makes
-    // per-bin `cargo clippy` checks deterministic. The command shape is
-    // shared with preparation so the two warm the same graph.
-    let output = preparation::ui_clippy_command(bin)?
-        .arg("--")
-        .args(lint_args)
-        .output()?;
-
-    if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!(
-            "cargo clippy failed for {bin}\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-            output.status, stdout, stderr
-        );
-    }
-
     Ok(())
 }
 

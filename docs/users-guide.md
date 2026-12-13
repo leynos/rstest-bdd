@@ -3858,6 +3858,27 @@ not shipped with the crate. Procedural macro diagnostics remain in English so
 compile-time output stays deterministic regardless of the host machine’s
 language settings.
 
+### Doc string media types
+
+A doc string may name its media type after the opening delimiter, as in
+`"""json` or ```` ```application/json ````. The annotation is not part of the
+text the step receives: an annotated doc string yields exactly the same string
+as the same doc string with a bare delimiter, including its leading and
+trailing newlines. When the text after the opening delimiter is a single
+media-type token (an ASCII letter or digit followed by ASCII letters and
+digits, plus `.`, `+`, `-`, `_` and `/`), that text is removed. The token may
+carry parameters, as in `"""application/json; charset=utf-8`; the whole
+annotation, parameters included, is removed. Everything after the first `;` is
+removed whether or not it forms valid parameters, so do not place content after
+a semicolon on the opening line. A token on its own body line is content and is
+preserved. A same-line docstring such as `"""json"""` is content too: the step
+receives `json`. Annotation removal applies to the multiline form, where the
+media type sits on the opening delimiter line; the closing delimiter may be on
+its own line or directly after the body. If a step previously stripped the
+annotation itself, see
+[Stop stripping doc string media types by hand][docstring-media-types-migration]
+in the v0.8.0 migration guide.
+
 ## Limitations and roadmap
 
 The `rstest‑bdd` project is evolving. Several features described in the design
@@ -4537,6 +4558,7 @@ three amigos in the specification process.
 [gherkin-syntax]: https://github.com/leynos/rstest-bdd/blob/main/docs/gherkin-syntax.md#section-12-the-anatomy-of-a-feature-file
 [migration-async-patterns]: https://github.com/leynos/rstest-bdd/blob/main/docs/cucumber-rs-migration-and-async-patterns.md
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md
+[docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#5-stop-stripping-doc-string-media-types-by-hand
 [rstest-bdd-design]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics

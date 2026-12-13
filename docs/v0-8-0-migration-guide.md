@@ -11,21 +11,24 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 - Embedders that construct `indexing::FeatureFileIndex` literally or match
   `indexing::FeatureIndexError` exhaustively are affected by the feature-index
   API additions.
+- Steps that read doc strings carrying a media-type annotation on the
+  opening delimiter line must drop any manual stripping of that annotation.
 - Users of the `rstest-bdd-lsp` binary need no code changes.
 
 ## Impact at a glance
 
-| Priority                         | Area                                     | What to do                                                                                                                                                                  |
-| -------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Required                         | `cargo-bdd` configuration                | Remove a `__`-nested key under a boolean field or remove the scalar.                                                                                                        |
-| Required if called               | `ServerState` task access                | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors.                                                                                    |
-| Required if called               | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
-| Required if called               | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
-| Optional                         | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
-| Optional                         | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
-| Required if matched exhaustively | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
-| Required if constructed          | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
-| Optional                         | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
+| Priority                                                            | Area                                     | What to do                                                                                                                                                                  |
+| ------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required                                                            | `cargo-bdd` configuration                | Remove a `__`-nested key under a boolean field or remove the scalar.                                                                                                        |
+| Required if called                                                  | `ServerState` task access                | Replace `replace_workspace_task` and `take_workspace_task` with the lifecycle accessors.                                                                                    |
+| Required if called                                                  | `ServerState` folder access              | Replace `workspace_folders` with `workspace_lifecycle().folders()`.                                                                                                         |
+| Required if called                                                  | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
+| Required if the step reads doc strings with a media-type annotation | Doc string media types                   | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
+| Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
+| Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
+| Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
+| Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
+| Optional                                                            | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -232,6 +235,56 @@ The following public items are new and optional:
   `handlers::util::position_to_byte_offset` for cached conversions.
 - `util::MAX_LINE_INDEX_SOURCE_LEN` for the size boundary.
 - `ServerState::remove_feature_index` for dropping a stale feature index.
+
+## 5. Stop stripping doc string media types by hand
+
+Gherkin lets a doc string name its media type after the opening delimiter, as in
+`"""json` or a fenced ```` ```application/json ```` block. In `v0.7.0` the
+annotation stayed in the text delivered to the step, so a step that parsed or
+matched the doc string had to strip the leading token itself.
+
+For the usual `"""json` form the token sat at column zero, so `v0.7.0` left the
+body's indentation in place. Padding before the token, as in `""" json`,
+changes what the old dedent removed, so compare the values your steps actually
+receive before removing indentation handling.
+
+`v0.8.0` removes the annotation before the parser computes the doc string
+value. A step now receives exactly the same text as for a bare delimiter,
+including whatever leading and trailing newlines the delimiter lines
+contribute; a closing delimiter placed directly after the body contributes
+none. The removed annotation is a single media-type token (an ASCII letter or
+digit followed by ASCII letters and digits, plus `.`, `+`, `-`, `_` and `/`)
+with optional `;` parameters, written on the opening delimiter line of a
+multiline doc string. Everything after the first `;` is removed whether or not
+it forms valid parameters, so do not place content after a semicolon on that
+line.
+
+### Before: manual stripping
+
+```rust,no_run
+use serde_json::Value;
+
+fn payload(text: String) -> Result<Value, serde_json::Error> {
+    let body = text.strip_prefix("json\n").unwrap_or(&text);
+    serde_json::from_str(body)
+}
+```
+
+### After: use the doc string as delivered
+
+```rust,no_run
+use serde_json::Value;
+
+fn payload(text: String) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(&text)
+}
+```
+
+Check whether the step reads `text` at all. The annotation is also absent for
+doc strings with no body, so a step that merely detects the annotation as data
+loses that signal; if the token is meaningful content, move it to its own body
+line, where it is preserved. Same-line doc strings such as `"""json"""` are
+unaffected because their text is one line of content, not an annotation.
 
 ## What does not need to change
 
