@@ -10,6 +10,7 @@ VALE ?= vale
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps
 .PHONY: test-workflow-contracts
+.PHONY: prepare-nested-fixtures
 
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(HOME)/.local/bin:$(PATH)
@@ -92,7 +93,44 @@ clean: ## Remove build artefacts
 	$(CARGO) clean
 	rm -rf .uv-cache .uv-tools
 
-test: build-python ## Run tests with warnings treated as errors
+# Warm the trybuild fixture build trees before a timed test pass.
+#
+# The four trybuild-based binaries compile their fixtures' dependency graph
+# into `target/tests/trybuild`, and that compile is what their 20 m nextest
+# period mostly pays for. Running them once here leaves the tree warm, so the
+# timed suite spends only the per-fixture checks. `PREPARE_FILTER` must name
+# the same binaries as the trybuild override in `.config/nextest.toml`.
+#
+# By default this pass uses nextest's default profile, exactly as the timed
+# suite does, and `make test` does not run it. `DEEP_QUEUE_PREPARE=1` (that
+# exact value) changes both: this pass selects `profile.local-deep-queue`,
+# whose ceilings suit a host where nested builds queue behind hundreds of
+# other compile requests, and `make test` runs this pass first. The opt-in
+# never reaches the timed suite, so no timed assertion inherits a preparation
+# ceiling. Without cargo-nextest the same binaries run under `cargo test`,
+# which has no profiles, so the opt-in changes only the ordering there.
+PREPARE_FLAGS ?= $(CARGO_FLAGS)
+PREPARE_FILTER := binary_id(rstest-bdd-harness-tokio::macro_compile) | binary_id(rstest-bdd-harness-gpui::macro_compile) | binary_id(rstest-bdd::trybuild_macros) | binary_id(rstest-bdd-server::workspace_discovery_compile)
+PREPARE_TEST_TARGETS := macro_compile trybuild_macros workspace_discovery_compile
+DEEP_QUEUE_PREPARE ?= 0
+ifeq ($(DEEP_QUEUE_PREPARE),1)
+PREPARE_PROFILE_FLAG := --profile local-deep-queue
+TEST_PREPARATION := prepare-nested-fixtures
+else
+PREPARE_PROFILE_FLAG :=
+TEST_PREPARATION :=
+endif
+
+prepare-nested-fixtures: ## Warm the trybuild fixture build trees before a test pass
+	if command -v cargo-nextest >/dev/null 2>&1; then \
+		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(PREPARE_PROFILE_FLAG) $(PREPARE_FLAGS) $(BUILD_JOBS) \
+			-E '$(PREPARE_FILTER)'; \
+	else \
+		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) test $(PREPARE_FLAGS) $(BUILD_JOBS) \
+			$(foreach target,$(PREPARE_TEST_TARGETS),--test $(target)); \
+	fi
+
+test: build-python $(TEST_PREPARATION) ## Run tests with warnings treated as errors
 	RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) build --bin $(APP) --bin todo-cli $(BUILD_JOBS)
 	if command -v cargo-nextest >/dev/null 2>&1; then \
 		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(CARGO_FLAGS) $(BUILD_JOBS); \

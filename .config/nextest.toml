@@ -55,6 +55,37 @@ filter = "binary_id(rstest-bdd::feature_rebuild_invalidation)"
 slow-timeout = { period = "600s", terminate-after = 1, grace-period = "5s" }
 test-group = "cargo-spawning"
 
+[profile.local-deep-queue]
+# Opt-in profile for `make prepare-nested-fixtures DEEP_QUEUE_PREPARE=1` (and
+# `make test DEEP_QUEUE_PREPARE=1`, which runs that preparation first). No
+# other Makefile route selects it. A custom profile inherits the default
+# profile, so this one declares only the two ceilings it changes plus the
+# scheduling of the binaries the preparation runs.
+#
+# The trybuild-based binaries compile a large dependency tree into
+# `target/tests/trybuild`. On a development host whose shared
+# compile-admission queue is hundreds of requests deep, every nested `rustc`
+# waits for a slot and the waiting counts against nextest's clocks, so a cold
+# tree can outlast the default 20 m period while the build is healthy (issue
+# 1020 records the same failure on main). The preparation pass builds that
+# tree under these ceilings, so the timed suite that follows finds it warm and
+# keeps its own 20 m period.
+#
+# Both values are operating ceilings, not predictions for a particular queue
+# depth, and both still count admission wait. `trybuild` spawns its own nested
+# `cargo`, so this period is the only bound on that child. A failed warm-up is
+# still a failed gate: the longer ceilings delay the failure report, they do
+# not suppress it. The default and long profiles keep their existing values.
+global-timeout = "1440m"
+
+[[profile.local-deep-queue.overrides]]
+# Must name exactly the binaries of the default profile's trybuild override:
+# the preparation target selects them with the same expression, and nextest
+# applies a profile's own overrides ahead of the default profile's.
+filter = "binary_id(rstest-bdd-harness-tokio::macro_compile) | binary_id(rstest-bdd-harness-gpui::macro_compile) | binary_id(rstest-bdd::trybuild_macros) | binary_id(rstest-bdd-server::workspace_discovery_compile)"
+slow-timeout = { period = "480m", terminate-after = 1, grace-period = "5s" }
+test-group = "cargo-spawning"
+
 [profile.long]
 slow-timeout = { period = "180s", terminate-after = 1, grace-period = "5s" }
 global-timeout = "30m"

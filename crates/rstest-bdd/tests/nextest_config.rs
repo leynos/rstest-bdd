@@ -10,6 +10,9 @@ use std::{
 use cap_std::{ambient_authority, fs::Dir};
 use toml::Value;
 
+#[path = "nextest_config/deep_queue_profile.rs"]
+mod deep_queue_profile;
+
 const EXPECTED_TRYBUILD_BINARIES: [&str; 4] = [
     "rstest-bdd-harness-tokio::macro_compile",
     "rstest-bdd-harness-gpui::macro_compile",

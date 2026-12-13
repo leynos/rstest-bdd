@@ -620,6 +620,41 @@ Windows; use a TOML serializer for any broader configuration-writing need.
 
 - A `long` profile (`--profile long`) relaxes the limits further (180 s
   `slow-timeout`, 30 m `global-timeout`) for deliberately slow local runs.
+- A `local-deep-queue` profile raises the four trybuild binaries' period to
+  480 m and the run ceiling to 1,440 m. Only the fixture preparation described
+  below selects it, and only on request.
+
+### Preparing the trybuild fixture trees (`make prepare-nested-fixtures`)
+
+The trybuild binaries' 20-minute period mostly pays for compiling their
+fixtures' dependency graph into `target/tests/trybuild`. On a development host
+whose shared compile-admission queue is hundreds of requests deep, each nested
+`rustc` waits for a slot, the wait counts against nextest's clock, and a cold
+tree can outlast the period while the build is healthy.
+
+`make prepare-nested-fixtures` runs those four binaries on their own, which
+leaves the tree warm for a later timed pass. Its routing is deliberately narrow:
+
+- By default the target uses nextest's default profile, and `make test` does
+  not run it. `make test` therefore expands to the commands it always has.
+- `DEEP_QUEUE_PREPARE=1` selects `--profile local-deep-queue` for the
+  preparation pass and makes `make test` run that pass first. Only the exact
+  value `1` opts in, whether assigned on the command line or exported.
+- The opt-in never reaches the timed suite. The workspace pass that follows
+  the preparation keeps the default profile, so every timed test keeps its
+  default period, and the assertions inside the tests are unchanged.
+- The deep queue ceilings still count admission wait, and `trybuild` spawns its
+  own nested `cargo`, so the period is the only bound on that child. A failed
+  preparation fails the gate; the longer ceilings delay that report rather
+  than suppressing it.
+- Without `cargo-nextest` the preparation runs the same binaries through
+  `cargo test`, which has no profiles; the opt-in then changes ordering only.
+
+`crates/rstest-bdd/tests/nextest_config/deep_queue_profile.rs` holds the
+profile to the binaries of the default trybuild override and to ceilings above
+the default ones, and `scripts/tests/test_deep_queue_prepare_contract.py`
+expands the Makefile to prove the routing above. Continuous integration does
+not set the variable.
 
 When adding a test binary that shells out to `cargo`, extend the relevant
 override's `filter` expression rather than raising the default `slow-timeout`:
