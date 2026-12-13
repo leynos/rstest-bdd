@@ -12,7 +12,12 @@ import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
 from rust_source_blanking import IDENTIFIER
-from rust_source_syntax import facade_members, group_body, group_members
+from rust_source_syntax import (
+    facade_members,
+    group_body,
+    group_members,
+    is_path_start,
+)
 from rust_use_trees import imports_prelude_glob
 
 if typ.TYPE_CHECKING:
@@ -210,7 +215,11 @@ def _direct_step_aliases(code: str, prefix: str, *, allow_qualified: bool) -> se
         Every name the rebinding declares.
     """
     pattern = _rebinding_pattern(prefix, allow_qualified=allow_qualified)
-    return {match.group(1) for match in pattern.finditer(code)}
+    return {
+        match.group(2)
+        for match in pattern.finditer(code)
+        if allow_qualified or is_path_start(code, match.start(1))
+    }
 
 
 def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern[str]:
@@ -220,7 +229,7 @@ def _rebinding_pattern(root_prefix: str, *, allow_qualified: bool) -> re.Pattern
     return re.compile(
         rf"\b(?:use|extern\s+crate)(?=\s|\{{|::)\s*"
         rf"(?:::)?\s*{group}(?:::)?\s*{qualifier}"
-        rf"(?:r#)?{re.escape(root_prefix)}\s+as\s+"
+        rf"((?:r#)?{re.escape(root_prefix)})\s+as\s+"
         rf"(?:r#)?({IDENTIFIER})\b"
     )
 

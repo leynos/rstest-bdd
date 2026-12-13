@@ -142,7 +142,7 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
     pattern = re.compile(rf"\b{re.escape(root_prefix)}\s*::")
     paths: list[tuple[re.Match[str], str, int]] = []
     for match in pattern.finditer(code):
-        if not _is_path_start(code, match.start()):
+        if not is_path_start(code, match.start()):
             continue
         after = code[match.end() :]
         trimmed = after.lstrip()
@@ -150,8 +150,23 @@ def _root_paths(code: str, root_prefix: str) -> list[tuple[re.Match[str], str, i
     return paths
 
 
-def _is_path_start(code: str, start: int) -> bool:
-    """Return whether the segment at *start* begins a path, not a sub-path."""
+def is_path_start(code: str, start: int) -> bool:
+    """
+    Return whether the segment at *start* begins a path, not a sub-path.
+
+    Parameters
+    ----------
+    code : str
+        Rust source with comments and literals already blanked.
+    start : int
+        The index of the segment to classify.
+
+    Returns
+    -------
+    bool
+        ``True`` when the segment starts a path rather than continuing one
+        through ``::`` or an enclosing use-tree prefix.
+    """
     path_start = _token_start(code, start)
     if path_start == 0:
         return True
