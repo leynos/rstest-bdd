@@ -10,6 +10,7 @@
 use std::{
     cell::RefCell,
     ffi::OsStr,
+    fmt::Display,
     path::PathBuf,
     process::{Command, Output},
 };
@@ -22,6 +23,63 @@ const FAILURE_MARKER: &str = "RSTEST_BDD_OUTLINE_FAILURE_LABEL";
 thread_local! {
     /// Label substituted into the step that ran on this test thread.
     static RECORDED_LABEL: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// A generated Rust test path, such as `placeholder_all::case_1_alpha_basic`.
+///
+/// Carrying the name as a domain value keeps the helpers' signatures free of
+/// bare strings and makes "select this exact case" self-documenting.
+#[derive(Clone, Copy)]
+struct TestName(&'static str);
+
+impl TestName {
+    /// The libtest path this name selects.
+    fn as_libtest_filter(self) -> &'static str { self.0 }
+}
+
+impl Display for TestName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+/// The expected outcome of running one generated case in a child process.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// libtest reported `ok` and a one-passed summary.
+    Passed,
+    /// libtest reported `FAILED` and a one-failed summary.
+    Failed,
+}
+
+/// The arguments the child test binary runs under.
+struct ChildRun {
+    /// The case the child executes.
+    case: TestName,
+    /// The expected libtest verdict.
+    verdict: Verdict,
+    /// The row label to inject as the forced-failure marker, if any.
+    failure_label: Option<&'static str>,
+}
+
+impl ChildRun {
+    /// Run one passing case without forcing any failure.
+    const fn passing(case: TestName) -> Self {
+        Self {
+            case,
+            verdict: Verdict::Passed,
+            failure_label: None,
+        }
+    }
+
+    /// Run one case with the failure marker set to `failure_label`.
+    const fn with_marker(case: TestName, verdict: Verdict, failure_label: &'static str) -> Self {
+        Self {
+            case,
+            verdict,
+            failure_label: Some(failure_label),
+        }
+    }
 }
 
 /// Records the substituted label so the scenario body can compare it with the
@@ -45,7 +103,7 @@ fn precondition() {}
 /// Unfiltered placeholder outline: covers the empty row and the two colliding
 /// `Repeated` labels.
 #[scenario(path = "tests/features/outline_case_names/placeholder.feature")]
-fn placeholder_all(label: String) { assert_recorded_label(&label); }
+fn placeholder_all(label: &'static str) { assert_recorded_label(label); }
 
 /// Filtered placeholder outline: the first `Repeated` row is pruned, so the
 /// survivor must keep its `_2` suffix while rstest renumbers the prefix.
@@ -53,16 +111,16 @@ fn placeholder_all(label: String) { assert_recorded_label(&label); }
     path = "tests/features/outline_case_names/placeholder.feature",
     tags = "@fast"
 )]
-fn placeholder_fast(label: String) { assert_recorded_label(&label); }
+fn placeholder_fast(label: &'static str) { assert_recorded_label(label); }
 
 /// Examples-backed scenario whose steps contain no placeholders.
 #[scenario(path = "tests/features/outline_case_names/regular.feature")]
-fn regular_rows(label: String) { let _ = label; }
+fn regular_rows(label: &'static str) { let _ = label; }
 
 /// Failure fixture for the `#[scenario]` macro; the normal suite passes because
 /// the failure marker is absent.
 #[scenario(path = "tests/features/outline_case_names_failure/failure.feature")]
-fn failure_rows(label: String) { let _ = label; }
+fn failure_rows(label: &'static str) { let _ = label; }
 
 scenarios!("tests/features/outline_case_names");
 scenarios!("tests/features/outline_case_names_failure");
@@ -86,7 +144,7 @@ fn test_binary() -> PathBuf {
 }
 
 /// Run this test binary with the supplied libtest arguments.
-fn run_libtest(arguments: &[&str], failure_label: Option<&str>) -> Output {
+fn run_libtest(arguments: &[&str], failure_label: Option<&'static str>) -> Output {
     let mut command = Command::new(test_binary());
     command.args(arguments);
     if let Some(label) = failure_label {
@@ -113,41 +171,41 @@ fn listed_tests() -> Vec<String> {
         .collect()
 }
 
-/// Assert that libtest lists `expected`.
-fn assert_listed(names: &[String], expected: &str) {
-    assert!(
-        names.iter().any(|name| name == expected),
-        "libtest should list `{expected}`; listed names: {names:?}",
-    );
+/// Whether libtest lists `case`.
+fn is_listed(names: &[String], case: TestName) -> bool { names.iter().any(|name| name == case.0) }
+
+/// The combined stdout and stderr of a finished child.
+fn child_output(output: &Output) -> String {
+    let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
+    combined.push_str(&String::from_utf8_lossy(&output.stderr));
+    combined
 }
 
-/// Assert that libtest lists no test named `unexpected`.
-fn assert_not_listed(names: &[String], unexpected: &str) {
-    assert!(
-        !names.iter().any(|name| name == unexpected),
-        "libtest should not list `{unexpected}`; listed names: {names:?}",
-    );
-}
-
-/// Assert the child ran exactly `name` and reached the expected verdict.
-fn assert_libtest_verdict(output: &Output, name: &str, passed: bool) {
+/// Run one case through `ChildRun` and assert its libtest verdict.
+fn assert_child_run(run: ChildRun) {
+    let name = run.case.as_libtest_filter();
+    let output = run_libtest(&["--exact", name, "--nocapture"], run.failure_label);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let verdict = if passed { "ok" } else { "FAILED" };
+    let marker = match run.verdict {
+        Verdict::Passed => "ok",
+        Verdict::Failed => "FAILED",
+    };
     assert!(
-        stdout.contains(&format!("test {name} ... {verdict}")),
-        "libtest should report `test {name} ... {verdict}`; stdout: {stdout}\nstderr: {stderr}",
+        stdout.contains(&format!("test {name} ... {marker}")),
+        "libtest should report `test {name} ... {marker}`; stdout: {stdout}",
     );
-    let summary = if passed { "1 passed;" } else { "1 failed;" };
+    let summary = match run.verdict {
+        Verdict::Passed => "1 passed;",
+        Verdict::Failed => "1 failed;",
+    };
     assert!(
         stdout.contains(summary),
-        "libtest should report `{summary}`; stdout: {stdout}\nstderr: {stderr}",
+        "libtest should report `{summary}`; stdout: {stdout}",
     );
     assert_eq!(
         output.status.success(),
-        passed,
-        "the child exit status should agree with the libtest verdict; \
-         stdout: {stdout}\nstderr: {stderr}",
+        run.verdict == Verdict::Passed,
+        "the child exit status should agree with the libtest verdict; stdout: {stdout}",
     );
 }
 
@@ -155,89 +213,104 @@ fn assert_libtest_verdict(output: &Output, name: &str, passed: bool) {
 fn libtest_lists_readable_names_for_both_macros() {
     let names = listed_tests();
 
-    for expected in [
-        "placeholder_all::case_1_alpha_basic",
-        "placeholder_all::case_2_alpha_pro",
-        "placeholder_all::case_3_repeated_same",
-        "placeholder_all::case_4_repeated_same_2",
-        "placeholder_fast::case_1_repeated_same_2",
-        "regular_rows::case_1_type_",
-        "regular_rows::case_2_v_5",
-        "outline_case_names_scenarios::placeholder_running_rows::case_1_alpha_basic",
-        "outline_case_names_scenarios::placeholder_running_rows::case_2_alpha_pro",
-        "outline_case_names_scenarios::placeholder_running_rows::case_3_repeated_same",
-        "outline_case_names_scenarios::placeholder_running_rows::case_4_repeated_same_2",
-        "outline_case_names_scenarios::regular_rows_without_placeholders::case_1_type_",
-        "outline_case_names_scenarios::regular_rows_without_placeholders::case_2_v_5",
+    for case in [
+        TestName("placeholder_all::case_1_alpha_basic"),
+        TestName("placeholder_all::case_2_alpha_pro"),
+        TestName("placeholder_all::case_3_repeated_same"),
+        TestName("placeholder_all::case_4_repeated_same_2"),
+        TestName("placeholder_fast::case_1_repeated_same_2"),
+        TestName("regular_rows::case_1_type_"),
+        TestName("regular_rows::case_2_v_5"),
+        TestName("outline_case_names_scenarios::placeholder_running_rows::case_1_alpha_basic"),
+        TestName("outline_case_names_scenarios::placeholder_running_rows::case_2_alpha_pro"),
+        TestName("outline_case_names_scenarios::placeholder_running_rows::case_3_repeated_same"),
+        TestName("outline_case_names_scenarios::placeholder_running_rows::case_4_repeated_same_2"),
+        TestName("outline_case_names_scenarios::regular_rows_without_placeholders::case_1_type_"),
+        TestName("outline_case_names_scenarios::regular_rows_without_placeholders::case_2_v_5"),
     ] {
-        assert_listed(&names, expected);
+        assert!(
+            is_listed(&names, case),
+            "libtest should list `{case}`; listed names: {names:?}",
+        );
     }
 
-    assert_not_listed(&names, "placeholder_fast::case_1_repeated_same");
-    assert_not_listed(&names, "placeholder_all::case_2");
+    for absent in [
+        TestName("placeholder_fast::case_1_repeated_same"),
+        TestName("placeholder_all::case_2"),
+    ] {
+        assert!(
+            !is_listed(&names, absent),
+            "libtest should not list `{absent}`; listed names: {names:?}",
+        );
+    }
 }
 
 #[test]
 fn the_case_after_an_empty_row_runs_its_own_substituted_steps() {
-    let name = "placeholder_all::case_2_alpha_pro";
-    let output = run_libtest(&["--exact", name, "--nocapture"], None);
-    assert_libtest_verdict(&output, name, true);
+    assert_child_run(ChildRun::passing(TestName(
+        "placeholder_all::case_2_alpha_pro",
+    )));
 }
 
 #[test]
 fn a_filtered_row_keeps_its_collision_suffix() {
-    let name = "placeholder_fast::case_1_repeated_same_2";
-    let output = run_libtest(&["--exact", name, "--nocapture"], None);
-    assert_libtest_verdict(&output, name, true);
+    assert_child_run(ChildRun::passing(TestName(
+        "placeholder_fast::case_1_repeated_same_2",
+    )));
 }
 
 #[test]
 fn the_regular_path_names_keywords_and_digits() {
-    for name in ["regular_rows::case_1_type_", "regular_rows::case_2_v_5"] {
-        let output = run_libtest(&["--exact", name, "--nocapture"], None);
-        assert_libtest_verdict(&output, name, true);
-    }
+    assert_child_run(ChildRun::passing(TestName("regular_rows::case_1_type_")));
+    assert_child_run(ChildRun::passing(TestName("regular_rows::case_2_v_5")));
 }
 
 #[test]
 fn scenarios_macro_runs_the_case_after_an_empty_row() {
-    let name = "outline_case_names_scenarios::placeholder_running_rows::case_2_alpha_pro";
-    let output = run_libtest(&["--exact", name, "--nocapture"], None);
-    assert_libtest_verdict(&output, name, true);
+    assert_child_run(ChildRun::passing(TestName(
+        "outline_case_names_scenarios::placeholder_running_rows::case_2_alpha_pro",
+    )));
+}
+
+/// Assert a forced failure reports `case` and carries the row's message, while
+/// its sibling `sibling` still passes under the same marker.
+fn assert_failure_and_sibling(case: TestName, sibling: TestName) {
+    let failing = ChildRun::with_marker(case, Verdict::Failed, "broken");
+    let output = run_libtest(
+        &["--exact", failing.case.as_libtest_filter(), "--nocapture"],
+        failing.failure_label,
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!("test {} ... FAILED", failing.case)),
+        "libtest should report the failing case; stdout: {stdout}",
+    );
+    assert_eq!(
+        output.status.success(),
+        false,
+        "the failing case should exit non-zero; stdout: {stdout}",
+    );
+    let combined = child_output(&output);
+    assert!(
+        combined.contains("intentional failure for row `broken`"),
+        "the failing row's message should reach the child output; output: {combined}",
+    );
+
+    assert_child_run(ChildRun::with_marker(sibling, Verdict::Passed, "broken"));
 }
 
 #[test]
 fn a_failing_scenario_case_reports_its_row_name() {
-    let failing = "failure_rows::case_2_broken";
-    let output = run_libtest(&["--exact", failing, "--nocapture"], Some("broken"));
-    assert_libtest_verdict(&output, failing, false);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        format!("{stdout}{stderr}").contains("intentional failure for row `broken`"),
-        "the failing row's message should reach the child output; \
-         stdout: {stdout}\nstderr: {stderr}",
+    assert_failure_and_sibling(
+        TestName("failure_rows::case_2_broken"),
+        TestName("failure_rows::case_1_fine"),
     );
-
-    let sibling = "failure_rows::case_1_fine";
-    let output = run_libtest(&["--exact", sibling, "--nocapture"], Some("broken"));
-    assert_libtest_verdict(&output, sibling, true);
 }
 
 #[test]
 fn a_failing_scenarios_case_reports_its_row_name() {
-    let failing = "outline_case_names_failure_scenarios::failure_a_row_checks::case_2_broken";
-    let output = run_libtest(&["--exact", failing, "--nocapture"], Some("broken"));
-    assert_libtest_verdict(&output, failing, false);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        format!("{stdout}{stderr}").contains("intentional failure for row `broken`"),
-        "the failing row's message should reach the child output; \
-         stdout: {stdout}\nstderr: {stderr}",
+    assert_failure_and_sibling(
+        TestName("outline_case_names_failure_scenarios::failure_a_row_checks::case_2_broken"),
+        TestName("outline_case_names_failure_scenarios::failure_a_row_checks::case_1_fine"),
     );
-
-    let sibling = "outline_case_names_failure_scenarios::failure_a_row_checks::case_1_fine";
-    let output = run_libtest(&["--exact", sibling, "--nocapture"], Some("broken"));
-    assert_libtest_verdict(&output, sibling, true);
 }
