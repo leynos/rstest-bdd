@@ -3944,8 +3944,8 @@ When the global loader lock is poisoned and no thread-local override is active,
 render the fixed text `localization state is poisoned` instead of panicking. A
 thread-local `ScopedLocalization` override keeps working and takes precedence
 over the poisoned global state. See the
-[canonical loader-access pattern](developers-guide.md#canonical-localization-loader-access)
-for implementation detail.
+[canonical loader-access pattern][canonical-loader-access] for implementation
+detail.
 
 ## Diagnostic tooling
 
@@ -4515,6 +4515,7 @@ three amigos in the specification process.
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics
 [developer-serial-nextest]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#serial-file_serial-and-nextest-test-groups
+[canonical-loader-access]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#canonical-localization-loader-access
 [developers-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md
 [nextest-test-groups]: https://nexte.st/docs/configuration/test-groups/
 
