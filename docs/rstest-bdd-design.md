@@ -189,6 +189,16 @@ parameterization capabilities. The `#[scenario]` macro will detect a
 `Scenario Outline` and generate code equivalent to a standard `rstest`
 parameterized test using multiple `#[case]` attributes.[^9]
 
+Each retained Examples row is emitted in rstest's named case form, so the
+generated test name identifies the row: the label is the sanitized first cell,
+prefixed with the Examples block name when present. Labels are allocated before
+tag filtering, so a surviving row keeps its descriptive suffix even when rstest
+renumbers the `case_<n>` prefix. A row whose cells are all empty remains
+excluded from case generation and consumes no label. The hidden index that
+selects a row's substituted steps is computed after the same exclusions, which
+keeps the index and the step array referring to the same row. The full
+sanitization and collision rules are in the users' guide.
+
 **Feature File (**`login.feature`**):**
 
 ```gherkin

@@ -1181,6 +1181,42 @@ include the leading `@`. When the filter is combined with `index` or `name`,
 the macro emits a compile error if the selected scenario does not satisfy the
 expression.
 
+### Scenario Outline case names
+
+Every retained `Examples` row becomes one generated test case. The case is
+named after the sanitized value in the row's first column; when the `Examples`
+block has a name, that name is prefixed to the column value. rstest reports
+the case as `case_<n>_<name>`. For a `#[scenario]` function named
+`withdrawals`, these rows run as `withdrawals::case_1_v_10` and
+`withdrawals::case_2_overdrafts_150`:
+
+```gherkin
+  Scenario Outline: Withdrawals
+    When <amount> is withdrawn
+    Then the balance is <balance>
+
+    Examples:
+      | amount | balance |
+      | 10     | 90      |
+
+    Examples: Overdrafts
+      | amount | balance |
+      | 150    | -50     |
+```
+
+A label that would otherwise start with a digit gains a `v_` prefix, a label
+that is a Rust keyword gains a trailing underscore, and a label that sanitizes
+to nothing becomes `row`.
+Repeated labels gain `_2`, `_3`, and so on. Labels are allocated before tag
+filtering, so a surviving row keeps its descriptive suffix when `tags = ...`
+removes other rows; rstest may renumber the `case_<n>` prefix. A row whose
+cells are all empty does not generate a case and consumes no label.
+
+The generated test name is part of the filter syntax and of runner history. An
+exact filter that named an anonymous `case_1` must name the new case instead,
+and runner history keyed by Rust test names may split an outline into new
+entries after the upgrade.
+
 ### Harness adapter and attribute policy
 
 The `harness` and `attributes` parameters accept Rust type paths pointing to
