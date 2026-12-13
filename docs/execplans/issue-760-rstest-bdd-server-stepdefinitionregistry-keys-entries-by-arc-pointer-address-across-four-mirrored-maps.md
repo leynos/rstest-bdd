@@ -32,10 +32,11 @@ sound only by accident.
 
 After this change, the registry allocates a monotonic `StepId(u64)` for every
 compiled step and uses it as the cross-map key. Identities are unique by
-construction and never reused for the lifetime of a registry. A caller can
-continue to ask for the compiled steps of a keyword or a file, invalidate one
-file on save, and observe the same incremental behaviour: only the saved file's
-entries are removed and re-indexed.
+construction and never reused for the lifetime of a registry, on the
+realistic-lifetime assumption stated in `Decision log`. A caller can continue
+to ask for the compiled steps of a keyword or a file, invalidate one file on
+save, and observe the same incremental behaviour: only the saved file's entries
+are removed and re-indexed.
 
 The stale pointer-key description in
 `docs/rstest-bdd-language-server-design.md` is corrected, and the chosen
@@ -245,11 +246,15 @@ the identifier directly. The public borrowed-slice queries are unchanged.
 
 The new uniqueness test and the strengthened displaced-entry test pin the
 invariant, and the canonical-pattern documentation covers ownership,
-call-sites, and composition rules. Hosted CI is green at the repaired head. The
-exact local `make test` recipe remains the one open acceptance item because the
-development host's shared Cargo caches are saturated; the hosted Linux lane has
-run the all-features/all-targets suite and doctests, but not the separate
-`rstest-bdd --no-default-features` leg that the local recipe adds.
+call-sites, and composition rules. Hosted CI run 49141731362 is green at head
+`fceb5efc2`: its Linux lane ran `Test and Measure Coverage (Linux)` (the
+all-features/all-targets suite with doctests) and the separate
+`Test without default features (Linux)` D4 leg, both successfully. The Linux
+lane did not run a prepared-fixture workflow step, and the local recipe's
+`make fmt` check was not part of the hosted run. The exact local `make test`
+recipe therefore remains the one open acceptance item, blocked by the
+environment condition recorded in `Surprises & discoveries` and tracked as
+issue #1072.
 
 ## Verification plan
 

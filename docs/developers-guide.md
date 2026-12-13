@@ -4913,13 +4913,17 @@ key for the reverse index (`reverse_index`) and the per-keyword position map
   their own keys, index compiled steps by pointer, or reach into the private
   maps.
 - **Composition rules:** `StepId` is monotonic and unique for the registry's
-  lifetime, and a retired identity is never reissued. The identity keys the
-  cross-map references that support per-file invalidation and `swap_remove`
-  re-keying, so replacing a file never aliases a stale entry with a newer
-  compiled step. The parallel identity vector inside the private keyword bucket
-  is the only other copy; keep the pairs aligned by mutating them through
-  `KeywordBucket`'s `push` and `swap_remove` methods rather than touching
-  either vector directly.
+  lifetime, and a retired identity is never reissued, on the realistic-lifetime
+  assumption that a registry never performs more than `u64::MAX` cumulative
+  insertions. The counter is cumulative rather than bounded by the live index,
+  so this is an assumption rather than a hard guarantee: a release build would
+  wrap only after that unreachable number of insertions, and debug builds trap
+  the overflow. The identity keys the cross-map references that support
+  per-file invalidation and `swap_remove` re-keying, so replacing a file never
+  aliases a stale entry with a newer compiled step. The parallel identity
+  vector inside the private keyword bucket is the only other copy; keep the
+  pairs aligned by mutating them through `KeywordBucket`'s `push` and
+  `swap_remove` methods rather than touching either vector directly.
 
 The registry tests in `crates/rstest-bdd-server/src/indexing/registry/tests.rs`
 pin the contract. `step_ids_are_unique_and_are_not_reused` inserts,
