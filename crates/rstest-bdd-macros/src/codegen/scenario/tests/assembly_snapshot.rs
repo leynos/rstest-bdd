@@ -97,6 +97,7 @@ fn scenario_with_skip_unless_is_stable() {
         feature_path: FeaturePath::new("tests/features/snapshot.feature".to_owned()),
         scenario_name: ScenarioName::new("guarded snapshot".to_owned()),
         steps,
+        step_lines: vec![Some(10)],
         examples: None,
         allow_skipped: true,
         line: 9,

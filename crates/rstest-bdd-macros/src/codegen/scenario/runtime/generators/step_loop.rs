@@ -7,7 +7,6 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
 /// Parameter object grouping step data slices for code generation.
 ///
 /// This struct bundles the five parallel arrays of step metadata (keywords,
@@ -24,7 +23,7 @@ pub(in crate::codegen::scenario::runtime) struct StepDataSlices<'a> {
     /// The optional data-table token of each step.
     pub(in crate::codegen::scenario::runtime) tables: &'a [TokenStream2],
     /// One optional source line per step, aligned with the other slices.
-    step_lines: &'a [TokenStream2],
+    pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
 }
 
 /// The call a generated loop makes to execute one step.
@@ -137,7 +136,8 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
 /// The generated code initializes tracking variables for both skip and failure
 /// states, executes each step through `step_call`, and defers any panic until
 /// after the loop completes. On success, values are inserted into the context.
-/// On skip, the loop breaks and records the skip position.
+/// On skip, the loop breaks and records the skip position; on failure it
+/// records the failing index so the deferred panic can name the step's line.
 ///
 /// # Usage
 ///
@@ -161,34 +161,11 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
 ///     }
 /// }
 /// if let Some(error_msg) = __rstest_bdd_failed {
-
-/// Generates the synchronous step executor loop that iterates over steps.
-///
-/// The generated code iterates through all scenario steps, executing each one
-/// and handling the results. On success, values are inserted into the context.
-/// On skip, the loop breaks and records the skip position; on failure it
-/// records the failing index so the deferred panic can name the step's line.
-///
-/// # Generated code
-///
-/// ```text
-/// let mut __rstest_bdd_failed: Option<String> = None;
-/// let mut __rstest_bdd_failed_at: Option<usize> = None;
-/// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(8), ...];
-/// let __rstest_bdd_steps = [(keyword, text, docstring, table), ...];
-/// for (index, (keyword, text, docstring, table)) in steps.iter().enumerate() {
-///     match __rstest_bdd_execute_single_step(...) {
-///         Ok(value) => { /* insert value into context */ }
-///         Err(error) => { /* extract skip or store error and index, break */ }
-///     }
-/// }
-/// if let Some(error_msg) = __rstest_bdd_failed {
 ///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
 ///     panic!("{}{}", error_msg, suffix);
 /// }
 /// ```
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
-// refused_by: both_added_divergent · collision: none (no common ancestor text)
     step_call: &StepCall,
     step_data: StepDataSlices<'_>,
     guard_with_skip: bool,
@@ -235,6 +212,3 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
         }
     }
 }
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
-
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)

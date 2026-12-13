@@ -30,9 +30,6 @@ pub(crate) use types::{
 
 use crate::codegen::scenario::ScenarioReturnKind;
 
-};
-pub(crate) use types::{
-};
 /// Common interface for scenario test configuration types.
 pub(crate) trait ScenarioTestConfig {
     /// Generates the code components for this scenario type.
@@ -73,7 +70,6 @@ impl ScenarioTestConfig for TestTokensConfig<'_> {
 }
 
 impl ScenarioTestConfig for OutlineTestTokensConfig<'_> {
-// refused_by: container_member · collision: `self.metadata.is_async,` +2 more
     fn generate_components(&self) -> CodeComponents {
         generate_code_components_outline(
             &self.all_rows_steps,
@@ -141,8 +137,6 @@ fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiteral
         tag_literals,
     }
 }
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
 
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
@@ -273,5 +267,3 @@ where
         config.harness(),
     )
 }
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)

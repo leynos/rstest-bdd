@@ -48,15 +48,14 @@ and nested case once at its own source location.
 
 Issue #932 is the prerequisite: it introduces the borrowed flattened case view,
 rule discovery in both macros, rule-qualified generated names, and the language
-server traversal over `Feature::rules`. That work is still in progress on
-`issue-932-scenarios-under-rule-are-dropped-and-steps-don-t-continue-the-previous-keyword`.
-This branch is stacked on its head commit (`072cb9aa`, "Clear Whitaker
-findings in the scenario tests"), which is also the head of draft pull request
-[#1021](https://github.com/leynos/rstest-bdd/pull/1021).
+server traversal over `Feature::rules`. It merged to `main` as `eec8a919c`, and
+pull request [#1021](https://github.com/leynos/rstest-bdd/pull/1021) closed.
 
-D1 records the rationale. When #932 lands on `main`, this branch is rebased onto
-`main` and its pull request is retargeted; until then the pull request shows
-only the follow-up commits against the #932 branch.
+D1 records the rationale. The branch was stacked on the #932 head while that
+work was in progress. On 2026-12-12 it was rebased onto `main` at `28206df2`,
+which includes #932 and the merged #1043 test-caching change, and pull request
+[#1029](https://github.com/leynos/rstest-bdd/pull/1029) was retargeted to
+`main`.
 
 ## Constraints
 
@@ -133,6 +132,20 @@ only the follow-up commits against the #932 branch.
 - [x] (2026-12-08) Stacked this branch on the #932 head and recorded the
       decision (D1). Rebasing onto the current #932 head followed its draft pull
       request #1021.
+- [x] (2026-12-12) Rebased the 22 follow-up commits onto `main` at `28206df2`
+      after #932 merged as `eec8a919c` and #1043 merged as `28206df23`.
+      Conflicts were resolved in favour of main's `StepCall`/`ComponentConfig`
+      refactor while retaining the parallel `step_lines` plumbing, and the
+      merged main-side ambiguity guidance was kept beside the new background
+      composition guidance in the v0.7.0 migration guide. Assembly snapshots
+      are regenerated against the merged generator.
+- [x] (2026-12-12) Repaired the post-rebase compile seams that the newer main
+      files exposed: `StepDataSlices::step_lines` now carries the runtime
+      module's visibility, the `ScenarioConfig` constructors added by #941 and
+      #820 set `step_lines`, and the `skip_unless` snapshot config does too.
+      The precondition rejection branch declares an empty
+      `__RSTEST_BDD_STEP_LINES`, because that branch runs before the populated
+      table beside the step loop and its skip handler must still compile.
 - [x] Milestone 1: journal fixture and behavioural coverage for composition,
       isolation, outline freshness, edge cases, selection and tags.
   - [x] Added `tests/features/rule_background/{journal,edge,tagged}` fixtures
@@ -165,7 +178,11 @@ only the follow-up commits against the #932 branch.
   - [x] CodeScene findings (large method, argument count) corrected; the
         hosted CodeScene check passes. CodeRabbit documentation findings
         corrected.
-  - [ ] Merge awaits #932's #1021 landing on `main`.
+  - [x] Post-rebase gates on `main` at `28206df2`: `make check-fmt` and
+        `make lint` pass. The focused suites pass: assembly snapshots 3/3,
+        `rule_background` 28/28, and language-server background indexing 5/5.
+  - [ ] `make test` on the rebased head.
+  - [ ] Rebase pushed and pull request #1029 green and merged.
 
 ## Surprises & discoveries
 

@@ -204,6 +204,10 @@ pub(super) fn generate_precondition_branch(
             > = ::core::option::Option::Some(__rstest_bdd_precondition_message);
             let __rstest_bdd_skipped_at: ::core::option::Option<usize> =
                 ::core::option::Option::None;
+            // The rejection has no step position, so the shared skip handler
+            // must see an empty location table; the normal path declares the
+            // populated table beside the step loop.
+            const __RSTEST_BDD_STEP_LINES: &[::core::option::Option<u32>] = &[];
             #skip_handler
         }
     }
