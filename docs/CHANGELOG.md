@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+The entries in this section are the v0.6.1 maintenance changes, backported onto
+the v0.6.0 release.
+
+- Fixed Scenario Outlines whose steps (or whose feature's Background steps)
+  carry a data table failing to compile on stable Rust. The generated table
+  literals now use unsizing coercions instead of range indexing, which is not
+  allowed in the constant that holds every Examples row's steps. Both
+  `#[scenario]` and `scenarios!` are affected and fixed.
+
+## 0.6.0
+
 - Raised the nextest compile budget for the trybuild-based tests from ten to
   twenty minutes, and the default profile's global timeout from twenty to forty
   minutes so the larger per-test budget can be spent. A CI run with a cold
