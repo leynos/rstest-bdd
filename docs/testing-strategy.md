@@ -339,7 +339,9 @@ reporting a `Compiling` line. Requiring zero compiles is what separates a
 prepared tree from a warm shared cache, which is how a bare pass could
 otherwise be mistaken for one. It is a checker in the same sense as
 `check-fixture-lockfiles`, not a leg of `make test`: it begins from an empty
-target directory by design, so it pays a cold build every run.
+target directory by design, so it pays a cold build every run. The daily hosted
+workflow `prepared-fixture-workflow.yml` runs it, rather than every pull
+request; dispatch it to qualify a candidate ref.
 
 ## Tested living documentation
 

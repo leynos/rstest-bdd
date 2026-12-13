@@ -1,0 +1,120 @@
+name: Prepared fixture workflow
+
+# The cold-path proof of the nested-Cargo preparation workflow. It ran as a
+# step of `ci.yml`'s `build-test (linux, default features)` job on every pull
+# request, where it took 1,880 s of a 63.6-minute job on paid Ubicloud
+# (https://github.com/leynos/rstest-bdd/actions/runs/48988648002/job/150677881696).
+# Nothing a pull request changes makes it more likely to fail, so it runs once
+# a day on a GitHub-hosted runner instead, and on demand for a candidate ref.
+#
+# `make check-prepared-fixture-workflow` runs unchanged, so all four
+# assertions still execute: an unprepared tree refuses and names
+# `make prepare-nested-fixtures`; the target succeeds; the timed test then
+# passes with zero fixture compilation; and editing a fixture invalidates the
+# stamp. The script makes its own fresh private target directory. This job
+# never restores a prepared tree, a stamp or a `target/` directory.
+#
+# What the check needs from the old `ci.yml` job, and nothing else:
+#   - The prefetched Cargo cache (`make prefetch-fixture-deps`). `make
+#     nextest-run` and `make prepare-nested-fixtures` pass `--offline`, so
+#     every package must be local before the first step.
+#   - `cargo-nextest`, installed below.
+# What it does not need, and so does not carry over: the AppArmor user
+# namespace relaxation and `unshare --net` (the `offline-proof` profile is the
+# coverage lane's; the Makefile selects the `local` profile here), the
+# `CARGO_NET_OFFLINE` variable (the Makefile passes `--offline` itself), the
+# `RUNNER_VCPUS`, `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` variables (the
+# Makefile leaves the job count to Cargo), and every Ubicloud setting.
+#
+# Compiler cache: none. `use-sccache` is off, so nothing is restored or saved
+# and the build is cold, which is the honest case for a cold-path proof. The
+# job writes no cache entries of any kind.
+#
+# Never a pull request check and never a required check. To qualify a
+# candidate, dispatch it on that ref:
+#   gh workflow run prepared-fixture-workflow.yml --ref <branch>
+on:
+  schedule:
+    # An off-hour, odd minute, away from the top of the hour.
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepared-fixture-workflow-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check prepared-fixture workflow
+    runs-on: ubuntu-latest
+    # The step took 1,880 s on Ubicloud. A cold hosted runner may be slower, so
+    # allow twice that plus checkout and setup; the bound only has to end a
+    # hang well inside GitHub's six-hour cap.
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        # A cold preparation builds the CLI fixture family into a private
+        # target directory; reclaim space from toolchains this job does not use.
+        shell: bash
+        run: |
+          set -uo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/share/powershell || true
+          df -h /
+
+      - name: Setup Rust
+        # The same shared-actions pin as `ci.yml`. The toolchain comes from
+        # `rust-toolchain.toml`. No compiler cache, no Ubicloud proxy and no
+        # credentials step.
+        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        with:
+          cache-provider: external
+          use-sccache: 'false'
+          install-mold: 'true'
+
+      - name: Check out the nextest installer
+        # `make nextest-run` needs `cargo-nextest`. The repository's workflow
+        # contracts refuse the third-party install action that can fall back to
+        # a source build, and nextest publishes no signed artefact for the
+        # signed-only Binstall route. The shared coverage action installs it with a script
+        # that downloads the official release archive and verifies the pinned
+        # sha256 of the archive and the binary; it never invokes Cargo. This
+        # job runs that same script from the same pinned revision.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          repository: leynos/shared-actions
+          ref: b7195f5013886bb74b3d423dcaf34cf58df56d11
+          # A read-only checkout of the installer's directory only, at the
+          # pinned revision, with no credentials kept. Nothing in this job
+          # lints or spell-checks the workspace.
+          path: .shared-actions
+          sparse-checkout: .github/actions/generate-coverage/scripts
+          persist-credentials: false
+
+      - name: Install cargo-nextest
+        shell: bash
+        run: >-
+          uv run --script
+          .shared-actions/.github/actions/generate-coverage/scripts/install_cargo_nextest.py
+
+      - name: Prefetch fixture dependencies
+        # The check's Make targets run with `--offline`.
+        shell: bash
+        run: make prefetch-fixture-deps
+
+      - name: Check prepared-fixture workflow
+        shell: bash
+        run: make check-prepared-fixture-workflow
