@@ -14,6 +14,7 @@ pub use rstest_bdd_harness::{
     HarnessAdapter,
     HarnessError,
     HarnessResult,
+    RunMode,
     ScenarioMetadata,
     ScenarioRunRequest,
     ScenarioRunner,

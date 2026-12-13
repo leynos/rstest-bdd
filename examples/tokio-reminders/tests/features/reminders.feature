@@ -18,6 +18,16 @@ Feature: Tokio reminder delivery
       | Grace |
     And no reminders have been delivered yet
 
+  Scenario: Flushing delivers every scheduled reminder
+    Given a reminder service
+    When I schedule a reminder for Ada
+    And I schedule a reminder for Grace
+    And I flush the reminders
+    Then the pending reminder count is 0
+    And the delivered reminders are
+      | Reminder sent to Ada |
+      | Reminder sent to Grace |
+
   Scenario: A step can reach the Tokio harness context through the marker
     Given a reminder service
     When I reach the harness context through the marker

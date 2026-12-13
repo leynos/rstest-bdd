@@ -12,6 +12,7 @@ pub mod macrotest_support;
 pub mod nested_cargo;
 mod policy;
 pub mod policy_conformance;
+mod run_mode;
 mod runner;
 mod std_harness;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub mod trybuild_staging;
 pub use adapter::HarnessAdapter;
 pub use error::{HarnessError, HarnessResult};
 pub use policy::{AttributePolicy, DefaultAttributePolicy, TestAttribute};
+pub use run_mode::RunMode;
 pub use runner::{
     ScenarioMetadata,
     ScenarioRunRequest,

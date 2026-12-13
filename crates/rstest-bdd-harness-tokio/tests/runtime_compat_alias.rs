@@ -1,8 +1,9 @@
 //! Behavioural tests for explicit Tokio harness selection in `scenarios!`.
 //!
 //! These tests verify that `rstest_bdd_harness_tokio::TokioHarness` provides a
-//! Tokio current-thread runtime for synchronous scenario functions. Async step
-//! definitions use explicit `async fn` scenarios or manual async tests instead.
+//! Tokio current-thread runtime for synchronous step definitions. Suspending
+//! `async fn` steps are covered by `multi_poll_async_steps.rs`, and the legacy
+//! `runtime = "tokio-current-thread"` alias by `runtime_alias_multi_poll.rs`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
