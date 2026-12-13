@@ -130,14 +130,43 @@ def test_ci_runs_the_exact_target_with_no_ignored_failure() -> None:
         assert "continue-on-error" not in job, job
 
 
+def _only_the_classifier_condition(job: dict[str, typ.Any]) -> bool:
+    """Return whether a job carries no condition but the config-only classifier."""
+    condition = job.get("if")
+    return condition is None or "config-only" in str(condition)
+
+
 def test_ci_gates_the_target_only_on_the_tools_cell() -> None:
     """Require the step to carry exactly ``matrix.tools`` and the cell to exist.
 
-    The merge gate installs its tools on one matrix cell, so neither the job nor
-    any other condition may skip it.
+    The merge gate installs its tools on one matrix cell, so no condition on
+    the job may skip it except the config-only classifier, whose opposite case
+    :func:`test_the_target_runs_on_both_classifier_outcomes` holds to the same
+    target.
     """
     for job, step in _ci_holders():
         assert step.get("if") == TOOLS_CELL, step
-        assert "if" not in job, job
+        assert _only_the_classifier_condition(job), job
         include = job["strategy"]["matrix"]["include"]
         assert any(cell.get("tools") is True for cell in include), include
+
+
+def test_the_target_runs_on_both_classifier_outcomes() -> None:
+    """Run the merge gate whether or not the pull request is config-only.
+
+    The lane that runs when the classifier says no and the shim that runs when
+    it says yes must both hold the target, so a config-only pull request is
+    never merged without it.
+    """
+    holders = [job for job, _ in _ci_holders()]
+    skipped_when_config_only = [
+        job for job in holders if "!=" in str(job.get("if", ""))
+    ]
+    run_only_when_config_only = [
+        job for job in holders if "==" in str(job.get("if", ""))
+    ]
+    unconditional = [job for job in holders if job.get("if") is None]
+    assert unconditional or (skipped_when_config_only and run_only_when_config_only), (
+        "the target must run on every pull request: either unconditionally, or "
+        "in both a lane and a shim that cover the two classifier outcomes"
+    )

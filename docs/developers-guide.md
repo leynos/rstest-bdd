@@ -2801,6 +2801,27 @@ same directory). The test module
 - the `with:` block carries exactly the expected `paths`, `exclude-globs`,
   and `extra-args` shown above.
 
+## Config-only pull requests
+
+A pull request that changes only configuration no CI job reads (Dependabot
+configuration, issue and pull request templates, CODEOWNERS, funding and
+CodeRabbit configuration) skips the paid `build-test` lanes. The `changes` job
+runs the shared `config-only-changes` action and publishes `config-only`; it is
+always `false` on a push or a manual run, so trunk runs everything. Workflow
+and action files are never config-only.
+
+Three jobs keep the required contexts reporting:
+
+- `build-test` runs when `config-only` is not `true`. Its condition uses
+  `!cancelled()`, so a failed `changes` job runs the lanes instead of skipping
+  a required check.
+- `build-test-config-only` runs when it is `true`, on free GitHub-hosted
+  compute, and publishes the same three `build-test (...)` names. A job-level
+  `if:` that skipped the matrix would report the unexpanded name and strand the
+  required contexts. Its tools cell still runs `make test-workflow-contracts`.
+- `config_scope_shim_test` expands both matrices and fails when the two jobs
+  stop publishing identical names.
+
 ## Workflow pins and Dependabot
 
 Dependabot owns the upgrade of GitHub Actions and reusable workflows, including

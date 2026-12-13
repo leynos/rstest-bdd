@@ -17,7 +17,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether a pull request changes only configuration that no CI job
+  # reads (Dependabot configuration, templates, CODEOWNERS and the like), so the
+  # paid `build-test` lanes can be skipped. It gates a required check, so it
+  # runs on the paid lane rather than queueing on GitHub-hosted compute; the
+  # fork and Dependabot arms fall back to hosted exactly as the lanes do. On a
+  # push or a manual run it always reports `false`, so trunk runs everything.
+  changes:
+    runs-on: >-
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      config-only: ${{ steps.classify.outputs.config-only }}
+    steps:
+      - id: classify
+        uses: leynos/shared-actions/.github/actions/config-only-changes@e9da5ed43467844f245c1df9998cec1986570477  # config-only-changes
+
   build-test:
+    # `!cancelled()` keeps the lanes running when `changes` itself fails: a job
+    # whose dependency failed is skipped, and a skipped required check reports
+    # as passing. The failed job's empty output differs from 'true'.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only != 'true' }}
     # The check name must not interpolate the runner label. GitHub derives a
     # matrix job's name from its matrix values, `os` first, so a derived name
     # carries whichever label the event selected; a fork pull request would
@@ -1123,6 +1150,55 @@ jobs:
             cat sccache-stats.txt
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A job-level `if:` that skips a matrix job reports the unexpanded name, so
+  # the three required `build-test (...)` contexts would never arrive on a
+  # config-only pull request. This job publishes the same three names, for that
+  # case only; exactly one of it and `build-test` runs. The names must stay
+  # identical to `build-test`'s: `config_scope_shim_test` expands both matrices
+  # and fails on any drift. The tools cell still runs the workflow contract
+  # target, the merge gate `cv005_wiring_test` keeps from ever being skipped; it
+  # needs no compiler and runs on free GitHub-hosted compute.
+  build-test-config-only:
+    name: build-test (${{ matrix.platform }}, ${{ matrix.feature-set }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            feature-set: 'default features'
+            tools: true
+          - platform: windows
+            feature-set: 'default features'
+            tools: false
+          - platform: windows
+            feature-set: strict-compile-time-validation
+            tools: false
+    steps:
+      - name: Report the skip
+        run: echo "Config-only pull request; the paid build lanes were skipped."
+
+      - name: Checkout repository
+        if: ${{ matrix.tools }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        if: ${{ matrix.tools }}
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          enable-cache: false
+
+      - name: Workflow contract tests
+        if: ${{ matrix.tools }}
+        run: make test-workflow-contracts
 
   msrv:
     # Each declared `rust-version`, exercised by a check and nothing more
