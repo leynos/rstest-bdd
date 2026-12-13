@@ -12,7 +12,7 @@ use tracing::debug;
 
 use super::{
     navigation::{NavigationGuard, NavigationRequest, run_navigation_handler},
-    util::lsp_position_to_byte_offset,
+    util::position_to_byte_offset,
 };
 use crate::{
     indexing::{CompiledStepDefinition, FeatureFileIndex, IndexedStep},
@@ -55,7 +55,7 @@ pub fn handle_implementation(
                 debug!(?path, "no feature index found for file");
                 return None;
             };
-            let step = find_step_at_position(feature_index, &feature_index.source, position);
+            let step = find_step_at_position(feature_index, position);
             if step.is_none() {
                 debug!(?position, "no step at cursor position");
             }
@@ -112,14 +112,10 @@ struct CursorStep<'a> {
 
 /// Find the step at the given cursor position.
 ///
-/// Converts the LSP position to a byte offset and finds the step whose span
-/// contains that offset.
-fn find_step_at_position<'a>(
-    index: &'a FeatureFileIndex,
-    source: &str,
-    position: Position,
-) -> Option<&'a IndexedStep> {
-    let byte_offset = lsp_position_to_byte_offset(source, position);
+/// Converts the LSP position to a byte offset through the cached line index
+/// and finds the step whose span contains that offset.
+fn find_step_at_position(index: &FeatureFileIndex, position: Position) -> Option<&IndexedStep> {
+    let byte_offset = position_to_byte_offset(index, position);
 
     index
         .steps
@@ -182,6 +178,7 @@ mod tests {
         config::ServerConfig,
         discovery::WorkspaceInfo,
         handlers::handle_did_save_text_document,
+        indexing::FeatureIndexParts,
         lsp::{DidSaveTextDocumentParams, TextDocumentIdentifier},
     };
 
@@ -209,15 +206,16 @@ mod tests {
     #[test]
     fn find_step_at_position_returns_none_for_empty_index() {
         let source = "Feature: test\n";
-        let index = FeatureFileIndex {
-            path: PathBuf::from("/tmp/test.feature"),
-            source: source.to_owned(),
-            steps: Vec::new(),
-            example_columns: Vec::new(),
-            scenario_outlines: Vec::new(),
-        };
+        let index = FeatureFileIndex::new(
+            PathBuf::from("/tmp/test.feature"),
+            source.to_owned(),
+            FeatureIndexParts::default(),
+        );
         let position = Position::new(0, 0);
-        assert!(find_step_at_position(&index, source, position).is_none());
+        assert!(
+            find_step_at_position(&index, position).is_none(),
+            "an empty feature index must return no step"
+        );
     }
 
     #[test]
@@ -227,23 +225,24 @@ mod tests {
         use crate::indexing::IndexedStep;
 
         let source = "Feature: demo\n  Scenario: s\n    Given a step\n";
-        let index = FeatureFileIndex {
-            path: PathBuf::from("/tmp/test.feature"),
-            source: source.to_owned(),
-            steps: vec![IndexedStep {
-                keyword: "Given".to_owned(),
-                step_type: StepType::Given,
-                text: "a step".to_owned(),
-                span: Span { start: 32, end: 44 },
-                docstring: None,
-                table: None,
-            }],
-            example_columns: Vec::new(),
-            scenario_outlines: Vec::new(),
-        };
+        let index = FeatureFileIndex::new(
+            PathBuf::from("/tmp/test.feature"),
+            source.to_owned(),
+            FeatureIndexParts {
+                steps: vec![IndexedStep {
+                    keyword: "Given".to_owned(),
+                    step_type: StepType::Given,
+                    text: "a step".to_owned(),
+                    span: Span { start: 32, end: 44 },
+                    docstring: None,
+                    table: None,
+                }],
+                ..FeatureIndexParts::default()
+            },
+        );
         // Position on the step line (line 2, column 4 = "Given")
         let position = Position::new(2, 4);
-        let step = find_step_at_position(&index, source, position);
+        let step = find_step_at_position(&index, position);
         assert!(step.is_some());
         assert_eq!(step.expect("step").text, "a step");
     }

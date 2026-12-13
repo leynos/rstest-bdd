@@ -4299,10 +4299,14 @@ notification, and failure logging.
   `pub(super)` visibility from the `diagnostics` parent module lets sibling
   publishers such as `diagnostics::rust_index` reuse it while keeping it
   internal to the diagnostics tree.
-- **Permitted call-sites:** `publish_feature_diagnostics` and the save-pipeline
-  `publish_rust_index_result_diagnostics` helper. New diagnostic publishers
-  must delegate to `publish_with` with a compute closure rather than
-  re-implementing the guards or notify call.
+- **Permitted call-sites:** `publish_feature_diagnostics`, the save-pipeline
+  `publish_rust_index_result_diagnostics` helper, and
+  `clear_feature_index_diagnostics`. The clear helper deliberately ignores the
+  retained index and publishes an empty vector through `publish_with`; the
+  `FeatureIndexError::SourceTooLarge` branch in `handlers/text_document.rs`
+  calls it after dropping the stale index. New diagnostic publishers must
+  delegate to `publish_with` with a compute closure rather than re-implementing
+  the guards or notify call.
 - **Composition rules:** the compute closure returns
   `Option<Vec<Diagnostic>>` — `None` skips publishing entirely (used when a
   feature file has no index, preserving previously published diagnostics), while
@@ -4312,17 +4316,18 @@ notification, and failure logging.
 
 The published payloads for representative feature and Rust files are pinned by
 `insta` snapshots, and the publish invariants (count preserved, empty vector
-still published) by a property test, both in `handlers/diagnostics/publish.rs`.
-The boundary itself — that `publish_with` actually reaches (or, for a skip,
-never reaches) `ClientSocket::notify` — is proven through a real client socket,
-which `prepare_publish`-only tests cannot observe:
+still published) by a property test, both in
+`handlers/diagnostics/publish/tests.rs`. The boundary itself — that
+`publish_with` actually reaches (or, for a skip, never reaches)
+`ClientSocket::notify` — is proven through a real client socket, which
+`prepare_publish`-only tests cannot observe:
 
 - **Missing-index skip** is a transport-backed unit test in
-  `handlers/diagnostics/publish.rs`: a real `async_lsp` main loop supplies the
-  `ClientSocket`, `publish_feature_diagnostics` is called for a path with no
-  feature index, and the captured outgoing traffic contains a sentinel
-  notification but no `publishDiagnostics` — so the absent index skips the
-  whole boundary rather than clearing prior client diagnostics.
+  `handlers/diagnostics/publish/tests.rs`: a real `async_lsp` main loop
+  supplies the `ClientSocket`, `publish_feature_diagnostics` is called for a
+  path with no feature index, and the captured outgoing traffic contains a
+  sentinel notification but no `publishDiagnostics` — so the absent index skips
+  the whole boundary rather than clearing prior client diagnostics.
 - **Emission and empty-vector clearing** for both feature and Rust files are
   exercised end-to-end against a live server by the `smoke_lsp` integration
   suite: an unimplemented/unused step yields a non-empty `publishDiagnostics`,
@@ -4975,7 +4980,7 @@ compares the path's final extension against `ext` (supplied without a leading
 dot) using ASCII case-insensitive equality, and returns `false` for paths with
 no extension.
 
-- **Ownership:** the helper lives in `handlers/util.rs` and is owned by the
+- **Ownership:** the helper lives in `handlers/util/mod.rs` and is owned by the
   language-server handler layer.
 - **Permitted call-sites:** any LSP handler that needs to distinguish `.rs`
   from `.feature` paths (definition, implementation, text-document save, and
@@ -4989,6 +4994,34 @@ no extension.
 Invariants (ASCII-case insensitivity, rejection of differing extensions, and
 behaviour for missing, repeated, and trailing dots) are pinned by the property
 suite in `crates/rstest-bdd-server/tests/has_extension_props.rs`.
+
+### Cached feature line indexing
+
+`FeatureFileIndex` keeps its normalized source and a `line-index` `LineIndex`
+private, exposing them through `source()` and `line_index()`. The crate-internal
+`FeatureFileIndex::new` constructor derives the line index from the source, so
+the two cannot drift. Navigation and diagnostic handlers pass
+`feature_index.line_index()` to `span_to_lsp_range`, and pass the index itself
+to `position_to_byte_offset(&FeatureFileIndex, Position)`, rather than
+rescanning the source; that function reads the owner's source and index
+together.
+
+- **Dependency:** `line-index` 0.1.2, the rust-analyzer line index. It asserts
+  that the indexed text is shorter than `u32::MAX` bytes.
+- **Size boundary:** `MAX_LINE_INDEX_SOURCE_LEN` records that limit. The
+  entry points compute the normalized length without copying and reject sources
+  at or above it with `FeatureIndexError::SourceTooLarge` before normalization
+  or parsing; `index_feature_text` re-checks before parsing. On that error the
+  save pipeline calls `ServerState::remove_feature_index` and
+  `clear_feature_index_diagnostics` from `handlers/text_document.rs`, dropping
+  the stale index and its diagnostics so navigation cannot resolve stale steps.
+- **Fallbacks:** the source-taking adapters (`gherkin_span_to_lsp_range`,
+  `lsp_position_to_byte_offset`) build a temporary index for conforming
+  sources, and use a linear scan for larger sources. Both paths count UTF-16
+  code-unit columns, snap a column inside a surrogate pair forward, and clamp
+  past a line's content end or the end of the text.
+- **Terminators:** a trailing `\n` or `\r\n` is excluded from a line's content
+  end when clamping a column.
 
 ### Navigation handler template: `run_navigation_handler`
 
@@ -5468,12 +5501,13 @@ on-disk write. `index_feature_source` applies the canonical trailing-newline
 normalization before parsing.
 
 Navigation reads must use the retained index rather than the filesystem.
-`FeatureFileIndex::source` holds the same normalized text the indexer parsed,
-so every handler that maps an indexed span back to an LSP range — including
-`handlers/definition.rs` — converts against `feature_index.source`. A re-read
-would step outside the `WorkspaceRoot` boundary and could observe text newer
-than the indexed steps, shifting the reported ranges away from the spans they
-describe.
+`FeatureFileIndex::source()` returns the same normalized text the indexer
+parsed, and `FeatureFileIndex::line_index()` returns the cached line index
+built from that text. Navigation and diagnostic span conversions use the cached
+accessors, and position conversion takes the index itself so the source and
+index cannot be supplied inconsistently. A re-read would step outside the
+`WorkspaceRoot` boundary and could observe text newer than the indexed steps,
+shifting the reported ranges away from the spans they describe.
 
 ### Workspace lifecycle composition root: `WorkspaceLifecycle`
 
@@ -5538,8 +5572,9 @@ must not become metric labels.
 `operation` is `feature` or `rust`. A successful save records `success`; a Rust
 result also records one `recoverable-diagnostic` outcome per diagnostic.
 Feature failures use `workspace-root-unavailable`, `workspace-boundary-failure`,
-`non-utf8-path`, `read-failure`, `parse-failure`, or `docstring-span-failure`.
-Rust failures use `read-failure` or `parse-failure`. Keep new outcomes in the
+`non-utf8-path`, `read-failure`, `parse-failure`, `docstring-span-failure`, or
+`source-too-large` (mapped from `FeatureIndexError::SourceTooLarge`). Rust
+failures use `read-failure` or `parse-failure`. Keep new outcomes in the
 corresponding exhaustive mapping and preserve the two-label shape.
 Recorder-backed tests in `handlers/text_document.rs` pin the metric name,
 labels, and representative outcomes.

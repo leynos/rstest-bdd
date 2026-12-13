@@ -20,14 +20,17 @@
 use std::{ops::Deref, path::PathBuf};
 
 use gherkin::{Span, StepType};
+use line_index::LineIndex;
 
 mod feature;
+mod feature_index;
 mod registry;
 mod rust;
 mod workspace;
 
 pub use feature::index_feature_source;
 pub(crate) use feature::index_feature_source_owned;
+pub(crate) use feature_index::FeatureIndexParts;
 pub use registry::{CompiledStepDefinition, StepDefinitionRegistry, StepPatternCompileError};
 pub(crate) use rust::{
     RustSourceIndexResult,
@@ -46,8 +49,16 @@ pub struct FeatureFileIndex {
     ///
     /// Stored alongside the index to avoid re-reading from disk on navigation
     /// requests. The source is normalized to always end with a newline, matching
-    /// how the gherkin parser processes the input.
-    pub source: String,
+    /// how the gherkin parser processes the input. Read it through
+    /// [`FeatureFileIndex::source`].
+    source: String,
+    /// Line index over `source` for UTF-16 position conversions.
+    ///
+    /// Built once when the feature is indexed so position and span conversions
+    /// do not rescan the source on every request. The cached index is replaced
+    /// with the rest of the struct when the feature is reindexed, and it is
+    /// read through [`FeatureFileIndex::line_index`].
+    line_index: LineIndex,
     /// All steps found in the feature (including backgrounds and rules).
     pub steps: Vec<IndexedStep>,
     /// Example header columns extracted from scenario outlines.
@@ -175,6 +186,14 @@ pub enum FeatureIndexError {
     /// be located in the source text.
     #[error("failed to locate doc string span for step at {0:?}")]
     DocstringSpanNotFound(Span),
+    /// The normalized feature source is too large for the line index.
+    #[error("feature source is too large to index: {len} bytes (maximum {max})")]
+    SourceTooLarge {
+        /// Length of the normalized source in bytes.
+        len: usize,
+        /// Largest source length the line index accepts.
+        max: usize,
+    },
 }
 
 /// Parsed index for a single Rust source file containing step definitions.

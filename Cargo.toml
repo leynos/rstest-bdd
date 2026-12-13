@@ -35,6 +35,7 @@ cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 toml = "1.1"
 gherkin = { version = "0.16", default-features = false, features = ["parser"] }
 inventory = "0.3"
+line-index = "0.1.2"
 regex = "1.12.2"
 thiserror = "2.0"
 # A Unix process group and a Windows job object behind a safe API, so a timed-out

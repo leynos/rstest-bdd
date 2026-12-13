@@ -25,10 +25,10 @@ fn data_row_spans_skip_blank_and_comment_lines() {
     let index = index_feature(&path, feature);
     let examples = first_examples_table(&index);
 
-    let spans = examples.data_row_spans(&index.source);
+    let spans = examples.data_row_spans(index.source());
     assert_eq!(
         spans,
-        expected_row_spans(&index.source, &["| one   |", "| two   |"]),
+        expected_row_spans(index.source(), &["| one   |", "| two   |"]),
         "blank and comment lines must not drop later rows",
     );
     let texts: Vec<&str> = spans.iter().map(|span| source_at(&index, *span)).collect();
@@ -65,10 +65,10 @@ fn data_row_spans_ignore_escaped_pipes() {
         "the header span must cover only the cell content",
     );
 
-    let spans = examples.data_row_spans(&index.source);
+    let spans = examples.data_row_spans(index.source());
     assert_eq!(
         spans,
-        expected_row_spans(&index.source, &[r"| a \| b |"]),
+        expected_row_spans(index.source(), &[r"| a \| b |"]),
         "an escaped pipe must stay inside the row span",
     );
     let span = spans.first().expect("one data row");
@@ -94,10 +94,10 @@ fn data_row_spans_cover_truncated_extra_cells() {
     let index = index_feature(&path, feature);
     let examples = first_examples_table(&index);
 
-    let spans = examples.data_row_spans(&index.source);
+    let spans = examples.data_row_spans(index.source());
     assert_eq!(
         spans,
-        expected_row_spans(&index.source, &["| one   | extra |"]),
+        expected_row_spans(index.source(), &["| one   | extra |"]),
         "the span must cover the full source row, not the truncated parsed row",
     );
     let span = spans.first().expect("one data row");

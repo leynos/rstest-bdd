@@ -136,10 +136,10 @@ fn assert_feature_outline(index: &FeatureFileIndex, outline: &IndexedScenarioOut
         panic!("the feature outline must index an Examples table");
     };
     assert_examples_header(index, examples, "value");
-    let row_spans = examples.data_row_spans(&index.source);
+    let row_spans = examples.data_row_spans(index.source());
     assert_eq!(
         row_spans,
-        expected_row_spans(&index.source, &["| one   |"]),
+        expected_row_spans(index.source(), &["| one   |"]),
         "the direct outline's single Examples data row must have its own span",
     );
 }
@@ -173,10 +173,10 @@ fn assert_rule_outline(index: &FeatureFileIndex, outline: &IndexedScenarioOutlin
         panic!("the rule outline must index an Examples table");
     };
     assert_examples_header(index, examples, "value");
-    let row_spans = examples.data_row_spans(&index.source);
+    let row_spans = examples.data_row_spans(index.source());
     // The feature outline contributes the first identical row; the rule
     // outline's rows are the next two occurrences.
-    let expected = expected_row_spans(&index.source, &["| one   |", "| one   |", "| one   |"])
+    let expected = expected_row_spans(index.source(), &["| one   |", "| one   |", "| one   |"])
         .into_iter()
         .skip(1)
         .collect::<Vec<_>>();
@@ -247,8 +247,8 @@ fn indexes_a_rule_only_outline_exactly_once() {
         panic!("the rule outline must index an Examples table");
     };
     assert_eq!(
-        examples.data_row_spans(&index.source),
-        expected_row_spans(&index.source, &["| one   |", "| two   |"]),
+        examples.data_row_spans(index.source()),
+        expected_row_spans(index.source(), &["| one   |", "| two   |"]),
         "every rule-only Examples data row must have its own exact span",
     );
 }

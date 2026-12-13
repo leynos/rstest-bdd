@@ -4,6 +4,13 @@
 //! the indexing and handler modules. By centralizing these helpers here, we
 //! avoid inverted dependencies between modules.
 
+/// Largest source length that the `line-index` crate can index.
+///
+/// `line-index` 0.1.2 asserts that the indexed text is shorter than
+/// `u32::MAX`; constructing an index for a longer source panics. Callers that
+/// cannot reject such input fall back to a linear scan.
+pub const MAX_LINE_INDEX_SOURCE_LEN: usize = u32::MAX as usize;
+
 /// Calculate UTF-16 code units for a character.
 ///
 /// BMP characters (code points ≤ 0xFFFF) use 1 UTF-16 code unit.

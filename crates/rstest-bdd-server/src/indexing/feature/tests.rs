@@ -1,6 +1,7 @@
 //! Tests for feature file indexing.
 
 use gherkin::{Span, StepType};
+use rstest::rstest;
 use tempfile::TempDir;
 
 use super::*;
@@ -13,6 +14,54 @@ fn index_feature(path: &std::path::Path, source: &str) -> FeatureFileIndex {
         Ok(index) => index,
         Err(error) => panic!("index feature source: {error}"),
     }
+}
+
+#[rstest]
+fn source_length_guard_rejects_oversized_text() {
+    let max = crate::util::MAX_LINE_INDEX_SOURCE_LEN;
+    assert!(
+        check_source_len(0, max).is_ok(),
+        "an empty source should be indexable"
+    );
+    assert!(
+        check_source_len(max - 1, max).is_ok(),
+        "the largest supported source should be indexable"
+    );
+    let error = check_source_len(max, max);
+    assert!(
+        matches!(error, Err(FeatureIndexError::SourceTooLarge { .. })),
+        "an oversized source should return SourceTooLarge, got {error:?}"
+    );
+}
+
+#[rstest]
+#[case("Feature: demo\n", 14)]
+#[case("Feature: demo", 14)]
+#[case("", 1)]
+fn normalized_source_len_counts_the_appended_newline(
+    #[case] source: &str,
+    #[case] expected: usize,
+) {
+    assert_eq!(
+        normalized_source_len(source),
+        expected,
+        "normalized length mismatch for {source:?}"
+    );
+}
+
+#[rstest]
+fn oversized_source_is_rejected_before_parsing() {
+    let source = "this is not valid gherkin";
+    let path = camino::Utf8PathBuf::from("oversized.feature");
+    let error = index_feature_text_with_limit(
+        path.into_std_path_buf(),
+        FeatureSource::new(source),
+        source.len(),
+    );
+    assert!(
+        matches!(error, Err(FeatureIndexError::SourceTooLarge { .. })),
+        "the size guard must reject before parsing, got {error:?}"
+    );
 }
 
 #[test]
@@ -142,11 +191,11 @@ fn regular_scenario_not_indexed_as_outline() {
 
 /// Slice the indexed normalized source at a span for span assertions.
 fn source_at(index: &FeatureFileIndex, span: gherkin::Span) -> &str {
-    let Some(text) = index.source.get(span.start..span.end) else {
+    let Some(text) = index.source().get(span.start..span.end) else {
         panic!(
             "span {:?} is outside the indexed source (length {})",
             span,
-            index.source.len(),
+            index.source().len(),
         );
     };
     text
@@ -307,7 +356,10 @@ fn docstring_span_includes_backtick_delimiters() {
     );
     let index = index_feature(&path, feature);
 
-    assert!(index.source.ends_with('\n'));
+    assert!(
+        index.source().ends_with('\n'),
+        "the indexed source must end with a newline"
+    );
     let step = index.steps.first().expect("expected indexed step");
     let doc = step.docstring.as_ref().expect("doc string present");
     let doc_text = feature
