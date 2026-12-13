@@ -163,7 +163,9 @@ fn generated_signatures_reach_far_and_separated_conflicts() {
             }
             // Three parameters with no harness request strictly between the
             // first request and the conflicting one.
-            let between = &letters[conflict.earlier + 1..conflict.request];
+            let between = letters
+                .get(conflict.earlier + 1..conflict.request)
+                .unwrap_or_default();
             if between.len() >= 3 && between.iter().all(|letter| letter.mode().is_none()) {
                 separated.set(separated.get() + 1);
             }
