@@ -62,21 +62,38 @@ impl Spawned {
     /// Take the piped standard error, once.
     pub(super) fn take_stderr(&mut self) -> Option<ChildStderr> { self.0.stderr().take() }
 
-    /// Poll the direct child without blocking.
+    /// Poll the direct child's exit status without blocking, or writing.
     ///
-    /// The inner child is the leader, so this reports the leader's exit rather
-    /// than the wrapper's completion rule. On Windows in `process-wrap` 10 the
-    /// job-object wrapper keeps reporting `None` until the whole job empties;
-    /// using it here would turn "leader finished, a descendant lingers" into a
-    /// timeout. Output collection already bounds such a descendant.
+    /// This is a pure query over the leader: it reads the child beneath the
+    /// wrapper and never the wrapper's own completion rule. On Windows in
+    /// `process-wrap` 10 the job-object wrapper keeps reporting `None` until
+    /// the whole job empties; using it here would turn "leader finished, a
+    /// descendant lingers" into a timeout. Output collection already bounds
+    /// such a descendant. Job-notification bookkeeping is
+    /// [`Spawned::drain_job_notifications`], which the polling caller runs
+    /// separately.
     pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        // Windows queues a job notification per process start and exit. Asking
-        // the wrapper consumes them so a long build cannot grow the port's
-        // queue; its answer is ignored because completion is the leader's, and
-        // a bookkeeping error must not end an otherwise healthy command.
-        #[cfg(windows)]
-        let _ = self.0.try_wait();
         self.0.inner_mut().try_wait()
+    }
+
+    /// Consume the Windows job-notification queue, reporting any failure.
+    ///
+    /// Not every platform has a queue to drain, so off Windows this is a
+    /// no-op that cannot fail. On Windows, `process-wrap` posts a notification
+    /// per process start and exit onto the job's completion port; polling the
+    /// wrapper consumes them, so a long build cannot grow the queue without
+    /// bound. This is a command with a side effect, and its error is returned
+    /// rather than discarded: the polling caller in `bounded` owns the
+    /// decision about what a bookkeeping failure means for the command.
+    pub(super) fn drain_job_notifications(&mut self) -> io::Result<()> {
+        #[cfg(windows)]
+        {
+            self.0.try_wait().map(|_status| ())
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
     }
 
     /// End the child and its descendants, then reap the direct child within

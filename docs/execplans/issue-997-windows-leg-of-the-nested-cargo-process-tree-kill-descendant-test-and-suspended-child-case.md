@@ -193,12 +193,14 @@ lines are additions minus deletions.
   `DEEP_QUEUE_PREPARE=1` the `trybuild_macros` preparation reached that same
   per-command bound. Hosted CI runs the same suite with a warm build and is
   green; the local verdict remains outstanding until the queue eases.
-- [ ] CodeRabbit pre-merge checks: the "Testing (Overall)" error asked for a
-  Windows test of the successful-leader-with-lingering-descendant path.
-  `nested_cargo_tree_kill_windows.rs` now has
-  `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`;
-  the documentation warning about this plan's staleness is addressed here.
-- [ ] `EP-M5` Pull request merged.
+- [x] (2026-12-13 17:14Z) CodeRabbit's first pre-merge review asked for a
+  Windows test of the successful-leader-with-lingering-descendant path; that
+  test is in `nested_cargo_tree_kill_windows.rs` and green in hosted CI.
+- [x] (2026-12-13 17:25Z) Hosted CI at `0e44288b` was green on all five jobs
+  (Linux, both Windows lanes, both MSRV lanes), so both Windows tests ran
+  natively and passed.
+- [ ] `EP-M5` A fresh CodeRabbit review of the head that follows the
+  architecture and documentation fixes, then merge.
 
 ## Surprises & discoveries
 
@@ -607,8 +609,12 @@ lanes; this host cannot run them.
 
 Acceptance is behavioural. On Windows, running
 `cargo test -p rstest-bdd-harness --test nested_cargo_tree_kill_windows` prints
-one passing test and fails if either the leader or the descendant is still
-alive ten seconds after the timed-out call returns. On Linux,
+two passing tests: `run_bounded_kills_the_descendants_of_a_timed_out_child`,
+which fails if either the leader or the descendant is still alive ten seconds
+after the timed-out call returns, and
+`run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`,
+which fails if a successful leader is reported as a timeout or the call waits
+for its descendant. On Linux,
 `cargo nextest run -p rstest-bdd-harness --test nested_cargo_env` prints a
 passing summary showing the same test count as before the change. The workspace
 pins `process-wrap` 10.0.2 in `Cargo.toml` and `Cargo.lock`.
@@ -616,10 +622,11 @@ pins `process-wrap` 10.0.2 in `Cargo.toml` and `Cargo.lock`.
 ## Idempotence and recovery
 
 Every step is re-runnable. `cargo update -p process-wrap --precise 10.0.2` is
-idempotent. The new test creates no files. A failed gate is retried only after
-reading its log; the shared compile queue is a queue, not a failure. If the
-dependency bump proves wrong on Windows, revert `EP-M2` as one commit, keep the
-plan and document the failing case in `Surprises & discoveries`.
+idempotent. The new Windows tests create no tracked files and end their own
+descendants. A failed gate is retried only after reading its log; the shared
+compile queue is a queue, not a failure. If the dependency bump proves wrong on
+Windows, revert `EP-M2` as one commit, keep the plan and document the failing
+case in `Surprises & discoveries`.
 
 ## Artefacts and notes
 
@@ -750,6 +757,10 @@ liveness, promote it then, not speculatively.
   including #1043 and #889). The approved scope, obligations, milestone order,
   and remaining work are unchanged; only the base and head moved. All gates are
   re-run on the rebased head.
+- 2026-12-13 (later): split the Windows notification bookkeeping out of the
+  completion query into `Spawned::drain_job_notifications`, called by
+  `wait_bounded`, which now decides that a bookkeeping failure is a logged
+  warning rather than a command failure. The guide names both Windows tests.
 - 2026-12-13: added the Windows completion test to `EP-M3` after CodeRabbit's
   "Testing (Overall)" pre-merge check found the Windows completion rule
   unguarded, and corrected the Progress section's stale pre-rebase commit

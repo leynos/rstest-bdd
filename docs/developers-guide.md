@@ -3217,11 +3217,17 @@ terminates the child on each of those failure paths instead. Keep the floor
 unless a later release demonstrably keeps that cleanup.
 
 The native proof is
-`crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which
-starts a leader that spawns a descendant, times the call out, and requires both
-process ids to stop. The Unix tests in `nested_cargo_env.rs` remain the
-behavioural baseline for the group kill and for the success-with-lingering-
-descendant path.
+`crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which has
+two tests. `run_bounded_kills_the_descendants_of_a_timed_out_child` starts a
+leader that spawns a descendant, times the call out, and requires both process
+ids to stop.
+`run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
+has a leader exit while its descendant keeps the inherited pipes open, and
+requires `Ok`, a success status, the output written before the exit, a return
+inside the drain bound, and a descendant still alive at that moment. That
+second test is what would fail if completion reverted to the wrapper's job-wide
+rule. The Unix tests in `nested_cargo_env.rs` remain the behavioural baseline
+for the group kill and for the Unix success-with-lingering-descendant path.
 
 ### In-crate test-support re-exports
 
