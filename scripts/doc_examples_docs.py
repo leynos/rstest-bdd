@@ -127,21 +127,27 @@ def _decode(text: str) -> str:
     result: list[str] = []
     index = 0
     while index < len(text):
-        character = text[index]
-        if character != "\\" or index + 1 >= len(text):
-            result.append(character)
-            index += 1
-            continue
-        following = text[index + 1]
-        if following == "\n":
-            # A line continuation drops the break and the next line's indent.
-            index += 2
-            while index < len(text) and text[index] in " \t":
-                index += 1
-            continue
-        result.append(ESCAPES.get(following, following))
-        index += 2
+        chunk, index = _decode_step(text, index)
+        result.append(chunk)
     return "".join(result)
+
+
+def _decode_step(text: str, index: int) -> tuple[str, int]:
+    """Decode the character or escape at *index*, returning text and next index."""
+    if text[index] != "\\" or index + 1 >= len(text):
+        return text[index], index + 1
+    following = text[index + 1]
+    if following == "\n":
+        # A line continuation drops the break and the next line's indent.
+        return "", _skip_indentation(text, index + 2)
+    return ESCAPES.get(following, following), index + 2
+
+
+def _skip_indentation(text: str, index: int) -> int:
+    """Skip the indentation that follows a string line continuation."""
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    return index
 
 
 def _trim_block(collected: list[str]) -> list[str]:
