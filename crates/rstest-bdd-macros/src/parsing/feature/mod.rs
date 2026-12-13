@@ -6,25 +6,21 @@ use std::{
     sync::{LazyLock, RwLock},
 };
 
-use camino::Utf8PathBuf;
 use gherkin::{Feature, GherkinEnv, Step};
 use rstest_bdd_patterns::RwLockExt;
 
 mod docstring;
+mod io;
 
 pub(crate) mod scenario_view;
 
+use io::{parse_diagnostic, read_diagnostic, read_feature_source};
 use scenario_view::{ScenarioEntry, scenario_at, scenario_count};
 
 use crate::{
     parsing::{examples::ExampleTable, tags::TagExpression},
     utils::errors::error_to_tokens,
 };
-cfg_if::cfg_if! {
-    if #[cfg(feature = "compile-time-validation")] {
-        use crate::validation::examples::{validate_examples_in_feature_text, FeatureText};
-    }
-}
 
 /// Step extracted from a scenario with optional arguments (data table and doc string).
 #[derive(Debug, Clone)]
@@ -140,76 +136,6 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
             Err(syn::Error::new(proc_macro2::Span::call_site(), msg))
         }
     }
-}
-
-/// Read a feature file through a capability scoped to its directory.
-///
-/// The path comes from `CARGO_MANIFEST_DIR` joined with the attribute's
-/// relative path, so it is absolute in practice; opening the parent directory
-/// still avoids granting the read ambient filesystem access. Callers pass the
-/// canonical path when one exists, so a symlink is resolved before its parent
-/// capability is chosen and a target outside that directory is still
-/// readable; diagnostics continue to name the requested path.
-fn read_feature_source(feature_path: &Path) -> std::io::Result<String> {
-    let parent = feature_path.parent().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "feature path must have a parent directory",
-        )
-    })?;
-    let file_name = feature_path.file_name().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "feature path must name a file",
-        )
-    })?;
-    let directory = Utf8PathBuf::from_path_buf(parent.to_path_buf()).map_err(|path| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("feature directory is not valid UTF-8: {}", path.display()),
-        )
-    })?;
-    let file_name = file_name.to_str().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "feature file name is not valid UTF-8",
-        )
-    })?;
-    cap_std::fs_utf8::Dir::open_ambient_dir(directory, cap_std::ambient_authority())?
-        .read_to_string(file_name)
-}
-
-/// Build the diagnostic for a feature file that cannot be read.
-fn read_diagnostic(feature_path: &Path, error: &std::io::Error) -> proc_macro2::TokenStream {
-    let msg = format!(
-        "failed to parse feature file {}: {error}",
-        feature_path.display()
-    );
-    error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
-}
-
-/// Build the diagnostic for a feature source that does not parse.
-///
-/// Surfaces the Examples validation over the original source first, because
-/// that diagnostic is more specific than the parser's.
-fn parse_diagnostic(
-    feature_path: &Path,
-    source: &str,
-    error: &gherkin::ParseError,
-) -> proc_macro2::TokenStream {
-    #[cfg(feature = "compile-time-validation")]
-    {
-        if let Err(validation_err) = validate_examples_in_feature_text(FeatureText::new(source)) {
-            return validation_err;
-        }
-    }
-    #[cfg(not(feature = "compile-time-validation"))]
-    let _ = source;
-    let msg = format!(
-        "failed to parse feature file {}: {error}",
-        feature_path.display()
-    );
-    error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
 }
 
 /// Parse and load a feature file from the given path.
