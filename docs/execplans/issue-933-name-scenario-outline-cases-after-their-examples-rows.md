@@ -128,12 +128,20 @@ production change to cover tests and fixtures.
 - [x] (2026-12-08 20:30Z) `EP-M1` and `EP-M2` implemented: naming policy, row
   record, named emission, dense indices, unit tests, and the snapshot input
   update are written.
-- [ ] `EP-M1`/`EP-M2` focused build and tests pass (queued behind shared
-  compile admission).
-- [ ] Outline snapshot regenerated and reviewed.
-- [ ] `EP-M3` behavioural and lint-clean coverage passes.
-- [ ] `EP-M4` documentation and migration guidance updated; gates pass.
-- [ ] `EP-M5` draft PR opened, CodeRabbit concerns cleared, PR merged.
+- [x] (2026-12-13) Rebased onto `origin/main` `a9b9ae455`; conflicts resolved to
+  keep both sides' intent; the outline snapshot regenerated against the merged
+  generator (its `case::<label>` attributes plus main's `step_lines`).
+- [x] (2026-12-13) `EP-M1`/`EP-M2` focused build and unit tests pass: 745
+  passed, 0 failed in `rstest-bdd-macros`.
+- [x] `EP-M3` behavioural coverage passes: `outline_case_names` 24 passed
+  (including `--list`, empty-row, pruned-block, and forced-failure cases); the
+  warnings-denied trybuild fixture compiles.
+- [x] `EP-M4` documentation and migration guidance updated; `make check-fmt`
+  passes, and CodeScene reports 10.00 for the new integration test.
+- [ ] `make lint` and `make test` pass in full (local runs are queued behind the
+  shared compile-admission pool; the hosted CI `Lint` step is the authoritative
+  check).
+- [ ] `EP-M5` CodeRabbit review cleared; PR marked ready and merged.
 
 ## Surprises & discoveries
 
