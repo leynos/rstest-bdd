@@ -91,9 +91,10 @@ fn record_label(label: String) { RECORDED_LABEL.with(|slot| *slot.borrow_mut() =
 /// child process, keeping the normal suite green.
 #[given("the label {label} is checked")]
 fn check_label(label: String) {
-    if std::env::var_os(FAILURE_MARKER).as_deref() == Some(OsStr::new(label.as_str())) {
-        panic!("intentional failure for row `{label}`");
-    }
+    assert!(
+        std::env::var_os(FAILURE_MARKER).as_deref() != Some(OsStr::new(label.as_str())),
+        "intentional failure for row `{label}`",
+    );
 }
 
 /// Shared step used by the Examples-backed scenario without placeholders.
