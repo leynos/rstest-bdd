@@ -202,9 +202,10 @@ policy requires.
   `cargo-bdd::cli` period that cold build is killed unless the default tree is
   already warm; the same command takes 2.7 s when warm. This is a distinct
   environment condition from the #1043 graph cache, which only covers the
-  fixture's resolution evidence. A longer, isolated `make test` run (standalone
-  clone, own target, the Artifacts-step `cargo clean -p` disabled) is the
-  accurate way to complete the literal gate.
+  fixture's resolution evidence. A longer, isolated `make test` run in a
+  standalone clone with its own target tree, where no other suite's
+  `cargo clean -p` can evict that tree, is the accurate way to complete the
+  literal gate.
 - The first hosted head failed `make check-fmt` only because edits to this plan
   were made after the last `mdtablefix` check. Markdown lint alone does not
   reflow prose, so both `mdtablefix --check` and `markdownlint` must run after
