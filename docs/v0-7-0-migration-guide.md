@@ -177,6 +177,23 @@ The generated scenario runner and the parser-neutral runner already call the
 wrapper; only direct callers that relied on the warning need to switch. A
 rejected value's destructor panic is still logged.
 
+### Poisoned localization state renders fixed fallback text
+
+`message`, `message_with_args`, and the `StepError` and `ExecutionError`
+`Display` output previously recovered a poisoned global localization lock and
+rendered the localized string. They now render the fixed text
+`localization state is poisoned`. `select_localizations` and
+`current_languages` continue to report `LocalizationError::Poisoned`, and a
+thread-local `ScopedLocalization` override still takes precedence. See the
+[developer guide](developers-guide.md#canonical-localization-loader-access).
+
+`localization::with_loader` is removed. It was a hidden implementation
+interface rather than documented API, but `rstest_bdd::localization`
+re-exported it, so downstream code could call it. Callers whose callback returns
+`String` should use the hidden `render_or_fallback` interface. Callers that
+needed any other return type have no public replacement; they must restructure
+around `message`/`message_with_args` or a `String`-returning render closure.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in

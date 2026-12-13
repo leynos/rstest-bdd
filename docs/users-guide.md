@@ -3958,6 +3958,16 @@ not shipped with the crate. Procedural macro diagnostics remain in English so
 compile-time output stays deterministic regardless of the host machine’s
 language settings.
 
+When the global loader lock is poisoned and no thread-local override is active,
+`select_localizations` and `current_languages` return
+`LocalizationError::Poisoned`. In the same condition, `message`,
+`message_with_args`, and the `StepError` and `ExecutionError` `Display` output
+render the fixed text `localization state is poisoned` instead of panicking. A
+thread-local `ScopedLocalization` override keeps working and takes precedence
+over the poisoned global state. See the
+[canonical loader-access pattern][canonical-loader-access] for implementation
+detail.
+
 ## Diagnostic tooling
 
 `rstest-bdd` bundles a small helper binary exposed as the cargo subcommand
@@ -4526,6 +4536,7 @@ three amigos in the specification process.
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics
 [developer-serial-nextest]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#serial-file_serial-and-nextest-test-groups
+[canonical-loader-access]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#canonical-localization-loader-access
 [developers-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md
 [nextest-test-groups]: https://nexte.st/docs/configuration/test-groups/
 
