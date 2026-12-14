@@ -325,31 +325,44 @@ fn validate_steps_compile_time(
     libraries: Option<&[syn::Path]>,
 ) -> Option<TokenStream2> {
     let libraries = libraries.map(library_validation_names);
-    run_step_validation(steps, libraries.as_deref())
-        .err()
-        .map(syn::Error::into_compile_error)
+    step_validation_error(steps, libraries.as_deref()).map(syn::Error::into_compile_error)
 }
 
-/// Run the step validator selected by this build's validation feature.
+/// Return the validation error selected by this build's validation feature.
 ///
-/// The strictness flag is the *build-time* choice: `strict-compile-time-validation`
-/// treats missing steps as errors, `compile-time-validation` treats them as
-/// warnings, and a build with neither feature compiles this into `Ok(())` so
-/// the feature-gated validator is never referenced.
-fn run_step_validation(
+/// The three arms are mutually exclusive build-time choices rather than
+/// runtime branches: `strict-compile-time-validation` treats missing steps as
+/// errors, `compile-time-validation` reports them as warnings (returning
+/// `None`), and a build with neither feature reports nothing. Each arm has its
+/// own predicate, so no arm wraps an always-successful `Result`.
+#[cfg(feature = "strict-compile-time-validation")]
+fn step_validation_error(
     steps: &[crate::parsing::feature::ParsedStep],
     libraries: Option<&[Box<str>]>,
-) -> Result<(), syn::Error> {
-    cfg_if::cfg_if! {
-        if #[cfg(feature = "strict-compile-time-validation")] {
-            run_step_validator(steps, libraries, true)
-        } else if #[cfg(feature = "compile-time-validation")] {
-            run_step_validator(steps, libraries, false)
-        } else {
-            let _ = (steps, libraries);
-            Ok(())
-        }
-    }
+) -> Option<syn::Error> {
+    run_step_validator(steps, libraries, true).err()
+}
+
+/// See the strict-mode arm for the feature-selection rationale.
+#[cfg(all(
+    feature = "compile-time-validation",
+    not(feature = "strict-compile-time-validation")
+))]
+fn step_validation_error(
+    steps: &[crate::parsing::feature::ParsedStep],
+    libraries: Option<&[Box<str>]>,
+) -> Option<syn::Error> {
+    run_step_validator(steps, libraries, false).err()
+}
+
+/// No-validation fallback: step resolution happens entirely at runtime.
+#[cfg(not(feature = "compile-time-validation"))]
+fn step_validation_error(
+    steps: &[crate::parsing::feature::ParsedStep],
+    libraries: Option<&[Box<str>]>,
+) -> Option<syn::Error> {
+    let _ = (steps, libraries);
+    None
 }
 
 /// Dispatch to the scoped or unscoped validator for this build.
