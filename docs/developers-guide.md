@@ -422,9 +422,9 @@ measure this lane without moving the baseline. Before it, each pull request
 advanced the baseline it was then measured against, which a green run cannot
 show: a ratchet comparing a branch against itself passes while coverage falls.
 
-Two Linux steps look like test runs but are not part of the workspace suite and
-stay. `make test-workflow-contracts` exercises the Python contracts in this
-directory and is not reachable from `--workspace`. The standalone
+One Linux step looks like a test run but is not part of the workspace suite,
+and stays: `make test-workflow-contracts` exercises the Python contracts in
+this directory and is not reachable from `--workspace`. The standalone
 published-GPUI fixtures (`make check-published-gpui` and
 `make e2e-published-gpui`), which build packaged crates to prove the published
 surface, no longer run in this lane at all: they run in the hosted
