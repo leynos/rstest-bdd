@@ -126,13 +126,14 @@ percent hit rate, and the larger shape passed. Peak memory was 2,841 MiB and
 3,294 MiB, so memory was never close to pressure on either.
 
 The cause is several full build trees held at once. The lint step leaves a
-debug tree, the two published-GPUI fixtures leave one each, the coverage run
-builds an instrumented tree, and `make publish-check` then compiles the
-workspace again into `target/package`. None of the first four has a consumer
-once the coverage report exists, so the lane discards all of them before the
-publish build starts, printing the disk before and after so the saving is
-measured. sccache holds every object the publish build could have reused from
-them, so nothing is recompiled that would not have been.
+debug tree, the coverage run builds an instrumented tree, and
+`make publish-check` then compiles the workspace again into `target/package`.
+The published-GPUI fixtures once added two more trees; they now build in the
+separate hosted `published-gpui` job, so this lane never holds them. Neither of
+the first two has a consumer once the coverage report exists, so the lane
+discards both before the publish build starts, printing the disk before and
+after so the saving is measured. sccache holds every object the publish build
+could have reused from them, so nothing is recompiled that would not have been.
 
 Every Linux job samples memory and disk every fifteen seconds from just after
 checkout and reports the peak used memory, the peak used disk, and the least
@@ -195,24 +196,28 @@ has exactly one owner and one explainable key. Every key carries an explicit
 schema generation (`v1`, and `v2` for the compiler cache) plus the operating
 system, architecture, and `runner.environment`, so a self-hosted Ubicloud
 archive can never be restored onto a GitHub-hosted image with a different GNU C
-Library baseline. The one recorded exception is `.sccache`, which the two
-compiler-cache families share for the reason given in the "Compiler cache"
-section; `runner_cache_test.py` names that pair and that path and nothing else.
+Library baseline. The one key that carries only `runner.os` is the
+published-GPUI fixture cache, because its job always runs on the one
+GitHub-hosted `ubuntu-24.04` image and no Ubicloud archive can reach it. The
+one recorded exception is `.sccache`, which the two compiler-cache families
+share for the reason given in the "Compiler cache" section;
+`runner_cache_test.py` names that pair and that path and nothing else.
 
-| Cache                          | Paths                                                                                                             | Key inputs                       |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                               | toolchain, `Cargo.lock`, scope   |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools` | every tool version pin, scope    |
-| Whitaker suite                 | `~/.local/share/whitaker`                                                                                         | installer version, `dylint.toml` |
-| Compiler cache                 | `.sccache`                                                                                                        | toolchain, `Cargo.lock`, scope   |
-| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                          | toolchain, `Cargo.lock`, scope   |
+| Cache                          | Paths                                                                                                                         | Key inputs                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                              |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools`             | every tool version pin, scope                                                               |
+| Whitaker suite                 | `~/.local/share/whitaker`                                                                                                     | installer version, `dylint.toml`                                                            |
+| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                              |
+| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                              |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v1`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock` |
 
-Every lane uses `actions/cache/restore` and `actions/cache/save` pinned to
-v6.1.0. Ubicloud's transparent cache intercepts that revision: the Ubicloud
-cache listing on 2026-09-03 showed Linux keys from it reaching Ubicloud
-storage, while v4.3.0 left nothing there and Windows keys land on GitHub as
-expected. The deprecated `ubicloud/cache` fork is therefore unused, and one
-action with one pin serves both providers.
+Every lane, the `published-gpui` job included, uses `actions/cache/restore` and
+`actions/cache/save` pinned to v6.1.0. Ubicloud's transparent cache intercepts
+that revision: the Ubicloud cache listing on 2026-09-03 showed Linux keys from
+it reaching Ubicloud storage, while v4.3.0 left nothing there and Windows keys
+land on GitHub as expected. The deprecated `ubicloud/cache` fork is therefore
+unused, and one action with one pin serves both providers.
 
 uv reports a tool as installed from its environment store alone, so the
 download store, the environment store, and the shim directory are restored
@@ -221,17 +226,21 @@ cache mounts only the installer-managed suite directory; the installer binary
 itself lives in `~/.cargo/bin`, which the tool cache owns, and the tool key
 includes the installer version so the two cannot disagree.
 
-Caches are restored on every run. They are saved only by the default-features
-lane on a `push` to `main`, and only when the restore missed. Every key carries
-`runner.os`, so that gives one writer per key: the Linux build-test lane owns
-the Linux keys and the Windows lane owns the Windows keys. The compiler cache
-is the exception, written by `coverage-main.yml` for the reason given in the
-"Compiler cache" section, while the Windows default-features lane writes the
-publish dry-run family. Pull-request runs therefore waste no time uploading
-archives they are not allowed to publish, and `Unable to reserve cache`
-stampedes cannot occur. `ci.yml` triggers on `push` to `main` for this reason:
-while it ran only on pull requests and manual dispatch, nothing could ever
-populate a trusted generation, so every lane was legitimately cold.
+Caches are restored on every run. They are saved only on a `push` to `main`,
+and only when the restore missed, by the default-features lane and by the
+`published-gpui` job. Every key carries `runner.os`, so that gives one writer
+per key: the Linux build-test lane owns the Linux keys and the Windows lane
+owns the Windows keys. The compiler cache is the exception, written by
+`coverage-main.yml` for the reason given in the "Compiler cache" section, while
+the Windows default-features lane writes the publish dry-run family. The
+`published-gpui` job follows the same rule: it restores on every run and saves
+its fixture cache only on a `push` to `main`, when the exact key missed, so
+trunk is its single writer and a pull request uploads nothing. Pull-request
+runs therefore waste no time uploading archives they are not allowed to
+publish, and `Unable to reserve cache` stampedes cannot occur. `ci.yml`
+triggers on `push` to `main` for this reason: while it ran only on pull
+requests and manual dispatch, nothing could ever populate a trusted generation,
+so every lane was legitimately cold.
 
 ### The test target fetches first
 
@@ -281,11 +290,11 @@ carry dated addenda recording that this lane supersedes their earlier
 statements that no bespoke Linux test step exists and that no blocking gate
 builds with the feature off.
 
-| Lane                        | Platform | Executed set                                                                                                                                                                                     |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; `cargo test -p rstest-bdd --all-targets --no-default-features`; Python suite; workflow contracts; published-GPUI scenario |
-| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                                                                                            |
-| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                                                                                       |
+| Lane                        | Platform | Executed set                                                                                                                                                            |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| build-test, Linux           | Linux    | `llvm-cov nextest --workspace --all-targets --all-features`; doctests; `cargo test -p rstest-bdd --all-targets --no-default-features`; Python suite; workflow contracts |
+| build-test, Windows default | Windows  | `llvm-cov` without nextest, default features plus the diagnostics set                                                                                                   |
+| build-test, Windows strict  | Windows  | `llvm-cov` without nextest, `--no-default-features` plus strict validation                                                                                              |
 
 *Table: what each surviving lane executes.*
 
@@ -413,11 +422,13 @@ measure this lane without moving the baseline. Before it, each pull request
 advanced the baseline it was then measured against, which a green run cannot
 show: a ratchet comparing a branch against itself passes while coverage falls.
 
-Two Linux steps look like test runs but are not part of the workspace suite and
-stay. `make test-workflow-contracts` exercises the Python contracts in this
-directory, and `make e2e-published-gpui` builds a standalone fixture workspace
-from packaged crates to prove the published surface; neither is reachable from
-`--workspace`.
+One Linux step looks like a test run but is not part of the workspace suite,
+and stays: `make test-workflow-contracts` exercises the Python contracts in
+this directory and is not reachable from `--workspace`. The standalone
+published-GPUI fixtures (`make check-published-gpui` and
+`make e2e-published-gpui`), which build packaged crates to prove the published
+surface, no longer run in this lane at all: they run in the hosted
+`published-gpui` job.
 
 The Linux step sets the coverage action's `all-features`, `all-targets`, and
 `doctests` inputs. The action's own documentation gives `doctests` exactly this
@@ -805,13 +816,14 @@ Both runner images derive from GitHub's `actions/runner-images` templates, so
 the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 `cargo-binstall`, or Bun. The pinned setup actions install Rust, `uv`, and
 `cargo-binstall`; the workflow installs Bun and its own checksum-verified
-`sccache`; and the published-GPUI step installs its development libraries
-explicitly. The GitHub-hosted Windows image ships Git, Git Bash, and Chocolatey
-but not GNU Make, which `make publish-check` needs on every lane, so the
-Windows lane installs it before anything else. The lane names no toolchain: it
-reads `rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU
-host would lack the profiler runtime coverage needs, so the lane's coverage
-step is the check that the default holds.
+`sccache`; and the `published-gpui` job, which runs on GitHub-hosted compute,
+installs its development libraries explicitly. The GitHub-hosted Windows image
+ships Git, Git Bash, and Chocolatey but not GNU Make, which
+`make publish-check` needs on every lane, so the Windows lane installs it
+before anything else. The lane names no toolchain: it reads
+`rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU host
+would lack the profiler runtime coverage needs, so the lane's coverage step is
+the check that the default holds.
 
 The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
 verify the pinned SHA-256 before extraction, and retain the verified binary in
@@ -1986,6 +1998,9 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
+The hosted `published-gpui` job is outside this ladder: it runs no coverage or
+test suite from the workspace and carries its own 60-minute `timeout-minutes`.
+
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
 default-profile values alone. The `local-deep-queue` values apply only to the
@@ -2041,14 +2056,15 @@ numbers unchanged; later shared-cache runs required the larger current budgets
 documented above.
 
 The job timer starts when the job starts, long before coverage and long after
-it finishes. On the Linux lane, formatting, linting, type checking and the
-published-GPUI end-to-end scenario run first, and the publish dry run follows.
-Measured across runs rather than one: 14 m 03 s before coverage and 36 m 41 s
-after on run 33971821695, against 37 m 34 s before and 30 m 59 s after on the
-cold run that carried this change, where the published-GPUI fixture check and
-end-to-end scenario took 8 m 19 s and 13 m 07 s rather than about three minutes
-each. Just over 68 minutes of that job lay outside the watchdog's window. The
-coverage lane's ceiling is therefore 165 m + 75 m = 240 m.
+it finishes. On the Linux lane, formatting, linting and type checking run
+first, and the publish dry run follows; the published-GPUI checks run in their
+own hosted job and no longer count against this lane's timer. Measured across
+runs rather than one: 14 m 03 s before coverage and 36 m 41 s after on run
+33971821695, against 37 m 34 s before and 30 m 59 s after on a cold run, which
+then included the published-GPUI fixture check and end-to-end scenario (8 m 19
+s and 13 m 07 s rather than about three minutes each). Just over 68 minutes of
+that job lay outside the watchdog's window. The coverage lane's ceiling is
+therefore 165 m + 75 m = 240 m.
 
 The blocking `--no-default-features` leg runs after coverage and outside the
 watchdog's window, so the job ceiling adds its own 90-minute `timeout-minutes`:
@@ -2439,14 +2455,13 @@ exists exactly so the executable suite can run without them. Anyone changing
 the fixture should treat compilation, not assertion, as the gate.
 
 Unlike the GPUI mapping-table check described above, this is a dedicated CI
-step invoked directly, not part of `make lint` or `make test`. It runs as a
-standalone step in `.github/workflows/ci.yml`:
-
-```yaml
-- name: Check published GPUI documentation fixture
-  if: ${{ matrix.tools && matrix.with-default-features }}
-  run: make check-published-gpui
-```
+step invoked directly, not part of `make lint` or `make test`. It runs, with
+the end-to-end scenario below, in the `published-gpui` job of
+`.github/workflows/ci.yml`: a GitHub-hosted `ubuntu-24.04` job that needs only
+the config-only classifier, so it starts beside the paid `build-test` lanes and
+not after them. The job's check name is `published-gpui`; a failure in either
+target fails it, and a config-only pull request skips it, with
+`published-gpui-config-only` publishing the same name.
 
 Consequently it does not run in a plain local `make lint`; developers touching
 the published snippets should run it by hand.
@@ -2486,9 +2501,8 @@ libxrandr-dev
 pkg-config
 ```
 
-Continuous Integration installs these packages only in the explicitly gated
-`Run published GPUI end-to-end scenario` step; they are not prerequisites for
-the ordinary workspace checks.
+Continuous Integration installs these packages only in the `published-gpui`
+job; they are not prerequisites for the ordinary workspace checks.
 
 Its target first stages the packaged crates, then invokes the fixture from its
 own directory:
@@ -2514,8 +2528,8 @@ running `cargo test --locked`, allowing rustup to discover that local override.
 This is deliberately separate from `make test`: the root workspace remains
 stable-Rust compatible and continues to use the vendored shim for ordinary
 runtime coverage. Continuous Integration installs the same nightly plus the
-Wayland, X11, and xkbcommon development libraries only for the explicitly named
-end-to-end step.
+Wayland, X11, and xkbcommon development libraries only in the `published-gpui`
+job, which installs them once for both published-GPUI checks.
 
 Its committed `Cargo.lock` is refreshed with
 `make update-published-gpui-e2e-lock`, which stages the artefacts first and
@@ -2834,7 +2848,7 @@ without them. The `changes` job runs the shared `config-only-changes` action
 and publishes `config-only`; it is always `false` on a push or a manual run, so
 trunk runs everything. Workflow and action files are never config-only.
 
-Three jobs keep the required contexts reporting:
+Four jobs keep the required contexts reporting:
 
 - `build-test` runs when `config-only` is not `true`. Its condition uses
   `!cancelled()`, so a failed `changes` job runs the lanes instead of skipping
@@ -2843,8 +2857,14 @@ Three jobs keep the required contexts reporting:
   compute, and publishes the same three `build-test (...)` names. A job-level
   `if:` that skipped the matrix would report the unexpanded name and strand the
   required contexts. Its tools cell still runs `make test-workflow-contracts`.
-- `config_scope_shim_test` expands both matrices and fails when the two jobs
-  stop publishing identical names.
+- `published-gpui` runs the two published-GPUI checks on GitHub-hosted compute
+  when `config-only` is not `true`, and `published-gpui-config-only` publishes
+  the same name when it is. `published-gpui` is a required context. Adding it
+  to the `main-required-checks` ruleset is a repository-settings change, as the
+  naming section above explains, and not something a pull request can make.
+- `config_scope_shim_test` expands both matrices and fails when the two matrix
+  jobs stop publishing identical names; `published_gpui_job_test` holds the
+  `published-gpui` pair and its toolchain and cache-key behaviour.
 
 ## Workflow pins and Dependabot
 
