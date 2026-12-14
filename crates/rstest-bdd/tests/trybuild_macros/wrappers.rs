@@ -1,7 +1,7 @@
 //! Wrapper newtypes used by the trybuild macro fixtures and normalizer helpers.
 //! They centralize UTF-8 conversions so tests can work with camino paths and
 //! expose standard-path views when talking to trybuild.
-use std::{borrow::Cow, env, path::Path as StdPath};
+use std::{borrow::Cow, path::Path as StdPath};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use the_newtype::Newtype;

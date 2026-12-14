@@ -1,7 +1,7 @@
-//! Fixture-path normalisation of the target directory.
+//! Fixture-path normalization of the target directory.
 //!
 //! Trybuild substitutes its own directory with `$WORKSPACE` before the
-//! fixture-path normaliser runs, and llvm-cov's nextest runner exports its own
+//! fixture-path normalizer runs, and llvm-cov's nextest runner exports its own
 //! absolute `--target-dir`. This module folds every spelling of the target
 //! directory that either can appear in a diagnostic to one token.
 
@@ -36,11 +36,18 @@ fn collapse_workspace_targets(text: &str, token: &str) -> String {
     while let Some(start) = rest.find(PREFIX) {
         let (before, from_prefix) = rest.split_at(start);
         folded.push_str(before);
-        let after = &from_prefix[PREFIX.len()..];
+        let Some(after) = from_prefix.strip_prefix(PREFIX) else {
+            break;
+        };
         let end = after
             .find(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'' | ')' | ']' | '}'))
             .unwrap_or(after.len());
-        let run = &after[..end];
+        let Some(run) = after.get(..end) else {
+            break;
+        };
+        let Some(tail_after) = after.get(end..) else {
+            break;
+        };
         let mut segments = run.split('/');
         let target = segments.position(|segment| segment.contains("target"));
         let tests = target.and_then(|_| {
@@ -59,7 +66,7 @@ fn collapse_workspace_targets(text: &str, token: &str) -> String {
                 folded.push_str(run);
             }
         }
-        rest = &after[end..];
+        rest = tail_after;
     }
     folded.push_str(rest);
     folded
@@ -86,7 +93,7 @@ pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
     let text = collapse_workspace_targets(text, TOKEN);
     let mut candidates = directory_spellings(target_dir);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
-    let mut rewritten = text.to_owned();
+    let mut rewritten = text.clone();
     for candidate in candidates {
         rewritten = rewritten.replace(&candidate, &SENTINEL.to_string());
     }
