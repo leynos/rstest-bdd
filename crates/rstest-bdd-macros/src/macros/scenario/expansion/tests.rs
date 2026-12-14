@@ -16,6 +16,19 @@ use crate::{
     StepKeyword,
     validation::steps::{clear_registered_steps_for_tests, register_step},
 };
+
+/// Clears the shared step registry when it goes out of scope.
+///
+/// The registry is process-global, so a test that registers a step must clean
+/// up on *every* exit path: a `?`-propagated failure or a panic would otherwise
+/// leak its definitions into the next test in the same process.
+#[cfg(feature = "compile-time-validation")]
+struct ClearRegistryOnDrop;
+
+#[cfg(feature = "compile-time-validation")]
+impl Drop for ClearRegistryOnDrop {
+    fn drop(&mut self) { clear_registered_steps_for_tests(); }
+}
 use crate::{
     codegen::scenario::ScenarioReturnKind,
     macros::scenario::args::{ScenarioArgs, ScenarioSelector},
@@ -107,14 +120,16 @@ fn rejects_a_scenario_name_that_matches_nothing() -> Result<(), String> {
 #[test]
 #[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
 fn accepts_an_outline_whose_placeholders_match_the_headers() -> Result<(), String> {
+    // Installed before registration so cleanup survives every later `?`.
     #[cfg(feature = "compile-time-validation")]
-    {
+    let _registry = {
         clear_registered_steps_for_tests();
         register_step(
             StepKeyword::Given,
             &LitStr::new("a value {value}", Span::call_site()),
         );
-    }
+        ClearRegistryOnDrop
+    };
     let (_temp, path) = write_feature(concat!(
         "Feature: demo\n",
         " Scenario Outline: outline\n",
@@ -132,8 +147,6 @@ fn accepts_an_outline_whose_placeholders_match_the_headers() -> Result<(), Strin
 
     validate_selected_scenario(&selected.data, &mut sig, None)
         .map_err(|tokens| tokens.to_string())?;
-    #[cfg(feature = "compile-time-validation")]
-    clear_registered_steps_for_tests();
 
     let has_case_attribute = sig.inputs.iter().any(|arg| match arg {
         syn::FnArg::Typed(pat_ty) => pat_ty.attrs.iter().any(|attr| attr.path().is_ident("case")),

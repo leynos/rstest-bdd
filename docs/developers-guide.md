@@ -3626,16 +3626,19 @@ each concern lives in a named stage in
   builder. Selection and diagnostic rules stay in `selection.rs`,
   `diagnostics.rs`, and `return_kind.rs`; the stages call those helpers rather
   than restating them.
-- **Permitted call sites:** only `try_scenario` calls the stages, in the order
-  return kind and runtime, selection, validation, adapter diagnostics, fixture
-  setup, warning emission, codegen, and tracking. `generate_scenario` and
-  `tracking_item` are the module's code-generation entry points.
+- **Permitted call sites:** `try_scenario` is the only *production* caller of
+  the stages. It calls them in the order return kind and runtime, selection,
+  validation, adapter diagnostics, fixture setup, warning emission, codegen,
+  and tracking. Stage unit tests call them directly to exercise one stage in
+  isolation. `generate_scenario` and `tracking_item` are the module's
+  code-generation entry points; no other module reimplements their work.
 - **Composition rules:** stages return `proc_macro2::TokenStream` errors so
-  unit tests can exercise them outside an active expansion. `try_scenario`
-  performs the single `proc_macro::TokenStream` conversion through
-  `into_macro_tokens`; a stage must not add its own conversion. The
-  `ScenarioConfig`, `generate_scenario_code`, and `feature_tracking_item`
-  signatures are shared contracts and must not change for staging.
+  unit tests can exercise them outside an active expansion. Staged *errors*
+  cross back to `proc_macro::TokenStream` through `into_macro_tokens`; a stage
+  must not add its own conversion. The successful `quote!` output is converted
+  once with `proc_macro::TokenStream::from`. The `ScenarioConfig`,
+  `generate_scenario_code`, and `feature_tracking_item` signatures are shared
+  contracts and must not change for staging.
 - **Error fidelity:** stages must keep the existing helper calls, messages, and
   spans. A stage that rewraps or respans a diagnostic breaks the exact-match
   `scenario_*.stderr` snapshots.

@@ -306,20 +306,31 @@ fn validate_steps_compile_time(
     steps: &[crate::parsing::feature::ParsedStep],
     libraries: Option<&[syn::Path]>,
 ) -> Option<TokenStream2> {
-    let libraries = libraries.map(library_validation_names);
-    let res: Result<(), syn::Error> = {
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "strict-compile-time-validation")] {
-                run_step_validator(steps, libraries.as_deref(), true)
-            } else if #[cfg(feature = "compile-time-validation")] {
-                run_step_validator(steps, libraries.as_deref(), false)
-            } else {
-                let _ = (steps, libraries);
-                Ok(())
-            }
+    run_step_validation(steps, libraries.map(library_validation_names))
+        .err()
+        .map(syn::Error::into_compile_error)
+}
+
+/// Run the step validator selected by this build's validation feature.
+///
+/// The strictness flag is the *build-time* choice: `strict-compile-time-validation`
+/// treats missing steps as errors, `compile-time-validation` treats them as
+/// warnings, and a build with neither feature compiles this into `Ok(())` so
+/// the feature-gated validator is never referenced.
+fn run_step_validation(
+    steps: &[crate::parsing::feature::ParsedStep],
+    libraries: Option<Vec<Box<str>>>,
+) -> Result<(), syn::Error> {
+    cfg_if::cfg_if! {
+        if #[cfg(feature = "strict-compile-time-validation")] {
+            run_step_validator(steps, libraries.as_deref(), true)
+        } else if #[cfg(feature = "compile-time-validation")] {
+            run_step_validator(steps, libraries.as_deref(), false)
+        } else {
+            let _ = (steps, libraries);
+            Ok(())
         }
-    };
-    res.err().map(syn::Error::into_compile_error)
+    }
 }
 
 /// Dispatch to the scoped or unscoped validator for this build.
