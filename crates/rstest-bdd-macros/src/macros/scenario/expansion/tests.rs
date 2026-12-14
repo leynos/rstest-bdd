@@ -11,6 +11,7 @@ use syn::LitStr;
 use tempfile::TempDir;
 
 use super::{resolve_fixture_setup, select_scenario_data, validate_selected_scenario};
+use crate::macros::scenario::paths::manifest_relative_feature_path;
 #[cfg(feature = "compile-time-validation")]
 use crate::{
     StepKeyword,
@@ -83,10 +84,13 @@ fn selects_the_named_scenario_and_renders_its_feature_path() -> Result<(), Strin
         selected.data.name, "second",
         "the name selector should bind the matching scenario"
     );
-    assert!(
-        selected.feature_path.ends_with("example.feature"),
-        "the embedded feature path should name the selected file: {}",
-        selected.feature_path
+    // Asserting the exact rendered path, not a suffix, so a regression that
+    // embedded a different feature file with the same file name is rejected.
+    assert_eq!(
+        selected.feature_path,
+        manifest_relative_feature_path(path.as_std_path()),
+        "the embedded feature path must be the manifest-relative rendering of \
+         the selected file"
     );
     Ok(())
 }
