@@ -11,9 +11,9 @@ import re
 import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
-from rust_source_blanking import IDENTIFIER, IDENTIFIER_END
+from rust_source_blanking import IDENTIFIER
 from rust_source_syntax import facade_members, group_body, group_members
-from rust_use_trees import alias_bindings, imports_prelude_glob
+from rust_use_trees import alias_bindings
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -112,7 +112,7 @@ def _aliases_for(code: str, root_prefix: str, names: frozenset[str]) -> set[str]
         for member in facade_members(code, prefix)
         for alias in _member_aliases(member, names)
     }
-    if any(imports_prelude_glob(code, prefix) for prefix in prefixes):
+    if _imports_prelude_glob(code, prefixes):
         # A glob import binds every name in the set, so a later
         # `use given as setup;` can rebind one the members never spell out.
         seed.update(names)
@@ -142,6 +142,8 @@ def _qualified_step_aliases(code: str, prefix: str, names: frozenset[str]) -> se
     root = prefix.removeprefix("r#")
     found: set[str] = set()
     for path, alias in alias_bindings(code):
+        if not path:
+            continue
         rebinds_prefix = path[-1].removeprefix("r#") == root
         rebinds_member = path[:-1] == (root,) and path[-1].removeprefix("r#") in names
         if rebinds_prefix or rebinds_member:
@@ -174,44 +176,45 @@ def _closure(seed: set[str], expand: cabc.Callable[[str], set[str]]) -> set[str]
 
 
 def _prelude_aliases(code: str, prefix: str) -> set[str]:
-    """Return the names *prefix*'s prelude module is imported under."""
-    base = (
-        rf"\b(?:use|extern\s+crate)(?=\s|\{{|::)\s*"
-        rf"(?:::)?\s*(?:(?:\{{[^}}]*,\s*)|(?:\{{))?(?:::)?\s*"
-        rf"(?:r#)?{re.escape(prefix)}"
-    )
-    renamed = (
-        re.compile(
-            base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
-            rf"(?:r#)?({IDENTIFIER}){IDENTIFIER_END}"
-        ),
-        re.compile(
-            base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{[^}]*"
-            rf"\bself\s+as\s+(?:r#)?({IDENTIFIER}){IDENTIFIER_END}"
-        ),
-    )
-    aliases = {
-        match.group(1) for pattern in renamed for match in pattern.finditer(code)
+    """Return the names *prefix*'s prelude module is imported under.
+
+    The bindings are read per leaf, so both members of
+    ``use rstest_bdd::{prelude as p, prelude as q};`` are found, and interior
+    paths such as ``rstest_bdd::steps::prelude`` are not mistaken for the
+    prelude.
+
+    Returns
+    -------
+    set[str]
+        Every local name the prelude module is bound to.
+    """
+    root = prefix.removeprefix("r#")
+    return {alias for path, alias in alias_bindings(code) if path == (root, "prelude")}
+
+
+def _imports_prelude_glob(code: str, prefixes: set[str]) -> bool:
+    """Return whether a glob imports *prefixes*' prelude.
+
+    A glob reaches the prelude either directly, ``use rstest_bdd::prelude::*``
+    or through a facade alias, or through a prelude-module alias,
+    ``use rstest_bdd::prelude as p; use p::*;``. A selective import such as
+    ``prelude::Slot`` binds one name and is not a glob.
+
+    Returns
+    -------
+    bool
+        ``True`` when a glob imports every name the prelude exports.
+    """
+    roots = {prefix.removeprefix("r#") for prefix in prefixes}
+    direct = {(root, "prelude") for root in roots}
+    aliased = {
+        (alias,) for prefix in prefixes for alias in _prelude_aliases(code, prefix)
     }
-    if _imports_prelude_module(code, base) or _imports_prelude_self(code, base):
-        # An unrenamed import binds the module under its own name, so a later
-        # `use prelude::given as setup;` can rebind a step through it.
-        aliases.add("prelude")
-    return aliases
-
-
-def _imports_prelude_self(code: str, base: str) -> bool:
-    """Return whether *code* binds the prelude module via ``{self}``."""
-    pattern = re.compile(
-        base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{\s*self\s*(?:,|\})"
+    modules = direct | aliased
+    return any(
+        path and path[-1] == "*" and path[:-1] in modules
+        for path, _ in alias_bindings(code)
     )
-    return pattern.search(code) is not None
-
-
-def _imports_prelude_module(code: str, base: str) -> bool:
-    """Return whether *code* imports the prelude module without renaming it."""
-    pattern = re.compile(base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*(?:,|\}|;)")
-    return pattern.search(code) is not None
 
 
 def _member_aliases(text: str, names: frozenset[str]) -> set[str]:

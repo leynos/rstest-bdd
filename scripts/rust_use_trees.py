@@ -148,8 +148,12 @@ def _renamed_binding(
     alias = re.match(rf"as\s+(?:r#)?({IDENTIFIER}){IDENTIFIER_END}", rest)
     if alias is None:
         return []
-    # `self` stands for the enclosing path, not a further segment.
+    # `self` stands for the enclosing path, not a further segment. A bare
+    # `extern crate self as x` has no enclosing path, so it is not a binding
+    # the alias analysis can follow and must not produce an empty path.
     base = prefix if name == "self" else (*prefix, name)
+    if not base:
+        return []
     return [(base, alias.group(1))]
 
 
