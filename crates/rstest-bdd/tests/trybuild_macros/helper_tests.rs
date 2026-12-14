@@ -234,7 +234,7 @@ fn normalize_fixture_paths_is_idempotent_for_normalized_input() {
 
 #[test]
 fn run_compile_fail_with_normalized_output_handles_multiple_normalizers() {
-    const TEST_PATH: &str = "tests/fixtures_macros/__normaliser_multiple.rs";
+    const TEST_PATH: &str = "tests/fixtures_macros/__normalizer_multiple.rs";
     let mut expected = String::from("error: missing step (hint-one)");
     expected.push('\n');
     expected.push_str("help: review scenario (hint-two)");
@@ -268,7 +268,7 @@ fn run_compile_fail_with_normalized_output_handles_multiple_normalizers() {
 
 #[test]
 fn run_compile_fail_with_normalized_output_accepts_empty_output() {
-    const TEST_PATH: &str = "tests/fixtures_macros/__normaliser_empty.rs";
+    const TEST_PATH: &str = "tests/fixtures_macros/__normalizer_empty.rs";
     let fixture = NormalizerFixture::new(
         FixtureTestPath(TEST_PATH),
         FixtureStderr(""),
@@ -292,7 +292,7 @@ fn run_compile_fail_with_normalized_output_accepts_empty_output() {
 
 #[test]
 fn run_compile_fail_with_normalized_output_detects_mismatch() {
-    const TEST_PATH: &str = "tests/fixtures_macros/__normaliser_unexpected_detect.rs";
+    const TEST_PATH: &str = "tests/fixtures_macros/__normalizer_unexpected_detect.rs";
     let fixture = NormalizerFixture::new(
         FixtureTestPath(TEST_PATH),
         FixtureStderr("expected output"),
@@ -320,7 +320,7 @@ fn run_compile_fail_with_normalized_output_detects_mismatch() {
 
 #[rstest]
 #[case(
-    "tests/fixtures_macros/__normaliser_whitespace.rs",
+    "tests/fixtures_macros/__normalizer_whitespace.rs",
     "warning: trailing space",
     "warning: trailing space   ",
     true,
@@ -328,7 +328,7 @@ fn run_compile_fail_with_normalized_output_detects_mismatch() {
     "matching outputs should delete the wip stderr file"
 )]
 #[case(
-    "tests/fixtures_macros/__normaliser_unexpected_case.rs",
+    "tests/fixtures_macros/__normalizer_unexpected_case.rs",
     "error: expected formatting",
     "error: unexpected formatting",
     false,
@@ -372,7 +372,7 @@ fn run_compile_fail_with_normalized_output_test_cases(
     }
 }
 
-/// The spellings a target directory reaches the normaliser in.
+/// The spellings a target directory reaches the normalizer in.
 #[rstest]
 #[case::workspace_relative(
     "target/llvm-cov-target",

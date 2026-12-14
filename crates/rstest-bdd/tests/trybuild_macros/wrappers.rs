@@ -122,7 +122,7 @@ pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
     // Replace the `$WORKSPACE`-prefixed spelling first; the bare form is a
     // substring of it, so doing this the other way round would leave the
     // token doubled. Neither replacement matches the result, so a second
-    // pass over normalised text is a no-op.
+    // pass over normalized text is a no-op.
     text.replace(&format!("$WORKSPACE/{relative}"), TOKEN)
         .replace(target_dir, TOKEN)
 }
@@ -189,7 +189,10 @@ fn normalize_expected_token_line(line: OutputLine<'_>) -> Cow<'_, str> {
     if parts.len() < 2 {
         return Cow::Borrowed(text);
     }
-    parts.sort_unstable();
+    // Sort on the decoded token text so the order is one the Gherkin parser
+    // itself would agree with, rather than one that depends on how the
+    // rendering happened to escape a quote.
+    parts.sort_unstable_by(|left, right| decoded_token(left).cmp(&decoded_token(right)));
     Cow::Owned(format!(
         "{prefix}{MARKER}{position}: {{{}}}",
         parts.join(", ")
@@ -334,4 +337,26 @@ fn normalize_conditional_trait_help_line(line: &str) -> String {
     } else {
         normalized
     }
+}
+
+/// The token text with its Rust string escapes resolved.
+fn decoded_token(token: &str) -> String {
+    let mut decoded = String::with_capacity(token.len());
+    let mut characters = token.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            decoded.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some('"') => decoded.push('"'),
+            Some('\\') => decoded.push('\\'),
+            Some(other) => {
+                decoded.push('\\');
+                decoded.push(other);
+            }
+            None => decoded.push('\\'),
+        }
+    }
+    decoded
 }
