@@ -9,3 +9,19 @@ fn a_step() {}
 
 fn _uses(_: Thing) {}
 """
+
+TAB_SEPARATED_ALIAS_SOURCE = """\
+use rstest_bdd as\tbdd;
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""
+
+GROUPED_TAB_SEPARATED_ALIAS_SOURCE = """\
+use {rstest_bdd as\tbdd};
+use bdd::given as setup;
+
+#[setup("a step")]
+fn a_step() {}
+"""

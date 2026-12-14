@@ -11,7 +11,7 @@ import re
 import typing as typ
 
 from rust_attribute_syntax import STEP_NAMES
-from rust_source_blanking import IDENTIFIER
+from rust_source_blanking import IDENTIFIER, IDENTIFIER_END
 from rust_source_syntax import facade_members, group_body, group_members
 from rust_use_trees import alias_bindings, imports_prelude_glob
 
@@ -183,11 +183,11 @@ def _prelude_aliases(code: str, prefix: str) -> set[str]:
     renamed = (
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s+as\s+"
-            rf"(?:r#)?({IDENTIFIER})\b"
+            rf"(?:r#)?({IDENTIFIER}){IDENTIFIER_END}"
         ),
         re.compile(
             base + r"\s*::\s*(?:\{[^}]*)?(?:r#)?prelude\s*::\s*\{[^}]*"
-            rf"\bself\s+as\s+(?:r#)?({IDENTIFIER})\b"
+            rf"\bself\s+as\s+(?:r#)?({IDENTIFIER}){IDENTIFIER_END}"
         ),
     )
     aliases = {

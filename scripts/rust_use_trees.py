@@ -9,7 +9,7 @@ that question; scanning the rest of the source for facade paths lives in
 
 import re
 
-from rust_source_blanking import IDENTIFIER
+from rust_source_blanking import IDENTIFIER, IDENTIFIER_END
 from rust_source_syntax import group_body, group_members
 
 # The start of a use declaration. A use tree ends at the next semicolon; its
@@ -122,7 +122,7 @@ def _leaf_bindings(
         return []
     name = match.group(1)
     rest = tree[match.end() :].lstrip()
-    if rest.startswith("as "):
+    if re.match(r"as\s", rest):
         return _renamed_binding(name, rest, prefix)
     return _named_binding(name, rest, prefix)
 
@@ -145,7 +145,7 @@ def _renamed_binding(
     name: str, rest: str, prefix: tuple[str, ...]
 ) -> list[tuple[tuple[str, ...], str]]:
     """Return the binding declared by an ``as`` clause after *name*."""
-    alias = re.match(rf"as\s+(?:r#)?({IDENTIFIER})\b", rest)
+    alias = re.match(rf"as\s+(?:r#)?({IDENTIFIER}){IDENTIFIER_END}", rest)
     if alias is None:
         return []
     # `self` stands for the enclosing path, not a further segment.

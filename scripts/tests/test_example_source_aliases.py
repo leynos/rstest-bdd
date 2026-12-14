@@ -1,6 +1,7 @@
 """Alias-focused tests for the example import policy."""
 
 import itertools
+import operator
 import typing as typ
 
 import pytest
@@ -55,7 +56,11 @@ from example_alias_cases import (
     UNICODE_CFG_ATTR_SOURCE,
     UNICODE_FACADE_ALIAS_SOURCE,
 )
-from example_alias_scope_cases import MIXED_NESTED_ROOT_ALIAS_SOURCE
+from example_alias_scope_cases import (
+    GROUPED_TAB_SEPARATED_ALIAS_SOURCE,
+    MIXED_NESTED_ROOT_ALIAS_SOURCE,
+    TAB_SEPARATED_ALIAS_SOURCE,
+)
 from example_aliases import imported_step_aliases
 from example_import_cases import FACADE_MANIFEST, PRELUDE_SOURCE, write_example
 from hypothesis import given
@@ -72,13 +77,6 @@ class RejectingAliasCase(typ.NamedTuple):
     source: str
     expected: str
     reason: str
-
-
-class AcceptingAliasCase(typ.NamedTuple):
-    """One alias spelling that stays inside the prelude."""
-
-    example: str
-    source: str
 
 
 # Each case is compiled beside a compliant sibling so the empty-scan guard
@@ -295,6 +293,18 @@ REJECTING_ALIAS_CASES = [
         "`use{rstest_bdd as bdd};` should bind the facade alias",
     ),
     RejectingAliasCase(
+        "tab-separated-alias",
+        TAB_SEPARATED_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "a tab after `as` must still bind the facade alias",
+    ),
+    RejectingAliasCase(
+        "grouped-tab-separated-alias",
+        GROUPED_TAB_SEPARATED_ALIAS_SOURCE,
+        "facade as `bdd`",
+        "a grouped alias with a tab after `as` must bind",
+    ),
+    RejectingAliasCase(
         "facade-alias-use",
         FACADE_ALIAS_SOURCE,
         "through the alias `bdd`",
@@ -302,23 +312,22 @@ REJECTING_ALIAS_CASES = [
     ),
 ]
 
+# One alias spelling that stays inside the prelude.
 ACCEPTING_ALIAS_CASES = [
-    AcceptingAliasCase("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
-    AcceptingAliasCase("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
-    AcceptingAliasCase("prelude-grouped-self-alias", PRELUDE_GROUPED_SELF_ALIAS_SOURCE),
-    AcceptingAliasCase(
-        "grouped-prelude-module-alias", GROUPED_PRELUDE_MODULE_ALIAS_SOURCE
-    ),
-    AcceptingAliasCase("multi-prelude-alias", MULTI_PRELUDE_ALIAS_SOURCE),
-    AcceptingAliasCase("raw-prelude", RAW_PRELUDE_SOURCE),
-    AcceptingAliasCase("raw-crate-prelude", RAW_CRATE_PRELUDE_SOURCE),
-    AcceptingAliasCase("prelude-raw-member", PRELUDE_RAW_MEMBER_SOURCE),
-    AcceptingAliasCase("nested-prelude-alias", NESTED_PRELUDE_ALIAS_SOURCE),
-    AcceptingAliasCase("implicit-prelude", IMPLICIT_PRELUDE_SOURCE),
-    AcceptingAliasCase("nested-group-alias", NESTED_GROUP_ALIAS_SOURCE),
-    AcceptingAliasCase("outer-group-alias", OUTER_GROUP_ALIAS_SOURCE),
-    AcceptingAliasCase("local-facade-module", LOCAL_FACADE_MODULE_SOURCE),
-    AcceptingAliasCase("grouped-self-step", GROUPED_SELF_STEP_ALIAS_SOURCE),
+    ("prelude-renamed-direct", PRELUDE_DIRECT_RENAMED_SOURCE),
+    ("prelude-renamed-grouped", PRELUDE_GROUPED_RENAMED_SOURCE),
+    ("prelude-grouped-self-alias", PRELUDE_GROUPED_SELF_ALIAS_SOURCE),
+    ("grouped-prelude-module-alias", GROUPED_PRELUDE_MODULE_ALIAS_SOURCE),
+    ("multi-prelude-alias", MULTI_PRELUDE_ALIAS_SOURCE),
+    ("raw-prelude", RAW_PRELUDE_SOURCE),
+    ("raw-crate-prelude", RAW_CRATE_PRELUDE_SOURCE),
+    ("prelude-raw-member", PRELUDE_RAW_MEMBER_SOURCE),
+    ("nested-prelude-alias", NESTED_PRELUDE_ALIAS_SOURCE),
+    ("implicit-prelude", IMPLICIT_PRELUDE_SOURCE),
+    ("nested-group-alias", NESTED_GROUP_ALIAS_SOURCE),
+    ("outer-group-alias", OUTER_GROUP_ALIAS_SOURCE),
+    ("local-facade-module", LOCAL_FACADE_MODULE_SOURCE),
+    ("grouped-self-step", GROUPED_SELF_STEP_ALIAS_SOURCE),
 ]
 
 
@@ -337,14 +346,15 @@ def test_reports_a_rejecting_alias(tmp_path: Path, case: RejectingAliasCase) -> 
     assert any(case.expected in violation for violation in violations), case.reason
 
 
-@pytest.mark.parametrize("case", ACCEPTING_ALIAS_CASES, ids=lambda case: case.example)
-def test_accepts_a_compliant_alias(tmp_path: Path, case: AcceptingAliasCase) -> None:
+@pytest.mark.parametrize("case", ACCEPTING_ALIAS_CASES, ids=operator.itemgetter(0))
+def test_accepts_a_compliant_alias(tmp_path: Path, case: tuple[str, str]) -> None:
     """An alias spelling that stays inside the prelude passes."""
+    example, source = case
     write_example(
         tmp_path,
-        case.example,
+        example,
         FACADE_MANIFEST,
-        {"tests/steps.rs": case.source},
+        {"tests/steps.rs": source},
     )
 
     assert not check_example_imports(tmp_path), "a compliant alias import should pass"

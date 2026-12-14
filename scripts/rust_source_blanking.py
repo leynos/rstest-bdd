@@ -19,6 +19,11 @@ COMBINING_MARKS = r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-
 # A Rust identifier, approximated with Python's Unicode word characters and the
 # combining-mark blocks so a non-ASCII name is matched in full.
 IDENTIFIER = rf"(?:[^\W\d]|_)(?:\w|{COMBINING_MARKS})*"
+# Where an identifier must end. ``\b`` is a Python word boundary, which treats a
+# trailing combining mark as a boundary and backtracks the identifier before
+# it; Rust continues the identifier with that mark. This asserts the next
+# character is neither a word character nor a combining mark.
+IDENTIFIER_END = rf"(?!(?:\w|{COMBINING_MARKS}))"
 
 _CHAR_LITERAL = re.compile(r"(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^'\\])'")
 
