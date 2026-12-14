@@ -107,24 +107,29 @@ fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
 
 /// Rewrite a target directory to the shared `$WORKSPACE/target` token.
 ///
-/// Trybuild substitutes its working directory with `$WORKSPACE` before this
-/// runs, and a relative `CARGO_TARGET_DIR` then looks like
-/// `$WORKSPACE/target/llvm-cov-target`, which still contains the bare
-/// relative path. The `$WORKSPACE`-prefixed spelling is therefore replaced
-/// first; rewriting the bare form first would produce
-/// `$WORKSPACE/$WORKSPACE/target` and match no snapshot.
+/// Trybuild substitutes its own directory with `$WORKSPACE` before this runs,
+/// so the target directory appears as `$WORKSPACE/<target directory>` with
+/// whatever spelling `CARGO_TARGET_DIR` had, for example
+/// `$WORKSPACE/target/llvm-cov-target` or
+/// `$WORKSPACE/D:/a/repo/target/llvm-cov-target`. Every `$WORKSPACE/` run is
+/// rewritten so that the directory named by `CARGO_TARGET_DIR` becomes the
+/// token, keeping any path that follows it; a run whose text contains no
+/// target directory keeps its spelling. A value that never appears under
+/// `$WORKSPACE` is also replaced verbatim.
 pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
     const TOKEN: &str = "$WORKSPACE/target";
-    let relative = target_dir.trim_start_matches("./").trim_end_matches('/');
-    if relative == "target" {
-        return text.to_owned();
-    }
-    // Replace the `$WORKSPACE`-prefixed spelling first; the bare form is a
-    // substring of it, so doing this the other way round would leave the
-    // token doubled. Neither replacement matches the result, so a second
-    // pass over normalized text is a no-op.
-    text.replace(&format!("$WORKSPACE/{relative}"), TOKEN)
-        .replace(target_dir, TOKEN)
+    let absolute = target_dir.trim_end_matches('/');
+    let relative = absolute.trim_start_matches("./");
+    // A value that is not under `$WORKSPACE` appears verbatim. The relative
+    // spelling is a suffix of an absolute one that ends in the same text, and
+    // the absolute `$WORKSPACE/` form contains the relative form, so the
+    // longer replacements run first; none of them can match text the others
+    // produced.
+    text.replace(&format!("$WORKSPACE/{absolute}"), TOKEN)
+        .replace(&format!("$WORKSPACE/{relative}"), TOKEN)
+        .replace(absolute, TOKEN)
+        .replace(relative, TOKEN)
+        .replace(TOKEN, TOKEN)
 }
 
 fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
