@@ -182,6 +182,9 @@ fn parse_tag_filter(
 /// ```ignore
 /// let mut sig: syn::Signature = syn::parse_quote! { fn outline(value: &'static str) };
 /// validate_selected_scenario(&data, &mut sig, None)?;
+/// let has_case = sig.inputs.iter().any(|arg| matches!(arg, syn::FnArg::Typed(p)
+///     if p.attrs.iter().any(|a| a.path().is_ident("case"))));
+/// assert!(has_case, "outline expansion should mark the Examples column with #[case]");
 /// ```
 pub(super) fn validate_selected_scenario(
     data: &ScenarioData,
@@ -272,6 +275,16 @@ pub(super) fn emit_boundary_warnings(diagnostics: &BoundaryDiagnostics) {
 /// `ScenarioConfig` borrows the user's item and the expansion's tags and
 /// diagnostics, so it cannot outlive this function; assembling and generating
 /// in one stage keeps those borrows local.
+///
+/// # Examples
+///
+/// ```ignore
+/// let generated = generate_scenario(expansion, &args, &item_fn);
+/// assert!(
+///     generated.to_string().contains("fn "),
+///     "code generation should emit a test function item"
+/// );
+/// ```
 pub(super) fn generate_scenario(
     expansion: ScenarioExpansion,
     args: &ScenarioArgs,
@@ -338,6 +351,16 @@ pub(super) fn generate_scenario(
 /// D0 in the 10.3.3 ExecPlan): once per bound feature file, independent of
 /// scenario codegen, so a `tags =` filter or a harness-replaced body cannot
 /// leave the file untracked.
+///
+/// # Examples
+///
+/// ```ignore
+/// let tracking = tracking_item(&args);
+/// assert!(
+///     !tracking.is_empty(),
+///     "a manifest-relative feature path should emit a rebuild-dependency item"
+/// );
+/// ```
 pub(super) fn tracking_item(args: &ScenarioArgs) -> TokenStream2 {
     let path = Utf8PathBuf::from(args.path.value());
     feature_tracking_item(path.as_std_path(), args.path.span())

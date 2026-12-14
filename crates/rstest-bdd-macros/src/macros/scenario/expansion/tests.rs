@@ -11,11 +11,17 @@ use syn::LitStr;
 use tempfile::TempDir;
 
 use super::{resolve_fixture_setup, select_scenario_data, validate_selected_scenario};
-use crate::macros::scenario::paths::manifest_relative_feature_path;
 #[cfg(feature = "compile-time-validation")]
 use crate::{
     StepKeyword,
     validation::steps::{clear_registered_steps_for_tests, register_step},
+};
+use crate::{
+    codegen::scenario::ScenarioReturnKind,
+    macros::scenario::{
+        args::{ScenarioArgs, ScenarioSelector},
+        paths::manifest_relative_feature_path,
+    },
 };
 
 /// Clears the shared step registry when it goes out of scope.
@@ -30,10 +36,6 @@ struct ClearRegistryOnDrop;
 impl Drop for ClearRegistryOnDrop {
     fn drop(&mut self) { clear_registered_steps_for_tests(); }
 }
-use crate::{
-    codegen::scenario::ScenarioReturnKind,
-    macros::scenario::args::{ScenarioArgs, ScenarioSelector},
-};
 
 /// Write a feature file inside the crate so rebuild tracking shares its drive.
 fn write_feature(contents: &str) -> std::io::Result<(TempDir, Utf8PathBuf)> {
@@ -234,5 +236,50 @@ fn rejects_a_fallible_fixture_with_a_unit_return() {
     assert!(
         rendered.contains("must return"),
         "the diagnostic should state the required return shape: {rendered}"
+    );
+}
+
+/// The drop guard clears a *populated* registry when the owning scope unwinds.
+///
+/// The success-path test proves the guard runs on a normal return; this test
+/// proves it also runs on a panic, which is the case a `?` alone cannot cover.
+#[test]
+#[cfg(feature = "compile-time-validation")]
+#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+fn the_drop_guard_clears_the_registry_during_unwinding() {
+    use crate::{
+        StepKeyword,
+        parsing::feature::ParsedStep,
+        validation::steps::validate_steps_exist,
+    };
+
+    let step = |text: &str| ParsedStep {
+        keyword: StepKeyword::Given,
+        text: text.to_owned(),
+        docstring: None,
+        table: None,
+        span: Span::call_site(),
+    };
+
+    clear_registered_steps_for_tests();
+    register_step(
+        StepKeyword::Given,
+        &LitStr::new("a registered step", Span::call_site()),
+    );
+
+    let panicked = std::panic::catch_unwind(|| {
+        let _guard = ClearRegistryOnDrop;
+        // The registry is populated while the guard is alive.
+        assert!(
+            validate_steps_exist(&[step("a registered step")], true).is_ok(),
+            "the registered step should validate while the guard owns the registry"
+        );
+        panic!("deliberate panic to exercise unwinding cleanup");
+    });
+
+    assert!(panicked.is_err(), "the deliberate panic must propagate");
+    assert!(
+        validate_steps_exist(&[step("a registered step")], true).is_err(),
+        "the guard must have cleared the populated registry during unwinding"
     );
 }
