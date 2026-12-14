@@ -22,13 +22,16 @@ pub(crate) use helpers::*;
 
 #[rstest]
 fn outline_diagnostic_ranges_use_utf16_columns(scenario_builder: ScenarioBuilder) {
+    // The surplus header cell carries an emoji, so a byte-column conversion
+    // would report an end column of 16 while the correct UTF-16 column is 17.
+    // The step references no header, so the only diagnostic is that column.
     let feature = concat!(
         "Feature: test\n",
         "  Scenario Outline: outline\n",
-        "    Given hello 😀 <missing>\n",
+        "    Given hello\n",
         "    Examples:\n",
-        "      | present |\n",
-        "      | value   |\n",
+        "      | present😀 |\n",
+        "      | value     |\n",
     );
     let diagnostics = setup_and_compute_diagnostics(scenario_builder, feature);
     let ranges: Vec<_> = diagnostics
@@ -44,7 +47,7 @@ fn outline_diagnostic_ranges_use_utf16_columns(scenario_builder: ScenarioBuilder
         .collect();
     assert_eq!(
         ranges,
-        [(2, 4, 2, 28), (4, 8, 4, 15)],
+        [(4, 8, 4, 17)],
         "outline diagnostics should use the cached UTF-16 ranges"
     );
 }
