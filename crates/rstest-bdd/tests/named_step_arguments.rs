@@ -15,7 +15,7 @@ fn swapped_parameters(b: i32, a: i32) {
     );
 }
 
-#[given("{first} then {second}")]
+#[given("from {first} to {second}")]
 fn explicit_from_names(
     #[from(second)] second_alias: String,
     #[from(first)] first_alias: String,

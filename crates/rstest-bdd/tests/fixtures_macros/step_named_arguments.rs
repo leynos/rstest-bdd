@@ -16,7 +16,7 @@ fn hinted_parameters(count: u32, word: &str) {
     let _ = (count, word);
 }
 
-#[given("{first} then {second}")]
+#[given("from {first} to {second}")]
 fn explicit_from_names(
     #[from(second)] second_alias: String,
     #[from(first)] first_alias: String,

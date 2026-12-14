@@ -4,7 +4,7 @@ Feature: Named step arguments
     Given 1 then 2
 
   Scenario: Explicit from names select placeholders
-    Given Alice then Bob
+    Given from Alice to Bob
 
   Scenario: Type hints follow the placeholder they annotate
     Given the word "hello" and 7
