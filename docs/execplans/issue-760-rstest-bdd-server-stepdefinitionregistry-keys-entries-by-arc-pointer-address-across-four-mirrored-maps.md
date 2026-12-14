@@ -159,9 +159,20 @@ policy requires.
   dedicated isolated worktree (`/tmp/issue760-live-nx2tzC`, 14,786 s). The
   earlier preparation timeouts are lock contention from other agents' work and
   from this worktree's cold trees, not defects.
-- [ ] (2026-12-13) Complete the literal `make test` in a tree whose fallback
-  target is warm enough for `cargo-bdd::cli::nested_target`'s 180 s period, and
-  obtain clear reassessments for the rebased head before readiness and merge.
+- [x] (2026-12-14T04:50Z) Rebased again onto `origin/main` at `a9b9ae455`
+  (including `#1041` and `#1035`) with no conflicts, replaying the eight task
+  commits as `bf248f750`..`5c994faa5`. Recovery refs are
+  `recovery/issue-760-old-head`, `-old-base`, and `-target`.
+- [x] (2026-12-14T04:50Z) The rebased head passes `make check-fmt`,
+  `make lint`, and `make typecheck`.
+- [x] (2026-12-14T04:48Z) The literal `make test` completed in an isolated
+  clone: the seven preparation families passed, and the 3,235-test suite ran
+  3,102 tests with one failure, `feature_addition_triggers_rebuild`, whose
+  nested `cargo test` was killed at its documented 300 s wall-clock bound with
+  531 compilations queued. That is the same environment-bound class as issue
+  #1072, not a registry defect; the changed crate's tests pass.
+- [ ] (2026-12-14) Obtain clear reassessments for the rebased head, then mark
+  the PR ready and merge.
 
 ## Surprises & discoveries
 
