@@ -13,7 +13,7 @@
     },
     {
       "matching_content_path": "crates/rstest-bdd/tests/trybuild_macros/helper_tests.rs",
-      "matching_content_path_doc": "Table-driven tests for the trybuild output normalisers: their case data is paths and rendered diagnostics, so their arguments are necessarily strings.",
+      "matching_content_path_doc": "Table-driven tests for the trybuild output normalizers: their case data is paths and rendered diagnostics, so their arguments are necessarily strings.",
       "rules": [
         {
           "name": "String Heavy Function Arguments",
