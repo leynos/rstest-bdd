@@ -714,6 +714,21 @@ Budgets, with the survey that justifies them in `Context and orientation`
     binders and macro/verbatim types untouched. Committed as `b90c85cb1`
     and pushed; hosted CI run `49282942179` validates the three `build-test`
     legs.
+  - [x] (2026-12-14) Cleared the trybuild mismatches the lifetime fix exposed.
+    Run `49282942179` then failed eight `[should fail to compile]` fixtures on
+    every leg — the `E0261` was gone, so the suite ran far enough to compare
+    snapshots that had never matched. Four were path drift: an earlier change
+    kept `$WORKSPACE/target` verbatim when the rendered root began with it,
+    but a trybuild-path fixture compares its snapshot literally, so the staged
+    text must carry the full `llvm-cov-target` root. Reverted that guard in
+    `apply_snapshot_target_root` and added a coverage-root case to the staging
+    tests. The other four were stale snapshots (`harness_extractor_misuse`,
+    `harness_extractor_lifetimes`, `harness_borrow_conflicts`,
+    `harness_extractor_sealed`): line numbers shifted when `ddab8f80c` dropped
+    a fixture line, the diagnostic lost the word "named", and `sealed` still
+    spelled the crate root `$RSTEST_BDD` where trybuild now renders `src`.
+    Rewrote those four from the run's actual output. Local evidence: helper
+    tests 35/35 and staging tests 19/19 pass.
 
 ## Surprises & discoveries
 
@@ -780,6 +795,18 @@ Budgets, with the survey that justifies them in `Context and orientation`
   the arms into `elide_in_path`, `elide_in_segments`, `elide_in_bounds`, and
   `elide_in_argument`, each with at most one cluster, satisfies the lint
   without an `#[allow]`.
+
+- Observation (2026-12-14): the target-root rewrite has to serve two
+  comparison mechanisms, and they want opposite spellings. A trybuild-path
+  fixture compares its `.stderr` byte-for-byte, so the staged snapshot must
+  carry the full coverage root (`$WORKSPACE/target/llvm-cov-target/...`). A
+  normalizer-path fixture reads the staged snapshot back and folds the actual
+  output to the token (`$WORKSPACE/target/...`), so either spelling passes. A
+  guard that kept the token verbatim whenever the rendered root started with
+  `$WORKSPACE/target` therefore satisfied the normalizer-path fixtures but
+  broke the four trybuild-path ones; removing it satisfies both. Keep
+  `apply_snapshot_target_root` rewriting the token to the full rendered root,
+  and never special-case a rendered root on its prefix.
 
 The first four observations date from 2026-10-15 and use that revision's
 milestone numbering (see the note under `Decision log`).

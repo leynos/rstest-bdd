@@ -5,7 +5,7 @@ error: invalid step function signature: `#[harness_context]` cannot be combined 
   --> tests/ui_macros/harness_extractor_misuse.rs:14:24
    |
 14 | fn marker_on_extractor(#[harness_context] cx: Harness<Ctx>) { let _ = cx; }
-   |                        ^
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: invalid step function signature: `#[from(rstest_bdd_harness_context)]` cannot be combined with a harness extractor parameter
 
@@ -14,7 +14,7 @@ error: invalid step function signature: `#[from(rstest_bdd_harness_context)]` ca
   --> tests/ui_macros/harness_extractor_misuse.rs:17:24
    |
 17 | fn legacy_on_extractor(#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>) { let _ = cx; }
-   |                        ^
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: invalid step function signature: a harness extractor is taken by value; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
 
@@ -23,7 +23,7 @@ error: invalid step function signature: a harness extractor is taken by value; w
   --> tests/ui_macros/harness_extractor_misuse.rs:20:32
    |
 20 | fn behind_shared_reference(cx: &Harness<Ctx>) { let _ = cx; }
-   |                                ^
+   |                                ^^^^^^^^^^^^^
 
 error: invalid step function signature: a harness extractor is taken by value; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
 
@@ -32,7 +32,7 @@ error: invalid step function signature: a harness extractor is taken by value; w
   --> tests/ui_macros/harness_extractor_misuse.rs:23:29
    |
 23 | fn behind_mut_reference(cx: &mut HarnessMut<Ctx>) { let _ = cx; }
-   |                             ^
+   |                             ^^^^^^^^^^^^^^^^^^^^
 
 error: invalid step function signature: a harness extractor parameter cannot bind a step-argument placeholder: `value`
 
@@ -50,7 +50,7 @@ error: invalid step function signature: `#[datatable]` cannot be combined with a
   --> tests/ui_macros/harness_extractor_misuse.rs:29:27
    |
 29 | fn datatable_on_extractor(#[datatable] cx: Harness<Ctx>) { let _ = cx; }
-   |                           ^
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: invalid step function signature: `#[step_args]` cannot be combined with a harness extractor parameter
 
@@ -59,7 +59,7 @@ error: invalid step function signature: `#[step_args]` cannot be combined with a
   --> tests/ui_macros/harness_extractor_misuse.rs:32:27
    |
 32 | fn step_args_on_extractor(#[step_args] cx: Harness<Ctx>) { let _ = cx; }
-   |                           ^
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: invalid step function signature: parameter name `datatable` is reserved for the data-table argument; rename the harness extractor
 

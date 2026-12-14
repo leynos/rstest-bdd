@@ -56,6 +56,27 @@ fn outside_snapshot_root_uses_native_trybuild_prefix(#[case] original: &str, #[c
     assert_eq!(apply_snapshot_target_root(original, target_root), expected);
 }
 
+/// A coverage run renders `llvm-cov-target` inside the target root, and a
+/// trybuild-path snapshot must carry that full root to compare verbatim.
+#[rstest]
+#[case::feature_suffix(
+    "$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
+    "tests/features/x.feature"
+)]
+#[case::trybuild_crate_root("$WORKSPACE/target/tests/trybuild/rstest-bdd", "")]
+fn coverage_root_is_written_in_full(#[case] original: &str, #[case] suffix: &str) {
+    let target_root = "$WORKSPACE/target/llvm-cov-target";
+    let separator = std::path::MAIN_SEPARATOR;
+    let mut expected =
+        [target_root, "tests", "trybuild", "rstest-bdd"].join(&separator.to_string());
+    if !suffix.is_empty() {
+        expected.push(separator);
+        expected.push_str(suffix);
+    }
+
+    assert_eq!(apply_snapshot_target_root(original, target_root), expected);
+}
+
 #[test]
 #[serial_test::serial(trybuild_target_directory)]
 fn every_snapshot_naming_the_target_root_is_rewritten() -> io::Result<()> {
