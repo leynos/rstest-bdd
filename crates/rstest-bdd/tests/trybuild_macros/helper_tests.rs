@@ -8,12 +8,7 @@ use rstest::rstest;
 use super::{
     Normalizer,
     NormalizerInput,
-    wrappers::{
-        FixtureStderr,
-        FixtureTestPath,
-        normalize_conditional_trait_help,
-        normalize_dir_spelling,
-    },
+    wrappers::{FixtureStderr, FixtureTestPath, normalize_conditional_trait_help},
     *,
 };
 
