@@ -277,9 +277,9 @@ fn the_drop_guard_clears_the_registry_during_unwinding() {
         "the registered step should validate before the guard is exercised"
     );
 
-    // The guard *under test* lives inside the closure, so only unwinding can
-    // clear the registry; a normal return would leave the guard to drop after
-    // the post-panic assertion has already run.
+    // The guard *under test* lives inside the closure, so it drops when the
+    // closure exits — by unwinding here, though it would also drop on a normal
+    // return. The `expect_err` below is what keeps a normal return from passing.
     let panicked = std::panic::catch_unwind(|| {
         let _guard = ClearRegistryOnDrop;
         panic!("deliberate panic to exercise unwinding cleanup");
