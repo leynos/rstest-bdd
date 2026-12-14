@@ -111,6 +111,14 @@ fn enforced_regions() -> Vec<EnforcedRegion> {
             document: DocumentPath("docs/users-guide.md"),
             section: SectionHeading("Importing `rstest-bdd`"),
         },
+        EnforcedRegion {
+            document: DocumentPath("docs/users-guide.md"),
+            section: SectionHeading("Doc strings"),
+        },
+        EnforcedRegion {
+            document: DocumentPath("docs/users-guide.md"),
+            section: SectionHeading("Debugging data table errors"),
+        },
     ]
 }
 
@@ -178,11 +186,27 @@ fn find_region_bounds(lines: &[&str], section: SectionHeading) -> Result<(usize,
     }
     fn heading_text(line: &str) -> &str { line.trim().trim_start_matches('#').trim() }
 
-    let headings: Vec<(usize, usize)> = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, line)| heading_level(line).map(|level| (idx, level)))
-        .collect();
+    // Headings are scanned outside fenced code only. A fenced block may carry
+    // lines that start with `#` at column zero — Rustdoc-style hidden lines, a
+    // `#[derive(...)]` attribute, a shell comment — and reading one as a
+    // heading would end the region early, truncating the very example the
+    // region exists to test. The opening fence's delimiter and length are
+    // tracked too, so a shorter fence line nested inside a longer block cannot
+    // be mistaken for its close.
+    let mut headings: Vec<(usize, usize)> = Vec::new();
+    let mut open_fence: Option<(char, usize)> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some((delimiter, length)) = open_fence {
+            open_fence =
+                (!is_closing_fence(line, delimiter, length)).then_some((delimiter, length));
+            continue;
+        }
+        if let Some(delimiter) = fence_delimiter(line) {
+            open_fence = Some(delimiter);
+            continue;
+        }
+        headings.extend(heading_level(line).map(|level| (idx, level)));
+    }
     let (start, start_level) = headings
         .iter()
         .copied()
