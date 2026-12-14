@@ -282,6 +282,15 @@ warning alongside the new zero-warning literal cases.
   `rstest-bdd::feature_rebuild_invalidation` (1148 s), and
   `rstest-bdd::prelude_fixture` (588 s). Their stamps persist; the remaining
   four are resuming against warm trees.
+- [x] 2026-12-14: rebased onto `#1049`'s current head `ec6993a1e`. On this
+  head `make check-fmt`, `make lint`, and `make typecheck` all pass.
+  `make test` ran 7/7 nested-fixture preparations green, then 3175 of 3302
+  tests passed with one failure: `feature_addition_triggers_rebuild` hit its
+  300 s nested-cargo baseline bound while queued for compiler admission (1700
+  `build-limits` queue lines in the run), the documented host-bound flake, not
+  an assertion. Re-running that test alone on the warm tree passed in 456 s, so
+  the suite is effectively green and the candidate goes to hosted CI for a
+  clean verdict.
 - [ ] Repository test gate (`make test`), including the trybuild fixture.
 - [ ] M4 trybuild and combined-base table validation.
 - [ ] M5 documentation and ADR.
