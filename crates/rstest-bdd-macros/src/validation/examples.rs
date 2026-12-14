@@ -182,29 +182,23 @@ pub(crate) fn validate_header_consistency(
     Ok(())
 }
 
-/// Flattens Examples rows and checks their width against the headers.
-pub(crate) fn flatten_and_validate_rows(
-    scenario: &gherkin::Scenario,
+/// Validate one Examples data row's width against the header width.
+///
+/// `row_number` is the one-based, header-inclusive source row number used in
+/// the diagnostic, so the message matches the feature-file view of the row.
+pub(crate) fn validate_row_width(
+    row: &[String],
+    row_number: usize,
     expected_width: usize,
-) -> Result<Vec<Vec<String>>, TokenStream> {
-    let rows: Vec<Vec<String>> = scenario
-        .examples
-        .iter()
-        .filter_map(|ex| ex.table.as_ref())
-        .flat_map(|t| t.rows.iter().skip(1).cloned())
-        .collect();
-
-    for (i, row) in rows.iter().enumerate() {
-        if row.len() != expected_width {
-            let err = syn::Error::new(
-                proc_macro2::Span::call_site(),
-                format_malformed_examples_error(i + 2, row.len(), expected_width),
-            );
-            return Err(error_to_tokens(&err));
-        }
+) -> Result<(), TokenStream> {
+    if row.len() == expected_width {
+        return Ok(());
     }
-
-    Ok(rows)
+    let err = syn::Error::new(
+        proc_macro2::Span::call_site(),
+        format_malformed_examples_error(row_number, row.len(), expected_width),
+    );
+    Err(error_to_tokens(&err))
 }
 
 #[cfg(all(test, feature = "compile-time-validation"))]

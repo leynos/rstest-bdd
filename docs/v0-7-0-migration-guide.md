@@ -66,6 +66,21 @@ let request = StepExecutionRequest {
 };
 ```
 
+### Scenario Outline test names change
+
+A `Scenario Outline` row no longer reports as `case_<n>`. Both macros now emit
+rstest's named case form, so the generated test is `case_<n>_<label>`, where
+the label is the sanitized first cell of the row, prefixed by the `Examples`
+block name when present. List the generated names with `cargo test -- --list`
+and update exact filters, such as `cargo test outline::case_1`, to the new
+name. JUnit or other runner history that groups by Rust test name may split an
+outline into new entries after the upgrade.
+
+Labels are allocated before tag filtering, so pruning rows with `tags = ...`
+does not rename the survivors, although rstest may renumber the `case_<n>`
+prefix. An all-empty row still generates no case. The full naming rule is in the
+[users' guide](users-guide.md#scenario-outline-case-names).
+
 ### Replace `encode_skip_message` and `decode_skip_message`
 
 > This subsection records a v0.7.0 removal. The
@@ -613,6 +628,9 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   `rstest_bdd_harness::panic_message` (or use the
   `rstest_bdd_harness::localization` module) instead of adding `rstest-bdd` as
   a normal dependency. The runtime paths and localized output are unchanged.
+- [ ] Update exact test filters and runner history for Scenario Outline rows,
+  which now report as `case_<n>_<label>` instead of `case_<n>`.
+  [Details](#scenario-outline-test-names-change).
 
 ## Common errors
 

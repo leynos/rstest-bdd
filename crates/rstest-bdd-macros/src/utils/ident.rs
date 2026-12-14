@@ -63,8 +63,25 @@ fn add_prefix_if_needed(mut ident: String) -> String {
 fn needs_underscore_prefix(ident: &str) -> bool {
     ident.is_empty()
         || ident.chars().next().is_some_and(|c| c.is_ascii_digit())
-        || RUST_KEYWORDS.contains(&ident)
+        || is_rust_keyword(ident)
 }
+
+/// Returns true when `word` is a Rust keyword from the shared catalogue.
+///
+/// Callers are expected to lowercase the word first, matching the behaviour of
+/// the shared `sanitize_ident` helper. The catalogue does not include
+/// edition-specific additions such as edition 2024's `gen`; callers that must
+/// reject those add their own check rather than changing this helper's output
+/// for existing callers.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use crate::utils::ident::is_rust_keyword;
+/// assert!(is_rust_keyword("type"), "`type` is a Rust keyword");
+/// assert!(!is_rust_keyword("gen"), "`gen` is not in the shared catalogue");
+/// ```
+pub(crate) fn is_rust_keyword(word: &str) -> bool { RUST_KEYWORDS.contains(&word) }
 
 /// Rust keywords that are invalid as identifiers.
 ///

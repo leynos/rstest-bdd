@@ -18,7 +18,7 @@ use super::{
     blank,
     generate_scenario_code,
 };
-use crate::parsing::examples::ExampleTable;
+use crate::parsing::examples::{ExampleTable, OutlineRow};
 
 /// The scenario shapes whose step loops are generated separately.
 #[derive(Debug, Clone, Copy)]
@@ -42,8 +42,11 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
             "I have <count> items",
             Some(ExampleTable {
                 headers: vec!["count".to_owned()],
-                rows: vec![vec!["1".to_owned()]],
-                row_tags: vec![Vec::new()],
+                rows: vec![OutlineRow::new(
+                    vec!["1".to_owned()],
+                    Vec::new(),
+                    Some("v_1".to_owned()),
+                )],
             }),
         ),
     };

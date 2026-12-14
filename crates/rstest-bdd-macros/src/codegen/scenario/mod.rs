@@ -43,12 +43,7 @@ use adapters::resolve_scenario_adapters;
 pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
 pub(crate) use helpers::process_steps;
-use helpers::{
-    generate_case_attrs,
-    generate_indexed_case_attrs,
-    process_steps_substituted,
-    row_has_values,
-};
+use helpers::{generate_case_attrs, generate_indexed_case_attrs, process_steps_substituted};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use runtime::{
     ContextIterators,
@@ -62,7 +57,7 @@ use runtime::{
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
 use crate::{
     macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::placeholder::contains_placeholders,
+    parsing::{examples::OutlineRow, placeholder::contains_placeholders},
 };
 
 /// Return kinds supported by scenario bodies.
@@ -316,7 +311,8 @@ where
 /// is how a table stays readable between groups, and Gherkin itself does not
 /// give it meaning. The first failing row aborts the whole outline, because a
 /// partially generated `#[rstest]` case list would bind later cases to the
-/// wrong row.
+/// wrong row. The same retained-row iterator feeds the case attributes, so the
+/// hidden index and this step array stay aligned.
 fn substituted_outline_steps<'a>(
     config: &'a ScenarioConfig<'_>,
 ) -> Option<(
@@ -328,9 +324,9 @@ fn substituted_outline_steps<'a>(
     let substituted = examples
         .rows
         .iter()
-        .filter(|row| row_has_values(row))
-        .map(|row| {
-            let row = ExampleRow::new(row.clone());
+        .filter_map(OutlineRow::as_case)
+        .map(|(_, cells)| {
+            let row = ExampleRow::new(cells.to_vec());
             process_steps_substituted(&config.steps, &headers, &row)
         })
         .collect();

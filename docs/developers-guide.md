@@ -3515,6 +3515,43 @@ value, docstring, and table token shapes shared by both processors) and
 `crates/rstest-bdd-macros/src/codegen/scenario/tests/assembly_snapshot.rs` (an
 `insta` snapshot of the fully assembled regular and outline items).
 
+### Outline case naming and row records
+
+Naming policy is private to the macro crate and separate from token emission,
+so a row's label and its `#[case::<label>(...)]` rendering can change
+independently. These seams are internal; the crate stores them as `pub(crate)`.
+
+- **Ownership.** `OutlineRow` in
+  `crates/rstest-bdd-macros/src/parsing/examples.rs` owns one data row: its
+  `cells`, its merged `tags`, and its `case_name` (an `Option<String>`, `None`
+  only for an all-empty row). `new` builds it, `tags()` exposes the inherited
+  tags, and `as_case()` yields `(label, cells)` for a retained row and `None`
+  otherwise. A row's cells, tags, and label must stay together in one record so
+  tag filtering cannot separate a row from its name.
+  `ExampleTable::retain_rows_by_tags` lives beside it and keeps whole records.
+- **Label allocation.** `CaseNamer` and `is_rust_keyword` live in
+  `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
+  `crates/rstest-bdd-macros/src/utils/ident.rs`. `CaseNamer` joins the
+  sanitized Examples block name and first cell, then applies the internal
+  sanitization and collision rules: a leading digit gains `v_`, a Rust or
+  edition-2024 keyword gains a trailing `_`, an empty result becomes `row`, and
+  repeats gain `_2`, `_3`. `CaseNamer` remembers the next suffix per base label
+  so duplicate-heavy tables allocate in linear time, while the global `used`
+  set still catches a label such as `same_3` that another row took first. Keep
+  those rules in that module only; `is_rust_keyword` stays a
+  behaviour-preserving extraction from `sanitize_ident`'s catalogue.
+- **Validation.** `validate_row_width` in
+  `crates/rstest-bdd-macros/src/validation/examples.rs` replaces
+  `flatten_and_validate_rows`; it validates one row against the header width
+  and reports the same header-inclusive source row number.
+- **Invariants.** Labels are allocated before tag filtering, so a surviving row
+  keeps its suffix. An all-empty row consumes no label.
+  `codegen/scenario/mod.rs` builds the substituted step array and
+  `codegen/scenario/helpers/case_attrs.rs` emits the case attributes from the
+  same `OutlineRow::as_case` iterator, so the hidden `__rstest_bdd_case_idx`
+  index and the step array refer to the same row after the empty-row exclusion;
+  keep both call sites on that one iterator.
+
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
 Macro argument parsers share `set_once_arg` so duplicate arguments produce one
