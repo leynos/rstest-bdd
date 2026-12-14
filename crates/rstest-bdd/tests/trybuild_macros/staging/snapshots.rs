@@ -70,8 +70,13 @@ pub(super) fn snapshot_target_root(target_root: &Utf8Path, workspace_root: &Utf8
 pub(super) fn apply_snapshot_target_root(original: &str, rendered_target_root: &str) -> String {
     const TRYBUILD_CRATE_ROOT: &str = "$WORKSPACE/target/tests/trybuild/rstest-bdd";
 
-    if rendered_target_root.starts_with("$WORKSPACE/") {
-        return original.replace("$WORKSPACE/target", rendered_target_root);
+    // The committed snapshots spell the target root as the shared
+    // `$WORKSPACE/target` token, which the fixture-path normalizer also folds
+    // the rendered output to. Rewriting the token would make the two sides of
+    // the comparison disagree whenever the rendered root carries more path
+    // than the token, so the token is kept as committed.
+    if rendered_target_root.starts_with("$WORKSPACE/target") {
+        return original.to_owned();
     }
 
     let separator = std::path::MAIN_SEPARATOR;
