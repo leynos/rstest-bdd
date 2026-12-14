@@ -200,6 +200,17 @@ content and revision, not by name or mtime.
 - `make lint` verdict: all five recipe stages are green on the same code
   revision (`ccf94c71` differs from `358bffbd` only in this ExecPlan), so the
   lint gate is satisfied.
+### Gate results after the second rebase (base a9b9ae455)
+
+- `make check-fmt` on `6e8759e4a`: exit 0 after rustfmt and mdtablefix were
+  applied to the rebase resolutions. Log:
+  `/tmp/check-fmt-rstest-bdd-issue-978-r5.out`.
+- Lint stage A on `e0c212eab`: exit 0 after 105m57s. The first attempt failed
+  with `clippy::match_same_arms` on the server parser, which merged `harness`
+  and `skip_unless` into one arm. Log: `/tmp/lint-a-clippy-978-r4.out`.
+- Focused suites on the rebased candidate: the macro unit suite reported 747
+  passed, 0 failed, and the server scenario-binding suite 23 passed, 0 failed.
+
 - `make test`: for the same cap reason, run as the recipe's own stages,
   sequentially and with its exact environment: prerequisites and prefetch, the
   two binary builds, the first `prepare-nested-fixtures`, the workspace nextest
