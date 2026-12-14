@@ -217,7 +217,9 @@ fn collect_stream(stream: proc_macro2::TokenStream, lifetimes: &mut Vec<Lifetime
 
     let tokens: Vec<_> = stream.into_iter().collect();
     let mut index = 0;
-    while index + 1 < tokens.len() {
+    while index < tokens.len() {
+        // The final token can still be a group (a tuple or array context), so
+        // the apostrophe pair is only attempted when a following token exists.
         let is_apostrophe = matches!(
             tokens.get(index),
             Some(TokenTree::Punct(punct))
