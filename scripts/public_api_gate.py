@@ -202,16 +202,18 @@ def _recorded_status(
         if published.diff is not None
         else "the published comparison produced no result"
     )
-    return GateOutcome(
-        EXIT_OK,
+    messages = [
         (
-            (
-                f"{subject.configuration.package} public API matches"
-                f" {subject.recorded_path}"
-                f" ({len(listing_lines(generated))} items); {summary}"
-            ),
+            f"{subject.configuration.package} public API matches"
+            f" {subject.recorded_path}"
+            f" ({len(listing_lines(generated))} items); {summary}"
         ),
-    )
+    ]
+    if published.diff is not None:
+        # The recording can match while the published release still lacks
+        # prelude items; the review must see those additions on success too.
+        messages.extend(_published_messages(subject, published.diff))
+    return GateOutcome(EXIT_OK, tuple(messages))
 
 
 def _check(

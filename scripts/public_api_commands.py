@@ -181,19 +181,21 @@ class PublicApiInvocation:
 
 @dataclasses.dataclass(frozen=True)
 class CommandError(Exception):
-    """A `cargo public-api` invocation exited non-zero."""
+    """A `cargo public-api` invocation failed, either at start or by exit."""
 
     mode: str
     argv: tuple[str, ...]
-    returncode: int
+    returncode: int | None
     stderr: str
 
     def __post_init__(self) -> None:
         """Give the exception a printable message and argument tuple."""
-        Exception.__init__(
-            self,
-            f"{self.mode} command failed with exit {self.returncode}: {self.command}",
+        outcome = (
+            "could not be started"
+            if self.returncode is None
+            else f"failed with exit {self.returncode}"
         )
+        Exception.__init__(self, f"{self.mode} command {outcome}: {self.command}")
 
     @property
     def command(self) -> str:
@@ -222,14 +224,25 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
     environment = os.environ.copy()
     environment["CARGO_NET_OFFLINE"] = "false"
     environment["CARGO_TERM_COLOR"] = "never"
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - argv is fixed by this module; no shell or user text.
-        argv,
-        cwd=invocation.root,
-        env=environment,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - argv is fixed by this module; no shell or user text.
+            argv,
+            cwd=invocation.root,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        # A missing or unexecutable `--cargo` never yields a status, so the
+        # failure would otherwise escape as an uncaught exception instead of
+        # the documented gate-error exit. Report it like any other failure.
+        raise CommandError(
+            mode=mode,
+            argv=argv,
+            returncode=None,
+            stderr=f"could not start the command: {error}",
+        ) from error
     if completed.returncode != 0:
         raise CommandError(
             mode=mode,

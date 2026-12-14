@@ -6,60 +6,20 @@ its configured ``--cargo`` path. Each test builds its own repository root under
 stand-in reports the argument vector and environment the gate really used.
 """
 
-import dataclasses
 import os
-import stat
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes the trusted gate script and a stand-in.
-import sys
-from pathlib import Path
+import typing as typ
 
 import pytest
+from public_api_gate_support import (
+    CONFIGURATION,
+    LISTING,
+    RECORDED,
+    Gate,
+    build_gate,
+)
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-GATE_SCRIPT = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
-RECORDED = Path("tools") / "public-api" / "rstest-bdd.api"
-CONFIGURATION = Path("tools") / "public-api" / "gate.toml"
-LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
-PUBLISHED_DIFF = """\
-Removed items from the public API
-=================================
-(none)
-
-Changed items in the public API
-===============================
-(none)
-
-Added items to the public API
-=============================
-+pub struct rstest_bdd::prelude::Slot
-"""
-
-FAKE_CARGO = """\
-#!/usr/bin/env sh
-printf '%s\\n' "$*" >> "$FAKE_CARGO_LOG"
-printf 'CARGO_NET_OFFLINE=%s\\n' "${CARGO_NET_OFFLINE:-unset}" >> "$FAKE_ENV_LOG"
-mode=listing
-for argument in "$@"; do
-    if [ "$argument" = "--version" ]; then mode=version; fi
-    if [ "$argument" = "diff" ]; then mode=diff; fi
-done
-case "$mode" in
-    version)
-        printf '%s\\n' "${FAKE_VERSION_OUTPUT:-cargo-public-api 0.53.0}"
-        exit "${FAKE_VERSION_STATUS:-0}"
-        ;;
-    diff)
-        cat "$FAKE_DIFF_FILE"
-        printf '%s' "${FAKE_DIFF_STDERR:-}" >&2
-        exit "${FAKE_DIFF_STATUS:-0}"
-        ;;
-    *)
-        cat "$FAKE_LISTING_FILE"
-        printf '%s' "${FAKE_LISTING_STDERR:-}" >&2
-        exit "${FAKE_LISTING_STATUS:-0}"
-        ;;
-esac
-"""
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.skipif(
     os.name != "posix",
@@ -67,84 +27,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class Gate:
-    """A temporary repository root and the stand-in it drives."""
-
-    root: Path
-    fake_cargo: Path
-    listing: Path
-    published: Path
-    cargo_log: Path
-    environment_log: Path
-
-    def run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        """Run the gate against this root and return the completed process."""
-        environment = os.environ.copy()
-        environment["FAKE_CARGO_LOG"] = str(self.cargo_log)
-        environment["FAKE_ENV_LOG"] = str(self.environment_log)
-        environment["FAKE_LISTING_FILE"] = str(self.listing)
-        environment["FAKE_DIFF_FILE"] = str(self.published)
-        # The gate's own configuration sets CARGO_NET_OFFLINE=false for its
-        # children; the stand-in records what it actually received.
-        environment.pop("CARGO_NET_OFFLINE", None)
-        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the test controls the executable and arguments.
-            [
-                sys.executable,
-                str(GATE_SCRIPT),
-                "--root",
-                str(self.root),
-                "--cargo",
-                str(self.fake_cargo),
-                "--tool-version",
-                "0.53.0",
-                *arguments,
-            ],
-            cwd=REPOSITORY_ROOT,
-            env=environment,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-
-    def invocations(self) -> list[str]:
-        """Return one line per stand-in invocation, in order."""
-        return self.cargo_log.read_text(encoding="utf-8").splitlines()
-
-    def child_environments(self) -> list[str]:
-        """Return the CARGO_NET_OFFLINE value each invocation received."""
-        return self.environment_log.read_text(encoding="utf-8").splitlines()
-
-
 @pytest.fixture
 def gate(tmp_path: Path) -> Gate:
-    """Create an isolated repository root with an agreeing recording."""
-    root = tmp_path / "repository"
-    (root / CONFIGURATION.parent).mkdir(parents=True)
-    (root / CONFIGURATION).write_text(
-        'package = "rstest-bdd"\npublished-version = "0.6.0"\n',
-        encoding="utf-8",
-    )
-    (root / RECORDED).write_text(LISTING, encoding="utf-8")
-    listing = tmp_path / "listing.txt"
-    listing.write_text(LISTING, encoding="utf-8")
-    published = tmp_path / "published-diff.txt"
-    published.write_text(PUBLISHED_DIFF, encoding="utf-8")
-    fake_cargo = tmp_path / "fake-cargo"
-    fake_cargo.write_text(FAKE_CARGO, encoding="utf-8")
-    fake_cargo.chmod(fake_cargo.stat().st_mode | stat.S_IXUSR)
-    cargo_log = tmp_path / "cargo.log"
-    environment_log = tmp_path / "environment.log"
-    cargo_log.touch()
-    environment_log.touch()
-    return Gate(
-        root=root,
-        fake_cargo=fake_cargo,
-        listing=listing,
-        published=published,
-        cargo_log=cargo_log,
-        environment_log=environment_log,
-    )
+    """Create the isolated repository root and stand-in this module drives."""
+    return build_gate(tmp_path)
 
 
 def assert_contains(output: str, expected: tuple[str, ...]) -> None:
@@ -370,3 +256,26 @@ def test_missing_configuration_exits_two(gate: Gate) -> None:
     assert "gate configuration is missing" in result.stderr, (
         "the missing configuration must be named"
     )
+
+
+def test_published_prelude_addition_is_reported_on_success(gate: Gate) -> None:
+    """A matching recording still reports the published prelude delta."""
+    result = gate.run()
+    assert result.returncode == 0, result.stderr
+    assert "prelude additions can break glob importers" in result.stdout, (
+        "the published prelude addition must carry the glob-import warning"
+    )
+    assert "rstest_bdd::prelude::Slot" in result.stdout, (
+        "the published prelude addition must be listed"
+    )
+
+
+def test_unstartable_cargo_is_a_gate_error(gate: Gate, tmp_path: Path) -> None:
+    """A missing cargo executable is status 2, not an uncaught exception."""
+    missing = tmp_path / "no-such-cargo"
+    result = gate.run_with_cargo(missing)
+    assert result.returncode == 2, "a process that cannot start is a gate error"
+    assert "could not run cargo-public-api" in result.stderr, (
+        "the unstartable tool must be reported as a gate error"
+    )
+    assert str(missing) in result.stderr, "the failing command must be named"
