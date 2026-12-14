@@ -72,6 +72,15 @@ pub(super) struct ScenarioExpansion {
 ///
 /// Runs before the feature is parsed so an unsupported signature is reported
 /// against the user's `fn` rather than against the feature file it names.
+///
+/// # Examples
+///
+/// ```ignore
+/// let sig: syn::Signature = syn::parse_quote! { async fn case() {} };
+/// let (kind, runtime) = classify_return_and_runtime(&sig)?;
+/// assert!(matches!(kind, ScenarioReturnKind::Unit));
+/// assert!(matches!(runtime, RuntimeMode::TokioCurrentThread));
+/// ```
 pub(super) fn classify_return_and_runtime(
     sig: &syn::Signature,
 ) -> Result<(ScenarioReturnKind, RuntimeMode), TokenStream2> {
@@ -170,6 +179,15 @@ pub(super) fn validate_selected_scenario(
 /// code to compile. Rejecting the mismatch here produces the diagnostic
 /// against the user's signature instead of a `?`-operator error inside
 /// generated tokens.
+///
+/// # Examples
+///
+/// ```ignore
+/// let mut sig: syn::Signature =
+///     syn::parse_quote! { fn case(world: Result<World, String>) -> Result<(), String> };
+/// let setup = resolve_fixture_setup(&mut sig, ScenarioReturnKind::ResultUnit)?;
+/// assert!(setup.has_result_fixtures);
+/// ```
 pub(super) fn resolve_fixture_setup(
     sig: &mut syn::Signature,
     return_kind: ScenarioReturnKind,
