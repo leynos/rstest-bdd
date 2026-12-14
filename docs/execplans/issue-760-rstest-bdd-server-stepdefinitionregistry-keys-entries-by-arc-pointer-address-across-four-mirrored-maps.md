@@ -10,7 +10,7 @@ Status: IN PROGRESS
 Branch:
 `issue-760-rstest-bdd-server-stepdefinitionregistry-keys-entries-by-arc-pointer-address-across-four-mirrored-maps`
 
-Rebased onto `origin/main` at `a9b9ae455` (includes #1041 and #1035).
+Rebased onto `origin/main` at `4449638c3` (includes #1079 and #1074).
 
 Roadmap item: none. The work closes
 [issue 760](https://github.com/leynos/rstest-bdd/issues/760), raised from the
@@ -173,7 +173,13 @@ policy requires.
   nested `cargo test` was killed at its documented 300 s wall-clock bound with
   531 compilations queued. That is the same environment-bound class as issue
   #1072, not a registry defect; the changed crate's tests pass.
-- [ ] (2026-12-14) Obtain clear reassessments for the rebased head, then mark
+- [x] (2026-12-14T06:07Z) Rebased onto `origin/main` at `4449638c3` (#1079,
+  #1074) with no conflicts, replaying all eleven commits as
+  `084b7e002`..`d4ab7d16f`. The new commits only remove redundant `homepage`
+  keys and add the outline-case-names work, so no branch file overlapped.
+  Recovery refs are `recovery/issue-760-old-head-2`, `-old-base-2`, and
+  `-target-2`.
+- [ ] (2026-12-14) Run this head's gates, obtain clear reassessments, then mark
   the PR ready and merge.
 
 ## Surprises & discoveries
