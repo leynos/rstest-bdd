@@ -102,3 +102,25 @@ def test_alias_bindings_resolve_grouped_prefixes() -> None:
     assert by_alias["bdd"] == ("rstest_bdd",), (
         "the root member must not inherit the nested prefix"
     )
+
+
+def test_alias_bindings_accept_whitespace_after_as() -> None:
+    """`as` may be followed by a tab or a newline, not only a space."""
+    bindings = alias_bindings("use rstest_bdd as\tbdd;\nuse rstest_bdd as\nbdd2;")
+
+    assert bindings == [
+        (("rstest_bdd",), "bdd"),
+        (("rstest_bdd",), "bdd2"),
+    ], "tab and newline separators should bind the renamed alias"
+
+
+def test_alias_bindings_keep_a_trailing_combining_mark() -> None:
+    """A complete facade binding survives a trailing combining mark."""
+    bindings = alias_bindings(
+        "use rstest_bdd as bdd\u0301;\nuse bdd\u0301::given as setup;"
+    )
+
+    assert bindings == [
+        (("rstest_bdd",), "bdd\u0301"),
+        (("bdd\u0301", "given"), "setup"),
+    ], "the complete binding should be followed by an import through it"
