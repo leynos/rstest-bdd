@@ -100,8 +100,10 @@ interior exactly matches a declared Examples header is substituted. Other
 angle-bracket text—XML or HTML markup, attributes, and generic-type-like
 text—reaches the step unchanged, so payloads do not need escaping. A
 `Background` section defines steps that run before each `Scenario` in a feature
-file, enabling shared setup across scenarios. Advanced constructs such as data
-tables and doc strings provide structured or free‑form arguments to steps.
+file, enabling shared setup across scenarios. A `Rule` groups related scenarios
+under one business rule and may declare its own `Background` and tags. Advanced
+constructs such as data tables and doc strings provide structured or free‑form
+arguments to steps.
 
 In a Scenario Outline, each declared `<placeholder>` in step text, doc strings,
 and data table cells is replaced by the value in the matching `Examples`

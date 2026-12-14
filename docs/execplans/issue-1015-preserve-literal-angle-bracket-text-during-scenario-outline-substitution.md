@@ -358,3 +358,12 @@ head `85d1e2f81`). That PR proves the value-verbatim contract by rewriting
 favour of header matching, and the guarantee survives in `substitute_text`,
 which copies each row value once and never rescans. See the decision log entry
 above for how the conflict and the retained tests were resolved.
+
+2026-12-14 (later): `#1049` itself was rebased onto current `main` and its head
+moved to `ec6993a1e`, so this branch was replayed from `85d1e2f81` onto
+`ec6993a1e`. Main's staged `#[scenario]` expansion (`#762`) had replaced the
+whole `macros/scenario/mod.rs` body, so that file takes the new base's version
+and this branch's only semantic change there — dropping the placeholder
+validator — moves into `expansion.rs::validate_selected_scenario`. The base's
+`OutlineRow::as_case` row iterator is kept in the outline assembly. The
+table-literal and UTF-16 diagnostic tests from the first rebase still apply.
