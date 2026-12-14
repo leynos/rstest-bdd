@@ -133,6 +133,14 @@ pub fn find_feature_files(workspace_root: &Path) -> Result<Vec<PathBuf>, ServerE
 }
 
 /// Provides the directory operations required by workspace discovery.
+///
+/// This private seam is retained deliberately as the canonical boundary for
+/// deterministic fault-injection tests: the failure and property suites
+/// implement it to raise `io::Error` at named traversal sites, which a
+/// third-party walker such as `walkdir` cannot express. Callers use
+/// [`find_feature_files`]. Ownership, permitted call-sites, and composition
+/// rules are recorded under "Fallible feature-file discovery" in
+/// `docs/developers-guide.md`.
 trait DirectoryReader {
     /// The iterator returned by [`DirectoryReader::read_dir`].
     type Entries: Iterator<Item = io::Result<PathBuf>>;

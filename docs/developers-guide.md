@@ -4432,6 +4432,58 @@ Any directory-reader seam used to make metadata and iterator failures
 deterministic in unit tests is private to workspace discovery; callers use
 `find_feature_files` rather than that abstraction.
 
+### Canonical feature-directory walk: `DirectoryReader`
+
+The walk itself is the private `DirectoryReader` trait in
+`crates/rstest-bdd-server/src/discovery/workspace.rs`, together with its
+`StandardDirectoryReader` production implementation and the
+`collect_feature_files_recursive` and `search_crate_subdirectories` helpers
+that consume the trait.
+
+- **Ownership:** `discovery::workspace` owns the trait, the standard
+  implementation, and both walk helpers. The trait and the generic
+  `find_feature_files_with` entry point are private; only `find_feature_files`
+  is exported from the crate.
+- **Permitted call-sites:** production and external callers use
+  `find_feature_files`. Handwritten `DirectoryReader` implementations are
+  confined to in-crate tests. No other module may construct a reader or call
+  the walk helpers directly.
+- **Composition rules:** discovery probes `tests/features/` and `features/` at
+  the workspace root, then each immediate subdirectory that contains a
+  `Cargo.toml` for that crate's `tests/features/`. Every retained directory is
+  walked recursively. A missing optional path (`io::ErrorKind::NotFound`) is
+  ignored; every other metadata or iteration error propagates as
+  `ServerError::Io`. Never downgrade such an error to an empty or partial list.
+
+The handwritten walk is retained after reviewing `walkdir` and `ignore`, and
+`rstest-bdd-server` deliberately takes a direct dependency on neither crate.
+
+- `walkdir` replaces the standard filesystem calls with its own traversal and
+  yields `walkdir::DirEntry` values, so adopting it removes the injectable
+  `DirectoryReader` seam that the failure and property suites use to raise
+  `io::Error` at named traversal sites. The discovery conventions do not require
+  `walkdir`'s distinctive features — symlink-loop detection, descriptor
+  limits, or resistance to directories being renamed mid-walk — so its extra
+  traversal machinery buys nothing here.
+- `ignore` adds `.gitignore`, glob, and hidden-file filtering.
+  Gitignore-awareness is not a requirement of the discovery conventions, and
+  its default hidden-file filter would silently change which directories are
+  searched.
+- The parallel walker in `rstest-bdd-macros`
+  (`src/macros/scenarios/feature_discovery.rs`) does use `walkdir`, but for a
+  different need: sorted output for reproducible generated code and explicit
+  canonicalization of file symlinks. It has a different error model, no
+  fault-injection tests, and is not a template for the server walker.
+
+The behaviour is pinned by `discovery/workspace_tests.rs` (supported locations,
+nested features, and the missing-workspace error),
+`discovery/workspace_failure_tests.rs` (deterministic `PermissionDenied`
+injection at each required operation), and
+`discovery/workspace_property_tests.rs` (generated trees and entry orders,
+required-error propagation, and optional `NotFound` handling). The public
+integration test in `tests/workspace_discovery.rs` pins the exported result
+contract.
+
 ## Canonical diagnostic publish path
 
 All Language Server Protocol (LSP) diagnostic publishing in `rstest-bdd-server`
