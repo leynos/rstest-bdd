@@ -683,6 +683,17 @@ Budgets, with the survey that justifies them in `Context and orientation`
 
 ## Surprises & discoveries
 
+- Observation (2026-12-14): a snapshot pinning generated code goes stale when
+  the target moves underneath it. Replaying the branch onto a `main` that had
+  replaced the wrapper's `Ok(None)` step-return marker with
+  `StepReturnOutcome::Continue` left the five extractor-wrapper snapshots
+  asserting the old shape, and only hosted CI compiled them against the new
+  generator. The rebase audit must include snapshots of generated code, not
+  only the sources they exercise. A related Windows-only mismatch came from
+  trybuild naming its work-in-progress file with the rendering host's separator
+  (`wip\case.stderr`), which the comparison never found; the recovery now reads
+  the exact name from the panic payload.
+
 The first four observations date from 2026-10-15 and use that revision's
 milestone numbering (see the note under `Decision log`).
 
