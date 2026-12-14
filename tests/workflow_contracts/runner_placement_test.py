@@ -15,7 +15,6 @@ import yaml
 from feature_off_lane import unexpected_direct_workspace_test_steps
 from runner_label_support import (
     FORK_FALLBACK_LINUX_LABEL,
-    collapse_label_whitespace as _collapse_label_whitespace,
 )
 from source_build_support import source_build_violations
 from workflow_queries import coverage_calling_jobs as _coverage_calling_jobs

@@ -34,6 +34,12 @@
   warning is removed; the `example-column-surplus` warning remains. See
   ADR-0038.
 
+- `StepError` gained a `Skipped` variant, so `use rstest_bdd::prelude::*;` now
+  also imports `StepError::Skipped`, which a crate that defines or glob-imports
+  its own `Skipped` must disambiguate. `StepError` itself was already in the
+  prelude; the variant is the additive change. The recorded surface under
+  `tools/public-api/rstest-bdd.api` was refreshed with this release's delta.
+
 - Doc strings annotated with a media type after the opening delimiter
   (`"""json`, ```` ```application/json ````) now reach steps without the
   annotation, byte-identical to the same doc string with a bare delimiter.

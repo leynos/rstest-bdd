@@ -2,14 +2,22 @@ pub mod rstest_bdd
 pub use rstest_bdd::DataTable
 pub use rstest_bdd::DataTableRow
 pub use rstest_bdd::FluentLanguageLoader
+pub use rstest_bdd::LocalizationError
+pub use rstest_bdd::Localizations
 pub use rstest_bdd::ScenarioState
 pub use rstest_bdd::StepArgs
 pub use rstest_bdd::StepKeyword
 pub use rstest_bdd::StepKeywordParseError
+pub use rstest_bdd::current_languages
 pub use rstest_bdd::given
+pub use rstest_bdd::install_localization_loader
 pub use rstest_bdd::iter
+pub use rstest_bdd::localization
+pub use rstest_bdd::panic_localized
+pub use rstest_bdd::panic_message
 pub use rstest_bdd::scenario
 pub use rstest_bdd::scenarios
+pub use rstest_bdd::select_localizations
 pub use rstest_bdd::step_library
 pub use rstest_bdd::submit
 pub use rstest_bdd::then
@@ -641,127 +649,8 @@ pub fn rstest_bdd::execution::execute_step(&rstest_bdd::execution::StepExecution
 pub async fn rstest_bdd::execution::execute_step_async(&rstest_bdd::execution::StepExecutionRequest<'_>, &mut rstest_bdd::StepContext<'_>) -> core::result::Result<core::option::Option<alloc::boxed::Box<dyn core::any::Any>>, rstest_bdd::ExecutionError>
 pub mod rstest_bdd::global
 pub const rstest_bdd::global::STEP_LIBRARY: rstest_bdd::StepLibraryId
-pub mod rstest_bdd::localization
-pub enum rstest_bdd::localization::LocalizationError
-pub rstest_bdd::localization::LocalizationError::Loader(i18n_embed::I18nEmbedError)
-pub rstest_bdd::localization::LocalizationError::Poisoned
-impl core::convert::From<i18n_embed::I18nEmbedError> for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::from(i18n_embed::I18nEmbedError) -> Self
-impl core::error::Error for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
-impl core::fmt::Debug for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::fmt::Display for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for rstest_bdd::localization::LocalizationError
-impl core::marker::Send for rstest_bdd::localization::LocalizationError
-impl core::marker::Sync for rstest_bdd::localization::LocalizationError
-impl core::marker::Unpin for rstest_bdd::localization::LocalizationError
-impl core::marker::UnsafeUnpin for rstest_bdd::localization::LocalizationError
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::localization::LocalizationError
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::localization::LocalizationError
-impl<T, U> core::convert::Into<U> for rstest_bdd::localization::LocalizationError where U: core::convert::From<T>
-pub fn rstest_bdd::localization::LocalizationError::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::localization::LocalizationError where U: core::convert::Into<T>
-pub type rstest_bdd::localization::LocalizationError::Error = core::convert::Infallible
-pub fn rstest_bdd::localization::LocalizationError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::localization::LocalizationError where U: core::convert::TryFrom<T>
-pub type rstest_bdd::localization::LocalizationError::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::localization::LocalizationError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> alloc::string::ToString for rstest_bdd::localization::LocalizationError where T: core::fmt::Display + ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::to_string(&self) -> alloc::string::String
-impl<T> core::any::Any for rstest_bdd::localization::LocalizationError where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::localization::LocalizationError where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::localization::LocalizationError where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::from(T) -> T
-impl<T> tracing::instrument::Instrument for rstest_bdd::localization::LocalizationError
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::localization::LocalizationError
-impl<T> typenum::type_operators::Same for rstest_bdd::localization::LocalizationError
-pub type rstest_bdd::localization::LocalizationError::Output = T
-pub struct rstest_bdd::localization::Localizations
-impl rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::get(&str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::iter() -> impl core::iter::traits::iterator::Iterator<Item = alloc::borrow::Cow<'static, str>> + 'static
-impl rust_embed::RustEmbed for rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::get(&str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::iter() -> rust_embed::Filenames
-impl core::marker::Freeze for rstest_bdd::localization::Localizations
-impl core::marker::Send for rstest_bdd::localization::Localizations
-impl core::marker::Sync for rstest_bdd::localization::Localizations
-impl core::marker::Unpin for rstest_bdd::localization::Localizations
-impl core::marker::UnsafeUnpin for rstest_bdd::localization::Localizations
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::localization::Localizations
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::localization::Localizations
-impl<T, U> core::convert::Into<U> for rstest_bdd::localization::Localizations where U: core::convert::From<T>
-pub fn rstest_bdd::localization::Localizations::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::localization::Localizations where U: core::convert::Into<T>
-pub type rstest_bdd::localization::Localizations::Error = core::convert::Infallible
-pub fn rstest_bdd::localization::Localizations::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::localization::Localizations where U: core::convert::TryFrom<T>
-pub type rstest_bdd::localization::Localizations::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::localization::Localizations::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> core::any::Any for rstest_bdd::localization::Localizations where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::localization::Localizations where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::localization::Localizations where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::from(T) -> T
-impl<T> i18n_embed::assets::I18nAssets for rstest_bdd::localization::Localizations where T: rust_embed::RustEmbed
-pub fn rstest_bdd::localization::Localizations::filenames_iter(&self) -> alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>
-pub fn rstest_bdd::localization::Localizations::get_files(&self, &str) -> alloc::vec::Vec<alloc::borrow::Cow<'_, [u8]>>
-pub fn rstest_bdd::localization::Localizations::subscribe_changed(&self, alloc::sync::Arc<(dyn core::ops::function::Fn() + core::marker::Send + core::marker::Sync)>) -> core::result::Result<alloc::boxed::Box<(dyn i18n_embed::assets::Watcher + core::marker::Send + core::marker::Sync)>, i18n_embed::I18nEmbedError>
-impl<T> rust_embed::DynRustEmbed for rstest_bdd::localization::Localizations where T: rust_embed::RustEmbed
-pub fn rstest_bdd::localization::Localizations::get(&self, &str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::names(&self) -> alloc::vec::Vec<alloc::borrow::Cow<'static, str>>
-impl<T> tracing::instrument::Instrument for rstest_bdd::localization::Localizations
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::localization::Localizations
-impl<T> typenum::type_operators::Same for rstest_bdd::localization::Localizations
-pub type rstest_bdd::localization::Localizations::Output = T
-pub struct rstest_bdd::localization::ScopedLocalization
-impl rstest_bdd::localization::ScopedLocalization
-pub fn rstest_bdd::localization::ScopedLocalization::new(&[unic_langid_impl::LanguageIdentifier]) -> core::result::Result<Self, rstest_bdd::localization::LocalizationError>
-impl core::ops::drop::Drop for rstest_bdd::localization::ScopedLocalization
-pub fn rstest_bdd::localization::ScopedLocalization::drop(&mut self)
-impl !core::marker::Freeze for rstest_bdd::localization::ScopedLocalization
-impl core::marker::Send for rstest_bdd::localization::ScopedLocalization
-impl core::marker::Sync for rstest_bdd::localization::ScopedLocalization
-impl core::marker::Unpin for rstest_bdd::localization::ScopedLocalization
-impl core::marker::UnsafeUnpin for rstest_bdd::localization::ScopedLocalization
-impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::localization::ScopedLocalization
-impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd::localization::ScopedLocalization
-impl<T, U> core::convert::Into<U> for rstest_bdd::localization::ScopedLocalization where U: core::convert::From<T>
-pub fn rstest_bdd::localization::ScopedLocalization::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::localization::ScopedLocalization where U: core::convert::Into<T>
-pub type rstest_bdd::localization::ScopedLocalization::Error = core::convert::Infallible
-pub fn rstest_bdd::localization::ScopedLocalization::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::localization::ScopedLocalization where U: core::convert::TryFrom<T>
-pub type rstest_bdd::localization::ScopedLocalization::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::localization::ScopedLocalization::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> core::any::Any for rstest_bdd::localization::ScopedLocalization where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::localization::ScopedLocalization::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::localization::ScopedLocalization where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::ScopedLocalization::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::localization::ScopedLocalization where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::ScopedLocalization::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::localization::ScopedLocalization
-pub fn rstest_bdd::localization::ScopedLocalization::from(T) -> T
-impl<T> tracing::instrument::Instrument for rstest_bdd::localization::ScopedLocalization
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::localization::ScopedLocalization
-impl<T> typenum::type_operators::Same for rstest_bdd::localization::ScopedLocalization
-pub type rstest_bdd::localization::ScopedLocalization::Output = T
-pub fn rstest_bdd::localization::current_languages() -> core::result::Result<alloc::vec::Vec<unic_langid_impl::LanguageIdentifier>, rstest_bdd::localization::LocalizationError>
-pub fn rstest_bdd::localization::install_localization_loader(i18n_embed::fluent::FluentLanguageLoader) -> core::result::Result<(), rstest_bdd::localization::LocalizationError>
-pub fn rstest_bdd::localization::message(&str) -> alloc::string::String
-pub fn rstest_bdd::localization::message_with_args<F>(&str, F) -> alloc::string::String where F: core::ops::function::FnOnce(&mut fluent_bundle::args::FluentArgs<'static>)
-pub fn rstest_bdd::localization::select_localizations(&[unic_langid_impl::LanguageIdentifier]) -> core::result::Result<alloc::vec::Vec<unic_langid_impl::LanguageIdentifier>, rstest_bdd::localization::LocalizationError>
-pub fn rstest_bdd::localization::strip_directional_isolates(&str) -> alloc::string::String
 pub mod rstest_bdd::panic_support
+pub use rstest_bdd::panic_support::panic_message
 pub struct rstest_bdd::panic_support::CatchUnwindFuture<F>(_)
 impl<F> rstest_bdd::panic_support::CatchUnwindFuture<F>
 pub fn rstest_bdd::panic_support::CatchUnwindFuture<F>::new(F) -> Self
@@ -800,7 +689,6 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::panic_support::Catch
 impl<T> typenum::type_operators::Same for rstest_bdd::panic_support::CatchUnwindFuture<F>
 pub type rstest_bdd::panic_support::CatchUnwindFuture<F>::Output = T
 pub fn rstest_bdd::panic_support::catch_unwind_future<F>(F) -> rstest_bdd::panic_support::CatchUnwindFuture<F> where F: core::future::future::Future
-pub fn rstest_bdd::panic_support::panic_message(&(dyn core::any::Any + core::marker::Send)) -> alloc::string::String
 pub mod rstest_bdd::prelude
 pub use rstest_bdd::prelude::ScenarioState
 pub use rstest_bdd::prelude::StepArgs
@@ -822,6 +710,8 @@ pub rstest_bdd::prelude::StepError::PanicError
 pub rstest_bdd::prelude::StepError::PanicError::function: alloc::string::String
 pub rstest_bdd::prelude::StepError::PanicError::message: alloc::string::String
 pub rstest_bdd::prelude::StepError::PanicError::pattern: alloc::string::String
+pub rstest_bdd::prelude::StepError::Skipped
+pub rstest_bdd::prelude::StepError::Skipped::message: core::option::Option<alloc::string::String>
 impl rstest_bdd::StepError
 pub fn rstest_bdd::StepError::format_with_loader(&self, &i18n_embed::fluent::FluentLanguageLoader) -> alloc::string::String
 impl core::clone::Clone for rstest_bdd::StepError
@@ -920,6 +810,9 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::state::Slot<T>
 impl<T> typenum::type_operators::Same for rstest_bdd::state::Slot<T>
 pub type rstest_bdd::state::Slot<T>::Output = T
 pub struct rstest_bdd::prelude::StepContext<'a>
+impl rstest_bdd::StepContext<'_>
+pub fn rstest_bdd::StepContext<'_>::insert_step_return(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
+pub fn rstest_bdd::StepContext<'_>::insert_value(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
 impl<'a> rstest_bdd::StepContext<'a>
 pub fn rstest_bdd::StepContext<'a>::available_fixtures(&self) -> impl core::iter::traits::iterator::Iterator<Item = &'static str> + '_
 pub fn rstest_bdd::StepContext<'a>::borrow_mut<'b, T: core::any::Any>(&'b self, &str) -> core::option::Option<rstest_bdd::FixtureRefMut<'b, T>> where 'a: 'b
@@ -927,7 +820,6 @@ pub fn rstest_bdd::StepContext<'a>::borrow_ref<'b, T: core::any::Any>(&'b self, 
 pub fn rstest_bdd::StepContext<'a>::get<T: core::any::Any>(&'a self, &str) -> core::option::Option<&'a T>
 pub fn rstest_bdd::StepContext<'a>::insert<T: core::any::Any>(&mut self, &'static str, &'a T)
 pub fn rstest_bdd::StepContext<'a>::insert_owned<T: core::any::Any>(&mut self, &'static str, &'a core::cell::RefCell<alloc::boxed::Box<dyn core::any::Any>>)
-pub fn rstest_bdd::StepContext<'a>::insert_value(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
 pub fn rstest_bdd::StepContext<'a>::owned_cell<T: core::any::Any>(T) -> core::cell::RefCell<alloc::boxed::Box<dyn core::any::Any>>
 pub fn rstest_bdd::StepContext<'a>::try_borrow<'b, T: core::any::Any>(&'b self, &str) -> core::result::Result<rstest_bdd::FixtureRef<'b, T>, rstest_bdd::FixtureBorrowError> where 'a: 'b
 pub fn rstest_bdd::StepContext<'a>::try_borrow_mut<'b, T: core::any::Any>(&'b self, &str) -> core::result::Result<rstest_bdd::FixtureRefMut<'b, T>, rstest_bdd::FixtureBorrowError> where 'a: 'b
@@ -1190,6 +1082,8 @@ pub fn rstest_bdd::reporting::SkippedScenario::allow_skipped(&self) -> bool
 pub fn rstest_bdd::reporting::SkippedScenario::forced_failure(&self) -> bool
 pub fn rstest_bdd::reporting::SkippedScenario::message(&self) -> core::option::Option<&str>
 pub fn rstest_bdd::reporting::SkippedScenario::new(core::option::Option<alloc::string::String>, bool, bool) -> Self
+pub const fn rstest_bdd::reporting::SkippedScenario::terminal_line(&self) -> core::option::Option<u32>
+pub const fn rstest_bdd::reporting::SkippedScenario::with_terminal_line(self, core::option::Option<u32>) -> Self
 impl core::clone::Clone for rstest_bdd::reporting::SkippedScenario
 pub fn rstest_bdd::reporting::SkippedScenario::clone(&self) -> rstest_bdd::reporting::SkippedScenario
 impl core::cmp::Eq for rstest_bdd::reporting::SkippedScenario
@@ -1352,67 +1246,6 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::runner::FailureSite
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::runner::FailureSite
 impl<T> typenum::type_operators::Same for rstest_bdd::runner::FailureSite
 pub type rstest_bdd::runner::FailureSite::Output = T
-#[non_exhaustive] pub enum rstest_bdd::runner::ScenarioFailure
-pub rstest_bdd::runner::ScenarioFailure::EmptyPlan
-pub rstest_bdd::runner::ScenarioFailure::ForcedSkip(rstest_bdd::runner::ScenarioSkip)
-pub rstest_bdd::runner::ScenarioFailure::Step
-pub rstest_bdd::runner::ScenarioFailure::Step::error: rstest_bdd::ExecutionError
-pub rstest_bdd::runner::ScenarioFailure::Step::index: usize
-impl rstest_bdd::runner::ScenarioFailure
-pub const fn rstest_bdd::runner::ScenarioFailure::error(&self) -> core::option::Option<&rstest_bdd::ExecutionError>
-pub fn rstest_bdd::runner::ScenarioFailure::site(&self) -> rstest_bdd::runner::FailureSite
-impl core::clone::Clone for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::clone(&self) -> rstest_bdd::runner::ScenarioFailure
-impl core::cmp::Eq for rstest_bdd::runner::ScenarioFailure
-impl core::cmp::PartialEq for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::eq(&self, &rstest_bdd::runner::ScenarioFailure) -> bool
-impl core::error::Error for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
-impl core::fmt::Debug for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::fmt::Display for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for rstest_bdd::runner::ScenarioFailure
-impl core::marker::Freeze for rstest_bdd::runner::ScenarioFailure
-impl core::marker::Send for rstest_bdd::runner::ScenarioFailure
-impl core::marker::Sync for rstest_bdd::runner::ScenarioFailure
-impl core::marker::Unpin for rstest_bdd::runner::ScenarioFailure
-impl core::marker::UnsafeUnpin for rstest_bdd::runner::ScenarioFailure
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::runner::ScenarioFailure
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::runner::ScenarioFailure
-impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::runner::ScenarioFailure where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
-pub fn rstest_bdd::runner::ScenarioFailure::equivalent(&self, &K) -> bool
-impl<T, U> core::convert::Into<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::From<T>
-pub fn rstest_bdd::runner::ScenarioFailure::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::Into<T>
-pub type rstest_bdd::runner::ScenarioFailure::Error = core::convert::Infallible
-pub fn rstest_bdd::runner::ScenarioFailure::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::TryFrom<T>
-pub type rstest_bdd::runner::ScenarioFailure::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::runner::ScenarioFailure::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> alloc::borrow::ToOwned for rstest_bdd::runner::ScenarioFailure where T: core::clone::Clone
-pub type rstest_bdd::runner::ScenarioFailure::Owned = T
-pub fn rstest_bdd::runner::ScenarioFailure::clone_into(&self, &mut T)
-pub fn rstest_bdd::runner::ScenarioFailure::to_owned(&self) -> T
-impl<T> alloc::string::ToString for rstest_bdd::runner::ScenarioFailure where T: core::fmt::Display + ?core::marker::Sized
-pub fn rstest_bdd::runner::ScenarioFailure::to_string(&self) -> alloc::string::String
-impl<T> core::any::Any for rstest_bdd::runner::ScenarioFailure where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::runner::ScenarioFailure::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::runner::ScenarioFailure where T: ?core::marker::Sized
-pub fn rstest_bdd::runner::ScenarioFailure::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::runner::ScenarioFailure where T: ?core::marker::Sized
-pub fn rstest_bdd::runner::ScenarioFailure::borrow_mut(&mut self) -> &mut T
-impl<T> core::clone::CloneToUninit for rstest_bdd::runner::ScenarioFailure where T: core::clone::Clone
-pub unsafe fn rstest_bdd::runner::ScenarioFailure::clone_to_uninit(&self, *mut u8)
-impl<T> core::convert::From<T> for rstest_bdd::runner::ScenarioFailure
-pub fn rstest_bdd::runner::ScenarioFailure::from(T) -> T
-impl<T> fluent_bundle::types::AnyEq for rstest_bdd::runner::ScenarioFailure where T: core::any::Any + core::cmp::PartialEq
-pub fn rstest_bdd::runner::ScenarioFailure::as_any(&self) -> &(dyn core::any::Any + 'static)
-pub fn rstest_bdd::runner::ScenarioFailure::equals(&self, &(dyn core::any::Any + 'static)) -> bool
-impl<T> tracing::instrument::Instrument for rstest_bdd::runner::ScenarioFailure
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::runner::ScenarioFailure
-impl<T> typenum::type_operators::Same for rstest_bdd::runner::ScenarioFailure
-pub type rstest_bdd::runner::ScenarioFailure::Output = T
 #[non_exhaustive] pub enum rstest_bdd::runner::ScenarioStatus
 pub rstest_bdd::runner::ScenarioStatus::Failed
 pub rstest_bdd::runner::ScenarioStatus::Passed
@@ -1678,11 +1511,73 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::runner::NoHooks
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::runner::NoHooks
 impl<T> typenum::type_operators::Same for rstest_bdd::runner::NoHooks
 pub type rstest_bdd::runner::NoHooks::Output = T
+pub struct rstest_bdd::runner::ScenarioFailure
+impl rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::error(&self) -> core::option::Option<&rstest_bdd::ExecutionError>
+pub const fn rstest_bdd::runner::ScenarioFailure::scenario_line(&self) -> core::option::Option<u32>
+pub fn rstest_bdd::runner::ScenarioFailure::scenario_path(&self) -> &str
+pub fn rstest_bdd::runner::ScenarioFailure::site(&self) -> rstest_bdd::runner::FailureSite
+pub fn rstest_bdd::runner::ScenarioFailure::skip(&self) -> core::option::Option<&rstest_bdd::runner::ScenarioSkip>
+pub fn rstest_bdd::runner::ScenarioFailure::step_source(&self) -> core::option::Option<&rstest_bdd::runner::SourceLocation>
+impl core::clone::Clone for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::clone(&self) -> rstest_bdd::runner::ScenarioFailure
+impl core::cmp::Eq for rstest_bdd::runner::ScenarioFailure
+impl core::cmp::PartialEq for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::eq(&self, &rstest_bdd::runner::ScenarioFailure) -> bool
+impl core::error::Error for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd::runner::ScenarioFailure
+impl core::marker::Freeze for rstest_bdd::runner::ScenarioFailure
+impl core::marker::Send for rstest_bdd::runner::ScenarioFailure
+impl core::marker::Sync for rstest_bdd::runner::ScenarioFailure
+impl core::marker::Unpin for rstest_bdd::runner::ScenarioFailure
+impl core::marker::UnsafeUnpin for rstest_bdd::runner::ScenarioFailure
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::runner::ScenarioFailure
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::runner::ScenarioFailure
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::runner::ScenarioFailure where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::runner::ScenarioFailure::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::From<T>
+pub fn rstest_bdd::runner::ScenarioFailure::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::Into<T>
+pub type rstest_bdd::runner::ScenarioFailure::Error = core::convert::Infallible
+pub fn rstest_bdd::runner::ScenarioFailure::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::runner::ScenarioFailure where U: core::convert::TryFrom<T>
+pub type rstest_bdd::runner::ScenarioFailure::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::runner::ScenarioFailure::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::runner::ScenarioFailure where T: core::clone::Clone
+pub type rstest_bdd::runner::ScenarioFailure::Owned = T
+pub fn rstest_bdd::runner::ScenarioFailure::clone_into(&self, &mut T)
+pub fn rstest_bdd::runner::ScenarioFailure::to_owned(&self) -> T
+impl<T> alloc::string::ToString for rstest_bdd::runner::ScenarioFailure where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd::runner::ScenarioFailure::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd::runner::ScenarioFailure where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::runner::ScenarioFailure::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::runner::ScenarioFailure where T: ?core::marker::Sized
+pub fn rstest_bdd::runner::ScenarioFailure::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::runner::ScenarioFailure where T: ?core::marker::Sized
+pub fn rstest_bdd::runner::ScenarioFailure::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::runner::ScenarioFailure where T: core::clone::Clone
+pub unsafe fn rstest_bdd::runner::ScenarioFailure::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::runner::ScenarioFailure
+pub fn rstest_bdd::runner::ScenarioFailure::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::runner::ScenarioFailure where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::runner::ScenarioFailure::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::runner::ScenarioFailure::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::runner::ScenarioFailure
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::runner::ScenarioFailure
+impl<T> typenum::type_operators::Same for rstest_bdd::runner::ScenarioFailure
+pub type rstest_bdd::runner::ScenarioFailure::Output = T
 pub struct rstest_bdd::runner::ScenarioOutcome
 impl rstest_bdd::runner::ScenarioOutcome
 pub const fn rstest_bdd::runner::ScenarioOutcome::failure(&self) -> core::option::Option<&rstest_bdd::runner::ScenarioFailure>
 pub fn rstest_bdd::runner::ScenarioOutcome::into_harness_result(self) -> core::result::Result<(), rstest_bdd::runner::ScenarioFailure>
 pub const fn rstest_bdd::runner::ScenarioOutcome::is_passed(&self) -> bool
+pub const fn rstest_bdd::runner::ScenarioOutcome::scenario_line(&self) -> core::option::Option<u32>
+pub fn rstest_bdd::runner::ScenarioOutcome::scenario_path(&self) -> &str
 pub const fn rstest_bdd::runner::ScenarioOutcome::skip(&self) -> core::option::Option<&rstest_bdd::runner::ScenarioSkip>
 pub const fn rstest_bdd::runner::ScenarioOutcome::status(&self) -> rstest_bdd::runner::ScenarioStatus
 pub fn rstest_bdd::runner::ScenarioOutcome::steps(&self) -> &[rstest_bdd::runner::StepOutcome]
@@ -2343,7 +2238,6 @@ pub macro rstest_bdd::assert_scenario_skipped!
 pub macro rstest_bdd::assert_step_err!
 pub macro rstest_bdd::assert_step_ok!
 pub macro rstest_bdd::assert_step_skipped!
-pub macro rstest_bdd::panic_localized!
 pub macro rstest_bdd::skip!
 pub macro rstest_bdd::step!
 #[non_exhaustive] pub enum rstest_bdd::ExecutionError
@@ -2520,46 +2414,6 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::InsertOutcome
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::InsertOutcome
 impl<T> typenum::type_operators::Same for rstest_bdd::InsertOutcome
 pub type rstest_bdd::InsertOutcome::Output = T
-pub enum rstest_bdd::LocalizationError
-pub rstest_bdd::LocalizationError::Loader(i18n_embed::I18nEmbedError)
-pub rstest_bdd::LocalizationError::Poisoned
-impl core::convert::From<i18n_embed::I18nEmbedError> for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::from(i18n_embed::I18nEmbedError) -> Self
-impl core::error::Error for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
-impl core::fmt::Debug for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::fmt::Display for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for rstest_bdd::localization::LocalizationError
-impl core::marker::Send for rstest_bdd::localization::LocalizationError
-impl core::marker::Sync for rstest_bdd::localization::LocalizationError
-impl core::marker::Unpin for rstest_bdd::localization::LocalizationError
-impl core::marker::UnsafeUnpin for rstest_bdd::localization::LocalizationError
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::localization::LocalizationError
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::localization::LocalizationError
-impl<T, U> core::convert::Into<U> for rstest_bdd::localization::LocalizationError where U: core::convert::From<T>
-pub fn rstest_bdd::localization::LocalizationError::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::localization::LocalizationError where U: core::convert::Into<T>
-pub type rstest_bdd::localization::LocalizationError::Error = core::convert::Infallible
-pub fn rstest_bdd::localization::LocalizationError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::localization::LocalizationError where U: core::convert::TryFrom<T>
-pub type rstest_bdd::localization::LocalizationError::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::localization::LocalizationError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> alloc::string::ToString for rstest_bdd::localization::LocalizationError where T: core::fmt::Display + ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::to_string(&self) -> alloc::string::String
-impl<T> core::any::Any for rstest_bdd::localization::LocalizationError where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::localization::LocalizationError where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::localization::LocalizationError where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::LocalizationError::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::localization::LocalizationError
-pub fn rstest_bdd::localization::LocalizationError::from(T) -> T
-impl<T> tracing::instrument::Instrument for rstest_bdd::localization::LocalizationError
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::localization::LocalizationError
-impl<T> typenum::type_operators::Same for rstest_bdd::localization::LocalizationError
-pub type rstest_bdd::localization::LocalizationError::Output = T
 #[non_exhaustive] pub enum rstest_bdd::PlaceholderError
 pub rstest_bdd::PlaceholderError::InvalidPattern(alloc::string::String)
 pub rstest_bdd::PlaceholderError::InvalidPlaceholder(alloc::string::String)
@@ -2630,6 +2484,8 @@ pub rstest_bdd::StepError::PanicError
 pub rstest_bdd::StepError::PanicError::function: alloc::string::String
 pub rstest_bdd::StepError::PanicError::message: alloc::string::String
 pub rstest_bdd::StepError::PanicError::pattern: alloc::string::String
+pub rstest_bdd::StepError::Skipped
+pub rstest_bdd::StepError::Skipped::message: core::option::Option<alloc::string::String>
 impl rstest_bdd::StepError
 pub fn rstest_bdd::StepError::format_with_loader(&self, &i18n_embed::fluent::FluentLanguageLoader) -> alloc::string::String
 impl core::clone::Clone for rstest_bdd::StepError
@@ -3011,47 +2867,6 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::FixtureRequirement
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::FixtureRequirement
 impl<T> typenum::type_operators::Same for rstest_bdd::FixtureRequirement
 pub type rstest_bdd::FixtureRequirement::Output = T
-pub struct rstest_bdd::Localizations
-impl rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::get(&str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::iter() -> impl core::iter::traits::iterator::Iterator<Item = alloc::borrow::Cow<'static, str>> + 'static
-impl rust_embed::RustEmbed for rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::get(&str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::iter() -> rust_embed::Filenames
-impl core::marker::Freeze for rstest_bdd::localization::Localizations
-impl core::marker::Send for rstest_bdd::localization::Localizations
-impl core::marker::Sync for rstest_bdd::localization::Localizations
-impl core::marker::Unpin for rstest_bdd::localization::Localizations
-impl core::marker::UnsafeUnpin for rstest_bdd::localization::Localizations
-impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::localization::Localizations
-impl core::panic::unwind_safe::UnwindSafe for rstest_bdd::localization::Localizations
-impl<T, U> core::convert::Into<U> for rstest_bdd::localization::Localizations where U: core::convert::From<T>
-pub fn rstest_bdd::localization::Localizations::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::localization::Localizations where U: core::convert::Into<T>
-pub type rstest_bdd::localization::Localizations::Error = core::convert::Infallible
-pub fn rstest_bdd::localization::Localizations::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::localization::Localizations where U: core::convert::TryFrom<T>
-pub type rstest_bdd::localization::Localizations::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::localization::Localizations::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> core::any::Any for rstest_bdd::localization::Localizations where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::localization::Localizations where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::localization::Localizations where T: ?core::marker::Sized
-pub fn rstest_bdd::localization::Localizations::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::localization::Localizations
-pub fn rstest_bdd::localization::Localizations::from(T) -> T
-impl<T> i18n_embed::assets::I18nAssets for rstest_bdd::localization::Localizations where T: rust_embed::RustEmbed
-pub fn rstest_bdd::localization::Localizations::filenames_iter(&self) -> alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>
-pub fn rstest_bdd::localization::Localizations::get_files(&self, &str) -> alloc::vec::Vec<alloc::borrow::Cow<'_, [u8]>>
-pub fn rstest_bdd::localization::Localizations::subscribe_changed(&self, alloc::sync::Arc<(dyn core::ops::function::Fn() + core::marker::Send + core::marker::Sync)>) -> core::result::Result<alloc::boxed::Box<(dyn i18n_embed::assets::Watcher + core::marker::Send + core::marker::Sync)>, i18n_embed::I18nEmbedError>
-impl<T> rust_embed::DynRustEmbed for rstest_bdd::localization::Localizations where T: rust_embed::RustEmbed
-pub fn rstest_bdd::localization::Localizations::get(&self, &str) -> core::option::Option<rust_embed_utils::EmbeddedFile>
-pub fn rstest_bdd::localization::Localizations::names(&self) -> alloc::vec::Vec<alloc::borrow::Cow<'static, str>>
-impl<T> tracing::instrument::Instrument for rstest_bdd::localization::Localizations
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::localization::Localizations
-impl<T> typenum::type_operators::Same for rstest_bdd::localization::Localizations
-pub type rstest_bdd::localization::Localizations::Output = T
 pub struct rstest_bdd::MissingFixtureDiagnostic
 pub rstest_bdd::MissingFixtureDiagnostic::name: &'static str
 pub rstest_bdd::MissingFixtureDiagnostic::ty: &'static str
@@ -3507,6 +3322,9 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::step_args::StepCaptu
 impl<T> typenum::type_operators::Same for rstest_bdd::step_args::StepCapture
 pub type rstest_bdd::step_args::StepCapture::Output = T
 pub struct rstest_bdd::StepContext<'a>
+impl rstest_bdd::StepContext<'_>
+pub fn rstest_bdd::StepContext<'_>::insert_step_return(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
+pub fn rstest_bdd::StepContext<'_>::insert_value(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
 impl<'a> rstest_bdd::StepContext<'a>
 pub fn rstest_bdd::StepContext<'a>::available_fixtures(&self) -> impl core::iter::traits::iterator::Iterator<Item = &'static str> + '_
 pub fn rstest_bdd::StepContext<'a>::borrow_mut<'b, T: core::any::Any>(&'b self, &str) -> core::option::Option<rstest_bdd::FixtureRefMut<'b, T>> where 'a: 'b
@@ -3514,7 +3332,6 @@ pub fn rstest_bdd::StepContext<'a>::borrow_ref<'b, T: core::any::Any>(&'b self, 
 pub fn rstest_bdd::StepContext<'a>::get<T: core::any::Any>(&'a self, &str) -> core::option::Option<&'a T>
 pub fn rstest_bdd::StepContext<'a>::insert<T: core::any::Any>(&mut self, &'static str, &'a T)
 pub fn rstest_bdd::StepContext<'a>::insert_owned<T: core::any::Any>(&mut self, &'static str, &'a core::cell::RefCell<alloc::boxed::Box<dyn core::any::Any>>)
-pub fn rstest_bdd::StepContext<'a>::insert_value(&mut self, alloc::boxed::Box<dyn core::any::Any>) -> rstest_bdd::InsertOutcome
 pub fn rstest_bdd::StepContext<'a>::owned_cell<T: core::any::Any>(T) -> core::cell::RefCell<alloc::boxed::Box<dyn core::any::Any>>
 pub fn rstest_bdd::StepContext<'a>::try_borrow<'b, T: core::any::Any>(&'b self, &str) -> core::result::Result<rstest_bdd::FixtureRef<'b, T>, rstest_bdd::FixtureBorrowError> where 'a: 'b
 pub fn rstest_bdd::StepContext<'a>::try_borrow_mut<'b, T: core::any::Any>(&'b self, &str) -> core::result::Result<rstest_bdd::FixtureRefMut<'b, T>, rstest_bdd::FixtureBorrowError> where 'a: 'b
@@ -3893,7 +3710,6 @@ pub const rstest_bdd::StepArgs::FIELD_COUNT: usize
 pub const rstest_bdd::StepArgs::FIELD_NAMES: &'static [&'static str]
 pub fn rstest_bdd::StepArgs::from_captures(alloc::vec::Vec<alloc::string::String>) -> core::result::Result<Self, rstest_bdd::step_args::StepArgsError>
 pub fn rstest_bdd::StepArgs::from_named_captures(alloc::vec::Vec<rstest_bdd::step_args::StepCapture>) -> core::result::Result<Self, rstest_bdd::step_args::StepArgsError>
-pub fn rstest_bdd::current_languages() -> core::result::Result<alloc::vec::Vec<unic_langid_impl::LanguageIdentifier>, rstest_bdd::localization::LocalizationError>
 pub const fn rstest_bdd::diagnostics_enabled() -> bool
 pub fn rstest_bdd::dump_registry() -> serde_json::error::Result<alloc::string::String>
 pub fn rstest_bdd::duplicate_steps() -> alloc::vec::Vec<alloc::vec::Vec<&'static rstest_bdd::Step>>
@@ -3905,14 +3721,12 @@ pub fn rstest_bdd::find_step_with_metadata(rstest_bdd_patterns::keyword::StepKey
 pub fn rstest_bdd::find_step_with_metadata_in_scope(rstest_bdd::StepScope, rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::StepText<'_>) -> core::result::Result<core::option::Option<&'static rstest_bdd::Step>, rstest_bdd::StepLookupError>
 pub fn rstest_bdd::find_step_with_mode(rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::StepText<'_>) -> core::result::Result<core::option::Option<&'static rstest_bdd::Step>, rstest_bdd::StepLookupError>
 pub const fn rstest_bdd::greet() -> &'static str
-pub fn rstest_bdd::install_localization_loader(i18n_embed::fluent::FluentLanguageLoader) -> core::result::Result<(), rstest_bdd::localization::LocalizationError>
 pub fn rstest_bdd::lookup_step(rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::PatternStr<'_>) -> core::result::Result<core::option::Option<rstest_bdd::StepFn>, rstest_bdd::StepLookupError>
 pub fn rstest_bdd::lookup_step_async(rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::PatternStr<'_>) -> core::result::Result<core::option::Option<rstest_bdd::AsyncStepFn>, rstest_bdd::StepLookupError>
 pub fn rstest_bdd::lookup_step_async_with_mode(rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::PatternStr<'_>) -> core::result::Result<core::option::Option<(rstest_bdd::AsyncStepFn, rstest_bdd::StepExecutionMode)>, rstest_bdd::StepLookupError>
 pub fn rstest_bdd::lookup_step_with_metadata(rstest_bdd_patterns::keyword::StepKeyword, rstest_bdd::PatternStr<'_>) -> core::result::Result<core::option::Option<rstest_bdd::ResolvedStep>, rstest_bdd::StepLookupError>
-pub fn rstest_bdd::panic_message(&(dyn core::any::Any + core::marker::Send)) -> alloc::string::String
 pub fn rstest_bdd::record_bypassed_steps<'a, I>(rstest_bdd::BypassedScenario<'_>, I) where I: core::iter::traits::collect::IntoIterator<Item = (rstest_bdd_patterns::keyword::StepKeyword, &'a str)>
-pub fn rstest_bdd::select_localizations(&[unic_langid_impl::LanguageIdentifier]) -> core::result::Result<alloc::vec::Vec<unic_langid_impl::LanguageIdentifier>, rstest_bdd::localization::LocalizationError>
+pub fn rstest_bdd::skipped<T>(impl core::convert::Into<alloc::string::String>) -> rstest_bdd::StepResult<T>
 pub fn rstest_bdd::unused_steps() -> alloc::vec::Vec<&'static rstest_bdd::Step>
 pub type rstest_bdd::AsyncStepFn = for<'ctx, 'fixtures> fn(&'ctx mut rstest_bdd::StepContext<'fixtures>, &'ctx str, core::option::Option<&'ctx str>, core::option::Option<&'ctx [&'ctx [&'ctx str]]>) -> rstest_bdd::StepFuture<'ctx>
 pub type rstest_bdd::StepCtx<'ctx, 'fixtures> = &'ctx mut rstest_bdd::StepContext<'fixtures>
