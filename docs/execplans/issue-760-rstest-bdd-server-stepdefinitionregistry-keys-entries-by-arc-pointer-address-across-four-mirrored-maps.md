@@ -189,13 +189,16 @@ policy requires.
   child in `make test` was killed at its documented 1500-second bound. That is
   an environment bound, not an assertion failure in this change; the remedy is
   a warm fixture build and an unchanged gate re-run.
-- The remaining environmental failure is
+- A historical environmental failure was
   `cargo-bdd::cli::preparation::ownership::the_declaration_covers_the_fixtures_workspace_dependencies`.
   Its `cargo metadata` and closure queries take the shared package-cache lock
   and are bounded at 119 and 17 seconds respectively; other agents held that
-  lock continuously, so the queries were killed before they ran. The test's own
-  documentation names this "busy cache" failure mode. The test passed in
-  earlier gate attempts when the lock was momentarily free.
+  lock continuously, so the queries were killed before they ran. That failure
+  was resolved by #1043's graph cache and no longer occurs on this branch. The
+  current failure is different and is the #1072 class:
+  `feature_addition_triggers_rebuild` runs a nested `cargo test` bounded at 300
+  seconds, and on a contended host the compile exceeds that bound. It is not a
+  registry or documentation defect.
 - Fixture graphs warmed unbounded with `cargo` run outside the test, so the
   bounded preparation children become cache hits: `cargo-bdd steps` in
   `crates/cargo-bdd/tests/fixtures/minimal`;
