@@ -24,6 +24,9 @@ mod gherkin_tokens;
 #[path = "helper_tests/wip_paths.rs"]
 mod wip_paths;
 
+#[path = "helper_tests/target_dir.rs"]
+mod target_dir;
+
 fn write_fixture_file(crate_dir: &Dir, path: &Utf8Path, bytes: &[u8], label: &str) {
     if let Some(parent) = path.parent()
         && let Err(error) = crate_dir.create_dir_all(parent.as_std_path())
@@ -370,33 +373,4 @@ fn run_compile_fail_with_normalized_output_test_cases(
         assert!(result.is_err(), "{}", result_message);
         assert!(fixture.actual_path.exists(), "{}", file_message);
     }
-}
-
-/// The spellings a target directory reaches the normalizer in.
-#[rstest]
-#[case::workspace_relative(
-    "target/llvm-cov-target",
-    "$WORKSPACE/target/llvm-cov-target/tests/trybuild",
-    "$WORKSPACE/target/tests/trybuild"
-)]
-#[case::bare_relative(
-    "target/llvm-cov-target",
-    "target/llvm-cov-target/tests/trybuild",
-    "$WORKSPACE/target/tests/trybuild"
-)]
-#[case::absolute(
-    "/home/runner/work/repo/target",
-    "/home/runner/work/repo/target/tests/trybuild",
-    "$WORKSPACE/target/tests/trybuild"
-)]
-fn a_target_directory_folds_to_one_token(
-    #[case] target_dir: &str,
-    #[case] seen: &str,
-    #[case] expected: &str,
-) {
-    assert_eq!(
-        normalize_dir_spelling(seen, target_dir),
-        expected,
-        "the `{target_dir}` spelling must fold to the shared token",
-    );
 }
