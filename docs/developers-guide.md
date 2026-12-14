@@ -1074,13 +1074,16 @@ the pin, so a tool upgrade cannot silently rewrite the surface. The published
 comparison needs registry access; the Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only.
 
-A difference exits `1` and prints a unified diff. A deliberate change is
-recorded in the same pull request with `make update-public-api`; the recording
-diff is the decision. An addition to `rstest_bdd::prelude` must also be noted in
-`docs/CHANGELOG.md` as a possible disambiguation for glob importers. The gate
-exits `2` when it cannot run: bad configuration, a mismatched tool version, an
-empty listing, or a failed listing or registry-backed published diff. A failed
-check never writes.
+A difference makes the script exit `1` and prints a unified diff. A deliberate
+change is recorded in the same pull request with `make update-public-api`; the
+recording diff is the decision. An addition to `rstest_bdd::prelude` must also
+be noted in `docs/CHANGELOG.md` as a possible disambiguation for glob
+importers. The script exits `2` when it cannot run: bad configuration, a
+mismatched tool version, an empty listing, or a failed listing or
+registry-backed published diff. A failed check never writes. Because Make does
+not preserve a recipe's status, `make public-api` exits `2` for either a `1` or
+a `2` from the script; run `scripts/check_public_api.py` directly to tell them
+apart.
 
 The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
 build, the pinned tool binary, and registry access. CI runs it in the Linux

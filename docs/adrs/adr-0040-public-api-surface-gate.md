@@ -129,11 +129,14 @@ the recording; that refresh is itself a reviewed change.
 
 ### The check
 
-`make public-api` runs the gate in check mode. It exits `0` when the recording
-matches and the published comparison ran, `1` when the surface differs from the
-recording, and `2` when the gate could not run: bad configuration, a mismatched
-tool version, an empty listing, or a failed listing or registry-backed
-published diff. A difference prints a unified diff and names
+`make public-api` runs the gate in check mode. The script,
+`scripts/check_public_api.py`, exits `0` when the recording matches and the
+published comparison ran, `1` when the surface differs from the recording, and
+`2` when the gate could not run: bad configuration, a mismatched tool version,
+an empty listing, or a failed listing or registry-backed published diff. GNU
+Make does not preserve a recipe's status, so `make public-api` itself exits `2`
+for either a `1` or a `2` from the script; a caller that needs the distinction
+runs the script directly. A difference prints a unified diff and names
 `make update-public-api`; prelude additions carry the glob-import warning and
 the changelog requirement from the admission bar.
 

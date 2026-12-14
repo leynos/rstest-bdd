@@ -35,11 +35,18 @@ rather than only the change since the last recording.
 
 ## Exit statuses
 
+These are the statuses of `scripts/check_public_api.py`, which
+`make public-api` runs:
+
 | Status | Meaning                                                                                                               |
 | ------ | --------------------------------------------------------------------------------------------------------------------- |
 | `0`    | The surface matches the recording and the published comparison ran.                                                   |
 | `1`    | The surface differs from the recording: an unrecorded API decision.                                                   |
 | `2`    | The gate could not run: bad configuration, wrong tool version, or a failed listing or registry-backed published diff. |
+
+GNU Make does not preserve a recipe's status, so `make public-api` exits `2`
+for either a `1` or a `2` from the script. Run the script directly when the
+distinction matters.
 
 A failed check never writes. Only `make update-public-api` writes the
 recording, and it replaces the file atomically.

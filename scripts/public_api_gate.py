@@ -25,6 +25,7 @@ Exit statuses
 """
 
 import dataclasses
+import os
 import tempfile
 from pathlib import Path
 
@@ -104,19 +105,21 @@ def _recorded_text(generated: str) -> str:
 def _write_atomic(path: Path, text: str) -> None:
     """Replace *path* with *text* without exposing a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w",
-        delete=False,
-        dir=path.parent,
-        encoding="utf-8",
-    ) as temporary:
-        temporary.write(text)
-        temporary_path = Path(temporary.name)
+    temporary_path = _temporary_path(path.parent)
     try:
+        with temporary_path.open("w", encoding="utf-8") as temporary:
+            temporary.write(text)
         temporary_path.replace(path)
     except OSError:
         temporary_path.unlink(missing_ok=True)
         raise
+
+
+def _temporary_path(directory: Path) -> Path:
+    """Create and close an empty temporary file, returning its unique path."""
+    descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    os.close(descriptor)
+    return Path(name)
 
 
 def _record(subject: GateSubject, generated: str) -> GateOutcome:
