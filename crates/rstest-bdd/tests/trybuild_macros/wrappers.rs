@@ -101,8 +101,30 @@ fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
         .and_then(|value| value.into_string().ok())
         .map_or_else(
             || text.to_owned(),
-            |target_dir| text.replace(target_dir.as_str(), "$WORKSPACE/target"),
+            |target_dir| normalize_dir_spelling(text, &target_dir),
         )
+}
+
+/// Rewrite a target directory to the shared `$WORKSPACE/target` token.
+///
+/// Trybuild substitutes its working directory with `$WORKSPACE` before this
+/// runs, and a relative `CARGO_TARGET_DIR` then looks like
+/// `$WORKSPACE/target/llvm-cov-target`, which still contains the bare
+/// relative path. The `$WORKSPACE`-prefixed spelling is therefore replaced
+/// first; rewriting the bare form first would produce
+/// `$WORKSPACE/$WORKSPACE/target` and match no snapshot.
+pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
+    const TOKEN: &str = "$WORKSPACE/target";
+    let relative = target_dir.trim_start_matches("./").trim_end_matches('/');
+    if relative == "target" {
+        return text.to_owned();
+    }
+    // Replace the `$WORKSPACE`-prefixed spelling first; the bare form is a
+    // substring of it, so doing this the other way round would leave the
+    // token doubled. Neither replacement matches the result, so a second
+    // pass over normalised text is a no-op.
+    text.replace(&format!("$WORKSPACE/{relative}"), TOKEN)
+        .replace(target_dir, TOKEN)
 }
 
 fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
