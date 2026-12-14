@@ -852,7 +852,8 @@ The initial implementation delivers the foundational server infrastructure:
 - `lsp` - LSP protocol type facade; re-exports the `lsp-types` revision that
   `async-lsp` provides, so the server speaks one LSP model type family
 - `discovery` - Workspace discovery via `cargo metadata`, feature file
-  enumeration
+  enumeration through the private `DirectoryReader` seam; the pattern's
+  ownership and composition rules live in the developers guide
 - `server` - Server state management and capability declarations
 - `handlers/lifecycle` - LSP `initialize`, `initialized`, and `shutdown`
   handlers
