@@ -124,9 +124,15 @@ and is the right place to record the matching rule for plain parameters.
       changelog, and v0.7.0 migration guide.
 - [x] 2026-12-14: `cargo test -p rstest-bdd-macros --lib --all-features` passes
       (755 tests), including the two new name-selection tests.
-- [ ] 2026-12-14: observe the behavioural test pass and run the commit gates.
-- [ ] 2026-12-14: request CodeRabbit review.
-- [ ] 2026-12-14: push the branch and open a draft pull request.
+- [x] 2026-12-14: `cargo test -p rstest-bdd --test named_step_arguments` passes
+      (3 scenarios: swapped parameters, explicit `#[from]`, and `:string`
+      hint selection). The first attempt failed to compile because two step
+      patterns were equally specific; giving the explicit-`from` step distinct
+      wording resolved it.
+- [ ] 2026-12-14: run the commit gates (`make check-fmt`, `make lint`,
+      `make test`, `make markdownlint`, `make nixie`).
+- [ ] 2026-12-14: request CodeRabbit review and clear concerns.
+- [ ] 2026-12-14: push the branch and open a draft pull request, then merge.
 
 ## Surprises & discoveries
 
