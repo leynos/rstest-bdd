@@ -313,6 +313,25 @@ argument, the wrapper panics with
 `pattern '<pattern>' missing capture for argument '<name>'`, making the
 mismatch explicit.
 
+Plain parameters bind to the placeholder they name, not to the capture
+position. A function may list its step parameters in any order: the wrapper
+reads each placeholder's captured value and type hint by name, then calls the
+function in Rust declaration order. Implicit names ignore one leading
+underscore, so `_count` binds `{count}`; use `#[from(name)]` when the Rust name
+must differ from the placeholder. A parameter whose name matches no placeholder
+is injected as a fixture, as described under
+[Fixtures and implicit injection](#fixtures-and-implicit-injection). Macro
+expansion still fails when a placeholder has no matching parameter, naming the
+placeholders to add or rename.
+
+```rust,no_run
+#[given("{a} then {b}")]
+fn swapped_parameters(b: i32, a: i32) {
+    // `a` receives the first capture and `b` the second, despite the order.
+    assert_eq!((a, b), (1, 2));
+}
+```
+
 For cucumber-rs migration compatibility notes, see
 [Migration and async patterns][migration-async-patterns].
 

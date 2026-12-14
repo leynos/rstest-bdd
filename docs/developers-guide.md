@@ -3367,7 +3367,10 @@ cannot rename an existing feature-level test.
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
 `as_fixture()` and `as_step()` methods expose borrowed, typed views without
 requiring later stages to re-match the enum. `ExtractedArgs` provides the
-corresponding iterators for fixture and step arguments.
+corresponding iterators for fixture and step arguments. An `Arg::Step` records
+the placeholder name claimed during classification; wrapper preparation uses
+that name to select the placeholder's capture position and type hint, while the
+ordered argument list still fixes the call order.
 
 Wrapper-local bindings pair those views with generated identifiers. In
 particular, `BoundFixtureArg` carries a `FixtureArg` and its binding, while

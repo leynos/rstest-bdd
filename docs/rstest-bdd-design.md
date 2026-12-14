@@ -3679,9 +3679,12 @@ macros parse the pattern's `{name}` placeholders up front and inspect the
 parameters of the attached function. Parameters that match a placeholder become
 step arguments; any remaining parameters are treated as fixture requests, with
 an optional `#[from(name)]` attribute allowing the argument name to differ from
-the fixture's. The macro generates a wrapper function taking a `StepContext`
-and registers this wrapper in the step registry. The wrapper retrieves the
-required fixtures from the context and calls the original step function.
+the fixture's. Each step argument reads the capture and type hint belonging to
+the placeholder it matched, so parameter declaration order affects only the
+call order and never selects a capture. The macro generates a wrapper function
+taking a `StepContext` and registers this wrapper in the step registry. The
+wrapper retrieves the required fixtures from the context and calls the original
+step function.
 
 ```mermaid
 sequenceDiagram
@@ -4054,8 +4057,11 @@ guide.
 To streamline step definitions, the macro system infers fixtures by analysing
 the step pattern during expansion. Placeholder names are extracted from the
 pattern string, and any function parameter whose identifier matches a
-placeholder is treated as a typed step argument. Remaining parameters are
-assumed to be fixtures and are looked up in the [`StepContext`] at runtime.
+placeholder is treated as a typed step argument. The wrapper resolves each
+typed step argument's capture position and type hint from the placeholder name
+it matched, so declaration order does not select a capture. Remaining
+parameters are assumed to be fixtures and are looked up in the [`StepContext`]
+at runtime.
 
 When a scenario or step parameter name is converted into an implicit fixture
 key, macro expansion applies the same single-leading-underscore normalization
