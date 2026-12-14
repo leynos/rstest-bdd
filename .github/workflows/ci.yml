@@ -1253,9 +1253,9 @@ jobs:
   # than inside it. The job starts as soon as the classifier reports, needs
   # nothing from `build-test`, and runs on GitHub-hosted compute. It is its own
   # required context, so a failure here blocks merge exactly as it did when the
-  # steps lived in `build-test`. The type check follows the lint in one job
-  # because it reuses the `cargo check` dependency build the lint leaves in
-  # `target`. The tools are the lint's own: the Rust setup, with `uv` for the
+  # steps lived in `build-test`. The type check (`cargo check` and `ty`)
+  # follows the lint in one job so its Cargo half can reuse the dependency build
+  # the lint leaves in `target`. The tools are the lint's own: the Rust setup, with `uv` for the
   # Python linters and `mold` for proc-macro linking, and Whitaker.
   lint:
     name: lint

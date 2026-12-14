@@ -2424,10 +2424,11 @@ the registry and Whitaker caches described in the cache section above. It uses
 no compiler cache: the work is a check-mode build that a hosted runner compiles
 cold, and a hosted run needs no Ubicloud quota.
 
-The type check stays in this job, after the lint, because it reuses the
-`cargo check` dependency build that the lint leaves in `target`. The job
-reports the disk before and after the two make targets, so the cost of the
-shared tree is measured on every run.
+`make typecheck` runs `cargo check` and `ty check` over the Python targets. It
+stays in this job, after the lint, so that its Cargo half can reuse the
+dependency build the lint leaves in `target`; the `ty` half needs only `uv`.
+The job reports the disk before and after the two make targets, so the cost of
+the shared tree is measured on every run.
 
 The job's check name is `lint`. A config-only pull request skips the job, and
 `lint-config-only` publishes the same name, so the context is always reported.

@@ -80,10 +80,10 @@ def test_both_checks_run_in_the_hosted_job_with_no_excuse() -> None:
 
 
 def test_the_type_check_follows_the_lint() -> None:
-    """Keep the type check after the lint, whose dependency build it reuses."""
+    """Keep the type check after the lint, whose check-mode build it can share."""
     commands = _commands(_REAL)
     assert commands.index(_LINT) < commands.index(_TYPECHECK), (
-        "the type check reuses the lint's check-mode dependency build"
+        "the type check's Cargo half can reuse the lint's check-mode build"
     )
 
 
@@ -110,3 +110,54 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
         "${{ !cancelled() && needs.changes.outputs.config-only == 'true' }}"
     ), f"the shim must run on the classifier's side: {shim_if}"
     assert shim["needs"] == "changes", "the shim must wait for the classifier"
+
+
+#: The cache families the job owns: the restore step's id, the step names, and
+#: the environment variable holding the key both steps must share.
+_CACHES = (
+    ("cargo-registry", "Restore Cargo registry", "Save Cargo registry"),
+    ("whitaker-suite", "Restore Whitaker suite", "Save Whitaker suite"),
+)
+
+
+def _named(job_name: str, name: str) -> dict[str, typ.Any]:
+    """Return the one step of a job called ``name``."""
+    found = [s for s in _steps(_job("ci.yml", job_name)) if s.get("name") == name]
+    assert len(found) == 1, f"{job_name} must have one {name!r} step: {found}"
+    return found[0]
+
+
+def _key(step: dict[str, typ.Any]) -> str:
+    """Return the ``key`` input of a cache step."""
+    return str(typ.cast("dict[str, object]", step["with"])["key"])
+
+
+def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
+    """Restore both caches unconditionally, ahead of the steps that use them."""
+    names = [str(s.get("name")) for s in _steps(_job("ci.yml", _REAL))]
+    for cache_id, restore_name, _save_name in _CACHES:
+        restore = _named(_REAL, restore_name)
+        assert restore.get("id") == cache_id, f"{restore_name} must expose its hit"
+        assert "if" not in restore, f"{restore_name} must run on every run"
+        assert str(restore["uses"]).startswith("actions/cache/restore@"), (
+            f"{restore_name} must only restore"
+        )
+    assert names.index("Restore Whitaker suite") < names.index("Install Whitaker")
+    assert names.index("Restore Cargo registry") < names.index("Lint")
+
+
+def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
+    """Let a push to main write each key once, and a pull request write nothing."""
+    for cache_id, restore_name, save_name in _CACHES:
+        save = _named(_REAL, save_name)
+        assert str(save["uses"]).startswith("actions/cache/save@"), save_name
+        guard = " ".join(str(save.get("if", "")).split())
+        for clause in (
+            "github.event_name == 'push'",
+            "github.ref == 'refs/heads/main'",
+            f"steps.{cache_id}.outputs.cache-hit != 'true'",
+        ):
+            assert clause in guard, f"{save_name} must require {clause}: {guard}"
+        assert _key(save) == _key(_named(_REAL, restore_name)), (
+            f"{save_name} must write the key {restore_name} reads"
+        )
