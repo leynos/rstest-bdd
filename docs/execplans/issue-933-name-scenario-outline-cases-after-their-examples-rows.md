@@ -173,6 +173,18 @@ production change to cover tests and fixtures.
   fixture's module comment now states that a `--bin` target cannot see rstest's
   `#[cfg(test)]` case modules, naming `tests/outline_case_names.rs` as the real
   oracle.
+- [x] (2026-12-14) The fixes are committed as `e4de6a5a3` and pushed. Focused
+  macro unit tests pass locally (29 passed, 0 failed, covering the new
+  `suffix_search_skips_a_naturally_allocated_label` and every dedupe case);
+  `make check-fmt` and `mdtablefix --check --git` are clean. The outline
+  integration test's own local run is still queued behind the heavily
+  oversubscribed compile-admission pool, so its pass is delegated to hosted CI
+  on this head.
+- [x] (2026-12-14) The outline integration test passed locally after its
+  cold build finally cleared the shared compile-admission queue: 24 passed, 0
+  failed. This exercises the bounded child runs (the
+  `nested_cargo::run_bounded_with_timeout` refactor), the forced-failure rows,
+  and every case-name assertion. Hosted CI on `e4de6a5a3` runs the same suite.
 
 ## Surprises & discoveries
 
