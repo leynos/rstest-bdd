@@ -39,7 +39,10 @@ pub struct PlaceholderError {
 /// Substitutes `<placeholder>` tokens in text with values from an Examples row.
 ///
 /// Each placeholder token (e.g., `<count>`) is replaced with the corresponding
-/// value from the row, matched by column header name.
+/// value from the row, matched by column header name. Placeholders are found
+/// in the original text only and each value is inserted once, never rescanned,
+/// so a substituted value that itself looks like a placeholder (for example a
+/// cell holding `<b>`) is kept verbatim rather than being substituted again.
 ///
 /// # Arguments
 ///
@@ -59,39 +62,77 @@ pub struct PlaceholderError {
 /// let headers = vec!["count".to_string(), "item".to_string()];
 /// let row = vec!["5".to_string(), "apples".to_string()];
 /// let result = substitute_placeholders(text, &headers, &row);
-/// assert_eq!(result.unwrap(), "I have 5 apples");
+/// assert_eq!(
+///     result.unwrap(),
+///     "I have 5 apples",
+///     "the placeholders should be substituted",
+/// );
 /// ```
 pub fn substitute_placeholders(
     text: &str,
     headers: &[String],
     row: &[String],
 ) -> Result<String, PlaceholderError> {
-    let mut result = text.to_owned();
+    // Resolve every value first so an unknown placeholder still fails
+    // before anything is substituted.
+    let values = PLACEHOLDER_RE
+        .captures_iter(text)
+        .map(|cap| example_value(&cap[1], headers, row))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    for cap in PLACEHOLDER_RE.captures_iter(text) {
-        // Safe: capture group 0 always exists for a successful match.
-        let Some(full_match) = cap.get(0) else {
-            continue;
-        };
-        let placeholder = &cap[1];
-
-        let idx = headers
-            .iter()
-            .position(|h| h == placeholder)
-            .ok_or_else(|| PlaceholderError {
-                placeholder: placeholder.to_owned(),
-                available_columns: headers.to_vec(),
-                available_columns_display: headers.join(", "),
-            })?;
-
-        // Invariant: headers and row must have equal length; panic if violated.
-        let Some(value) = row.get(idx) else {
-            panic!("row length must match headers length; this indicates a parsing bug");
-        };
-        result = result.replace(full_match.as_str(), value);
-    }
+    // `replace_all` visits the same matches in the same order and never
+    // rescans the values it inserts.
+    let mut values = values.into_iter();
+    let result = PLACEHOLDER_RE
+        .replace_all(text, |_: &regex::Captures<'_>| {
+            values.next().unwrap_or_default()
+        })
+        .into_owned();
 
     Ok(result)
+}
+
+/// Looks up the row value for the Examples column named `placeholder`.
+///
+/// Scope: private to this module and called only by
+/// [`substitute_placeholders`]. It assumes `row` is aligned with `headers`, an
+/// invariant the outline parser guarantees, so other callers should go
+/// through `substitute_placeholders` rather than reuse it directly.
+///
+/// # Examples
+///
+/// ```ignore
+/// let headers = vec!["count".to_string()];
+/// let row = vec!["5".to_string()];
+/// assert_eq!(
+///     example_value("count", &headers, &row).unwrap(),
+///     "5",
+///     "the count column should return its row value",
+/// );
+/// assert!(
+///     example_value("missing", &headers, &row).is_err(),
+///     "an unknown column should be an error",
+/// );
+/// ```
+fn example_value<'a>(
+    placeholder: &str,
+    headers: &[String],
+    row: &'a [String],
+) -> Result<&'a str, PlaceholderError> {
+    let idx = headers
+        .iter()
+        .position(|h| h == placeholder)
+        .ok_or_else(|| PlaceholderError {
+            placeholder: placeholder.to_owned(),
+            available_columns: headers.to_vec(),
+            available_columns_display: headers.join(", "),
+        })?;
+
+    // Invariant: headers and row must have equal length; panic if violated.
+    let Some(value) = row.get(idx) else {
+        panic!("row length must match headers length; this indicates a parsing bug");
+    };
+    Ok(value)
 }
 
 /// Checks if a text contains any placeholder tokens.
@@ -112,115 +153,5 @@ fn extract_placeholder_names(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for parsing placeholder syntax.
-
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    #[case(
-        "I have <count> items",
-        vec!["count".to_owned()],
-        vec!["5".to_owned()],
-        "I have 5 items"
-    )]
-    #[case(
-        "I have <count> <item>",
-        vec!["count".to_owned(), "item".to_owned()],
-        vec!["5".to_owned(), "apples".to_owned()],
-        "I have 5 apples"
-    )]
-    #[case(
-        "<val> plus <val> equals double <val>",
-        vec!["val".to_owned()],
-        vec!["3".to_owned()],
-        "3 plus 3 equals double 3"
-    )]
-    #[case(
-        "I have 5 items",
-        vec!["count".to_owned()],
-        vec!["10".to_owned()],
-        "I have 5 items"
-    )]
-    #[case(
-        "I have <count> items",
-        vec!["count".to_owned()],
-        vec![String::new()],
-        "I have  items"
-    )]
-    fn substitute_placeholders_cases(
-        #[case] text: &str,
-        #[case] headers: Vec<String>,
-        #[case] row: Vec<String>,
-        #[case] expected: &str,
-    ) {
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, expected);
-    }
-
-    #[test]
-    fn error_on_undefined_placeholder() {
-        let text = "I have <undefined> items";
-        let headers = vec!["count".to_owned()];
-        let row = vec!["5".to_owned()];
-
-        let Err(err) = substitute_placeholders(text, &headers, &row) else {
-            panic!("undefined placeholder should fail substitution");
-        };
-        assert_eq!(err.placeholder, "undefined");
-        assert_eq!(err.available_columns, vec!["count".to_owned()]);
-    }
-
-    #[test]
-    fn placeholder_with_underscores() {
-        let text = "The <user_name> has <item_count> items";
-        let headers = vec!["user_name".to_owned(), "item_count".to_owned()];
-        let row = vec!["Alice".to_owned(), "42".to_owned()];
-
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, "The Alice has 42 items");
-    }
-
-    #[test]
-    fn placeholder_with_spaces_and_hyphens() {
-        let text = "The <start count> includes <item-id>";
-        let headers = vec!["start count".to_owned(), "item-id".to_owned()];
-        let row = vec!["3".to_owned(), "apples".to_owned()];
-
-        let Ok(result) = substitute_placeholders(text, &headers, &row) else {
-            panic!("placeholder substitution should succeed");
-        };
-        assert_eq!(result, "The 3 includes apples");
-    }
-
-    #[test]
-    fn contains_placeholders_returns_true() {
-        assert!(contains_placeholders("I have <count> items"));
-        assert!(contains_placeholders("<a> and <b>"));
-    }
-
-    #[test]
-    fn contains_placeholders_returns_false() {
-        assert!(!contains_placeholders("I have 5 items"));
-        assert!(!contains_placeholders("No placeholders here"));
-        assert!(!contains_placeholders("Angle brackets < > without names"));
-    }
-
-    #[test]
-    fn extract_placeholder_names_finds_all() {
-        let names = extract_placeholder_names("I have <count> <item> and <count> more");
-        assert_eq!(names, vec!["count", "item", "count"]);
-    }
-
-    #[test]
-    fn extract_placeholder_names_empty_when_none() {
-        let names = extract_placeholder_names("No placeholders here");
-        assert_eq!(names, Vec::<String>::new());
-    }
-}
+#[path = "placeholder/tests.rs"]
+mod tests;
