@@ -103,9 +103,12 @@ diagnostic message, and every span stay byte-for-byte identical; the trybuild
   validation feature (also clearing `unnecessary_wraps`), the validation
   libraries are passed by slice (`needless_pass_by_value`), and the developers'
   guide and stage Rustdoc examples are corrected.
-- [x] Hosted CI green at `1937f1c5`: Linux default (including `make lint`),
+- [x] Hosted CI green at `c220f7c6`: Linux default (including `make lint`),
   both Windows lanes, MSRV 1.88/1.89, CodeScene, and Gecko.
-- [ ] Merge of PR #1044 (waiting on CodeRabbit's resumed review).
+- [ ] Merge of PR #1044. CodeRabbit paused its automatic reviews at the
+  reviewed-commit limit and holds a stale `CHANGES_REQUESTED`; a
+  `@coderabbitai resume` is queued through the managed route and is the only
+  outstanding action.
 
 ## Surprises & discoveries
 
