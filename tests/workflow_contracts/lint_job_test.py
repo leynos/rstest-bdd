@@ -142,8 +142,12 @@ def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
         assert str(restore["uses"]).startswith("actions/cache/restore@"), (
             f"{restore_name} must only restore"
         )
-    assert names.index("Restore Whitaker suite") < names.index("Install Whitaker")
-    assert names.index("Restore Cargo registry") < names.index("Lint")
+    assert names.index("Restore Whitaker suite") < names.index("Install Whitaker"), (
+        "the Whitaker suite must be restored before it is installed"
+    )
+    assert names.index("Restore Cargo registry") < names.index("Lint"), (
+        "the Cargo registry must be restored before the lint uses it"
+    )
 
 
 def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
