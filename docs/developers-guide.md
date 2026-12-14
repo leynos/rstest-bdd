@@ -3669,6 +3669,41 @@ The loader no longer calls `Feature::parse_path`: it parses the rewritten
 source with `Feature::parse`, so the media-type rewrite and the parser see the
 same text and a parse error can be reported with the feature path.
 
+## Staged `#[scenario]` expansion
+
+`#[scenario]` expansion is staged like the `scenarios!` path's
+`generate_scenario_test`: `try_scenario` in
+`crates/rstest-bdd-macros/src/macros/scenario/mod.rs` is an orchestrator, and
+each concern lives in a named stage in
+`crates/rstest-bdd-macros/src/macros/scenario/expansion.rs`.
+
+- **Ownership:** `try_scenario` in `mod.rs` owns the stage order.
+  `expansion.rs` owns the stage implementations and the `ScenarioExpansion`
+  data holder. The holder is populated by direct assignment and is not a
+  builder. Selection and diagnostic rules stay in `selection.rs`,
+  `diagnostics.rs`, and `return_kind.rs`; the stages call those helpers rather
+  than restating them.
+- **Permitted call sites:** `try_scenario` is the only *production* caller of
+  the stages. It calls them in the order return kind and runtime, selection,
+  validation, adapter diagnostics, fixture setup, warning emission, codegen,
+  and tracking. Stage unit tests call them directly to exercise one stage in
+  isolation. `generate_scenario` and `tracking_item` are the module's
+  code-generation entry points; no other module reimplements their work.
+- **Composition rules:** stages return `proc_macro2::TokenStream` errors so
+  unit tests can exercise them outside an active expansion. Staged *errors*
+  cross back to `proc_macro::TokenStream` through `into_macro_tokens`; a stage
+  must not add its own conversion. The successful `quote!` output is converted
+  once with `proc_macro::TokenStream::from`. The `ScenarioConfig`,
+  `generate_scenario_code`, and `feature_tracking_item` signatures are shared
+  contracts and must not change for staging.
+- **Error fidelity:** stages must keep the existing helper calls, messages, and
+  spans. A stage that rewraps or respans a diagnostic breaks the exact-match
+  `scenario_*.stderr` snapshots.
+
+Behaviour is pinned by the stage unit tests in
+`crates/rstest-bdd-macros/src/macros/scenario/expansion/tests.rs` and by the
+trybuild fixtures under `crates/rstest-bdd/tests/fixtures_macros/`.
+
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
 This workspace's test suites use three assertion tools, each for a distinct
@@ -4179,7 +4214,9 @@ accompanied by a warning.
 
 The pair may be reached from exactly two places, the two expansion boundaries:
 
-- `try_scenario` in `crates/rstest-bdd-macros/src/macros/scenario/mod.rs`, and
+- `try_scenario` in `crates/rstest-bdd-macros/src/macros/scenario/mod.rs`,
+  which delegates the resolution and emission stages to
+  `crates/rstest-bdd-macros/src/macros/scenario/expansion.rs`, and
 - `expand_scenarios_tokens` in
   `crates/rstest-bdd-macros/src/macros/scenarios/mod.rs`.
 
