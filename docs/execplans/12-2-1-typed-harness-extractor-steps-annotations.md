@@ -694,6 +694,23 @@ Budgets, with the survey that justifies them in `Context and orientation`
   (`wip\case.stderr`), which the comparison never found; the recovery now reads
   the exact name from the panic payload.
 
+- Observation (2026-12-14): the two compile-fail comparison paths accept
+  different sets of text, and a snapshot authored for one need not satisfy the
+  other. A fixture queued through plain `t.compile_fail` is checked by trybuild
+  itself, which accepts *any* historical normalization variation, so its saved
+  `.stderr` may keep an older spelling — `harness_extractor_sealed.stderr`
+  legitimately holds `$RSTEST_BDD/src/...`. A fixture queued through
+  `compile_fail_with_normalized_output` is re-checked by our own harness, which
+  compares only the supplied normalizers and does not fold arrow paths unless
+  `normalize_fixture_paths` is in the list. `harness_extractor_foreign_type`
+  registers `normalize_conditional_trait_help` alone, so its snapshot had to
+  equal trybuild's preferred output byte-for-byte, and its `$RSTEST_BDD` arrow
+  could never match. Evidence: run `49250385641` printed the preferred text
+  identically on Linux and both Windows legs; writing it verbatim restored the
+  match. Lesson: choose the snapshot spelling from the comparison path the
+  fixture actually uses, and prefer `normalize_fixture_paths` when a fixture
+  quotes a path that is not a literal in the fixture itself.
+
 The first four observations date from 2026-10-15 and use that revision's
 milestone numbering (see the note under `Decision log`).
 
