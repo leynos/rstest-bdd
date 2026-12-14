@@ -93,7 +93,7 @@ def _example_manifest_violations(example: Path, aliases: dict[str, str]) -> list
     try:
         declared = declared_dependencies(manifest, aliases)
         renamed = dependency_keys(manifest, FACADE_CRATE, aliases) - {FACADE_CRATE}
-    except (OSError, tomllib.TOMLDecodeError) as error:
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         return [f"{manifest}: could not be read: {error}"]
     violations: list[str] = []
     if renamed:
