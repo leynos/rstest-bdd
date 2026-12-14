@@ -79,8 +79,14 @@ pub(super) struct ScenarioExpansion {
 /// ```ignore
 /// let sig: syn::Signature = syn::parse_quote! { async fn case() };
 /// let (kind, runtime) = classify_return_and_runtime(&sig)?;
-/// assert!(matches!(kind, ScenarioReturnKind::Unit));
-/// assert!(matches!(runtime, RuntimeMode::TokioCurrentThread));
+/// assert!(
+///     matches!(kind, ScenarioReturnKind::Unit),
+///     "a unit return should classify as Unit"
+/// );
+/// assert!(
+///     matches!(runtime, RuntimeMode::TokioCurrentThread),
+///     "an async signature should select the Tokio current-thread runtime"
+/// );
 /// ```
 pub(super) fn classify_return_and_runtime(
     sig: &syn::Signature,
@@ -113,7 +119,11 @@ pub(super) struct SelectedScenario {
 /// ```ignore
 /// let args = scenario_args("tests/features/demo.feature", Some(named("second")));
 /// let selected = select_scenario_data(&args)?;
-/// assert_eq!(selected.data.name, "second");
+/// assert_eq!(
+///     selected.data.name,
+///     "second",
+///     "the name selector should bind the second scenario"
+/// );
 /// ```
 pub(super) fn select_scenario_data(args: &ScenarioArgs) -> Result<SelectedScenario, TokenStream2> {
     let path_lit = &args.path;
@@ -202,7 +212,10 @@ pub(super) fn validate_selected_scenario(
 /// let mut sig: syn::Signature =
 ///     syn::parse_quote! { fn case(world: Result<World, String>) -> Result<(), String> };
 /// let setup = resolve_fixture_setup(&mut sig, ScenarioReturnKind::ResultUnit)?;
-/// assert!(setup.has_result_fixtures);
+/// assert!(
+///     setup.has_result_fixtures,
+///     "a Result-typed fixture should be recorded as fallible"
+/// );
 /// ```
 pub(super) fn resolve_fixture_setup(
     sig: &mut syn::Signature,

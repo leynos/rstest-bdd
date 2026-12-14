@@ -89,8 +89,10 @@ fn selects_the_named_scenario_and_renders_its_feature_path() -> Result<(), Strin
     assert_eq!(
         selected.feature_path,
         manifest_relative_feature_path(path.as_std_path()),
-        "the embedded feature path must be the manifest-relative rendering of \
-         the selected file"
+        concat!(
+            "the embedded feature path must be the manifest-relative rendering ",
+            "of the selected file"
+        )
     );
     Ok(())
 }
