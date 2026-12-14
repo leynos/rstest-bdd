@@ -23,6 +23,9 @@ use super::{
     scan_region,
 };
 
+/// The guide's data-table and docstring examples, compiled where the compiler
+/// checks them.
+mod guide_data_tables;
 /// The guide's prelude examples, kept where the compiler checks them.
 mod prelude_examples;
 
@@ -50,6 +53,37 @@ fn region_runs_from_heading_to_next_same_or_higher_level() {
 fn missing_section_is_an_error() {
     let text = lines("## Top\n");
     assert!(find_region_bounds(&text, SectionHeading("No such section")).is_err());
+}
+
+#[test]
+fn shorter_fence_inside_a_block_does_not_close_it() {
+    // A four-backtick block may contain three-backtick lines. Only a fence of
+    // at least the opening length closes it, so a heading after the block is
+    // still found.
+    let text = lines("### Region\n\n````text\n```\nstill fenced\n````\n\n### Next\n");
+    let (_, end) =
+        find_region_bounds(&text, SectionHeading("Region")).expect("the section must exist");
+    assert_eq!(
+        end, 7,
+        "the region must end at the real heading after the four-backtick block"
+    );
+}
+
+#[test]
+fn hash_lines_inside_a_fence_do_not_end_the_region() {
+    // Rustdoc-style hidden lines and `#[derive(...)]` attributes start with `#`
+    // at column zero. They are code, not headings, so they must not end the
+    // region and truncate the example the region enforces.
+    let text = lines(concat!(
+        "### Region\n\n```rust\n# use foo::Bar;\n#[derive(Debug)]\nstruct S;\n```\n\n",
+        "### Next\n",
+    ));
+    let (_, end) =
+        find_region_bounds(&text, SectionHeading("Region")).expect("the section must exist");
+    assert_eq!(
+        end, 8,
+        "the region must run past the fenced `#` lines to the next real heading"
+    );
 }
 
 #[test]
@@ -236,6 +270,8 @@ fn enforced_regions_list_is_what_we_think() {
         vec![
             ("docs/users-guide.md", "Feature file rebuild invalidation"),
             ("docs/users-guide.md", "Importing `rstest-bdd`"),
+            ("docs/users-guide.md", "Doc strings"),
+            ("docs/users-guide.md", "Debugging data table errors"),
         ]
     );
 }

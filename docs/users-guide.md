@@ -3869,15 +3869,65 @@ fn collect_active(rows: Rows<UserRow>) -> Result<Vec<String>, DataTableError> {
 }
 ```
 
+### Doc strings
+
+A Gherkin Docstring is available through an argument named `docstring` of type
+`String`. Both the name and the type must match exactly for the procedural
+macros to detect it. When both a data table and a docstring are declared, place
+`datatable` before `docstring` at the end of the parameter list.
+
+<!-- tested-example: docstring-feature -->
+```gherkin
+Scenario: capture table and docstring
+  Given the following numbers:
+    | a | b |
+    | 1 | 2 |
+  When I submit:
+    """
+    payload
+    """
+```
+
+<!-- tested-example: docstring-step-functions -->
+```rust,no_run
+# use rstest_bdd::{given, then, when};
+#
+#[given("the following numbers:")]
+fn capture_table(datatable: Vec<Vec<String>>) {
+    // ...
+#     let _ = datatable;
+}
+
+#[when("I submit:")]
+fn capture_docstring(docstring: String) {
+    // ...
+#     let _ = docstring;
+}
+
+#[then("table and text:")]
+fn capture_both(datatable: Vec<Vec<String>>, docstring: String) {
+    // datatable must precede docstring
+#     let _ = (datatable, docstring);
+}
+```
+
+At runtime, the generated wrapper converts the table cells or copies the block
+text and passes them to the step function. It reports an execution error if the
+step declares `datatable` or `docstring` but the feature omits the content.
+These doc strings may be delimited by triple double-quotes or triple backticks.
+
 ### Debugging data table errors
 
 `Rows<T>` propagates [`DataTableError`] variants unchanged, making it easy to
 surface context when something goes wrong. Matching on the error value enables
 inspection of the row and column that triggered the failure:
 
+<!-- tested-example: datatable-missing-column-error -->
 ```rust,no_run
-# use rstest_bdd::datatable::{DataTableError, Rows};
-# use rstest_bdd::DataTableRow;
+# use rstest_bdd::{
+#     DataTableRow,
+#     datatable::{DataTableError, Rows},
+# };
 #
 # #[derive(Debug, PartialEq, Eq, DataTableRow)]
 # struct UserRow {
@@ -3885,14 +3935,70 @@ inspection of the row and column that triggered the failure:
 #     #[datatable(truthy)]
 #     active: bool,
 # }
+
+let table = vec![vec!["name".into()], vec!["Alice".into()]];
+
+let Err(DataTableError::MissingColumn { row_number, column }) =
+    Rows::<UserRow>::try_from(table)
+else {
+    panic!("expected the table to be missing the 'active' column");
+};
+
+assert_eq!(row_number, 2, "the failure should name the offending row");
+assert_eq!(
+    column, "active",
+    "the failure should name the missing column"
+);
 ```
 
-The selection function preserves the caller-supplied order, so applications can
-pass a list of preferred locales. The helper resolves to the best available
-translation and continues to fall back to English when a requested locale is
-not shipped with the crate. Procedural macro diagnostics remain in English so
-compile-time output stays deterministic regardless of the host machine’s
-language settings.
+Custom parsers bubble their source error through `DataTableError::CellParse`.
+Inspecting the formatted message shows the precise location of the failure,
+including the human-readable column label:
+
+<!-- tested-example: datatable-cell-parse-error -->
+```rust,no_run
+# use rstest_bdd::{
+#     DataTableRow,
+#     datatable::{DataTableError, Rows},
+# };
+#
+# #[derive(Debug, PartialEq, Eq, DataTableRow)]
+# struct UserRow {
+#     name: String,
+#     #[datatable(truthy)]
+#     active: bool,
+# }
+
+let result = Rows::<UserRow>::try_from(vec![
+    vec!["name".into(), "active".into()],
+    vec!["Alice".into(), "maybe".into()],
+]);
+
+let Err(err) = result else {
+    panic!("expected the 'maybe' flag to trigger a parse error");
+};
+
+let DataTableError::CellParse {
+    row_number,
+    column_index,
+    ..
+} = err
+else {
+    panic!("unexpected error variant");
+};
+assert_eq!(row_number, 2, "the failure should name the offending row");
+assert_eq!(
+    column_index, 2,
+    "the failure should name the offending column"
+);
+assert!(
+    err.to_string()
+        .contains("unrecognised boolean value 'maybe'"),
+    "the formatted message should name the rejected value: {err}"
+);
+```
+
+[`DataTableError`]: <https://docs.rs/rstest-bdd/latest/rstest_bdd/datatable/enum.DataTableError.html>
 
 ### Doc string media types
 
