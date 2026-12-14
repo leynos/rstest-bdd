@@ -17,7 +17,7 @@
 //! Names are allocated once, before tag filtering, so a surviving row keeps
 //! its descriptive suffix even when rstest renumbers the `case_<n>` prefix.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::utils::ident::{is_rust_keyword, sanitize_ident};
 
@@ -35,6 +35,13 @@ const EDITION_SPECIFIC_KEYWORDS: &[&str] = &["gen"];
 pub(crate) struct CaseNamer {
     /// Names handed out so far.
     used: HashSet<String>,
+    /// Next numeric suffix to try for each base label.
+    ///
+    /// Restarting the search at `2` for every duplicate makes a table of `n`
+    /// identical cells quadratic; remembering where each base stopped keeps
+    /// allocation linear while still resolving collisions with a label such as
+    /// `same_2` that occurs naturally later.
+    next_suffix: HashMap<String, usize>,
 }
 
 impl CaseNamer {
@@ -62,14 +69,22 @@ impl CaseNamer {
     /// ```
     pub(crate) fn name(&mut self, examples_name: Option<&str>, row: &[String]) -> String {
         let base = row_label(examples_name, row);
-        let mut candidate = base.clone();
-        let mut suffix = 2usize;
-        while self.used.contains(&candidate) {
-            candidate = format!("{}_{suffix}", base.trim_end_matches('_'));
-            suffix += 1;
+        if self.used.insert(base.clone()) {
+            return base;
         }
-        self.used.insert(candidate.clone());
-        candidate
+        // The stem drops a keyword's trailing underscore so the suffix cannot
+        // form a doubled underscore (`type__2`), and it, not the full base, is
+        // what the stored cursor advances over.
+        let stem = base.trim_end_matches('_').to_owned();
+        let mut suffix = self.next_suffix.get(&stem).copied().unwrap_or(2);
+        loop {
+            let candidate = format!("{stem}_{suffix}");
+            suffix += 1;
+            if self.used.insert(candidate.clone()) {
+                self.next_suffix.insert(stem, suffix);
+                return candidate;
+            }
+        }
     }
 }
 
@@ -169,6 +184,24 @@ mod tests {
             allocated,
             ["type_", "type_2", "gen_", "gen_2"],
             "keyword labels must not gain a second underscore before the suffix",
+        );
+    }
+
+    #[test]
+    fn suffix_search_skips_a_naturally_allocated_label() {
+        // A row whose cell is literally `same_3` takes that label first, so the
+        // third `same` row must still find a free suffix even though the
+        // remembered cursor for `same` has only reached 2.
+        let mut namer = CaseNamer::default();
+        let allocated: Vec<_> = ["same_3", "same", "same", "same"]
+            .iter()
+            .copied()
+            .map(|cell| namer.name(None, &row(&[cell])))
+            .collect();
+        assert_eq!(
+            allocated,
+            ["same_3", "same", "same_2", "same_4"],
+            "the search must skip labels another row already took",
         );
     }
 

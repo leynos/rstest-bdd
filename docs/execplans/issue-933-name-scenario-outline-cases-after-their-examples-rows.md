@@ -158,8 +158,21 @@ production change to cover tests and fixtures.
   `clippy::cloned_ref_to_slice_refs` in the new proptest.
 - [ ] `make lint` and `make test` pass in full (local runs are queued behind the
   shared compile-admission pool; the hosted CI `Lint` step is the authoritative
-  check).
+  check). The hosted `Lint` step passed on head `83c7e924e`, including the
+  Whitaker `module_max_lines` budget after the example-table tests moved into
+  `parsing/examples/tests.rs`.
+- [x] (2026-12-14) `83c7e924e` hosted `Lint` step green; the `examples.rs`
+  line-budget finding is resolved.
 - [ ] `EP-M5` CodeRabbit review cleared; PR ready and merged.
+- [x] (2026-12-14) The three unresolved CodeRabbit threads are addressed:
+  `CaseNamer` keeps a per-stem suffix cursor so duplicate-heavy tables allocate
+  in linear time (the global `used` set still resolves a naturally taken label),
+  `run_libtest` runs each child through
+  `nested_cargo::run_bounded_with_timeout` with a named 60-second bound instead
+  of an unbounded `output()`, and the `outline_case_names_lint_clean` trybuild
+  fixture's module comment now states that a `--bin` target cannot see rstest's
+  `#[cfg(test)]` case modules, naming `tests/outline_case_names.rs` as the real
+  oracle.
 
 ## Surprises & discoveries
 

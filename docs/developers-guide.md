@@ -3535,9 +3535,11 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   sanitized Examples block name and first cell, then applies the internal
   sanitization and collision rules: a leading digit gains `v_`, a Rust or
   edition-2024 keyword gains a trailing `_`, an empty result becomes `row`, and
-  repeats gain `_2`, `_3`. Keep those rules in that module only;
-  `is_rust_keyword` stays a behaviour-preserving extraction from
-  `sanitize_ident`'s catalogue.
+  repeats gain `_2`, `_3`. `CaseNamer` remembers the next suffix per base label
+  so duplicate-heavy tables allocate in linear time, while the global `used`
+  set still catches a label such as `same_3` that another row took first. Keep
+  those rules in that module only; `is_rust_keyword` stays a
+  behaviour-preserving extraction from `sanitize_ident`'s catalogue.
 - **Validation.** `validate_row_width` in
   `crates/rstest-bdd-macros/src/validation/examples.rs` replaces
   `flatten_and_validate_rows`; it validates one row against the header width

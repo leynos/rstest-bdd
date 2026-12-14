@@ -21,8 +21,10 @@ use std::{
     fmt::Display,
     path::PathBuf,
     process::{Command, Output},
+    time::Duration,
 };
 
+use rstest_bdd_harness::nested_cargo;
 use rstest_bdd_macros::{given, scenario, scenarios};
 
 /// Marks only the child process that must observe a row failure.
@@ -153,6 +155,13 @@ fn test_binary() -> PathBuf {
     path
 }
 
+/// Wall-clock bound for one child libtest run.
+///
+/// The child is this already-built binary re-run over a single case, so it
+/// finishes in well under a second; the bound exists to turn a hung generated
+/// case into a named timeout instead of a CI job-limit kill.
+const CHILD_RUN_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Run this test binary with the supplied libtest arguments.
 fn run_libtest(arguments: &[&str], failure_label: Option<&'static str>) -> Output {
     let mut command = Command::new(test_binary());
@@ -160,8 +169,8 @@ fn run_libtest(arguments: &[&str], failure_label: Option<&'static str>) -> Outpu
     if let Some(label) = failure_label {
         command.env(FAILURE_MARKER, label);
     }
-    let Ok(output) = command.output() else {
-        panic!("the test binary should start and finish");
+    let Ok(output) = nested_cargo::run_bounded_with_timeout(&mut command, CHILD_RUN_TIMEOUT) else {
+        panic!("the test binary should start and finish within {CHILD_RUN_TIMEOUT:?}");
     };
     output
 }
