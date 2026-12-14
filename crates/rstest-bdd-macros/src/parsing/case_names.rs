@@ -228,7 +228,7 @@ mod tests {
         fn labels_are_unique_and_deterministic(cells in proptest::collection::vec(any::<String>(), 0..12)) {
             let allocate = || {
                 let mut namer = CaseNamer::default();
-                cells.iter().map(|cell| namer.name(None, &[cell.clone()])).collect::<Vec<_>>()
+                cells.iter().map(|cell| namer.name(None, std::slice::from_ref(cell))).collect::<Vec<_>>()
             };
             let first = allocate();
             let mut seen = std::collections::HashSet::new();
