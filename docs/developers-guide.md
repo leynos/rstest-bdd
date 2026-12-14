@@ -125,15 +125,16 @@ the smaller shape failed both with sccache broken and with it working at a 94
 percent hit rate, and the larger shape passed. Peak memory was 2,841 MiB and
 3,294 MiB, so memory was never close to pressure on either.
 
-The cause is several full build trees held at once. The lint step leaves a
-debug tree, the coverage run builds an instrumented tree, and
+The cause is several full build trees held at once. The coverage run builds an
+instrumented tree, the no-default-features step builds a debug tree, and
 `make publish-check` then compiles the workspace again into `target/package`.
-The published-GPUI fixtures once added two more trees; they now build in the
-separate hosted `published-gpui` job, so this lane never holds them. Neither of
-the first two has a consumer once the coverage report exists, so the lane
-discards both before the publish build starts, printing the disk before and
-after so the saving is measured. sccache holds every object the publish build
-could have reused from them, so nothing is recompiled that would not have been.
+The lint and type check once left a debug tree here too, and the published-GPUI
+fixtures added two more; they now build in the separate hosted `lint` and
+`published-gpui` jobs, so this lane never holds them. Neither of the first two
+has a consumer once the coverage report exists, so the lane discards both
+before the publish build starts, printing the disk before and after so the
+saving is measured. sccache holds every object the publish build could have
+reused from them, so nothing is recompiled that would not have been.
 
 Every Linux job samples memory and disk every fifteen seconds from just after
 checkout and reports the peak used memory, the peak used disk, and the least
@@ -203,44 +204,49 @@ one recorded exception is `.sccache`, which the two compiler-cache families
 share for the reason given in the "Compiler cache" section;
 `runner_cache_test.py` names that pair and that path and nothing else.
 
-| Cache                          | Paths                                                                                                                         | Key inputs                                                                                  |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                              |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools`             | every tool version pin, scope                                                               |
-| Whitaker suite                 | `~/.local/share/whitaker`                                                                                                     | installer version, `dylint.toml`                                                            |
-| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                              |
-| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                              |
-| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v1`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock` |
+| Cache                          | Paths                                                                                                                         | Key inputs                                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                           |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools`             | every tool version pin, scope                                                                            |
+| Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml` |
+| Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                           |
+| Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                           |
+| Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v1`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`              |
 
-Every lane, the `published-gpui` job included, uses `actions/cache/restore` and
-`actions/cache/save` pinned to v6.1.0. Ubicloud's transparent cache intercepts
-that revision: the Ubicloud cache listing on 2026-09-03 showed Linux keys from
-it reaching Ubicloud storage, while v4.3.0 left nothing there and Windows keys
-land on GitHub as expected. The deprecated `ubicloud/cache` fork is therefore
-unused, and one action with one pin serves both providers.
+Every lane, the `lint` and `published-gpui` jobs included, use
+`actions/cache/restore` and `actions/cache/save` pinned to v6.1.0. Ubicloud's
+transparent cache intercepts that revision: the Ubicloud cache listing on
+2026-09-03 showed Linux keys from it reaching Ubicloud storage, while v4.3.0
+left nothing there and Windows keys land on GitHub as expected. The deprecated
+`ubicloud/cache` fork is therefore unused, and one action with one pin serves
+both providers.
 
 uv reports a tool as installed from its environment store alone, so the
 download store, the environment store, and the shim directory are restored
 together by one owner rather than as three independent caches. The Whitaker
-cache mounts only the installer-managed suite directory; the installer binary
-itself lives in `~/.cargo/bin`, which the tool cache owns, and the tool key
-includes the installer version so the two cannot disagree.
+cache belongs to the hosted `lint` job and mounts only the installer-managed
+suite directory; the installer binary itself is installed by the shared action
+into `~/.cargo/bin` on every run, and the cache key includes the installer
+version so the two cannot disagree. The `lint` job's registry and Whitaker keys
+use their own `lint-` prefixes and the hosted scope, so they never meet a key
+the Ubicloud lane writes.
 
 Caches are restored on every run. They are saved only on a `push` to `main`,
 and only when the restore missed, by the default-features lane and by the
-`published-gpui` job. Every key carries `runner.os`, so that gives one writer
-per key: the Linux build-test lane owns the Linux keys and the Windows lane
-owns the Windows keys. The compiler cache is the exception, written by
-`coverage-main.yml` for the reason given in the "Compiler cache" section, while
-the Windows default-features lane writes the publish dry-run family. The
-`published-gpui` job follows the same rule: it restores on every run and saves
-its fixture cache only on a `push` to `main`, when the exact key missed, so
-trunk is its single writer and a pull request uploads nothing. Pull-request
-runs therefore waste no time uploading archives they are not allowed to
-publish, and `Unable to reserve cache` stampedes cannot occur. `ci.yml`
-triggers on `push` to `main` for this reason: while it ran only on pull
-requests and manual dispatch, nothing could ever populate a trusted generation,
-so every lane was legitimately cold.
+`published-gpui` and `lint` jobs. Every key carries `runner.os`, so that gives
+one writer per key: the Linux build-test lane owns the Linux keys and the
+Windows lane owns the Windows keys. The compiler cache is the exception,
+written by `coverage-main.yml` for the reason given in the "Compiler cache"
+section, while the Windows default-features lane writes the publish dry-run
+family. The `published-gpui` and `lint` jobs follow the same rule: each
+restores on every run and saves its caches (the fixture trees, or the registry
+and the Whitaker suite) only on a `push` to `main`, when the exact key missed,
+so trunk is their single writer and a pull request uploads nothing.
+Pull-request runs therefore waste no time uploading archives they are not
+allowed to publish, and `Unable to reserve cache` stampedes cannot occur.
+`ci.yml` triggers on `push` to `main` for this reason: while it ran only on
+pull requests and manual dispatch, nothing could ever populate a trusted
+generation, so every lane was legitimately cold.
 
 ### The test target fetches first
 
@@ -428,7 +434,9 @@ this directory and is not reachable from `--workspace`. The standalone
 published-GPUI fixtures (`make check-published-gpui` and
 `make e2e-published-gpui`), which build packaged crates to prove the published
 surface, no longer run in this lane at all: they run in the hosted
-`published-gpui` job.
+`published-gpui` job. Likewise `make lint` and `make typecheck`, with
+Whitaker's installation, run in the hosted `lint` job (see "Hosted lint job"
+below).
 
 The Linux step sets the coverage action's `all-features`, `all-targets`, and
 `doctests` inputs. The action's own documentation gives `doctests` exactly this
@@ -817,8 +825,9 @@ the tool inventory is close to identical, but neither ships `uv`, `sccache`,
 `cargo-binstall`, or Bun. The pinned setup actions install Rust, `uv`, and
 `cargo-binstall`; the workflow installs Bun and its own checksum-verified
 `sccache`; and the `published-gpui` job, which runs on GitHub-hosted compute,
-installs its development libraries explicitly. The GitHub-hosted Windows image
-ships Git, Git Bash, and Chocolatey but not GNU Make, which
+installs its development libraries explicitly. The `lint` job, also hosted,
+takes its Rust and `uv` from the pinned setup action. The GitHub-hosted Windows
+image ships Git, Git Bash, and Chocolatey but not GNU Make, which
 `make publish-check` needs on every lane, so the Windows lane installs it
 before anything else. The lane names no toolchain: it reads
 `rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU host
@@ -853,11 +862,11 @@ selection; callers must not add `runs-on`. The workflow contract suite protects
 that ownership boundary alongside the matrix assignments, cache ownership, and
 prerequisite ordering.
 
-The Linux tools lanes also call the SHA-pinned shared `install-whitaker`
-action. That action owns installer download and verification, validates and
-normalizes the Cargo home, and invokes the installer by its absolute path. Keep
-this boundary rather than recreating the install script inline: it makes the
-tool location explicit across runner images and preserves the shared failure
+The hosted `lint` job calls the SHA-pinned shared `install-whitaker` action.
+That action owns installer download and verification, validates and normalizes
+the Cargo home, and invokes the installer by its absolute path. Keep this
+boundary rather than recreating the install script inline: it makes the tool
+location explicit across runner images and preserves the shared failure
 metrics. The current Whitaker dependency releases require the GNU C Library
 baseline supplied by Ubuntu 24.04, which is `ubicloud-standard-2`'s default
 image. An Ubuntu 22.04 shape cannot execute those release binaries, and adding
@@ -1998,8 +2007,9 @@ assertion budget. It is listed so that a reader who meets the 80 m period in
 | Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
 | Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
 
-The hosted `published-gpui` job is outside this ladder: it runs no coverage or
-test suite from the workspace and carries its own 60-minute `timeout-minutes`.
+The hosted `published-gpui` and `lint` jobs are outside this ladder: they run
+no coverage or test suite from the workspace and each carries its own 60-minute
+`timeout-minutes`.
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the
@@ -2056,9 +2066,9 @@ numbers unchanged; later shared-cache runs required the larger current budgets
 documented above.
 
 The job timer starts when the job starts, long before coverage and long after
-it finishes. On the Linux lane, formatting, linting and type checking run
-first, and the publish dry run follows; the published-GPUI checks run in their
-own hosted job and no longer count against this lane's timer. Measured across
+it finishes. On the Linux lane, formatting runs first, and the publish dry run
+follows; the lint, the type check and the published-GPUI checks run in their
+own hosted jobs and no longer count against this lane's timer. Measured across
 runs rather than one: 14 m 03 s before coverage and 36 m 41 s after on run
 33971821695, against 37 m 34 s before and 30 m 59 s after on a cold run, which
 then included the published-GPUI fixture check and end-to-end scenario (8 m 19
@@ -2400,6 +2410,33 @@ the extracted manifest metadata and compare the relevant files against the Zed
 repository with `git show <commit>:crates/gpui/src/app/test_context.rs`. Unit
 tests for the table checker live in
 `scripts/tests/test_check_gpui_mapping_table.py`.
+
+## Hosted lint job (`make lint` and `make typecheck`)
+
+`make lint` and `make typecheck` run in the `lint` job of
+`.github/workflows/ci.yml`, not in the paid `build-test` lanes. It is a
+GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
+it starts beside `build-test` and not after it, and it carries its own 60-minute
+`timeout-minutes`. Its steps are the checkout, the pinned shared Rust setup
+(which provides `uv` for the Python linters and `mold` for proc-macro linking),
+the shared `install-whitaker` action, `make lint`, and `make typecheck`, with
+the registry and Whitaker caches described in the cache section above. It uses
+no compiler cache: the work is a check-mode build that a hosted runner compiles
+cold, and a hosted run needs no Ubicloud quota.
+
+The type check stays in this job, after the lint, because it reuses the
+`cargo check` dependency build that the lint leaves in `target`. The job
+reports the disk before and after the two make targets, so the cost of the
+shared tree is measured on every run.
+
+The job's check name is `lint`. A config-only pull request skips the job, and
+`lint-config-only` publishes the same name, so the context is always reported.
+`tests/workflow_contracts/lint_job_test.py` holds the arrangement: neither
+target runs in `build-test`, each runs in `lint` as a step's whole command with
+no condition and no tolerated failure, the type check follows the lint, the job
+is hosted and needs only `changes`, and the job and its twin split on the
+classifier under one name. A change to the lint recipe itself stays covered by
+`build_standard_test.py` and the other Makefile contracts.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
 
