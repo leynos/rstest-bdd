@@ -101,6 +101,7 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("execution_policy_reexports.rs"),
         MacroFixtureCase::from("scenarios_harness_params.rs"),
         MacroFixtureCase::from("harness_context_coexist.rs"),
+        MacroFixtureCase::from("harness_extractors_pass.rs"),
         MacroFixtureCase::from("step_fixture_requirements/all_immutable_fixtures.rs"),
         MacroFixtureCase::from("step_fixture_requirements/fixture_requirements_emitted.rs"),
         MacroFixtureCase::from("step_fixture_requirements/single_mutable_fixture.rs"),

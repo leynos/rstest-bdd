@@ -680,6 +680,38 @@ Budgets, with the survey that justifies them in `Context and orientation`
     candidate; the proof targets and the bridge check are green; pull request
     #886 carries the implementation. The hosted `proofs` run and the merge are
     tracked on the pull request, so the parent stays open here.
+  - [x] (2026-12-14) Repaired the last locally unverifiable hosted failure.
+    Run `49250385641` failed the trybuild comparison on
+    `harness_extractor_foreign_type`; the snapshot was stale in two ways (line
+    numbers from before the fixture's final edit, and a `$RSTEST_BDD` arrow
+    this fixture's comparison never folds). Rewrote it to trybuild's preferred
+    output, which the run had rendered byte-identically on Linux and both
+    Windows legs. Reused the caller's `FixtureDeclContext` in
+    `gen_harness_extractor_decl`, dropping the duplicate unpacking and the now
+    unused `DeclIdents`. `make check-fmt`, `make typecheck`, `make lint`, and
+    the 35 trybuild helper tests pass; `make test` remains delegated to hosted
+    CI under the recorded queue deviation.
+  - [x] (2026-12-14) Fixed the named-lifetime wrapper defect the next hosted
+    run exposed, on all three `build-test` legs: the Clippy lane's
+    `harness_extractor_lint_clean` bin failed with `E0261 use of undeclared
+    lifetime name 'a` for
+    `fn read_named<'a>(cx: Harness<'a, Ctx>, world: &'a World)`. The generated
+    wrapper copied the author's `'a` into its own local binder
+    (`let world: &'a World`), which the wrapper never declares. Added
+    `elide_non_static_lifetimes`, a token-level rewrite that maps every
+    non-`'static` lifetime to `'_` (keeping `'static`) and is total across
+    type shapes, and applied it to the fixture binder in
+    `gen_fixture_decl_inner`. The author's re-emitted signature still keeps the
+    named lifetime, so the documented sharing contract is unchanged. A table
+    test covers named, mutable, slice, generic-argument, `'static`, and elided
+    forms. Also registered the previously orphaned
+    `harness_extractors_pass.rs`, which had the same shape and was compiled by
+    nothing. Evidence: the macro lib suite passes 827/827, including the six
+    elider cases; `make check-fmt`, `make typecheck`, `make lint`, and
+    `make markdownlint` are green on the final tree. The elide is applied at
+    both reference-fixture binder sites (`gen_fixture_decl_inner` and
+    `gen_sized_ref_fixture_decl`); the structured walker leaves `for<'a>`
+    binders and macro/verbatim types untouched.
 
 ## Surprises & discoveries
 
@@ -710,6 +742,42 @@ Budgets, with the survey that justifies them in `Context and orientation`
   match. Lesson: choose the snapshot spelling from the comparison path the
   fixture actually uses, and prefer `normalize_fixture_paths` when a fixture
   quotes a path that is not a literal in the fixture itself.
+
+- Observation (2026-12-14): a compile-pass fixture that nothing registers
+  proves nothing. The `fixtures_macros/harness_extractors_pass.rs` fixture
+  existed and exercised the named-lifetime sharing shape, but it was absent from
+  `run_passing_macro_tests`, so the whole hosted matrix compiled it zero
+  times. The same shape in the Clippy lane's `harness_extractor_lint_clean` bin
+  failed with `E0261`, and the pass fixture would have caught it had it been
+  registered. Lesson: after adding a fixture file, grep for its name to confirm
+  a registration actually references it; a file in the fixtures directory is
+  not coverage.
+
+- Observation (2026-12-14): `parse_quote!` interpolates a `&str` as a string
+  literal, not as parsed tokens. `let ty: syn::Type = parse_quote!(#written)`
+  with `written: &str = "&'a World"` tries to parse `"&'a World"` (a literal)
+  as a type and fails with "expected one of: `for`, parentheses, …". Use
+  `syn::parse_str::<syn::Type>(written)` for runtime strings; reserve
+  `parse_quote!` for `quote!`-style fragments built from parsed values. The
+  elider itself was correct; only the test's construction was wrong.
+
+- Observation (2026-12-14): `mdtablefix --check --git` can flag a file that its
+  writer leaves unchanged. After adding a paragraph, `--check` reported `+8 -8`
+  for this plan while the writer pass with identical flags was a no-op, so
+  `make check-fmt` failed on a file the fixer would not touch. `--diff` names
+  the exact target: the tool prefers greedy reflow (filling each line rather
+  than wrapping at the nearest word) and converts `...` to `…` under
+  `--ellipsis`. Applying that diff by hand made `--check` pass. Reproduce with
+  `--diff` rather than re-running the writer and hoping.
+
+- Observation (2026-12-14): Whitaker's `bumpy-road-function` counts nested
+  conditional clusters per function, not just per file. A single recursive type
+  walker with a `match` whose `Type::Path` arm nested `if let` inside `for`
+  inside `for`, plus a `Type::TraitObject` arm nesting `if let` in `for`,
+  tripped the lint with two clusters while reading as ordinary code. Splitting
+  the arms into `elide_in_path`, `elide_in_segments`, `elide_in_bounds`, and
+  `elide_in_argument`, each with at most one cluster, satisfies the lint
+  without an `#[allow]`.
 
 The first four observations date from 2026-10-15 and use that revision's
 milestone numbering (see the note under `Decision log`).
