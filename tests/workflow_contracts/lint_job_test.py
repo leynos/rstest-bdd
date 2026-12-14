@@ -14,10 +14,15 @@ Run with:
     pytest tests/workflow_contracts/lint_job_test.py
 """
 
+import shutil
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the job's own trusted key script under a stub environment.
 import typing as typ
 
 from workflow_support import job as _job
 from workflow_support import steps as _steps
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 _LINT = "make lint"
 _TYPECHECK = "make typecheck"
@@ -150,18 +155,145 @@ def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
     )
 
 
+def _conjuncts(guard: str) -> list[str]:
+    """Split a step guard into its operands, refusing any disjunction.
+
+    Parameters
+    ----------
+    guard : str
+        The step's ``if`` expression, with whitespace folded.
+
+    Returns
+    -------
+    list[str]
+        The operands of a guard that only joins them with ``&&``.
+
+    Raises
+    ------
+    ValueError
+        If the guard joins operands with ``||``.
+    """
+    if "||" in guard:
+        message = f"a cache save guard must conjoin its operands, not disjoin: {guard}"
+        raise ValueError(message)
+    return [operand.strip() for operand in guard.split("&&")]
+
+
+def test_a_disjunctive_save_guard_is_refused() -> None:
+    """Refuse an ``||`` guard and split an ``&&`` one."""
+    assert _conjuncts("a == 'x' && b != 'y'") == ["a == 'x'", "b != 'y'"], (
+        "an && guard splits into its operands"
+    )
+    try:
+        _conjuncts("a == 'x' || b != 'y'")
+    except ValueError:
+        return
+    message = "a guard joined with || must be refused"
+    raise AssertionError(message)
+
+
 def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
     """Let a push to main write each key once, and a pull request write nothing."""
     for cache_id, restore_name, save_name in _CACHES:
         save = _named(_REAL, save_name)
         assert str(save["uses"]).startswith("actions/cache/save@"), save_name
         guard = " ".join(str(save.get("if", "")).split())
-        for clause in (
+        assert _conjuncts(guard) == [
             "github.event_name == 'push'",
             "github.ref == 'refs/heads/main'",
             f"steps.{cache_id}.outputs.cache-hit != 'true'",
-        ):
-            assert clause in guard, f"{save_name} must require {clause}: {guard}"
+        ], f"{save_name} must be exactly a push to main after a miss: {guard}"
         assert _key(save) == _key(_named(_REAL, restore_name)), (
             f"{save_name} must write the key {restore_name} reads"
         )
+
+
+def _computed_keys(tmp_path: Path, hashes: dict[str, str]) -> dict[str, str]:
+    """Run the job's "Compute cache keys" script and return what it exports.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        A scratch directory that holds the toolchain file and ``GITHUB_ENV``.
+    hashes : dict[str, str]
+        The ``LOCKFILE_HASH`` and ``DYLINT_HASH`` values to hand the script.
+
+    Returns
+    -------
+    dict[str, str]
+        The ``NAME=value`` lines the script appended to ``GITHUB_ENV``.
+    """
+    script = str(_named(_REAL, "Compute cache keys")["run"])
+    (tmp_path / "rust-toolchain.toml").write_text(
+        '[toolchain]\nchannel = "nightly-2026-05-28"\n', encoding="utf-8"
+    )
+    github_env = tmp_path / "github_env"
+    github_env.touch()
+    bash = shutil.which("bash")
+    assert bash is not None, "bash must be available to run the key script"
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "GITHUB_ENV": str(github_env),
+        "RUNNER_OS": "Linux",
+        "RUNNER_ARCH": "X64",
+        "RUNNER_ENVIRONMENT_NAME": "github-hosted",
+        "WHITAKER_INSTALLER_VERSION": "0.2.12",
+        **hashes,
+    }
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the job's own script, fixed arguments.
+        [bash, "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return dict(
+        line.split("=", 1)
+        for line in github_env.read_text(encoding="utf-8").splitlines()
+    )
+
+
+def test_cache_keys_carry_scope_toolchain_and_content_hashes(tmp_path: Path) -> None:
+    """Scope each key by runner, toolchain, lock hash and installer inputs."""
+    keys = _computed_keys(
+        tmp_path, {"LOCKFILE_HASH": "lock123", "DYLINT_HASH": "dyl456"}
+    )
+    cargo = keys["LINT_CARGO_CACHE_KEY"]
+    prefix = keys["LINT_CARGO_CACHE_RESTORE_PREFIX"]
+    whitaker = keys["LINT_WHITAKER_CACHE_KEY"]
+    scope = "Linux-X64-github-hosted"
+    for name, key in (("cargo", cargo), ("whitaker", whitaker)):
+        assert key.startswith("lint-"), f"the {name} key must start with lint-: {key}"
+        assert scope in key, f"the {name} key must carry the hosted scope: {key}"
+    assert "nightly-2026-05-28" in cargo, (
+        f"the cargo key must name the toolchain: {cargo}"
+    )
+    assert cargo.endswith("lock123"), (
+        f"the cargo key must end in the lock hash: {cargo}"
+    )
+    assert cargo.startswith(prefix), f"the restore prefix must prefix the key: {cargo}"
+    assert not prefix.endswith("lock123"), (
+        f"the restore prefix must omit the hash: {prefix}"
+    )
+    assert "0.2.12" in whitaker, f"the whitaker key must name the installer: {whitaker}"
+    assert whitaker.endswith("dyl456"), (
+        f"the whitaker key must end in the dylint hash: {whitaker}"
+    )
+
+
+def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
+    """Let the lock hash move the cargo key and the dylint hash move the suite key."""
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+    first = _computed_keys(tmp_path / "a", {"LOCKFILE_HASH": "l1", "DYLINT_HASH": "d1"})
+    second = _computed_keys(
+        tmp_path / "b", {"LOCKFILE_HASH": "l2", "DYLINT_HASH": "d1"}
+    )
+    assert first["LINT_CARGO_CACHE_KEY"] != second["LINT_CARGO_CACHE_KEY"], (
+        "a new lock hash must change the cargo key"
+    )
+    assert first["LINT_WHITAKER_CACHE_KEY"] == second["LINT_WHITAKER_CACHE_KEY"], (
+        "a lock hash change must leave the whitaker key alone"
+    )
