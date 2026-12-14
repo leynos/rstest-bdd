@@ -4444,10 +4444,10 @@ that consume the trait.
   implementation, and both walk helpers. The trait and the generic
   `find_feature_files_with` entry point are private; only `find_feature_files`
   is exported from the crate.
-- **Permitted call-sites:** production and external callers use
-  `find_feature_files`. Handwritten `DirectoryReader` implementations are
-  confined to in-crate tests. No other module may construct a reader or call
-  the walk helpers directly.
+- **Permitted call-sites:** production callers use `find_feature_files`.
+  In-crate test modules may construct a `DirectoryReader` and call the walk
+  helpers directly, which is what the fault-injection suites do. Production
+  code outside `discovery::workspace` may not do either.
 - **Composition rules:** discovery probes `tests/features/` and `features/` at
   the workspace root, then each immediate subdirectory that contains a
   `Cargo.toml` for that crate's `tests/features/`. Every retained directory is
