@@ -355,25 +355,10 @@ fn normalized_outputs_match(
     let expected_path = expected_stderr_path(test_path.as_std_path());
     let current_dir = Dir::open_ambient_dir(".", ambient_authority())?;
     let default_path = wip_stderr_path(test_path.as_std_path());
-    // Reading the crate-root `wip` file lets the lookup recover a path that
-    // the compiler rendered with another host's separator.
-    let probe = read_wip_stderr(&current_dir, &crate_dir, default_path.as_std_path());
-    let (actual, is_in_current_dir, actual_path) = match probe {
-        Ok((actual, in_current)) => (actual, in_current, default_path),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            // A diagnostic rendered on another host names the file with its
-            // separator; try that exact name rather than guessing.
-            let Some(named) = panic_message.and_then(wip_stderr_path_from_output) else {
-                return Ok(false);
-            };
-            if named.file_name() != default_path.file_name() {
-                return Ok(false);
-            }
-            let (actual, in_current) =
-                read_wip_stderr(&current_dir, &crate_dir, named.as_std_path())?;
-            (actual, in_current, named)
-        }
-        Err(error) => return Err(error),
+    let Some((actual, is_in_current_dir, actual_path)) =
+        locate_wip_output(&current_dir, &crate_dir, &default_path, panic_message)?
+    else {
+        return Ok(false);
     };
     let expected = crate_dir.read_to_string(expected_path.as_std_path())?;
 
@@ -411,3 +396,29 @@ fn apply_normalizers<'a>(input: NormalizerInput<'a>, normalizers: &[Normalizer])
 #[cfg(test)]
 #[path = "trybuild_macros/helper_tests.rs"]
 mod helper_tests;
+
+/// Find trybuild's work-in-progress output, reading it when present.
+///
+/// The constructed `wip` path is tried first. A diagnostic rendered on
+/// another host names the file with that host's separator, so when the
+/// constructed path is absent the name is recovered from the diagnostic.
+fn locate_wip_output(
+    current_dir: &Dir,
+    crate_dir: &Dir,
+    default_path: &Utf8Path,
+    panic_message: Option<&str>,
+) -> io::Result<Option<(String, bool, Utf8PathBuf)>> {
+    match read_wip_stderr(current_dir, crate_dir, default_path.as_std_path()) {
+        Ok((actual, in_current)) => return Ok(Some((actual, in_current, default_path.to_owned()))),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        Err(_) => {}
+    }
+    let Some(named) = panic_message.and_then(wip_stderr_path_from_output) else {
+        return Ok(None);
+    };
+    if named.file_name() != default_path.file_name() {
+        return Ok(None);
+    }
+    let (actual, in_current) = read_wip_stderr(current_dir, crate_dir, named.as_std_path())?;
+    Ok(Some((actual, in_current, named)))
+}

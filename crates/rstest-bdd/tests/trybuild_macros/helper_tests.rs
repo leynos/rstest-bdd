@@ -8,7 +8,12 @@ use rstest::rstest;
 use super::{
     Normalizer,
     NormalizerInput,
-    wrappers::{FixtureStderr, FixtureTestPath, normalize_conditional_trait_help},
+    wrappers::{
+        FixtureStderr,
+        FixtureTestPath,
+        normalize_conditional_trait_help,
+        normalize_dir_spelling,
+    },
     *,
 };
 
@@ -365,4 +370,33 @@ fn run_compile_fail_with_normalized_output_test_cases(
         assert!(result.is_err(), "{}", result_message);
         assert!(fixture.actual_path.exists(), "{}", file_message);
     }
+}
+
+/// The spellings a target directory reaches the normaliser in.
+#[rstest]
+#[case::workspace_relative(
+    "target/llvm-cov-target",
+    "$WORKSPACE/target/llvm-cov-target/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
+)]
+#[case::bare_relative(
+    "target/llvm-cov-target",
+    "target/llvm-cov-target/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
+)]
+#[case::absolute(
+    "/home/runner/work/repo/target",
+    "/home/runner/work/repo/target/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
+)]
+fn a_target_directory_folds_to_one_token(
+    #[case] target_dir: &str,
+    #[case] seen: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(
+        normalize_dir_spelling(seen, target_dir),
+        expected,
+        "the `{target_dir}` spelling must fold to the shared token",
+    );
 }
