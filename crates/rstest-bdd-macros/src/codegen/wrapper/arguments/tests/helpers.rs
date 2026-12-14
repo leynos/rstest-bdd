@@ -28,17 +28,23 @@ pub fn generate_step_parse_with_hint(ty: syn::Type, hint: Option<String>) -> Str
 
     let arg = Arg::Step {
         pat: parse_quote!(name),
+        placeholder: String::from("name"),
         ty,
     };
     let bindings = build_bindings(1);
     let args = bind_args(&[&arg], &bindings);
     let captures = vec![quote! { captures.get(0).map(|m| m.as_str()) }];
+    let names = vec![syn::LitStr::new("name", proc_macro2::Span::call_site())];
     let hints = vec![hint];
 
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
-
-    let [token] = tokens.as_slice() else {
-        panic!("expected exactly one token stream, got {}", tokens.len());
+    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
+        .unwrap_or_else(|err| panic!("single-argument parse should generate: {err}"));
+    // One argument produces one parse, and one quote-strip decision.
+    let [token] = tokens.step_arg_parses.as_slice() else {
+        panic!(
+            "expected exactly one token stream, got {}",
+            tokens.step_arg_parses.len()
+        );
     };
     token.to_string()
 }
@@ -53,6 +59,7 @@ pub fn build_arguments() -> Vec<Arg> {
         },
         Arg::Step {
             pat: parse_quote!(count),
+            placeholder: String::from("count"),
             ty: parse_quote!(usize),
         },
         Arg::DataTable {

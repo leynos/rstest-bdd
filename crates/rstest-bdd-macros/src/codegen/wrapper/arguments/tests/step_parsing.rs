@@ -33,10 +33,12 @@ fn gen_step_parses_handles_mixed_str_and_parsed_types() {
 
     let str_arg = Arg::Step {
         pat: parse_quote!(tag),
+        placeholder: String::from("tag"),
         ty: parse_quote!(&str),
     };
     let usize_arg = Arg::Step {
         pat: parse_quote!(count),
+        placeholder: String::from("count"),
         ty: parse_quote!(usize),
     };
     let bindings = build_bindings(2);
@@ -45,9 +47,15 @@ fn gen_step_parses_handles_mixed_str_and_parsed_types() {
         quote! { captures.get(0).map(|m| m.as_str()) },
         quote! { captures.get(1).map(|m| m.as_str()) },
     ];
+    let names = vec![
+        syn::LitStr::new("tag", proc_macro2::Span::call_site()),
+        syn::LitStr::new("count", proc_macro2::Span::call_site()),
+    ];
 
     let hints: Vec<Option<String>> = vec![None, None];
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
+    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
+        .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
+        .step_arg_parses;
 
     assert_eq!(tokens.len(), 2, "expected two token streams");
     #[expect(clippy::indexing_slicing, reason = "length verified above")]
@@ -108,10 +116,12 @@ fn gen_step_parses_applies_hints_only_to_matching_arguments() {
 
     let name_arg = Arg::Step {
         pat: parse_quote!(name),
+        placeholder: String::from("name"),
         ty: parse_quote!(&str),
     };
     let count_arg = Arg::Step {
         pat: parse_quote!(count),
+        placeholder: String::from("count"),
         ty: parse_quote!(usize),
     };
     let bindings = build_bindings(2);
@@ -120,10 +130,16 @@ fn gen_step_parses_applies_hints_only_to_matching_arguments() {
         quote! { captures.get(0).map(|m| m.as_str()) },
         quote! { captures.get(1).map(|m| m.as_str()) },
     ];
+    let names = vec![
+        syn::LitStr::new("name", proc_macro2::Span::call_site()),
+        syn::LitStr::new("count", proc_macro2::Span::call_site()),
+    ];
 
     // Only first argument has :string hint
     let hints: Vec<Option<String>> = vec![Some("string".to_owned()), None];
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
+    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
+        .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
+        .step_arg_parses;
 
     assert_eq!(tokens.len(), 2, "expected two token streams");
 
@@ -193,5 +209,125 @@ fn gen_step_parses_non_string_hints_use_standard_parse_path(
     assert!(
         code.contains("parse"),
         "{description} - should use parse(): {code}"
+    );
+}
+
+#[test]
+fn gen_step_parses_selects_capture_by_placeholder_name_not_position() {
+    // `{a} then {b}` with parameters declared in reverse order. A positional
+    // binding would read capture 0 for `b` and capture 1 for `a`.
+    let pattern: syn::LitStr = parse_quote!("{a} then {b}");
+    let ident: syn::Ident = parse_quote!(swap);
+    let meta = sample_meta(&pattern, &ident);
+
+    let b_arg = Arg::Step {
+        pat: parse_quote!(b),
+        placeholder: String::from("b"),
+        ty: parse_quote!(i32),
+    };
+    let a_arg = Arg::Step {
+        pat: parse_quote!(a),
+        placeholder: String::from("a"),
+        ty: parse_quote!(i32),
+    };
+    let bindings = build_bindings(2);
+    let args = bind_args(&[&b_arg, &a_arg], &bindings);
+    let captures = vec![
+        quote! { captures.get(0).map(|m| m.as_str()) },
+        quote! { captures.get(1).map(|m| m.as_str()) },
+    ];
+    let names = vec![
+        syn::LitStr::new("a", proc_macro2::Span::call_site()),
+        syn::LitStr::new("b", proc_macro2::Span::call_site()),
+    ];
+    let hints: Vec<Option<String>> = vec![None, None];
+
+    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
+        .unwrap_or_else(|err| panic!("reordered parse should generate: {err}"))
+        .step_arg_parses;
+
+    let [b_code, a_code] = tokens.as_slice() else {
+        panic!("expected two parses, got {}", tokens.len());
+    };
+    let b_code = b_code.to_string();
+    let a_code = a_code.to_string();
+    assert!(
+        b_code.contains("captures . get (1)"),
+        "`b` must read the second placeholder's capture: {b_code}"
+    );
+    assert!(
+        !b_code.contains("captures . get (0)"),
+        "`b` must not read the first capture: {b_code}"
+    );
+    assert!(
+        a_code.contains("captures . get (0)"),
+        "`a` must read the first placeholder's capture: {a_code}"
+    );
+    assert!(
+        !a_code.contains("captures . get (1)"),
+        "`a` must not read the second capture: {a_code}"
+    );
+}
+
+#[test]
+fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
+    // `{word:string}` is the first placeholder, but `word` is the second
+    // parameter. A positional binding would give `count` capture 0 and `word`
+    // capture 1; named binding gives `word` capture 0 and `count` capture 1.
+    let pattern: syn::LitStr = parse_quote!("the word {word:string} and {count:u32}");
+    let ident: syn::Ident = parse_quote!(hinted);
+    let meta = sample_meta(&pattern, &ident);
+
+    let count_arg = Arg::Step {
+        pat: parse_quote!(count),
+        placeholder: String::from("count"),
+        ty: parse_quote!(u32),
+    };
+    let word_arg = Arg::Step {
+        pat: parse_quote!(word),
+        placeholder: String::from("word"),
+        ty: parse_quote!(&str),
+    };
+    let bindings = build_bindings(2);
+    let args = bind_args(&[&count_arg, &word_arg], &bindings);
+    let captures = vec![
+        quote! { captures.get(0).map(|m| m.as_str()) },
+        quote! { captures.get(1).map(|m| m.as_str()) },
+    ];
+    let names = vec![
+        syn::LitStr::new("word", proc_macro2::Span::call_site()),
+        syn::LitStr::new("count", proc_macro2::Span::call_site()),
+    ];
+    let hints: Vec<Option<String>> = vec![Some(String::from("string")), Some(String::from("u32"))];
+
+    let result = gen_step_parses(&args, &captures, &names, &hints, meta)
+        .unwrap_or_else(|err| panic!("hinted parse should generate: {err}"));
+    let [count_code, word_code] = result.step_arg_parses.as_slice() else {
+        panic!(
+            "expected two parses, got {}",
+            result.step_arg_parses.len()
+        );
+    };
+    let count_code = count_code.to_string();
+    let word_code = word_code.to_string();
+    assert!(
+        word_code.contains("captures . get (0)"),
+        "`word` must read the first placeholder's capture: {word_code}"
+    );
+    assert!(
+        count_code.contains("captures . get (1)"),
+        "`count` must read the second placeholder's capture: {count_code}"
+    );
+    assert!(
+        word_code.contains("__raw0 . len () - 1"),
+        "the :string hint must follow `word` to the first capture: {word_code}"
+    );
+    assert!(
+        !count_code.contains("len () - 1"),
+        "`count` must not inherit the quoted-string path: {count_code}"
+    );
+    assert!(
+        result.has_step_arg_quote_strip,
+        "the wrapper must expect quote stripping when a claimed hint requires it"
     );
 }

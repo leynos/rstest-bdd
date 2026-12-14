@@ -47,6 +47,7 @@ fn argument_at(kind: ArgKind, index: usize) -> Arg {
         },
         ArgKind::Step => Arg::Step {
             pat: ident("step"),
+            placeholder: format!("step_{index}"),
             ty: parse_quote!(usize),
         },
         ArgKind::StepStruct => Arg::StepStruct {

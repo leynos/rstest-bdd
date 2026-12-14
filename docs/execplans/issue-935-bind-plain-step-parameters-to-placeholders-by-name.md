@@ -114,15 +114,19 @@ and is the right place to record the matching rule for plain parameters.
 
 - [x] 2026-12-08: recorded the requirement, design, and plan.
 - [x] 2026-12-08: added a failing behavioural feature and test file.
-- [ ] 2026-12-08: observe the red failure for swapped parameters.
-- [ ] 2026-12-08: carry the claimed placeholder through `Arg::Step` and use it
-      to select the capture and hint.
-- [ ] 2026-12-08: add focused unit tests for reordered arguments and hint
+- [x] 2026-12-14: rebased onto `origin/main` (39 commits) resolving the
+      `trybuild_macros.rs` and `CHANGELOG.md` conflicts by keeping both sides.
+- [x] 2026-12-14: carried the claimed placeholder through `Arg::Step` and made
+      wrapper preparation select the capture and hint by that name.
+- [x] 2026-12-14: added focused unit tests for reordered arguments and hint
       selection.
-- [ ] 2026-12-08: update the users' guide, design document, changelog, and
-      v0.7.0 migration guide.
-- [ ] 2026-12-08: run the commit gates and request CodeRabbit review.
-- [ ] 2026-12-08: push the branch and open a draft pull request.
+- [x] 2026-12-14: updated the users' guide, design document, developers' guide,
+      changelog, and v0.7.0 migration guide.
+- [x] 2026-12-14: `cargo test -p rstest-bdd-macros --lib --all-features` passes
+      (755 tests), including the two new name-selection tests.
+- [ ] 2026-12-14: observe the behavioural test pass and run the commit gates.
+- [ ] 2026-12-14: request CodeRabbit review.
+- [ ] 2026-12-14: push the branch and open a draft pull request.
 
 ## Surprises & discoveries
 
@@ -132,6 +136,14 @@ and is the right place to record the matching rule for plain parameters.
 - Parameters that match no placeholder are already fixtures, so the fork
   patch's positional fallback is not needed here and would contradict the
   repository's classifier contract.
+- The pre-change `build_step_arg_parses` rejected a signature only when step
+  arguments outnumbered captures. With named binding that guard is still
+  meaningful, but the per-argument capture lookup now also has to prove its
+  resolved index exists, so the count check moved beside the lookup.
+- `has_step_arg_quote_strip` previously scanned the *first N* hints, which is
+  the same positional mistake in the lint selection: a `:string` hint on a
+  later placeholder could be missed, or an earlier one wrongly required. It now
+  derives from the hints the generated parsers actually apply.
 
 ## Decision log
 
@@ -149,6 +161,15 @@ and is the right place to record the matching rule for plain parameters.
 - `D4`: Fail with a `syn::Error` anchored on the parameter when a claimed
   placeholder is missing from the ordered metadata. This is unreachable after
   classification but keeps the macro panic-free.
+- `D5`: Extract the lookup and parse generation into `placeholder_binding.rs`
+  and `step_arg_parses.rs`. `arguments/mod.rs` grew past the 400-line cap with
+  the added documentation; the split is by cohesion (name resolution versus
+  token rendering), not by line count, and keeps the invariant visible in one
+  place.
+- `D6`: Keep the duplicate-occurrence rule as the first textual occurrence.
+  Rejecting `{x} and {x}` outright is a separate behaviour change for every
+  binding path, including `#[step_args]`; it is out of this issue's scope and
+  is recorded here so the limitation is explicit.
 
 ## Outcomes & retrospective
 

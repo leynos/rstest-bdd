@@ -211,7 +211,13 @@ fn classify_by_placeholder_match(
     // from diverging — the shape that previously let `_foo` skip the guard.
     validate_no_step_struct_conflict(ctx, &lookup, &pat)?;
     if ctx.placeholders.remove(&lookup) {
-        ctx.extracted.push(Arg::Step { pat, ty });
+        // Record the claimed name: code generation must select this
+        // placeholder's capture and hint, not the parameter's position.
+        ctx.extracted.push(Arg::Step {
+            pat,
+            placeholder: lookup,
+            ty,
+        });
     } else {
         let name = resolve_fixture_name(from_name, &pat, &lookup)?;
         ctx.extracted.push(Arg::Fixture { pat, name, ty });

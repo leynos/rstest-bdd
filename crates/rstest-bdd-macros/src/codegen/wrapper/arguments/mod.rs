@@ -2,7 +2,6 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use rstest_bdd_patterns::requires_quote_stripping;
 
 use super::args::{Arg, DataTableArg, FixtureArg, StepArg, StepStructArg};
 
@@ -11,6 +10,8 @@ mod declarations;
 
 mod datatable;
 mod fixtures;
+mod placeholder_binding;
+mod step_arg_parses;
 mod step_parse;
 mod step_struct;
 
@@ -25,7 +26,9 @@ use bindings::{
 use datatable::{CacheIdents, gen_datatable_decl};
 pub(super) use declarations::{PreparedArgs, StepMeta};
 use fixtures::gen_fixture_decls;
-use step_parse::{ArgParseContext, gen_single_step_parse};
+use step_arg_parses::{StepArgParseInputs, StepArgParseResult, build_step_arg_parses};
+#[cfg(test)]
+pub(super) use step_arg_parses::gen_step_parses;
 use step_struct::{PlaceholderInfo, gen_step_struct_decl};
 
 /// Check if a type is a reference to str (i.e., `&str` or `&'a str`).
@@ -121,117 +124,6 @@ pub(super) fn gen_docstring_decl(
     )
 }
 
-/// Generate code to parse step arguments from regex captures.
-///
-/// For borrowed `&str` parameters, the captured string slice is used directly
-/// without parsing. For all other types, the standard `.parse()` path is used
-/// which requires the target type to implement [`FromStr`].
-///
-/// When a placeholder has the `:string` type hint, the surrounding quotes are
-/// stripped from the captured value before assignment or parsing.
-pub(super) fn gen_step_parses(
-    step_args: &[BoundStepArg<'_>],
-    captured: &[TokenStream2],
-    hints: &[Option<String>],
-    meta: StepMeta<'_>,
-) -> Vec<TokenStream2> {
-    step_args
-        .iter()
-        .zip(captured.iter().enumerate())
-        .map(|(arg, (idx, capture))| {
-            let hint = hints.get(idx).and_then(|h| h.as_deref());
-            let ctx = ArgParseContext {
-                arg: arg.arg,
-                binding: arg.binding,
-                idx,
-                capture,
-                hint,
-            };
-            gen_single_step_parse(ctx, meta)
-        })
-        .collect()
-}
-
-/// Generated step argument parses and quote-stripping indicator.
-struct StepArgParseResult {
-    /// Stores the internal `step_arg_parses` value.
-    step_arg_parses: Vec<TokenStream2>,
-    /// Stores the internal `has_step_arg_quote_strip` value.
-    has_step_arg_quote_strip: bool,
-}
-
-/// Input data for building step argument parse expressions.
-#[derive(Copy, Clone)]
-struct StepArgParseInputs<'a> {
-    /// Stores the internal `step_args` value.
-    step_args: &'a [BoundStepArg<'a>],
-    /// Stores the internal `all_captures` value.
-    all_captures: &'a [TokenStream2],
-    /// Stores the internal `placeholder_hints` value.
-    placeholder_hints: &'a [Option<String>],
-}
-
-/// Build parsers for step arguments from `StepArgParseInputs` and `StepMeta`.
-///
-/// When `step_struct_present` is true, the step struct handles argument parsing,
-/// so this returns an empty `StepArgParseResult` with no quote-stripping.
-fn build_step_arg_parses(
-    inputs: StepArgParseInputs<'_>,
-    step_meta: StepMeta<'_>,
-    step_struct_present: bool,
-) -> StepArgParseResult {
-    let StepArgParseInputs {
-        step_args,
-        all_captures,
-        placeholder_hints,
-    } = inputs;
-    if step_struct_present {
-        return StepArgParseResult {
-            step_arg_parses: Vec::new(),
-            has_step_arg_quote_strip: false,
-        };
-    }
-
-    let Some(capture_slice) = all_captures.get(..step_args.len()) else {
-        let error = syn::Error::new(
-            step_meta.pattern.span(),
-            format!(
-                "step arguments ({}) cannot exceed capture count ({})",
-                step_args.len(),
-                all_captures.len()
-            ),
-        )
-        .to_compile_error();
-        return StepArgParseResult {
-            step_arg_parses: vec![error],
-            has_step_arg_quote_strip: false,
-        };
-    };
-    let Some(hint_slice) = placeholder_hints.get(..step_args.len()) else {
-        let error = syn::Error::new(
-            step_meta.pattern.span(),
-            format!(
-                "placeholder hints ({}) must match or exceed step argument count ({})",
-                placeholder_hints.len(),
-                step_args.len()
-            ),
-        )
-        .to_compile_error();
-        return StepArgParseResult {
-            step_arg_parses: vec![error],
-            has_step_arg_quote_strip: false,
-        };
-    };
-    let has_step_arg_quote_strip = hint_slice
-        .iter()
-        .any(|hint| requires_quote_stripping(hint.as_deref()));
-    let step_arg_parses = gen_step_parses(step_args, capture_slice, hint_slice, step_meta);
-
-    StepArgParseResult {
-        step_arg_parses,
-        has_step_arg_quote_strip,
-    }
-}
 
 /// Placeholder metadata and generated identifiers a wrapper needs.
 #[derive(Copy, Clone)]
@@ -277,8 +169,16 @@ fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> Boun
                 arg: FixtureArg { name, ty },
                 binding,
             }),
-            Arg::Step { pat, ty } => bound.step_args.push(BoundStepArg {
-                arg: StepArg { pat, ty },
+            Arg::Step {
+                pat,
+                placeholder,
+                ty,
+            } => bound.step_args.push(BoundStepArg {
+                arg: StepArg {
+                    pat,
+                    placeholder,
+                    ty,
+                },
                 binding,
             }),
             Arg::StepStruct { pat, ty } => {
@@ -359,11 +259,16 @@ pub(super) fn prepare_argument_processing(
         StepArgParseInputs {
             step_args: &step_args,
             all_captures: &all_captures,
+            placeholder_names,
             placeholder_hints,
         },
         step_meta,
         step_struct_present,
-    );
+    )
+    .unwrap_or_else(|err| StepArgParseResult {
+        step_arg_parses: vec![err.to_compile_error()],
+        has_step_arg_quote_strip: false,
+    });
     let step_struct_decl = gen_step_struct_decl(
         step_struct,
         &PlaceholderInfo {
