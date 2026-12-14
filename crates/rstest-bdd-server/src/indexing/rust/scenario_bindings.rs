@@ -130,8 +130,7 @@ fn parse_named_argument(name: &syn::Ident, input: ParseStream<'_>) -> syn::Resul
         "fixtures" => skip_bracketed(input),
         "index" => skip_value::<syn::LitInt>(input),
         "name" | "tags" | "runtime" => skip_value::<LitStr>(input),
-        "harness" => skip_value::<syn::Path>(input),
-        "skip_unless" => skip_value::<syn::Path>(input),
+        "harness" | "skip_unless" => skip_value::<syn::Path>(input),
         "attributes" => parse_attributes(input),
         _ => Err(syn::Error::new(
             name.span(),
