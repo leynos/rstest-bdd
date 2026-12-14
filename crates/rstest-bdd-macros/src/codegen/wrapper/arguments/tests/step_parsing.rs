@@ -303,10 +303,7 @@ fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
     let result = gen_step_parses(&args, &captures, &names, &hints, meta)
         .unwrap_or_else(|err| panic!("hinted parse should generate: {err}"));
     let [count_code, word_code] = result.step_arg_parses.as_slice() else {
-        panic!(
-            "expected two parses, got {}",
-            result.step_arg_parses.len()
-        );
+        panic!("expected two parses, got {}", result.step_arg_parses.len());
     };
     let count_code = count_code.to_string();
     let word_code = word_code.to_string();

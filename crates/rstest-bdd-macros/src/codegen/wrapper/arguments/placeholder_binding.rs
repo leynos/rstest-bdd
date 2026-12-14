@@ -53,9 +53,7 @@ mod tests {
     use super::*;
 
     /// Build the parallel name and hint slices a pattern would supply.
-    fn pattern<'a>(
-        entries: &[(&'a str, Option<&str>)],
-    ) -> (Vec<syn::LitStr>, Vec<Option<String>>) {
+    fn pattern<'a>(entries: &[(&'a str, Option<&str>)]) -> (Vec<syn::LitStr>, Vec<Option<String>>) {
         let span = Span::call_site();
         let names = entries
             .iter()
@@ -78,7 +76,11 @@ mod tests {
 
         let site = resolve_site("count", &names, &hints).expect("`count` is declared");
         assert_eq!(site.index, 1, "`count` is the second placeholder");
-        assert_eq!(site.hint, Some("u32"), "the hint must follow its placeholder");
+        assert_eq!(
+            site.hint,
+            Some("u32"),
+            "the hint must follow its placeholder"
+        );
 
         let note = resolve_site("note", &names, &hints).expect("`note` is declared");
         assert_eq!(note.index, 2, "`note` is the third placeholder");

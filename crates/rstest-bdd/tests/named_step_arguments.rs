@@ -16,10 +16,7 @@ fn swapped_parameters(b: i32, a: i32) {
 }
 
 #[given("from {first} to {second}")]
-fn explicit_from_names(
-    #[from(second)] second_alias: String,
-    #[from(first)] first_alias: String,
-) {
+fn explicit_from_names(#[from(second)] second_alias: String, #[from(first)] first_alias: String) {
     assert_eq!(
         (first_alias.as_str(), second_alias.as_str()),
         ("Alice", "Bob"),

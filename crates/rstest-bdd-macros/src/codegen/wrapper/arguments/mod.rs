@@ -26,9 +26,9 @@ use bindings::{
 use datatable::{CacheIdents, gen_datatable_decl};
 pub(super) use declarations::{PreparedArgs, StepMeta};
 use fixtures::gen_fixture_decls;
-use step_arg_parses::{StepArgParseInputs, StepArgParseResult, build_step_arg_parses};
 #[cfg(test)]
 pub(super) use step_arg_parses::gen_step_parses;
+use step_arg_parses::{StepArgParseInputs, StepArgParseResult, build_step_arg_parses};
 use step_struct::{PlaceholderInfo, gen_step_struct_decl};
 
 /// Check if a type is a reference to str (i.e., `&str` or `&'a str`).
@@ -123,7 +123,6 @@ pub(super) fn gen_docstring_decl(
         },
     )
 }
-
 
 /// Placeholder metadata and generated identifiers a wrapper needs.
 #[derive(Copy, Clone)]
