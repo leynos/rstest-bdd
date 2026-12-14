@@ -262,22 +262,39 @@ fn the_drop_guard_clears_the_registry_during_unwinding() {
     };
 
     clear_registered_steps_for_tests();
+    // An outer guard, installed before registration, restores the registry even
+    // if this test itself fails before reaching its deliberate panic.
+    let _outer_cleanup = ClearRegistryOnDrop;
     register_step(
         StepKeyword::Given,
         &LitStr::new("a registered step", Span::call_site()),
     );
 
+    // The precondition lives *outside* `catch_unwind`, so a failed check fails
+    // the test rather than being swallowed as if it were the expected panic.
+    assert!(
+        validate_steps_exist(&[step("a registered step")], true).is_ok(),
+        "the registered step should validate before the guard is exercised"
+    );
+
+    // The guard *under test* lives inside the closure, so only unwinding can
+    // clear the registry; a normal return would leave the guard to drop after
+    // the post-panic assertion has already run.
     let panicked = std::panic::catch_unwind(|| {
         let _guard = ClearRegistryOnDrop;
-        // The registry is populated while the guard is alive.
-        assert!(
-            validate_steps_exist(&[step("a registered step")], true).is_ok(),
-            "the registered step should validate while the guard owns the registry"
-        );
         panic!("deliberate panic to exercise unwinding cleanup");
     });
 
-    assert!(panicked.is_err(), "the deliberate panic must propagate");
+    let payload = panicked.expect_err("the deliberate panic must propagate");
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic payload>");
+    assert_eq!(
+        message, "deliberate panic to exercise unwinding cleanup",
+        "the caught panic must be the deliberate one, not an earlier failure"
+    );
     assert!(
         validate_steps_exist(&[step("a registered step")], true).is_err(),
         "the guard must have cleared the populated registry during unwinding"
