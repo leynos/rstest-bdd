@@ -42,9 +42,16 @@ pub struct OutlinePlaceholder {
 ///
 /// let headers = ["label".to_owned()];
 /// let found = find_outline_placeholders("<message><item><label></item></message>", &headers);
-/// assert_eq!(found.len(), 1);
-/// assert_eq!(found[0].range, 15..22);
-/// assert_eq!(found[0].header_index, 0);
+/// assert_eq!(
+///     found.len(),
+///     1,
+///     "only the declared <label> token is a reference"
+/// );
+/// assert_eq!(found[0].range, 15..22, "the range covers <label> exactly");
+/// assert_eq!(
+///     found[0].header_index, 0,
+///     "it indexes the sole declared header"
+/// );
 /// ```
 #[must_use]
 pub fn find_outline_placeholders<H: AsRef<str>>(

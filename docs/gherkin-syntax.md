@@ -224,12 +224,15 @@ different data sets.[^13] **Syntax:**
 A token is substituted only when its interior exactly matches a declared
 Examples header. Other angle-bracket text—XML or HTML tags, attributes, and
 generic-type-like text—is passed to the step unchanged, so payloads need no
-escaping. This matches the Cucumber pickle compiler, which interpolates
-declared headers and leaves unrelated angle-bracket text intact. An undeclared
-reference is therefore literal text rather than an error; check the Examples
-header spelling when a token stays literal. A declared header wins over markup:
-naming a header `item` makes a literal `<item>` tag indistinguishable from a
-reference, so avoid header names that collide with payload tags.
+escaping. The Cucumber pickle compiler selects the same tokens—only declared
+headers are references—and also leaves unrelated angle-bracket text intact, but
+it replaces headers sequentially and so rescan inserted values: with `x = <y>`
+and `y = 42`, Cucumber turns `<x>` into `42`, whereas this implementation
+copies each value once and yields `<y>`. An undeclared reference is therefore
+literal text rather than an error; check the Examples header spelling when a
+token stays literal. A declared header wins over markup: naming a header `item`
+makes a literal `<item>` tag indistinguishable from a reference, so avoid
+header names that collide with payload tags.
 
 ```gherkin
 Feature: Calculator Addition

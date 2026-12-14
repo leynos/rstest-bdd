@@ -20,10 +20,15 @@ angle-bracket sequence as literal text, and retire the default
 Scenario Outlines substitute `<name>` tokens from an Examples table. Until this
 decision, the macro and language server treated every non-whitespace-leading
 `<...>` sequence as a required Examples column. That rule is wider than
-Gherkin's: the pinned Cucumber pickle compiler
-(<https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/javascript/src/pickles/compile.ts>)
-interpolates tokens that correspond to the current block's declared headers
-and leaves unrelated angle-bracket text intact.
+Gherkin's: the pinned Cucumber pickle compiler[^1] interpolates only tokens
+whose interior exactly matches the current block's declared headers, and leaves
+unrelated angle-bracket text intact.
+
+[^1]: Cucumber pickle compiler, commit `d79a93ed`,
+    <https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/javascript/src/pickles/compile.ts>.
+    That compiler applies replacements sequentially, so an inserted value that
+    looks like another token is itself rescanned; this record's single-pass rule
+    deliberately differs there (see "Decision outcome").
 
 Consequently, a valid outline carrying XML or HTML such as
 `<message><item><label></item></message>` failed validation because `message`
@@ -65,9 +70,12 @@ editor and macro could drift.
 
 Scan each opening `<`, match a literal `<header>` for a declared header, choose
 the longest token when candidates overlap, and advance past a match. Everything
-else is copied verbatim. This is Cucumber's rule, handles spaces and
-punctuation without regex interpretation, and lets one shared helper drive both
-the macro and the server.
+else is copied verbatim. This matches Cucumber's token-selection rule (only
+declared headers are references), handles spaces and punctuation without regex
+interpretation, and lets one shared helper drive both the macro and the server.
+It differs from Cucumber in rescanning: Cucumber replaces headers sequentially,
+so an inserted value that looks like another token is substituted again, while
+this rule copies each value once and never rescans it.
 
 ### Option D: add XML-aware exceptions or a Gherkin escape
 

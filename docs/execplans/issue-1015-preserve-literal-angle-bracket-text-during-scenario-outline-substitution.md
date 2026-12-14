@@ -68,8 +68,13 @@ plan, while the `#925` fix itself is not duplicated here.
   gates.
 - The pinned Cucumber pickle compiler
   (<https://github.com/cucumber/gherkin/blob/d79a93edacb4d595df1484fd8ea14c26cf2cd1aa/javascript/src/pickles/compile.ts>)
-  as the interoperability reference: interpolation is driven by literal
-  declared header tokens and unrelated angle-bracket text is left intact.
+  as the interoperability reference for token selection: interpolation is
+  driven by literal declared header tokens and unrelated angle-bracket text is
+  left intact. It differs on rescanning: that compiler replaces headers
+  sequentially, so an inserted value that looks like another token is
+  substituted again (with `x = <y>` and `y = 42`, Cucumber yields `42`), while
+  this change copies each value once and preserves `<y>`. A conformance test
+  must not assume the Cucumber result for placeholder-looking values.
 - Existing guarantees retained from the completed 7.4.3 work: Examples
   structure, duplicate-header rejection, header consistency across blocks,
   parameter binding, and surplus-column reporting.
