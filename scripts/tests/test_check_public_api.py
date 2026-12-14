@@ -300,11 +300,30 @@ def test_any_surface_disagreement_fails_the_combined_run(gate: Gate) -> None:
     assert "rstest-bdd-harness" in result.stderr, "the failing surface must be named"
 
 
-def test_update_keeps_the_recording_readable(gate: Gate) -> None:
-    """The recorded file keeps a normal file mode, not the temporary's 0600."""
+def test_update_keeps_the_recording_mode(gate: Gate) -> None:
+    """The recording gets the umask-derived mode, not the temporary's 0600."""
     surface = f"{LISTING}pub fn rstest_bdd::third\n"
     gate.listing.write_text(surface, encoding="utf-8")
+    previous = os.umask(0)
+    os.umask(previous)
+    expected = 0o666 & ~previous
     result = gate.run("--update")
     assert result.returncode == 0, result.stderr
     mode = (gate.root / RECORDED).stat().st_mode & 0o777
-    assert mode & 0o044, f"the recording must stay group/world readable: {mode:o}"
+    assert mode == expected, (
+        f"the recording must carry the umask-derived mode {expected:o}, got {mode:o}"
+    )
+
+
+def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:
+    """A filesystem failure during update is status 2, not unrecorded status 1."""
+    surface = f"{LISTING}pub fn rstest_bdd::third\n"
+    gate.listing.write_text(surface, encoding="utf-8")
+    recorded = gate.root / RECORDED
+    recorded.unlink()
+    recorded.mkdir()
+    result = gate.run("--update")
+    assert result.returncode == 2, "a write failure must not read as unrecorded"
+    assert "could not read or write" in result.stderr, (
+        "the filesystem failure must be reported as a gate error"
+    )

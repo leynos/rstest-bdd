@@ -31,7 +31,8 @@ from public_api_commands import (
     PublicApiInvocation,
     read_configuration,
 )
-from public_api_gate import EXIT_GATE_ERROR, GateOutcome, run_gates
+from public_api_gate import run_gates
+from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOOLCHAIN = "nightly-2026-08-07"

@@ -54,11 +54,23 @@ def _temporary_path(directory: Path) -> Path:
     -------
     Path
         The empty temporary file's path.
+
+    Raises
+    ------
+    OSError
+        If the temporary cannot be created or its mode cannot be set. The
+        file is removed first when it exists.
     """
     descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
     os.close(descriptor)
     path = Path(name)
-    path.chmod(0o666 & ~_current_umask())
+    try:
+        path.chmod(0o666 & ~_current_umask())
+    except OSError:
+        # `mkstemp` already created the file; drop it so a failed chmod does
+        # not leave a stray temporary behind, matching the write guarantee.
+        path.unlink(missing_ok=True)
+        raise
     return path
 
 

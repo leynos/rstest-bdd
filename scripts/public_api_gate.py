@@ -24,17 +24,24 @@ Exit statuses
     published diff.
 """
 
-import dataclasses
 import typing as typ
 
 from public_api_commands import (
     CommandError,
-    GateConfiguration,
     PublicApiInvocation,
     ToolVersionError,
     check_tool_version,
     current_listing,
     published_diff,
+)
+from public_api_outcome import (
+    EXIT_GATE_ERROR,
+    EXIT_OK,
+    EXIT_UNRECORDED,
+    GateOutcome,
+    GateSubject,
+    GenerationError,
+    PublishedComparison,
 )
 from public_api_surface import (
     PublishedDiff,
@@ -47,44 +54,8 @@ from public_api_surface import (
 from public_api_write import write_atomic
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
-
-EXIT_OK = 0
-EXIT_UNRECORDED = 1
-EXIT_GATE_ERROR = 2
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class GateOutcome:
-    """The exit status and messages one gate run produced."""
-
-    exit_code: int
-    messages: tuple[str, ...]
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class GateSubject:
-    """The configuration and reviewed surface one gate run checks."""
-
-    configuration: GateConfiguration
-    recorded_path: Path
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class PublishedComparison:
-    """The published-release diff, or the failure that prevented it."""
-
-    diff: PublishedDiff | None = None
-    error: CommandError | None = None
-
-
-class _GenerationError(Exception):
-    """The generated listing could not be produced; carries the gate messages."""
-
-    def __init__(self, messages: tuple[str, ...]) -> None:
-        """Record the messages the gate should print."""
-        super().__init__(messages[0] if messages else "")
-        self.messages = messages
 
 
 def _prelude_lines(items: tuple[str, ...]) -> tuple[str, ...]:
@@ -253,7 +224,7 @@ def _generate(
 
     Raises
     ------
-    _GenerationError
+    GenerationError
         If the tool version is wrong or the listing cannot be produced. The
         caller converts it into the gate's error outcome, so the success path
         deals in one type.
@@ -262,7 +233,7 @@ def _generate(
         check_tool_version(invocation, tool_version)
         return current_listing(invocation)
     except ToolVersionError as error:
-        raise _GenerationError((
+        raise GenerationError((
             str(error),
             (
                 "install the pinned tool with"
@@ -271,7 +242,7 @@ def _generate(
             ),
         )) from error
     except CommandError as error:
-        raise _GenerationError((
+        raise GenerationError((
             "could not run cargo-public-api; is the pinned tool installed?",
             error.command,
             error.stderr or "(no standard error)",
@@ -347,7 +318,7 @@ def run_gate(
     """
     try:
         generated = _generate(invocation, tool_version)
-    except _GenerationError as error:
+    except GenerationError as error:
         return GateOutcome(EXIT_GATE_ERROR, error.messages)
     if empty_listing(generated):
         return GateOutcome(
@@ -356,7 +327,10 @@ def run_gate(
         )
     subject = GateSubject(invocation.configuration, recorded_path)
     if update:
-        return _record(subject, generated)
+        return _with_filesystem_guard(
+            subject,
+            lambda: _record(subject, generated),
+        )
     published = PublishedComparison()
     try:
         published = PublishedComparison(
@@ -364,4 +338,34 @@ def run_gate(
         )
     except CommandError as error:
         published = PublishedComparison(error=error)
-    return _check(subject, generated, published)
+    return _with_filesystem_guard(
+        subject,
+        lambda: _check(subject, generated, published),
+    )
+
+
+def _with_filesystem_guard(
+    subject: GateSubject,
+    action: cabc.Callable[[], GateOutcome],
+) -> GateOutcome:
+    """
+    Run *action*, turning a filesystem failure into the gate-error outcome.
+
+    A read-only directory, a full disk, or a missing parent otherwise raises
+    `OSError` out of the CLI, whose default exit is `1` — the status reserved
+    for an unrecorded decision. Reporting it as `2` keeps the meaning of `1`
+    and lets `run_gates` continue to the remaining surfaces.
+
+    Returns
+    -------
+    GateOutcome
+        The action's outcome, or the gate-error outcome for a filesystem
+        failure.
+    """
+    try:
+        return action()
+    except OSError as error:
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (f"could not read or write {subject.recorded_path}: {error}",),
+        )

@@ -234,7 +234,11 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
             argv,
             cwd=invocation.root,
             env=environment,
-            text=True,
+            # Decode as UTF-8 regardless of the host locale: the recording is
+            # written and read as UTF-8, so a locale-encoded listing would
+            # differ between hosts and report a false unrecorded change.
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             check=False,
         )
