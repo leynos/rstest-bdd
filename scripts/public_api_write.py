@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""
+Write a recorded public-API surface atomically.
+
+The gate replaces a recording only when ``make update-public-api`` runs. This
+module owns that write: it creates a temporary file in the recording's directory,
+writes and closes it, then renames it over the recording, so a reader never sees
+a partial file and a failed write leaves no stray temporary. The file keeps the
+mode a normal write would give, not the temporary's private `0600`.
+"""
+
+import os
+import tempfile
+from pathlib import Path
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """
+    Replace *path* with *text* without exposing a partial file.
+
+    Parameters
+    ----------
+    path : Path
+        The recording to replace.
+    text : str
+        The canonical recording contents.
+
+    Raises
+    ------
+    OSError
+        If the directory cannot be created, the temporary cannot be written,
+        or the rename fails. The temporary is removed first when it exists.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = _temporary_path(path.parent)
+    try:
+        with temporary_path.open("w", encoding="utf-8") as temporary:
+            temporary.write(text)
+        temporary_path.replace(path)
+    except OSError:
+        temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def _temporary_path(directory: Path) -> Path:
+    """Create and close an empty temporary file, returning its unique path.
+
+    `mkstemp` creates the file mode 0600 regardless of umask. The recording is
+    reviewed repository data and must keep the mode a normal write would give,
+    so the temporary is widened to `0o666 & ~umask` before it replaces the
+    recording.
+
+    Returns
+    -------
+    Path
+        The empty temporary file's path.
+    """
+    descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    os.close(descriptor)
+    path = Path(name)
+    path.chmod(0o666 & ~_current_umask())
+    return path
+
+
+def _current_umask() -> int:
+    """Return the process umask without leaving it changed.
+
+    There is no getter for the umask, so this sets it and restores it. The
+    gate is single-threaded and the window is one call.
+
+    Returns
+    -------
+    int
+        The process umask in effect when this was called.
+    """
+    current = os.umask(0)
+    os.umask(current)
+    return current

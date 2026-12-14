@@ -1,0 +1,10 @@
+# Reviewed settings for the rstest-bdd-harness public-API surface gate.
+#
+# The facade re-exports this crate's `localization` module with `#[doc(inline)]`,
+# so rustdoc stops emitting the module's members under `rstest_bdd`. Recording
+# the defining crate keeps those signatures reviewed: a change here can break
+# a caller that reaches them through the facade path. See gate.toml for the
+# facade's own surface.
+package = "rstest-bdd-harness"
+published-version = "0.6.0"
+all-features = true

@@ -23,6 +23,11 @@ import tomllib
 from pathlib import Path
 
 CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
+# Every recorded surface the gate checks by default, in report order. The
+# facade records the `rstest_bdd` paths; the harness records the definitions
+# those paths re-export with `#[doc(inline)]`, which rustdoc otherwise stops
+# emitting under the facade.
+CONFIGURATION_PATHS = ("gate.toml", "harness.toml")
 RECORDED_DIRECTORY = Path("tools") / "public-api"
 STDERR_TAIL_LINES = 40
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")

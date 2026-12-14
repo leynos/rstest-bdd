@@ -12,6 +12,7 @@ import typing as typ
 import pytest
 from public_api_gate_support import (
     CONFIGURATION,
+    HARNESS_RECORDED,
     LISTING,
     RECORDED,
     Gate,
@@ -204,10 +205,16 @@ def test_update_records_atomically_and_repeats_identically(gate: Gate) -> None:
     assert "0 added, 0 removed" in second.stdout, (
         "the repeated update must report no change"
     )
+    expected = {
+        CONFIGURATION.name,
+        "harness.toml",
+        RECORDED.name,
+        "rstest-bdd-harness.api",
+    }
     leftovers = sorted(
         path.name
         for path in (gate.root / RECORDED).parent.iterdir()
-        if path.name not in {CONFIGURATION.name, RECORDED.name}
+        if path.name not in expected
     )
     assert not leftovers, f"the atomic write must leave no temporary file: {leftovers}"
 
@@ -279,3 +286,25 @@ def test_unstartable_cargo_is_a_gate_error(gate: Gate, tmp_path: Path) -> None:
         "the unstartable tool must be reported as a gate error"
     )
     assert str(missing) in result.stderr, "the failing command must be named"
+
+
+def test_any_surface_disagreement_fails_the_combined_run(gate: Gate) -> None:
+    """Both surfaces are checked; one disagreement fails the whole gate."""
+    harness = gate.root / HARNESS_RECORDED
+    harness.write_text(
+        f"{LISTING}pub fn rstest_bdd::only_in_the_recorded_harness\n",
+        encoding="utf-8",
+    )
+    result = gate.run()
+    assert result.returncode == 1, "a harness-surface decision must fail the gate"
+    assert "rstest-bdd-harness" in result.stderr, "the failing surface must be named"
+
+
+def test_update_keeps_the_recording_readable(gate: Gate) -> None:
+    """The recorded file keeps a normal file mode, not the temporary's 0600."""
+    surface = f"{LISTING}pub fn rstest_bdd::third\n"
+    gate.listing.write_text(surface, encoding="utf-8")
+    result = gate.run("--update")
+    assert result.returncode == 0, result.stderr
+    mode = (gate.root / RECORDED).stat().st_mode & 0o777
+    assert mode & 0o044, f"the recording must stay group/world readable: {mode:o}"

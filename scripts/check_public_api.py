@@ -26,11 +26,12 @@ import cyclopts
 from cyclopts import Parameter
 from public_api_commands import (
     CONFIGURATION_PATH,
+    CONFIGURATION_PATHS,
     ConfigurationError,
     PublicApiInvocation,
     read_configuration,
 )
-from public_api_gate import EXIT_GATE_ERROR, GateOutcome, run_gate
+from public_api_gate import EXIT_GATE_ERROR, GateOutcome, run_gates
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
@@ -61,7 +62,12 @@ class GateOptions:
     ] = REPOSITORY_ROOT
     config: typ.Annotated[
         Path | None,
-        Parameter(help="Gate configuration; defaults to tools/public-api/gate.toml."),
+        Parameter(
+            help=(
+                "One gate configuration; defaults to every file in"
+                " tools/public-api named by CONFIGURATION_PATHS."
+            )
+        ),
     ] = None
     cargo: typ.Annotated[
         str, Parameter(help="Cargo executable used to dispatch the tool.")
@@ -94,25 +100,29 @@ def main(
     int
         The gate's exit status.
     """
-    configuration_path = (
-        options.config
+    configuration_paths = (
+        (options.config,)
         if options.config is not None
-        else options.root / CONFIGURATION_PATH
+        else tuple(
+            options.root / CONFIGURATION_PATH.parent / name
+            for name in CONFIGURATION_PATHS
+        )
     )
     try:
-        configuration = read_configuration(configuration_path)
+        invocations = tuple(
+            PublicApiInvocation(
+                root=options.root,
+                cargo=options.cargo,
+                toolchain=options.toolchain,
+                configuration=read_configuration(path),
+            )
+            for path in configuration_paths
+        )
     except ConfigurationError as error:
         print(error, file=sys.stderr)
         return EXIT_GATE_ERROR
-    invocation = PublicApiInvocation(
-        root=options.root,
-        cargo=options.cargo,
-        toolchain=options.toolchain,
-        configuration=configuration,
-    )
-    outcome = run_gate(
-        invocation,
-        configuration.recorded_path(options.root),
+    outcome = run_gates(
+        invocations,
         update=options.update,
         tool_version=options.tool_version,
     )

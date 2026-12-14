@@ -1057,14 +1057,23 @@ detects step attributes. Each helper has a test module under `scripts/tests/`.
 
 ## Public-API surface gate
 
-`make public-api` compares the working tree's `rstest-bdd` public surface with
-the reviewed recording in `tools/public-api/rstest-bdd.api`, and compares the
-working tree with the last published release named in
-`tools/public-api/gate.toml`. It exists because `rstest_bdd::prelude` is a
+`make public-api` compares each configured crate's public surface with its
+reviewed recording, and compares it with the last published release named in
+the same configuration. It exists because `rstest_bdd::prelude` is a
 glob-import target: adding a name can make a downstream
 `use rstest_bdd::prelude::*;` ambiguous, and the Cargo Book classifies that
 addition as a permitted minor change, so `cargo-semver-checks` does not report
 it. The recorded surface makes every addition a visible decision in review.
+
+There are two configurations. `tools/public-api/gate.toml` records `rstest-bdd`
+in `rstest-bdd.api`. `tools/public-api/harness.toml` records
+`rstest-bdd-harness` in `rstest-bdd-harness.api`: the facade re-exports the
+harness's `localization` module with `#[doc(inline)]`, which stops rustdoc
+emitting those members under `rstest_bdd`, so the defining crate is recorded to
+keep their signatures reviewed. A new inline re-export of another crate needs
+its own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
+discover them. Every configured surface is checked, and any difference fails
+the run.
 
 The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
 `PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and

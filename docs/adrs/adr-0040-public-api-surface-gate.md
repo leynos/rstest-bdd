@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-08): `make public-api` records the `rstest-bdd` public
-surface in `tools/public-api/rstest-bdd.api`, fails an unrecorded change, and
-reports the surface delta against the last published release. A deliberate
-change is recorded with `make update-public-api` in the same pull request.
+Accepted (2026-12-08): `make public-api` records the `rstest-bdd` and
+`rstest-bdd-harness` public surfaces in `tools/public-api/*.api`, fails an
+unrecorded change, and reports each surface's delta against the last published
+release. A deliberate change is recorded with `make update-public-api` in the
+same pull request.
 
 ## Date
 
@@ -120,6 +121,10 @@ and the feature selection. The surface is recorded beside it as
 `tools/public-api/rstest-bdd.api`, one item per line. The settings are reviewed
 repository data, not command-line defaults: moving the baseline is a release
 decision, and changing the feature selection changes what the recording means.
+`tools/public-api/harness.toml` records `rstest-bdd-harness` the same way, so
+the definitions the facade re-exports with `#[doc(inline)]` — which rustdoc
+stops emitting under `rstest_bdd` — stay reviewed. `CONFIGURATION_PATHS` names
+both, and a new inline re-export of another crate needs its own entry.
 
 The default, non-simplified listing is deliberate. `cargo public-api` can omit
 blanket, auto-trait, and auto-derived implementations with `-sss`, but those
@@ -129,9 +134,11 @@ the recording; that refresh is itself a reviewed change.
 
 ### The check
 
-`make public-api` runs the gate in check mode. The script,
-`scripts/check_public_api.py`, exits `0` when the recording matches and the
-published comparison ran, `1` when the surface differs from the recording, and
+`make public-api` runs the gate in check mode over every configured surface:
+`rstest-bdd` in `gate.toml` and `rstest-bdd-harness` in `harness.toml`. Both
+are checked, and any difference fails the run. The script,
+`scripts/check_public_api.py`, exits `0` when every recording matches and each
+published comparison ran, `1` when any surface differs from its recording, and
 `2` when the gate could not run: bad configuration, a mismatched tool version,
 an empty listing, or a failed listing or registry-backed published diff. GNU
 Make does not preserve a recipe's status, so `make public-api` itself exits `2`
@@ -171,6 +178,13 @@ contract.
   when `prelude.rs` and the users' guide disagree, including the attribute and
   derive macros, and the admission bar requires a changelog note for every
   prelude addition.
+- An `#[doc(inline)] pub use` re-export inlines the target in rustdoc, so the
+  facade records only the `pub use` line and not the re-exported definitions. A
+  changed signature on the target would then be invisible to the facade's
+  recording. The gate therefore also records the defining crate — currently
+  `rstest-bdd-harness`, which holds `localization` — so those signatures stay
+  reviewed. A new inline re-export of another crate needs its own entry in
+  `CONFIGURATION_PATHS`; the gate does not discover them.
 - The recording is only comparable while the tool and nightly pins hold. The
   gate fails closed on a tool mismatch rather than reporting spurious drift.
 - The published comparison needs registry access. A registry failure is a gate

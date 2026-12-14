@@ -19,6 +19,7 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 GATE_SCRIPT = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
 RECORDED = Path("tools") / "public-api" / "rstest-bdd.api"
+HARNESS_RECORDED = Path("tools") / "public-api" / "rstest-bdd-harness.api"
 CONFIGURATION = Path("tools") / "public-api" / "gate.toml"
 LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
 PUBLISHED_DIFF = """\
@@ -121,14 +122,27 @@ class Gate:
 
 
 def build_gate(tmp_path: Path) -> Gate:
-    """Create an isolated repository root with an agreeing recording."""
+    """Create an isolated repository root with agreeing recordings.
+
+    Both configured surfaces are written so the default multi-configuration
+    run has an agreeing recording for each; a test that checks one surface
+    edits or removes only that one.
+
+    Returns
+    -------
+    Gate
+        The temporary repository root and the stand-in it drives.
+    """
     root = tmp_path / "repository"
     (root / CONFIGURATION.parent).mkdir(parents=True)
-    (root / CONFIGURATION).write_text(
-        'package = "rstest-bdd"\npublished-version = "0.6.0"\n',
-        encoding="utf-8",
-    )
+    packages = {"gate.toml": "rstest-bdd", "harness.toml": "rstest-bdd-harness"}
+    for name, package in packages.items():
+        (root / CONFIGURATION.parent / name).write_text(
+            f'package = "{package}"\npublished-version = "0.6.0"\n',
+            encoding="utf-8",
+        )
     (root / RECORDED).write_text(LISTING, encoding="utf-8")
+    (root / HARNESS_RECORDED).write_text(LISTING, encoding="utf-8")
     listing = tmp_path / "listing.txt"
     listing.write_text(LISTING, encoding="utf-8")
     published = tmp_path / "published-diff.txt"

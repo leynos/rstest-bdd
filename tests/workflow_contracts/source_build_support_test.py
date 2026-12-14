@@ -52,6 +52,20 @@ def test_spacing_and_toolchain_selectors_are_still_source_builds() -> None:
     ], "variable spacing and toolchain selectors must still be detected"
 
 
+def test_global_options_and_binstall_are_handled() -> None:
+    """Global options are still source builds; `cargo binstall` is not."""
+    text = (
+        "cargo --locked install some-other-tool\n"
+        "cargo -q install some-other-tool\n"
+        "cargo binstall some-tool\n"
+    )
+    violations = source_build_violations(text)
+    assert violations == [
+        "cargo --locked install some-other-tool",
+        "cargo -q install some-other-tool",
+    ], "global options must not hide a source build, and binstall is not one"
+
+
 def test_the_exception_is_still_exercised() -> None:
     """An exception that no workflow uses must not linger."""
     workflow_directory = ROOT / ".github" / "workflows"

@@ -25,9 +25,7 @@ Exit statuses
 """
 
 import dataclasses
-import os
-import tempfile
-from pathlib import Path
+import typing as typ
 
 from public_api_commands import (
     CommandError,
@@ -46,6 +44,10 @@ from public_api_surface import (
     parse_published_diff,
     render_surface_diff,
 )
+from public_api_write import write_atomic
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 EXIT_OK = 0
 EXIT_UNRECORDED = 1
@@ -102,26 +104,6 @@ def _recorded_text(generated: str) -> str:
     return "\n".join(listing_lines(generated)) + "\n"
 
 
-def _write_atomic(path: Path, text: str) -> None:
-    """Replace *path* with *text* without exposing a partial file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = _temporary_path(path.parent)
-    try:
-        with temporary_path.open("w", encoding="utf-8") as temporary:
-            temporary.write(text)
-        temporary_path.replace(path)
-    except OSError:
-        temporary_path.unlink(missing_ok=True)
-        raise
-
-
-def _temporary_path(directory: Path) -> Path:
-    """Create and close an empty temporary file, returning its unique path."""
-    descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
-    os.close(descriptor)
-    return Path(name)
-
-
 def _record(subject: GateSubject, generated: str) -> GateOutcome:
     """Write *generated* to the recorded path and report what changed."""
     previous = (
@@ -130,7 +112,7 @@ def _record(subject: GateSubject, generated: str) -> GateOutcome:
         else ""
     )
     change = compare_surfaces(previous, generated)
-    _write_atomic(subject.recorded_path, _recorded_text(generated))
+    write_atomic(subject.recorded_path, _recorded_text(generated))
     verb = "updated" if previous else "created"
     messages = [
         (
@@ -294,6 +276,47 @@ def _generate(
             error.command,
             error.stderr or "(no standard error)",
         )) from error
+
+
+def run_gates(
+    invocations: tuple[PublicApiInvocation, ...],
+    *,
+    update: bool,
+    tool_version: str,
+) -> GateOutcome:
+    """
+    Run one gate pass per configured surface and combine the outcomes.
+
+    Every surface is checked so a failure in one does not hide a decision
+    needed in another; the combined status is the worst one seen, and the
+    messages are concatenated in configuration order.
+
+    Parameters
+    ----------
+    invocations : tuple[PublicApiInvocation, ...]
+        One configured invocation per recorded surface.
+    update : bool
+        Whether to record each generated surface instead of checking it.
+    tool_version : str
+        The pinned `cargo-public-api` version.
+
+    Returns
+    -------
+    GateOutcome
+        The combined exit status and messages.
+    """
+    outcomes = [
+        run_gate(
+            invocation,
+            invocation.configuration.recorded_path(invocation.root),
+            update=update,
+            tool_version=tool_version,
+        )
+        for invocation in invocations
+    ]
+    exit_code = max((outcome.exit_code for outcome in outcomes), default=EXIT_OK)
+    messages = tuple(message for outcome in outcomes for message in outcome.messages)
+    return GateOutcome(exit_code, messages)
 
 
 def run_gate(

@@ -8,10 +8,17 @@ a visible decision in review.
 
 ## Contents
 
-- `gate.toml` records the crate, the last published version, and the feature
-  selection.
-- `rstest-bdd.api` is the recorded surface, one `cargo-public-api` item per
-  line. It is generated, never edited by hand.
+- `gate.toml` records the `rstest-bdd` surface's crate, last published
+  version, and feature selection; `rstest-bdd.api` is that recorded surface, one
+  `cargo-public-api` item per line. It is generated, never edited by hand.
+- `harness.toml` and `rstest-bdd-harness.api` do the same for the harness
+  crate. The facade re-exports the harness's `localization` module with
+  `#[doc(inline)]`, so rustdoc stops emitting the module's members under
+  `rstest_bdd`; recording the defining crate keeps those signatures reviewed. A
+  change that only the facade's `pub use` line would hide still fails here.
+
+The gate checks every configuration `CONFIGURATION_PATHS` names and fails the
+run if any surface differs, reporting each one.
 
 ## The decision contract
 

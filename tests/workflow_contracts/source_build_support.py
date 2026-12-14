@@ -12,10 +12,15 @@ a small policy object that deserves its own negative controls.
 
 import re
 
-# A `cargo install` in any spacing or with a toolchain selector, so the policy
-# stays closed: `cargo  install`, a tab, and `cargo +nightly install` are all
-# source builds. Matching the literal substring would let those through.
-CARGO_INSTALL = re.compile(r"\bcargo\s+(?:\+\S+\s+)?install\b")
+# A `cargo install` in any spacing, with a toolchain selector, or with Cargo
+# global options before the subcommand (`cargo --locked install`,
+# `cargo -q install`). The policy stays closed for those forms; matching the
+# literal substring would let them through. One gap remains by design: an
+# option that takes a separate value (`cargo --color never install`) has the
+# value as a bare word, which this pattern does not consume. Workflows here use
+# `cargo install` directly, so the gap is documented in the ADR rather than
+# guessed at with a looser pattern that could match prose.
+CARGO_INSTALL = re.compile(r"\bcargo\s+(?:(?:\+\S+|-[^\s]+)\s+)*install\b")
 
 SOURCE_BUILD_EXCEPTIONS = (
     (
