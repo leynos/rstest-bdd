@@ -151,10 +151,11 @@ production change to cover tests and fixtures.
   comment).
 - [x] (2026-12-14) First full hosted CI green on head `0246cc68f` (Linux, both
   Windows jobs, MSRV, CodeScene 10.00, the published-GPUI step).
-- [x] (2026-12-14) Two CI-only lint/spelling fixes applied: `clippy::manual_assert`
+- [x] (2026-12-14) Two CI-only lint/spelling fixes applied:
+      `clippy::manual_assert`
   and `clippy::needless_pass_by_value` (head `0246cc68f`/`93b1516c0`), then the
-  Oxford spelling of the new developers-guide prose and `clippy::cloned_ref_to_slice_refs`
-  in the new proptest.
+  Oxford spelling of the new developers-guide prose and
+  `clippy::cloned_ref_to_slice_refs` in the new proptest.
 - [ ] `make lint` and `make test` pass in full (local runs are queued behind the
   shared compile-admission pool; the hosted CI `Lint` step is the authoritative
   check).
