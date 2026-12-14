@@ -10,6 +10,8 @@ Status: IN PROGRESS
 Branch:
 `issue-760-rstest-bdd-server-stepdefinitionregistry-keys-entries-by-arc-pointer-address-across-four-mirrored-maps`
 
+Rebased onto `origin/main` at `a9b9ae455` (includes #1041 and #1035).
+
 Roadmap item: none. The work closes
 [issue 760](https://github.com/leynos/rstest-bdd/issues/760), raised from the
 2026-09-13 refactoring audit.
