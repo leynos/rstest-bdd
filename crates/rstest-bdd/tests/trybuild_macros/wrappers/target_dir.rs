@@ -1,0 +1,134 @@
+//! Fixture-path normalisation of the target directory.
+//!
+//! Trybuild substitutes its own directory with `$WORKSPACE` before the
+//! fixture-path normaliser runs, and llvm-cov's nextest runner exports its own
+//! absolute `--target-dir`. This module folds every spelling of the target
+//! directory that either can appear in a diagnostic to one token.
+
+use std::env;
+
+use camino::Utf8Path;
+
+use super::NormalizerInput;
+
+pub(crate) fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
+    let text = input.as_ref();
+    env::var_os("CARGO_TARGET_DIR")
+        .and_then(|value| value.into_string().ok())
+        .map_or_else(
+            || text.to_owned(),
+            |target_dir| normalize_dir_spelling(text, &target_dir),
+        )
+}
+
+/// Fold each `$WORKSPACE/<run>` whose run names a target directory.
+///
+/// Trybuild's own staging tree is `<target directory>/tests/trybuild`, so a
+/// run that names a target directory and then a `tests` segment has
+/// everything up to that segment folded to the token:
+/// `$WORKSPACE/target/llvm-cov-target/tests/trybuild/x` becomes
+/// `$WORKSPACE/target/tests/trybuild/x`. A run with no such boundary is left
+/// alone, so ordinary `$WORKSPACE/...` paths keep their spelling.
+fn collapse_workspace_targets(text: &str, token: &str) -> String {
+    const PREFIX: &str = "$WORKSPACE/";
+    let mut folded = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(PREFIX) {
+        let (before, from_prefix) = rest.split_at(start);
+        folded.push_str(before);
+        let after = &from_prefix[PREFIX.len()..];
+        let end = after
+            .find(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'' | ')' | ']' | '}'))
+            .unwrap_or(after.len());
+        let run = &after[..end];
+        let mut segments = run.split('/');
+        let target = segments.position(|segment| segment.contains("target"));
+        let tests = target.and_then(|_| {
+            let mut rest = run.split('/');
+            rest.position(|segment| segment == "tests")
+        });
+        match (target, tests) {
+            (Some(_), Some(tests)) if tests > 0 => {
+                folded.push_str(token);
+                let tail: Vec<&str> = run.split('/').skip(tests).collect();
+                folded.push('/');
+                folded.push_str(&tail.join("/"));
+            }
+            _ => {
+                folded.push_str(PREFIX);
+                folded.push_str(run);
+            }
+        }
+        rest = &after[end..];
+    }
+    folded.push_str(rest);
+    folded
+}
+
+/// Rewrite a target directory to the shared `$WORKSPACE/target` token.
+///
+/// Trybuild substitutes its own directory with `$WORKSPACE` before this runs.
+/// How the target path then appears depends on the host and on the value of
+/// `CARGO_TARGET_DIR`:
+///
+/// - trybuild's own staging tree appears as `$WORKSPACE/<...>/tests/trybuild`, whatever value this
+///   process holds, because llvm-cov's nextest runner exports its own absolute `--target-dir`;
+/// - a relative value appears as `$WORKSPACE/<value>`;
+/// - an absolute value under the workspace root appears with the root removed;
+/// - a value that is not under it still appears verbatim.
+///
+/// The staging tree is folded by shape first. The derived spellings are then
+/// replaced longest-first through a sentinel, so no candidate can match text
+/// another produced and a second pass is a no-op.
+pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
+    const TOKEN: &str = "$WORKSPACE/target";
+    const SENTINEL: char = '\u{0}';
+    let text = collapse_workspace_targets(text, TOKEN);
+    let mut candidates = directory_spellings(target_dir);
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
+    let mut rewritten = text.to_owned();
+    for candidate in candidates {
+        rewritten = rewritten.replace(&candidate, &SENTINEL.to_string());
+    }
+    rewritten.replace(SENTINEL, TOKEN)
+}
+
+/// Every spelling of `target_dir` the renderer may produce.
+fn directory_spellings(target_dir: &str) -> Vec<String> {
+    let value = target_dir.trim_end_matches(['/', '\\']);
+    let relative = value.trim_start_matches("./");
+    let mut spellings = vec![
+        value.to_owned(),
+        relative.to_owned(),
+        value.replace('\\', "/"),
+        value.replace('/', "\\"),
+    ];
+    // Trybuild renders paths under its own directory relative to `$WORKSPACE`.
+    // A relative value appears after the prefix as written; an absolute value
+    // under the workspace root appears with the root removed.
+    let root = workspace_root();
+    for form in spellings.clone() {
+        let normalized = form.replace('\\', "/");
+        let root_forward = root.replace('\\', "/");
+        if let Some(rest) = normalized.strip_prefix(&root_forward) {
+            let rest = rest.trim_start_matches('/');
+            if !rest.is_empty() {
+                spellings.push(format!("$WORKSPACE/{rest}"));
+            }
+        }
+        if !normalized.starts_with('/') && normalized.contains('/') {
+            spellings.push(format!("$WORKSPACE/{normalized}"));
+        }
+    }
+    spellings.retain(|spelling| !spelling.is_empty());
+    spellings
+}
+
+/// The workspace root, two levels above this crate's manifest directory.
+fn workspace_root() -> String {
+    let manifest = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .parent()
+        .and_then(Utf8Path::parent)
+        .map_or_else(|| manifest.to_string(), Utf8Path::to_string)
+}

@@ -82,3 +82,26 @@ fn folding_is_idempotent() {
         "a second pass must not change normalized text",
     );
 }
+
+/// The exact CI rendering: trybuild's staging tree under `$WORKSPACE`.
+#[test]
+fn the_ci_rendering_folds_to_one_token() {
+    let seen = "$WORKSPACE/target/llvm-cov-target/tests/trybuild/rstest-bdd/\
+                unclosed_docstring.feature";
+    assert_eq!(
+        normalize_dir_spelling(seen, "D:/a/rstest-bdd/rstest-bdd/target/llvm-cov-target"),
+        "$WORKSPACE/target/tests/trybuild/rstest-bdd/unclosed_docstring.feature",
+        "the CI rendering must fold to the shared token",
+    );
+}
+
+/// A `$WORKSPACE` path with no target directory keeps its spelling.
+#[test]
+fn an_ordinary_workspace_path_is_unchanged() {
+    let seen = "$WORKSPACE/docs/users-guide.md";
+    assert_eq!(
+        normalize_dir_spelling(seen, "target/llvm-cov-target"),
+        seen,
+        "an ordinary workspace path must not be rewritten",
+    );
+}
