@@ -323,6 +323,15 @@ warning alongside the new zero-warning literal cases.
   than silence `unused_crate_dependencies`. Update only the dependency edge in
   each fixture lockfile; a full refresh re-resolved unrelated versions and was
   abandoned to keep the review focused.
+- 2026-12-14: Rebase onto PR `#1049` rather than `main`, because `#1049` is the
+  live single-pass substitution change this work depends on. Resolve the
+  `parsing/placeholder.rs` modify/delete as a deletion (the header matcher
+  replaces it), keep both trybuild compile-pass fixtures, and keep `#1049`'s
+  behavioural test and compile-pass fixture unchanged after simulating them
+  against the header-matching rule: they assert the same observable output, so
+  they now guard this rule too. Supersede `#1049`'s changelog entry, keeping
+  its value-verbatim sentence and dropping its now-inaccurate compile-error
+  clause.
 
 ## Outcomes & retrospective
 
@@ -342,3 +351,10 @@ diagnostics adopt main's `span_to_lsp_range(…, line_index())` rename. This
 record's ADR was renumbered from 0031 to 0038 because `main` had allocated 0031
 to the generated `rstest` attribute path. Lockfiles take `main`'s intent and
 have the now-unused `thiserror` edge removed from the macros package.
+
+2026-12-14: rebased onto PR `#1049` (`single-pass-placeholder-substitution`,
+head `85d1e2f81`). That PR proves the value-verbatim contract by rewriting
+`parsing/placeholder.rs`; this branch deletes that module and its `tests.rs` in
+favour of header matching, and the guarantee survives in `substitute_text`,
+which copies each row value once and never rescans. See the decision log entry
+above for how the conflict and the retained tests were resolved.

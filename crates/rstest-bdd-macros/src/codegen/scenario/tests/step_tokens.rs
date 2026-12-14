@@ -183,7 +183,7 @@ fn undeclared_angle_bracket_text_survives_substitution() {
     let table = tables.first().expect("one table token for one step");
     assert_tokens(
         table,
-        &quote! { Some(&[&["<message>", "apples"][..]][..]) },
+        &quote! { Some(&[&["<message>", "apples"] as &[&str]] as &[&[&str]]) },
         "table cells preserve undeclared tags and substitute declared references",
     );
 }
