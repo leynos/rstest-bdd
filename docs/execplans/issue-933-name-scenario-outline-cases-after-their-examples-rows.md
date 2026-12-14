@@ -138,6 +138,17 @@ production change to cover tests and fixtures.
   warnings-denied trybuild fixture compiles.
 - [x] `EP-M4` documentation and migration guidance updated; `make check-fmt`
   passes, and CodeScene reports 10.00 for the new integration test.
+- [x] (2026-12-14) Local and hosted CodeRabbit review applied. Hosted review
+  passed 12 pre-merge checks and flagged two warnings: add a developers-guide
+  section for the new internal abstractions (done: "Outline case naming and row
+  records"), and add property tests for the naming invariants (done: `proptest`
+  properties in `parsing/case_names.rs` and `parsing/examples.rs`). The local
+  `coderabbit review --agent` pass flagged three minors: assertion diagnostics
+  in the two doc examples (fixed) and a claim that the trybuild `--bin` fixture
+  cannot see rstest's `#[cfg(test)]` case modules (fixed by making
+  `outline_case_names.rs` itself `#![deny(warnings)]`, an integration test
+  target that does compile those modules, and correcting the fixture's doc
+  comment).
 - [ ] `make lint` and `make test` pass in full (local runs are queued behind the
   shared compile-admission pool; the hosted CI `Lint` step is the authoritative
   check).

@@ -44,11 +44,20 @@ impl CaseNamer {
     ///
     /// ```rust,ignore
     /// let mut namer = CaseNamer::default();
-    /// assert_eq!(namer.name(None, &["Alice".to_owned()]), "alice");
-    /// assert_eq!(namer.name(None, &["alice".to_owned()]), "alice_2");
+    /// assert_eq!(
+    ///     namer.name(None, &["Alice".to_owned()]),
+    ///     "alice",
+    ///     "a label is lowercased",
+    /// );
+    /// assert_eq!(
+    ///     namer.name(None, &["alice".to_owned()]),
+    ///     "alice_2",
+    ///     "a repeated label gains the first free numeric suffix",
+    /// );
     /// assert_eq!(
     ///     namer.name(Some("Edge cases"), &[String::new()]),
     ///     "edge_cases",
+    ///     "an empty cell falls back to the Examples block name",
     /// );
     /// ```
     pub(crate) fn name(&mut self, examples_name: Option<&str>, row: &[String]) -> String {
@@ -98,6 +107,7 @@ fn is_reserved_word(word: &str) -> bool {
 mod tests {
     //! Unit tests for outline case naming.
 
+    use proptest::prelude::*;
     use rstest::rstest;
 
     use super::*;
@@ -175,5 +185,57 @@ mod tests {
             ["repeated_same", "repeated_same_2"],
             "collisions must be resolved across every Examples block of the outline",
         );
+    }
+
+    /// Whether a label is safe to append to rstest's `case_<n>_` prefix.
+    ///
+    /// A label may not start with `_` (rstest would form `case_1__…`, tripping
+    /// `non_snake_case`), may not be empty, and may not be a Rust or edition
+    /// 2024 keyword emitted bare.
+    fn is_valid_label(label: &str) -> bool {
+        !label.is_empty()
+            && !label.starts_with('_')
+            && !label.contains("__")
+            && !is_reserved_word(label)
+            && label
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    }
+
+    proptest! {
+        /// Any first cell, with or without an Examples block name, yields a
+        /// label rstest can append without a `non_snake_case` finding. The cell
+        /// is an arbitrary `String`, so this covers punctuation, digits,
+        /// keywords, and non-ASCII text in one property.
+        #[test]
+        fn labels_are_always_rstest_safe(
+            block in proptest::option::of(any::<String>()),
+            cell in any::<String>(),
+        ) {
+            let label = CaseNamer::default().name(block.as_deref(), std::slice::from_ref(&cell));
+            prop_assert!(
+                is_valid_label(&label),
+                "label {:?} from block {:?} cell {:?} is not rstest-safe",
+                label,
+                block,
+                cell,
+            );
+        }
+
+        /// Any sequence of rows yields pairwise-distinct labels, and replaying
+        /// the same sequence yields the same labels.
+        #[test]
+        fn labels_are_unique_and_deterministic(cells in proptest::collection::vec(any::<String>(), 0..12)) {
+            let allocate = || {
+                let mut namer = CaseNamer::default();
+                cells.iter().map(|cell| namer.name(None, &[cell.clone()])).collect::<Vec<_>>()
+            };
+            let first = allocate();
+            let mut seen = std::collections::HashSet::new();
+            for label in &first {
+                prop_assert!(seen.insert(label.clone()), "duplicate label {:?} in {:?}", label, first);
+            }
+            prop_assert_eq!(first, allocate(), "replaying the same rows must reproduce the labels");
+        }
     }
 }

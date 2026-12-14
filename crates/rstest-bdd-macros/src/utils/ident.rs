@@ -78,8 +78,8 @@ fn needs_underscore_prefix(ident: &str) -> bool {
 ///
 /// ```rust,ignore
 /// use crate::utils::ident::is_rust_keyword;
-/// assert!(is_rust_keyword("type"));
-/// assert!(!is_rust_keyword("gen"));
+/// assert!(is_rust_keyword("type"), "`type` is a Rust keyword");
+/// assert!(!is_rust_keyword("gen"), "`gen` is not in the shared catalogue");
 /// ```
 pub(crate) fn is_rust_keyword(word: &str) -> bool { RUST_KEYWORDS.contains(&word) }
 

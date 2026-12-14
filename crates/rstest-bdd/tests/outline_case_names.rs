@@ -6,6 +6,14 @@
 //! helpers re-run the test binary with `--list` and `--exact`, so the names and
 //! the name-to-row association are observed at the libtest boundary rather than
 //! inferred from token strings.
+//!
+//! `#![deny(warnings)]` makes this binary a real lint oracle for the generated
+//! `case::<label>` identifiers: this target compiles the `#[cfg(test)]` case
+//! modules rstest emits, so a `non_snake_case` case name fails the build here
+//! (the `outline_case_names_lint_clean` trybuild fixture builds a `--bin` and
+//! so does not see cfg(test) code).
+
+#![deny(warnings)]
 
 use std::{
     cell::RefCell,
