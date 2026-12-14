@@ -711,7 +711,9 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `make markdownlint` are green on the final tree. The elide is applied at
     both reference-fixture binder sites (`gen_fixture_decl_inner` and
     `gen_sized_ref_fixture_decl`); the structured walker leaves `for<'a>`
-    binders and macro/verbatim types untouched.
+    binders and macro/verbatim types untouched. Committed as `b90c85cb1`
+    and pushed; hosted CI run `49282942179` validates the three `build-test`
+    legs.
 
 ## Surprises & discoveries
 
