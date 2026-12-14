@@ -196,9 +196,12 @@ has exactly one owner and one explainable key. Every key carries an explicit
 schema generation (`v1`, and `v2` for the compiler cache) plus the operating
 system, architecture, and `runner.environment`, so a self-hosted Ubicloud
 archive can never be restored onto a GitHub-hosted image with a different GNU C
-Library baseline. The one recorded exception is `.sccache`, which the two
-compiler-cache families share for the reason given in the "Compiler cache"
-section; `runner_cache_test.py` names that pair and that path and nothing else.
+Library baseline. The one key that carries only `runner.os` is the
+published-GPUI fixture cache, because its job always runs on the one
+GitHub-hosted `ubuntu-24.04` image and no Ubicloud archive can reach it. The
+one recorded exception is `.sccache`, which the two compiler-cache families
+share for the reason given in the "Compiler cache" section;
+`runner_cache_test.py` names that pair and that path and nothing else.
 
 | Cache                          | Paths                                                                                                                         | Key inputs                                                                                  |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -421,9 +424,11 @@ show: a ratchet comparing a branch against itself passes while coverage falls.
 
 Two Linux steps look like test runs but are not part of the workspace suite and
 stay. `make test-workflow-contracts` exercises the Python contracts in this
-directory, and `make e2e-published-gpui` builds a standalone fixture workspace
-from packaged crates to prove the published surface; neither is reachable from
-`--workspace`.
+directory and is not reachable from `--workspace`. The standalone
+published-GPUI fixtures (`make check-published-gpui` and
+`make e2e-published-gpui`), which build packaged crates to prove the published
+surface, no longer run in this lane at all: they run in the hosted
+`published-gpui` job.
 
 The Linux step sets the coverage action's `all-features`, `all-targets`, and
 `doctests` inputs. The action's own documentation gives `doctests` exactly this
@@ -1962,13 +1967,16 @@ different test, and it sits below the global timeout rather than above the
 assertion budget. It is listed so that a reader who meets the 80 m period in
 `.config/nextest.toml` can see that no assertion inherited it.
 
-| Tier                     | What it bounds                     | Where it is set                                                                                    | Current value                                                                                |
-| ------------------------ | ---------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                             | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides                 |
-| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                             | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                                    |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                             | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                                 |
-| Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml`            | 9,900 s (165 m)                                                                              |
-| Job `timeout-minutes`    | the whole job                      | the `build-test` matrix and `published-gpui` in `ci.yml`; the coverage jobs in `coverage-main.yml` | 330 m on every `ci.yml` matrix lane; 60 m for `published-gpui`; 240 m in `coverage-main.yml` |
+| Tier                     | What it bounds                     | Where it is set                                                                         | Current value                                                                |
+| ------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Per-test `slow-timeout`  | one assertion                      | `.config/nextest.toml`                                                                  | 60 s default; 20 m (120 m under `local`), 600 s or 180 s under the overrides |
+| Preparation budget       | one preparation test               | `.config/nextest.toml`                                                                  | 80 m; 240 m under `local`; 480 m under `local-deep-queue`                    |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                                                                  | 140 m; 360 m under `local`; 1,440 m under `local-deep-queue`                 |
+| Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` on the coverage steps in `ci.yml` and `coverage-main.yml` | 9,900 s (165 m)                                                              |
+| Job `timeout-minutes`    | the whole job                      | the `build-test` matrix in `ci.yml`; the coverage jobs in `coverage-main.yml`           | 330 m on every `ci.yml` matrix lane; 240 m in `coverage-main.yml`            |
+
+The hosted `published-gpui` job is outside this ladder: it runs no coverage or
+test suite from the workspace and carries its own 60-minute `timeout-minutes`.
 
 The `local` values apply only to the Makefile's own nextest runs, which no
 coverage lane makes, so the watchdog and job tiers are sized against the

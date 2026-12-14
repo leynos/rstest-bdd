@@ -218,7 +218,9 @@ def test_the_fixture_cache_key_covers_both_pins_and_the_three_lockfiles() -> Non
     """Re-key the cache whenever a pin or a lockfile it was built from moves."""
     step = _step_named("Restore fixture caches")
     key = str(typ.cast("dict[str, object]", step["with"])["key"])
-    hashed = set(re.findall(r"'([^']+)'", key))
+    call = re.search(r"hashFiles\(([^)]*)\)", key)
+    assert call, f"the key must call hashFiles: {key}"
+    hashed = set(re.findall(r"'([^']+)'", call.group(1)))
     wanted = set(_PINS) | set(_LOCKFILES)
     assert wanted <= hashed, (
         f"the key must hash {sorted(wanted)}; it hashes {sorted(hashed)}"
