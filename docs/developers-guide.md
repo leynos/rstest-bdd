@@ -3532,8 +3532,8 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
 - **Label allocation.** `CaseNamer` and `is_rust_keyword` live in
   `crates/rstest-bdd-macros/src/parsing/case_names.rs` and
   `crates/rstest-bdd-macros/src/utils/ident.rs`. `CaseNamer` joins the
-  sanitised Examples block name and first cell, then applies the internal
-  sanitisation and collision rules: a leading digit gains `v_`, a Rust or
+  sanitized Examples block name and first cell, then applies the internal
+  sanitization and collision rules: a leading digit gains `v_`, a Rust or
   edition-2024 keyword gains a trailing `_`, an empty result becomes `row`, and
   repeats gain `_2`, `_3`. Keep those rules in that module only;
   `is_rust_keyword` stays a behaviour-preserving extraction from
