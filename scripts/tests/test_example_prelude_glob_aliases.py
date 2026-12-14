@@ -11,6 +11,7 @@ import typing as typ
 import pytest
 from check_example_imports import check_example_imports
 from example_alias_scope_cases import (
+    CHAINED_PRELUDE_ALIAS_SOURCE,
     CURRENT_CRATE_ALIAS_SOURCE,
     GROUPED_PRELUDE_ALIAS_SOURCE,
     PRELUDE_MODULE_ALIAS_GLOB_SOURCE,
@@ -36,6 +37,12 @@ SELECTED_ALIAS_CASES = [
         PRELUDE_MODULE_ALIAS_GLOB_SOURCE,
         "crate root",
         "a glob through a prelude-module alias must seed the canonical names",
+    ),
+    SelectedAliasCase(
+        "chained-prelude-alias",
+        CHAINED_PRELUDE_ALIAS_SOURCE,
+        "crate root",
+        "a glob through a rebound prelude alias must seed the canonical names",
     ),
     SelectedAliasCase(
         "grouped-prelude-alias",

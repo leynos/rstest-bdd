@@ -52,3 +52,14 @@ use rstest_bdd::prelude::*;
 #[given("a step")]
 fn a_step() {}
 """
+
+CHAINED_PRELUDE_ALIAS_SOURCE = """\
+use rstest_bdd::prelude as p;
+use p as q;
+use q::*;
+use given as setup;
+use rstest_bdd::Slot;
+
+#[setup("a step")]
+fn a_step() {}
+"""

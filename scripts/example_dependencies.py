@@ -39,17 +39,13 @@ def dependency_aliases(root: Path) -> dict[str, str]:
     -------
     dict[str, str]
         Each workspace dependency key mapped to the crate it declares, which
-        differs from the key when the entry renames it with ``package``. A
-        missing or unparsable manifest yields no aliases rather than raising:
-        an unresolvable inherited entry is then reported under its local key,
-        and inventing a crate from nothing would be worse than under-reporting
-        a dependency the inheriting manifest never names.
+        differs from the key when the entry renames it with ``package``. An
+        unreadable or malformed manifest propagates its read error to the
+        caller, so a caller can report it rather than silently resolving no
+        aliases and under-reporting an inherited forbidden dependency.
     """
     manifest = root / "Cargo.toml"
-    try:
-        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    except OSError, tomllib.TOMLDecodeError:
-        return {}
+    data = tomllib.loads(manifest.read_text(encoding="utf-8"))
     return {
         name: _declared_name(name, spec)
         for name, spec in _workspace_dependency_table(data).items()

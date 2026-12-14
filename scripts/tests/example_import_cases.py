@@ -249,6 +249,11 @@ def write_example(
     """
     crate = root / "examples" / name
     (crate / "tests").mkdir(parents=True)
+    root_manifest = root / "Cargo.toml"
+    if not root_manifest.exists():
+        # The gate reads the workspace manifest for inherited aliases, so a
+        # temporary repository root needs one.
+        root_manifest.write_text("[workspace]\n", encoding="utf-8")
     (crate / "Cargo.toml").write_text(manifest, encoding="utf-8")
     for relative, source in sources.items():
         (crate / relative).write_text(source, encoding="utf-8")

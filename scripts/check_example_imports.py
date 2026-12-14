@@ -78,7 +78,11 @@ def manifest_violations(root: Path) -> list[str]:
     if not examples:
         return [f"found no example crates beneath {root / EXAMPLES}"]
 
-    aliases = dependency_aliases(root)
+    try:
+        aliases = dependency_aliases(root)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        manifest = root / "Cargo.toml"
+        return [f"{manifest}: could not be read: {error}"]
     violations: list[str] = []
     for example in examples:
         violations.extend(_example_manifest_violations(example, aliases))

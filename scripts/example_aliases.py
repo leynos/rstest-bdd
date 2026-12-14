@@ -205,16 +205,23 @@ def _imports_prelude_glob(code: str, prefixes: set[str]) -> bool:
     bool
         ``True`` when a glob imports every name the prelude exports.
     """
-    roots = {prefix.removeprefix("r#") for prefix in prefixes}
-    direct = {(root, "prelude") for root in roots}
-    aliased = {
-        (alias,) for prefix in prefixes for alias in _prelude_aliases(code, prefix)
-    }
-    modules = direct | aliased
+    modules = _glob_modules(code, prefixes)
     return any(
         path and path[-1] == "*" and path[:-1] in modules
         for path, _ in alias_bindings(code)
     )
+
+
+def _glob_modules(code: str, prefixes: set[str]) -> set[tuple[str, ...]]:
+    """Return every module path a glob of the prelude may be written through."""
+    roots = {prefix.removeprefix("r#") for prefix in prefixes}
+    direct = {(root, "prelude") for root in roots}
+    # A prelude alias may itself be rebound, as in
+    # `use rstest_bdd::prelude as p; use p as q;`, so close the alias set over
+    # the direct aliases before matching a glob.
+    seeds = {alias for prefix in prefixes for alias in _prelude_aliases(code, prefix)}
+    rebound = _closure(seeds, lambda name: _direct_aliases(code, name))
+    return direct | {(alias,) for alias in rebound}
 
 
 def _member_aliases(text: str, names: frozenset[str]) -> set[str]:

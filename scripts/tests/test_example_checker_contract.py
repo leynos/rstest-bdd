@@ -24,6 +24,7 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 
 def _manifest_error_tree(root: Path, manifest: str | None) -> None:
     """Write one example crate whose manifest is *manifest*, if any."""
+    (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
     crate = root / "examples" / "broken"
     (crate / "tests").mkdir(parents=True)
     (crate / "tests" / "steps.rs").write_text(PRELUDE_SOURCE, encoding="utf-8")
@@ -55,6 +56,7 @@ def test_reports_an_unparsable_manifest(tmp_path: Path) -> None:
 
 def test_reports_an_unreadable_manifest(tmp_path: Path) -> None:
     """A manifest that cannot be read as text is reported."""
+    (tmp_path / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
     crate = tmp_path / "examples" / "broken"
     (crate / "tests").mkdir(parents=True)
     (crate / "tests" / "steps.rs").write_text(PRELUDE_SOURCE, encoding="utf-8")
@@ -138,3 +140,29 @@ def test_command_line_exits_one_for_an_empty_tree(tmp_path: Path) -> None:
     assert "found no example crates" in result.stderr, (
         "the empty scan should be reported"
     )
+
+
+def test_reports_an_unreadable_workspace_manifest(tmp_path: Path) -> None:
+    """A malformed workspace manifest is named rather than silently ignored."""
+    write_example(tmp_path, "ok", FACADE_MANIFEST, {"tests/steps.rs": PRELUDE_SOURCE})
+    (tmp_path / "Cargo.toml").write_text("not = valid toml\n", encoding="utf-8")
+
+    violations = check_example_imports(tmp_path)
+
+    assert any("Cargo.toml: could not be read" in v for v in violations), (
+        "the workspace manifest should be reported"
+    )
+
+
+def test_command_line_exits_one_for_an_unreadable_workspace_manifest(
+    tmp_path: Path,
+) -> None:
+    """The CLI fails when the workspace manifest cannot be read."""
+    write_example(tmp_path, "ok", FACADE_MANIFEST, {"tests/steps.rs": PRELUDE_SOURCE})
+    (tmp_path / "Cargo.toml").write_text("not = valid toml\n", encoding="utf-8")
+    _copy_checker(tmp_path)
+
+    result = _run_checker(tmp_path)
+
+    assert result.returncode == 1, "an unreadable workspace manifest should fail"
+    assert "could not be read" in result.stderr, "the failure should be named"
