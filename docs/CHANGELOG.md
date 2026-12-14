@@ -115,7 +115,6 @@
   errors. Omitted and policy-path `attributes` arguments, and every
   `scenarios!` declaration, keep their existing test behaviour.
 
-
 - Scenario Outline rows now produce readable test names. Both `#[scenario]`
   and `scenarios!` emit rstest's named case form (`#[case::<label>(...)]`),
   using the sanitized first Examples cell prefixed by the Examples block name;

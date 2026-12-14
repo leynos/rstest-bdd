@@ -190,7 +190,7 @@ content and revision, not by name or mtime.
   `3c769871`: exit 0 after 39m25s. Log: `/tmp/lint-b-doc-978.out`.
 - Lint stage C, `make lint-whitaker` on `358bffbd`: the first attempt was
   stopped by the two-hour cap while still queued, with no findings; the retry
-  reused the build artifacts and exited 0 after 21m17s. Logs:
+  reused the build artefacts and exited 0 after 21m17s. Logs:
   `/tmp/lint-c-whitaker-978.out` and `/tmp/lint-c-whitaker-978-r2.out`.
 - Lint stage D, `make lint-python` on `358bffbd`: exit 0, covering
   `interrogate`, Ruff, Pylint, the df12 Pylint plugin, and ambrleaks. Log:
@@ -200,6 +200,7 @@ content and revision, not by name or mtime.
 - `make lint` verdict: all five recipe stages are green on the same code
   revision (`ccf94c71` differs from `358bffbd` only in this ExecPlan), so the
   lint gate is satisfied.
+
 ### Gate results after the second rebase (base a9b9ae455)
 
 - `make check-fmt` on `6e8759e4a`: exit 0 after rustfmt and mdtablefix were
@@ -224,7 +225,6 @@ content and revision, not by name or mtime.
 - Lint stage D on `2ebcf3395`: exit 0. Log: `/tmp/lint-d-python-978-r2.out`.
 - Macro unit suite after the split: 747 passed, 0 failed. Log:
   `/tmp/unit-macros-978-r4.out`.
-
 
 - `make test`: for the same cap reason, run as the recipe's own stages,
   sequentially and with its exact environment: prerequisites and prefetch, the
@@ -541,7 +541,7 @@ the exit status of the generated function.
 
 ### Methods per obligation
 
-- Obligation `INV-distinct-states`. Method: parameterised parser tests.
+- Obligation `INV-distinct-states`. Method: parameterized parser tests.
   Artefact: `crates/rstest-bdd-macros/src/macros/scenario/args/tests.rs`.
   Evidence: omitted, policy, empty-list, non-empty-list, and duplicate cases.
   Non-vacuity: every state is constructed and a non-empty list must fail.
@@ -561,7 +561,7 @@ the exit status of the generated function.
   build a diagnostic state carrying the inference finding, apply the callable
   suppression, and assert the finding set. Artefact:
   `codegen/policy_diagnostics/tests/`.
-- Obligation `REQ-lsp`. Method: parameterised server parser tests. Artefact:
+- Obligation `REQ-lsp`. Method: parameterized server parser tests. Artefact:
   `crates/rstest-bdd-server/src/indexing/rust/scenario_bindings/tests.rs`.
 - Obligation `L-doctest` and `AXIOM-rustdoc`. Method: executable doctest plus a
   focused doctest command. Artefact:
