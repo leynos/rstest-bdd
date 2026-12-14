@@ -22,7 +22,7 @@ use proc_macro2::Span;
 
 use super::{Arg, ExtractedArgs, normalize_param_name};
 
-pub(super) mod lifetimes;
+pub(crate) mod lifetimes;
 
 #[cfg(test)]
 mod lifetime_tests;

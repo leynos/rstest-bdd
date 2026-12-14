@@ -187,6 +187,106 @@ pub(super) fn validate_context(shape: &ExtractorShape) -> syn::Result<()> {
     Ok(())
 }
 
+/// Rewrite every non-`'static` lifetime in `ty` to the elided `'_`.
+///
+/// The generated wrapper borrows every fixture locally, so it cannot name the
+/// author's function lifetimes. A fixture type written with one of those
+/// lifetimes — `world: &'a World` beside a `Harness<'a, T>` — would otherwise
+/// copy `'a` into wrapper-local code that never declares it, which the
+/// compiler rejects as an undeclared lifetime. `'static` is left alone: it is
+/// always nameable and carries a real promise.
+///
+/// A bare function pointer's `for<'a>` binder declares its own lifetimes, not
+/// the author's, so such a type is returned unchanged rather than rewritten.
+pub(crate) fn elide_non_static_lifetimes(ty: &Type) -> Type {
+    let mut elided = ty.clone();
+    elide_in_type(&mut elided);
+    elided
+}
+
+/// Rewrite non-`'static` lifetimes in one type, recursing into sub-types.
+fn elide_in_type(ty: &mut Type) {
+    match ty {
+        Type::Reference(reference) => {
+            elide_lifetime(&mut reference.lifetime);
+            elide_in_type(&mut reference.elem);
+        }
+        Type::Path(path) => elide_in_path(path),
+        Type::Tuple(tuple) => {
+            for element in &mut tuple.elems {
+                elide_in_type(element);
+            }
+        }
+        Type::Slice(slice) => elide_in_type(&mut slice.elem),
+        Type::Array(array) => elide_in_type(&mut array.elem),
+        Type::Paren(paren) => elide_in_type(&mut paren.elem),
+        Type::Group(group) => elide_in_type(&mut group.elem),
+        Type::Ptr(pointer) => elide_in_type(&mut pointer.elem),
+        Type::TraitObject(object) => elide_in_bounds(&mut object.bounds),
+        // `Type::BareFn` and `Type::ImplTrait` bind their own lifetimes in a
+        // `for<...>` clause; rewriting those names would produce `for<'_>`.
+        // Macro and verbatim types carry tokens this walker cannot reason
+        // about, so all three are left as written.
+        _ => {}
+    }
+}
+
+/// Rewrite lifetimes in a path type's qualified self and generic arguments.
+fn elide_in_path(path: &mut syn::TypePath) {
+    if let Some(qself) = &mut path.qself {
+        elide_in_type(&mut qself.ty);
+    }
+    elide_in_segments(&mut path.path.segments);
+}
+
+/// Rewrite lifetimes in every path segment's generic arguments.
+fn elide_in_segments(
+    segments: &mut syn::punctuated::Punctuated<syn::PathSegment, syn::Token![::]>,
+) {
+    for segment in segments {
+        if let PathArguments::AngleBracketed(arguments) = &mut segment.arguments {
+            for argument in &mut arguments.args {
+                elide_in_argument(argument);
+            }
+        }
+    }
+}
+
+/// Rewrite every lifetime bound in a bound list.
+fn elide_in_bounds(bounds: &mut syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>) {
+    for bound in bounds {
+        if let syn::TypeParamBound::Lifetime(lifetime) = bound {
+            elide_lifetime_value(lifetime);
+        }
+    }
+}
+
+/// Rewrite the generic arguments of one angle-bracketed argument.
+fn elide_in_argument(argument: &mut GenericArgument) {
+    match argument {
+        GenericArgument::Lifetime(lifetime) => elide_lifetime_value(lifetime),
+        GenericArgument::Type(inner) => elide_in_type(inner),
+        GenericArgument::AssocType(assoc) => elide_in_type(&mut assoc.ty),
+        GenericArgument::Constraint(constraint) => elide_in_bounds(&mut constraint.bounds),
+        _ => {}
+    }
+}
+
+/// Elide an optional reference lifetime.
+fn elide_lifetime(lifetime: &mut Option<Lifetime>) {
+    if let Some(value) = lifetime {
+        elide_lifetime_value(value);
+    }
+}
+
+/// Rewrite one lifetime in place unless it is `'static`.
+fn elide_lifetime_value(lifetime: &mut Lifetime) {
+    if lifetime.ident != "static" {
+        let span = lifetime.span();
+        *lifetime = Lifetime::new("'_", span);
+    }
+}
+
 /// Find the first lifetime inside `ty` that is not `'static`, if any.
 ///
 /// An elided `'_` counts: the context is stored for the whole scenario, so a

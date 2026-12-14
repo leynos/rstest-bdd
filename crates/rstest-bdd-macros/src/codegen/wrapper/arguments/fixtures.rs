@@ -3,7 +3,10 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::format_ident;
 
 use super::{
-    super::args::{FixtureArg, classify::harness_extractor::extractor_inner},
+    super::args::{
+        FixtureArg,
+        classify::harness_extractor::{extractor_inner, lifetimes::elide_non_static_lifetimes},
+    },
     BoundFixtureArg,
     harness_extractor::gen_harness_extractor_decl,
 };
@@ -18,18 +21,6 @@ pub(super) struct FixtureDeclContext<'a> {
     pub(super) name: &'a syn::Ident,
     /// The type the generated binding is declared with.
     pub(super) ty: &'a syn::Type,
-    /// The user's step function identifier.
-    pub(super) ident: &'a syn::Ident,
-    /// The identifier bound to the step context inside the wrapper.
-    pub(super) ctx_ident: &'a proc_macro2::Ident,
-}
-
-/// The two identifiers every fixture declaration reuses.
-///
-/// Grouped so the extractor declaration generator takes one value rather than
-/// a widening argument list.
-#[derive(Copy, Clone)]
-pub(super) struct DeclIdents<'a> {
     /// The user's step function identifier.
     pub(super) ident: &'a syn::Ident,
     /// The identifier bound to the step context inside the wrapper.
@@ -121,6 +112,11 @@ fn gen_fixture_decl_inner(
 
     let borrow_ty = config.borrow_ty;
 
+    // The wrapper borrows the fixture locally, so it cannot name a lifetime the
+    // author declared on the step function; elide any such lifetime here and
+    // keep the written signature untouched elsewhere.
+    let binding_ty = elide_non_static_lifetimes(ty);
+
     let value_expr = match config.value_extraction {
         ValueExtraction::MutRef => quote::quote! { #guard_ident.value_mut() },
         ValueExtraction::DerefValue => quote::quote! { *#guard_ident.value() },
@@ -131,7 +127,7 @@ fn gen_fixture_decl_inner(
         let #guard_binding #guard_ident = #ctx_ident
             .#borrow_method::<#borrow_ty>(stringify!(#name))
             .ok_or_else(|| #missing_err)?;
-        let #binding: #ty = #value_expr;
+        let #binding: #binding_ty = #value_expr;
     }
 }
 
@@ -175,6 +171,9 @@ pub(super) fn gen_sized_ref_fixture_decl(
     let guard_ident = format_ident!("__rstest_bdd_guard_{}", binding);
     let guard_enum_ident = format_ident!("__rstest_bdd_guard_enum_{}", binding);
     let elem_ref_ty = quote::quote! { &'static #elem };
+    // The wrapper cannot name the author's lifetimes; eliding them here keeps
+    // `&'a T` fixtures from copying `'a` into wrapper-local code.
+    let binding_ty = elide_non_static_lifetimes(ty);
 
     quote::quote! {
         #[expect(
@@ -196,7 +195,7 @@ pub(super) fn gen_sized_ref_fixture_decl(
             )
         };
 
-        let #binding: #ty = match &#guard_ident {
+        let #binding: #binding_ty = match &#guard_ident {
             #guard_enum_ident::Owned(g) => g.value(),
             #guard_enum_ident::Shared(g) => *g.value(),
         };
@@ -234,7 +233,6 @@ pub(super) fn gen_fixture_decls(
                 },
                 binding,
             } = *fixture;
-            let harness_fixture = fixture;
             let ctx = FixtureDeclContext {
                 binding,
                 name,
@@ -245,12 +243,7 @@ pub(super) fn gen_fixture_decls(
             if let Some(request) = harness
                 && let Some(inner) = extractor_inner(request)
             {
-                return gen_harness_extractor_decl(
-                    harness_fixture,
-                    inner,
-                    request.access,
-                    DeclIdents { ident, ctx_ident },
-                );
+                return gen_harness_extractor_decl(ctx, inner, request.access);
             }
             match ty {
                 syn::Type::Reference(reference) if reference.mutability.is_some() => {

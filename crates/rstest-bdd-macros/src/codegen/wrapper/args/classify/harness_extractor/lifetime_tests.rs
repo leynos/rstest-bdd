@@ -183,3 +183,33 @@ fn user_type_rejects_the_static_outer_lifetime_at_its_span() {
         "the error should be spanned at the lifetime, not the context type"
     );
 }
+
+/// The wrapper binder elides the author's named lifetimes but keeps `'static`.
+///
+/// A reference fixture written `&'a World` beside `Harness<'a, Ctx>` copies
+/// the function's lifetime into wrapper-local code that cannot name it, which
+/// the compiler rejects as an undeclared lifetime. The binder must therefore
+/// carry `'_`, while a `'static` promise stays as written.
+#[rstest]
+#[case::named_reference("&'a World", "&'_ World")]
+#[case::named_mut_reference("&'a mut World", "&'_ mut World")]
+#[case::slice_of_named("&'a [World]", "&'_ [World]")]
+#[case::generic_argument("Wrap<'a>", "Wrap<'_>")]
+#[case::static_stays("&'static World", "&'static World")]
+#[case::elided_stays("&'_ World", "&'_ World")]
+fn elides_named_lifetimes_in_the_binder(#[case] written: &str, #[case] expected: &str) {
+    let ty: syn::Type = match syn::parse_str(written) {
+        Ok(ty) => ty,
+        Err(error) => panic!("`{written}` should parse as a type: {error}"),
+    };
+    let expected_ty: syn::Type = match syn::parse_str(expected) {
+        Ok(ty) => ty,
+        Err(error) => panic!("`{expected}` should parse as a type: {error}"),
+    };
+    let elided = super::lifetimes::elide_non_static_lifetimes(&ty);
+    assert_eq!(
+        quote::ToTokens::to_token_stream(&elided).to_string(),
+        quote::ToTokens::to_token_stream(&expected_ty).to_string(),
+        "the binder for `{written}` should be `{expected}`"
+    );
+}
