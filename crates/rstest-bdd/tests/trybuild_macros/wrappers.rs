@@ -192,7 +192,7 @@ fn normalize_expected_token_line(line: OutputLine<'_>) -> Cow<'_, str> {
     // Sort on the decoded token text so the order is one the Gherkin parser
     // itself would agree with, rather than one that depends on how the
     // rendering happened to escape a quote.
-    parts.sort_unstable_by(|left, right| decoded_token(left).cmp(&decoded_token(right)));
+    parts.sort_unstable_by_key(|left| decoded_token(left));
     Cow::Owned(format!(
         "{prefix}{MARKER}{position}: {{{}}}",
         parts.join(", ")
@@ -350,12 +350,13 @@ fn decoded_token(token: &str) -> String {
         }
         match characters.next() {
             Some('"') => decoded.push('"'),
-            Some('\\') => decoded.push('\\'),
+            // A literal backslash, and a trailing one with nothing left to
+            // escape, both decode to a single backslash.
+            Some('\\') | None => decoded.push('\\'),
             Some(other) => {
                 decoded.push('\\');
                 decoded.push(other);
             }
-            None => decoded.push('\\'),
         }
     }
     decoded
