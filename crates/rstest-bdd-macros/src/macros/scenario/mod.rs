@@ -31,6 +31,7 @@ mod expansion;
 pub(super) mod paths;
 mod return_kind;
 mod selection;
+mod step_validation;
 
 use proc_macro::TokenStream;
 use proc_macro2::Span;

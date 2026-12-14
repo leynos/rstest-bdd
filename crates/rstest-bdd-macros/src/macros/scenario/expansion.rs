@@ -16,11 +16,12 @@ use proc_macro2::TokenStream as TokenStream2;
 
 use super::{
     ScenarioLookup,
-    args::{ScenarioArgs, library_validation_names},
+    args::ScenarioArgs,
     diagnostics::build_scenario_diagnostics,
     paths::manifest_relative_feature_path,
     return_kind::classify_scenario_return,
     selection::{ensure_feature_not_empty, resolve_candidate_indices, select_scenario},
+    step_validation::validate_steps_compile_time,
 };
 use crate::{
     codegen::{
@@ -76,7 +77,7 @@ pub(super) struct ScenarioExpansion {
 /// # Examples
 ///
 /// ```ignore
-/// let sig: syn::Signature = syn::parse_quote! { async fn case() {} };
+/// let sig: syn::Signature = syn::parse_quote! { async fn case() };
 /// let (kind, runtime) = classify_return_and_runtime(&sig)?;
 /// assert!(matches!(kind, ScenarioReturnKind::Unit));
 /// assert!(matches!(runtime, RuntimeMode::TokioCurrentThread));
@@ -106,6 +107,14 @@ pub(super) struct SelectedScenario {
 /// This is the read-only selection half of expansion: it parses the feature,
 /// resolves the selector and tag filter, and returns the chosen scenario. It
 /// does not touch the user's signature.
+///
+/// # Examples
+///
+/// ```ignore
+/// let args = scenario_args("tests/features/demo.feature", Some(named("second")));
+/// let selected = select_scenario_data(&args)?;
+/// assert_eq!(selected.data.name, "second");
+/// ```
 pub(super) fn select_scenario_data(args: &ScenarioArgs) -> Result<SelectedScenario, TokenStream2> {
     let path_lit = &args.path;
     let path = Utf8PathBuf::from(path_lit.value());
@@ -157,6 +166,13 @@ fn parse_tag_filter(
 /// Outline placeholders are checked before step existence so the more precise
 /// diagnostic wins when both checks would fail. The signature mutation is
 /// limited to adding `#[case]` parameters that mirror the Examples headers.
+///
+/// # Examples
+///
+/// ```ignore
+/// let mut sig: syn::Signature = syn::parse_quote! { fn outline(value: &'static str) };
+/// validate_selected_scenario(&data, &mut sig, None)?;
+/// ```
 pub(super) fn validate_selected_scenario(
     data: &ScenarioData,
     sig: &mut syn::Signature,
@@ -312,79 +328,6 @@ pub(super) fn generate_scenario(
 pub(super) fn tracking_item(args: &ScenarioArgs) -> TokenStream2 {
     let path = Utf8PathBuf::from(args.path.value());
     feature_tracking_item(path.as_std_path(), args.path.span())
-}
-
-/// Validate steps at compile time, optionally against a closed library list.
-///
-/// Scoped and unscoped validation differ only in which validator runs; the
-/// strictness flag is a build-time choice, and a build with neither validation
-/// feature skips the check rather than failing it. Keeping both paths in one
-/// function means the feature selection cannot drift between them.
-fn validate_steps_compile_time(
-    steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<&[syn::Path]>,
-) -> Option<TokenStream2> {
-    let libraries = libraries.map(library_validation_names);
-    step_validation_error(steps, libraries.as_deref()).map(syn::Error::into_compile_error)
-}
-
-/// Return the validation error selected by this build's validation feature.
-///
-/// The three arms are mutually exclusive build-time choices rather than
-/// runtime branches: `strict-compile-time-validation` treats missing steps as
-/// errors, `compile-time-validation` reports them as warnings (returning
-/// `None`), and a build with neither feature reports nothing. Each arm has its
-/// own predicate, so no arm wraps an always-successful `Result`.
-#[cfg(feature = "strict-compile-time-validation")]
-fn step_validation_error(
-    steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<&[Box<str>]>,
-) -> Option<syn::Error> {
-    run_step_validator(steps, libraries, true).err()
-}
-
-/// See the strict-mode arm for the feature-selection rationale.
-#[cfg(all(
-    feature = "compile-time-validation",
-    not(feature = "strict-compile-time-validation")
-))]
-fn step_validation_error(
-    steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<&[Box<str>]>,
-) -> Option<syn::Error> {
-    run_step_validator(steps, libraries, false).err()
-}
-
-/// No-validation fallback: step resolution happens entirely at runtime.
-#[cfg(not(feature = "compile-time-validation"))]
-fn step_validation_error(
-    steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<&[Box<str>]>,
-) -> Option<syn::Error> {
-    let _ = (steps, libraries);
-    None
-}
-
-/// Dispatch to the scoped or unscoped validator for this build.
-///
-/// Only compiled when a validation feature is enabled: the `validation::steps`
-/// module is itself feature-gated, so referencing it unconditionally here would
-/// break builds that opt out of compile-time validation.
-#[cfg(any(
-    feature = "compile-time-validation",
-    feature = "strict-compile-time-validation"
-))]
-fn run_step_validator(
-    steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<&[Box<str>]>,
-    strict: bool,
-) -> Result<(), syn::Error> {
-    libraries.map_or_else(
-        || crate::validation::steps::validate_steps_exist(steps, strict),
-        |libraries| {
-            crate::validation::steps::validate_steps_exist_in_scope(steps, libraries, strict)
-        },
-    )
 }
 
 #[cfg(test)]

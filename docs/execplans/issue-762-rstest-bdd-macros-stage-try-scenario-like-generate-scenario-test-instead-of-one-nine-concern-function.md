@@ -97,11 +97,12 @@ diagnostic message, and every span stay byte-for-byte identical; the trybuild
   nested-fixture preparation and is environment-bound on this host, so hosted
   CI remains the full-suite gate.
 - [x] Addressed CodeRabbit's and Sourcery's review findings: the shared step
-  registry is cleared by a drop guard on every exit path, the feature-path
-  assertion is exact, the `cfg_if!` selection is split per validation feature
-  (also clearing `unnecessary_wraps`), the validation libraries are passed by
-  slice (`needless_pass_by_value`), and the developers' guide and stage Rustdoc
-  examples are corrected.
+  registry `ClearRegistryOnDrop` guard is constructed before `register_step`,
+  so cleanup covers a panic inside registration as well as every later `?`; the
+  feature-path assertion is exact, the `cfg_if!` selection is split per
+  validation feature (also clearing `unnecessary_wraps`), the validation
+  libraries are passed by slice (`needless_pass_by_value`), and the developers'
+  guide and stage Rustdoc examples are corrected.
 - [x] Hosted CI green at `1937f1c5`: Linux default (including `make lint`),
   both Windows lanes, MSRV 1.88/1.89, CodeScene, and Gecko.
 - [ ] Merge of PR #1044 (waiting on CodeRabbit's resumed review).

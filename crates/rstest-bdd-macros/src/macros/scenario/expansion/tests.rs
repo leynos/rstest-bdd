@@ -124,15 +124,17 @@ fn rejects_a_scenario_name_that_matches_nothing() -> Result<(), String> {
 #[test]
 #[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
 fn accepts_an_outline_whose_placeholders_match_the_headers() -> Result<(), String> {
-    // Installed before registration so cleanup survives every later `?`.
+    // Constructed before `register_step` so cleanup survives a panic inside
+    // registration as well as every later `?`.
     #[cfg(feature = "compile-time-validation")]
     let _registry = {
         clear_registered_steps_for_tests();
+        let guard = ClearRegistryOnDrop;
         register_step(
             StepKeyword::Given,
             &LitStr::new("a value {value}", Span::call_site()),
         );
-        ClearRegistryOnDrop
+        guard
     };
     let (_temp, path) = write_feature(concat!(
         "Feature: demo\n",
