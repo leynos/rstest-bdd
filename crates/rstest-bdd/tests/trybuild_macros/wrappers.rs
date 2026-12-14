@@ -129,7 +129,6 @@ pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
         .replace(&format!("$WORKSPACE/{relative}"), TOKEN)
         .replace(absolute, TOKEN)
         .replace(relative, TOKEN)
-        .replace(TOKEN, TOKEN)
 }
 
 fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
