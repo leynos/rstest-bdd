@@ -324,7 +324,8 @@ fn validate_steps_compile_time(
     steps: &[crate::parsing::feature::ParsedStep],
     libraries: Option<&[syn::Path]>,
 ) -> Option<TokenStream2> {
-    run_step_validation(steps, libraries.map(library_validation_names))
+    let libraries = libraries.map(library_validation_names);
+    run_step_validation(steps, libraries.as_deref())
         .err()
         .map(syn::Error::into_compile_error)
 }
@@ -337,13 +338,13 @@ fn validate_steps_compile_time(
 /// the feature-gated validator is never referenced.
 fn run_step_validation(
     steps: &[crate::parsing::feature::ParsedStep],
-    libraries: Option<Vec<Box<str>>>,
+    libraries: Option<&[Box<str>]>,
 ) -> Result<(), syn::Error> {
     cfg_if::cfg_if! {
         if #[cfg(feature = "strict-compile-time-validation")] {
-            run_step_validator(steps, libraries.as_deref(), true)
+            run_step_validator(steps, libraries, true)
         } else if #[cfg(feature = "compile-time-validation")] {
-            run_step_validator(steps, libraries.as_deref(), false)
+            run_step_validator(steps, libraries, false)
         } else {
             let _ = (steps, libraries);
             Ok(())
