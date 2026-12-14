@@ -59,7 +59,7 @@ mod wip;
 #[path = "trybuild_macros/wrappers.rs"]
 mod wrappers;
 
-use wip::{read_wip_stderr, remove_stale_wip_stderr, wip_stderr_path};
+use wip::{read_wip_stderr, remove_stale_wip_stderr, wip_stderr_path, wip_stderr_path_from_output};
 
 fn macros_fixture(case: impl Into<MacroFixtureCase>) -> Utf8PathBuf {
     let case = case.into();
@@ -323,7 +323,7 @@ where
     match compilation {
         Ok(()) => Ok(()),
         Err(panic) => {
-            if normalized_outputs_match(test_path, normalizers)? {
+            if normalized_outputs_match(test_path, normalizers, panic_message(&panic).as_deref())? {
                 return Ok(());
             }
 
@@ -332,16 +332,46 @@ where
     }
 }
 
-fn normalized_outputs_match(test_path: &Utf8Path, normalizers: &[Normalizer]) -> io::Result<bool> {
+/// The panic payload's message, when it is a string.
+fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> Option<String> {
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+}
+
+fn normalized_outputs_match(
+    test_path: &Utf8Path,
+    normalizers: &[Normalizer],
+    panic_message: Option<&str>,
+) -> io::Result<bool> {
     let crate_dir = Dir::open_ambient_dir(
         Utf8Path::new(env!("CARGO_MANIFEST_DIR")).as_std_path(),
         ambient_authority(),
     )?;
     let expected_path = expected_stderr_path(test_path.as_std_path());
     let current_dir = Dir::open_ambient_dir(".", ambient_authority())?;
-    let actual_path = wip_stderr_path(test_path.as_std_path());
-    let (actual, is_in_current_dir) =
-        read_wip_stderr(&current_dir, &crate_dir, actual_path.as_std_path())?;
+    let default_path = wip_stderr_path(test_path.as_std_path());
+    // Reading the crate-root `wip` file lets the lookup recover a path that
+    // the compiler rendered with another host's separator.
+    let probe = read_wip_stderr(&current_dir, &crate_dir, default_path.as_std_path());
+    let (actual, is_in_current_dir, actual_path) = match probe {
+        Ok((actual, in_current)) => (actual, in_current, default_path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // A diagnostic rendered on another host names the file with its
+            // separator; try that exact name rather than guessing.
+            let Some(named) = panic_message.and_then(wip_stderr_path_from_output) else {
+                return Ok(false);
+            };
+            if named.file_name() != default_path.file_name() {
+                return Ok(false);
+            }
+            let (actual, in_current) =
+                read_wip_stderr(&current_dir, &crate_dir, named.as_std_path())?;
+            (actual, in_current, named)
+        }
+        Err(error) => return Err(error),
+    };
     let expected = crate_dir.read_to_string(expected_path.as_std_path())?;
 
     if apply_normalizers(NormalizerInput::from(actual.as_str()), normalizers)
