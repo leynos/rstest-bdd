@@ -59,7 +59,7 @@ mod wip;
 #[path = "trybuild_macros/wrappers.rs"]
 mod wrappers;
 
-use wip::{read_wip_stderr, remove_stale_wip_stderr, wip_stderr_path, wip_stderr_path_from_output};
+use wip::*;
 
 fn macros_fixture(case: impl Into<MacroFixtureCase>) -> Utf8PathBuf {
     let case = case.into();
@@ -330,14 +330,6 @@ where
             panic::resume_unwind(panic);
         }
     }
-}
-
-/// The panic payload's message, when it is a string.
-fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> Option<String> {
-    panic
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
 }
 
 fn normalized_outputs_match(

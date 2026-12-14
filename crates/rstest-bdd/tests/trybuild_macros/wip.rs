@@ -81,3 +81,11 @@ fn remove_file_if_present(crate_dir: &Dir, path: &StdPath) -> io::Result<()> {
         Err(error) => Err(error),
     }
 }
+
+/// The panic payload's message, when it is a string.
+pub(super) fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> Option<String> {
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+}
