@@ -346,6 +346,16 @@ warning alongside the new zero-warning literal cases.
   they now guard this rule too. Supersede `#1049`'s changelog entry, keeping
   its value-verbatim sentence and dropping its now-inaccurate compile-error
   clause.
+- 2026-12-14: Land the prerequisite `#1049` first. It was
+  `mergeable_state: clean` with all four required checks green; the
+  `CHANGES_REQUESTED` was an unenforced CodeRabbit review whose sole finding
+  lived in `parsing/placeholder/tests.rs`, a file this branch deletes. GitHub
+  auto-retargeted this PR to `main` after the squash; replaying this branch's
+  seven commits `--onto` the squash `05f2509` was conflict-free because the
+  squash tree equals `ec6993a1e`. This repository's `pull_request` workflow
+  runs on `opened`/`synchronize`/`reopened` only, so a `ready_for_review`
+  transition does not dispatch it: an empty commit (no `[skip ci]`) produces
+  the required `synchronize` event.
 
 ## Outcomes & retrospective
 
