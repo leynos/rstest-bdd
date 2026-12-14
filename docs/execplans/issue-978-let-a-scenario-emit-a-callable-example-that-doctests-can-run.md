@@ -210,6 +210,21 @@ content and revision, not by name or mtime.
   and `skip_unless` into one arm. Log: `/tmp/lint-a-clippy-978-r4.out`.
 - Focused suites on the rebased candidate: the macro unit suite reported 747
   passed, 0 failed, and the server scenario-binding suite 23 passed, 0 failed.
+- The seven script checks initially failed the 400-line gate:
+  `policy_diagnostics/mod.rs` was 411 lines and `scenario/mod.rs` 402 after the
+  rebase. The request shapes moved to `policy_diagnostics/requests.rs` and the
+  skip and placeholder helpers to `scenario/skip.rs`; both files are now under
+  the cap and all seven checks pass. Committed as `a211f45dc`.
+- Lint stage B on `2ebcf3395`: exit 0. Log: `/tmp/lint-b-doc-978-r2.out`.
+- Lint stage C on `a211f45dc`: the first two attempts were terminated by the
+  harness cap while queued, and the retry then blocked on a `target/dylint`
+  lock left by the first attempt's orphaned `cargo check` processes. Those were
+  killed, the stale lock removed, and the retry exited 0 after 25m56s. Logs:
+  `/tmp/lint-c-whitaker-978-r3.out` through `-r5.out`.
+- Lint stage D on `2ebcf3395`: exit 0. Log: `/tmp/lint-d-python-978-r2.out`.
+- Macro unit suite after the split: 747 passed, 0 failed. Log:
+  `/tmp/unit-macros-978-r4.out`.
+
 
 - `make test`: for the same cap reason, run as the recipe's own stages,
   sequentially and with its exact environment: prerequisites and prefetch, the
