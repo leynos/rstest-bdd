@@ -13,14 +13,18 @@ change is recorded with `make update-public-api` in the same pull request.
 
 ## Context and problem statement
 
-`rstest_bdd::prelude` is a glob-import target. A downstream crate that writes
-`use rstest_bdd::prelude::*;` and also defines, or glob-imports, a name that
-the prelude later starts exporting gets an ambiguity error on a patch release.
-The Cargo Book classifies an added public item as a minor change while noting
-that it "may cause compile-time errors due to glob imports", so
-`cargo-semver-checks` does not report the hazard. Until this decision the
-repository had no public-API gate at all, and ADR-0028 recorded the absence as
-a known risk mitigated only by a written admission bar and a changelog note.
+`rstest_bdd::prelude` is a glob-import target. The failure the gate guards is a
+name that a downstream crate supplies through two distinct glob imports: if the
+crate glob-imports its own module and the prelude, and the prelude later starts
+exporting a name that module also exports, using that name becomes ambiguous on
+a patch release. A locally defined item is a different case — it shadows a
+glob-imported name rather than colliding with it — but it is still surprising
+when the prelude quietly adds a neighbour. The Cargo Book classifies an added
+public item as a minor change while noting that it "may cause compile-time
+errors due to glob imports", so `cargo-semver-checks` does not report the
+hazard. Until this decision the repository had no public-API gate at all, and
+ADR-0028 recorded the absence as a known risk mitigated only by a written
+admission bar and a changelog note.
 
 The prelude is not the only surface that can grow, and the problem is not
 confined to additions. A removal or a changed signature is a breaking change

@@ -75,6 +75,15 @@ class PublishedComparison:
     error: CommandError | None = None
 
 
+class _GenerationError(Exception):
+    """The generated listing could not be produced; carries the gate messages."""
+
+    def __init__(self, messages: tuple[str, ...]) -> None:
+        """Record the messages the gate should print."""
+        super().__init__(messages[0] if messages else "")
+        self.messages = messages
+
+
 def _prelude_lines(items: tuple[str, ...]) -> tuple[str, ...]:
     """Render the prelude-addition notice for *items*."""
     if not items:
@@ -241,32 +250,47 @@ def _check(
 def _generate(
     invocation: PublicApiInvocation,
     tool_version: str,
-) -> str | GateOutcome:
-    """Return the generated listing, or the gate error that prevented it."""
+) -> str:
+    """
+    Run the pinned tool and return its listing.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The configured `cargo public-api` invocation.
+    tool_version : str
+        The pinned `cargo-public-api` version.
+
+    Returns
+    -------
+    str
+        The generated public-API listing.
+
+    Raises
+    ------
+    _GenerationError
+        If the tool version is wrong or the listing cannot be produced. The
+        caller converts it into the gate's error outcome, so the success path
+        deals in one type.
+    """
     try:
         check_tool_version(invocation, tool_version)
         return current_listing(invocation)
     except ToolVersionError as error:
-        return GateOutcome(
-            EXIT_GATE_ERROR,
+        raise _GenerationError((
+            str(error),
             (
-                str(error),
-                (
-                    "install the pinned tool with"
-                    " `cargo install cargo-public-api"
-                    f" --version {tool_version} --locked`"
-                ),
+                "install the pinned tool with"
+                " `cargo install cargo-public-api"
+                f" --version {tool_version} --locked`"
             ),
-        )
+        )) from error
     except CommandError as error:
-        return GateOutcome(
-            EXIT_GATE_ERROR,
-            (
-                "could not run cargo-public-api; is the pinned tool installed?",
-                error.command,
-                error.stderr or "(no standard error)",
-            ),
-        )
+        raise _GenerationError((
+            "could not run cargo-public-api; is the pinned tool installed?",
+            error.command,
+            error.stderr or "(no standard error)",
+        )) from error
 
 
 def run_gate(
@@ -295,9 +319,10 @@ def run_gate(
     GateOutcome
         The exit status and the messages to print.
     """
-    generated = _generate(invocation, tool_version)
-    if isinstance(generated, GateOutcome):
-        return generated
+    try:
+        generated = _generate(invocation, tool_version)
+    except _GenerationError as error:
+        return GateOutcome(EXIT_GATE_ERROR, error.messages)
     if empty_listing(generated):
         return GateOutcome(
             EXIT_GATE_ERROR,

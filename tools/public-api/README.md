@@ -60,7 +60,9 @@ other gate keeps the repository's offline default.
 
 ## Releasing
 
-When a release is published, move `published-version` in `gate.toml` to the new
-version in the release pull request; the recorded surface should already match
-the code that was published. The step is recorded in
-[`docs/releasing-crates.md`](../../docs/releasing-crates.md).
+After a release is published — after the tag and push, not before — move
+`published-version` in `gate.toml` to the version now on crates.io and commit
+it. The recorded surface should already match the code that was published.
+Moving the baseline before publication would name a version the registry does
+not yet have and make the published diff fail with exit `2`. The step is
+recorded in [`docs/releasing-crates.md`](../../docs/releasing-crates.md).

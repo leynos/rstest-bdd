@@ -10,6 +10,13 @@ placement test is at the 400-line gate limit, and because the exception list is
 a small policy object that deserves its own negative controls.
 """
 
+import re
+
+# A `cargo install` in any spacing or with a toolchain selector, so the policy
+# stays closed: `cargo  install`, a tab, and `cargo +nightly install` are all
+# source builds. Matching the literal substring would let those through.
+CARGO_INSTALL = re.compile(r"\bcargo\s+(?:\+\S+\s+)?install\b")
+
 SOURCE_BUILD_EXCEPTIONS = (
     (
         (
@@ -78,5 +85,5 @@ def source_build_violations(text: str) -> list[str]:
     return [
         command
         for command in joined_commands(text)
-        if "cargo install" in command and command not in allowed
+        if CARGO_INSTALL.search(command) and command not in allowed
     ]

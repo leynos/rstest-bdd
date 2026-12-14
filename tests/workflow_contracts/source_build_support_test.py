@@ -37,6 +37,21 @@ def test_an_unpinned_or_foreign_install_is_a_violation() -> None:
     ], "only the exact reviewed command is exempt"
 
 
+def test_spacing_and_toolchain_selectors_are_still_source_builds() -> None:
+    """A differently spelled install must not slip past the closed policy."""
+    text = (
+        "cargo  install some-other-tool\n"
+        "cargo +nightly install some-other-tool\n"
+        "cargo\tinstall some-other-tool\n"
+    )
+    violations = source_build_violations(text)
+    assert violations == [
+        "cargo  install some-other-tool",
+        "cargo +nightly install some-other-tool",
+        "cargo\tinstall some-other-tool",
+    ], "variable spacing and toolchain selectors must still be detected"
+
+
 def test_the_exception_is_still_exercised() -> None:
     """An exception that no workflow uses must not linger."""
     workflow_directory = ROOT / ".github" / "workflows"
