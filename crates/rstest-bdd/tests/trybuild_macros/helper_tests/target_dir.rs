@@ -2,7 +2,17 @@
 
 use rstest::rstest;
 
-/// The spellings a target directory reaches the normalizer in.
+use crate::wrappers::normalize_dir_spelling;
+
+/// The workspace root the normalizer derives spellings from.
+fn workspace_root() -> String {
+    let manifest = camino::Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .parent()
+        .and_then(camino::Utf8Path::parent)
+        .map_or_else(|| manifest.to_string(), camino::Utf8Path::to_string)
+}
+
 #[rstest]
 #[case::workspace_relative(
     "target/llvm-cov-target",
@@ -30,8 +40,45 @@ fn a_target_directory_folds_to_one_token(
     #[case] expected: &str,
 ) {
     assert_eq!(
-        crate::wrappers::normalize_dir_spelling(seen, target_dir),
+        normalize_dir_spelling(seen, target_dir),
         expected,
         "the `{target_dir}` spelling must fold to the shared token",
+    );
+}
+
+/// A CI value, absolute under the workspace root with Windows separators,
+/// renders relative to `$WORKSPACE` with forward slashes.
+#[test]
+fn an_absolute_root_directory_folds_to_one_token() {
+    let suffix = "target/llvm-cov-target";
+    let target_dir = format!("{}/{suffix}", workspace_root().replace('/', "\\"));
+    for seen in [
+        format!("$WORKSPACE/{suffix}/tests/trybuild"),
+        format!(
+            "{}/{suffix}/tests/trybuild",
+            workspace_root().replace('\\', "/")
+        ),
+        format!(
+            "{}/{suffix}/tests/trybuild",
+            workspace_root().replace('/', "\\")
+        ),
+    ] {
+        assert_eq!(
+            normalize_dir_spelling(&seen, &target_dir),
+            "$WORKSPACE/target/tests/trybuild",
+            "the rendered `{seen}` must fold to the shared token",
+        );
+    }
+}
+
+/// Normalized text is unchanged by a second pass.
+#[test]
+fn folding_is_idempotent() {
+    let seen = "$WORKSPACE/target/llvm-cov-target/tests/trybuild";
+    let once = normalize_dir_spelling(seen, "target/llvm-cov-target");
+    assert_eq!(
+        normalize_dir_spelling(&once, "target/llvm-cov-target"),
+        once,
+        "a second pass must not change normalized text",
     );
 }

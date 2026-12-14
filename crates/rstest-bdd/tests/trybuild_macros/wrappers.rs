@@ -108,27 +108,80 @@ fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
 /// Rewrite a target directory to the shared `$WORKSPACE/target` token.
 ///
 /// Trybuild substitutes its own directory with `$WORKSPACE` before this runs,
-/// so the target directory appears as `$WORKSPACE/<target directory>` with
-/// whatever spelling `CARGO_TARGET_DIR` had, for example
-/// `$WORKSPACE/target/llvm-cov-target` or
-/// `$WORKSPACE/D:/a/repo/target/llvm-cov-target`. Every `$WORKSPACE/` run is
-/// rewritten so that the directory named by `CARGO_TARGET_DIR` becomes the
-/// token, keeping any path that follows it; a run whose text contains no
-/// target directory keeps its spelling. A value that never appears under
-/// `$WORKSPACE` is also replaced verbatim.
+/// so the target directory appears in one of several spellings:
+///
+/// - verbatim, when the value is not under trybuild's directory;
+/// - `$WORKSPACE/<value>`, when the value is relative;
+/// - `$WORKSPACE/<value relative to the workspace root>`, when the value is absolute and under the
+///   root, which is what CI sets.
+///
+/// Windows also hands the value over with backslashes while the rendered
+/// diagnostic uses forward slashes, so every candidate is tried in both
+/// separator spellings. The longest candidate is replaced first through a
+/// sentinel, so a shorter candidate cannot match text an earlier one
+/// produced, and a second pass over normalized text is a no-op.
 pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
     const TOKEN: &str = "$WORKSPACE/target";
-    let absolute = target_dir.trim_end_matches('/');
-    let relative = absolute.trim_start_matches("./");
-    // A value that is not under `$WORKSPACE` appears verbatim. The relative
-    // spelling is a suffix of an absolute one that ends in the same text, and
-    // the absolute `$WORKSPACE/` form contains the relative form, so the
-    // longer replacements run first; none of them can match text the others
-    // produced.
-    text.replace(&format!("$WORKSPACE/{absolute}"), TOKEN)
-        .replace(&format!("$WORKSPACE/{relative}"), TOKEN)
-        .replace(absolute, TOKEN)
-        .replace(relative, TOKEN)
+    const SENTINEL: char = '\u{0}';
+    let candidates = directory_spellings(target_dir);
+    // The trybuild form and the verbatim spellings share no prefix, but the
+    // verbatim relative spelling can follow a `$WORKSPACE/` prefix, so that
+    // form is replaced first and the sentinel protects it from the rest.
+    let mut rewritten = text.to_owned();
+    for candidate in &candidates {
+        if let Some(form) = candidate.strip_prefix("$WORKSPACE/") {
+            rewritten = rewritten.replace(&format!("$WORKSPACE/{form}"), &SENTINEL.to_string());
+        }
+    }
+    let mut verbatim: Vec<&String> = candidates
+        .iter()
+        .filter(|candidate| !candidate.starts_with("$WORKSPACE/"))
+        .collect();
+    verbatim.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
+    for candidate in verbatim {
+        rewritten = rewritten.replace(candidate.as_str(), &SENTINEL.to_string());
+    }
+    rewritten.replace(SENTINEL, TOKEN)
+}
+
+/// Every spelling of `target_dir` the renderer may produce.
+fn directory_spellings(target_dir: &str) -> Vec<String> {
+    let value = target_dir.trim_end_matches(['/', '\\']);
+    let relative = value.trim_start_matches("./");
+    let mut spellings = vec![
+        value.to_owned(),
+        relative.to_owned(),
+        value.replace('\\', "/"),
+        value.replace('/', "\\"),
+    ];
+    // Trybuild renders paths under its own directory relative to `$WORKSPACE`.
+    // A relative value appears after the prefix as written; an absolute value
+    // under the workspace root appears with the root removed.
+    let root = workspace_root();
+    for form in spellings.clone() {
+        let normalized = form.replace('\\', "/");
+        let root_forward = root.replace('\\', "/");
+        if let Some(rest) = normalized.strip_prefix(&root_forward) {
+            let rest = rest.trim_start_matches('/');
+            if !rest.is_empty() {
+                spellings.push(format!("$WORKSPACE/{rest}"));
+            }
+        }
+        if !normalized.starts_with('/') && normalized.contains('/') {
+            spellings.push(format!("$WORKSPACE/{normalized}"));
+        }
+    }
+    spellings.retain(|spelling| !spelling.is_empty());
+    spellings
+}
+
+/// The workspace root, two levels above this crate's manifest directory.
+fn workspace_root() -> String {
+    let manifest = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .parent()
+        .and_then(Utf8Path::parent)
+        .map_or_else(|| manifest.to_string(), Utf8Path::to_string)
 }
 
 fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
