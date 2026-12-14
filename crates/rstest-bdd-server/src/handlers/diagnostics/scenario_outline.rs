@@ -113,16 +113,23 @@ fn referenced_headers(
 fn mark_step_references(step: &IndexedStep, headers: &[&str], referenced: &mut [bool]) {
     for text in step_texts(step) {
         for placeholder in find_outline_placeholders(text, headers) {
-            let Some(name) = headers.get(placeholder.header_index) else {
-                continue;
-            };
-            for (index, header) in headers.iter().enumerate() {
-                if *header == *name
-                    && let Some(slot) = referenced.get_mut(index)
-                {
-                    *slot = true;
-                }
+            if let Some(name) = headers.get(placeholder.header_index) {
+                mark_matching_headers(name, headers, referenced);
             }
+        }
+    }
+}
+
+/// Mark every header whose name equals `name` as referenced.
+///
+/// A header name can repeat across Examples blocks, so every equal entry is
+/// marked; `referenced` and `headers` are index-aligned.
+fn mark_matching_headers(name: &str, headers: &[&str], referenced: &mut [bool]) {
+    for (index, header) in headers.iter().enumerate() {
+        if *header == name
+            && let Some(slot) = referenced.get_mut(index)
+        {
+            *slot = true;
         }
     }
 }
