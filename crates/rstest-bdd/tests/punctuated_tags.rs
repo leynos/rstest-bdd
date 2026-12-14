@@ -18,7 +18,11 @@ fn record_label(labels: &RefCell<Vec<String>>, label: String) { labels.borrow_mu
 
 #[scenario(path = "tests/features/punctuated_tags.feature", tags = "@stage:draft")]
 fn colon_tag_selects_its_scenario(labels: RefCell<Vec<String>>) {
-    assert_eq!(labels.into_inner(), ["draft"]);
+    assert_eq!(
+        labels.into_inner(),
+        ["draft"],
+        "`tags = \"@stage:draft\"` must select only the draft scenario"
+    );
 }
 
 #[scenario(
@@ -27,6 +31,13 @@ fn colon_tag_selects_its_scenario(labels: RefCell<Vec<String>>) {
     tags = "@v1.2"
 )]
 fn full_stop_tag_selects_its_examples(labels: RefCell<Vec<String>>, label: String) {
-    assert_eq!(label, "v1.2");
-    assert_eq!(labels.into_inner(), [label]);
+    assert_eq!(
+        label, "v1.2",
+        "`tags = \"@v1.2\"` must select the later Examples row, not the v1.1 row"
+    );
+    assert_eq!(
+        labels.into_inner(),
+        [label],
+        "the selected Examples row must be the only scenario recorded"
+    );
 }
