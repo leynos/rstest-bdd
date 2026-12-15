@@ -213,7 +213,11 @@ proptest! {
 
         let spec: Vec<(String, Option<&str>)> = (0..count)
             .map(|i| {
-                let hint = if i % 2 == 0 { Some("string") } else { None };
+                let hint = if i.is_multiple_of(2) {
+                    Some("string")
+                } else {
+                    None
+                };
                 (format!("p{i}"), hint)
             })
             .collect();
@@ -237,19 +241,19 @@ proptest! {
         let result = parse_declared_args(&declared_refs, &pattern, &ident, &pattern_lit);
         prop_assert_eq!(result.step_arg_parses.len(), count);
 
-        for (declared_pos, parsed) in result.step_arg_parses.iter().enumerate() {
-            let placeholder_index = order[declared_pos];
+        // `order` and `step_arg_parses` are both in declaration order, so the
+        // zip pairs each parser with the placeholder it was declared for.
+        for (parsed, &placeholder_index) in result.step_arg_parses.iter().zip(&order) {
             let code = parsed.to_string();
             let expected = format!("captures . get ({placeholder_index}usize)");
             prop_assert!(
                 code.contains(&expected),
-                "declared position {} (placeholder p{}) must read {}: {}",
-                declared_pos,
+                "placeholder p{} must read {}: {}",
                 placeholder_index,
                 expected,
                 code,
             );
-            let expects_strip = placeholder_index % 2 == 0;
+            let expects_strip = placeholder_index.is_multiple_of(2);
             prop_assert_eq!(
                 code.contains("len () - 1"),
                 expects_strip,
