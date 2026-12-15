@@ -45,6 +45,7 @@ from public_api_outcome import (
 )
 from public_api_surface import (
     PublishedDiff,
+    PublishedDiffError,
     compare_surfaces,
     empty_listing,
     listing_lines,
@@ -338,6 +339,16 @@ def run_gate(
         )
     except CommandError as error:
         published = PublishedComparison(error=error)
+    except PublishedDiffError as error:
+        return GateOutcome(
+            EXIT_GATE_ERROR,
+            (
+                (
+                    f"could not parse the published diff for"
+                    f" {subject.configuration.package}: {error}"
+                ),
+            ),
+        )
     return _with_filesystem_guard(
         subject,
         lambda: _check(subject, generated, published),

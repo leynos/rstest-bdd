@@ -57,13 +57,17 @@ def test_global_options_and_binstall_are_handled() -> None:
     text = (
         "cargo --locked install some-other-tool\n"
         "cargo -q install some-other-tool\n"
+        "cargo --color never install some-other-tool\n"
+        "cargo --config cfg.toml install some-other-tool\n"
         "cargo binstall some-tool\n"
     )
     violations = source_build_violations(text)
     assert violations == [
         "cargo --locked install some-other-tool",
         "cargo -q install some-other-tool",
-    ], "global options must not hide a source build, and binstall is not one"
+        "cargo --color never install some-other-tool",
+        "cargo --config cfg.toml install some-other-tool",
+    ], "every global-option form must be caught, and binstall is not one"
 
 
 def test_the_exception_is_still_exercised() -> None:

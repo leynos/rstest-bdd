@@ -60,11 +60,13 @@ GNU Make does not preserve a recipe's status, so `make public-api` exits `2`
 for either a `1` or a `2` from the script. Run the script directly when the
 distinction matters.
 
-A recording difference takes precedence over a registry failure in the combined
-status: if a surface differs *and* its published comparison fails, the run
-reports both but exits `1`, not `2` — the unrecorded decision is the action
-required. When the recording matches, the same registry failure exits `2`. So a
-`1` does not by itself prove the published comparison ran; read its message.
+With more than one surface, the combined status is the **highest** per-surface
+status. Within one surface, a recording difference takes precedence over that
+surface's registry failure, so it contributes `1`; a matching surface whose
+registry comparison fails contributes `2`. The run therefore exits `2` when a
+registry failure occurs on any surface that matched, even if another surface
+also has drift, and `1` only when every failure is drift. So a `1` does not by
+itself prove the published comparisons ran; read the messages.
 
 A failed check never writes. Only `make update-public-api` writes the
 recording, and it replaces the file atomically.

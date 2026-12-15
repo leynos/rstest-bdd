@@ -13,14 +13,17 @@ a small policy object that deserves its own negative controls.
 import re
 
 # A `cargo install` in any spacing, with a toolchain selector, or with Cargo
-# global options before the subcommand (`cargo --locked install`,
-# `cargo -q install`). The policy stays closed for those forms; matching the
-# literal substring would let them through. One gap remains by design: an
-# option that takes a separate value (`cargo --color never install`) has the
-# value as a bare word, which this pattern does not consume. Workflows here use
-# `cargo install` directly, so the gap is documented in the ADR rather than
-# guessed at with a looser pattern that could match prose.
-CARGO_INSTALL = re.compile(r"\bcargo\s+(?:(?:\+\S+|-[^\s]+)\s+)*install\b")
+# global options before the subcommand. Options split in two forms: value-taking
+# globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
+# value, and the rest, including the toolchain selector, consume one token.
+# The policy fails closed on every form a workflow could use; a clean report
+# would otherwise be a false negative. `cargo binstall` is deliberately not
+# matched, because `binstall` is neither a value nor an option.
+CARGO_INSTALL = re.compile(
+    r"\bcargo\s+"
+    r"(?:(?:(?:--color|--config|-Z|-C)\s+\S+|\+\S+|-[^\s]+)\s+)*"
+    r"install\b"
+)
 
 SOURCE_BUILD_EXCEPTIONS = (
     (

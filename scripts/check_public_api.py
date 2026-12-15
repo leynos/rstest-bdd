@@ -24,6 +24,7 @@ from pathlib import Path
 
 import cyclopts
 from cyclopts import Parameter
+from cyclopts.exceptions import CycloptsError
 from public_api_commands import (
     CONFIGURATION_PATH,
     CONFIGURATION_PATHS,
@@ -41,6 +42,9 @@ DEFAULT_TOOL_VERSION = "0.53.0"
 app = cyclopts.App(
     name="check-public-api",
     help="Check rstest-bdd public-API changes against the recorded surface.",
+    # A usage error exits `1` by default, the status reserved for an unrecorded
+    # decision. Re-raise it instead so the entry point can report it as `2`.
+    exit_on_error=False,
 )
 
 
@@ -132,4 +136,10 @@ def main(
 
 
 if __name__ == "__main__":
-    app()
+    try:
+        app()
+    except CycloptsError as error:
+        # `--help` still exits `0` inside cyclopts; only a parse failure lands
+        # here, and it is a gate error, not an unrecorded decision.
+        print(error, file=sys.stderr)
+        raise SystemExit(EXIT_GATE_ERROR) from error

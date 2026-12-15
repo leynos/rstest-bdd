@@ -37,6 +37,15 @@ SECTION_HEADINGS = {
     "Changed items in the public API": "changed",
     "Added items to the public API": "added",
 }
+UNDERLINE = "="
+
+
+class PublishedDiffError(ValueError):
+    """The published diff output could not be recognized.
+
+    Raised rather than returning an empty diff, so a tool upgrade that renames
+    a heading cannot turn an unrecognized delta into a clean report.
+    """
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -245,6 +254,11 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
     dict[str, tuple[str, ...]]
         The lines belonging to each section, keyed by ``removed``,
         ``changed``, and ``added``.
+
+    Raises
+    ------
+    PublishedDiffError
+        If a non-empty line appears before any recognized section heading.
     """
     sections: dict[str, list[str]] = {"removed": [], "changed": [], "added": []}
     current: str | None = None
@@ -256,10 +270,24 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
         if heading is not None:
             current = SECTION_HEADINGS[heading]
             continue
-        if current is None or _is_section_noise(line):
+        if _is_heading_underline(line):
+            continue
+        if current is None:
+            if line.strip():
+                message = (
+                    f"published diff line outside any recognized section: {line!r}"
+                )
+                raise PublishedDiffError(message)
+            continue
+        if _is_section_noise(line):
             continue
         sections[current].append(line)
     return {name: tuple(lines) for name, lines in sections.items()}
+
+
+def _is_heading_underline(line: str) -> bool:
+    """Return whether *line* is a section heading's underline."""
+    return bool(line) and set(line) == {UNDERLINE}
 
 
 def _is_section_noise(line: str) -> bool:
@@ -269,27 +297,34 @@ def _is_section_noise(line: str) -> bool:
     return set(line) == {"="} or line == "(none)"
 
 
-def _marked_items(lines: tuple[str, ...], marker: str) -> tuple[str, ...]:
-    """Return the item text on lines carrying *marker*."""
-    return tuple(
-        line[len(marker) :].strip() for line in lines if line.startswith(marker)
-    )
+def _marked_items(lines: tuple[str, ...], marker: str, section: str) -> tuple[str, ...]:
+    """Return the item text on lines carrying *marker*, failing closed otherwise."""
+    items: list[str] = []
+    for line in lines:
+        if not line.startswith(marker):
+            message = f"unmarked item in the {section} section: {line!r}"
+            raise PublishedDiffError(message)
+        items.append(line[len(marker) :].strip())
+    return tuple(items)
 
 
 def _changed_pairs(lines: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
-    """Pair each removed line in the changed section with its added line."""
+    """Pair each removed line with its added line, failing closed otherwise."""
+    if len(lines) % 2 != 0:
+        message = f"the changed section has an unpaired line: {lines[-1]!r}"
+        raise PublishedDiffError(message)
     pairs: list[tuple[str, str]] = []
-    index = 0
-    while index + 1 < len(lines):
+    for index in range(0, len(lines), 2):
         old, new = lines[index], lines[index + 1]
-        if old.startswith(REMOVED_MARKER) and new.startswith(ADDED_MARKER):
-            pairs.append((
-                old[len(REMOVED_MARKER) :].strip(),
-                new[len(ADDED_MARKER) :].strip(),
-            ))
-            index += 2
-        else:
-            index += 1
+        if not (old.startswith(REMOVED_MARKER) and new.startswith(ADDED_MARKER)):
+            message = (
+                f"the changed section is not a removed/added pair: {old!r}, {new!r}"
+            )
+            raise PublishedDiffError(message)
+        pairs.append((
+            old[len(REMOVED_MARKER) :].strip(),
+            new[len(ADDED_MARKER) :].strip(),
+        ))
     return tuple(pairs)
 
 
@@ -310,10 +345,19 @@ def parse_published_diff(text: str) -> PublishedDiff:
     -------
     PublishedDiff
         The items each section reports. A ``(none)`` section yields no items.
+
+    Raises
+    ------
+    PublishedDiffError
+        If non-empty output carries lines outside a recognized section, a
+        section line without its marker, or an unpaired changed line.
     """
     sections = _sections(text)
+    if not text.strip():
+        message = "the published diff output is empty"
+        raise PublishedDiffError(message)
     return PublishedDiff(
-        added=_marked_items(sections["added"], ADDED_MARKER),
-        removed=_marked_items(sections["removed"], REMOVED_MARKER),
+        added=_marked_items(sections["added"], ADDED_MARKER, "added"),
+        removed=_marked_items(sections["removed"], REMOVED_MARKER, "removed"),
         changed=_changed_pairs(sections["changed"]),
     )

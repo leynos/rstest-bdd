@@ -327,3 +327,9 @@ def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:
     assert "could not read or write" in result.stderr, (
         "the filesystem failure must be reported as a gate error"
     )
+
+
+def test_a_usage_error_exits_two(gate: Gate) -> None:
+    """A bad flag is a gate error, not the unrecorded-decision status."""
+    result = gate.run("--bogus")
+    assert result.returncode == 2, "a usage error must not read as unrecorded"

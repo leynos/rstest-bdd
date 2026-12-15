@@ -1,7 +1,9 @@
 """Unit tests for public-API surface comparison and diff parsing."""
 
+import pytest
 from public_api_surface import (
     PRELUDE_PATH,
+    PublishedDiffError,
     compare_surfaces,
     empty_listing,
     listing_lines,
@@ -146,3 +148,38 @@ def test_render_surface_diff_is_stable_and_names_both_sides() -> None:
         first,
         ("--- recorded", "+++ generated", "+pub fn extra"),
     )
+
+
+def test_unrecognized_heading_is_not_a_clean_diff() -> None:
+    """A reworded heading must fail, not read as an empty delta."""
+    text = "Items Removed by this Release\n=====\n-pub fn rstest_bdd::x\n"
+    with pytest.raises(PublishedDiffError):
+        parse_published_diff(text)
+
+
+def test_unmarked_section_line_is_rejected() -> None:
+    """A section line without its marker is a parse failure, not a silent drop."""
+    text = (
+        "Added items to the public API\n"
+        "=============================\n"
+        "pub fn rstest_bdd::unmarked\n"
+    )
+    with pytest.raises(PublishedDiffError):
+        parse_published_diff(text)
+
+
+def test_unpaired_changed_line_is_rejected() -> None:
+    """A changed section with a lone line fails rather than dropping it."""
+    text = (
+        "Changed items in the public API\n"
+        "===============================\n"
+        "-pub fn rstest_bdd::only_removed\n"
+    )
+    with pytest.raises(PublishedDiffError):
+        parse_published_diff(text)
+
+
+def test_empty_published_output_is_rejected() -> None:
+    """No tool output is a gate error, not an empty, matching diff."""
+    with pytest.raises(PublishedDiffError):
+        parse_published_diff("   \n\n")
