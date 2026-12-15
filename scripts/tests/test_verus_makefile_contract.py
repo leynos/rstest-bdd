@@ -12,6 +12,11 @@ from pathlib import Path
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+from makefile_contract_support import (
+    recipe_shell_environment,
+    shell_safe_executable_reference,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = REPO_ROOT / "Makefile"
 REF_FILE = REPO_ROOT / "tools/rust-prover-tools/REF"
@@ -19,6 +24,18 @@ VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
+
+
+# Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
+# shell that cannot read a drive-qualified Windows path. Convert every path
+# this module passes to make so the fake executables resolve on both hosts.
+_SHELL_ENV = recipe_shell_environment()
+
+
+def _shell_path(path: Path | str) -> str:
+    """Return *path* as the recipe shell will resolve it."""
+    return shell_safe_executable_reference(path, _SHELL_ENV)
+
 
 # The exact argument vector `make verus` must hand to the pinned tool.
 EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
@@ -117,7 +134,7 @@ def run_make(
     fake = write_executable(tmp_path / "prover-tools", FAKE + fake_extra)
     log = tmp_path / "prover-tools.log"
     environment = make_environment()
-    environment["FAKE_PROVER_TOOLS_LOG"] = str(log)
+    environment["FAKE_PROVER_TOOLS_LOG"] = _shell_path(log)
     if environment_extra:
         environment.update(environment_extra)
     executable = shutil.which("make")
@@ -128,7 +145,7 @@ def run_make(
             "--no-print-directory",
             target,
             "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={fake}",
+            f"PROVER_TOOLS={_shell_path(fake)}",
         ],
         cwd=REPO_ROOT,
         env=environment,
@@ -211,7 +228,7 @@ def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     )
     log = tmp_path / "ok.log"
     environment = make_environment()
-    environment["FAKE_PROVER_TOOLS_LOG"] = str(log)
+    environment["FAKE_PROVER_TOOLS_LOG"] = _shell_path(log)
     executable = shutil.which("make")
     assert executable is not None, "make executable should be available"
     result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - trusted local Makefile.
@@ -220,7 +237,7 @@ def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
             "--no-print-directory",
             "verus-negative",
             "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={fake}",
+            f"PROVER_TOOLS={_shell_path(fake)}",
         ],
         cwd=REPO_ROOT,
         env=environment,
@@ -262,11 +279,11 @@ exit 0
     )
     environment = make_environment()
     environment.update({
-        "PROVER_TOOLS": str(fake),
+        "PROVER_TOOLS": _shell_path(fake),
         "PROVER_TOOLS_CONTRACT_TEST": "1",
-        "FAKE_PROVER_TOOLS_LOG": str(log),
-        "FAKE_UV_LOG": str(tmp_path / "uv.log"),
-        "UV": str(recorder),
+        "FAKE_PROVER_TOOLS_LOG": _shell_path(log),
+        "FAKE_UV_LOG": _shell_path(tmp_path / "uv.log"),
+        "UV": _shell_path(recorder),
     })
     executable = shutil.which("make")
     assert executable is not None, "make executable should be available"
