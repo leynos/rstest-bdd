@@ -15,6 +15,11 @@ The decision to keep `rstest` out of the prelude is unchanged.
 Amended (2026-12-09): the premise that no blocking gate builds with the feature
 off no longer holds; see [Amendments](#amendments).
 
+Amended (2026-12-13): the typed data table set (`DataTable`, `DataTableRow`,
+`Rows`, `DataTableError`) is admitted to the prelude and the crate root as a
+recorded exception to the example-based entry rule; see
+[Amendments](#amendments).
+
 ## Date
 
 2026-11-16.
