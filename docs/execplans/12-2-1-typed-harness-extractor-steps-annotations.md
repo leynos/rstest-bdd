@@ -738,6 +738,19 @@ Budgets, with the survey that justifies them in `Context and orientation`
     separator-neutral and correct for trybuild-path and normalizer-path
     fixtures alike. Two staging tests pin the substitution and the coverage
     root.
+  - [x] (2026-12-15) Rebased onto `main` twice. The first rebase (onto
+    `cacbd2663`) renumbered this branch's ADR to 0039 because main published
+    ADR-0038 for Examples-header matching; Weave auto-resolved
+    `trybuild_macros.rs`, and only `docs/contents.md` needed hand resolution.
+    The second (onto `23a87c85f`) merged main's #935 placeholder-binding
+    refactor: `arguments/mod.rs` conflicted because main kept and refactored
+    `bind_arguments` where this branch had moved it to `bindings.rs`. The
+    resolved shape keeps `bindings.rs` as the owner, deletes main's orphaned
+    `record_bound_arg`/`bind_step_arg`, threads main's `Arg::Step`
+    `placeholder` field through the binding, and ports main's
+    `step_named_arguments.rs` fixture into `passing.rs`. The macro crate
+    compiles; main's new `step_parse.rs`/`step_arg_parses.rs` overlap this
+    branch not at all.
 
 ## Surprises & discoveries
 

@@ -16,12 +16,13 @@ mod step_arg_parses;
 mod step_parse;
 mod step_struct;
 
+#[cfg(test)]
+use bindings::BoundStepArg;
 use bindings::{
     BoundArguments,
     BoundDataTableArg,
     BoundDocStringArg,
     BoundFixtureArg,
-    BoundStepArg,
     BoundStepStructArg,
     bind_arguments,
     wrapper_binding_idents,
