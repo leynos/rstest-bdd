@@ -4659,7 +4659,7 @@ angle-bracket text is valid outline content, so
 `<message><item>apples</item></message>`, `<item id="<id>">`, and
 `Vec<HashMap<String>>` are all passed through unchanged unless their tokens
 exactly name a declared Examples header. Check the spelling of an Examples
-header when a reference you expected to be substituted stays literal.
+header when an expected reference stays literal.
 
 A declared header wins over markup: if an Examples header is named `item`, a
 literal `<item>` tag spells the same token and is substituted. Choose header

@@ -226,7 +226,7 @@ Examples header. Other angle-bracket text—XML or HTML tags, attributes, and
 generic-type-like text—is passed to the step unchanged, so payloads need no
 escaping. The Cucumber pickle compiler selects the same tokens—only declared
 headers are references—and also leaves unrelated angle-bracket text intact, but
-it replaces headers sequentially and so rescan inserted values: with `x = <y>`
+it replaces headers sequentially and so rescans inserted values: with `x = <y>`
 and `y = 42`, Cucumber turns `<x>` into `42`, whereas this implementation
 copies each value once and yields `<y>`. An undeclared reference is therefore
 literal text rather than an error; check the Examples header spelling when a
