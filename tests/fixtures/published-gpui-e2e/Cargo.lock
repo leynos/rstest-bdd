@@ -4889,17 +4889,16 @@ version = "0.7.0"
 dependencies = [
  "ctor 1.0.13",
  "derive_more 2.1.1",
- "fluent",
  "gherkin",
  "hashbrown 0.17.1",
  "i18n-embed",
  "inventory",
  "log",
  "regex",
+ "rstest-bdd-harness",
  "rstest-bdd-macros",
  "rstest-bdd-patterns",
  "rstest-bdd-policy",
- "rust-embed",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
@@ -4912,10 +4911,14 @@ dependencies = [
 name = "rstest-bdd-harness"
 version = "0.7.0"
 dependencies = [
+ "fluent",
+ "i18n-embed",
  "rstest-bdd-patterns",
+ "rust-embed",
  "thiserror 2.0.20",
  "toml 1.1.5+spec-1.1.0",
  "tracing",
+ "unic-langid",
 ]
 
 [[package]]
@@ -4923,7 +4926,6 @@ name = "rstest-bdd-harness-gpui"
 version = "0.7.0"
 dependencies = [
  "gpui",
- "rstest-bdd",
  "rstest-bdd-harness",
  "rstest-bdd-patterns",
  "tracing",
@@ -4949,7 +4951,6 @@ dependencies = [
  "rstest-bdd-policy",
  "rustc_version",
  "syn 3.0.5",
- "thiserror 2.0.20",
  "walkdir",
 ]
 
