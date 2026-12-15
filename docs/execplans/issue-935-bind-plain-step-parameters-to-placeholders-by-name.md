@@ -162,8 +162,10 @@ and is the right place to record the matching rule for plain parameters.
       `record_bound_arg`; `bind_arguments` is now a flat build-and-loop.
 - [x] 2026-12-15: the `24ba97d8b` run then cleared `bumpy_road_function` but
       exposed `no_unwrap_or_else_panic` in the two non-`#[test]` parse helpers;
-      switch them to `let ... else { panic! }`.
-- [ ] 2026-12-15: confirm the `9635b8274` CI run goes green.
+      switch them to `let ... else { panic! }`. The local `cargo test -p
+      rstest-bdd-macros codegen::wrapper::arguments` run passes (32 tests).
+- [ ] 2026-12-15: confirm the `9635b8274` CI run goes green. All three
+      build-test lanes reached the test step, past the failing Lint step.
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
