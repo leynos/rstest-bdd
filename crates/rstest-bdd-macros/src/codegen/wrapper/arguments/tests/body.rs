@@ -9,7 +9,6 @@ mod prop_tests;
 
 use helpers::{
     PlaceholderPattern,
-    bind_args,
     bind_fixture_args,
     build_arguments,
     build_bindings,

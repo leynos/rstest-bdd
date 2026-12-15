@@ -53,7 +53,7 @@ mod tests {
     use super::*;
 
     /// Build the parallel name and hint slices a pattern would supply.
-    fn pattern<'a>(entries: &[(&'a str, Option<&str>)]) -> (Vec<syn::LitStr>, Vec<Option<String>>) {
+    fn pattern(entries: &[(&str, Option<&str>)]) -> (Vec<syn::LitStr>, Vec<Option<String>>) {
         let span = Span::call_site();
         let names = entries
             .iter()
