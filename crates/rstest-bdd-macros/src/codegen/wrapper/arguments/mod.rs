@@ -27,7 +27,7 @@ use datatable::{CacheIdents, gen_datatable_decl};
 pub(super) use declarations::{PreparedArgs, StepMeta};
 use fixtures::gen_fixture_decls;
 #[cfg(test)]
-pub(super) use step_arg_parses::gen_step_parses;
+pub(super) use step_arg_parses::{PlaceholderMetadata, StepArgSources, gen_step_parses};
 use step_arg_parses::{StepArgParseInputs, StepArgParseResult, build_step_arg_parses};
 use step_struct::{PlaceholderInfo, gen_step_struct_decl};
 

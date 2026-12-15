@@ -55,6 +55,33 @@ pub(crate) struct StepArgParseResult {
     pub(crate) has_step_arg_quote_strip: bool,
 }
 
+/// Ordered arguments paired with the capture accessors they read from.
+///
+/// `args` runs in declaration order; `captures` runs in pattern order. The
+/// placeholder lookup is what maps between the two, so neither slice's
+/// position selects a value on its own.
+#[derive(Copy, Clone)]
+pub(crate) struct StepArgSources<'a, 'b> {
+    /// One bound step argument per parameter, in declaration order.
+    pub(crate) args: &'a [BoundStepArg<'b>],
+    /// One capture accessor per placeholder occurrence, in pattern order.
+    pub(crate) captures: &'a [TokenStream2],
+}
+
+/// Pattern metadata that names and hints each placeholder occurrence.
+///
+/// `names` and `hints` are parallel slices in pattern order; `meta` carries
+/// the pattern literal and function identifier used in diagnostics.
+#[derive(Copy, Clone)]
+pub(crate) struct PlaceholderMetadata<'a> {
+    /// Placeholder names in pattern order, parallel to `hints`.
+    pub(crate) names: &'a [syn::LitStr],
+    /// Optional type hints, aligned with `names`.
+    pub(crate) hints: &'a [Option<String>],
+    /// The declaring step, used to anchor error spans and messages.
+    pub(crate) meta: StepMeta<'a>,
+}
+
 /// Generate code to parse step arguments from regex captures.
 ///
 /// For borrowed `&str` parameters, the captured string slice is used directly
@@ -64,26 +91,25 @@ pub(crate) struct StepArgParseResult {
 /// When a placeholder has the `:string` type hint, the surrounding quotes are
 /// stripped from the captured value before assignment or parsing.
 ///
-/// `names` and `hints` are parallel slices in pattern order. Each argument
-/// reads the capture and hint of the placeholder it claimed by name, so the
-/// argument's position in `step_args` affects only the call order.
+/// Each argument reads the capture and hint of the placeholder it claimed by
+/// name, so the argument's position in `sources.args` affects only the call
+/// order.
 ///
 /// # Errors
 ///
 /// Returns an error for any argument whose claimed placeholder is absent from
-/// `names`; see [`resolve_placeholder_site`].
+/// `placement.names`; see [`resolve_placeholder_site`].
 pub(crate) fn gen_step_parses(
-    step_args: &[BoundStepArg<'_>],
-    captured: &[TokenStream2],
-    names: &[syn::LitStr],
-    hints: &[Option<String>],
-    meta: StepMeta<'_>,
+    sources: StepArgSources<'_, '_>,
+    placement: PlaceholderMetadata<'_>,
 ) -> syn::Result<StepArgParseResult> {
-    let mut parses = Vec::with_capacity(step_args.len());
+    let StepArgSources { args, captures } = sources;
+    let PlaceholderMetadata { names, hints, meta } = placement;
+    let mut parses = Vec::with_capacity(args.len());
     let mut has_step_arg_quote_strip = false;
-    for arg in step_args {
+    for arg in args {
         let site = resolve_placeholder_site(arg.arg, names, hints, meta.pattern)?;
-        let capture = captured.get(site.index).ok_or_else(|| {
+        let capture = captures.get(site.index).ok_or_else(|| {
             syn::Error::new(
                 meta.pattern.span(),
                 format!(
@@ -93,7 +119,7 @@ pub(crate) fn gen_step_parses(
                     ),
                     arg.arg.pat,
                     site.index,
-                    captured.len()
+                    captures.len()
                 ),
             )
         })?;
@@ -169,10 +195,14 @@ pub(super) fn build_step_arg_parses(
         ));
     }
     gen_step_parses(
-        step_args,
-        all_captures,
-        placeholder_names,
-        placeholder_hints,
-        step_meta,
+        StepArgSources {
+            args: step_args,
+            captures: all_captures,
+        },
+        PlaceholderMetadata {
+            names: placeholder_names,
+            hints: placeholder_hints,
+            meta: step_meta,
+        },
     )
 }

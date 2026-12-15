@@ -53,9 +53,19 @@ fn gen_step_parses_handles_mixed_str_and_parsed_types() {
     ];
 
     let hints: Vec<Option<String>> = vec![None, None];
-    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
-        .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
-        .step_arg_parses;
+    let tokens = gen_step_parses(
+        StepArgSources {
+            args: &args,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &names,
+            hints: &hints,
+            meta,
+        },
+    )
+    .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
+    .step_arg_parses;
 
     assert_eq!(tokens.len(), 2, "expected two token streams");
     #[expect(clippy::indexing_slicing, reason = "length verified above")]
@@ -137,9 +147,19 @@ fn gen_step_parses_applies_hints_only_to_matching_arguments() {
 
     // Only first argument has :string hint
     let hints: Vec<Option<String>> = vec![Some("string".to_owned()), None];
-    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
-        .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
-        .step_arg_parses;
+    let tokens = gen_step_parses(
+        StepArgSources {
+            args: &args,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &names,
+            hints: &hints,
+            meta,
+        },
+    )
+    .unwrap_or_else(|err| panic!("two-argument parse should generate: {err}"))
+    .step_arg_parses;
 
     assert_eq!(tokens.len(), 2, "expected two token streams");
 
@@ -242,9 +262,19 @@ fn gen_step_parses_selects_capture_by_placeholder_name_not_position() {
     ];
     let hints: Vec<Option<String>> = vec![None, None];
 
-    let tokens = gen_step_parses(&args, &captures, &names, &hints, meta)
-        .unwrap_or_else(|err| panic!("reordered parse should generate: {err}"))
-        .step_arg_parses;
+    let tokens = gen_step_parses(
+        StepArgSources {
+            args: &args,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &names,
+            hints: &hints,
+            meta,
+        },
+    )
+    .unwrap_or_else(|err| panic!("reordered parse should generate: {err}"))
+    .step_arg_parses;
 
     let [b_code, a_code] = tokens.as_slice() else {
         panic!("expected two parses, got {}", tokens.len());
@@ -300,8 +330,18 @@ fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
     ];
     let hints: Vec<Option<String>> = vec![Some(String::from("string")), Some(String::from("u32"))];
 
-    let result = gen_step_parses(&args, &captures, &names, &hints, meta)
-        .unwrap_or_else(|err| panic!("hinted parse should generate: {err}"));
+    let result = gen_step_parses(
+        StepArgSources {
+            args: &args,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &names,
+            hints: &hints,
+            meta,
+        },
+    )
+    .unwrap_or_else(|err| panic!("hinted parse should generate: {err}"));
     let [count_code, word_code] = result.step_arg_parses.as_slice() else {
         panic!("expected two parses, got {}", result.step_arg_parses.len());
     };
