@@ -199,8 +199,16 @@ lines are additions minus deletions.
 - [x] (2026-12-13 17:25Z) Hosted CI at `0e44288b` was green on all five jobs
   (Linux, both Windows lanes, both MSRV lanes), so both Windows tests ran
   natively and passed.
-- [ ] `EP-M5` A fresh CodeRabbit review of the head that follows the
-  architecture and documentation fixes, then merge.
+- [x] (2026-12-15 18:57Z) Rebased twice more as `main` advanced. The second
+  rebase onto `cacbd2663` picked up `main`'s own fix for the Mermaid CLI
+  browser-install command, which a Linux lane failure had exposed as this
+  branch's only red check. Hosted CI at the final head `48150d97` is green on
+  all of Linux, both Windows lanes, and both MSRV lanes.
+- [x] (2026-12-15) CodeRabbit's stale pre-merge findings (Unit Architecture
+  error, Developer Documentation warning) are resolved in code and
+  documentation and answered with evidence in a top-level reply; a fresh review
+  is queued for the final head.
+- [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
 
