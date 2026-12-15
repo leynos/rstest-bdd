@@ -1,8 +1,9 @@
-"""Property tests for the delimiter and balanced-group helpers.
+"""Property and example tests for the delimiter and balanced-group helpers.
 
 The checker splits use trees and applied attributes at top-level commas and
-extracts balanced groups. These helpers see arbitrary source text, so their
-invariants are checked over generated input rather than a fixed table.
+extracts balanced groups. The properties build balanced text by construction,
+so the generator never asks the function under test whether its input is
+balanced, and each weak invariant is paired with an explicit example.
 """
 
 from hypothesis import given
@@ -10,14 +11,70 @@ from hypothesis import strategies as st
 from rust_attribute_syntax import _matching_paren, _top_level_split
 from rust_source_syntax import _group_end, group_body, group_members
 
-# Text the helpers accept: letters, brackets and commas, without quotes.
-PLAIN_TEXT = st.text(
-    alphabet=st.sampled_from("ab{}()[], "),
-    max_size=40,
-)
-BALANCED_BODY = st.text(alphabet=st.sampled_from("ab{}()[], "), max_size=30).filter(
-    lambda text: group_body("{" + text + "}") == text
-)
+# Leaf text with no brackets, so it cannot fake balance.
+PLAIN_LEAF = st.text(alphabet="abc ", max_size=6)
+PLAIN_TEXT = st.text(alphabet=st.sampled_from("ab{}()[], "), max_size=40)
+
+
+@st.composite
+def balanced_text(draw: st.DrawFn, depth: int = 0) -> str:
+    """Build balanced text by construction, without calling the parser."""
+    parts: list[str] = []
+    for _ in range(draw(st.integers(min_value=0, max_value=3))):
+        if depth >= 3 or draw(st.booleans()):
+            parts.append(draw(PLAIN_LEAF))
+            continue
+        open_bracket, close_bracket = draw(
+            st.sampled_from([("{", "}"), ("(", ")"), ("[", "]")])
+        )
+        parts.append(open_bracket + draw(balanced_text(depth + 1)) + close_bracket)
+    return "".join(parts)
+
+
+def test_group_body_keeps_a_nested_body() -> None:
+    """Nested groups stay inside the outer body."""
+    assert group_body("{a{b}c}d") == "a{b}c", (
+        "a depth-unaware implementation would stop at the first brace"
+    )
+
+
+def test_group_body_returns_none_for_unbalanced_input() -> None:
+    """Unbalanced or absent closing braces yield ``None``."""
+    assert group_body("{a") is None, "a missing closing brace is unbalanced"
+    assert group_body("{a}}") == "a", "the first balanced group ends the body"
+    assert group_body("plain") is None, "text that does not open a group has no body"
+
+
+@given(text=balanced_text())
+def test_group_body_returns_a_constructed_body(text: str) -> None:
+    """A by-construction balanced group yields exactly its body."""
+    assert group_body("{" + text + "}") == text, (
+        "balanced text should be returned verbatim, nesting included"
+    )
+
+
+@given(text=balanced_text())
+def test_group_end_covers_the_constructed_group(text: str) -> None:
+    """The group end is one past the matching closing brace."""
+    grouped = "{" + text + "}"
+
+    assert _group_end(grouped) == len(grouped), (
+        "the whole balanced group should be covered"
+    )
+
+
+def test_group_members_keeps_nested_members_whole() -> None:
+    """A nested comma stays inside its member."""
+    assert group_members("a,{b,c},d") == ["a", "{b,c}", "d"], (
+        "top-level splitting must not split a nested group"
+    )
+
+
+def test_top_level_split_keeps_bracketed_members_whole() -> None:
+    """A comma inside brackets does not split the member."""
+    assert _top_level_split("a,(b,c),d") == ["a", "(b,c)", "d"], (
+        "applied-attribute splitting must respect brackets"
+    )
 
 
 @given(text=PLAIN_TEXT)
@@ -28,48 +85,42 @@ def test_group_members_round_trips(text: str) -> None:
     )
 
 
-@given(body=BALANCED_BODY)
-def test_group_body_returns_a_balanced_body(body: str) -> None:
-    """A balanced group yields its body, nested groups included."""
-    assert group_body("{" + body + "}") == body, (
-        "the body between balanced braces should be returned verbatim"
+@given(text=PLAIN_TEXT)
+def test_group_members_never_returns_one_unless_no_top_level_comma(
+    text: str,
+) -> None:
+    """A top-level comma produces at least two members."""
+    members = group_members(text)
+
+    assert (len(members) > 1) is _has_top_level_comma(text, "{}()"), (
+        "the split count should follow the top-level commas"
     )
 
 
-@given(body=BALANCED_BODY)
-def test_group_body_stops_at_the_matching_brace(body: str) -> None:
-    """Text after the matching brace is not part of the body."""
-    assert group_body("{" + body + "}trailing") == body, (
-        "the first balanced group should end the body"
+def test_matching_paren_returns_none_for_unbalanced_input() -> None:
+    """An unclosed or absent parenthesis yields ``None``."""
+    assert _matching_paren("(a", 0) is None, "an unclosed group is unbalanced"
+    assert _matching_paren("plain", 0) is None, "no opening parenthesis exists"
+
+
+def test_matching_paren_skips_nested_groups() -> None:
+    """A nested pair does not end the outer pair early."""
+    assert _matching_paren("(a(b)c)", 0) == 6, (
+        "the outer pair should close after the nested one"
     )
 
 
-@given(text=st.text(max_size=40))
-def test_group_body_never_raises_on_unbalanced_input(text: str) -> None:
-    """Unbalanced input yields ``None`` rather than raising."""
-    outcome = group_body(text)
-    assert outcome is None or text.startswith("{"), (
-        "only text that opens a group can produce a body"
+@given(body=st.text(alphabet="ab", max_size=20))
+def test_matching_paren_finds_a_balanced_pair(body: str) -> None:
+    """A balanced pair reports the closing index."""
+    text = "(" + body + ")"
+
+    assert _matching_paren(text, 0) == len(text) - 1, (
+        "the closing parenthesis should be reported"
     )
 
 
-@given(text=st.text(max_size=40))
-def test_group_members_never_raises(text: str) -> None:
-    """Arbitrary text splits without raising."""
-    assert group_members(text), "the split always yields at least one member"
-
-
-@given(text=BALANCED_BODY)
-def test_group_end_covers_the_balanced_group(text: str) -> None:
-    """The group end is one past the matching closing brace."""
-    grouped = "{" + text + "}"
-
-    assert _group_end(grouped) == len(grouped), (
-        "the whole balanced group should be covered"
-    )
-
-
-@given(text=st.text(alphabet=st.sampled_from("ab()[], "), max_size=40))
+@given(text=PLAIN_TEXT)
 def test_top_level_split_round_trips(text: str) -> None:
     """Rejoining the split members with commas reproduces the input."""
     assert ",".join(_top_level_split(text)) == text, (
@@ -77,30 +128,34 @@ def test_top_level_split_round_trips(text: str) -> None:
     )
 
 
-@given(text=st.text(alphabet=st.sampled_from("ab()[], "), max_size=40))
-def test_top_level_split_keeps_delimiters_in_their_member(text: str) -> None:
-    """A member never begins with a top-level comma."""
+def _has_top_level_comma(text: str, brackets: str) -> bool:
+    """Return whether *text* has a comma outside *brackets*.
+
+    The two splitters track different bracket sets: ``group_members`` counts
+    braces and parentheses, while ``_top_level_split`` also counts squares.
+
+    Returns
+    -------
+    bool
+        ``True`` when a comma sits outside every bracket in *brackets*.
+    """
+    depth = 0
+    for char in text:
+        match char:
+            case "(" | "[" | "{" if char in brackets:
+                depth += 1
+            case ")" | "]" | "}" if char in brackets:
+                depth -= 1
+            case "," if depth == 0:
+                return True
+    return False
+
+
+@given(text=PLAIN_TEXT)
+def test_top_level_split_members_have_no_top_level_comma(text: str) -> None:
+    """No member retains a bracket-free comma."""
     members = _top_level_split(text)
 
-    assert all(not member.startswith(",") for member in members), (
-        "a split member should not retain its separating comma"
-    )
-
-
-@given(text=st.text(max_size=40))
-def test_matching_paren_never_raises(text: str) -> None:
-    """An unbalanced or absent parenthesis yields ``None``."""
-    outcome = _matching_paren(text, 0)
-    assert outcome is None or 0 <= outcome < len(text), (
-        "a matched parenthesis must index inside the text"
-    )
-
-
-@given(body=st.text(alphabet=st.sampled_from("ab"), max_size=20))
-def test_matching_paren_finds_a_balanced_pair(body: str) -> None:
-    """A balanced pair reports the closing index."""
-    text = "(" + body + ")"
-
-    assert _matching_paren(text, 0) == len(text) - 1, (
-        "the closing parenthesis should be reported"
+    assert not any(_has_top_level_comma(member, "{}()[]") for member in members), (
+        "each split member should be free of top-level commas"
     )
