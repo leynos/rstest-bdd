@@ -151,6 +151,26 @@ struct BoundArguments<'a> {
     docstring: Option<BoundDocStringArg<'a>>,
 }
 
+/// Bind one plain step argument, pairing its typed view with its binding.
+///
+/// Kept out of the classification match so that arm stays a single expression;
+/// the nested struct literal here is what a positional arm used to carry.
+fn bind_step_arg<'a>(
+    pat: &'a syn::Ident,
+    placeholder: &'a str,
+    ty: &'a syn::Type,
+    binding: &'a syn::Ident,
+) -> BoundStepArg<'a> {
+    BoundStepArg {
+        arg: StepArg {
+            pat,
+            placeholder,
+            ty,
+        },
+        binding,
+    }
+}
+
 /// Partition extracted arguments by kind, pairing each with its binding.
 ///
 /// `wrapper_binding_idents` mirrors `args`, so a straight zip stays in sync.
@@ -172,14 +192,9 @@ fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> Boun
                 pat,
                 placeholder,
                 ty,
-            } => bound.step_args.push(BoundStepArg {
-                arg: StepArg {
-                    pat,
-                    placeholder,
-                    ty,
-                },
-                binding,
-            }),
+            } => bound
+                .step_args
+                .push(bind_step_arg(pat, placeholder, ty, binding)),
             Arg::StepStruct { pat, ty } => {
                 bound.step_struct = Some(BoundStepStructArg {
                     arg: StepStructArg { pat, ty },
