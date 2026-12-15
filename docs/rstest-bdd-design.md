@@ -4059,7 +4059,11 @@ the step pattern during expansion. Placeholder names are extracted from the
 pattern string, and any function parameter whose identifier matches a
 placeholder is treated as a typed step argument. The wrapper resolves each
 typed step argument's capture position and type hint from the placeholder name
-it matched, so declaration order does not select a capture. Remaining
+it matched, so declaration order does not select a capture. A parameter that
+matches no placeholder, and whose implicit or explicit name therefore claims no
+capture, is not given a positional fallback: it stays a fixture. This follows
+the RFC 0002 decision to reject silent positional fallback for derived structs
+and applies the same rule to plain parameters (issue `#935`). Remaining
 parameters are assumed to be fixtures and are looked up in the [`StepContext`]
 at runtime.
 
