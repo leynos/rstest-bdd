@@ -341,18 +341,22 @@ def test_the_patterns_surface_is_checked(gate: Gate) -> None:
 
 
 def test_update_keeps_the_recording_mode(gate: Gate) -> None:
-    """The recording gets the umask-derived mode, not the temporary's 0600."""
+    """The recording gets the umask-derived mode, not the temporary's 0600.
+
+    A permissive umask (0o022) is forced for the child so the expected mode,
+    0o644, differs from the temporary's private 0o600; a missing `chmod` then
+    fails the assertion instead of accidentally matching.
+    """
     surface = f"{LISTING}pub fn rstest_bdd::third\n"
     gate.listing.write_text(surface, encoding="utf-8")
-    previous = os.umask(0)
-    os.umask(previous)
-    expected = 0o666 & ~previous
-    result = gate.run("--update")
+    previous = os.umask(0o022)
+    try:
+        result = gate.run("--update")
+    finally:
+        os.umask(previous)
     assert result.returncode == 0, result.stderr
     mode = (gate.root / RECORDED).stat().st_mode & 0o777
-    assert mode == expected, (
-        f"the recording must carry the umask-derived mode {expected:o}, got {mode:o}"
-    )
+    assert mode == 0o644, f"the recording must carry mode 0o644, got {mode:o}"
 
 
 def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:

@@ -210,10 +210,10 @@ contract.
   and one target.
 - The tool is compiled from source because upstream publishes no binaries. The
   exception is pinned to one exact command with a fixed version and `--locked`.
-  The binary installs into `~/.cargo/bin`, which the Linux tool cache carries;
-  it is deliberately not part of the shared cache key, so it does not
-  invalidate the Windows tool cache that holds the prebuilt `sccache`. A cold
-  Linux cache pays the build cost.
+  The binary installs into `~/.cargo/bin`, which the Linux tool cache carries.
+  Its pin is named in the cache key on Linux only, so a tool bump invalidates
+  the Linux archive that holds the binary without disturbing the Windows key
+  that holds the prebuilt `sccache`. A cold Linux cache pays the build cost.
 - The gate records `rstest-bdd`, `rstest-bdd-harness`, and
   `rstest-bdd-patterns`. Other publishable crates may need their own recording
   if their public surfaces grow glob-imported modules or are re-exported with
