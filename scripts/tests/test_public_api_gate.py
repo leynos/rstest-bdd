@@ -175,3 +175,109 @@ def test_run_gates_takes_the_highest_status(
     assert len(outcomes.messages) == 2, "both surfaces report"
     assert match.exists(), "the matching recording is untouched"
     assert not missing.exists(), "no missing recording is created"
+
+
+def test_prelude_addition_carries_the_glob_import_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An added prelude item is reported with the changelog reminder."""
+    prelude_line = "pub struct rstest_bdd::prelude::Slot\n"
+    monkeypatch.setattr(gate, "_generate", lambda *a: LISTING + prelude_line)
+    monkeypatch.setattr(gate, "published_diff", lambda *a: DIFF_CLEAN)
+    recorded = _record(tmp_path, LISTING)
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=False, tool_version="0"
+    )
+    assert any(
+        "prelude additions can break glob importers" in m for m in outcome.messages
+    ), "the glob-import warning must be shown"
+
+
+def test_update_replaces_an_unreadable_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recording that is not UTF-8 is replaced rather than blocking update."""
+    monkeypatch.setattr(gate, "_generate", lambda *a: LISTING)
+    recorded = tmp_path / "surface.api"
+    recorded.write_bytes(b"\xff\xfe not utf-8")
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=True, tool_version="0"
+    )
+    assert outcome.exit_code == EXIT_OK, "an unreadable recording is replaced"
+    assert recorded.read_text(encoding="utf-8") == LISTING, (
+        "the new surface must be written"
+    )
+
+
+def test_unrecorded_with_a_published_failure_exits_two(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Drift plus a failed published comparison reports both and exits 2."""
+    monkeypatch.setattr(gate, "_generate", lambda *a: LISTING + "pub fn new\n")
+
+    def fail(*_: object) -> str:
+        """Raise the registry command error."""
+        raise CommandError(mode="diff", argv=("cargo",), returncode=1, stderr="net")
+
+    monkeypatch.setattr(gate, "published_diff", fail)
+    recorded = _record(tmp_path, LISTING)
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=False, tool_version="0"
+    )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a registry failure wins over drift"
+    assert any("differs" in m for m in outcome.messages), "the drift is still reported"
+
+
+def test_run_gate_refuses_an_empty_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty generated surface is a gate error, not a match."""
+    monkeypatch.setattr(gate, "_generate", lambda *a: "   \n\n")
+    recorded = _record(tmp_path, LISTING)
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=False, tool_version="0"
+    )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "an empty surface is refused"
+
+
+def test_run_gate_reports_a_wrong_tool_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mismatched tool version is a gate error naming the install remedy."""
+    from public_api_commands import ToolVersionError
+
+    def wrong(*_: object) -> str:
+        """Raise the version error the gate must translate."""
+        raise ToolVersionError("0.53.0", "0.52.0")
+
+    monkeypatch.setattr(gate, "check_tool_version", wrong)
+    recorded = _record(tmp_path, LISTING)
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=False, tool_version="0"
+    )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a wrong version is a gate error"
+    assert any("install the pinned tool" in m for m in outcome.messages), (
+        "the install remedy must be named"
+    )
+
+
+def test_run_gate_update_writes_through_a_filesystem_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filesystem failure while recording is a gate error, not a crash."""
+    monkeypatch.setattr(gate, "_generate", lambda *a: LISTING)
+
+    def boom(*_: object, **__: object) -> None:
+        """Simulate an unwritable recording directory."""
+        message = "disk full"
+        raise OSError(message)
+
+    monkeypatch.setattr(gate, "write_atomic", boom)
+    recorded = tmp_path / "surface.api"
+    outcome = gate.run_gate(
+        _invocation(tmp_path), recorded, update=True, tool_version="0"
+    )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a write failure is a gate error"
+    assert any("could not read or write" in m for m in outcome.messages), (
+        "the filesystem failure must be named"
+    )
