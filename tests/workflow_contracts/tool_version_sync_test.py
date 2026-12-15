@@ -16,6 +16,10 @@ import yaml
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE_PATH = REPOSITORY_ROOT / "Makefile"
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
+# The direct entry point repeats the cargo-public-api pin as its default, so an
+# upgrade that moves CI and Make together must move this too or the documented
+# direct command rejects the newly installed binary.
+SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
 TOOL_NAMES = ("CARGO_PUBLIC_API", "RUFF", "TY")
 
 
@@ -53,4 +57,17 @@ def test_ci_tool_version_matches_makefile(tool: str) -> None:
     assert version_name in environment, f"CI must define {version_name}"
     assert environment[version_name] == _makefile_tool_version(makefile, tool), (
         f"CI {tool}_VERSION must match the Makefile {tool}_VERSION pin"
+    )
+
+
+def test_direct_script_tool_version_matches_makefile() -> None:
+    """The script default must match the Makefile's cargo-public-api pin."""
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    script = SCRIPT_PATH.read_text(encoding="utf-8")
+    default = re.search(
+        r'^DEFAULT_TOOL_VERSION = "(?P<version>[^"]+)"$', script, re.MULTILINE
+    )
+    assert default is not None, "the script must define DEFAULT_TOOL_VERSION"
+    assert default["version"] == _makefile_tool_version(makefile, "CARGO_PUBLIC_API"), (
+        "check_public_api.py DEFAULT_TOOL_VERSION must match the Makefile pin"
     )

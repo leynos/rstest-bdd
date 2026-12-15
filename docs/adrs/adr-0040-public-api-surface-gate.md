@@ -172,6 +172,12 @@ contract.
 
 ## Known risks and limitations
 
+- The recording is the all-features surface. It catches a removal or change of
+  any item an opt-in feature reaches, but not a change in which features are
+  default: dropping `diagnostics` from `default` would leave
+  `rstest_bdd::dump_registry` in the recording while breaking a default-feature
+  import. The `--no-default-features` test leg covers that contract; a
+  default-feature recording is a possible later addition if the gap matters.
 - `cargo-public-api` reports items from rustdoc JSON. Macro re-exports are not
   guaranteed to appear as distinct prelude paths, so the gate is not the sole
   guard for macro additions. `scripts/check_prelude_exports.py` already fails

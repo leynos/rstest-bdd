@@ -76,7 +76,19 @@ class Gate:
     environment_log: Path
 
     def run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
-        """Run the gate against this root and return the completed process."""
+        """
+        Run the gate against this root.
+
+        Parameters
+        ----------
+        *arguments : str
+            Extra command-line arguments for the gate.
+
+        Returns
+        -------
+        subprocess.CompletedProcess[str]
+            The completed gate process.
+        """
         return self.run_with_cargo(self.fake_cargo, *arguments)
 
     def run_with_cargo(
@@ -84,7 +96,21 @@ class Gate:
         cargo: Path,
         *arguments: str,
     ) -> subprocess.CompletedProcess[str]:
-        """Run the gate with *cargo* in place of the stand-in."""
+        """
+        Run the gate with *cargo* in place of the stand-in.
+
+        Parameters
+        ----------
+        cargo : Path
+            The executable to pass as ``--cargo``.
+        *arguments : str
+            Extra command-line arguments for the gate.
+
+        Returns
+        -------
+        subprocess.CompletedProcess[str]
+            The completed gate process.
+        """
         environment = os.environ.copy()
         environment["FAKE_CARGO_LOG"] = str(self.cargo_log)
         environment["FAKE_ENV_LOG"] = str(self.environment_log)
@@ -113,11 +139,25 @@ class Gate:
         )
 
     def invocations(self) -> list[str]:
-        """Return one line per stand-in invocation, in order."""
+        """
+        Return one line per stand-in invocation.
+
+        Returns
+        -------
+        list[str]
+            The recorded argument vectors, in call order.
+        """
         return self.cargo_log.read_text(encoding="utf-8").splitlines()
 
     def child_environments(self) -> list[str]:
-        """Return the CARGO_NET_OFFLINE value each invocation received."""
+        """
+        Return the network value each invocation received.
+
+        Returns
+        -------
+        list[str]
+            The ``CARGO_NET_OFFLINE`` line recorded per invocation.
+        """
         return self.environment_log.read_text(encoding="utf-8").splitlines()
 
 
@@ -127,6 +167,11 @@ def build_gate(tmp_path: Path) -> Gate:
     Both configured surfaces are written so the default multi-configuration
     run has an agreeing recording for each; a test that checks one surface
     edits or removes only that one.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        pytest's per-test temporary directory.
 
     Returns
     -------

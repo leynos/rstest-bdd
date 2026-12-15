@@ -77,14 +77,23 @@ def read_configuration(path: Path) -> GateConfiguration:
     Raises
     ------
     ConfigurationError
-        If the file is missing, is not TOML, holds unknown keys, or names an
-        empty package or a version that is not an explicit release.
+        If the file is missing, unreadable, not UTF-8, not TOML, holds unknown
+        keys, or names an empty package or a version that is not an explicit
+        release.
     """
     try:
-        document = tomllib.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError as error:
         message = f"{path}: gate configuration is missing"
         raise ConfigurationError(message) from error
+    except OSError as error:
+        message = f"{path}: gate configuration could not be read: {error}"
+        raise ConfigurationError(message) from error
+    except UnicodeDecodeError as error:
+        message = f"{path}: gate configuration is not UTF-8: {error}"
+        raise ConfigurationError(message) from error
+    try:
+        document = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         message = f"{path}: invalid TOML: {error}"
         raise ConfigurationError(message) from error

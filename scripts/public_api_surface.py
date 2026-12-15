@@ -47,11 +47,25 @@ class SurfaceChange:
     removed: tuple[str, ...]
 
     def is_empty(self) -> bool:
-        """Return whether both listings hold the same items."""
+        """
+        Return whether both listings hold the same items.
+
+        Returns
+        -------
+        bool
+            ``True`` when nothing was added or removed.
+        """
         return not self.added and not self.removed
 
     def prelude_additions(self) -> tuple[str, ...]:
-        """Return added items reachable through `rstest_bdd::prelude`."""
+        """
+        Return added items reachable through `rstest_bdd::prelude`.
+
+        Returns
+        -------
+        tuple[str, ...]
+            The added items whose path contains the prelude prefix.
+        """
         return tuple(item for item in self.added if PRELUDE_PATH in item)
 
 
@@ -64,16 +78,42 @@ class PublishedDiff:
     changed: tuple[tuple[str, str], ...]
 
     def is_empty(self) -> bool:
-        """Return whether the working tree matches the published release."""
+        """
+        Return whether the working tree matches the published release.
+
+        Returns
+        -------
+        bool
+            ``True`` when nothing was added, removed, or changed.
+        """
         return not self.added and not self.removed and not self.changed
 
     def prelude_additions(self) -> tuple[str, ...]:
-        """Return published-release additions reachable through the prelude."""
+        """
+        Return published-release additions reachable through the prelude.
+
+        Returns
+        -------
+        tuple[str, ...]
+            Added and changed-to items whose path contains the prelude prefix.
+        """
         changed = (new for _, new in self.changed)
         return tuple(item for item in (*self.added, *changed) if PRELUDE_PATH in item)
 
     def summary(self, baseline: str) -> str:
-        """Render one line describing the change against *baseline*."""
+        """
+        Render one line describing the change against *baseline*.
+
+        Parameters
+        ----------
+        baseline : str
+            The published version the diff was taken against.
+
+        Returns
+        -------
+        str
+            A one-line count of added, removed, and changed items.
+        """
         return (
             f"compared with published {baseline}: "
             f"{len(self.added)} added, {len(self.removed)} removed, "

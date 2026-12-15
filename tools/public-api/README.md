@@ -22,23 +22,28 @@ run if any surface differs, reporting each one.
 
 ## The decision contract
 
-`make public-api` generates the working tree's surface with the pinned tool and
-compares it with `rstest-bdd.api`. A difference exits `1` and prints a unified
-diff. The change is permitted only when the same pull request updates the
-recording:
+`make public-api` generates each crate's surface with the pinned tool and
+compares it with its recording, `rstest-bdd.api` and `rstest-bdd-harness.api`.
+A difference in either exits `1` and prints a unified diff against that
+recording. The change is permitted only when the same pull request updates the
+recordings:
 
 ```sh
 make update-public-api
 ```
 
-Review the resulting `rstest-bdd.api` diff. That update is the recorded
+Review the diff in **both** `.api` files: a harness-only signature change fails
+the gate while leaving `rstest-bdd.api` unchanged. That update is the recorded
 decision, and an addition to `rstest_bdd::prelude` must also be noted in
 `docs/CHANGELOG.md` as a possible disambiguation for glob importers, following
 the admission bar in the [developers' guide](../../docs/developers-guide.md).
 
-The gate also diffs the working tree against the last published release and
-prints the delta, so the review sees the cumulative change since the release
-rather than only the change since the last recording.
+Separately, the gate diffs each working tree against the last published release
+and prints a count of items added, removed, and changed, plus the prelude
+additions. This published output is a summary, not an item-level diff: an item
+already removed from the recording and the code no longer appears as a change
+line, only as a removal count. The item-level unified diff is the one printed
+against a recording that differs.
 
 ## Exit statuses
 
@@ -54,6 +59,12 @@ These are the statuses of `scripts/check_public_api.py`, which
 GNU Make does not preserve a recipe's status, so `make public-api` exits `2`
 for either a `1` or a `2` from the script. Run the script directly when the
 distinction matters.
+
+A recording difference takes precedence over a registry failure in the combined
+status: if a surface differs *and* its published comparison fails, the run
+reports both but exits `1`, not `2` — the unrecorded decision is the action
+required. When the recording matches, the same registry failure exits `2`. So a
+`1` does not by itself prove the published comparison ran; read its message.
 
 A failed check never writes. Only `make update-public-api` writes the
 recording, and it replaces the file atomically.

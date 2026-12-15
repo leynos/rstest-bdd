@@ -364,7 +364,7 @@ def _with_filesystem_guard(
     """
     try:
         return action()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         return GateOutcome(
             EXIT_GATE_ERROR,
             (f"could not read or write {subject.recorded_path}: {error}",),
