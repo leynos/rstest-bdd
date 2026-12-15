@@ -140,11 +140,17 @@ and is the right place to record the matching rule for plain parameters.
       backlog), then `make test`, `make markdownlint`, and `make nixie`.
 - [x] 2026-12-15: pushed the branch and opened draft pull request
       [#1091](https://github.com/leynos/rstest-bdd/pull/1091).
-- [x] 2026-12-15: the Windows default-features CI lane passed on the pushed
-      head. The Linux lane failed only while installing the Mermaid CLI
+- [x] 2026-12-15: the Windows default-features CI lane passed on an earlier
+      pushed head. The Linux lane failed only while installing the Mermaid CLI
       (`bun x @puppeteer/browsers browsers install ...` resolved a version
       without the `browsers` subcommand), which is infrastructure; later steps
       were skipped, so that lane needs a rerun.
+- [x] 2026-12-15: both Windows lanes then failed on the two new tests, because
+      `quote!` renders a capture index as `0usize` and the assertions expected
+      `0`. Correct them to the rendered form and re-run: all 32 arguments
+      tests pass, including the reordered and hint-selection cases.
+- [x] 2026-12-15: CodeScene then flagged the name-selection tests for code
+      duplication; route every two-argument test through one helper.
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
