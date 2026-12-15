@@ -160,8 +160,10 @@ and is the right place to record the matching rule for plain parameters.
       `placeholder` field deepened the `Arg::Step` match arm. Extracting only
       that arm left a second, separated bump, so move the whole match into
       `record_bound_arg`; `bind_arguments` is now a flat build-and-loop.
-- [ ] 2026-12-15: confirm the bumpy-road fix through the Whitaker suite and the
-      `24ba97d8b` CI run (both queued on a saturated host).
+- [x] 2026-12-15: the `24ba97d8b` run then cleared `bumpy_road_function` but
+      exposed `no_unwrap_or_else_panic` in the two non-`#[test]` parse helpers;
+      switch them to `let ... else { panic! }`.
+- [ ] 2026-12-15: confirm the `9635b8274` CI run goes green.
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
