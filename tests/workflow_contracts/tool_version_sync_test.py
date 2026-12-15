@@ -71,3 +71,20 @@ def test_direct_script_tool_version_matches_makefile() -> None:
     assert default["version"] == _makefile_tool_version(makefile, "CARGO_PUBLIC_API"), (
         "check_public_api.py DEFAULT_TOOL_VERSION must match the Makefile pin"
     )
+
+
+def test_direct_script_toolchain_matches_makefile() -> None:
+    """The script's default nightly must match the Makefile's gate toolchain."""
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    script = SCRIPT_PATH.read_text(encoding="utf-8")
+    default = re.search(
+        r'^DEFAULT_TOOLCHAIN = "(?P<toolchain>[^"]+)"$', script, re.MULTILINE
+    )
+    assert default is not None, "the script must define DEFAULT_TOOLCHAIN"
+    pin = re.search(
+        r"^PUBLIC_API_TOOLCHAIN \?= (?P<toolchain>\S+)$", makefile, re.MULTILINE
+    )
+    assert pin is not None, "the Makefile must define PUBLIC_API_TOOLCHAIN"
+    assert default["toolchain"] == pin["toolchain"], (
+        "check_public_api.py DEFAULT_TOOLCHAIN must match PUBLIC_API_TOOLCHAIN"
+    )

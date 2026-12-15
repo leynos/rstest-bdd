@@ -721,7 +721,7 @@ pub macro rstest_bdd_harness::panic_localized!
 #[non_exhaustive] pub enum rstest_bdd_harness::HarnessError
 pub rstest_bdd_harness::HarnessError::RuntimeBuildFailed(core::io::error::Error)
 impl rstest_bdd_harness::HarnessError
-pub fn rstest_bdd_harness::HarnessError::with_scenario_context(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> rstest_bdd_harness::error::HarnessErrorContext
+pub fn rstest_bdd_harness::HarnessError::with_scenario_context(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> rstest_bdd_harness::HarnessErrorContext
 impl core::error::Error for rstest_bdd_harness::HarnessError
 pub fn rstest_bdd_harness::HarnessError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Debug for rstest_bdd_harness::HarnessError
@@ -874,6 +874,48 @@ impl<T> tracing::instrument::Instrument for rstest_bdd_harness::FailingHarness
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::FailingHarness
 impl<T> typenum::type_operators::Same for rstest_bdd_harness::FailingHarness
 pub type rstest_bdd_harness::FailingHarness::Output = T
+pub struct rstest_bdd_harness::HarnessErrorContext
+impl rstest_bdd_harness::HarnessErrorContext
+pub const fn rstest_bdd_harness::HarnessErrorContext::error(&self) -> &rstest_bdd_harness::HarnessError
+pub fn rstest_bdd_harness::HarnessErrorContext::feature_path(&self) -> &str
+pub fn rstest_bdd_harness::HarnessErrorContext::into_error(self) -> rstest_bdd_harness::HarnessError
+pub fn rstest_bdd_harness::HarnessErrorContext::new(rstest_bdd_harness::HarnessError, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn rstest_bdd_harness::HarnessErrorContext::scenario_name(&self) -> &str
+impl core::error::Error for rstest_bdd_harness::HarnessErrorContext
+pub fn rstest_bdd_harness::HarnessErrorContext::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd_harness::HarnessErrorContext
+pub fn rstest_bdd_harness::HarnessErrorContext::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_harness::HarnessErrorContext
+pub fn rstest_bdd_harness::HarnessErrorContext::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_harness::HarnessErrorContext
+impl core::marker::Send for rstest_bdd_harness::HarnessErrorContext
+impl core::marker::Sync for rstest_bdd_harness::HarnessErrorContext
+impl core::marker::Unpin for rstest_bdd_harness::HarnessErrorContext
+impl core::marker::UnsafeUnpin for rstest_bdd_harness::HarnessErrorContext
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_harness::HarnessErrorContext
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_harness::HarnessErrorContext
+impl<T, U> core::convert::Into<U> for rstest_bdd_harness::HarnessErrorContext where U: core::convert::From<T>
+pub fn rstest_bdd_harness::HarnessErrorContext::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_harness::HarnessErrorContext where U: core::convert::Into<T>
+pub type rstest_bdd_harness::HarnessErrorContext::Error = core::convert::Infallible
+pub fn rstest_bdd_harness::HarnessErrorContext::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_harness::HarnessErrorContext where U: core::convert::TryFrom<T>
+pub type rstest_bdd_harness::HarnessErrorContext::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_harness::HarnessErrorContext::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd_harness::HarnessErrorContext where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_harness::HarnessErrorContext::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_harness::HarnessErrorContext where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_harness::HarnessErrorContext::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_harness::HarnessErrorContext where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::HarnessErrorContext::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_harness::HarnessErrorContext where T: ?core::marker::Sized
+pub fn rstest_bdd_harness::HarnessErrorContext::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_harness::HarnessErrorContext
+pub fn rstest_bdd_harness::HarnessErrorContext::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd_harness::HarnessErrorContext
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd_harness::HarnessErrorContext
+impl<T> typenum::type_operators::Same for rstest_bdd_harness::HarnessErrorContext
+pub type rstest_bdd_harness::HarnessErrorContext::Output = T
 pub struct rstest_bdd_harness::ScenarioMetadata
 impl rstest_bdd_harness::ScenarioMetadata
 pub fn rstest_bdd_harness::ScenarioMetadata::feature_path(&self) -> &str

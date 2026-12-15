@@ -59,6 +59,8 @@ def test_global_options_and_binstall_are_handled() -> None:
         "cargo -q install some-other-tool\n"
         "cargo --color never install some-other-tool\n"
         "cargo --config cfg.toml install some-other-tool\n"
+        "cargo --config 'a = 1' install some-other-tool\n"
+        "cargo --config='a = 1' install some-other-tool\n"
         "cargo binstall some-tool\n"
     )
     violations = source_build_violations(text)
@@ -67,7 +69,9 @@ def test_global_options_and_binstall_are_handled() -> None:
         "cargo -q install some-other-tool",
         "cargo --color never install some-other-tool",
         "cargo --config cfg.toml install some-other-tool",
-    ], "every global-option form must be caught, and binstall is not one"
+        "cargo --config 'a = 1' install some-other-tool",
+        "cargo --config='a = 1' install some-other-tool",
+    ], "every global-option form, quoted included, must be caught"
 
 
 def test_the_exception_is_still_exercised() -> None:
@@ -99,3 +103,14 @@ def test_a_folded_run_scalar_is_detected() -> None:
     assert source_build_violations(text) == [
         "cargo install some-other-tool --locked"
     ], "a folded run scalar must be decoded before matching"
+
+
+def test_version_pin_and_locked_are_each_required() -> None:
+    """Changing only the version, or only dropping `--locked`, is a violation."""
+    reviewed = SOURCE_BUILD_EXCEPTIONS[0][0]
+    wrong_version = reviewed.replace("${CARGO_PUBLIC_API_VERSION}", "0.1.0")
+    no_locked = reviewed.replace(" --locked", "")
+    violations = source_build_violations(f"{wrong_version}\n{no_locked}\n")
+    assert violations == [wrong_version, no_locked], (
+        "the exception must require both the pinned version and --locked"
+    )

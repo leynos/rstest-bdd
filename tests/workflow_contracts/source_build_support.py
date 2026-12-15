@@ -17,13 +17,19 @@ import yaml
 # A `cargo install` in any spacing, with a toolchain selector, or with Cargo
 # global options before the subcommand. Options split in two forms: value-taking
 # globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
-# value, and the rest, including the toolchain selector, consume one token.
-# The policy fails closed on every form a workflow could use; a clean report
-# would otherwise be a false negative. `cargo binstall` is deliberately not
-# matched, because `binstall` is neither a value nor an option.
+# value, and the rest, including the toolchain selector, consume one token. A
+# value or attached option may be a single- or double-quoted span containing
+# spaces (`--config 'a = 1'`, `--config='a = 1'`). The policy fails closed on
+# every form a workflow could use; a clean report would otherwise be a false
+# negative. `cargo binstall` is deliberately not matched, because `binstall` is
+# neither a value nor an option.
+_QUOTED = r"""(?:'[^']*'|"[^"]*"|\S+)"""
+# Value-taking globals that consume a separate value, which may be quoted; then
+# any other option or a `+toolchain`, whose value may be attached with `=` or
+# be a quoted span. `binstall` matches none, because it starts with no `-`/`+`.
 CARGO_INSTALL = re.compile(
-    r"\bcargo\s+"
-    r"(?:(?:(?:--color|--config|-Z|-C)\s+\S+|\+\S+|-[^\s]+)\s+)*"
+    rf"\bcargo\s+"
+    rf"(?:(?:--color|--config|-Z|-C)\s+{_QUOTED}\s+|\+\S+\s+|-[^\s]*{_QUOTED}\s+)*"
     r"install\b"
 )
 

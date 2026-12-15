@@ -15,8 +15,12 @@ from public_api_commands import (
 )
 
 
-def _invocation(**configuration: object) -> PublicApiInvocation:
-    """Build an invocation over *configuration* for argv assertions."""
+def _invocation(
+    *,
+    all_features: bool,
+    features: tuple[str, ...],
+) -> PublicApiInvocation:
+    """Build an invocation over the given feature selection for argv checks."""
     return PublicApiInvocation(
         root=Path(),
         cargo="cargo",
@@ -24,7 +28,8 @@ def _invocation(**configuration: object) -> PublicApiInvocation:
         configuration=GateConfiguration(
             package="rstest-bdd",
             published_version="0.6.0",
-            **configuration,
+            all_features=all_features,
+            features=features,
         ),
     )
 
