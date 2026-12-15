@@ -261,33 +261,56 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
         If a non-empty line appears before any recognized section heading.
     """
     sections: dict[str, list[str]] = {"removed": [], "changed": [], "added": []}
-    current: str | None = None
-    heading_seen = False
+    parser = _SectionParser()
     for line in listing_lines(text):
-        heading = next(
-            (name for name in SECTION_HEADINGS if line.startswith(name)),
-            None,
-        )
-        if heading is not None:
-            current = SECTION_HEADINGS[heading]
-            heading_seen = True
-            continue
-        if _is_heading_underline(line):
-            continue
-        if current is None:
-            if line.strip():
-                message = (
-                    f"published diff line outside any recognized section: {line!r}"
-                )
-                raise PublishedDiffError(message)
-            continue
-        if _is_section_noise(line):
-            continue
-        sections[current].append(line)
-    if text.strip() and not heading_seen:
+        parser.consume(line, sections)
+    if text.strip() and not parser.heading_seen:
         message = "the published diff output has no recognized section heading"
         raise PublishedDiffError(message)
     return {name: tuple(lines) for name, lines in sections.items()}
+
+
+class _SectionParser:
+    """Track the current section as lines are consumed.
+
+    Extracting the per-line state transitions keeps :func:`_sections` a simple
+    loop and gives the heading/underline/noise rules one home.
+    """
+
+    def __init__(self) -> None:
+        """Start before any section heading."""
+        self.current: str | None = None
+        self.heading_seen = False
+
+    def consume(self, line: str, sections: dict[str, list[str]]) -> None:
+        """Classify *line* and either skip it, switch section, or record it."""
+        heading = self._heading(line)
+        if heading is not None:
+            self.current = heading
+            self.heading_seen = True
+            return
+        if _is_heading_underline(line):
+            return
+        if self.current is None:
+            self._reject_orphan(line)
+            return
+        if not _is_section_noise(line):
+            sections[self.current].append(line)
+
+    @staticmethod
+    def _heading(line: str) -> str | None:
+        """Return the section key *line* heads, if any."""
+        for name, key in SECTION_HEADINGS.items():
+            if line.startswith(name):
+                return key
+        return None
+
+    @staticmethod
+    def _reject_orphan(line: str) -> None:
+        """Raise on a non-blank line that appears before any heading."""
+        if line.strip():
+            message = f"published diff line outside any recognized section: {line!r}"
+            raise PublishedDiffError(message)
 
 
 def _is_heading_underline(line: str) -> bool:

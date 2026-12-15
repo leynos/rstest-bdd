@@ -79,43 +79,13 @@ def read_configuration(path: Path) -> GateConfiguration:
     Returns
     -------
     GateConfiguration
-        The validated settings.
-
-    Raises
-    ------
-    ConfigurationError
-        If the file is missing, unreadable, not UTF-8, not TOML, holds unknown
-        keys, or names an empty package or a version that is not an explicit
-        release.
+        The validated settings. A missing, unreadable, non-UTF-8, or malformed
+        document, an unknown key, or an invalid version surfaces as
+        :class:`ConfigurationError` from the helpers this delegates to.
     """
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError as error:
-        message = f"{path}: gate configuration is missing"
-        raise ConfigurationError(message) from error
-    except OSError as error:
-        message = f"{path}: gate configuration could not be read: {error}"
-        raise ConfigurationError(message) from error
-    except UnicodeDecodeError as error:
-        message = f"{path}: gate configuration is not UTF-8: {error}"
-        raise ConfigurationError(message) from error
-    try:
-        document = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        message = f"{path}: invalid TOML: {error}"
-        raise ConfigurationError(message) from error
-    unknown = set(document) - CONFIGURATION_KEYS
-    if unknown:
-        names = ", ".join(sorted(unknown))
-        message = f"{path}: unknown configuration keys: {names}"
-        raise ConfigurationError(message)
+    document = _read_document(path)
     package = _required_text(document, "package", path)
-    version = _required_text(document, "published-version", path)
-    if SEMVER.fullmatch(version) is None:
-        message = (
-            f"{path}: published-version must name an explicit release, not {version!r}"
-        )
-        raise ConfigurationError(message)
+    version = _published_version(document, path)
     return GateConfiguration(
         package=package,
         published_version=version,
@@ -125,6 +95,57 @@ def read_configuration(path: Path) -> GateConfiguration:
         ),
         features=_optional_features(document, path),
     )
+
+
+def _read_document(path: Path) -> dict[str, object]:
+    """Read and parse *path* as a TOML document, rejecting unknown keys."""
+    document = _parse_toml(_read_text(path), path)
+    _reject_unknown_keys(document, path)
+    return document
+
+
+def _read_text(path: Path) -> str:
+    """Read *path* as UTF-8, mapping each failure to a configuration error."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as error:
+        message = f"{path}: gate configuration is missing"
+        raise ConfigurationError(message) from error
+    except UnicodeDecodeError as error:
+        message = f"{path}: gate configuration is not UTF-8: {error}"
+        raise ConfigurationError(message) from error
+    except OSError as error:
+        message = f"{path}: gate configuration could not be read: {error}"
+        raise ConfigurationError(message) from error
+
+
+def _parse_toml(text: str, path: Path) -> dict[str, object]:
+    """Parse *text* as TOML, mapping a decode error to a configuration error."""
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        message = f"{path}: invalid TOML: {error}"
+        raise ConfigurationError(message) from error
+
+
+def _reject_unknown_keys(document: dict[str, object], path: Path) -> None:
+    """Raise if *document* carries a key the gate does not recognise."""
+    unknown = set(document) - CONFIGURATION_KEYS
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        message = f"{path}: unknown configuration keys: {names}"
+        raise ConfigurationError(message)
+
+
+def _published_version(document: dict[str, object], path: Path) -> str:
+    """Return the validated `published-version`, which must be explicit SemVer."""
+    version = _required_text(document, "published-version", path)
+    if SEMVER.fullmatch(version) is None:
+        message = (
+            f"{path}: published-version must name an explicit release, not {version!r}"
+        )
+        raise ConfigurationError(message)
+    return version
 
 
 def _required_text(document: dict[str, object], key: str, path: Path) -> str:
@@ -150,12 +171,17 @@ def _optional_bool(
 def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ...]:
     """Return the optional feature list as a tuple of non-empty names."""
     value = document.get("features", [])
-    if not isinstance(value, list) or not all(
-        isinstance(feature, str) and feature.strip() for feature in value
-    ):
+    if not _is_feature_list(value):
         message = f"{path}: features must be a list of feature names"
         raise ConfigurationError(message)
     return tuple(feature.strip() for feature in value)
+
+
+def _is_feature_list(value: object) -> bool:
+    """Return whether *value* is a list of non-empty feature-name strings."""
+    if not isinstance(value, list):
+        return False
+    return all(isinstance(item, str) and item.strip() for item in value)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
