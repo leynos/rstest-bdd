@@ -145,6 +145,46 @@ impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::StepKeyword where T:
 pub unsafe fn rstest_bdd_patterns::StepKeyword::clone_to_uninit(&self, *mut u8)
 impl<T> core::convert::From<T> for rstest_bdd_patterns::StepKeyword
 pub fn rstest_bdd_patterns::StepKeyword::from(T) -> T
+pub struct rstest_bdd_patterns::OutlinePlaceholder
+pub rstest_bdd_patterns::OutlinePlaceholder::header_index: usize
+pub rstest_bdd_patterns::OutlinePlaceholder::range: core::ops::range::Range<usize>
+impl core::clone::Clone for rstest_bdd_patterns::OutlinePlaceholder
+pub fn rstest_bdd_patterns::OutlinePlaceholder::clone(&self) -> rstest_bdd_patterns::OutlinePlaceholder
+impl core::cmp::Eq for rstest_bdd_patterns::OutlinePlaceholder
+impl core::cmp::PartialEq for rstest_bdd_patterns::OutlinePlaceholder
+pub fn rstest_bdd_patterns::OutlinePlaceholder::eq(&self, &rstest_bdd_patterns::OutlinePlaceholder) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::OutlinePlaceholder
+pub fn rstest_bdd_patterns::OutlinePlaceholder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::OutlinePlaceholder
+impl core::marker::Freeze for rstest_bdd_patterns::OutlinePlaceholder
+impl core::marker::Send for rstest_bdd_patterns::OutlinePlaceholder
+impl core::marker::Sync for rstest_bdd_patterns::OutlinePlaceholder
+impl core::marker::Unpin for rstest_bdd_patterns::OutlinePlaceholder
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::OutlinePlaceholder
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::OutlinePlaceholder
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::OutlinePlaceholder
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::OutlinePlaceholder where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::OutlinePlaceholder::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::OutlinePlaceholder where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::OutlinePlaceholder::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::OutlinePlaceholder::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::OutlinePlaceholder where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::OutlinePlaceholder::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::OutlinePlaceholder::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::OutlinePlaceholder where T: core::clone::Clone
+pub type rstest_bdd_patterns::OutlinePlaceholder::Owned = T
+pub fn rstest_bdd_patterns::OutlinePlaceholder::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::OutlinePlaceholder::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::OutlinePlaceholder where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::OutlinePlaceholder::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::OutlinePlaceholder where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::OutlinePlaceholder::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::OutlinePlaceholder where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::OutlinePlaceholder::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::OutlinePlaceholder where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::OutlinePlaceholder::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::OutlinePlaceholder
+pub fn rstest_bdd_patterns::OutlinePlaceholder::from(T) -> T
 pub struct rstest_bdd_patterns::PlaceholderErrorInfo
 pub rstest_bdd_patterns::PlaceholderErrorInfo::message: &'static str
 pub rstest_bdd_patterns::PlaceholderErrorInfo::placeholder: core::option::Option<alloc::string::String>
@@ -342,6 +382,7 @@ pub fn std::sync::poison::rwlock::RwLock<T>::write_ignoring_poison(&self) -> std
 pub fn rstest_bdd_patterns::build_regex_from_pattern(&str) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::PatternError>
 pub fn rstest_bdd_patterns::compile_regex_from_pattern(&str) -> core::result::Result<regex::regex::string::Regex, rstest_bdd_patterns::PatternError>
 pub fn rstest_bdd_patterns::extract_captured_values(&regex::regex::string::Regex, &str) -> core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub fn rstest_bdd_patterns::find_outline_placeholders<H: core::convert::AsRef<str>>(&str, &[H]) -> alloc::vec::Vec<rstest_bdd_patterns::OutlinePlaceholder>
 pub fn rstest_bdd_patterns::get_type_pattern(core::option::Option<&str>) -> &'static str
 pub fn rstest_bdd_patterns::recover_poison<T>(std::sync::poison::LockResult<T>) -> T
 pub fn rstest_bdd_patterns::requires_quote_stripping(core::option::Option<&str>) -> bool

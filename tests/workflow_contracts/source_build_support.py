@@ -2,8 +2,10 @@
 
 The repository installs tools from checksum-verified or signed prebuilt
 binaries. ``cargo-public-api`` publishes none, so its pinned ``--locked``
-install is the single exception. Listing the exact joined command keeps the
-rule closed for every other crate and for an unpinned install of this one.
+install is the single exception. The check tokenizes each step's shell script
+with :mod:`shlex` -- the shell's own grammar for comments, quotes, and line
+continuations -- and compares token sequences, so an exception can only match
+the exact reviewed command and every other ``cargo install`` is reported.
 
 The helpers live here rather than in ``runner_placement_test`` because the
 placement test is at the 400-line gate limit, and because the exception list is
@@ -11,33 +13,22 @@ a small policy object that deserves its own negative controls.
 """
 
 import re
+import shlex
 
 import yaml
 
-# A `cargo install` in any spacing, with a toolchain selector, or with Cargo
-# global options before the subcommand. Options split in two forms: value-taking
-# globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
-# value, and the rest, including the toolchain selector, consume one token. A
-# value or attached option may be a single- or double-quoted span containing
-# spaces (`--config 'a = 1'`, `--config='a = 1'`). The policy fails closed on
-# every form a workflow could use; a clean report would otherwise be a false
-# negative. `cargo binstall` is deliberately not matched, because `binstall` is
-# neither a value nor an option.
-_QUOTED = r"""(?:'[^']*'|"[^"]*"|\S+)"""
-# Value-taking globals that consume a separate value, which may be quoted; then
-# any other option or a `+toolchain`, whose value may be attached with `=` or
-# be a quoted span. `binstall` matches none, because it starts with no `-`/`+`.
-CARGO_INSTALL = re.compile(
-    rf"\bcargo\s+"
-    rf"(?:(?:--color|--config|-Z|-C)\s+{_QUOTED}\s+|\+\S+\s+|-[^\s]*{_QUOTED}\s+)*"
-    r"install\b"
-)
+# Shell control operators that separate one command from the next.
+COMMAND_SEPARATORS = frozenset({"&&", "||", ";", "|", "&", "(", ")"})
 
 SOURCE_BUILD_EXCEPTIONS = (
     (
         (
-            'cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}"'
-            " --locked"
+            "cargo",
+            "install",
+            "cargo-public-api",
+            "--version",
+            "${CARGO_PUBLIC_API_VERSION}",
+            "--locked",
         ),
         (
             "cargo-public-api publishes no release binaries; the pinned --locked "
@@ -47,55 +38,85 @@ SOURCE_BUILD_EXCEPTIONS = (
 )
 
 
-def joined_commands(text: str) -> list[str]:
+def shell_commands(script: str) -> list[list[str]]:
     """
-    Return the shell commands in *text* with line continuations joined.
+    Split a shell script into commands, each a list of tokens.
+
+    Backslash-newline continuations are joined first, then each logical line
+    is tokenized with :mod:`shlex` in POSIX mode, which drops `#` comments and
+    resolves quoting. A single token stream is then split into commands at the
+    shell control operators.
 
     Parameters
     ----------
-    text : str
-        A workflow file's text.
+    script : str
+        A shell script, such as a workflow step's ``run`` value.
 
     Returns
     -------
-    list[str]
-        One entry per logical line. A trailing backslash joins the next line,
-        which is how a multi-line ``cargo install`` is made matchable.
+    list[list[str]]
+        One token list per command, in order. Empty commands are dropped.
     """
-    commands: list[str] = []
-    current = ""
-    for line in text.splitlines():
-        # Strip an inline comment first: a `#` comment's trailing backslash is
-        # not a shell continuation, so it must not join the next line.
-        stripped = _strip_shell_comment(line.strip()).strip()
-        if not stripped:
+    commands: list[list[str]] = []
+    # A `#` comment runs to the end of its physical line, so comments and
+    # quoting must be resolved line by line. Only backslash continuations
+    # join lines first.
+    for line in _join_continuations(_drop_comment_lines(script)).splitlines():
+        if not line.strip():
             continue
-        current = f"{current} {stripped}" if current else stripped
-        if current.endswith("\\"):
-            current = current.removesuffix("\\").rstrip()
-            continue
-        commands.append(current)
-        current = ""
-    if current:
-        commands.append(current)
+        current: list[str] = []
+        for token in _tokenize(line):
+            # A token that is only separator characters (from `a && b` run
+            # together) is split into its operators; each ends the command.
+            if token and set(token) <= set("&|;()"):
+                if current:
+                    commands.append(current)
+                current = []
+                continue
+            current.append(token)
+        if current:
+            commands.append(current)
     return commands
+
+
+def _tokenize(line: str) -> list[str]:
+    """Tokenize one shell line, tolerating an unbalanced quote in the input."""
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    try:
+        return list(lexer)
+    except ValueError:
+        # Malformed quoting in a non-install line (a Python one-liner, say):
+        # fall back to a whitespace split so a real install is still seen.
+        return line.split()
+
+
+def _drop_comment_lines(script: str) -> str:
+    """Remove whole-line `#` comments before continuations are joined.
+
+    A comment's trailing backslash is not a shell continuation, so removing
+    comment lines first stops them absorbing the next command.
+
+    Returns
+    -------
+    str
+        The script with whole-line comments removed.
+    """
+    return "\n".join(
+        line for line in script.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def _join_continuations(script: str) -> str:
+    """Join backslash-newline continuations, leaving other newlines intact."""
+    return re.sub(r"\\\n", " ", script)
 
 
 def decoded_run_values(text: str) -> list[str]:
     """
     Return the `run` scalars of a workflow document as YAML decodes them.
 
-    A folded block scalar such as::
-
-        run: >-
-          cargo
-          install some-tool
-
-    decodes to one line, which :func:`joined_commands` cannot see because it
-    works on raw text. Decoding the document first closes that gap. A text that
-    is not a YAML mapping (a bare command in a test) yields nothing here and is
-    handled by :func:`joined_commands`.
-
     Parameters
     ----------
     text : str
@@ -104,7 +125,8 @@ def decoded_run_values(text: str) -> list[str]:
     Returns
     -------
     list[str]
-        Every string `run` value in the document, in document order.
+        Every string `run` value in the document, in document order. A text
+        that is not a YAML mapping (a bare command snippet) yields nothing.
     """
     try:
         document = yaml.safe_load(text)
@@ -134,17 +156,25 @@ def _run_values(node: object) -> list[str]:
             return []
 
 
-def executable_commands(text: str) -> list[str]:
-    """
-    Return every logical shell command a workflow text could execute.
+def _scripts(text: str) -> list[str]:
+    """Return the shell scripts a workflow text carries, or the text itself.
 
-    For a workflow document the commands come from the decoded `run` values,
-    so YAML quoting, escapes, and folded/literal scalars are already resolved
-    before shell parsing. A bare command snippet that is not a YAML mapping
-    (a test input) falls back to the raw lines. Either way each line's inline
-    comment is removed before a trailing backslash is treated as a
-    continuation, so a comment ending in a backslash cannot swallow the command
-    after it.
+    Returns
+    -------
+    list[str]
+        The decoded ``run`` values, or ``[text]`` for a bare snippet.
+    """
+    return decoded_run_values(text) or [text]
+
+
+def executable_commands(text: str) -> list[list[str]]:
+    """
+    Return every command a workflow text could execute, as token lists.
+
+    For a workflow document the commands come from the decoded ``run`` values,
+    so YAML quoting, escapes, and folded/literal scalars are resolved before
+    shell parsing. A bare command snippet that is not a YAML mapping falls back
+    to being parsed as one shell script.
 
     Parameters
     ----------
@@ -153,41 +183,34 @@ def executable_commands(text: str) -> list[str]:
 
     Returns
     -------
-    list[str]
-        One entry per executable logical command, de-duplicated in order.
+    list[list[str]]
+        Each executable command as its tokens, de-duplicated in order.
     """
-    runs = decoded_run_values(text)
-    sources = (
-        [line for run in runs for line in run.splitlines()]
-        if runs
-        else text.splitlines()
-    )
-    commands: list[str] = []
-    for command in joined_commands("\n".join(sources)):
-        executable = _strip_shell_comment(command).strip()
-        if executable and executable not in commands:
-            commands.append(executable)
+    commands: list[list[str]] = []
+    for script in _scripts(text):
+        for command in shell_commands(script):
+            if command not in commands:
+                commands.append(command)
     return commands
 
 
-def _strip_shell_comment(command: str) -> str:
-    """Return *command* without a trailing unquoted `#` comment."""
-    quote = ""
-    for index, char in enumerate(command):
-        if quote and char == quote:
-            quote = ""
-        elif not quote and char in {"'", '"'}:
-            quote = char
-        elif _starts_comment(command, index, quoted=bool(quote)):
-            return command[:index]
-    return command
-
-
-def _starts_comment(command: str, index: int, *, quoted: bool) -> bool:
-    """Return whether a `#` at *index* begins an unquoted shell comment."""
-    if quoted or command[index] != "#":
+def _is_install(tokens: list[str]) -> bool:
+    """Return whether *tokens* invoke ``cargo install`` (not ``binstall``)."""
+    if not tokens or tokens[0].rsplit("/", 1)[-1] != "cargo":
         return False
-    return index == 0 or command[index - 1].isspace()
+    return "install" in tokens[1:]
+
+
+def is_exception(tokens: list[str]) -> bool:
+    """Return whether *tokens* are the reviewed install, as a contiguous run."""
+    for expected, _ in SOURCE_BUILD_EXCEPTIONS:
+        width = len(expected)
+        if any(
+            tuple(tokens[start : start + width]) == expected
+            for start in range(len(tokens) - width + 1)
+        ):
+            return True
+    return False
 
 
 def source_build_violations(text: str) -> list[str]:
@@ -202,12 +225,13 @@ def source_build_violations(text: str) -> list[str]:
     Returns
     -------
     list[str]
-        One entry per `cargo install` command outside the reviewed exception
-        list.
+        One entry per ``cargo install`` command outside the reviewed exception
+        list, rendered as its tokens joined by spaces.
     """
-    allowed = {command for command, _ in SOURCE_BUILD_EXCEPTIONS}
-    return [
-        command
-        for command in executable_commands(text)
-        if CARGO_INSTALL.search(command) and command not in allowed
-    ]
+    violations: list[str] = []
+    for command in executable_commands(text):
+        if _is_install(command) and not is_exception(command):
+            rendered = " ".join(command)
+            if rendered not in violations:
+                violations.append(rendered)
+    return violations

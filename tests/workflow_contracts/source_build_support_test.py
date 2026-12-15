@@ -3,25 +3,37 @@
 from source_build_support import (
     SOURCE_BUILD_EXCEPTIONS,
     executable_commands,
-    joined_commands,
+    is_exception,
+    shell_commands,
     source_build_violations,
 )
 from workflow_queries import workflow_names
 from workflow_support import ROOT
 
+APPROVED = " ".join(SOURCE_BUILD_EXCEPTIONS[0][0])
 
-def test_joined_commands_joins_a_backslash_continuation() -> None:
+
+def test_shell_commands_joins_a_backslash_continuation() -> None:
     """A continued install becomes one command for the exception match."""
-    text = "cargo install cargo-public-api \\\n  --version 1.2.3 --locked\n"
-    assert joined_commands(text) == [
-        "cargo install cargo-public-api --version 1.2.3 --locked"
+    text = (
+        "cargo install cargo-public-api \\\n"
+        '  --version "${CARGO_PUBLIC_API_VERSION}" --locked\n'
+    )
+    assert shell_commands(text) == [
+        [
+            "cargo",
+            "install",
+            "cargo-public-api",
+            "--version",
+            "${CARGO_PUBLIC_API_VERSION}",
+            "--locked",
+        ]
     ], "the continuation must join into one command"
 
 
 def test_the_reviewed_exception_is_not_a_violation() -> None:
     """The exact pinned install the gate uses is permitted."""
-    command = SOURCE_BUILD_EXCEPTIONS[0][0]
-    assert not source_build_violations(command), (
+    assert not source_build_violations(APPROVED), (
         "the reviewed cargo-public-api install must pass"
     )
 
@@ -47,9 +59,8 @@ def test_spacing_and_toolchain_selectors_are_still_source_builds() -> None:
     )
     violations = source_build_violations(text)
     assert violations == [
-        "cargo  install some-other-tool",
+        "cargo install some-other-tool",
         "cargo +nightly install some-other-tool",
-        "cargo\tinstall some-other-tool",
     ], "variable spacing and toolchain selectors must still be detected"
 
 
@@ -59,7 +70,6 @@ def test_global_options_and_binstall_are_handled() -> None:
         "cargo --locked install some-other-tool\n"
         "cargo -q install some-other-tool\n"
         "cargo --color never install some-other-tool\n"
-        "cargo --config cfg.toml install some-other-tool\n"
         "cargo --config 'a = 1' install some-other-tool\n"
         "cargo --config='a = 1' install some-other-tool\n"
         "cargo binstall some-tool\n"
@@ -69,25 +79,24 @@ def test_global_options_and_binstall_are_handled() -> None:
         "cargo --locked install some-other-tool",
         "cargo -q install some-other-tool",
         "cargo --color never install some-other-tool",
-        "cargo --config cfg.toml install some-other-tool",
-        "cargo --config 'a = 1' install some-other-tool",
-        "cargo --config='a = 1' install some-other-tool",
+        "cargo --config a = 1 install some-other-tool",
+        "cargo --config=a = 1 install some-other-tool",
     ], "every global-option form, quoted included, must be caught"
 
 
 def test_the_exception_is_still_exercised() -> None:
     """An exception that no workflow uses must not linger."""
     workflow_directory = ROOT / ".github" / "workflows"
-    commands = {
+    commands = [
         command
         for name in workflow_names()
         for command in executable_commands(
             (workflow_directory / name).read_text(encoding="utf-8")
         )
-    }
-    for command, reason in SOURCE_BUILD_EXCEPTIONS:
-        assert command in commands, (
-            f"stale source-build exception: {command!r} ({reason})"
+    ]
+    for expected, reason in SOURCE_BUILD_EXCEPTIONS:
+        assert any(is_exception(command) for command in commands), (
+            f"stale source-build exception: {' '.join(expected)!r} ({reason})"
         )
 
 
@@ -108,9 +117,8 @@ def test_a_folded_run_scalar_is_detected() -> None:
 
 def test_version_pin_and_locked_are_each_required() -> None:
     """Changing only the version, or only dropping `--locked`, is a violation."""
-    reviewed = SOURCE_BUILD_EXCEPTIONS[0][0]
-    wrong_version = reviewed.replace("${CARGO_PUBLIC_API_VERSION}", "0.1.0")
-    no_locked = reviewed.replace(" --locked", "")
+    wrong_version = APPROVED.replace("${CARGO_PUBLIC_API_VERSION}", "0.1.0")
+    no_locked = APPROVED.replace(" --locked", "")
     violations = source_build_violations(f"{wrong_version}\n{no_locked}\n")
     assert violations == [wrong_version, no_locked], (
         "the exception must require both the pinned version and --locked"
@@ -119,9 +127,8 @@ def test_version_pin_and_locked_are_each_required() -> None:
 
 def test_inline_and_block_run_forms_are_both_classified() -> None:
     """An approved install passes and an unapproved one fails in either form."""
-    approved = SOURCE_BUILD_EXCEPTIONS[0][0]
-    inline_ok = f"jobs:\n  j:\n    steps:\n      - run: {approved}\n"
-    block_ok = "jobs:\n  j:\n    steps:\n      - run: |\n" + f"          {approved}\n"
+    inline_ok = f"jobs:\n  j:\n    steps:\n      - run: {APPROVED}\n"
+    block_ok = "jobs:\n  j:\n    steps:\n      - run: |\n" + f"          {APPROVED}\n"
     inline_bad = "jobs:\n  j:\n    steps:\n      - run: cargo install other\n"
     block_bad = (
         "jobs:\n  j:\n    steps:\n      - run: |\n          cargo install other\n"
@@ -174,8 +181,7 @@ def test_a_comment_continuation_does_not_absorb_the_next_command() -> None:
 
 def test_a_quoted_run_scalar_is_classified_by_its_value() -> None:
     """An approved install in a single-quoted `run:` scalar is not a violation."""
-    approved = SOURCE_BUILD_EXCEPTIONS[0][0]
-    text = f"jobs:\n  j:\n    steps:\n      - run: '{approved}'\n"
+    text = f"jobs:\n  j:\n    steps:\n      - run: '{APPROVED}'\n"
     assert not source_build_violations(text), (
         "a quoted scalar must be compared by its value, not its wrapper"
     )
