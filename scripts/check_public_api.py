@@ -15,6 +15,10 @@ Use ``make public-api`` to check and ``make update-public-api`` to record a
 deliberate change. The recorded surface is ``tools/public-api/rstest-bdd.api``,
 and the reviewed settings are ``tools/public-api/gate.toml``. The orchestration
 lives in :mod:`public_api_gate`; the exit statuses are documented there.
+
+`main` and `GateOptions` are importable without Cyclopts: the CLI dependency is
+loaded only when the module runs as a script, so the in-process tests exercise
+the entry point without instrumenting Cyclopts in the coverage measurement.
 """
 
 import dataclasses
@@ -22,9 +26,6 @@ import sys
 import typing as typ
 from pathlib import Path
 
-import cyclopts
-from cyclopts import Parameter
-from cyclopts.exceptions import CycloptsError
 from public_api_commands import (
     CONFIGURATION_PATH,
     CONFIGURATION_PATHS,
@@ -38,14 +39,6 @@ from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
 DEFAULT_TOOL_VERSION = "0.53.0"
-
-app = cyclopts.App(
-    name="check-public-api",
-    help="Check rstest-bdd public-API changes against the recorded surface.",
-    # A usage error exits `1` by default, the status reserved for an unrecorded
-    # decision. Re-raise it instead so the entry point can report it as `2`.
-    exit_on_error=False,
-)
 
 
 def _emit(outcome: GateOutcome) -> None:
@@ -75,47 +68,25 @@ class GateOptions:
         Whether to record the generated surface instead of checking it.
     """
 
-    tool_version: typ.Annotated[
-        str, Parameter(help="Pinned cargo-public-api version.")
-    ] = DEFAULT_TOOL_VERSION
-    root: typ.Annotated[
-        Path, Parameter(help="Repository root the configured paths resolve against.")
-    ] = REPOSITORY_ROOT
-    config: typ.Annotated[
-        Path | None,
-        Parameter(
-            help=(
-                "One gate configuration; a relative path resolves against"
-                " --root. Defaults to every file in tools/public-api named by"
-                " CONFIGURATION_PATHS."
-            )
-        ),
-    ] = None
-    cargo: typ.Annotated[
-        str, Parameter(help="Cargo executable used to dispatch the tool.")
-    ] = "cargo"
-    toolchain: typ.Annotated[
-        str, Parameter(help="Rust toolchain that supplies rustdoc JSON.")
-    ] = DEFAULT_TOOLCHAIN
-    update: typ.Annotated[
-        bool, Parameter(help="Record the generated surface instead of checking it.")
-    ] = False
+    tool_version: str = DEFAULT_TOOL_VERSION
+    root: Path = REPOSITORY_ROOT
+    config: Path | None = None
+    cargo: str = "cargo"
+    toolchain: str = DEFAULT_TOOLCHAIN
+    update: bool = False
 
 
 DEFAULT_OPTIONS = GateOptions()
 
 
-@app.default
-def main(
-    options: typ.Annotated[GateOptions, Parameter(name="*")] = DEFAULT_OPTIONS,
-) -> int:
+def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     """
     Check or record the `rstest-bdd` public API.
 
     Parameters
     ----------
     options : GateOptions
-        The parsed command-line options.
+        The parsed options.
 
     Returns
     -------
@@ -154,11 +125,77 @@ def main(
     return outcome.exit_code
 
 
-if __name__ == "__main__":
+def _run_cli() -> int:
+    """Build the Cyclopts app and run it, mapping a usage error to status 2."""
+    import cyclopts
+    from cyclopts import Parameter
+    from cyclopts.exceptions import CycloptsError
+
+    # A usage error exits `1` by default, the status reserved for an unrecorded
+    # decision. Re-raise it instead so this entry point can report it as `2`.
+    app = cyclopts.App(
+        name="check-public-api",
+        help="Check rstest-bdd public-API changes against the recorded surface.",
+        exit_on_error=False,
+    )
+
+    @dataclasses.dataclass(frozen=True, slots=True)
+    class _CliOptions:
+        """The command-line surface, flattened by Cyclopts from `GateOptions`."""
+
+        tool_version: typ.Annotated[
+            str, Parameter(help="Pinned cargo-public-api version.")
+        ] = DEFAULT_TOOL_VERSION
+        root: typ.Annotated[
+            Path,
+            Parameter(help="Repository root the configured paths resolve against."),
+        ] = REPOSITORY_ROOT
+        config: typ.Annotated[
+            Path | None,
+            Parameter(
+                help=(
+                    "One gate configuration; a relative path resolves against"
+                    " --root. Defaults to every file in tools/public-api named by"
+                    " CONFIGURATION_PATHS."
+                )
+            ),
+        ] = None
+        cargo: typ.Annotated[
+            str, Parameter(help="Cargo executable used to dispatch the tool.")
+        ] = "cargo"
+        toolchain: typ.Annotated[
+            str, Parameter(help="Rust toolchain that supplies rustdoc JSON.")
+        ] = DEFAULT_TOOLCHAIN
+        update: typ.Annotated[
+            bool,
+            Parameter(help="Record the generated surface instead of checking it."),
+        ] = False
+
+    @app.default
+    def _cli(
+        options: typ.Annotated[_CliOptions, Parameter(name="*")] | None = None,
+    ) -> int:
+        """Dispatch to `main` with the parsed options."""
+        resolved = options if options is not None else _CliOptions()
+        return main(
+            GateOptions(
+                tool_version=resolved.tool_version,
+                root=resolved.root,
+                config=resolved.config,
+                cargo=resolved.cargo,
+                toolchain=resolved.toolchain,
+                update=resolved.update,
+            )
+        )
+
     try:
-        app()
+        return app()
     except CycloptsError as error:
         # `--help` still exits `0` inside cyclopts; only a parse failure lands
         # here, and it is a gate error, not an unrecorded decision.
         print(error, file=sys.stderr)
-        raise SystemExit(EXIT_GATE_ERROR) from error
+        return EXIT_GATE_ERROR
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run_cli())
