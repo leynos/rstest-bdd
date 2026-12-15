@@ -151,22 +151,24 @@ def _published_version(document: dict[str, object], path: Path) -> str:
 
 def _required_text(document: dict[str, object], key: str, path: Path) -> str:
     """Return one required non-empty string setting."""
-    value = document.get(key)
-    if not isinstance(value, str) or not value.strip():
-        message = f"{path}: {key} must be a non-empty string"
-        raise ConfigurationError(message)
-    return value.strip()
+    match document.get(key):
+        case str() as value if value.strip():
+            return value.strip()
+        case _:
+            message = f"{path}: {key} must be a non-empty string"
+            raise ConfigurationError(message)
 
 
 def _optional_bool(
     document: dict[str, object], key: str, path: Path, *, fallback: bool
 ) -> bool:
     """Return one optional boolean setting."""
-    value = document.get(key, fallback)
-    if not isinstance(value, bool):
-        message = f"{path}: {key} must be true or false"
-        raise ConfigurationError(message)
-    return value
+    match document.get(key, fallback):
+        case bool() as value:
+            return value
+        case _:
+            message = f"{path}: {key} must be true or false"
+            raise ConfigurationError(message)
 
 
 def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ...]:
@@ -180,9 +182,11 @@ def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ..
 
 def _is_feature_list(value: object) -> typ.TypeGuard[list[str]]:
     """Return whether *value* is a list of non-empty feature-name strings."""
-    if not isinstance(value, list):
-        return False
-    return all(isinstance(item, str) and item.strip() for item in value)
+    match value:
+        case list() as items:
+            return all(isinstance(item, str) and item.strip() for item in items)
+        case _:
+            return False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

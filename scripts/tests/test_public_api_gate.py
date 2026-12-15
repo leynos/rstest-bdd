@@ -153,28 +153,27 @@ def test_run_gates_takes_the_highest_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The combined status is the worst of the per-surface outcomes."""
-    match = _record(tmp_path, LISTING)
-    missing = tmp_path / "absent.api"
     monkeypatch.setattr(gate, "_generate", lambda *a: LISTING)
     monkeypatch.setattr(gate, "published_diff", lambda *a: DIFF_CLEAN)
 
     def run_one(
         invocation: PublicApiInvocation, path: Path, **_: object
     ) -> GateOutcome:
-        """Report success for an existing recording, an error otherwise."""
-        code = EXIT_OK if path.exists() else EXIT_GATE_ERROR
-        return GateOutcome(code, (f"{invocation.configuration.package}:{code}",))
+        """Report success for package 'ok', an error for any other package."""
+        package = invocation.configuration.package
+        code = EXIT_OK if package == "ok" else EXIT_GATE_ERROR
+        return GateOutcome(code, (f"{package}:{code}",))
 
     monkeypatch.setattr(gate, "run_gate", run_one)
     outcomes = gate.run_gates(
-        (_invocation(tmp_path, "a"), _invocation(tmp_path, "b")),
+        (_invocation(tmp_path, "ok"), _invocation(tmp_path, "bad")),
         update=False,
         tool_version="0",
     )
     assert outcomes.exit_code == EXIT_GATE_ERROR, "the worst status wins"
     assert len(outcomes.messages) == 2, "both surfaces report"
-    assert match.exists(), "the matching recording is untouched"
-    assert not missing.exists(), "no missing recording is created"
+    assert "ok:0" in outcomes.messages, "the passing surface reports success"
+    assert "bad:2" in outcomes.messages, "the failing surface reports its error"
 
 
 def test_prelude_addition_carries_the_glob_import_warning(

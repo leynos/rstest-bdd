@@ -14,6 +14,11 @@ glued to the words, and a quoted scalar are all caught, while a whole-line
 comment is skipped and a literal ``#`` inside a word is not mistaken for a
 comment. Over-approximating a policy check fails closed, which is the safe
 direction.
+
+An install assembled at shell run time from a variable (an `env:` key used as
+`$TOOL` in `run`) is out of scope: the decoded text names `$TOOL`, not the
+command, and resolving it would mean executing or interpolating arbitrary YAML.
+Workflows here write the install literally, which this check covers.
 """
 
 import re
