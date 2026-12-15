@@ -69,6 +69,11 @@ jobs:
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      # Shared with ci.yml: `@mermaid-js/mermaid-cli` leaves
+      # `@puppeteer/browsers` loose, so the browser install is pinned to a
+      # version whose CLI accepts the invocation. The cache key includes it,
+      # so a restore here matches what ci.yml wrote.
+      PUPPETEER_BROWSERS_VERSION: '3.3.2'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -216,6 +221,7 @@ jobs:
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
+          tool_pins="${tool_pins}-browsers${PUPPETEER_BROWSERS_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
@@ -447,6 +453,11 @@ jobs:
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      # Shared with ci.yml: `@mermaid-js/mermaid-cli` leaves
+      # `@puppeteer/browsers` loose, so the browser install is pinned to a
+      # version whose CLI accepts the invocation. The cache key includes it,
+      # so a restore here matches what ci.yml wrote.
+      PUPPETEER_BROWSERS_VERSION: '3.3.2'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -533,6 +544,7 @@ jobs:
           fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
+          tool_pins="${tool_pins}-browsers${PUPPETEER_BROWSERS_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
@@ -726,6 +738,11 @@ jobs:
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      # Shared with ci.yml: `@mermaid-js/mermaid-cli` leaves
+      # `@puppeteer/browsers` loose, so the browser install is pinned to a
+      # version whose CLI accepts the invocation. The cache key includes it,
+      # so a restore here matches what ci.yml wrote.
+      PUPPETEER_BROWSERS_VERSION: '3.3.2'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -840,6 +857,7 @@ jobs:
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
+          tool_pins="${tool_pins}-browsers${PUPPETEER_BROWSERS_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"

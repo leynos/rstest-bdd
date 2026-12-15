@@ -86,6 +86,11 @@ jobs:
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      # `@mermaid-js/mermaid-cli` leaves `@puppeteer/browsers` as a loose
+      # dependency, so an unpinned `bun x` resolved whatever the registry
+      # served that day. 3.3.3 broke the documented invocation on 2026-12-15
+      # and reddened every CI job at the install step, before any gate ran.
+      PUPPETEER_BROWSERS_VERSION: '3.3.2'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -286,6 +291,7 @@ jobs:
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
           tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
+          tool_pins="${tool_pins}-browsers${PUPPETEER_BROWSERS_VERSION}"
           tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
@@ -583,7 +589,12 @@ jobs:
         run: |
           set -euxo pipefail
           bun install --no-progress --global "@mermaid-js/mermaid-cli@${MERMAID_CLI_VERSION}"
-          bun x @puppeteer/browsers browsers install chrome-headless-shell
+          # `bun x` already runs the package's `browsers` binary, so the extra
+          # bin name is redundant on the versions that accepted it and is what
+          # 3.3.3 started rejecting as an unknown command. Pin the version and
+          # drop the token so neither change can redden the step again.
+          bun x "@puppeteer/browsers@${PUPPETEER_BROWSERS_VERSION}" \
+            install chrome-headless-shell
           mmdc --version
 
       - name: Install Nixie
