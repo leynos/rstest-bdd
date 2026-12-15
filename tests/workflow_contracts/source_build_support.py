@@ -135,6 +135,66 @@ def _run_values(node: object) -> list[str]:
             return []
 
 
+def executable_commands(text: str) -> list[str]:
+    """
+    Return every logical shell command a workflow text could execute.
+
+    Two sources are merged because either alone has a blind spot. Raw lines
+    catch an install in any string key and preserve an inline `- run: cmd`, but
+    split a folded block scalar across lines. Decoded `run` values rejoin a
+    folded scalar, but only cover `run` keys. Each source drops shell comments
+    and a leading YAML `run:` key (with the `|`/`>`/`-` block indicator) so a
+    comment or a key name cannot read as an executable command.
+
+    Parameters
+    ----------
+    text : str
+        A workflow file's text.
+
+    Returns
+    -------
+    list[str]
+        One entry per executable logical command, de-duplicated in order.
+    """
+    raw = [_without_run_key(command) for command in joined_commands(text)]
+    decoded = [
+        _without_run_key(logical)
+        for run in decoded_run_values(text)
+        for logical in joined_commands(run)
+    ]
+    commands: list[str] = []
+    for command in (*raw, *decoded):
+        executable = _strip_shell_comment(command).strip()
+        if executable and executable not in commands:
+            commands.append(executable)
+    return commands
+
+
+def _without_run_key(command: str) -> str:
+    """Drop a leading YAML `- run:` key and any block indicator."""
+    return re.sub(r"^-?\s*run:\s*(?:[|>][-+]?\s*)?", "", command)
+
+
+def _strip_shell_comment(command: str) -> str:
+    """Return *command* without a trailing unquoted `#` comment."""
+    quote = ""
+    for index, char in enumerate(command):
+        if quote and char == quote:
+            quote = ""
+        elif not quote and char in {"'", '"'}:
+            quote = char
+        elif _starts_comment(command, index, quoted=bool(quote)):
+            return command[:index]
+    return command
+
+
+def _starts_comment(command: str, index: int, *, quoted: bool) -> bool:
+    """Return whether a `#` at *index* begins an unquoted shell comment."""
+    if quoted or command[index] != "#":
+        return False
+    return index == 0 or command[index - 1].isspace()
+
+
 def source_build_violations(text: str) -> list[str]:
     """
     Return source-build commands that the repository has not exempted.
@@ -151,25 +211,8 @@ def source_build_violations(text: str) -> list[str]:
         list.
     """
     allowed = {command for command, _ in SOURCE_BUILD_EXCEPTIONS}
-    # Raw lines catch ordinary `cargo install`; the decoded `run` values catch
-    # a folded or literal block scalar that the raw lines split apart. A decoded
-    # literal block is itself multi-line, so it goes back through the joiner to
-    # reconstruct the exact excused continuation.
-    decoded = [
-        logical for run in decoded_run_values(text) for logical in joined_commands(run)
+    return [
+        command
+        for command in executable_commands(text)
+        if CARGO_INSTALL.search(command) and command not in allowed
     ]
-    commands = [*joined_commands(text), *decoded]
-    violations: list[str] = []
-    for command in commands:
-        if _is_unreviewed_source_build(command, allowed, violations):
-            violations.append(command)
-    return violations
-
-
-def _is_unreviewed_source_build(
-    command: str, allowed: set[str], seen: list[str]
-) -> bool:
-    """Return whether *command* is an unallowed, not-yet-seen source build."""
-    if not CARGO_INSTALL.search(command):
-        return False
-    return command not in allowed and command not in seen

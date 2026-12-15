@@ -113,14 +113,14 @@ def test_missing_recording_exits_two_and_names_the_update_target(gate: Gate) -> 
     )
 
 
-def test_listing_failure_exits_two_and_preserves_the_tool_error(
-    gate: Gate,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_listing_failure_exits_two_and_preserves_the_tool_error(gate: Gate) -> None:
     """A failed listing is a gate error with the tool's standard error."""
-    monkeypatch.setenv("FAKE_LISTING_STATUS", "101")
-    monkeypatch.setenv("FAKE_LISTING_STDERR", "error: could not build rustdoc JSON\n")
-    result = gate.run()
+    result = gate.run(
+        overrides={
+            "FAKE_LISTING_STATUS": "101",
+            "FAKE_LISTING_STDERR": "error: could not build rustdoc JSON\n",
+        }
+    )
     assert result.returncode == 2, "a failed listing must not be reported as drift"
     assert "could not run cargo-public-api" in result.stderr, (
         "the failed tool must be named"
@@ -130,17 +130,14 @@ def test_listing_failure_exits_two_and_preserves_the_tool_error(
     )
 
 
-def test_registry_failure_exits_two_and_names_the_offline_override(
-    gate: Gate,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_registry_failure_exits_two_and_names_the_offline_override(gate: Gate) -> None:
     """A failed published diff is reported with its registry context."""
-    monkeypatch.setenv("FAKE_DIFF_STATUS", "101")
-    monkeypatch.setenv(
-        "FAKE_DIFF_STDERR",
-        "error: failed to download `rstest-bdd v0.6.0`\n",
+    result = gate.run(
+        overrides={
+            "FAKE_DIFF_STATUS": "101",
+            "FAKE_DIFF_STDERR": "error: failed to download `rstest-bdd v0.6.0`\n",
+        }
     )
-    result = gate.run()
     assert result.returncode == 2, "a registry failure must not pass the gate"
     assert_contains(
         result.stderr,
@@ -152,13 +149,9 @@ def test_registry_failure_exits_two_and_names_the_offline_override(
     )
 
 
-def test_wrong_tool_version_exits_two_and_names_the_pin(
-    gate: Gate,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_wrong_tool_version_exits_two_and_names_the_pin(gate: Gate) -> None:
     """The recording is only meaningful with the pinned tool."""
-    monkeypatch.setenv("FAKE_VERSION_OUTPUT", "cargo-public-api 0.52.0")
-    result = gate.run()
+    result = gate.run(overrides={"FAKE_VERSION_OUTPUT": "cargo-public-api 0.52.0"})
     assert result.returncode == 2, "a mismatched tool must not run the gate"
     assert "0.53.0 is required, found 0.52.0" in result.stderr, (
         "the expected and found versions must be named"
@@ -168,16 +161,10 @@ def test_wrong_tool_version_exits_two_and_names_the_pin(
     )
 
 
-def test_a_warning_line_does_not_change_the_version(
-    gate: Gate,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_warning_line_does_not_change_the_version(gate: Gate) -> None:
     """The version is read from the tool's own line, not the last token."""
-    monkeypatch.setenv(
-        "FAKE_VERSION_OUTPUT",
-        "warning: rustc 1.99.0 is old\ncargo-public-api 0.53.0",
-    )
-    result = gate.run()
+    warning = "warning: rustc 1.99.0 is old\ncargo-public-api 0.53.0"
+    result = gate.run(overrides={"FAKE_VERSION_OUTPUT": warning})
     assert result.returncode == 0, result.stderr
 
 

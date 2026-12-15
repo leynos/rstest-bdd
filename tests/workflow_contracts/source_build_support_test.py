@@ -2,6 +2,7 @@
 
 from source_build_support import (
     SOURCE_BUILD_EXCEPTIONS,
+    executable_commands,
     joined_commands,
     source_build_violations,
 )
@@ -80,7 +81,7 @@ def test_the_exception_is_still_exercised() -> None:
     commands = {
         command
         for name in workflow_names()
-        for command in joined_commands(
+        for command in executable_commands(
             (workflow_directory / name).read_text(encoding="utf-8")
         )
     }
@@ -113,4 +114,47 @@ def test_version_pin_and_locked_are_each_required() -> None:
     violations = source_build_violations(f"{wrong_version}\n{no_locked}\n")
     assert violations == [wrong_version, no_locked], (
         "the exception must require both the pinned version and --locked"
+    )
+
+
+def test_inline_and_block_run_forms_are_both_classified() -> None:
+    """An approved install passes and an unapproved one fails in either form."""
+    approved = SOURCE_BUILD_EXCEPTIONS[0][0]
+    inline_ok = f"jobs:\n  j:\n    steps:\n      - run: {approved}\n"
+    block_ok = "jobs:\n  j:\n    steps:\n      - run: |\n" + f"          {approved}\n"
+    inline_bad = "jobs:\n  j:\n    steps:\n      - run: cargo install other\n"
+    block_bad = (
+        "jobs:\n  j:\n    steps:\n      - run: |\n          cargo install other\n"
+    )
+    assert not source_build_violations(inline_ok), "inline approval must pass"
+    assert not source_build_violations(block_ok), "block approval must pass"
+    assert source_build_violations(inline_bad) == ["cargo install other"], (
+        "inline unapproved install must fail"
+    )
+    assert source_build_violations(block_bad) == ["cargo install other"], (
+        "block unapproved install must fail"
+    )
+
+
+def test_a_shell_comment_is_not_a_source_build() -> None:
+    """A comment mentioning `cargo install` beside `cargo binstall` is ignored."""
+    text = (
+        "jobs:\n  j:\n    steps:\n      - run: |\n"
+        "          # Replace cargo install with a verified binary\n"
+        "          cargo binstall some-tool\n"
+    )
+    assert not source_build_violations(text), (
+        "a comment mentioning cargo install must not count as a source build"
+    )
+
+
+def test_a_real_install_beside_a_comment_is_still_rejected() -> None:
+    """A comment does not mask a real install on the same script."""
+    text = (
+        "jobs:\n  j:\n    steps:\n      - run: |\n"
+        "          # a note\n"
+        "          cargo install some-other-tool\n"
+    )
+    assert source_build_violations(text) == ["cargo install some-other-tool"], (
+        "a real install must still be reported"
     )

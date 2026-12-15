@@ -14,7 +14,11 @@ import os
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes a fixed test-controlled stand-in.
 import sys
+import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 GATE_SCRIPT = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
@@ -75,7 +79,11 @@ class Gate:
     cargo_log: Path
     environment_log: Path
 
-    def run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        self,
+        *arguments: str,
+        overrides: cabc.Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         """
         Run the gate against this root.
 
@@ -83,18 +91,22 @@ class Gate:
         ----------
         *arguments : str
             Extra command-line arguments for the gate.
+        overrides : collections.abc.Mapping[str, str] | None
+            Extra child-environment settings, such as a stand-in failure
+            status. They never touch the pytest process environment.
 
         Returns
         -------
         subprocess.CompletedProcess[str]
             The completed gate process.
         """
-        return self.run_with_cargo(self.fake_cargo, *arguments)
+        return self.run_with_cargo(self.fake_cargo, *arguments, overrides=overrides)
 
     def run_with_cargo(
         self,
         cargo: Path,
         *arguments: str,
+        overrides: cabc.Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """
         Run the gate with *cargo* in place of the stand-in.
@@ -105,6 +117,8 @@ class Gate:
             The executable to pass as ``--cargo``.
         *arguments : str
             Extra command-line arguments for the gate.
+        overrides : collections.abc.Mapping[str, str] | None
+            Extra child-environment settings.
 
         Returns
         -------
@@ -116,6 +130,8 @@ class Gate:
         environment["FAKE_ENV_LOG"] = str(self.environment_log)
         environment["FAKE_LISTING_FILE"] = str(self.listing)
         environment["FAKE_DIFF_FILE"] = str(self.published)
+        if overrides is not None:
+            environment.update(overrides)
         # The gate's own configuration sets CARGO_NET_OFFLINE=false for its
         # children; the stand-in records what it actually received.
         environment.pop("CARGO_NET_OFFLINE", None)
