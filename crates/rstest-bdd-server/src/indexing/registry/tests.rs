@@ -193,7 +193,9 @@ fn step_ids_are_unique_and_are_not_reused() {
         lowest_reinserted > highest_retired,
         concat!(
             "reinserted identities must not reuse retired identities: ",
-            "{lowest_reinserted} <= {highest_retired}"
-        )
+            "{} <= {}"
+        ),
+        lowest_reinserted,
+        highest_retired
     );
 }
