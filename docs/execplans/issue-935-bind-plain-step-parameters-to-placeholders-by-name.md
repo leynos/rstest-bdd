@@ -157,8 +157,11 @@ and is the right place to record the matching rule for plain parameters.
       elide the lifetime. Both Windows lanes then pass.
 - [x] 2026-12-15: the Linux lane's `make lint` runs the Whitaker suite, which
       flagged `bind_arguments` for `bumpy_road_function`: the added
-      `placeholder` field deepened the `Arg::Step` match arm. Extract the arm
-      into `bind_step_arg` so the match holds one flat call per variant.
+      `placeholder` field deepened the `Arg::Step` match arm. Extracting only
+      that arm left a second, separated bump, so move the whole match into
+      `record_bound_arg`; `bind_arguments` is now a flat build-and-loop.
+- [ ] 2026-12-15: confirm the bumpy-road fix through the Whitaker suite and the
+      `24ba97d8b` CI run (both queued on a saturated host).
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
