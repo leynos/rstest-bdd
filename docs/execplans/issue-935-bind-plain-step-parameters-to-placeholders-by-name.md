@@ -150,7 +150,11 @@ and is the right place to record the matching rule for plain parameters.
       `0`. Correct them to the rendered form and re-run: all 32 arguments
       tests pass, including the reordered and hint-selection cases.
 - [x] 2026-12-15: CodeScene then flagged the name-selection tests for code
-      duplication; route every two-argument test through one helper.
+      duplication; route every two-argument test through one helper, and
+      CodeScene passes on the deduplicated head.
+- [x] 2026-12-15: every CI lane then failed Clippy on an unused `bind_args`
+      import and an elidable lifetime in the test helper; drop the import and
+      elide the lifetime.
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
