@@ -5,6 +5,7 @@ tests pin the argv the gate hands Cargo and the configuration validation,
 which a subprocess test would only show indirectly.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,12 @@ from public_api_commands import (
     ConfigurationError,
     GateConfiguration,
     PublicApiInvocation,
+)
+
+# These tests execute a POSIX shell stand-in as the Cargo executable.
+posix_only = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the Cargo stand-in is a POSIX shell script",
 )
 
 
@@ -194,6 +201,7 @@ def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
     )
 
 
+@posix_only
 def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
     """A matching version passes; a different one raises ToolVersionError."""
     from public_api_commands import ToolVersionError, check_tool_version
@@ -205,6 +213,7 @@ def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
         check_tool_version(invocation, "0.52.0")
 
 
+@posix_only
 def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> None:
     """The listing and diff wrappers return the tool's standard output."""
     from public_api_commands import current_listing, published_diff
@@ -215,6 +224,7 @@ def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> Non
     assert "diff 0.6.0" in published_diff(invocation), "diff names the version"
 
 
+@posix_only
 def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None:
     """A non-zero exit raises CommandError carrying the status and stderr."""
     from public_api_commands import CommandError, current_listing
