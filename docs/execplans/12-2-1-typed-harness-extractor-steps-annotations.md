@@ -729,6 +729,15 @@ Budgets, with the survey that justifies them in `Context and orientation`
     spelled the crate root `$RSTEST_BDD` where trybuild now renders `src`.
     Rewrote those four from the run's actual output. Local evidence: helper
     tests 35/35 and staging tests 19/19 pass.
+  - [x] (2026-12-15) Repaired the Windows-only separator regression. Run
+    `49290081253` had Linux green but both Windows legs failed on
+    `scenario_parse_error` alone: rebuilding the snapshot tail with
+    `std::path::MAIN_SEPARATOR` produced backslashes, while trybuild renders
+    these fixture paths with forward slashes on every host. Replaced the
+    rebuild with a plain `$WORKSPACE/target` token substitution, which is
+    separator-neutral and correct for trybuild-path and normalizer-path
+    fixtures alike. Two staging tests pin the substitution and the coverage
+    root.
 
 ## Surprises & discoveries
 
