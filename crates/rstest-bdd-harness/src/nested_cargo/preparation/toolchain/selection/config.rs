@@ -180,25 +180,69 @@ fn config_entry_in(config: &Path) -> io::Result<ConfigEntry> {
 /// # Errors
 ///
 /// Returns an error when the child names neither `CARGO_HOME` nor its platform
-/// home variable and this process also has no home variable to stand in. The
-/// child would then fall back to its account entry, which this process cannot
-/// read; guessing from an unrelated home could select a different compiler.
+/// home variable and this process cannot establish the same home. The child
+/// would then fall back to its account entry, which this process cannot read;
+/// guessing from an unrelated home could select a different compiler.
 fn child_cargo_home(
     environment: &NestedCargoEnv,
     working_directory: &Path,
 ) -> io::Result<Option<PathBuf>> {
-    child_cargo_home_with(environment, working_directory, parent_home)
+    if let Some(explicit) = environment
+        .get_environment_key(CARGO_HOME_KEY)
+        .filter(|value| !value.is_empty())
+    {
+        return Ok(resolve_cargo_home(
+            working_directory,
+            Some(explicit),
+            || None,
+        ));
+    }
+    child_cargo_home_default(environment, working_directory)
 }
 
-/// [`child_cargo_home`] with the parent's home lookup supplied.
+/// The Unix variant routes through the same rule the tests drive.
+#[cfg(not(windows))]
+fn child_cargo_home_default(
+    environment: &NestedCargoEnv,
+    working_directory: &Path,
+) -> io::Result<Option<PathBuf>> {
+    child_cargo_home_with(environment, working_directory, default_parent_home)
+}
+
+/// Windows has no account fallback; its profile is the only default.
+#[cfg(windows)]
+fn child_cargo_home_default(
+    environment: &NestedCargoEnv,
+    _working_directory: &Path,
+) -> io::Result<Option<PathBuf>> {
+    Ok(child_home(environment)?.map(|home| home.join(".cargo")))
+}
+
+/// What this process can establish about the child's omitted home.
 ///
-/// The lookup is a parameter so the fallback branch is reachable from a test
+/// The cases must stay distinct. A parent that merely *has* a home variable
+/// cannot stand in for the child: on Unix the two may be different accounts, so
+/// the resolution refuses. Only a parent with no home variable at all resolves
+/// the same passwd entry the child would.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub(super) enum ParentHome {
+    /// This process has a home variable the child does not receive.
+    Named,
+    /// The home the child's own account entry would resolve to.
+    Account(PathBuf),
+}
+
+/// The Unix home resolution, with this process's own home supplied.
+///
+/// The lookup is a parameter so both branches are reachable from a test
 /// without touching the process environment, as the repository's
 /// environment-injection rule requires.
 ///
 /// # Errors
 ///
 /// As [`child_cargo_home`].
+#[cfg(not(windows))]
 pub(super) fn child_cargo_home_with(
     environment: &NestedCargoEnv,
     working_directory: &Path,
@@ -214,66 +258,50 @@ pub(super) fn child_cargo_home_with(
             || None,
         ));
     }
-    Ok(child_home(environment, parent_home)?.map(|home| home.join(".cargo")))
+    if let Some(home) = environment.get_environment_key(HOME_KEY) {
+        return Ok(Some(PathBuf::from(home).join(".cargo")));
+    }
+    match parent_home() {
+        Some(ParentHome::Account(home)) => Ok(Some(home.join(".cargo"))),
+        Some(ParentHome::Named) | None => Err(no_home_error()),
+    }
 }
 
-/// What this process can establish about the child's omitted home.
-///
-/// The three cases must stay distinct. A parent that merely *has* a home
-/// variable cannot stand in for the child: on Unix the two may be different
-/// accounts, so the resolution refuses. Only a parent with no home variable at
-/// all resolves the same passwd entry the child would, and on Windows the
-/// profile is authoritative.
-#[derive(Debug)]
-pub(super) enum ParentHome {
-    /// This process has a home variable the child does not receive.
-    Named,
-    /// The home the child's own account entry would resolve to.
-    Account(PathBuf),
+/// The error for a child home that cannot be reproduced.
+fn no_home_error() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "the nested environment sets neither {CARGO_HOME_KEY} nor {HOME_KEY}, so Cargo's \
+             configuration home cannot be reproduced; set one of them for the nested build"
+        ),
+    )
 }
 
-/// What this process's own environment says about the child's omitted home.
+/// This process's home, as the child's omitted one would be established.
 ///
-/// A seam, so the branch is reachable from a test without touching the process
-/// environment.
+/// The production lookup; tests drive their own through
+/// [`child_cargo_home_with`].
 #[cfg(not(windows))]
-fn parent_home() -> Option<ParentHome> {
+fn default_parent_home() -> Option<ParentHome> {
     if std::env::var_os(HOME_KEY).is_some() {
         return Some(ParentHome::Named);
     }
     std::env::home_dir().map(ParentHome::Account)
 }
 
-/// See the Unix variant; Windows treats its profile as authoritative.
-#[cfg(windows)]
-fn parent_home() -> Option<ParentHome> {
-    std::env::var_os(HOME_KEY).map(|home| ParentHome::Account(PathBuf::from(home)))
-}
-
-/// The home directory the nested build reads.
+/// The home directory the nested build reads on Windows.
 ///
-/// The child's own platform variable is authoritative because the filtered
-/// environment is what the build sees. On Windows, Cargo treats `USERPROFILE`
-/// as set only when it is non-empty and otherwise uses the OS profile folder.
-/// This process cannot read the child's OS profile independently of its own
-/// `USERPROFILE`, so an absent or empty value refuses rather than consulting
-/// an unrelated parent value. On Unix, Cargo falls back to the child's passwd
-/// entry, which this process cannot read; when the child omits the variable
-/// and this process has one, the two accounts can differ, so the resolution
-/// refuses rather than choosing the wrong configuration tree. When this
-/// process also has no home variable, [`std::env::home_dir`] resolves the same
-/// passwd entry the child would.
+/// `USERPROFILE` is authoritative because the filtered environment is what the
+/// build sees; Cargo treats it as set only when non-empty and otherwise uses
+/// the OS profile folder, which this process cannot read for the child
+/// independently of its own profile.
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] when the child names no usable home
-/// and this process cannot establish the same one, naming the variables the
-/// environment must supply.
+/// Returns [`io::ErrorKind::InvalidInput`] when the child names no usable home.
 #[cfg(windows)]
-fn child_home(
-    environment: &NestedCargoEnv,
-    _parent_home: impl FnOnce() -> Option<ParentHome>,
-) -> io::Result<Option<PathBuf>> {
+fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
     match environment.get_environment_key(HOME_KEY) {
         Some(home) if !home.is_empty() => Ok(Some(PathBuf::from(home))),
         _ => Err(io::Error::new(
@@ -285,32 +313,6 @@ fn child_home(
             ),
         )),
     }
-}
-
-/// See the Windows variant for the platform rule.
-///
-/// # Errors
-///
-/// As the Windows variant.
-#[cfg(not(windows))]
-fn child_home(
-    environment: &NestedCargoEnv,
-    parent_home: impl FnOnce() -> Option<ParentHome>,
-) -> io::Result<Option<PathBuf>> {
-    if let Some(home) = environment.get_environment_key(HOME_KEY) {
-        return Ok(Some(PathBuf::from(home)));
-    }
-    match parent_home() {
-        Some(ParentHome::Account(home)) => return Ok(Some(home)),
-        Some(ParentHome::Named) | None => {}
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!(
-            "the nested environment sets neither {CARGO_HOME_KEY} nor {HOME_KEY}, so Cargo's \
-             configuration home cannot be reproduced; set one of them for the nested build"
-        ),
-    ))
 }
 
 /// The directory a configuration file's relative paths are anchored to.
