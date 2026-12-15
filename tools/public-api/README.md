@@ -16,6 +16,10 @@ a visible decision in review.
   `#[doc(inline)]`, so rustdoc stops emitting the module's members under
   `rstest_bdd`; recording the defining crate keeps those signatures reviewed. A
   change that only the facade's `pub use` line would hide still fails here.
+- `patterns.toml` and `rstest-bdd-patterns.api` do the same for the patterns
+  crate, whose `StepKeyword` enum the facade re-exports. Recording it keeps a
+  new or removed variant reviewed, since an added variant can break a
+  downstream exhaustive match through `rstest_bdd::StepKeyword`.
 
 The gate checks every configuration `CONFIGURATION_PATHS` names and fails the
 run if any surface differs, reporting each one.
@@ -23,10 +27,12 @@ run if any surface differs, reporting each one.
 ## The decision contract
 
 `make public-api` generates each crate's surface with the pinned tool and
-compares it with its recording, `rstest-bdd.api` and `rstest-bdd-harness.api`.
-A difference in either exits `1` and prints a unified diff against that
-recording. The change is permitted only when the same pull request updates the
-recordings:
+compares it with its recording (`rstest-bdd.api`, `rstest-bdd-harness.api`, and
+`rstest-bdd-patterns.api`). A difference in any contributes status `1` and
+prints a unified diff against that recording, unless that surface's published
+output fails to parse, in which case it contributes `2`; the run status is the
+highest per-surface status (see [Exit statuses](#exit-statuses)). The change is
+permitted only when the same pull request updates the recordings:
 
 ```sh
 make update-public-api

@@ -1,0 +1,348 @@
+pub mod rstest_bdd_patterns
+pub mod rstest_bdd_patterns::pattern
+pub mod rstest_bdd_patterns::pattern::lexer
+pub enum rstest_bdd_patterns::pattern::lexer::Token
+pub rstest_bdd_patterns::pattern::lexer::Token::CloseBrace
+pub rstest_bdd_patterns::pattern::lexer::Token::CloseBrace::index: usize
+pub rstest_bdd_patterns::pattern::lexer::Token::Literal(alloc::string::String)
+pub rstest_bdd_patterns::pattern::lexer::Token::OpenBrace
+pub rstest_bdd_patterns::pattern::lexer::Token::OpenBrace::index: usize
+pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder
+pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::hint: core::option::Option<alloc::string::String>
+pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::name: alloc::string::String
+pub rstest_bdd_patterns::pattern::lexer::Token::Placeholder::start: usize
+impl core::clone::Clone for rstest_bdd_patterns::pattern::lexer::Token
+pub fn rstest_bdd_patterns::pattern::lexer::Token::clone(&self) -> rstest_bdd_patterns::pattern::lexer::Token
+impl core::cmp::Eq for rstest_bdd_patterns::pattern::lexer::Token
+impl core::cmp::PartialEq for rstest_bdd_patterns::pattern::lexer::Token
+pub fn rstest_bdd_patterns::pattern::lexer::Token::eq(&self, &rstest_bdd_patterns::pattern::lexer::Token) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::pattern::lexer::Token
+pub fn rstest_bdd_patterns::pattern::lexer::Token::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::pattern::lexer::Token
+impl core::marker::Freeze for rstest_bdd_patterns::pattern::lexer::Token
+impl core::marker::Send for rstest_bdd_patterns::pattern::lexer::Token
+impl core::marker::Sync for rstest_bdd_patterns::pattern::lexer::Token
+impl core::marker::Unpin for rstest_bdd_patterns::pattern::lexer::Token
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::pattern::lexer::Token
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::pattern::lexer::Token
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::pattern::lexer::Token
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::pattern::lexer::Token where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::pattern::lexer::Token::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::pattern::lexer::Token where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::pattern::lexer::Token::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::pattern::lexer::Token::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::pattern::lexer::Token where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::pattern::lexer::Token::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::pattern::lexer::Token::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::pattern::lexer::Token where T: core::clone::Clone
+pub type rstest_bdd_patterns::pattern::lexer::Token::Owned = T
+pub fn rstest_bdd_patterns::pattern::lexer::Token::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::pattern::lexer::Token::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::pattern::lexer::Token where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::pattern::lexer::Token::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::pattern::lexer::Token where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::pattern::lexer::Token::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::pattern::lexer::Token where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::pattern::lexer::Token::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::pattern::lexer::Token where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::pattern::lexer::Token::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::pattern::lexer::Token
+pub fn rstest_bdd_patterns::pattern::lexer::Token::from(T) -> T
+pub fn rstest_bdd_patterns::pattern::lexer::lex_pattern(&str) -> core::result::Result<alloc::vec::Vec<rstest_bdd_patterns::pattern::lexer::Token>, rstest_bdd_patterns::PatternError>
+pub fn rstest_bdd_patterns::pattern::build_regex_from_pattern(&str) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::PatternError>
+pub enum rstest_bdd_patterns::PatternError
+pub rstest_bdd_patterns::PatternError::Placeholder(rstest_bdd_patterns::PlaceholderErrorInfo)
+pub rstest_bdd_patterns::PatternError::Regex(regex::error::Error)
+impl core::convert::From<regex::error::Error> for rstest_bdd_patterns::PatternError
+pub fn rstest_bdd_patterns::PatternError::from(regex::error::Error) -> Self
+impl core::error::Error for rstest_bdd_patterns::PatternError
+pub fn rstest_bdd_patterns::PatternError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd_patterns::PatternError
+pub fn rstest_bdd_patterns::PatternError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::PatternError
+pub fn rstest_bdd_patterns::PatternError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_patterns::PatternError
+impl core::marker::Send for rstest_bdd_patterns::PatternError
+impl core::marker::Sync for rstest_bdd_patterns::PatternError
+impl core::marker::Unpin for rstest_bdd_patterns::PatternError
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::PatternError
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::PatternError
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::PatternError
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::PatternError where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::PatternError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::PatternError where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::PatternError::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::PatternError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::PatternError where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::PatternError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::PatternError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd_patterns::PatternError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PatternError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::PatternError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PatternError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::PatternError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PatternError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::PatternError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PatternError::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_patterns::PatternError
+pub fn rstest_bdd_patterns::PatternError::from(T) -> T
+pub enum rstest_bdd_patterns::StepKeyword
+pub rstest_bdd_patterns::StepKeyword::And
+pub rstest_bdd_patterns::StepKeyword::But
+pub rstest_bdd_patterns::StepKeyword::Given
+pub rstest_bdd_patterns::StepKeyword::Then
+pub rstest_bdd_patterns::StepKeyword::When
+impl rstest_bdd_patterns::StepKeyword
+pub const fn rstest_bdd_patterns::StepKeyword::as_str(&self) -> &'static str
+impl rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::resolve(self, &mut core::option::Option<Self>) -> Self
+impl core::clone::Clone for rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::clone(&self) -> rstest_bdd_patterns::StepKeyword
+impl core::cmp::Eq for rstest_bdd_patterns::StepKeyword
+impl core::cmp::PartialEq for rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::eq(&self, &rstest_bdd_patterns::StepKeyword) -> bool
+impl core::convert::TryFrom<&str> for rstest_bdd_patterns::StepKeyword
+pub type rstest_bdd_patterns::StepKeyword::Error = rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeyword::try_from(&str) -> core::result::Result<Self, Self::Error>
+impl core::convert::TryFrom<gherkin::StepType> for rstest_bdd_patterns::StepKeyword
+pub type rstest_bdd_patterns::StepKeyword::Error = rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::StepKeyword::try_from(gherkin::StepType) -> core::result::Result<Self, Self::Error>
+impl core::fmt::Debug for rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for rstest_bdd_patterns::StepKeyword
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::StepKeyword
+impl core::str::traits::FromStr for rstest_bdd_patterns::StepKeyword
+pub type rstest_bdd_patterns::StepKeyword::Err = rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeyword::from_str(&str) -> core::result::Result<Self, Self::Err>
+impl core::marker::Freeze for rstest_bdd_patterns::StepKeyword
+impl core::marker::Send for rstest_bdd_patterns::StepKeyword
+impl core::marker::Sync for rstest_bdd_patterns::StepKeyword
+impl core::marker::Unpin for rstest_bdd_patterns::StepKeyword
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::StepKeyword
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::StepKeyword
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::StepKeyword
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::StepKeyword where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::StepKeyword::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::StepKeyword where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::StepKeyword::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::StepKeyword::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::StepKeyword where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::StepKeyword::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::StepKeyword::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::StepKeyword where T: core::clone::Clone
+pub type rstest_bdd_patterns::StepKeyword::Owned = T
+pub fn rstest_bdd_patterns::StepKeyword::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::StepKeyword::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::StepKeyword where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeyword::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::StepKeyword where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeyword::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::StepKeyword where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeyword::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::StepKeyword where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::StepKeyword::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::StepKeyword
+pub fn rstest_bdd_patterns::StepKeyword::from(T) -> T
+pub struct rstest_bdd_patterns::PlaceholderErrorInfo
+pub rstest_bdd_patterns::PlaceholderErrorInfo::message: &'static str
+pub rstest_bdd_patterns::PlaceholderErrorInfo::placeholder: core::option::Option<alloc::string::String>
+pub rstest_bdd_patterns::PlaceholderErrorInfo::position: usize
+impl rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::new(&'static str, usize, core::option::Option<alloc::string::String>) -> Self
+impl core::clone::Clone for rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::clone(&self) -> rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::cmp::Eq for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::cmp::PartialEq for rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::eq(&self, &rstest_bdd_patterns::PlaceholderErrorInfo) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::marker::Freeze for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::marker::Send for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::marker::Sync for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::marker::Unpin for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::PlaceholderErrorInfo
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::PlaceholderErrorInfo
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::PlaceholderErrorInfo where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::PlaceholderErrorInfo where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::PlaceholderErrorInfo::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::PlaceholderErrorInfo where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::PlaceholderErrorInfo::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::PlaceholderErrorInfo where T: core::clone::Clone
+pub type rstest_bdd_patterns::PlaceholderErrorInfo::Owned = T
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::to_owned(&self) -> T
+impl<T> alloc::string::ToString for rstest_bdd_patterns::PlaceholderErrorInfo where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::PlaceholderErrorInfo where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::PlaceholderErrorInfo where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::PlaceholderErrorInfo where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::PlaceholderErrorInfo where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::PlaceholderErrorInfo::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::PlaceholderErrorInfo
+pub fn rstest_bdd_patterns::PlaceholderErrorInfo::from(T) -> T
+pub struct rstest_bdd_patterns::SpecificityScore
+pub rstest_bdd_patterns::SpecificityScore::literal_chars: usize
+pub rstest_bdd_patterns::SpecificityScore::placeholder_count: usize
+pub rstest_bdd_patterns::SpecificityScore::typed_placeholder_count: usize
+impl rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::calculate(&str) -> core::result::Result<Self, rstest_bdd_patterns::PatternError>
+impl core::clone::Clone for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::clone(&self) -> rstest_bdd_patterns::SpecificityScore
+impl core::cmp::Eq for rstest_bdd_patterns::SpecificityScore
+impl core::cmp::Ord for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::eq(&self, &rstest_bdd_patterns::SpecificityScore) -> bool
+impl core::cmp::PartialOrd for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::default() -> rstest_bdd_patterns::SpecificityScore
+impl core::fmt::Debug for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::SpecificityScore
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::SpecificityScore
+impl core::marker::Freeze for rstest_bdd_patterns::SpecificityScore
+impl core::marker::Send for rstest_bdd_patterns::SpecificityScore
+impl core::marker::Sync for rstest_bdd_patterns::SpecificityScore
+impl core::marker::Unpin for rstest_bdd_patterns::SpecificityScore
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::SpecificityScore
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::SpecificityScore
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::SpecificityScore
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::SpecificityScore where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::SpecificityScore::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::SpecificityScore where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::SpecificityScore::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::SpecificityScore::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::SpecificityScore where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::SpecificityScore::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::SpecificityScore::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::SpecificityScore where T: core::clone::Clone
+pub type rstest_bdd_patterns::SpecificityScore::Owned = T
+pub fn rstest_bdd_patterns::SpecificityScore::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::SpecificityScore::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::SpecificityScore where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::SpecificityScore::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::SpecificityScore where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::SpecificityScore::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::SpecificityScore where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::SpecificityScore::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::SpecificityScore where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::SpecificityScore::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::SpecificityScore
+pub fn rstest_bdd_patterns::SpecificityScore::from(T) -> T
+pub struct rstest_bdd_patterns::StepKeywordParseError(pub alloc::string::String)
+impl core::clone::Clone for rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeywordParseError::clone(&self) -> rstest_bdd_patterns::StepKeywordParseError
+impl core::cmp::Eq for rstest_bdd_patterns::StepKeywordParseError
+impl core::cmp::PartialEq for rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeywordParseError::eq(&self, &rstest_bdd_patterns::StepKeywordParseError) -> bool
+impl core::error::Error for rstest_bdd_patterns::StepKeywordParseError
+impl core::fmt::Debug for rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeywordParseError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeywordParseError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::StepKeywordParseError
+impl core::marker::Freeze for rstest_bdd_patterns::StepKeywordParseError
+impl core::marker::Send for rstest_bdd_patterns::StepKeywordParseError
+impl core::marker::Sync for rstest_bdd_patterns::StepKeywordParseError
+impl core::marker::Unpin for rstest_bdd_patterns::StepKeywordParseError
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::StepKeywordParseError
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::StepKeywordParseError
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::StepKeywordParseError
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::StepKeywordParseError where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::StepKeywordParseError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::StepKeywordParseError where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::StepKeywordParseError::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::StepKeywordParseError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::StepKeywordParseError where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::StepKeywordParseError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::StepKeywordParseError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::StepKeywordParseError where T: core::clone::Clone
+pub type rstest_bdd_patterns::StepKeywordParseError::Owned = T
+pub fn rstest_bdd_patterns::StepKeywordParseError::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::StepKeywordParseError::to_owned(&self) -> T
+impl<T> alloc::string::ToString for rstest_bdd_patterns::StepKeywordParseError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeywordParseError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::StepKeywordParseError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeywordParseError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::StepKeywordParseError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeywordParseError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::StepKeywordParseError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::StepKeywordParseError::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::StepKeywordParseError where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::StepKeywordParseError::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::StepKeywordParseError
+pub fn rstest_bdd_patterns::StepKeywordParseError::from(T) -> T
+pub struct rstest_bdd_patterns::UnsupportedStepType(pub gherkin::StepType)
+impl core::clone::Clone for rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::UnsupportedStepType::clone(&self) -> rstest_bdd_patterns::UnsupportedStepType
+impl core::cmp::Eq for rstest_bdd_patterns::UnsupportedStepType
+impl core::cmp::PartialEq for rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::UnsupportedStepType::eq(&self, &rstest_bdd_patterns::UnsupportedStepType) -> bool
+impl core::error::Error for rstest_bdd_patterns::UnsupportedStepType
+impl core::fmt::Debug for rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::UnsupportedStepType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::UnsupportedStepType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::Freeze for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::Send for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::Sync for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::Unpin for rstest_bdd_patterns::UnsupportedStepType
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::UnsupportedStepType
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::UnsupportedStepType
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::UnsupportedStepType
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::UnsupportedStepType where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::UnsupportedStepType::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::UnsupportedStepType where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::UnsupportedStepType::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::UnsupportedStepType::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::UnsupportedStepType where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::UnsupportedStepType::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::UnsupportedStepType::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::UnsupportedStepType where T: core::clone::Clone
+pub type rstest_bdd_patterns::UnsupportedStepType::Owned = T
+pub fn rstest_bdd_patterns::UnsupportedStepType::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::UnsupportedStepType::to_owned(&self) -> T
+impl<T> alloc::string::ToString for rstest_bdd_patterns::UnsupportedStepType where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::UnsupportedStepType::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::UnsupportedStepType where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::UnsupportedStepType::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::UnsupportedStepType where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::UnsupportedStepType::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::UnsupportedStepType where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::UnsupportedStepType::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::UnsupportedStepType where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::UnsupportedStepType::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::UnsupportedStepType
+pub fn rstest_bdd_patterns::UnsupportedStepType::from(T) -> T
+pub trait rstest_bdd_patterns::MutexExt<T>
+pub fn rstest_bdd_patterns::MutexExt::lock_ignoring_poison(&self) -> std::sync::poison::mutex::MutexGuard<'_, T>
+impl<T> rstest_bdd_patterns::MutexExt<T> for std::sync::poison::mutex::Mutex<T>
+pub fn std::sync::poison::mutex::Mutex<T>::lock_ignoring_poison(&self) -> std::sync::poison::mutex::MutexGuard<'_, T>
+pub trait rstest_bdd_patterns::RwLockExt<T>
+pub fn rstest_bdd_patterns::RwLockExt::read_ignoring_poison(&self) -> std::sync::poison::rwlock::RwLockReadGuard<'_, T>
+pub fn rstest_bdd_patterns::RwLockExt::write_ignoring_poison(&self) -> std::sync::poison::rwlock::RwLockWriteGuard<'_, T>
+impl<T> rstest_bdd_patterns::RwLockExt<T> for std::sync::poison::rwlock::RwLock<T>
+pub fn std::sync::poison::rwlock::RwLock<T>::read_ignoring_poison(&self) -> std::sync::poison::rwlock::RwLockReadGuard<'_, T>
+pub fn std::sync::poison::rwlock::RwLock<T>::write_ignoring_poison(&self) -> std::sync::poison::rwlock::RwLockWriteGuard<'_, T>
+pub fn rstest_bdd_patterns::build_regex_from_pattern(&str) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::PatternError>
+pub fn rstest_bdd_patterns::compile_regex_from_pattern(&str) -> core::result::Result<regex::regex::string::Regex, rstest_bdd_patterns::PatternError>
+pub fn rstest_bdd_patterns::extract_captured_values(&regex::regex::string::Regex, &str) -> core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub fn rstest_bdd_patterns::get_type_pattern(core::option::Option<&str>) -> &'static str
+pub fn rstest_bdd_patterns::recover_poison<T>(std::sync::poison::LockResult<T>) -> T
+pub fn rstest_bdd_patterns::requires_quote_stripping(core::option::Option<&str>) -> bool
+pub fn rstest_bdd_patterns::resolve_step_type(&str, gherkin::StepType, &mut core::option::Option<gherkin::StepType>) -> gherkin::StepType

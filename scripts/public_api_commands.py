@@ -27,7 +27,7 @@ CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
 # facade records the `rstest_bdd` paths; the harness records the definitions
 # those paths re-export with `#[doc(inline)]`, which rustdoc otherwise stops
 # emitting under the facade.
-CONFIGURATION_PATHS = ("gate.toml", "harness.toml")
+CONFIGURATION_PATHS = ("gate.toml", "harness.toml", "patterns.toml")
 RECORDED_DIRECTORY = Path("tools") / "public-api"
 STDERR_TAIL_LINES = 40
 # A pre-release or build identifier is a dot-separated list of non-empty

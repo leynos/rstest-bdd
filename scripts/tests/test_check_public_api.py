@@ -204,8 +204,10 @@ def test_update_records_atomically_and_repeats_identically(gate: Gate) -> None:
     expected = {
         CONFIGURATION.name,
         "harness.toml",
+        "patterns.toml",
         RECORDED.name,
         "rstest-bdd-harness.api",
+        "rstest-bdd-patterns.api",
     }
     leftovers = sorted(
         path.name

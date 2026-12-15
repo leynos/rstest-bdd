@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-08): `make public-api` records the `rstest-bdd` and
-`rstest-bdd-harness` public surfaces in `tools/public-api/*.api`, fails an
-unrecorded change, and reports each surface's delta against the last published
-release. A deliberate change is recorded with `make update-public-api` in the
-same pull request.
+Accepted (2026-12-08): `make public-api` records the `rstest-bdd`,
+`rstest-bdd-harness`, and `rstest-bdd-patterns` public surfaces in
+`tools/public-api/*.api`, fails an unrecorded change, and reports each
+surface's delta against the last published release. A deliberate change is
+recorded with `make update-public-api` in the same pull request.
 
 ## Date
 
@@ -123,8 +123,11 @@ repository data, not command-line defaults: moving the baseline is a release
 decision, and changing the feature selection changes what the recording means.
 `tools/public-api/harness.toml` records `rstest-bdd-harness` the same way, so
 the definitions the facade re-exports with `#[doc(inline)]` — which rustdoc
-stops emitting under `rstest_bdd` — stay reviewed. `CONFIGURATION_PATHS` names
-both, and a new inline re-export of another crate needs its own entry.
+stops emitting under `rstest_bdd` — stay reviewed.
+`tools/public-api/patterns.toml` records `rstest-bdd-patterns` for the same
+reason: its `StepKeyword` enum is re-exported but its variants are not recorded
+under the facade. `CONFIGURATION_PATHS` names all three, and a new inline
+re-export of another crate needs its own entry.
 
 The default, non-simplified listing is deliberate. `cargo public-api` can omit
 blanket, auto-trait, and auto-derived implementations with `-sss`, but those
@@ -135,17 +138,18 @@ the recording; that refresh is itself a reviewed change.
 ### The check
 
 `make public-api` runs the gate in check mode over every configured surface:
-`rstest-bdd` in `gate.toml` and `rstest-bdd-harness` in `harness.toml`. Both
-are checked, and any difference fails the run. The script,
-`scripts/check_public_api.py`, exits `0` when every recording matches and each
-published comparison ran, `1` when any surface differs from its recording, and
-`2` when the gate could not run: bad configuration, a mismatched tool version,
-an empty listing, or a failed listing or registry-backed published diff. GNU
-Make does not preserve a recipe's status, so `make public-api` itself exits `2`
-for either a `1` or a `2` from the script; a caller that needs the distinction
-runs the script directly. A difference prints a unified diff and names
-`make update-public-api`; prelude additions carry the glob-import warning and
-the changelog requirement from the admission bar.
+`rstest-bdd` in `gate.toml`, `rstest-bdd-harness` in `harness.toml`, and
+`rstest-bdd-patterns` in `patterns.toml`. All are checked, and any difference
+fails the run. The script, `scripts/check_public_api.py`, exits `0` when every
+recording matches and each published comparison ran, `1` when any surface
+differs from its recording, and `2` when the gate could not run: bad
+configuration, a mismatched tool version, an empty listing, or a failed listing
+or registry-backed published diff. GNU Make does not preserve a recipe's
+status, so `make public-api` itself exits `2` for either a `1` or a `2` from
+the script; a caller that needs the distinction runs the script directly. A
+difference prints a unified diff and names `make update-public-api`; prelude
+additions carry the glob-import warning and the changelog requirement from the
+admission bar.
 
 ### Recording a decision
 

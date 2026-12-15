@@ -27,6 +27,7 @@ HARNESS_RECORDED = Path("tools") / "public-api" / "rstest-bdd-harness.api"
 CONFIGURATION = Path("tools") / "public-api" / "gate.toml"
 LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
 HARNESS_LISTING = "pub struct rstest_bdd_harness::HarnessError\n"
+PATTERNS_LISTING = "pub enum rstest_bdd_patterns::StepKeyword\n"
 PUBLISHED_DIFF = """\
 Removed items from the public API
 =================================
@@ -210,7 +211,11 @@ def build_gate(tmp_path: Path) -> Gate:
     """
     root = tmp_path / "repository"
     (root / CONFIGURATION.parent).mkdir(parents=True)
-    packages = {"gate.toml": "rstest-bdd", "harness.toml": "rstest-bdd-harness"}
+    packages = {
+        "gate.toml": "rstest-bdd",
+        "harness.toml": "rstest-bdd-harness",
+        "patterns.toml": "rstest-bdd-patterns",
+    }
     for name, package in packages.items():
         (root / CONFIGURATION.parent / name).write_text(
             f'package = "{package}"\npublished-version = "0.6.0"\n',
@@ -220,10 +225,16 @@ def build_gate(tmp_path: Path) -> Gate:
     # surface for the harness would compare against the wrong recording.
     (root / RECORDED).write_text(LISTING, encoding="utf-8")
     (root / HARNESS_RECORDED).write_text(HARNESS_LISTING, encoding="utf-8")
+    (root / "tools/public-api/rstest-bdd-patterns.api").write_text(
+        PATTERNS_LISTING, encoding="utf-8"
+    )
     listing = tmp_path / "listing.txt"
     listing.write_text(LISTING, encoding="utf-8")
     (tmp_path / "listing.txt.rstest-bdd-harness").write_text(
         HARNESS_LISTING, encoding="utf-8"
+    )
+    (tmp_path / "listing.txt.rstest-bdd-patterns").write_text(
+        PATTERNS_LISTING, encoding="utf-8"
     )
     published = tmp_path / "published-diff.txt"
     published.write_text(PUBLISHED_DIFF, encoding="utf-8")

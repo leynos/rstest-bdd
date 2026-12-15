@@ -179,3 +179,7 @@ def test_a_quoted_run_scalar_is_classified_by_its_value() -> None:
     assert not source_build_violations(text), (
         "a quoted scalar must be compared by its value, not its wrapper"
     )
+    rejected = "jobs:\n  j:\n    steps:\n      - run: 'cargo install some-other-tool'\n"
+    assert source_build_violations(rejected) == ["cargo install some-other-tool"], (
+        "an unapproved install in a quoted scalar must still be reported"
+    )

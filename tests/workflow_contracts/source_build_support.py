@@ -14,9 +14,6 @@ import re
 
 import yaml
 
-# The shortest string that can be a whole value wrapped in one quote pair.
-MIN_QUOTED_LENGTH = 2
-
 # A `cargo install` in any spacing, with a toolchain selector, or with Cargo
 # global options before the subcommand. Options split in two forms: value-taking
 # globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
@@ -68,17 +65,12 @@ def joined_commands(text: str) -> list[str]:
     commands: list[str] = []
     current = ""
     for line in text.splitlines():
-        stripped = line.strip()
-        # A full-line comment is not executable, and its trailing backslash (a
-        # continuation marker in a comment) must not absorb the next command.
-        if not current and stripped.startswith("#"):
+        # Strip an inline comment first: a `#` comment's trailing backslash is
+        # not a shell continuation, so it must not join the next line.
+        stripped = _strip_shell_comment(line.strip()).strip()
+        if not stripped:
             continue
-        if current:
-            current = f"{current} {stripped}"
-        elif stripped:
-            current = stripped
-        else:
-            continue
+        current = f"{current} {stripped}" if current else stripped
         if current.endswith("\\"):
             current = current.removesuffix("\\").rstrip()
             continue
@@ -146,54 +138,36 @@ def executable_commands(text: str) -> list[str]:
     """
     Return every logical shell command a workflow text could execute.
 
-    Two sources are merged because either alone has a blind spot. Raw lines
-    catch an install in any string key and preserve an inline `- run: cmd`, but
-    split a folded block scalar across lines. Decoded `run` values rejoin a
-    folded scalar, but only cover `run` keys. Each source drops shell comments
-    and a leading YAML `run:` key (with the `|`/`>`/`-` block indicator) so a
-    comment or a key name cannot read as an executable command.
+    For a workflow document the commands come from the decoded `run` values,
+    so YAML quoting, escapes, and folded/literal scalars are already resolved
+    before shell parsing. A bare command snippet that is not a YAML mapping
+    (a test input) falls back to the raw lines. Either way each line's inline
+    comment is removed before a trailing backslash is treated as a
+    continuation, so a comment ending in a backslash cannot swallow the command
+    after it.
 
     Parameters
     ----------
     text : str
-        A workflow file's text.
+        A workflow file's text, or a bare command snippet.
 
     Returns
     -------
     list[str]
         One entry per executable logical command, de-duplicated in order.
     """
-    raw = [_without_run_key(command) for command in joined_commands(text)]
-    decoded = [
-        _without_run_key(logical)
-        for run in decoded_run_values(text)
-        for logical in joined_commands(run)
-    ]
+    runs = decoded_run_values(text)
+    sources = (
+        [line for run in runs for line in run.splitlines()]
+        if runs
+        else text.splitlines()
+    )
     commands: list[str] = []
-    for command in (*raw, *decoded):
-        executable = _strip_scalar_quotes(_strip_shell_comment(command).strip())
+    for command in joined_commands("\n".join(sources)):
+        executable = _strip_shell_comment(command).strip()
         if executable and executable not in commands:
             commands.append(executable)
     return commands
-
-
-def _without_run_key(command: str) -> str:
-    """Drop a leading YAML `- run:` key and any block indicator."""
-    return re.sub(r"^-?\s*run:\s*(?:[|>][-+]?\s*)?", "", command)
-
-
-def _strip_scalar_quotes(command: str) -> str:
-    """Remove a single matching quote pair wrapping a YAML scalar."""
-    if _is_quoted_scalar(command):
-        return command[1:-1]
-    return command
-
-
-def _is_quoted_scalar(command: str) -> bool:
-    """Return whether *command* is a whole value wrapped in one quote pair."""
-    if len(command) < MIN_QUOTED_LENGTH:
-        return False
-    return command[0] in {"'", '"'} and command[0] == command[-1]
 
 
 def _strip_shell_comment(command: str) -> str:

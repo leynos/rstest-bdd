@@ -1065,13 +1065,16 @@ glob-import target: adding a name can make a downstream
 addition as a permitted minor change, so `cargo-semver-checks` does not report
 it. The recorded surface makes every addition a visible decision in review.
 
-There are two configurations. `tools/public-api/gate.toml` records `rstest-bdd`
-in `rstest-bdd.api`. `tools/public-api/harness.toml` records
+There are three configurations. `tools/public-api/gate.toml` records
+`rstest-bdd` in `rstest-bdd.api`. `tools/public-api/harness.toml` records
 `rstest-bdd-harness` in `rstest-bdd-harness.api`: the facade re-exports the
 harness's `localization` module with `#[doc(inline)]`, which stops rustdoc
 emitting those members under `rstest_bdd`, so the defining crate is recorded to
-keep their signatures reviewed. A new inline re-export of another crate needs
-its own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
+keep their signatures reviewed. `tools/public-api/patterns.toml` records
+`rstest-bdd-patterns` in `rstest-bdd-patterns.api`, whose `StepKeyword` enum
+the facade re-exports, so a new or removed variant is reviewed before it can
+break an exhaustive match. A new inline re-export of another crate needs its
+own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
 discover them. Every configured surface is checked, and any difference fails
 the run.
 

@@ -1,0 +1,10 @@
+# Reviewed settings for the rstest-bdd-patterns public-API surface gate.
+#
+# The facade re-exports `StepKeyword`, `StepKeywordParseError`, and the step
+# resolver from this crate, but records only the `pub use` lines: the enum's
+# variants live in the defining crate. Recording it keeps a new or removed
+# variant reviewed, since an added variant can break a downstream exhaustive
+# match through the facade path. See gate.toml for the facade's own surface.
+package = "rstest-bdd-patterns"
+published-version = "0.6.0"
+all-features = true
