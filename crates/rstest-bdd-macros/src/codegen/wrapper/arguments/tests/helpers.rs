@@ -143,3 +143,65 @@ pub fn bind_args<'a>(args: &[&'a Arg], bindings: &'a [syn::Ident]) -> Vec<BoundS
         BoundStepArg { arg: step, binding }
     })
 }
+
+/// Parallel pattern metadata, one entry per placeholder occurrence.
+///
+/// Tests that exercise name-based selection build names and hints together so
+/// the two slices cannot drift out of alignment.
+pub struct PlaceholderPattern {
+    /// Placeholder names in pattern order.
+    pub names: Vec<syn::LitStr>,
+    /// Optional hints, aligned with `names`.
+    pub hints: Vec<Option<String>>,
+}
+
+impl PlaceholderPattern {
+    /// Build metadata from `(name, hint)` pairs in pattern order.
+    pub fn new(entries: &[(&str, Option<&str>)]) -> Self {
+        let span = proc_macro2::Span::call_site();
+        Self {
+            names: entries
+                .iter()
+                .map(|(name, _)| syn::LitStr::new(name, span))
+                .collect(),
+            hints: entries
+                .iter()
+                .map(|(_, hint)| hint.map(ToString::to_string))
+                .collect(),
+        }
+    }
+}
+
+/// One capture accessor per placeholder occurrence, in pattern order.
+pub fn capture_accessors(count: usize) -> Vec<proc_macro2::TokenStream> {
+    (0..count)
+        .map(|idx| quote! { captures.get(#idx).map(|m| m.as_str()) })
+        .collect()
+}
+
+/// Run `gen_step_parses` over declared step arguments and a pattern.
+///
+/// `args` and `bindings` run in declaration order; `pattern` runs in pattern
+/// order. Returns the per-argument parsers plus the quote-stripping flag.
+pub fn parse_declared_args(
+    args: &[&Arg],
+    pattern: &PlaceholderPattern,
+    ident: &syn::Ident,
+    meta_pattern: &syn::LitStr,
+) -> StepArgParseResult {
+    let bindings = build_bindings(args.len());
+    let bound = bind_args(args, &bindings);
+    let captures = capture_accessors(pattern.names.len());
+    gen_step_parses(
+        StepArgSources {
+            args: &bound,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &pattern.names,
+            hints: &pattern.hints,
+            meta: sample_meta(meta_pattern, ident),
+        },
+    )
+    .unwrap_or_else(|err| panic!("step argument parse should generate: {err}"))
+}

@@ -238,8 +238,6 @@ fn gen_step_parses_selects_capture_by_placeholder_name_not_position() {
     // binding would read capture 0 for `b` and capture 1 for `a`.
     let pattern: syn::LitStr = parse_quote!("{a} then {b}");
     let ident: syn::Ident = parse_quote!(swap);
-    let meta = sample_meta(&pattern, &ident);
-
     let b_arg = Arg::Step {
         pat: parse_quote!(b),
         placeholder: String::from("b"),
@@ -250,31 +248,10 @@ fn gen_step_parses_selects_capture_by_placeholder_name_not_position() {
         placeholder: String::from("a"),
         ty: parse_quote!(i32),
     };
-    let bindings = build_bindings(2);
-    let args = bind_args(&[&b_arg, &a_arg], &bindings);
-    let captures = vec![
-        quote! { captures.get(0).map(|m| m.as_str()) },
-        quote! { captures.get(1).map(|m| m.as_str()) },
-    ];
-    let names = vec![
-        syn::LitStr::new("a", proc_macro2::Span::call_site()),
-        syn::LitStr::new("b", proc_macro2::Span::call_site()),
-    ];
-    let hints: Vec<Option<String>> = vec![None, None];
+    let metadata = PlaceholderPattern::new(&[("a", None), ("b", None)]);
 
-    let tokens = gen_step_parses(
-        StepArgSources {
-            args: &args,
-            captures: &captures,
-        },
-        PlaceholderMetadata {
-            names: &names,
-            hints: &hints,
-            meta,
-        },
-    )
-    .unwrap_or_else(|err| panic!("reordered parse should generate: {err}"))
-    .step_arg_parses;
+    let tokens =
+        parse_declared_args(&[&b_arg, &a_arg], &metadata, &ident, &pattern).step_arg_parses;
 
     let [b_code, a_code] = tokens.as_slice() else {
         panic!("expected two parses, got {}", tokens.len());
@@ -306,8 +283,6 @@ fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
     // capture 1; named binding gives `word` capture 0 and `count` capture 1.
     let pattern: syn::LitStr = parse_quote!("the word {word:string} and {count:u32}");
     let ident: syn::Ident = parse_quote!(hinted);
-    let meta = sample_meta(&pattern, &ident);
-
     let count_arg = Arg::Step {
         pat: parse_quote!(count),
         placeholder: String::from("count"),
@@ -318,30 +293,9 @@ fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
         placeholder: String::from("word"),
         ty: parse_quote!(&str),
     };
-    let bindings = build_bindings(2);
-    let args = bind_args(&[&count_arg, &word_arg], &bindings);
-    let captures = vec![
-        quote! { captures.get(0).map(|m| m.as_str()) },
-        quote! { captures.get(1).map(|m| m.as_str()) },
-    ];
-    let names = vec![
-        syn::LitStr::new("word", proc_macro2::Span::call_site()),
-        syn::LitStr::new("count", proc_macro2::Span::call_site()),
-    ];
-    let hints: Vec<Option<String>> = vec![Some(String::from("string")), Some(String::from("u32"))];
+    let metadata = PlaceholderPattern::new(&[("word", Some("string")), ("count", Some("u32"))]);
 
-    let result = gen_step_parses(
-        StepArgSources {
-            args: &args,
-            captures: &captures,
-        },
-        PlaceholderMetadata {
-            names: &names,
-            hints: &hints,
-            meta,
-        },
-    )
-    .unwrap_or_else(|err| panic!("hinted parse should generate: {err}"));
+    let result = parse_declared_args(&[&count_arg, &word_arg], &metadata, &ident, &pattern);
     let [count_code, word_code] = result.step_arg_parses.as_slice() else {
         panic!("expected two parses, got {}", result.step_arg_parses.len());
     };
