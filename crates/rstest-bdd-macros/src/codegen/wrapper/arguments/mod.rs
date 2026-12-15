@@ -183,36 +183,45 @@ fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> Boun
         docstring: None,
     };
     for (arg, binding) in args.iter().zip(binding_idents.iter()) {
-        match arg {
-            Arg::Fixture { name, ty, .. } => bound.fixtures.push(BoundFixtureArg {
-                arg: FixtureArg { name, ty },
-                binding,
-            }),
-            Arg::Step {
-                pat,
-                placeholder,
-                ty,
-            } => bound
-                .step_args
-                .push(bind_step_arg(pat, placeholder, ty, binding)),
-            Arg::StepStruct { pat, ty } => {
-                bound.step_struct = Some(BoundStepStructArg {
-                    arg: StepStructArg { pat, ty },
-                    binding,
-                });
-            }
-            Arg::DataTable { ty, .. } => {
-                bound.datatable = Some(BoundDataTableArg {
-                    arg: DataTableArg { ty },
-                    binding,
-                });
-            }
-            Arg::DocString { .. } => {
-                bound.docstring = Some(BoundDocStringArg { binding });
-            }
-        }
+        record_bound_arg(&mut bound, arg, binding);
     }
     bound
+}
+
+/// Record one classified [`Arg`] and its binding on the accumulator.
+///
+/// The per-variant construction lives here rather than inline in
+/// `bind_arguments`, so that function is a flat build-and-loop. That keeps its
+/// nested complexity in one concentrated match instead of two separated bumps
+/// spread across the loop, which `bumpy_road_function` flags.
+fn record_bound_arg<'a>(bound: &mut BoundArguments<'a>, arg: &'a Arg, binding: &'a syn::Ident) {
+    match arg {
+        Arg::Fixture { name, ty, .. } => {
+            let fixture = FixtureArg { name, ty };
+            bound.fixtures.push(BoundFixtureArg {
+                arg: fixture,
+                binding,
+            });
+        }
+        Arg::Step {
+            pat,
+            placeholder,
+            ty,
+        } => bound
+            .step_args
+            .push(bind_step_arg(pat, placeholder, ty, binding)),
+        Arg::StepStruct { pat, ty } => {
+            let view = StepStructArg { pat, ty };
+            bound.step_struct = Some(BoundStepStructArg { arg: view, binding });
+        }
+        Arg::DataTable { ty, .. } => {
+            let view = DataTableArg { ty };
+            bound.datatable = Some(BoundDataTableArg { arg: view, binding });
+        }
+        Arg::DocString { .. } => {
+            bound.docstring = Some(BoundDocStringArg { binding });
+        }
+    }
 }
 
 /// Build the capture accessors used by generated step-argument parsers.
