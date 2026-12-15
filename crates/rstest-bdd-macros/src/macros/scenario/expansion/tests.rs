@@ -170,7 +170,21 @@ fn accepts_an_outline_whose_placeholders_match_the_headers() -> Result<(), Strin
 }
 
 #[test]
-fn rejects_a_placeholder_absent_from_the_examples_headers() -> Result<(), String> {
+#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+fn accepts_an_undeclared_angle_bracket_reference_as_literal_text() -> Result<(), String> {
+    // The `<missing>` token names no Examples header, so it is literal text
+    // (ADR-0038) rather than a rejected placeholder. Register the step so the
+    // existence check is the only thing that could reject the scenario.
+    #[cfg(feature = "compile-time-validation")]
+    let _registry = {
+        clear_registered_steps_for_tests();
+        let guard = ClearRegistryOnDrop;
+        register_step(
+            StepKeyword::Given,
+            &LitStr::new("a value {value}", Span::call_site()),
+        );
+        guard
+    };
     let (_temp, path) = write_feature(concat!(
         "Feature: demo\n",
         " Scenario Outline: outline\n",
@@ -186,19 +200,9 @@ fn rejects_a_placeholder_absent_from_the_examples_headers() -> Result<(), String
         fn outline(value: &'static str)
     };
 
-    let Err(error) = validate_selected_scenario(&selected.data, &mut sig, None) else {
-        panic!("a placeholder without a matching header must be rejected");
-    };
-    let rendered = error.to_string();
+    validate_selected_scenario(&selected.data, &mut sig, None)
+        .map_err(|tokens| tokens.to_string())?;
 
-    assert!(
-        rendered.contains("Placeholder"),
-        "the diagnostic should name the placeholder: {rendered}"
-    );
-    assert!(
-        rendered.contains("missing"),
-        "the diagnostic should name the offending column: {rendered}"
-    );
     Ok(())
 }
 

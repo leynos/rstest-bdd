@@ -42,8 +42,8 @@ fn compute_scenario_outline_diagnostics_for_path(
 }
 
 #[rstest]
-#[case::missing_column_only(
-    // Step uses <count> but Examples has | count | plus missing <type>
+#[case::undeclared_placeholder_is_literal(
+    // <type> is not declared, so it is literal text rather than a missing column
     concat!(
         "Feature: test\n",
         "  Scenario Outline: outline\n",
@@ -53,9 +53,26 @@ fn compute_scenario_outline_diagnostics_for_path(
         "      | 5     |\n",
     ),
     OutlineExpectation {
-        count: 1,
-        code: Some(CODE_EXAMPLE_COLUMN_MISSING),
-        message_fragment: Some("type"),
+        count: 0,
+        code: None,
+        message_fragment: None,
+        diagnostics: &[],
+    },
+)]
+#[case::xml_literal_with_declared_reference(
+    // XML tags are literal; <label> is declared and referenced
+    concat!(
+        "Feature: test\n",
+        "  Scenario Outline: outline\n",
+        "    Given <message><item><label></item></message>\n",
+        "    Examples:\n",
+        "      | label  |\n",
+        "      | apples |\n",
+    ),
+    OutlineExpectation {
+        count: 0,
+        code: None,
+        message_fragment: None,
         diagnostics: &[],
     },
 )]
@@ -110,8 +127,8 @@ fn compute_scenario_outline_diagnostics_for_path(
         diagnostics: &[],
     },
 )]
-#[case::missing_and_surplus(
-    // Step uses <type>, Examples has an extra | unused | column.
+#[case::undeclared_literal_and_surplus(
+    // <type> is literal; | unused | is genuinely surplus.
     concat!(
         "Feature: test\n",
         "  Scenario Outline: outline\n",
@@ -120,21 +137,14 @@ fn compute_scenario_outline_diagnostics_for_path(
         "      | count | unused |\n",
         "      | 5     | value  |\n",
     ),
-    // Both missing (type) and surplus (unused).
     OutlineExpectation {
-        count: 2,
-        code: None,
-        message_fragment: None,
-        diagnostics: &[
-            ExpectedDiagnostic {
-                code: CODE_EXAMPLE_COLUMN_MISSING,
-                message_fragment: "type",
-            },
-            ExpectedDiagnostic {
-                code: CODE_EXAMPLE_COLUMN_SURPLUS,
-                message_fragment: "unused",
-            },
-        ],
+        count: 1,
+        code: Some(CODE_EXAMPLE_COLUMN_SURPLUS),
+        message_fragment: Some("unused"),
+        diagnostics: &[ExpectedDiagnostic {
+            code: CODE_EXAMPLE_COLUMN_SURPLUS,
+            message_fragment: "unused",
+        }],
     },
 )]
 fn scenario_outline_column_validation(

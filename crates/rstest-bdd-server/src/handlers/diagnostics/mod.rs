@@ -11,8 +11,7 @@
 //!   the function has step arguments.
 //! - **Table/docstring expectation mismatches**: Feature steps with tables or docstrings that don't
 //!   match what the Rust implementation expects.
-//! - **Scenario outline column mismatches**: Scenario outlines with placeholders that don't match
-//!   the Examples table columns.
+//! - **Surplus scenario outline columns**: Examples columns that no step content references.
 
 mod compute;
 mod placeholder;
@@ -52,9 +51,6 @@ const CODE_DOCSTRING_EXPECTED: &str = "docstring-expected";
 
 /// Diagnostic code for feature providing a docstring but step doesn't expect one.
 const CODE_DOCSTRING_NOT_EXPECTED: &str = "docstring-not-expected";
-
-/// Diagnostic code for scenario outline placeholder with no matching Examples column.
-const CODE_EXAMPLE_COLUMN_MISSING: &str = "example-column-missing";
 
 /// Diagnostic code for Examples column not referenced by any step placeholder.
 const CODE_EXAMPLE_COLUMN_SURPLUS: &str = "example-column-surplus";

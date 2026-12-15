@@ -41,10 +41,7 @@ use crate::{
         tags::TagExpression,
     },
     utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
-    validation::{
-        parameters::process_scenario_outline_examples,
-        placeholder::{ExampleHeaders, validate_step_placeholders},
-    },
+    validation::parameters::process_scenario_outline_examples,
 };
 
 /// The artefacts that flow between the staged `#[scenario]` expansion.
@@ -173,9 +170,10 @@ fn parse_tag_filter(
 
 /// Validate the selected scenario, then expand any outline parameters.
 ///
-/// Outline placeholders are checked before step existence so the more precise
-/// diagnostic wins when both checks would fail. The signature mutation is
-/// limited to adding `#[case]` parameters that mirror the Examples headers.
+/// Undeclared `<name>` references are literal text (ADR-0038), so there is no
+/// placeholder check here: only step existence is validated. The signature
+/// mutation is limited to adding `#[case]` parameters that mirror the Examples
+/// headers.
 ///
 /// # Examples
 ///
@@ -191,11 +189,6 @@ pub(super) fn validate_selected_scenario(
     sig: &mut syn::Signature,
     libraries: Option<&[syn::Path]>,
 ) -> Result<(), TokenStream2> {
-    // Validate placeholder references in scenario outline steps.
-    if let Some(ref ex) = data.examples {
-        validate_step_placeholders(&data.steps, ExampleHeaders::new(&ex.headers))
-            .map_err(syn::Error::into_compile_error)?;
-    }
     validate_steps_compile_time(&data.steps, libraries).map_or(Ok(()), Err)?;
     process_scenario_outline_examples(sig, data.examples.as_ref())?;
     Ok(())

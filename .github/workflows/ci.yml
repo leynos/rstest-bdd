@@ -1252,8 +1252,8 @@ jobs:
             ~/.cargo/git
             tests/fixtures/published-gpui-0-2-2/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock') }}
-          restore-keys: published-gpui-v1-${{ runner.os }}-
+          key: published-gpui-v2-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
+          restore-keys: published-gpui-v2-${{ runner.os }}-
 
       - name: Check published GPUI documentation fixture
         run: make check-published-gpui
@@ -1272,7 +1272,7 @@ jobs:
             ~/.cargo/git
             tests/fixtures/published-gpui-0-2-2/target
             tests/fixtures/published-gpui-e2e/target
-          key: published-gpui-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock') }}
+          key: published-gpui-v2-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tests/fixtures/published-gpui-e2e/rust-toolchain.toml', 'tests/fixtures/published-gpui-0-2-2/Cargo.lock', 'tests/fixtures/published-gpui-e2e/Cargo.lock', 'Cargo.lock', 'crates/*/src/**', 'crates/*/Cargo.toml') }}
 
   # `published-gpui` has a static name, so a skip reports that name as passing,
   # but a required context should never rest on how a skipped job is reported.

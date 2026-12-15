@@ -4928,7 +4928,6 @@ dependencies = [
  "rstest-bdd-policy",
  "rustc_version",
  "syn 3.0.9",
- "thiserror 2.0.21",
  "walkdir",
 ]
 

@@ -95,17 +95,20 @@ same type for readability.
 
 Scenarios follow the simple `Given‑When‑Then` pattern. Support for **Scenario
 Outline** is available, enabling a single scenario to run with multiple sets of
-data from an `Examples` table. A `Background` section defines steps that run
-before each `Scenario` in a feature file, enabling shared setup across
-scenarios. A `Rule` groups related scenarios under one business rule and may
-declare its own `Background` and tags. Advanced constructs such as data tables
-and doc strings provide structured or free‑form arguments to steps.
+data from an `Examples` table. Within an outline, only a `<name>` token whose
+interior exactly matches a declared Examples header is substituted. Other
+angle-bracket text—XML or HTML markup, attributes, and generic-type-like
+text—reaches the step unchanged, so payloads do not need escaping. A
+`Background` section defines steps that run before each `Scenario` in a feature
+file, enabling shared setup across scenarios. A `Rule` groups related scenarios
+under one business rule and may declare its own `Background` and tags. Advanced
+constructs such as data tables and doc strings provide structured or free‑form
+arguments to steps.
 
-In a Scenario Outline, each `<placeholder>` in step text, doc strings, and data
-table cells is replaced by the value in the matching `Examples` column. Values
-are inserted once and never rescanned, so a value that itself looks like a
-placeholder, such as `<none>`, reaches the step verbatim. A placeholder that
-names no `Examples` column is a compile error.
+In a Scenario Outline, each declared `<placeholder>` in step text, doc strings,
+and data table cells is replaced by the value in the matching `Examples`
+column. Values are inserted once and never rescanned, so a value that itself
+looks like a placeholder, such as `<none>`, reaches the step verbatim.
 
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
@@ -4645,23 +4648,28 @@ offending attributes is omitted.
   provides a doc string but the matching Rust implementation does not expect
   one, a warning diagnostic is published on the doc string in the feature file.
 
-- **Missing Examples column** (`example-column-missing`): When a step in a
-  Scenario Outline uses a placeholder (e.g., `<count>`) that has no matching
-  column header in the Examples table, a warning diagnostic is published on the
-  step that references the undefined placeholder. The message lists the
-  available columns to help identify typos or missing data.
-
 - **Surplus Examples column** (`example-column-surplus`): When an Examples
   table includes a column header that is not referenced by any `<placeholder>`
   in the Scenario Outline's steps, a warning diagnostic is published on the
   unused column header. This helps identify redundant data in the Examples
   table that may indicate a copy-paste error or an incomplete refactoring.
 
+There is no diagnostic for an undeclared angle-bracket reference. Literal
+angle-bracket text is valid outline content, so
+`<message><item>apples</item></message>`, `<item id="<id>">`, and
+`Vec<HashMap<String>>` are all passed through unchanged unless their tokens
+exactly name a declared Examples header. Check the spelling of an Examples
+header when an expected reference stays literal.
+
+A declared header wins over markup: if an Examples header is named `item`, a
+literal `<item>` tag spells the same token and is substituted. Choose header
+names that do not collide with the payload's angle-bracket text.
+
 Diagnostics are updated incrementally:
 
 - Saving a `.feature` file recomputes diagnostics for that file, including
-  unimplemented steps, table/docstring expectation mismatches, and scenario
-  outline column mismatches.
+  unimplemented steps, table/docstring expectation mismatches, and surplus
+  scenario outline columns.
 - Saving a `.rs` file recomputes diagnostics for all feature files (since new
   or removed step definitions may affect which steps are implemented) and
   checks for unused definitions and placeholder count mismatches in the saved

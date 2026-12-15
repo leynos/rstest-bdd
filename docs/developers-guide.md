@@ -3524,10 +3524,11 @@ belongs in one of these helpers rather than in a shape function.
   `quote!` block.
 - **Composition rules.** `step_to_tokens` takes `None` for a regular scenario,
   which uses the parsed step verbatim, and `Some(&SubstitutionContext)` for an
-  outline row, which substitutes placeholders first. The two assembly paths
-  differ only in their step processing, their case attributes, and whether the
-  signature gains the hidden `#[case] __rstest_bdd_case_idx: usize` parameter;
-  the item envelope and its attribute order are fixed by `emit_scenario_test`.
+  outline row, which substitutes declared Examples references first. The two
+  assembly paths differ only in their step processing, their case attributes,
+  and whether the signature gains the hidden
+  `#[case] __rstest_bdd_case_idx: usize` parameter; the item envelope and its
+  attribute order are fixed by `emit_scenario_test`.
 
 The shapes are pinned by
 `crates/rstest-bdd-macros/src/codegen/scenario/tests/step_tokens.rs` (the
@@ -3571,6 +3572,25 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   same `OutlineRow::as_case` iterator, so the hidden `__rstest_bdd_case_idx`
   index and the step array refer to the same row after the empty-row exclusion;
   keep both call sites on that one iterator.
+
+### Scenario Outline reference matching
+
+`rstest_bdd_patterns::find_outline_placeholders` in
+`crates/rstest-bdd-patterns/src/outline.rs` is the single source of truth for
+which `<name>` tokens a Scenario Outline substitutes. It returns byte ranges
+and header indices for tokens whose interior exactly equals a declared Examples
+header; every other angle-bracket sequence is literal text. Its scope is
+outline content only: Rust step-definition captures use the `{name}` grammar in
+the same crate and have a different contract, so do not route step-pattern
+parsing through this matcher.
+
+The macro renderer in
+`crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` copies the
+source spans between matches and appends the matched row values once. Never
+rescan rendered output: a value such as `<second>` must reach the step
+verbatim. The language server's `scenario_outline` diagnostics call the same
+matcher to decide which declared headers are surplus, which keeps editor
+warnings and macro behaviour aligned.
 
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
