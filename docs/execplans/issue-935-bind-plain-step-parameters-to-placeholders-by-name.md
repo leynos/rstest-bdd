@@ -129,10 +129,16 @@ and is the right place to record the matching rule for plain parameters.
       hint selection). The first attempt failed to compile because two step
       patterns were equally specific; giving the explicit-`from` step distinct
       wording resolved it.
-- [ ] 2026-12-14: run the commit gates (`make check-fmt`, `make lint`,
-      `make test`, `make markdownlint`, `make nixie`).
-- [ ] 2026-12-14: request CodeRabbit review and clear concerns.
-- [ ] 2026-12-14: push the branch and open a draft pull request, then merge.
+- [x] 2026-12-15: rebased onto `origin/main` again (4 further commits) and
+      resolved the `docs/CHANGELOG.md` conflict by keeping both entries.
+- [x] 2026-12-15: `make check-fmt` passes after one mdtablefix reflow of this
+      plan.
+- [ ] 2026-12-15: run `make lint` (queued behind a deep shared admission
+      backlog), then `make test`, `make markdownlint`, and `make nixie`.
+- [x] 2026-12-15: pushed the branch and opened draft pull request
+      [#1091](https://github.com/leynos/rstest-bdd/pull/1091).
+- [ ] 2026-12-15: request CodeRabbit review and clear concerns.
+- [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
 ## Surprises & discoveries
 
