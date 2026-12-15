@@ -41,6 +41,16 @@ const KILL_BOUND: Duration = Duration::from_secs(20);
 const STOP_BOUND: Duration = Duration::from_secs(10);
 /// Interval between liveness probes.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Upper bound on how long a successful leader's call may take to return.
+///
+/// The runner drains a successful child's output until EOF or `DRAIN_GRACE`
+/// (2 s) after the exit, so a completed call returns within that grace plus
+/// process-startup and scheduling margin. This ceiling keeps the test honest
+/// about the drain bound instead of accepting any return below the 30 s
+/// descendant lifetime: a mutant that raised the grace to tens of seconds
+/// would fail here. It is deliberately far below `HELPER_LIFETIME` and the
+/// killed-child `KILL_BOUND`, either of which a hang would approach.
+const DRAIN_RETURN_BOUND: Duration = Duration::from_secs(10);
 /// How long the helper and its descendant would live if nothing killed them.
 const HELPER_LIFETIME: Duration = Duration::from_secs(120);
 /// How long a successful leader's descendant is left running before cleanup.
@@ -94,8 +104,8 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
 /// would wait for its 30 s descendant and the call would be reported as a
 /// timeout. Completion must instead be the leader's own exit, bounded only by
 /// the drain grace period, so the assertions are: `Ok`, a success status, the
-/// output written before the exit, and an elapsed time far below the
-/// descendant's lifetime.
+/// output written before the exit, and an elapsed time within
+/// [`DRAIN_RETURN_BOUND`], well below the descendant's lifetime.
 #[test]
 fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant() -> io::Result<()>
 {
@@ -128,7 +138,7 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
         "output written before the exit must be captured: {captured:?}"
     );
     assert!(
-        elapsed < Duration::from_secs(20),
+        elapsed < DRAIN_RETURN_BOUND,
         "the call must return after the drain grace period, not when the descendant exits: \
          {elapsed:?}"
     );
