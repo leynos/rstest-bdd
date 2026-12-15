@@ -3204,7 +3204,7 @@ empties. Three mechanisms keep those facts apart.
 - Tree termination runs only on the timeout path: `start_kill` signals the Unix
   process group or terminates the Windows job object, and the adapter polls the
   leader for at most `REAP_BOUND`.
-- Output collection has its own bound, `DRAIN_GRACE`, from
+- Output collection has a separate bound, `DRAIN_GRACE`, described under
   [a bound must bound its own bookkeeping](#a-bound-must-bound-its-own-bookkeeping).
   A descendant that keeps a pipe write end open delays the call by that grace
   period and no longer.

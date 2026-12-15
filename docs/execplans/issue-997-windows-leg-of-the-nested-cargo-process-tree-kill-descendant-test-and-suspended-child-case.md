@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-997-windows-leg-of-the-nested-cargo-process-tree-kill-descendant-test-and-suspended-child-case`
@@ -249,13 +249,16 @@ lines are additions minus deletions.
   job-assignment failure. `11.0.0` is out of scope: it bumps MSRV and adds
   wrappers this crate does not need. Date/Author: 2026-12-08, agent, following
   the issue's coding plan.
-- D2. Decision: completion is the leader's exit; the adapter calls the
-  wrapper's `try_wait` for its bookkeeping and then asks the leader's inner
-  child for its status. Rationale: this preserves the bounded-wait guarantee on
-  every platform and keeps the Unix success-with-lingering-descendant behaviour
-  that pull request 996 proved. The alternative — trusting the wrapper's
-  `try_wait` — would regress Windows to "wait for the job to empty".
-  Date/Author: 2026-12-08, agent.
+- D2. Decision: completion is the leader's exit. `Spawned::try_wait` is a pure
+  query over the leader's inner child, and the Windows job-notification drain
+  is a separate command (`drain_job_notifications`) that the polling caller
+  runs and whose failure it logs rather than treating as a command failure.
+  Rationale: this preserves the bounded-wait guarantee on every platform and
+  keeps the Unix success-with-lingering-descendant behaviour that pull request
+  996 proved, while keeping a read API free of hidden writes and discarded
+  errors. The alternative — trusting the wrapper's `try_wait` — would regress
+  Windows to "wait for the job to empty". Date/Author: 2026-12-08; revised
+  2026-12-13 to record the drain split.
 - D3. Decision: the Windows descendant test spawns the current test binary in a
   helper role, following
   `crates/rstest-bdd/tests/trybuild_macros/scoped_child.rs`, rather than
@@ -497,11 +500,15 @@ Give it a comment that names the suspended-child cleanup as the reason for the
 floor. Run `cargo update -p process-wrap --precise 10.0.2` and inspect the
 lockfile diff.
 
-In `crates/rstest-bdd-harness/src/nested_cargo/bounded/tree.rs`, change
-`Spawned::try_wait` to call the wrapper's `try_wait` for bookkeeping and then
-return the leader's status from `inner_mut().try_wait()`. Change the reap poll
-in `Spawned::terminate` to poll the leader through `inner_mut()`. Document both
-choices in the module and method docs, including the 10.0.2 completion change.
+In `crates/rstest-bdd-harness/src/nested_cargo/bounded/tree.rs`, make
+`Spawned::try_wait` a pure query returning the leader's status from
+`inner_mut().try_wait()`. Put the Windows job-notification bookkeeping in a
+separate `#[cfg(windows)]` command, `drain_job_notifications`, that returns its
+error; `wait_bounded` calls it under
+`#[cfg(all(windows, feature = "nested-cargo-process-tree"))]` and logs a
+failure rather than failing the command. Change the reap poll in
+`Spawned::terminate` to poll the leader through `inner_mut()`. Document each
+choice in the module and method docs, including the 10.0.2 completion change.
 
 Acceptance: `cargo nextest run -p rstest-bdd-harness --test nested_cargo_env`
 passes with the Unix tests unchanged, and

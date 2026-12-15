@@ -146,27 +146,37 @@ enum Outcome {
     Failed(io::Error),
 }
 
+/// Drain the Windows job-notification queue, reporting only a warning.
+///
+/// Bookkeeping that cannot be kept up to date is not a child failure: ending a
+/// healthy build over a notification-port hiccup would be worse than a bounded
+/// queue, so the error is logged and the wait continues. The drain exists only
+/// on the tree-kill `Spawned`, which is feature-gated, so this whole unit is
+/// absent from a Windows build without the feature; that build uses
+/// `plain::Spawned`, which has no job object.
+#[cfg(all(windows, feature = "nested-cargo-process-tree"))]
+fn drain_notifications_logging_failure(child: &mut Spawned) {
+    if let Err(err) = child.drain_job_notifications() {
+        tracing::warn!(
+            error = %err,
+            "nested cargo could not drain its job notifications; continuing to poll"
+        );
+    }
+}
+
+/// No queue exists without Windows jobs; the loop's call is compiled out.
+#[cfg(not(all(windows, feature = "nested-cargo-process-tree")))]
+fn drain_notifications_logging_failure(_child: &mut Spawned) {}
+
 /// Poll the child until it exits, the deadline passes, or waiting fails.
 ///
 /// Each iteration drains the platform's job-notification queue before asking
-/// the leader whether it has exited. A drain failure means bookkeeping could
-/// not be kept up to date, not that the child failed: it is reported as a
-/// warning and the wait continues, because ending a healthy build over a
-/// notification-port hiccup would be worse than a bounded queue.
+/// the leader whether it has exited. A drain failure is reported as a warning
+/// and the wait continues; see [`drain_notifications_logging_failure`].
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     loop {
-        // The drain exists only on the tree-kill `Spawned`, which is itself
-        // feature-gated, so the call site needs both conditions. A build
-        // without the feature uses `plain::Spawned`, which has no job object
-        // and therefore no queue.
-        #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
-        if let Err(err) = child.drain_job_notifications() {
-            tracing::warn!(
-                error = %err,
-                "nested cargo could not drain its job notifications; continuing to poll"
-            );
-        }
+        drain_notifications_logging_failure(child);
         match child.try_wait() {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {
