@@ -1,8 +1,8 @@
 //! Scenario skip eligibility.
 //!
-//! `scenario_allows_skip` is the boundary's `@allow_skipped` decision. It lives
-//! apart from the assembly path so callers that only need the tag rule do not
-//! depend on code generation.
+//! `scenario_allows_skip` reads the inherited tags for the `@allow_skipped`
+//! marker. Outline substitution no longer lives here: the header-aware check
+//! in `mod.rs` decides whether an outline needs the substitution path.
 
 /// Determine whether inherited scenario tags permit skipping the scenario.
 pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
