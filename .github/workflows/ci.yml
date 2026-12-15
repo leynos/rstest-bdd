@@ -86,6 +86,7 @@ jobs:
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      PUPPETEER_BROWSERS_VERSION: '2.10.10'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -583,7 +584,11 @@ jobs:
         run: |
           set -euxo pipefail
           bun install --no-progress --global "@mermaid-js/mermaid-cli@${MERMAID_CLI_VERSION}"
-          bun x @puppeteer/browsers browsers install chrome-headless-shell
+          # `install <browser>` is the CLI both 2.x and 3.x accept. The older
+          # `browsers install` form passed the executable name as a positional,
+          # which 2.x ignored and 3.x reports as `Unknown commands: browsers,
+          # chrome-headless-shell`; pinning the package keeps that ABI fixed.
+          bun x "@puppeteer/browsers@${PUPPETEER_BROWSERS_VERSION}" install chrome-headless-shell
           mmdc --version
 
       - name: Install Nixie
