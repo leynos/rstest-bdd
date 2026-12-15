@@ -290,6 +290,6 @@ fn attributes_spellings_are_accepted_only_for_their_binding_kind(
     assert_eq!(
         parse_binding_arguments(&tokens, kind).is_ok(),
         should_succeed,
-        "the {kind:?} binding must treat `attributes` this way: {arguments}"
+        "the binding must treat `attributes` this way: {arguments}"
     );
 }
