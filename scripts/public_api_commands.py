@@ -20,6 +20,7 @@ import os
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argv, never shell text.
 import tomllib
+import typing as typ
 from pathlib import Path
 
 CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
@@ -177,7 +178,7 @@ def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ..
     return tuple(feature.strip() for feature in value)
 
 
-def _is_feature_list(value: object) -> bool:
+def _is_feature_list(value: object) -> typ.TypeGuard[list[str]]:
     """Return whether *value* is a list of non-empty feature-name strings."""
     if not isinstance(value, list):
         return False
@@ -229,23 +230,33 @@ class PublicApiInvocation:
         return (*self.base_argv(), "diff", self.configuration.published_version)
 
 
-@dataclasses.dataclass(frozen=True)
 class CommandError(Exception):
-    """A `cargo public-api` invocation failed, either at start or by exit."""
+    """A `cargo public-api` invocation failed, either at start or by exit.
 
-    mode: str
-    argv: tuple[str, ...]
-    returncode: int | None
-    stderr: str
+    This is a plain exception, not a dataclass: Python assigns `__traceback__`
+    and `__context__` on the instance when it raises the exception, which a
+    frozen dataclass forbids. The fields are set in `__init__` instead.
+    """
 
-    def __post_init__(self) -> None:
-        """Give the exception a printable message and argument tuple."""
+    def __init__(
+        self,
+        *,
+        mode: str,
+        argv: tuple[str, ...],
+        returncode: int | None,
+        stderr: str,
+    ) -> None:
+        """Record the operation, its argv, the exit status, and standard error."""
         outcome = (
             "could not be started"
-            if self.returncode is None
-            else f"failed with exit {self.returncode}"
+            if returncode is None
+            else f"failed with exit {returncode}"
         )
-        Exception.__init__(self, f"{self.mode} command {outcome}: {self.command}")
+        super().__init__(f"{mode} command {outcome}: {' '.join(argv)}")
+        self.mode = mode
+        self.argv = argv
+        self.returncode = returncode
+        self.stderr = stderr
 
     @property
     def command(self) -> str:
