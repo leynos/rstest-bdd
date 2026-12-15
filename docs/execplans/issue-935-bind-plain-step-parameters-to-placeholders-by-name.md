@@ -154,7 +154,11 @@ and is the right place to record the matching rule for plain parameters.
       CodeScene passes on the deduplicated head.
 - [x] 2026-12-15: every CI lane then failed Clippy on an unused `bind_args`
       import and an elidable lifetime in the test helper; drop the import and
-      elide the lifetime.
+      elide the lifetime. Both Windows lanes then pass.
+- [x] 2026-12-15: the Linux lane's `make lint` runs the Whitaker suite, which
+      flagged `bind_arguments` for `bumpy_road_function`: the added
+      `placeholder` field deepened the `Arg::Step` match arm. Extract the arm
+      into `bind_step_arg` so the match holds one flat call per variant.
 - [ ] 2026-12-15: request CodeRabbit review and clear concerns.
 - [ ] 2026-12-15: merge pull request #1091 once required checks are green.
 
