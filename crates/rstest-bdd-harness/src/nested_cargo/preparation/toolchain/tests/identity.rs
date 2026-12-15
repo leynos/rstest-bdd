@@ -13,9 +13,13 @@ fn the_toolchain_probe_keeps_the_complete_verbose_output() {
     // hashes the complete `-vV` output for its own fingerprint, so every line
     // must be kept: dropping a line such as an LLVM version would let a
     // replacement Cargo notices leave the stamp matching.
-    let complete = "cargo 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: \
-                    1234abcd\nhost: x86_64-unknown-linux-gnu\ncargo-features: \
-                    some-unstable-flag\n";
+    let complete = concat!(
+        "cargo 1.88.0 (1234abcd 2025-06-01)\n",
+        "release: 1.88.0\n",
+        "commit-hash: 1234abcd\n",
+        "host: x86_64-unknown-linux-gnu\n",
+        "cargo-features: some-unstable-flag\n"
+    );
     let identity = identity_from(CARGO, PROBE_OK, complete)
         .expect("a complete probe identifies the toolchain");
     assert_eq!(
@@ -30,8 +34,12 @@ fn the_compiler_probe_is_identified_by_its_own_program() {
     // is which program a failure names. A message that said `cargo` for a
     // compiler failure would send a reader to the wrong binary when the
     // compiler path was the one that was wrong.
-    let complete = "rustc 1.88.0 (1234abcd 2025-06-01)\nrelease: 1.88.0\ncommit-hash: \
-                    1234abcd\nhost: x86_64-unknown-linux-gnu\n";
+    let complete = concat!(
+        "rustc 1.88.0 (1234abcd 2025-06-01)\n",
+        "release: 1.88.0\n",
+        "commit-hash: 1234abcd\n",
+        "host: x86_64-unknown-linux-gnu\n"
+    );
     let identity = identity_from(COMPILER, PROBE_OK, complete)
         .expect("a complete compiler probe identifies the compiler");
     assert_eq!(
@@ -48,15 +56,19 @@ fn a_change_outside_the_three_identity_fields_changes_the_identity() {
     let one = identity_from(
         COMPILER,
         PROBE_OK,
-        "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: host\nLLVM version: \
-         18.1.8\n",
+        concat!(
+            "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\n",
+            "host: host\nLLVM version: 18.1.8\n"
+        ),
     )
     .expect("the first compiler output is usable");
     let other = identity_from(
         COMPILER,
         PROBE_OK,
-        "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\nhost: host\nLLVM version: \
-         19.1.0\n",
+        concat!(
+            "rustc 1.88.0\nrelease: 1.88.0\ncommit-hash: 1234abcd\n",
+            "host: host\nLLVM version: 19.1.0\n"
+        ),
     )
     .expect("the second compiler output is usable");
 

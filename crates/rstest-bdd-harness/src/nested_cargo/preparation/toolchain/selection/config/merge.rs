@@ -82,11 +82,20 @@ impl MergedConfiguration {
     /// As [`config_entry_in`] and [`merge_env_value`].
     fn add(&mut self, config: &Path) -> io::Result<()> {
         let ConfigEntry { rustc, environment } = config_entry_in(config)?;
-        if let Some(configured) = rustc
-            && self.compiler.is_none()
+        // Only the winning value is type-checked. Cargo merges the hierarchy
+        // before it reads `build.rustc`, so a boolean in a farther file that a
+        // nearer string overrides never reaches the deserializer.
+        if self.compiler.is_none()
+            && let Some(configured) = rustc
         {
+            let configured = configured.as_str().ok_or_else(|| {
+                invalid_data(format!(
+                    "`build.rustc` in Cargo configuration {} must be a string",
+                    config.display()
+                ))
+            })?;
             self.compiler = Some(resolve_config_compiler_path(
-                &configured,
+                configured.as_ref(),
                 config_anchor(config),
             ));
         }

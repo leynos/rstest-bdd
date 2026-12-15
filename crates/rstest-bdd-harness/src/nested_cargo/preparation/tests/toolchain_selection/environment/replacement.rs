@@ -132,11 +132,13 @@ fn a_replacement_is_seen_only_through_the_forced_value() -> io::Result<()> {
     // `child` for the child's value, so only the forced path changes.
     write_script(
         &compiler,
-        "if [ \"$RSTEST_BDD_PROBE\" = \"file\" ]; then\n  \
-         printf 'release: file-v2\\ncommit-hash: env\\nhost: host\\n'\n\
-         else\n  \
-         printf 'release: %s\\ncommit-hash: env\\nhost: host\\n' \"$RSTEST_BDD_PROBE\"\n\
-         fi",
+        concat!(
+            "if [ \"$RSTEST_BDD_PROBE\" = \"file\" ]; then\n",
+            "  printf 'release: file-v2\\ncommit-hash: env\\nhost: host\\n'\n",
+            "else\n",
+            "  printf 'release: %s\\ncommit-hash: env\\nhost: host\\n' \"$RSTEST_BDD_PROBE\"\n",
+            "fi"
+        ),
     )?;
     assert_eq!(
         admit(&family, true)?,

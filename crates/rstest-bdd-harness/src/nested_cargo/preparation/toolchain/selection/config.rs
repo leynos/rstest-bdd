@@ -100,7 +100,12 @@ pub(super) fn configuration(
 /// What one configuration file contributes.
 struct ConfigEntry {
     /// The `build.rustc` value, if the file sets one.
-    rustc: Option<OsString>,
+    ///
+    /// The TOML value is kept uninterpreted, like the `[env]` table: Cargo
+    /// merges the whole hierarchy before it reads a key, so only the value
+    /// that wins the merge is type-checked. A boolean in a farther file that
+    /// a nearer string overrides is therefore not an error.
+    rustc: Option<toml::Value>,
     /// The `[env]` table as written.
     ///
     /// The entries stay uninterpreted because Cargo merges configuration
@@ -130,21 +135,24 @@ fn config_entry_in(config: &Path) -> io::Result<ConfigEntry> {
             ),
         )
     })?;
+    // The parser attaches the offending source line to many errors, and a
+    // configuration may hold a credential. Keep the category and the span but
+    // never the text: `message()` is the category alone.
     let document: toml::Value = toml::from_str(&text).map_err(|error| {
+        let span = error
+            .span()
+            .map(|span| format!(" at bytes {}..{}", span.start, span.end))
+            .unwrap_or_default();
         invalid_data(format!(
-            "cannot parse Cargo configuration {}: {error}",
-            config.display()
+            "cannot parse Cargo configuration {}{span}: {}",
+            config.display(),
+            error.message()
         ))
     })?;
-    let rustc = match document.get("build").and_then(|build| build.get("rustc")) {
-        None => None,
-        Some(value) => Some(OsString::from(value.as_str().ok_or_else(|| {
-            invalid_data(format!(
-                "`build.rustc` in Cargo configuration {} must be a string",
-                config.display()
-            ))
-        })?)),
-    };
+    let rustc = document
+        .get("build")
+        .and_then(|build| build.get("rustc"))
+        .cloned();
     let environment = match document.get("env") {
         None => None,
         Some(value) => Some(
@@ -179,6 +187,23 @@ fn child_cargo_home(
     environment: &NestedCargoEnv,
     working_directory: &Path,
 ) -> io::Result<Option<PathBuf>> {
+    child_cargo_home_with(environment, working_directory, parent_home)
+}
+
+/// [`child_cargo_home`] with the parent's home lookup supplied.
+///
+/// The lookup is a parameter so the fallback branch is reachable from a test
+/// without touching the process environment, as the repository's
+/// environment-injection rule requires.
+///
+/// # Errors
+///
+/// As [`child_cargo_home`].
+pub(super) fn child_cargo_home_with(
+    environment: &NestedCargoEnv,
+    working_directory: &Path,
+    parent_home: impl FnOnce() -> Option<ParentHome>,
+) -> io::Result<Option<PathBuf>> {
     if let Some(explicit) = environment
         .get_environment_key(CARGO_HOME_KEY)
         .filter(|value| !value.is_empty())
@@ -189,7 +214,40 @@ fn child_cargo_home(
             || None,
         ));
     }
-    Ok(child_home(environment)?.map(|home| home.join(".cargo")))
+    Ok(child_home(environment, parent_home)?.map(|home| home.join(".cargo")))
+}
+
+/// What this process can establish about the child's omitted home.
+///
+/// The three cases must stay distinct. A parent that merely *has* a home
+/// variable cannot stand in for the child: on Unix the two may be different
+/// accounts, so the resolution refuses. Only a parent with no home variable at
+/// all resolves the same passwd entry the child would, and on Windows the
+/// profile is authoritative.
+#[derive(Debug)]
+pub(super) enum ParentHome {
+    /// This process has a home variable the child does not receive.
+    Named,
+    /// The home the child's own account entry would resolve to.
+    Account(PathBuf),
+}
+
+/// What this process's own environment says about the child's omitted home.
+///
+/// A seam, so the branch is reachable from a test without touching the process
+/// environment.
+#[cfg(not(windows))]
+fn parent_home() -> Option<ParentHome> {
+    if std::env::var_os(HOME_KEY).is_some() {
+        return Some(ParentHome::Named);
+    }
+    std::env::home_dir().map(ParentHome::Account)
+}
+
+/// See the Unix variant; Windows treats its profile as authoritative.
+#[cfg(windows)]
+fn parent_home() -> Option<ParentHome> {
+    std::env::var_os(HOME_KEY).map(|home| ParentHome::Account(PathBuf::from(home)))
 }
 
 /// The home directory the nested build reads.
@@ -212,7 +270,10 @@ fn child_cargo_home(
 /// and this process cannot establish the same one, naming the variables the
 /// environment must supply.
 #[cfg(windows)]
-fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
+fn child_home(
+    environment: &NestedCargoEnv,
+    _parent_home: impl FnOnce() -> Option<ParentHome>,
+) -> io::Result<Option<PathBuf>> {
     match environment.get_environment_key(HOME_KEY) {
         Some(home) if !home.is_empty() => Ok(Some(PathBuf::from(home))),
         _ => Err(io::Error::new(
@@ -232,12 +293,16 @@ fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
 ///
 /// As the Windows variant.
 #[cfg(not(windows))]
-fn child_home(environment: &NestedCargoEnv) -> io::Result<Option<PathBuf>> {
+fn child_home(
+    environment: &NestedCargoEnv,
+    parent_home: impl FnOnce() -> Option<ParentHome>,
+) -> io::Result<Option<PathBuf>> {
     if let Some(home) = environment.get_environment_key(HOME_KEY) {
         return Ok(Some(PathBuf::from(home)));
     }
-    if std::env::var_os(HOME_KEY).is_none() {
-        return Ok(std::env::home_dir());
+    match parent_home() {
+        Some(ParentHome::Account(home)) => return Ok(Some(home)),
+        Some(ParentHome::Named) | None => {}
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,
