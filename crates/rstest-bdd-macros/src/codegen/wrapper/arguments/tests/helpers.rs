@@ -28,17 +28,34 @@ pub fn generate_step_parse_with_hint(ty: syn::Type, hint: Option<String>) -> Str
 
     let arg = Arg::Step {
         pat: parse_quote!(name),
+        placeholder: String::from("name"),
         ty,
     };
     let bindings = build_bindings(1);
     let args = bind_args(&[&arg], &bindings);
     let captures = vec![quote! { captures.get(0).map(|m| m.as_str()) }];
+    let names = vec![syn::LitStr::new("name", proc_macro2::Span::call_site())];
     let hints = vec![hint];
 
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
-
-    let [token] = tokens.as_slice() else {
-        panic!("expected exactly one token stream, got {}", tokens.len());
+    let Ok(tokens) = gen_step_parses(
+        StepArgSources {
+            args: &args,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &names,
+            hints: &hints,
+            meta,
+        },
+    ) else {
+        panic!("single-argument parse should generate");
+    };
+    // One argument produces one parse, and one quote-strip decision.
+    let [token] = tokens.step_arg_parses.as_slice() else {
+        panic!(
+            "expected exactly one token stream, got {}",
+            tokens.step_arg_parses.len()
+        );
     };
     token.to_string()
 }
@@ -53,6 +70,7 @@ pub fn build_arguments() -> Vec<Arg> {
         },
         Arg::Step {
             pat: parse_quote!(count),
+            placeholder: String::from("count"),
             ty: parse_quote!(usize),
         },
         Arg::DataTable {
@@ -125,4 +143,68 @@ pub fn bind_args<'a>(args: &[&'a Arg], bindings: &'a [syn::Ident]) -> Vec<BoundS
         };
         BoundStepArg { arg: step, binding }
     })
+}
+
+/// Parallel pattern metadata, one entry per placeholder occurrence.
+///
+/// Tests that exercise name-based selection build names and hints together so
+/// the two slices cannot drift out of alignment.
+pub struct PlaceholderPattern {
+    /// Placeholder names in pattern order.
+    pub names: Vec<syn::LitStr>,
+    /// Optional hints, aligned with `names`.
+    pub hints: Vec<Option<String>>,
+}
+
+impl PlaceholderPattern {
+    /// Build metadata from `(name, hint)` pairs in pattern order.
+    pub fn new(entries: &[(&str, Option<&str>)]) -> Self {
+        let span = proc_macro2::Span::call_site();
+        Self {
+            names: entries
+                .iter()
+                .map(|(name, _)| syn::LitStr::new(name, span))
+                .collect(),
+            hints: entries
+                .iter()
+                .map(|(_, hint)| hint.map(ToString::to_string))
+                .collect(),
+        }
+    }
+}
+
+/// One capture accessor per placeholder occurrence, in pattern order.
+pub fn capture_accessors(count: usize) -> Vec<proc_macro2::TokenStream> {
+    (0..count)
+        .map(|idx| quote! { captures.get(#idx).map(|m| m.as_str()) })
+        .collect()
+}
+
+/// Run `gen_step_parses` over declared step arguments and a pattern.
+///
+/// `args` and `bindings` run in declaration order; `pattern` runs in pattern
+/// order. Returns the per-argument parsers plus the quote-stripping flag.
+pub fn parse_declared_args(
+    args: &[&Arg],
+    pattern: &PlaceholderPattern,
+    ident: &syn::Ident,
+    meta_pattern: &syn::LitStr,
+) -> StepArgParseResult {
+    let bindings = build_bindings(args.len());
+    let bound = bind_args(args, &bindings);
+    let captures = capture_accessors(pattern.names.len());
+    let Ok(parsed) = gen_step_parses(
+        StepArgSources {
+            args: &bound,
+            captures: &captures,
+        },
+        PlaceholderMetadata {
+            names: &pattern.names,
+            hints: &pattern.hints,
+            meta: sample_meta(meta_pattern, ident),
+        },
+    ) else {
+        panic!("step argument parse should generate");
+    };
+    parsed
 }

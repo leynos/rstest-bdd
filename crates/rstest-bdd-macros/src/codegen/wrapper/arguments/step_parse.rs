@@ -149,7 +149,7 @@ fn gen_parsed_type_binding(
 
 /// Context for parsing a single step argument from a regex capture.
 #[derive(Copy, Clone)]
-pub(super) struct ArgParseContext<'a> {
+pub(crate) struct ArgParseContext<'a> {
     /// The argument being parsed.
     pub(super) arg: StepArg<'a>,
     /// Wrapper-local binding name for the argument.
@@ -171,7 +171,7 @@ pub(super) struct ArgParseContext<'a> {
 ///
 /// Returns the generated [`TokenStream2`] for declaring and initializing the
 /// argument variable.
-pub(super) fn gen_single_step_parse(ctx: ArgParseContext<'_>, meta: StepMeta<'_>) -> TokenStream2 {
+pub(crate) fn gen_single_step_parse(ctx: ArgParseContext<'_>, meta: StepMeta<'_>) -> TokenStream2 {
     let ArgParseContext {
         arg,
         binding,
@@ -180,7 +180,7 @@ pub(super) fn gen_single_step_parse(ctx: ArgParseContext<'_>, meta: StepMeta<'_>
         hint,
     } = ctx;
     let StepMeta { pattern, ident } = meta;
-    let StepArg { pat, ty } = arg;
+    let StepArg { pat, ty, .. } = arg;
     let raw_ident = format_ident!("__raw{}", idx);
     let missing_cap_err = step_error_tokens(
         &format_ident!("ExecutionError"),

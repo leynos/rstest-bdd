@@ -3367,7 +3367,12 @@ cannot rename an existing feature-level test.
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
 `as_fixture()` and `as_step()` methods expose borrowed, typed views without
 requiring later stages to re-match the enum. `ExtractedArgs` provides the
-corresponding iterators for fixture and step arguments.
+corresponding iterators for fixture and step arguments. An `Arg::Step` records
+the placeholder name claimed during classification; wrapper preparation uses
+that name to select the placeholder's capture position and type hint, while the
+ordered argument list still fixes the call order. `Arg::as_step()` is therefore
+no longer a `const fn`: exposing the claimed placeholder as `&str` derefs an
+owned `String`, and `String::deref` is not a constant operation.
 
 Wrapper-local bindings pair those views with generated identifiers. In
 particular, `BoundFixtureArg` carries a `FixtureArg` and its binding, while
@@ -3384,6 +3389,20 @@ type-specific: `bind_args` calls `Arg::as_step()` and builds `BoundStepArg`,
 while `bind_fixture_args` calls `Arg::as_fixture()` and builds
 `BoundFixtureArg`. Their separate panic messages are part of the focused test
 diagnostics and should remain at those type-specific boundaries.
+
+Two modules split the step-argument parsing out of `arguments/mod.rs`. The
+`arguments::placeholder_binding` module owns `PlaceholderSite` and
+`resolve_site`; `resolve_site` turns a claimed placeholder name into its
+capture index and type hint by a borrowed search over the pattern-ordered
+names, so declaration order never selects a capture. The
+`arguments::step_arg_parses` module owns parse generation through
+`StepArgSources`, `PlaceholderMetadata`, `StepArgParseInputs`,
+`StepArgParseResult`, `build_step_arg_parses` and `gen_step_parses`; it reports
+errors for an unresolved claimed placeholder, a missing capture, and excess
+arguments. To let `step_arg_parses` reuse the single-argument emitter,
+`step_parse.rs` now exposes `ArgParseContext` and `gen_single_step_parse` at
+`pub(crate)` rather than `pub(super)`; keep that visibility only as wide as the
+sibling-module reuse requires.
 
 Generated wrappers must also submit typed fixture requirement metadata for
 runtime missing-fixture diagnostics. Keep `Step::fixtures` as the public

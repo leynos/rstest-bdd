@@ -32,10 +32,14 @@ pub enum Arg {
         /// Stores the internal `ty` value.
         ty: syn::Type,
     },
-    /// Represents the internal validation outcome.
+    /// A plain step argument bound to the placeholder it claimed by name.
     Step {
         /// Stores the internal `pat` value.
         pat: syn::Ident,
+        /// The placeholder name claimed during classification. Wrapper
+        /// preparation uses it to select this argument's capture position and
+        /// type hint, so declaration order never picks a capture.
+        placeholder: String,
         /// Stores the internal `ty` value.
         ty: syn::Type,
     },
@@ -74,6 +78,8 @@ pub struct FixtureArg<'a> {
 pub struct StepArg<'a> {
     /// Stores the internal `pat` value.
     pub pat: &'a syn::Ident,
+    /// The placeholder this argument claimed, as recorded by classification.
+    pub placeholder: &'a str,
     /// Stores the internal `ty` value.
     pub ty: &'a syn::Type,
 }
@@ -104,9 +110,20 @@ impl Arg {
     }
 
     /// Provides the internal `fn` operation.
-    pub const fn as_step(&self) -> Option<StepArg<'_>> {
+    ///
+    /// Not `const`: exposing the claimed placeholder as `&str` derefs an owned
+    /// `String`, and `String::deref` is not a constant operation.
+    pub fn as_step(&self) -> Option<StepArg<'_>> {
         match self {
-            Self::Step { pat, ty } => Some(StepArg { pat, ty }),
+            Self::Step {
+                pat,
+                placeholder,
+                ty,
+            } => Some(StepArg {
+                pat,
+                placeholder,
+                ty,
+            }),
             _ => None,
         }
     }
@@ -137,9 +154,14 @@ impl fmt::Debug for Arg {
                 .field("name", name)
                 .field("ty", ty)
                 .finish(),
-            Self::Step { pat, ty } => f
+            Self::Step {
+                pat,
+                placeholder,
+                ty,
+            } => f
                 .debug_struct("Step")
                 .field("pat", pat)
+                .field("placeholder", placeholder)
                 .field("ty", ty)
                 .finish(),
             Self::StepStruct { pat, ty } => f

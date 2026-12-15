@@ -29,36 +29,31 @@ fn gen_step_parses_uses_parse_for_owned_string() {
 fn gen_step_parses_handles_mixed_str_and_parsed_types() {
     let pattern: syn::LitStr = parse_quote!("test {tag} {count}");
     let ident: syn::Ident = parse_quote!(test_step);
-    let meta = sample_meta(&pattern, &ident);
 
     let str_arg = Arg::Step {
         pat: parse_quote!(tag),
+        placeholder: String::from("tag"),
         ty: parse_quote!(&str),
     };
     let usize_arg = Arg::Step {
         pat: parse_quote!(count),
+        placeholder: String::from("count"),
         ty: parse_quote!(usize),
     };
-    let bindings = build_bindings(2);
-    let args = bind_args(&[&str_arg, &usize_arg], &bindings);
-    let captures = vec![
-        quote! { captures.get(0).map(|m| m.as_str()) },
-        quote! { captures.get(1).map(|m| m.as_str()) },
-    ];
+    let metadata = PlaceholderPattern::new(&[("tag", None), ("count", None)]);
 
-    let hints: Vec<Option<String>> = vec![None, None];
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
+    let tokens =
+        parse_declared_args(&[&str_arg, &usize_arg], &metadata, &ident, &pattern).step_arg_parses;
 
-    assert_eq!(tokens.len(), 2, "expected two token streams");
-    #[expect(clippy::indexing_slicing, reason = "length verified above")]
-    let str_code = tokens[0].to_string();
+    let [str_code, usize_code] = tokens.as_slice() else {
+        panic!("expected two parses, got {}", tokens.len());
+    };
+    let str_code = str_code.to_string();
+    let usize_code = usize_code.to_string();
     assert!(
         !str_code.contains("parse"),
         "&str should not use parse(): {str_code}"
     );
-
-    #[expect(clippy::indexing_slicing, reason = "length verified above")]
-    let usize_code = tokens[1].to_string();
     assert!(
         usize_code.contains("parse"),
         "usize should use parse(): {usize_code}"
@@ -104,32 +99,28 @@ fn gen_step_parses_no_quote_strip_without_string_hint() {
 fn gen_step_parses_applies_hints_only_to_matching_arguments() {
     let pattern: syn::LitStr = parse_quote!("test {name} {count}");
     let ident: syn::Ident = parse_quote!(test_step);
-    let meta = sample_meta(&pattern, &ident);
 
     let name_arg = Arg::Step {
         pat: parse_quote!(name),
+        placeholder: String::from("name"),
         ty: parse_quote!(&str),
     };
     let count_arg = Arg::Step {
         pat: parse_quote!(count),
+        placeholder: String::from("count"),
         ty: parse_quote!(usize),
     };
-    let bindings = build_bindings(2);
-    let args = bind_args(&[&name_arg, &count_arg], &bindings);
-    let captures = vec![
-        quote! { captures.get(0).map(|m| m.as_str()) },
-        quote! { captures.get(1).map(|m| m.as_str()) },
-    ];
+    // Only the first placeholder declares a :string hint.
+    let metadata = PlaceholderPattern::new(&[("name", Some("string")), ("count", None)]);
 
-    // Only first argument has :string hint
-    let hints: Vec<Option<String>> = vec![Some("string".to_owned()), None];
-    let tokens = gen_step_parses(&args, &captures, &hints, meta);
+    let tokens =
+        parse_declared_args(&[&name_arg, &count_arg], &metadata, &ident, &pattern).step_arg_parses;
 
-    assert_eq!(tokens.len(), 2, "expected two token streams");
-
-    // First argument (with :string hint) should have quote stripping
-    #[expect(clippy::indexing_slicing, reason = "length verified above")]
-    let name_code = tokens[0].to_string();
+    let [name_code, count_code] = tokens.as_slice() else {
+        panic!("expected two parses, got {}", tokens.len());
+    };
+    let name_code = name_code.to_string();
+    let count_code = count_code.to_string();
     assert!(
         name_code.contains("__raw0 . len () - 1"),
         "first arg with :string hint should strip quotes: {name_code}"
@@ -138,10 +129,6 @@ fn gen_step_parses_applies_hints_only_to_matching_arguments() {
         !name_code.contains("parse"),
         "&str should not use parse(): {name_code}"
     );
-
-    // Second argument (without hint) should NOT have quote stripping
-    #[expect(clippy::indexing_slicing, reason = "length verified above")]
-    let count_code = tokens[1].to_string();
     assert!(
         !count_code.contains("len () - 1"),
         "second arg without :string hint should not strip quotes: {count_code}"
@@ -193,5 +180,96 @@ fn gen_step_parses_non_string_hints_use_standard_parse_path(
     assert!(
         code.contains("parse"),
         "{description} - should use parse(): {code}"
+    );
+}
+
+#[test]
+fn gen_step_parses_selects_capture_by_placeholder_name_not_position() {
+    // `{a} then {b}` with parameters declared in reverse order. A positional
+    // binding would read capture 0 for `b` and capture 1 for `a`.
+    let pattern: syn::LitStr = parse_quote!("{a} then {b}");
+    let ident: syn::Ident = parse_quote!(swap);
+    let b_arg = Arg::Step {
+        pat: parse_quote!(b),
+        placeholder: String::from("b"),
+        ty: parse_quote!(i32),
+    };
+    let a_arg = Arg::Step {
+        pat: parse_quote!(a),
+        placeholder: String::from("a"),
+        ty: parse_quote!(i32),
+    };
+    let metadata = PlaceholderPattern::new(&[("a", None), ("b", None)]);
+
+    let tokens =
+        parse_declared_args(&[&b_arg, &a_arg], &metadata, &ident, &pattern).step_arg_parses;
+
+    let [b_code, a_code] = tokens.as_slice() else {
+        panic!("expected two parses, got {}", tokens.len());
+    };
+    let b_code = b_code.to_string();
+    let a_code = a_code.to_string();
+    assert!(
+        b_code.contains("captures . get (1usize)"),
+        "`b` must read the second placeholder's capture: {b_code}"
+    );
+    assert!(
+        !b_code.contains("captures . get (0usize)"),
+        "`b` must not read the first capture: {b_code}"
+    );
+    assert!(
+        a_code.contains("captures . get (0usize)"),
+        "`a` must read the first placeholder's capture: {a_code}"
+    );
+    assert!(
+        !a_code.contains("captures . get (1usize)"),
+        "`a` must not read the second capture: {a_code}"
+    );
+}
+
+#[test]
+fn gen_step_parses_applies_hint_by_placeholder_name_not_position() {
+    // `{word:string}` is the first placeholder, but `word` is the second
+    // parameter. A positional binding would give `count` capture 0 and `word`
+    // capture 1; named binding gives `word` capture 0 and `count` capture 1.
+    let pattern: syn::LitStr = parse_quote!("the word {word:string} and {count:u32}");
+    let ident: syn::Ident = parse_quote!(hinted);
+    let count_arg = Arg::Step {
+        pat: parse_quote!(count),
+        placeholder: String::from("count"),
+        ty: parse_quote!(u32),
+    };
+    let word_arg = Arg::Step {
+        pat: parse_quote!(word),
+        placeholder: String::from("word"),
+        ty: parse_quote!(&str),
+    };
+    let metadata = PlaceholderPattern::new(&[("word", Some("string")), ("count", Some("u32"))]);
+
+    let result = parse_declared_args(&[&count_arg, &word_arg], &metadata, &ident, &pattern);
+    let [count_code, word_code] = result.step_arg_parses.as_slice() else {
+        panic!("expected two parses, got {}", result.step_arg_parses.len());
+    };
+    let count_code = count_code.to_string();
+    let word_code = word_code.to_string();
+    assert!(
+        word_code.contains("captures . get (0usize)"),
+        "`word` must read the first placeholder's capture: {word_code}"
+    );
+    assert!(
+        count_code.contains("captures . get (1usize)"),
+        "`count` must read the second placeholder's capture: {count_code}"
+    );
+    assert!(
+        word_code.contains("__raw0 . len () - 1"),
+        "the :string hint must follow `word` to the first capture: {word_code}"
+    );
+    assert!(
+        !count_code.contains("len () - 1"),
+        "`count` must not inherit the quoted-string path: {count_code}"
+    );
+    assert!(
+        result.has_step_arg_quote_strip,
+        "the wrapper must expect quote stripping when a claimed hint requires it"
     );
 }

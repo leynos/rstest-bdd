@@ -268,6 +268,7 @@ mod tests {
     fn setup_with_existing_step_arg(extracted: &mut ExtractedArgs) {
         extracted.push(Arg::Step {
             pat: Ident::new("value", Span::call_site()),
+            placeholder: String::from("value"),
             ty: parse_quote!(String),
         });
     }

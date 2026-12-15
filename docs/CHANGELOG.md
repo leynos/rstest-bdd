@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Plain step-function parameters now bind to the placeholder they name rather
+  than to the capture position. Reordering parameters relative to the pattern
+  no longer swaps their values, and a type hint such as `:string` applies to
+  the placeholder it annotates. A parameter that matches no placeholder remains
+  a fixture, and a placeholder with no matching parameter remains a compile
+  error. See the v0.7.0 migration guide and RFC 0002.
+
 - Scenario Outline substitution now replaces only `<name>` tokens whose
   interior exactly matches a declared Examples header. Other angle-bracket
   text, including XML/HTML tags, attributes, and generic-type-like text, is

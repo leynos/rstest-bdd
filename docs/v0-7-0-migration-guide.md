@@ -36,12 +36,19 @@ resolved step no longer appears in `unused_steps()`.
 scenario execution uses, so it marks nothing; execution marks a step only after
 it resolves successfully.
 
-### Bind derived `StepArgs` by placeholder name
+### Bind step arguments by placeholder name
 
 `StepArgs` derives bind captures by placeholder name. Fields whose Rust names
 differ from placeholders must add
 `#[step_args(placeholder = "placeholder_name")]`; positional coincidence is no
-longer accepted by derived bindings. See
+longer accepted by derived bindings.
+
+Plain step parameters follow the same rule. Each parameter reads the capture
+and type hint of the placeholder matched by its implicit name (ignoring one
+leading underscore) or by an explicit `#[from(name)]`. Declaration order no
+longer selects a capture, so reordering parameters keeps their meaning. A
+parameter that matches no placeholder remains a fixture, while a placeholder
+with no matching parameter remains a compile error. See
 [RFC 0002](rfcs/rfc-0002-named-step-argument-binding.md).
 
 ### `StepExecutionRequest` carries a scope
@@ -572,6 +579,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   do not rely on library-list order.
 - [ ] Audit every derived `StepArgs` struct. Add `placeholder = "..."` to a
   field whose Rust name does not equal its pattern placeholder.
+- [ ] Audit plain step signatures whose parameter order differs from the
+  pattern. They now bind by name; a step whose Rust name is not the placeholder
+  must rename the parameter or add `#[from(placeholder)]`. Correct any
+  assertion that encoded the previous swapped values.
 - [ ] Use `trim` and `parse_with` only for capture-specific normalization and
   conversion; retain `#[datatable(...)]` policies for table fields.
 - [ ] If a suite shells out to a nested `cargo`, move the cold build into a
@@ -643,6 +654,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 - **Error:** a derived `StepArgs` field requires a placeholder.
   - **Fix:** align the field and placeholder names or add
     `#[step_args(placeholder = "...")]`.
+- **Error:** `missing step arguments for placeholders: ...`.
+  - **Fix:** rename a parameter to the placeholder name (one leading underscore
+    is ignored) or annotate the parameter that should receive it with
+    `#[from(placeholder)]`.
 - **Error:** `steps` will not start, reporting "invalid configuration
   `cmds.steps.json = true`: set `cmds.steps.skipped = true` or pass
   `--skipped`".
