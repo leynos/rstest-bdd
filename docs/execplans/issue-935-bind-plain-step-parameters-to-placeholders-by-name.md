@@ -9,8 +9,8 @@ Status: IN PROGRESS
 
 Tracking issue: <https://github.com/leynos/rstest-bdd/issues/935>
 
-The user approved the work and asked for a draft pull request followed by
-merge once the pull request reaches equilibrium.
+The user approved the work and asked for a draft pull request followed by merge
+once the pull request reaches equilibrium.
 
 ## Purpose / big picture
 
@@ -159,8 +159,7 @@ and is the right place to record the matching rule for plain parameters.
   would accept typos silently, which RFC 0002 rejects.
 - `D2`: Store the claimed placeholder name as an owned `String` on
   `Arg::Step`. The name is already an owned match key during classification and
-  need not carry a span; the parameter identifier remains the diagnostic
-  anchor.
+  need not carry a span; the parameter identifier remains the diagnostic anchor.
 - `D3`: Resolve the capture and hint index with a linear search over the small
   ordered placeholder slice, mirroring the runtime's borrowed-search decision
   in RFC 0002 and avoiding an intermediate map.
