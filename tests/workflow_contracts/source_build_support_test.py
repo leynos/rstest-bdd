@@ -158,3 +158,24 @@ def test_a_real_install_beside_a_comment_is_still_rejected() -> None:
     assert source_build_violations(text) == ["cargo install some-other-tool"], (
         "a real install must still be reported"
     )
+
+
+def test_a_comment_continuation_does_not_absorb_the_next_command() -> None:
+    """A comment ending in backslash must not swallow the following install."""
+    text = (
+        "jobs:\n  j:\n    steps:\n      - run: |\n"
+        "          # installation note \\\n"
+        "          cargo install some-other-tool\n"
+    )
+    assert source_build_violations(text) == ["cargo install some-other-tool"], (
+        "a comment continuation must not hide the next command"
+    )
+
+
+def test_a_quoted_run_scalar_is_classified_by_its_value() -> None:
+    """An approved install in a single-quoted `run:` scalar is not a violation."""
+    approved = SOURCE_BUILD_EXCEPTIONS[0][0]
+    text = f"jobs:\n  j:\n    steps:\n      - run: '{approved}'\n"
+    assert not source_build_violations(text), (
+        "a quoted scalar must be compared by its value, not its wrapper"
+    )

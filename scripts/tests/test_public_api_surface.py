@@ -183,3 +183,9 @@ def test_empty_published_output_is_rejected() -> None:
     """No tool output is a gate error, not an empty, matching diff."""
     with pytest.raises(PublishedDiffError):
         parse_published_diff("   \n\n")
+
+
+def test_output_with_no_heading_is_rejected() -> None:
+    """Non-blank output that defines no section is a parse failure, not empty."""
+    with pytest.raises(PublishedDiffError):
+        parse_published_diff("=====\n")

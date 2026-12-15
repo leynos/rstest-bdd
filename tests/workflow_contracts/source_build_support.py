@@ -14,6 +14,9 @@ import re
 
 import yaml
 
+# The shortest string that can be a whole value wrapped in one quote pair.
+MIN_QUOTED_LENGTH = 2
+
 # A `cargo install` in any spacing, with a toolchain selector, or with Cargo
 # global options before the subcommand. Options split in two forms: value-taking
 # globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
@@ -66,6 +69,10 @@ def joined_commands(text: str) -> list[str]:
     current = ""
     for line in text.splitlines():
         stripped = line.strip()
+        # A full-line comment is not executable, and its trailing backslash (a
+        # continuation marker in a comment) must not absorb the next command.
+        if not current and stripped.startswith("#"):
+            continue
         if current:
             current = f"{current} {stripped}"
         elif stripped:
@@ -164,7 +171,7 @@ def executable_commands(text: str) -> list[str]:
     ]
     commands: list[str] = []
     for command in (*raw, *decoded):
-        executable = _strip_shell_comment(command).strip()
+        executable = _strip_scalar_quotes(_strip_shell_comment(command).strip())
         if executable and executable not in commands:
             commands.append(executable)
     return commands
@@ -173,6 +180,20 @@ def executable_commands(text: str) -> list[str]:
 def _without_run_key(command: str) -> str:
     """Drop a leading YAML `- run:` key and any block indicator."""
     return re.sub(r"^-?\s*run:\s*(?:[|>][-+]?\s*)?", "", command)
+
+
+def _strip_scalar_quotes(command: str) -> str:
+    """Remove a single matching quote pair wrapping a YAML scalar."""
+    if _is_quoted_scalar(command):
+        return command[1:-1]
+    return command
+
+
+def _is_quoted_scalar(command: str) -> bool:
+    """Return whether *command* is a whole value wrapped in one quote pair."""
+    if len(command) < MIN_QUOTED_LENGTH:
+        return False
+    return command[0] in {"'", '"'} and command[0] == command[-1]
 
 
 def _strip_shell_comment(command: str) -> str:

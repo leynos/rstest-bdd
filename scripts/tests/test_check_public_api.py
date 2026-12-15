@@ -56,9 +56,18 @@ def test_matching_surface_passes_and_reports_the_published_delta(
     )
 
 
-def test_gate_sets_the_network_override_only_for_its_children(gate: Gate) -> None:
-    """Every stand-in invocation receives CARGO_NET_OFFLINE=false."""
-    result = gate.run()
+@pytest.mark.parametrize("inherited", [None, "true"])
+def test_gate_sets_the_network_override_only_for_its_children(
+    gate: Gate, inherited: str | None
+) -> None:
+    """Every stand-in invocation receives CARGO_NET_OFFLINE=false.
+
+    `inherited` runs the gate both with no offline setting and with one forced
+    to `true` through the child environment, so an unconditional override is
+    distinguishable from a `setdefault` that would defer to an inherited value.
+    """
+    overrides = None if inherited is None else {"CARGO_NET_OFFLINE": inherited}
+    result = gate.run(overrides=overrides)
     assert result.returncode == 0, result.stderr
     environments = gate.child_environments()
     assert environments, "the stand-in must have run"

@@ -262,6 +262,7 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
     """
     sections: dict[str, list[str]] = {"removed": [], "changed": [], "added": []}
     current: str | None = None
+    heading_seen = False
     for line in listing_lines(text):
         heading = next(
             (name for name in SECTION_HEADINGS if line.startswith(name)),
@@ -269,6 +270,7 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
         )
         if heading is not None:
             current = SECTION_HEADINGS[heading]
+            heading_seen = True
             continue
         if _is_heading_underline(line):
             continue
@@ -282,6 +284,9 @@ def _sections(text: str) -> dict[str, tuple[str, ...]]:
         if _is_section_noise(line):
             continue
         sections[current].append(line)
+    if text.strip() and not heading_seen:
+        message = "the published diff output has no recognized section heading"
+        raise PublishedDiffError(message)
     return {name: tuple(lines) for name, lines in sections.items()}
 
 

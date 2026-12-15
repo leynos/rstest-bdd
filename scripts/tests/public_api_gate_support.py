@@ -26,6 +26,7 @@ RECORDED = Path("tools") / "public-api" / "rstest-bdd.api"
 HARNESS_RECORDED = Path("tools") / "public-api" / "rstest-bdd-harness.api"
 CONFIGURATION = Path("tools") / "public-api" / "gate.toml"
 LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
+HARNESS_LISTING = "pub struct rstest_bdd_harness::HarnessError\n"
 PUBLISHED_DIFF = """\
 Removed items from the public API
 =================================
@@ -45,10 +46,22 @@ FAKE_CARGO = """\
 printf '%s\\n' "$*" >> "$FAKE_CARGO_LOG"
 printf 'CARGO_NET_OFFLINE=%s\\n' "${CARGO_NET_OFFLINE:-unset}" >> "$FAKE_ENV_LOG"
 mode=listing
-for argument in "$@"; do
-    if [ "$argument" = "--version" ]; then mode=version; fi
-    if [ "$argument" = "diff" ]; then mode=diff; fi
+package=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --version) mode=version ;;
+        diff) mode=diff ;;
+        -p) shift; package="$1" ;;
+    esac
+    shift
 done
+# Each package gets its own listing file, so a gate that generated the wrong
+# package's surface would read a different file and fail.
+if [ -n "$package" ] && [ -f "$FAKE_LISTING_FILE.$package" ]; then
+    listing="$FAKE_LISTING_FILE.$package"
+else
+    listing="$FAKE_LISTING_FILE"
+fi
 case "$mode" in
     version)
         printf '%s\\n' "${FAKE_VERSION_OUTPUT:-cargo-public-api 0.53.0}"
@@ -60,7 +73,7 @@ case "$mode" in
         exit "${FAKE_DIFF_STATUS:-0}"
         ;;
     *)
-        cat "$FAKE_LISTING_FILE"
+        cat "$listing"
         printf '%s' "${FAKE_LISTING_STDERR:-}" >&2
         exit "${FAKE_LISTING_STATUS:-0}"
         ;;
@@ -130,11 +143,12 @@ class Gate:
         environment["FAKE_ENV_LOG"] = str(self.environment_log)
         environment["FAKE_LISTING_FILE"] = str(self.listing)
         environment["FAKE_DIFF_FILE"] = str(self.published)
+        # The parent's offline setting, if any, must not reach the gate: the
+        # gate sets it for its own children. A caller can also force one in
+        # through `overrides` to prove the gate overrides rather than defers.
+        environment.pop("CARGO_NET_OFFLINE", None)
         if overrides is not None:
             environment.update(overrides)
-        # The gate's own configuration sets CARGO_NET_OFFLINE=false for its
-        # children; the stand-in records what it actually received.
-        environment.pop("CARGO_NET_OFFLINE", None)
         return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the test controls the executable and arguments.
             [
                 sys.executable,
@@ -202,10 +216,15 @@ def build_gate(tmp_path: Path) -> Gate:
             f'package = "{package}"\npublished-version = "0.6.0"\n',
             encoding="utf-8",
         )
+    # The harness gets its own item, so a gate that generated the facade
+    # surface for the harness would compare against the wrong recording.
     (root / RECORDED).write_text(LISTING, encoding="utf-8")
-    (root / HARNESS_RECORDED).write_text(LISTING, encoding="utf-8")
+    (root / HARNESS_RECORDED).write_text(HARNESS_LISTING, encoding="utf-8")
     listing = tmp_path / "listing.txt"
     listing.write_text(LISTING, encoding="utf-8")
+    (tmp_path / "listing.txt.rstest-bdd-harness").write_text(
+        HARNESS_LISTING, encoding="utf-8"
+    )
     published = tmp_path / "published-diff.txt"
     published.write_text(PUBLISHED_DIFF, encoding="utf-8")
     fake_cargo = tmp_path / "fake-cargo"
