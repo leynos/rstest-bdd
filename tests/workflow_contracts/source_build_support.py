@@ -20,10 +20,13 @@ import re
 
 import yaml
 
-# `cargo` then `install` as words on the same command, with any global options
-# or a toolchain selector between them but no command separator in between.
-# `binstall` has no word boundary before `install`, so it is not matched.
-_CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b[^\n;&|]*?(?<![\w-])install\b")
+# `cargo` then `install` as words on the same physical line, allowing any
+# global options (including quoted values that contain `;`, `&`, or `|`) or a
+# toolchain selector between them. Failing closed, a line that names both words
+# in that order is treated as a source build unless it is the reviewed command;
+# `binstall` and `--install-path` have no word boundary before `install`, so
+# neither matches.
+_CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b.*?(?<![\w-])install\b")
 _ENV_PREFIX = re.compile(r"^(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*")
 _APPROVED_SUFFIX = (
     "cargo install cargo-public-api --version ${CARGO_PUBLIC_API_VERSION} --locked"

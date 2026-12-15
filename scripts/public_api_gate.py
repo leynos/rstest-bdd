@@ -151,14 +151,13 @@ def _unrecorded(
     ]
     if published.diff is not None:
         messages.extend(_published_messages(subject, published.diff))
-    if published.error is not None:
+    if published.failed:
         messages.append(
-            "the published-release comparison also failed:"
-            f" {published.error.stderr or published.error.command}"
+            f"the published-release comparison also failed: {published.failure_text}"
         )
-        # The registry failure is an execution failure, not an unrecorded
-        # decision, so it raises the status to the gate-error code even though
-        # the drift is reported too.
+        # A registry or parse failure is an execution failure, not an
+        # unrecorded decision, so it raises the status to the gate-error code
+        # even though the drift is reported too.
         return GateOutcome(EXIT_GATE_ERROR, tuple(messages))
     return GateOutcome(EXIT_UNRECORDED, tuple(messages))
 
@@ -169,7 +168,7 @@ def _recorded_status(
     published: PublishedComparison,
 ) -> GateOutcome:
     """Report success, or the failure that prevented the published check."""
-    if published.error is not None:
+    if published.failed:
         return GateOutcome(
             EXIT_GATE_ERROR,
             (
@@ -179,8 +178,7 @@ def _recorded_status(
                     " the gate needs registry access and sets"
                     " CARGO_NET_OFFLINE=false for this command:"
                 ),
-                published.error.command,
-                published.error.stderr or "(no standard error)",
+                published.failure_text,
             ),
         )
     summary = (
@@ -360,14 +358,11 @@ def run_gate(
     except CommandError as error:
         published = PublishedComparison(error=error)
     except PublishedDiffError as error:
-        return GateOutcome(
-            EXIT_GATE_ERROR,
-            (
-                (
-                    f"could not parse the published diff for"
-                    f" {subject.configuration.package}: {error}"
-                ),
-            ),
+        published = PublishedComparison(
+            parse_error=(
+                f"could not parse the published diff for"
+                f" {subject.configuration.package}: {error}"
+            )
         )
     return _with_filesystem_guard(
         subject,

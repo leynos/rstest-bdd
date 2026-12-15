@@ -304,7 +304,6 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
-          tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"

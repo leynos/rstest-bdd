@@ -40,10 +40,28 @@ class GateSubject:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PublishedComparison:
-    """The published-release diff, or the failure that prevented it."""
+    """The published-release diff, or the failure that prevented it.
+
+    `error` is a failed command; `parse_error` is output that ran but could not
+    be read. Both are reported the same way, but a parse failure keeps the
+    drift report so the review still sees the surface diff.
+    """
 
     diff: PublishedDiff | None = None
     error: CommandError | None = None
+    parse_error: str | None = None
+
+    @property
+    def failed(self) -> bool:
+        """Whether the published comparison did not produce a diff."""
+        return self.error is not None or self.parse_error is not None
+
+    @property
+    def failure_text(self) -> str:
+        """The one published-comparison failure that occurred, rendered."""
+        if self.error is not None:
+            return self.error.stderr or self.error.command
+        return self.parse_error or "the published diff could not be parsed"
 
 
 class GenerationError(Exception):

@@ -60,31 +60,36 @@ def test_ci_tool_version_matches_makefile(tool: str) -> None:
     )
 
 
-def test_direct_script_tool_version_matches_makefile() -> None:
-    """The script default must match the Makefile's cargo-public-api pin."""
-    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
-    script = SCRIPT_PATH.read_text(encoding="utf-8")
-    default = re.search(
-        r'^DEFAULT_TOOL_VERSION = "(?P<version>[^"]+)"$', script, re.MULTILINE
-    )
-    assert default is not None, "the script must define DEFAULT_TOOL_VERSION"
-    assert default["version"] == _makefile_tool_version(makefile, "CARGO_PUBLIC_API"), (
-        "check_public_api.py DEFAULT_TOOL_VERSION must match the Makefile pin"
-    )
+# The direct entry point repeats two Makefile pins as defaults: the
+# cargo-public-api version and the nightly toolchain. Each must track the
+# Makefile value it mirrors.
+_SCRIPT_DEFAULTS = (
+    (
+        r'^DEFAULT_TOOL_VERSION = "(?P<value>[^"]+)"$',
+        r"^CARGO_PUBLIC_API_VERSION \?= (?P<value>\S+)$",
+        "DEFAULT_TOOL_VERSION vs CARGO_PUBLIC_API_VERSION",
+    ),
+    (
+        r'^DEFAULT_TOOLCHAIN = "(?P<value>[^"]+)"$',
+        r"^PUBLIC_API_TOOLCHAIN \?= (?P<value>\S+)$",
+        "DEFAULT_TOOLCHAIN vs PUBLIC_API_TOOLCHAIN",
+    ),
+)
 
 
-def test_direct_script_toolchain_matches_makefile() -> None:
-    """The script's default nightly must match the Makefile's gate toolchain."""
-    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    ("script_pattern", "makefile_pattern", "label"), _SCRIPT_DEFAULTS
+)
+def test_direct_script_defaults_match_makefile(
+    script_pattern: str, makefile_pattern: str, label: str
+) -> None:
+    """Each script default must match the Makefile pin it mirrors."""
     script = SCRIPT_PATH.read_text(encoding="utf-8")
-    default = re.search(
-        r'^DEFAULT_TOOLCHAIN = "(?P<toolchain>[^"]+)"$', script, re.MULTILINE
-    )
-    assert default is not None, "the script must define DEFAULT_TOOLCHAIN"
-    pin = re.search(
-        r"^PUBLIC_API_TOOLCHAIN \?= (?P<toolchain>\S+)$", makefile, re.MULTILINE
-    )
-    assert pin is not None, "the Makefile must define PUBLIC_API_TOOLCHAIN"
-    assert default["toolchain"] == pin["toolchain"], (
-        "check_public_api.py DEFAULT_TOOLCHAIN must match PUBLIC_API_TOOLCHAIN"
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    script_match = re.search(script_pattern, script, re.MULTILINE)
+    makefile_match = re.search(makefile_pattern, makefile, re.MULTILINE)
+    assert script_match is not None, f"the script must define {label}"
+    assert makefile_match is not None, f"the Makefile must define {label}"
+    assert script_match["value"] == makefile_match["value"], (
+        f"check_public_api.py {label} must match the Makefile pin"
     )

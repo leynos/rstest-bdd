@@ -169,6 +169,20 @@ def test_drift_and_a_registry_failure_exit_two(gate: Gate) -> None:
     )
 
 
+def test_unparsable_published_diff_keeps_the_drift_report(gate: Gate) -> None:
+    """A parse failure still shows the surface diff and update instruction."""
+    gate.listing.write_text(f"{LISTING}pub fn rstest_bdd::third\n", encoding="utf-8")
+    gate.published.write_text("nonsense with no heading\n=====\n", encoding="utf-8")
+    result = gate.run()
+    assert result.returncode == 2, "a parse failure is a gate error"
+    assert "differs from the recorded surface" in result.stderr, (
+        "the drift must still be reported despite the parse failure"
+    )
+    assert "make update-public-api" in result.stderr, (
+        "the recording instruction must still be shown"
+    )
+
+
 def test_wrong_tool_version_exits_two_and_names_the_pin(gate: Gate) -> None:
     """The recording is only meaningful with the pinned tool."""
     result = gate.run(overrides={"FAKE_VERSION_OUTPUT": "cargo-public-api 0.52.0"})

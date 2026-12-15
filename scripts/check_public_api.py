@@ -57,7 +57,23 @@ def _emit(outcome: GateOutcome) -> None:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GateOptions:
-    """Command-line options for one gate invocation."""
+    """Command-line options for one gate invocation.
+
+    Attributes
+    ----------
+    tool_version : str
+        Pinned `cargo-public-api` version.
+    root : Path
+        Repository root the configured paths resolve against.
+    config : Path | None
+        One gate configuration, or ``None`` for the defaults.
+    cargo : str
+        Cargo executable used to dispatch the tool.
+    toolchain : str
+        Rust toolchain that supplies rustdoc JSON.
+    update : bool
+        Whether to record the generated surface instead of checking it.
+    """
 
     tool_version: typ.Annotated[
         str, Parameter(help="Pinned cargo-public-api version.")
@@ -69,8 +85,9 @@ class GateOptions:
         Path | None,
         Parameter(
             help=(
-                "One gate configuration; defaults to every file in"
-                " tools/public-api named by CONFIGURATION_PATHS."
+                "One gate configuration; a relative path resolves against"
+                " --root. Defaults to every file in tools/public-api named by"
+                " CONFIGURATION_PATHS."
             )
         ),
     ] = None
