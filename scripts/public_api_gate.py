@@ -156,6 +156,10 @@ def _unrecorded(
             "the published-release comparison also failed:"
             f" {published.error.stderr or published.error.command}"
         )
+        # The registry failure is an execution failure, not an unrecorded
+        # decision, so it raises the status to the gate-error code even though
+        # the drift is reported too.
+        return GateOutcome(EXIT_GATE_ERROR, tuple(messages))
     return GateOutcome(EXIT_UNRECORDED, tuple(messages))
 
 
@@ -378,16 +382,13 @@ def _with_filesystem_guard(
     """
     Run *action*, turning a filesystem failure into the gate-error outcome.
 
-    A read-only directory, a full disk, or a missing parent otherwise raises
-    `OSError` out of the CLI, whose default exit is `1` — the status reserved
-    for an unrecorded decision. Reporting it as `2` keeps the meaning of `1`
-    and lets `run_gates` continue to the remaining surfaces.
+    A read-only directory, a full disk, or a missing parent would otherwise
+    raise `OSError` out of the CLI, whose default exit `1` means "unrecorded".
 
     Returns
     -------
     GateOutcome
-        The action's outcome, or the gate-error outcome for a filesystem
-        failure.
+        The action's outcome, or the gate-error outcome for a failure.
     """
     try:
         return action()

@@ -91,7 +91,13 @@ def _run_values(node: object) -> list[str]:
 
 
 def _scripts(text: str) -> list[str]:
-    """Return the shell scripts a workflow text carries, or the text itself.
+    """Return the shell scripts a workflow text could execute.
+
+    A workflow's decoded ``run`` values are the commands it runs; those are
+    scanned when present. A bare snippet that is not a YAML document yields
+    itself. A non-``run`` string key (an action input, an ``echo``) is out of
+    scope for this helper, which checks what the workflow's shell actually
+    executes.
 
     Returns
     -------
@@ -134,7 +140,7 @@ def executable_lines(script: str) -> list[str]:
 
 def _normalize(line: str) -> str:
     """Strip an env prefix, drop quote characters, and collapse whitespace."""
-    without_env = _ENV_PREFIX.sub("", line)
+    without_env = _ENV_PREFIX.sub("", line.lstrip())
     return " ".join(without_env.replace('"', "").replace("'", "").split())
 
 

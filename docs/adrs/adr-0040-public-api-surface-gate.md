@@ -176,6 +176,12 @@ contract.
 
 ## Known risks and limitations
 
+- `cargo-public-api` renders a generic alias without its default type
+  parameter, so `pub type StepResult<T, E = StepError>` is recorded as
+  `StepResult<T, E>`. A change to that default (say to `Box<StepError>`) would
+  not change the recording. Callers that name the type explicitly are
+  unaffected; callers relying on the default would see a compile error, which
+  the ordinary test suite exercises.
 - The recording is the all-features surface. It catches a removal or change of
   any item an opt-in feature reaches, but not a change in which features are
   default: dropping `diagnostics` from `default` would leave

@@ -68,12 +68,12 @@ for either a `1` or a `2` from the script. Run the script directly when the
 distinction matters.
 
 With more than one surface, the combined status is the **highest** per-surface
-status. Within one surface, a recording difference takes precedence over that
-surface's registry failure, so it contributes `1`; a matching surface whose
-registry comparison fails contributes `2`. The run therefore exits `2` when a
-registry failure occurs on any surface that matched, even if another surface
-also has drift, and `1` only when every failure is drift. So a `1` does not by
-itself prove the published comparisons ran; read the messages.
+status. Within one surface, a registry failure is an execution failure and
+contributes `2` even when that surface's recording also differs; the drift is
+still reported in the messages. A surface with drift and a successful registry
+comparison contributes `1`. The run therefore exits `2` whenever any surface's
+registry comparison failed, and `1` only when every failure is drift. So a `1`
+does not by itself prove the published comparisons ran; read the messages.
 
 A failed check never writes. Only `make update-public-api` writes the
 recording, and it replaces the file atomically.

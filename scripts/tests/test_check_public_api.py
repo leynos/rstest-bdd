@@ -14,6 +14,7 @@ from public_api_gate_support import (
     CONFIGURATION,
     HARNESS_RECORDED,
     LISTING,
+    PATTERNS_LISTING,
     RECORDED,
     Gate,
     build_gate,
@@ -158,6 +159,16 @@ def test_registry_failure_exits_two_and_names_the_offline_override(gate: Gate) -
     )
 
 
+def test_drift_and_a_registry_failure_exit_two(gate: Gate) -> None:
+    """A registry failure is status 2 even when the surface also drifted."""
+    gate.listing.write_text(f"{LISTING}pub fn rstest_bdd::third\n", encoding="utf-8")
+    result = gate.run(overrides={"FAKE_DIFF_STATUS": "101"})
+    assert result.returncode == 2, "a registry failure must win over drift"
+    assert "differs from the recorded surface" in result.stderr, (
+        "the drift must still be reported"
+    )
+
+
 def test_wrong_tool_version_exits_two_and_names_the_pin(gate: Gate) -> None:
     """The recording is only meaningful with the pinned tool."""
     result = gate.run(overrides={"FAKE_VERSION_OUTPUT": "cargo-public-api 0.52.0"})
@@ -198,8 +209,11 @@ def test_update_records_atomically_and_repeats_identically(gate: Gate) -> None:
     assert (gate.root / RECORDED).read_text(encoding="utf-8") == recorded, (
         "a repeated update must be byte-identical"
     )
-    assert "0 added, 0 removed" in second.stdout, (
-        "the repeated update must report no change"
+    facade_line = next(
+        line for line in second.stdout.splitlines() if str(RECORDED) in line
+    )
+    assert "0 added, 0 removed" in facade_line, (
+        "the repeated update must report no change on the facade recording"
     )
     expected = {
         CONFIGURATION.name,
@@ -287,7 +301,7 @@ def test_unstartable_cargo_is_a_gate_error(gate: Gate, tmp_path: Path) -> None:
 
 
 def test_any_surface_disagreement_fails_the_combined_run(gate: Gate) -> None:
-    """Both surfaces are checked; one disagreement fails the whole gate."""
+    """Every surface is checked; one disagreement fails the whole gate."""
     harness = gate.root / HARNESS_RECORDED
     harness.write_text(
         f"{LISTING}pub fn rstest_bdd::only_in_the_recorded_harness\n",
@@ -296,6 +310,20 @@ def test_any_surface_disagreement_fails_the_combined_run(gate: Gate) -> None:
     result = gate.run()
     assert result.returncode == 1, "a harness-surface decision must fail the gate"
     assert "rstest-bdd-harness" in result.stderr, "the failing surface must be named"
+
+
+def test_the_patterns_surface_is_checked(gate: Gate) -> None:
+    """A patterns-only disagreement fails; the surface is not skipped."""
+    patterns = gate.root / "tools/public-api/rstest-bdd-patterns.api"
+    patterns.write_text(
+        f"{PATTERNS_LISTING}pub rstest_bdd_patterns::StepKeyword::Extra\n",
+        encoding="utf-8",
+    )
+    result = gate.run()
+    assert result.returncode == 1, "a patterns-surface decision must fail the gate"
+    assert "rstest-bdd-patterns" in result.stderr, (
+        "the patterns surface must be checked, not skipped"
+    )
 
 
 def test_update_keeps_the_recording_mode(gate: Gate) -> None:
