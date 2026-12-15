@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (plan-owner exception recorded for the literal `make test`; see
+`Decision log`)
 
 Branch:
 `issue-760-rstest-bdd-server-stepdefinitionregistry-keys-entries-by-arc-pointer-address-across-four-mirrored-maps`
@@ -179,8 +180,22 @@ policy requires.
   keys and add the outline-case-names work, so no branch file overlapped.
   Recovery refs are `recovery/issue-760-old-head-2`, `-old-base-2`, and
   `-target-2`.
-- [ ] (2026-12-14) Run this head's gates, obtain clear reassessments, then mark
-  the PR ready and merge.
+- [x] (2026-12-15) Gates on head `f133a9bb5`: `make check-fmt`, `make lint`
+  and `make typecheck` pass; hosted CI run 49235115213 is fully green.
+- [x] (2026-12-15) **Plan-owner exception recorded** for the literal
+      `make test` acceptance, granted by the plan owner after reviewing the
+      #1072
+      evidence. The isolated run at `f133a9bb5` passed all seven preparation
+      families and 3,154 of 3,155 executed tests. The sole failure,
+      `rstest-bdd::feature_rebuild_invalidation::feature_addition_triggers_rebuild`,
+      is a nested `cargo test` killed at `CHILD_TIMEOUT` (300 s,
+      `crates/rstest-bdd-harness/src/nested_cargo/bounded.rs:43`) with hundreds
+      of compilations queued: the environment-bound class tracked by #1072. It
+      touches no file this change modifies, the hosted Linux lane passes it,
+      and the same test failed identically before and after the rebase. The
+      exception covers only that environment-bound test; it does not waive any
+      other gate, and every `rstest-bdd-server` test passes.
+- [ ] (2026-12-15) Obtain CodeRabbit's approval for this head and merge.
 
 ## Surprises & discoveries
 
@@ -258,6 +273,17 @@ policy requires.
   counter is cumulative, so exhaustion requires more than `u64::MAX` insertions
   over a registry lifetime; enforcing it would add a fallible path that no
   caller can act on. Debug builds trap the overflow.
+- Decision: accept the literal-gate evidence under a **plan-owner exception**
+  rather than wait for an uncontended host. Rationale: the only failing test
+  spends its 300 s nested-cargo bound on compile-admission queueing, which is
+  the environment-bound class of #1072; it exercises no code this change
+  touches, the hosted Linux lane passes it, and it failed identically before
+  and after every rebase. Alternatives considered: raising the test's bound
+  (forbidden by the repository's rule that a host-bound test must not be
+  loosened to make a local gate green), or waiting indefinitely for the shared
+  queue to drain. The exception is scoped to that one environment-bound test
+  and waives nothing else; a passing literal gate remains the ideal evidence if
+  a quiet host becomes available.
 
 ## Outcomes & retrospective
 
@@ -273,10 +299,16 @@ call-sites, and composition rules. Hosted CI run 49141731362 is green at head
 all-features/all-targets suite with doctests) and the separate
 `Test without default features (Linux)` D4 leg, both successfully. The Linux
 lane did not run a prepared-fixture workflow step, and the local recipe's
-`make fmt` check was not part of the hosted run. The exact local `make test`
-recipe therefore remains the one open acceptance item, blocked by the
-environment condition recorded in `Surprises & discoveries` and tracked as
-issue #1072.
+`make fmt` check was not part of the hosted run.
+
+The final head, `f133a9bb5`, passes `make check-fmt`, `make lint`,
+`make typecheck`, and hosted CI run 49235115213 in every lane. The literal
+`make test` passed its seven preparation families and 3,154 of 3,155 executed
+tests; its single failure is the environment-bound
+`feature_addition_triggers_rebuild` described above and recorded under the
+plan-owner exception in `Decision log`. Delivery is therefore complete against
+the accepted scope, with that environment condition reported and tracked as
+issue #1072 rather than mitigated by weakening the test.
 
 ## Verification plan
 
