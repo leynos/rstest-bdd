@@ -129,7 +129,7 @@ def _parse_toml(text: str, path: Path) -> dict[str, object]:
 
 
 def _reject_unknown_keys(document: dict[str, object], path: Path) -> None:
-    """Raise if *document* carries a key the gate does not recognise."""
+    """Raise if *document* carries a key the gate does not recognize."""
     unknown = set(document) - CONFIGURATION_KEYS
     if unknown:
         names = ", ".join(sorted(unknown))
