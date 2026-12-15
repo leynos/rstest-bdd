@@ -31,6 +31,40 @@ def test_shell_commands_joins_a_backslash_continuation() -> None:
     ], "the continuation must join into one command"
 
 
+def test_attached_operators_split_a_command() -> None:
+    """An operator with no surrounding spaces still separates commands."""
+    for script in ("true;cargo install other", "true&&cargo install other"):
+        assert source_build_violations(script) == ["cargo install other"], (
+            f"an attached operator must split the command: {script!r}"
+        )
+
+
+def test_environment_prefixes_do_not_hide_an_install() -> None:
+    """`env` and `NAME=value` prefixes still expose the install."""
+    for script in (
+        "env CARGO_NET_OFFLINE=false cargo install other",
+        "CARGO_NET_OFFLINE=false cargo install other",
+    ):
+        assert source_build_violations(script) == [script], (
+            f"an environment prefix must not hide the install: {script!r}"
+        )
+
+
+def test_inline_comment_does_not_hide_the_next_install() -> None:
+    """An inline comment ending in backslash must not absorb the next command."""
+    script = "echo ready # installation note \\\ncargo install other\n"
+    assert source_build_violations(script) == ["cargo install other"], (
+        "an inline comment's trailing backslash is not a continuation"
+    )
+
+
+def test_an_approved_install_with_extra_arguments_is_rejected() -> None:
+    """Appending another package to the approved command is not exempt."""
+    assert source_build_violations(f"{APPROVED} another-tool") == [
+        f"{APPROVED} another-tool"
+    ], "only the exact reviewed invocation is exempt"
+
+
 def test_the_reviewed_exception_is_not_a_violation() -> None:
     """The exact pinned install the gate uses is permitted."""
     assert not source_build_violations(APPROVED), (

@@ -38,11 +38,12 @@ permitted only when the same pull request updates the recordings:
 make update-public-api
 ```
 
-Review the diff in **both** `.api` files: a harness-only signature change fails
-the gate while leaving `rstest-bdd.api` unchanged. That update is the recorded
-decision, and an addition to `rstest_bdd::prelude` must also be noted in
-`docs/CHANGELOG.md` as a possible disambiguation for glob importers, following
-the admission bar in the [developers' guide](../../docs/developers-guide.md).
+Review the diff in **all three** `.api` files: a harness-only signature change
+or a new `StepKeyword` variant fails the gate while leaving `rstest-bdd.api`
+unchanged. That update is the recorded decision, and an addition to
+`rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
+disambiguation for glob importers, following the admission bar in the
+[developers' guide](../../docs/developers-guide.md).
 
 Separately, the gate diffs each working tree against the last published release
 and prints a count of items added, removed, and changed, plus the prelude
@@ -94,9 +95,9 @@ other gate keeps the repository's offline default.
 ## Releasing
 
 After a release is published — after the tag and push, not before — move
-`published-version` in **both** `gate.toml` and `harness.toml` to the versions
-now on crates.io and commit them. The recorded surfaces should already match
-the code that was published. Moving a baseline before publication would name a
-version the registry does not yet have and make the published diff fail with
-exit `2`. The step is recorded in
+`published-version` in **all three** of `gate.toml`, `harness.toml`, and
+`patterns.toml` to the versions now on crates.io and commit them. The recorded
+surfaces should already match the code that was published. Moving a baseline
+before publication would name a version the registry does not yet have and make
+the published diff fail with exit `2`. The step is recorded in
 [`docs/releasing-crates.md`](../../docs/releasing-crates.md).

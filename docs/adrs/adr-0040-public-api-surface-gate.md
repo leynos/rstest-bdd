@@ -206,10 +206,11 @@ contract.
   no binaries. The exception is pinned to one exact command with a fixed
   version and `--locked`, and the compiled binary is covered by the CI tool
   cache, but a cold cache pays the build cost.
-- The gate records `rstest-bdd` and `rstest-bdd-harness`. Other publishable
-  crates may need their own recording if their public surfaces grow
-  glob-imported modules; the configuration names the package, so extending it
-  is additive.
+- The gate records `rstest-bdd`, `rstest-bdd-harness`, and
+  `rstest-bdd-patterns`. Other publishable crates may need their own recording
+  if their public surfaces grow glob-imported modules or are re-exported with
+  `#[doc(inline)]`; the configuration names the package, so extending it is
+  additive.
 
 ## Architectural rationale
 
