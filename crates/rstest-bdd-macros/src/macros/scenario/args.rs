@@ -117,7 +117,10 @@ impl ScenarioArg {
             "name" => Ok(Self::Name(input.parse()?)),
             "tags" => Ok(Self::Tags(input.parse()?)),
             "harness" => Ok(Self::Harness(input.parse()?)),
-            "attributes" => Ok(Self::Attributes(parse_attribute_selection(input)?)),
+            "attributes" => Ok(Self::Attributes(parse_attribute_selection(
+                input,
+                ident.span(),
+            )?)),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
             "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
             _ => Err(input.error(concat!(

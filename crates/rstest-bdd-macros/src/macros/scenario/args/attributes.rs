@@ -16,22 +16,30 @@ pub(crate) enum AttributeSelection {
     Policy(syn::Path),
     /// `attributes = []` selects callable emission.
     Callable {
-        /// Source span of the opening bracket.
+        /// Source span of the `attributes` keyword.
         span: Span,
     },
 }
 
 /// Parse `attributes = path` or the callable opt-in `attributes = []`.
-pub(super) fn parse_attribute_selection(input: ParseStream<'_>) -> syn::Result<AttributeSelection> {
+///
+/// `keyword_span` is the `attributes` identifier's span. The callable
+/// selection records it as the diagnostic anchor: a parse-stream span at a
+/// bracketed group is a zero-width group-open span whose underlined width
+/// differs between platforms, so a snapshot taken on Linux would not match
+/// Windows. A single identifier token renders the same span everywhere.
+pub(super) fn parse_attribute_selection(
+    input: ParseStream<'_>,
+    keyword_span: Span,
+) -> syn::Result<AttributeSelection> {
     if !input.peek(syn::token::Bracket) {
         return input.parse::<syn::Path>().map(AttributeSelection::Policy);
     }
 
-    let span = input.span();
     let content;
     syn::bracketed!(content in input);
     if content.is_empty() {
-        Ok(AttributeSelection::Callable { span })
+        Ok(AttributeSelection::Callable { span: keyword_span })
     } else {
         Err(content.error(concat!(
             "only an empty attribute list (`attributes = []`) is supported; ",
