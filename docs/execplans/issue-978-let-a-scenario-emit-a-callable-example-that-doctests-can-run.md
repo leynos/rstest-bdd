@@ -121,6 +121,15 @@ documentation budget carries proportional contingency.
 
 ## Progress
 
+- [x] (2026-12-15 16:00Z) The PR (#1089) was found conflicting with `main`
+  after eight more commits landed, so the branch was replayed onto `f9435d619`
+  from the exclusive boundary `a9b9ae455`. Upstream had staged `#[scenario]`
+  expansion into `expansion.rs`, so the callable validation and outline
+  rejection became a `validate_callable` stage and a `reject_callable_outline`
+  check called from `try_scenario`; the callable ADR was renumbered again, to
+  0039, because upstream took 0038 for the declared Examples headers. The macro
+  unit suite passes 764 tests on this candidate.
+
 - [x] (2026-12-08 18:50Z) Reconnaissance, branch rename, session link, and
   initial ExecPlan draft completed.
 - [x] (2026-12-08 20:03Z)
