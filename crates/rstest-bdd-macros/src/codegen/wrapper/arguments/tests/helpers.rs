@@ -37,7 +37,7 @@ pub fn generate_step_parse_with_hint(ty: syn::Type, hint: Option<String>) -> Str
     let names = vec![syn::LitStr::new("name", proc_macro2::Span::call_site())];
     let hints = vec![hint];
 
-    let tokens = gen_step_parses(
+    let Ok(tokens) = gen_step_parses(
         StepArgSources {
             args: &args,
             captures: &captures,
@@ -47,8 +47,9 @@ pub fn generate_step_parse_with_hint(ty: syn::Type, hint: Option<String>) -> Str
             hints: &hints,
             meta,
         },
-    )
-    .unwrap_or_else(|err| panic!("single-argument parse should generate: {err}"));
+    ) else {
+        panic!("single-argument parse should generate");
+    };
     // One argument produces one parse, and one quote-strip decision.
     let [token] = tokens.step_arg_parses.as_slice() else {
         panic!(
@@ -192,7 +193,7 @@ pub fn parse_declared_args(
     let bindings = build_bindings(args.len());
     let bound = bind_args(args, &bindings);
     let captures = capture_accessors(pattern.names.len());
-    gen_step_parses(
+    let Ok(parsed) = gen_step_parses(
         StepArgSources {
             args: &bound,
             captures: &captures,
@@ -202,6 +203,8 @@ pub fn parse_declared_args(
             hints: &pattern.hints,
             meta: sample_meta(meta_pattern, ident),
         },
-    )
-    .unwrap_or_else(|err| panic!("step argument parse should generate: {err}"))
+    ) else {
+        panic!("step argument parse should generate");
+    };
+    parsed
 }
