@@ -12,6 +12,8 @@ a small policy object that deserves its own negative controls.
 
 import re
 
+import yaml
+
 # A `cargo install` in any spacing, with a toolchain selector, or with Cargo
 # global options before the subcommand. Options split in two forms: value-taking
 # globals (`--color never`, `--config x`, `-Z flag`, `-C dir`) consume their
@@ -74,6 +76,59 @@ def joined_commands(text: str) -> list[str]:
     return commands
 
 
+def decoded_run_values(text: str) -> list[str]:
+    """
+    Return the `run` scalars of a workflow document as YAML decodes them.
+
+    A folded block scalar such as::
+
+        run: >-
+          cargo
+          install some-tool
+
+    decodes to one line, which :func:`joined_commands` cannot see because it
+    works on raw text. Decoding the document first closes that gap. A text that
+    is not a YAML mapping (a bare command in a test) yields nothing here and is
+    handled by :func:`joined_commands`.
+
+    Parameters
+    ----------
+    text : str
+        A workflow file's text.
+
+    Returns
+    -------
+    list[str]
+        Every string `run` value in the document, in document order.
+    """
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return []
+    return _run_values(document)
+
+
+def _run_values(node: object) -> list[str]:
+    """Collect string `run` values from a decoded YAML tree."""
+    match node:
+        case dict() as mapping:
+            runs = [
+                value
+                for key, value in mapping.items()
+                if key == "run" and isinstance(value, str)
+            ]
+            for value in mapping.values():
+                runs.extend(_run_values(value))
+            return runs
+        case list() as sequence:
+            runs = []
+            for value in sequence:
+                runs.extend(_run_values(value))
+            return runs
+        case _:
+            return []
+
+
 def source_build_violations(text: str) -> list[str]:
     """
     Return source-build commands that the repository has not exempted.
@@ -90,8 +145,25 @@ def source_build_violations(text: str) -> list[str]:
         list.
     """
     allowed = {command for command, _ in SOURCE_BUILD_EXCEPTIONS}
-    return [
-        command
-        for command in joined_commands(text)
-        if CARGO_INSTALL.search(command) and command not in allowed
+    # Raw lines catch ordinary `cargo install`; the decoded `run` values catch
+    # a folded or literal block scalar that the raw lines split apart. A decoded
+    # literal block is itself multi-line, so it goes back through the joiner to
+    # reconstruct the exact excused continuation.
+    decoded = [
+        logical for run in decoded_run_values(text) for logical in joined_commands(run)
     ]
+    commands = [*joined_commands(text), *decoded]
+    violations: list[str] = []
+    for command in commands:
+        if _is_unreviewed_source_build(command, allowed, violations):
+            violations.append(command)
+    return violations
+
+
+def _is_unreviewed_source_build(
+    command: str, allowed: set[str], seen: list[str]
+) -> bool:
+    """Return whether *command* is an unallowed, not-yet-seen source build."""
+    if not CARGO_INSTALL.search(command):
+        return False
+    return command not in allowed and command not in seen

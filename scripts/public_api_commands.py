@@ -30,7 +30,14 @@ CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
 CONFIGURATION_PATHS = ("gate.toml", "harness.toml")
 RECORDED_DIRECTORY = Path("tools") / "public-api"
 STDERR_TAIL_LINES = 40
-SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+# A pre-release or build identifier is a dot-separated list of non-empty
+# alphanumeric/hyphen parts. Rejecting an empty part (a doubled dot) matters
+# because the tool would interpret `1.2..3` as a Git range before validating.
+SEMVER = re.compile(
+    r"^\d+\.\d+\.\d+"
+    r"(?:-(?:[0-9A-Za-z-]+)(?:\.(?:[0-9A-Za-z-]+))*)"
+    r"?(?:\+(?:[0-9A-Za-z-]+)(?:\.(?:[0-9A-Za-z-]+))*)?$"
+)
 VERSION_TOKEN = re.compile(r"\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b")
 CONFIGURATION_KEYS = {
     "package",
@@ -167,8 +174,11 @@ class PublicApiInvocation:
             flags.append("--all-features")
         if self.configuration.no_default_features:
             flags.append("--no-default-features")
-        if self.configuration.features:
-            flags.extend(("--features", ",".join(self.configuration.features)))
+        # One `--features` per name. A comma-joined value is copied verbatim
+        # into the published dependency manifest as a single feature whose name
+        # contains a comma, so the published comparison fails.
+        for feature in self.configuration.features:
+            flags.extend(("--features", feature))
         return tuple(flags)
 
     def base_argv(self) -> tuple[str, ...]:

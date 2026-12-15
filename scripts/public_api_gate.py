@@ -78,11 +78,27 @@ def _recorded_text(generated: str) -> str:
 
 def _record(subject: GateSubject, generated: str) -> GateOutcome:
     """Write *generated* to the recorded path and report what changed."""
-    previous = (
-        subject.recorded_path.read_text(encoding="utf-8")
-        if subject.recorded_path.exists()
-        else ""
-    )
+    # The old recording is used only to report added/removed counts, so an
+    # unreadable one (bad UTF-8, say) must not block a valid regeneration.
+    try:
+        previous = (
+            subject.recorded_path.read_text(encoding="utf-8")
+            if subject.recorded_path.exists()
+            else ""
+        )
+    except (OSError, UnicodeDecodeError) as error:
+        write_atomic(subject.recorded_path, _recorded_text(generated))
+        return GateOutcome(
+            EXIT_OK,
+            (
+                (
+                    f"replaced {subject.recorded_path}"
+                    f" with {len(listing_lines(generated))} items;"
+                    f" the previous recording could not be read for a count"
+                    f" ({error})"
+                ),
+            ),
+        )
     change = compare_surfaces(previous, generated)
     write_atomic(subject.recorded_path, _recorded_text(generated))
     verb = "updated" if previous else "created"

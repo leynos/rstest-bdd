@@ -20,7 +20,7 @@ def test_joined_commands_joins_a_backslash_continuation() -> None:
 def test_the_reviewed_exception_is_not_a_violation() -> None:
     """The exact pinned install the gate uses is permitted."""
     command = SOURCE_BUILD_EXCEPTIONS[0][0]
-    assert source_build_violations(command) == [], (
+    assert not source_build_violations(command), (
         "the reviewed cargo-public-api install must pass"
     )
 
@@ -84,3 +84,18 @@ def test_the_exception_is_still_exercised() -> None:
         assert command in commands, (
             f"stale source-build exception: {command!r} ({reason})"
         )
+
+
+def test_a_folded_run_scalar_is_detected() -> None:
+    """A folded `run:` that YAML joins into one line is still a source build."""
+    text = (
+        "jobs:\n"
+        "  build:\n"
+        "    steps:\n"
+        "      - run: >-\n"
+        "          cargo\n"
+        "          install some-other-tool --locked\n"
+    )
+    assert source_build_violations(text) == [
+        "cargo install some-other-tool --locked"
+    ], "a folded run scalar must be decoded before matching"

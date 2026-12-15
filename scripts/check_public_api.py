@@ -105,8 +105,10 @@ def main(
     int
         The gate's exit status.
     """
+    # Both an explicit `--config` and the defaults resolve against `--root`,
+    # matching the `--root` help. An absolute `--config` is left as given.
     configuration_paths = (
-        (options.config,)
+        (options.root / options.config,)
         if options.config is not None
         else tuple(
             options.root / CONFIGURATION_PATH.parent / name
