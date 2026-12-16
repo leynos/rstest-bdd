@@ -249,16 +249,20 @@ lines are additions minus deletions.
   job-assignment failure. `11.0.0` is out of scope: it bumps MSRV and adds
   wrappers this crate does not need. Date/Author: 2026-12-08, agent, following
   the issue's coding plan.
-- D2. Decision: completion is the leader's exit. `Spawned::try_wait` is a pure
-  query over the leader's inner child, and the Windows job-notification drain
-  is a separate command (`drain_job_notifications`) that the polling caller
-  runs and whose failure it logs rather than treating as a command failure.
-  Rationale: this preserves the bounded-wait guarantee on every platform and
-  keeps the Unix success-with-lingering-descendant behaviour that pull request
-  996 proved, while keeping a read API free of hidden writes and discarded
-  errors. The alternative — trusting the wrapper's `try_wait` — would regress
-  Windows to "wait for the job to empty". Date/Author: 2026-12-08; revised
-  2026-12-13 to record the drain split.
+- D2. Decision: completion is the leader's exit; the adapter calls the
+  wrapper's `try_wait` for its bookkeeping and then asks the leader's inner
+  child for its status. Rationale: this preserves the bounded-wait guarantee on
+  every platform and keeps the Unix success-with-lingering-descendant behaviour
+  that pull request 996 proved. The alternative — trusting the wrapper's
+  `try_wait` — would regress Windows to "wait for the job to empty".
+  Date/Author: 2026-12-08, agent.
+  - Addendum 2026-12-13: the bookkeeping call moved out of `Spawned::try_wait`,
+    which is now a pure query over the inner leader. It is the separate
+    `drain_job_notifications` command, called from `wait_bounded` only under
+    `#[cfg(all(windows, feature = "nested-cargo-process-tree"))]`, whose error
+    the caller logs as a warning rather than failing the command. The original
+    decision above stands; only the placement of the bookkeeping changed, so a
+    read API no longer writes or discards an error.
 - D3. Decision: the Windows descendant test spawns the current test binary in a
   helper role, following
   `crates/rstest-bdd/tests/trybuild_macros/scoped_child.rs`, rather than
@@ -451,12 +455,14 @@ still alive.
   and
   `nested_cargo_tree_kill_windows.rs::run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`.
   Evidence: each test fails if the call waits for the descendant, because each
-  asserts the elapsed time is under 20 s while the descendant lives 30 s. On
-  Windows the test also requires the descendant to be alive at the moment the
-  call returned, so it is not vacuous on a runner where the descendant died
-  early; the test then ends that descendant itself. Non-vacuity: the Windows
-  assertion `descendant_still_running` holds the precondition the case depends
-  on, and would fail if the fixture never produced a live descendant.
+  asserts the elapsed time is within `DRAIN_RETURN_BOUND` (10 s) while the
+  descendant lives 30 s, so a mutant that raised the drain grace into the tens
+  of seconds would fail. On Windows the test also requires the descendant to be
+  alive at the moment the call returned, so it is not vacuous on a runner where
+  the descendant died early; the test then ends that descendant itself.
+  Non-vacuity: the Windows assertion `descendant_still_running` holds the
+  precondition the case depends on, and would fail if the fixture never
+  produced a live descendant.
 - Obligation: `REQ-UNIX-UNCHANGED`.
   Method: the existing suite. Rationale: no Unix file changes, so a Unix
   failure is a genuine regression from the dependency bump and must block.
@@ -509,6 +515,8 @@ error; `wait_bounded` calls it under
 failure rather than failing the command. Change the reap poll in
 `Spawned::terminate` to poll the leader through `inner_mut()`. Document each
 choice in the module and method docs, including the 10.0.2 completion change.
+*(This instruction supersedes an earlier one that put the bookkeeping call
+inside `Spawned::try_wait`; the split above is what shipped.)*
 
 Acceptance: `cargo nextest run -p rstest-bdd-harness --test nested_cargo_env`
 passes with the Unix tests unchanged, and
@@ -532,10 +540,11 @@ Two outer tests use it:
   under one 10 s deadline.
 - `run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
   runs the exiting role with the same bound, requires `Ok` with a success
-  status and the output written before the exit, requires the call to return in
-  under 20 s, and requires the descendant to still be running at that moment.
-  It then ends that descendant itself, so a failing assertion leaves no long
-  process on the runner.
+  status and the output written before the exit, requires the call to return
+  within `DRAIN_RETURN_BOUND` (10 s, versus the 30 s descendant lifetime and
+  the 2 s `DRAIN_GRACE`), and requires the descendant to still be running at
+  that moment. It then ends that descendant itself, so a failing assertion
+  leaves no long process on the runner.
 
 Both use a handwritten Win32 probe, first validated against the running test
 process for liveness; the shell-less design is required because the runner may

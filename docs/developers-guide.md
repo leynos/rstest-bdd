@@ -3209,6 +3209,15 @@ empties. Three mechanisms keep those facts apart.
   A descendant that keeps a pipe write end open delays the call by that grace
   period and no longer.
 
+Completion never depends on the Windows job-notification drain.
+`Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
+calls it only when the `nested-cargo-process-tree` feature is enabled: its job
+object is the only thing that posts notifications to a completion port. Each
+poll runs the drain so a long build cannot grow that queue without bound. A
+drain failure is logged as a warning and polling continues, because the drain
+is bookkeeping, not the completion signal — the leader's own exit is. Keeping
+the two apart is what lets `try_wait` stay a pure query over the leader.
+
 On Windows the job object is owned by the `process-wrap` wrapper: it creates
 the child suspended, assigns it to the job, and resumes its threads. The
 dependency floor is load-bearing. Version 9.1.1 returned a job-creation or
