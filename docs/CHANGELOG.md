@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
+  names, as `gherkin` does in feature files, so filters such as `@stage:draft`
+  and `@v1.2` parse instead of failing to compile.
+
 - Plain step-function parameters now bind to the placeholder they name rather
   than to the capture position. Reordering parameters relative to the pattern
   no longer swaps their values, and a type hint such as `:string` applies to
