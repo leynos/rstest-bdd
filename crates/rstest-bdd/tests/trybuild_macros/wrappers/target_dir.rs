@@ -94,8 +94,22 @@ pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
     let mut candidates = directory_spellings(target_dir);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
     let mut rewritten = text.clone();
-    for candidate in candidates {
-        rewritten = rewritten.replace(&candidate, &SENTINEL.to_string());
+    // Fold every multi-segment spelling first. A bare `target` spelling (from
+    // `CARGO_TARGET_DIR=./target`) would otherwise match the `target` inside
+    // the shared `$WORKSPACE/target` token and double its `$WORKSPACE` prefix,
+    // so mask the token before applying the single-segment spellings and
+    // restore it afterwards.
+    let split = candidates
+        .iter()
+        .position(|candidate| !candidate.contains('/'))
+        .unwrap_or(candidates.len());
+    let (multi_segment, single_segment) = candidates.split_at(split);
+    for candidate in multi_segment {
+        rewritten = rewritten.replace(candidate, &SENTINEL.to_string());
+    }
+    rewritten = rewritten.replace(TOKEN, &SENTINEL.to_string());
+    for candidate in single_segment {
+        rewritten = rewritten.replace(candidate, &SENTINEL.to_string());
     }
     rewritten.replace(SENTINEL, TOKEN)
 }
