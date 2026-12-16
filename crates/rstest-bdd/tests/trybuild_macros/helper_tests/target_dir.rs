@@ -105,3 +105,21 @@ fn an_ordinary_workspace_path_is_unchanged() {
         "an ordinary workspace path must not be rewritten",
     );
 }
+
+/// A bare `target` spelling (`CARGO_TARGET_DIR=./target`) never doubles the
+/// `$WORKSPACE` prefix it sits inside.
+///
+/// The spelling `target` occurs inside the shared `$WORKSPACE/target` token,
+/// so a naive replacement would yield `$WORKSPACE/$WORKSPACE/target/...`. The
+/// sentinel substitution collapses every occurrence to exactly one token.
+#[rstest::rstest]
+#[case("./target")]
+#[case("target")]
+fn a_bare_target_spelling_does_not_double_the_prefix(#[case] target_dir: &str) {
+    let seen = "$WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature";
+    assert_eq!(
+        normalize_dir_spelling(seen, target_dir),
+        seen,
+        "the `{target_dir}` spelling must leave the token uncorrupted",
+    );
+}

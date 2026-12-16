@@ -176,15 +176,34 @@ fn classify_argument(
 ///
 /// A bare `#[from]` or `#[from(other)]` keeps an ordinary fixture whose type
 /// merely looks like an extractor; only the reserved name stays in the
-/// extractor stage, where it is rejected with a targeted diagnostic.
+/// extractor stage, where it is rejected with a targeted diagnostic. An
+/// explicit `#[harness_context]` marker likewise wins over the type shape: a
+/// legacy `#[harness_context] cx: &app::Harness` names an ordinary context,
+/// even though `app::Harness`'s final segment looks like an extractor, so the
+/// marker classifier must see it rather than the reference-shape rejection.
 fn extractor_request(
     arg: &syn::PatType,
     ty: &syn::Type,
 ) -> Option<harness_extractor::HarnessRequest> {
-    if harness_extractor::reads_opt_out(arg) {
+    if harness_extractor::reads_opt_out(arg) || marker_on_reference(arg, ty) {
         return None;
     }
     harness_extractor::extractor_shape(ty)
+}
+
+/// Whether `arg` is a `#[harness_context]` marker on a reference type.
+///
+/// A legacy `#[harness_context] cx: &app::Harness` names an ordinary context
+/// whose final segment happens to look like an extractor. The marker wins so
+/// the marker classifier accepts it, preserving the reserved-key spelling. A
+/// bare `#[harness_context] cx: Harness<Ctx>` is still an extractor misuse and
+/// keeps the type-shape rejection.
+fn marker_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
+    matches!(ty, syn::Type::Reference(_))
+        && arg
+            .attrs
+            .iter()
+            .any(|attribute| attribute.path().is_ident("harness_context"))
 }
 
 /// The diagnostic label for a classified parameter.
