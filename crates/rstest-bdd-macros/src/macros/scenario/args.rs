@@ -111,7 +111,9 @@ impl ScenarioArg {
     fn parse_named(input: ParseStream<'_>) -> syn::Result<Self> {
         let ident: syn::Ident = input.parse()?;
         input.parse::<syn::token::Eq>()?;
-        match ident.to_string().as_str() {
+        let name = ident.to_string();
+        let keyword_span = ident.span();
+        match name.as_str() {
             "path" => Ok(Self::Path(input.parse()?)),
             "index" => Ok(Self::Index(input.parse()?)),
             "name" => Ok(Self::Name(input.parse()?)),
@@ -119,7 +121,7 @@ impl ScenarioArg {
             "harness" => Ok(Self::Harness(input.parse()?)),
             "attributes" => Ok(Self::Attributes(parse_attribute_selection(
                 input,
-                ident.span(),
+                keyword_span,
             )?)),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
             "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
