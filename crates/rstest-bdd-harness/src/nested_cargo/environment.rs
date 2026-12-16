@@ -108,14 +108,58 @@ impl NestedCargoEnv {
     }
 
     /// Whether `key` is set in the filtered environment.
+    ///
+    /// The lookup is exact, because the map's keys are the variables as given
+    /// to the child. The resolver's selector lookup applies the OS's
+    /// case-insensitive rule on Windows; the filtering rules do not.
     #[must_use]
     pub fn contains_key(&self, key: &str) -> bool { self.0.contains_key(OsStr::new(key)) }
 
     /// The value of `key` in the filtered environment, if present.
+    ///
+    /// The lookup is exact: the environment snapshot preserves the spelling it
+    /// was given, and the filtering rules distinguish names by that spelling.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&OsStr> {
         self.0.get(OsStr::new(key)).map(OsString::as_os_str)
     }
+
+    /// The value of a variable the operating system resolves by name.
+    ///
+    /// `RUSTC`, `CARGO_HOME`, and the platform home variable are read through
+    /// the process environment, which Windows matches case-insensitively; a
+    /// child that sets `Rustc`, `Cargo_Home`, or a mixed-case `USERPROFILE`
+    /// selects the same variable Cargo reads. On Unix the lookup stays exact.
+    ///
+    /// A typed configuration variable is different: Cargo's configuration
+    /// snapshot lookup, including `CARGO_BUILD_RUSTC`, is case-sensitive even
+    /// on Windows, so that selector uses [`Self::get`] instead. The exact
+    /// lookup is also what the filtering rules use, because they operate on the
+    /// snapshot's own keys.
+    #[must_use]
+    pub(crate) fn get_environment_key(&self, key: &str) -> Option<&OsStr> {
+        self.lookup_environment_key(key)
+    }
+
+    /// The platform-correct selector lookup behind
+    /// [`Self::get_environment_key`].
+    #[cfg(windows)]
+    fn lookup_environment_key(&self, key: &str) -> Option<&OsStr> {
+        self.0
+            .get(OsStr::new(key))
+            .map(OsString::as_os_str)
+            .or_else(|| {
+                self.0
+                    .iter()
+                    .find(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case(key))
+                    .map(|(_, value)| value.as_os_str())
+            })
+    }
+
+    /// The platform-correct selector lookup behind
+    /// [`Self::get_environment_key`].
+    #[cfg(not(windows))]
+    fn lookup_environment_key(&self, key: &str) -> Option<&OsStr> { self.get(key) }
 
     /// Iterate the filtered environment as sorted `(key, value)` pairs.
     pub fn iter(&self) -> impl Iterator<Item = (&OsString, &OsString)> { self.0.iter() }

@@ -7,17 +7,26 @@
 //! run are visible as a single boundary here.
 //!
 //! Cargo's own identity is not enough. Cargo selects the compiler
-//! independently — `RUSTC`, a `build.rustc` configuration, and a `rustup`
-//! toolchain all choose it — and fingerprints that compiler separately, so a
-//! compiler that changes at a fixed path leaves `cargo -vV` reporting the same
-//! text. A stamp written before such a change would then admit a timed
-//! assertion whose first nested build recompiled the dependency graph inside
-//! its own deadline, which is the failure this module exists to prevent. The
-//! compiler is therefore probed in its own right.
+//! independently — `RUSTC`, `CARGO_BUILD_RUSTC`, a `build.rustc`
+//! configuration, and a `rustup` toolchain all choose it — and fingerprints
+//! that compiler separately, so a compiler that changes at a fixed path leaves
+//! `cargo -vV` reporting the same text. A stamp written before such a change
+//! would then admit a timed assertion whose first nested build recompiled the
+//! dependency graph inside its own deadline, which is the failure this module
+//! exists to prevent. The compiler is therefore probed in its own right, with
+//! the selector resolution Cargo applies; see [`selection`].
+//!
+//! The identity is the probe's complete `-vV` output as printed. Cargo hashes
+//! the complete `rustc -vV` output, including trailing output, in its own
+//! rebuild fingerprint, so recording only `release`, `commit-hash` and `host`
+//! would miss a replacement that changes another reported line; the two
+//! identities must move together. A replacement whose complete output is
+//! identical is indistinguishable to this probe and to Cargo's fingerprint
+//! alike, so the guarantee covers a changed reported toolchain identity, not
+//! byte-level differences in the executable.
 
 use std::{
-    env,
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     io,
     path::{Path, PathBuf},
     process::Command,
@@ -26,18 +35,14 @@ use std::{
 
 use super::{super::NestedCargoEnv, deadline::Deadline};
 
+mod selection;
+
+use selection::select;
+
 /// The Cargo probe's label.
 const CARGO: &str = "cargo";
 /// The compiler probe's label, and the compiler's file name.
 const RUSTC: &str = "rustc";
-/// The variable that selects the compiler the nested build invokes.
-///
-/// Kept apart from [`RUSTC`] because the two spell the name differently and
-/// [`NestedCargoEnv::get`] matches an environment key exactly: a lookup by the
-/// lowercase label never sees `RUSTC=/path/to/compiler`, so the override branch
-/// it guards would be unreachable. The label stays lowercase for the probe's
-/// messages and the sibling file name, which are case-sensitive on Unix.
-const RUSTC_KEY: &str = "RUSTC";
 
 /// Wall-clock bound on one `-vV` probe.
 ///
@@ -110,11 +115,14 @@ fn identity_with(
     scene: &Scene<'_>,
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
-    let cargo = probe(CARGO, cargo, scene, deadline)?;
+    let selected = select(scene.environment, scene.working_directory)?;
+    let cargo = probe(&Probe::new(CARGO, cargo), scene, &[], deadline)?;
+    // Cargo applies the merged `[env]` configuration to the `rustc -vV`
+    // invocation it fingerprints; the probe must see the same environment.
     let compiler = probe(
-        RUSTC,
-        &compiler_program(scene.environment, scene.working_directory),
+        &Probe::new(RUSTC, &selected.compiler),
         scene,
+        &selected.environment,
         deadline,
     )?;
     Ok(compose_identity(&cargo, &compiler))
@@ -127,88 +135,6 @@ fn identity_with(
 /// spellings of it.
 fn compose_identity(cargo: &str, compiler: &str) -> String {
     format!("{CARGO}: {cargo}\n{RUSTC}: {compiler}")
-}
-
-/// The compiler the nested build will invoke.
-///
-/// `RUSTC` wins when the child environment sets it, and that is the case the
-/// second probe exists for: a path recorded in the fingerprint whose binary is
-/// replaced in place is invisible to every other field.
-///
-/// Otherwise the compiler is the one shipped beside `env!("CARGO")`, which is
-/// the Cargo every nested command runs. Resolving it as a path rather than
-/// through the child's `PATH` matters because the child's `PATH` is part of
-/// what the fingerprint filters, so a fixture's synthetic value would decide
-/// which compiler was identified — and a test that never meant to probe a
-/// compiler at all would fail for want of one on `PATH`.
-///
-/// A Cargo with no sibling compiler falls back to the bare program name, the
-/// conventional packaging for a separately installed compiler. That name is
-/// searched in the environment the command inherits, so it is the last resort
-/// rather than the rule.
-///
-/// A relative `RUSTC` override is resolved against `working_directory`, the
-/// directory the nested build runs in, because that is how Cargo resolves it.
-/// [`probe`] spawns the compiler from that same directory, so the path handed
-/// back here and the process that resolves it agree: a compiler that exists
-/// only beneath the fixture is found, and a `rustup` shim picks the toolchain
-/// its directory's `rust-toolchain.toml` names rather than this crate's. An
-/// absolute override and a bare name are used unchanged: the first needs no
-/// resolution, and the second is looked up through the child's `PATH`.
-fn compiler_program(environment: &NestedCargoEnv, working_directory: &Path) -> PathBuf {
-    if let Some(configured) = environment.get(RUSTC_KEY) {
-        return resolve_compiler_path(configured, working_directory);
-    }
-    let name = compiler_name();
-    let beside_cargo = Path::new(env!("CARGO")).with_file_name(&name);
-    if beside_cargo.is_file() {
-        beside_cargo
-    } else {
-        PathBuf::from(name)
-    }
-}
-
-/// Resolve a `RUSTC` override the way Cargo does.
-///
-/// An absolute path is returned unchanged. A relative one that names an
-/// existing file beneath `working_directory` is joined to it, matching the
-/// directory Cargo runs the nested build in. A bare program name — one with no
-/// path separator, which Cargo also searches through `PATH` — is left alone so
-/// that lookup still happens in the environment the probe inherits rather than
-/// being turned into a path that does not exist.
-fn resolve_compiler_path(configured: &OsStr, working_directory: &Path) -> PathBuf {
-    let path = Path::new(configured);
-    if path.is_absolute() || !names_a_location(path) {
-        return path.to_path_buf();
-    }
-    working_directory.join(path)
-}
-
-/// Whether `path` names a location rather than a bare program name.
-///
-/// Cargo treats a `RUSTC` value with no path separator as a name to search for
-/// on `PATH`. `Path::parent` is empty for such a name and non-empty for
-/// `./tools/rustc` or `tools/rustc`, so it is the check that distinguishes the
-/// two without looking at the platform's separator.
-fn names_a_location(path: &Path) -> bool {
-    path.parent()
-        .is_some_and(|parent| !parent.as_os_str().is_empty())
-}
-
-/// The compiler's file name, carrying Cargo's own extension.
-///
-/// A Rust installation that ships `cargo.exe` ships `rustc.exe` beside it, so
-/// the sibling lookup has to apply the same extension. A bare `rustc` would
-/// never be a file on Windows, and every probe there would take the last-resort
-/// branch.
-fn compiler_name() -> OsString {
-    let cargo = Path::new(env!("CARGO"));
-    let mut name = OsString::from(RUSTC);
-    if let Some(extension) = cargo.extension() {
-        name.push(".");
-        name.push(extension);
-    }
-    name
 }
 
 /// The conditions a `-vV` probe runs under.
@@ -225,15 +151,34 @@ struct Scene<'a> {
     working_directory: &'a Path,
 }
 
+/// One program to probe.
+///
+/// The label and the executable always travel together: the label names the
+/// probe in diagnostics, and pairing them keeps a call site from labelling one
+/// executable with the other's name.
+struct Probe<'a> {
+    /// The label naming this probe in errors.
+    label: &'static str,
+    /// The executable to invoke with `-vV`.
+    executable: &'a Path,
+}
+
+impl<'a> Probe<'a> {
+    /// A probe of `executable`, named `label` in diagnostics.
+    fn new(label: &'static str, executable: &'a Path) -> Self { Self { label, executable } }
+}
+
 /// Run one `-vV` probe under `scene`.
 ///
-/// The build-relevant variables are overlaid onto the inherited environment
-/// rather than replacing it. Overlaying is what makes the probe identify the
-/// *child's* compiler: `RUSTC` and `RUSTUP_TOOLCHAIN` from `environment` win,
-/// which is the whole question being asked. Clearing instead would also drop
-/// `HOME`/`USERPROFILE`, which a `rustup` shim reads to find its toolchains, so
-/// a host that installs through `rustup` would fail to identify a compiler the
-/// nested build runs perfectly well.
+/// The probe receives exactly the filtered environment the nested build
+/// receives: [`NestedCargoEnv::apply_to`] clears the inherited one first. That
+/// is what makes it identify the *child's* compiler. A variable this process
+/// happens to set but the child will not see — `RUSTC`, `RUSTUP_TOOLCHAIN`, a
+/// `PATH` entry — must not decide what is probed, and a variable the child
+/// omits must not be supplied from here. `HOME`/`USERPROFILE` are usually in
+/// the filtered environment, so a `rustup` shim still finds its toolchains; if
+/// the child omits them, Cargo's child omits them too, and the probe matches
+/// that rather than reading an unrelated home.
 ///
 /// The probe runs from `working_directory`, the directory the nested build
 /// runs in, for the same reason: Cargo resolves a relative `RUSTC` and a
@@ -247,23 +192,31 @@ struct Scene<'a> {
 ///
 /// The program is given as a path wherever it can be, so neither the parent's
 /// nor the child's filtered `PATH` has to find it.
+///
+/// `extra_environment` is Cargo's merged `[env]` configuration. Cargo applies
+/// it to the `rustc -vV` invocation it fingerprints, so the compiler probe must
+/// see the same values; the Cargo probe passes none. The values override the
+/// child environment because `[env]` is applied after Cargo has received it,
+/// and the caller has already filtered out entries whose `force` rule leaves
+/// the child's value in place.
 fn probe(
-    program: &'static str,
-    executable: &Path,
+    probe: &Probe<'_>,
     scene: &Scene<'_>,
+    extra_environment: &[(OsString, OsString)],
     deadline: Option<Deadline>,
 ) -> io::Result<String> {
     // Resolved before the command is built, so a spent budget reports the
     // deadline rather than spawning a process with no time to run.
-    let bound = probe_bound(deadline, program)?;
-    let mut command = Command::new(executable);
+    let bound = probe_bound(deadline, probe.label)?;
+    let mut command = Command::new(probe.executable);
     command.arg("-vV");
     // Started in a directory that exists on the cold run as well as every warm
     // one; see [`probe_directory`] for why the inherited directory is not it.
     if let Some(directory) = probe_directory(scene.working_directory) {
         command.current_dir(directory);
     }
-    for (key, value) in scene.environment.iter() {
+    scene.environment.apply_to(&mut command);
+    for (key, value) in extra_environment {
         command.env(key, value);
     }
     // Bounded rather than `output()`, because these probes run inside every
@@ -277,16 +230,23 @@ fn probe(
         io::Error::new(
             error.kind(),
             format!(
-                "cannot run `{program} -vV` at {}: {error}",
-                executable.display()
+                "cannot run `{} -vV` at {}: {error}",
+                probe.label,
+                probe.executable.display()
             ),
         )
     })?;
-    identity_from(
-        program,
-        output.status.success(),
-        &String::from_utf8_lossy(&output.stdout),
-    )
+    let stdout = String::from_utf8(output.stdout).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "`{} -vV` at {} did not print UTF-8: {error}",
+                probe.label,
+                probe.executable.display()
+            ),
+        )
+    })?;
+    identity_from(probe.label, output.status.success(), &stdout)
 }
 
 /// The directory a `-vV` probe runs in.
@@ -345,7 +305,15 @@ pub(super) fn probe_bound(deadline: Option<Deadline>, program: &str) -> io::Resu
 
 /// The identity text from a completed `-vV` invocation.
 ///
-/// Split from the spawn so the three fields, the non-zero exit and the usable
+/// The whole verbose output is kept, byte for byte, because Cargo hashes the
+/// complete `rustc -vV` output in its own rebuild fingerprint. Recording only
+/// the release, commit-hash and host lines would miss a replacement that
+/// changes another reported line — an LLVM version, for example — while
+/// leaving those three identical, and the stamp would survive a change Cargo's
+/// fingerprint notices. Trailing output is preserved for the same reason:
+/// trimming would make one trailing newline and two compose the same identity.
+///
+/// Split from the spawn so the complete text, the non-zero exit and the usable
 /// output are all reachable from a test: `-vV` succeeds on every host that can
 /// build this crate, so a test that only called the probe could never show that
 /// a *failure* is reported rather than replaced by a placeholder. Taking the
@@ -355,7 +323,8 @@ pub(super) fn probe_bound(deadline: Option<Deadline>, program: &str) -> io::Resu
 /// # Errors
 ///
 /// Returns an error when `success` is false or `text` names none of the three
-/// fields.
+/// fields, so a successful probe that printed nothing usable is still refused
+/// rather than recorded as an empty identity.
 pub(super) fn identity_from(program: &str, success: bool, text: &str) -> io::Result<String> {
     if !success {
         return Err(io::Error::other(format!(
@@ -363,21 +332,18 @@ pub(super) fn identity_from(program: &str, success: bool, text: &str) -> io::Res
              can be trusted against it"
         )));
     }
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            line.starts_with("release:")
-                || line.starts_with("commit-hash:")
-                || line.starts_with("host:")
-        })
-        .collect();
-    if kept.is_empty() {
+    let has_identity_line = text.lines().any(|line| {
+        line.starts_with("release:")
+            || line.starts_with("commit-hash:")
+            || line.starts_with("host:")
+    });
+    if !has_identity_line {
         return Err(io::Error::other(format!(
             "`{program} -vV` printed no release, commit-hash or host line; the toolchain cannot \
              be identified, so no preparation stamp can be trusted against it"
         )));
     }
-    Ok(kept.join(" "))
+    Ok(text.to_owned())
 }
 
 #[cfg(test)]

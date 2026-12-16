@@ -50,7 +50,13 @@ fn family(root: &Path, name: &str, compiler: &Path) -> io::Result<Preparation> {
     let target = root.join("target");
     populate_profile(&target)?;
     let environment = env_from_vars(
-        vec![("RUSTC".into(), compiler.as_os_str().to_os_string())],
+        vec![
+            ("RUSTC".into(), compiler.as_os_str().to_os_string()),
+            (
+                "CARGO_HOME".into(),
+                root.join("cargo-home").into_os_string(),
+            ),
+        ],
         Some(&target),
         ProfileDestination::Caller,
     )?;

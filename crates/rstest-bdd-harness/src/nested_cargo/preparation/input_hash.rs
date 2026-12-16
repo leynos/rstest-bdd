@@ -19,13 +19,16 @@ mod config;
 // Re-exported at the crate's public surface through `preparation`, so this
 // cannot be narrower than `pub`: `input_hash` exists to hash what a caller
 // names, and discovering Cargo's own configuration is part of that list.
-pub(crate) use config::cargo_config_inputs_from_with;
-pub use config::{cargo_config_inputs, cargo_config_inputs_from};
-// The two seams the configuration cases vary instead of the process's
-// environment. Both are reached only from `#[cfg(test)]` modules, so a release
-// build carries neither name.
+// The narrow seam the configuration cases vary instead of the process's
+// environment. It is reached only from `#[cfg(test)]` modules, so a release
+// build does not carry it.
 #[cfg(test)]
-pub(crate) use config::{cargo_config_inputs_with, resolve_cargo_home};
+pub(crate) use config::cargo_config_inputs_with;
+// The toolchain resolver re-roots a relative `CARGO_HOME` for the child it is
+// identifying, and must use the same rule as the configuration walk.
+pub(crate) use config::resolve_cargo_home;
+pub use config::{cargo_config_inputs, cargo_config_inputs_from};
+pub(crate) use config::{cargo_config_inputs_from_with, effective_cargo_configs_from_with};
 
 use super::stamp::{PREPARED_FILE_SUFFIX, STAMP_VERSION};
 

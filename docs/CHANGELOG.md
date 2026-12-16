@@ -226,6 +226,35 @@
   different request. An unchanged request reproduces its hash, which the
   nested-Cargo suites rely on after `cargo clean -p`. No API changed.
 
+- `rstest-bdd-harness::nested_cargo` now identifies the compiler Cargo
+  actually selects, rather than only the one `RUSTC` names. Three aspects
+  changed:
+
+  - **Selection.** The probe consults `RUSTC`, then `CARGO_BUILD_RUSTC`, then
+    `build.rustc` in the Cargo configuration the nested build reads, in
+    Cargo's precedence order and with its relative-path anchors. Previously
+    only `RUSTC` was consulted, so a compiler selected another way could be
+    replaced in place without changing the preparation stamp, and a timed
+    assertion would reuse artefacts built by a toolchain it never identified.
+    Every applicable file is parsed even when a selector wins, and only the
+    winning `build.rustc` is type-checked, as Cargo does. A selector value
+    that is not valid UTF-8 is ignored, matching Cargo's UTF-8-only snapshot.
+  - **Identity.** The probe runs with exactly the nested environment, so a
+    variable this process holds but the build will not see cannot decide the
+    identity. The recorded identity is the compiler's complete `-vV` output,
+    which is what Cargo hashes; a replacement reporting identical complete
+    output is outside the guarantee.
+  - **`[env]`.** The probe applies the effective `[env]` configuration,
+    honouring `force` and `relative`, as Cargo does for its own `rustc -vV`
+    invocation. Tables merge field by field, a relative value is anchored at
+    the nearest file that defines the entry, and a nearer `value` keeps an
+    ancestor's option fields. A `CARGO_ENV_<key>` variable replaces an entry
+    before its shape is examined; a field the table defines can be overridden
+    through `CARGO_ENV_<key>_<field>` with the field's lowercase spelling,
+    while a field the table omits keeps its default. Unreadable or malformed
+    configuration, a table/scalar pair Cargo refuses to merge, and an override
+    Cargo cannot read as an `[env]` value are all preparation errors.
+
 - Deprecated `lookup_step`, `find_step`, `lookup_step_async`, `find_step_async`,
   `lookup_step_async_with_mode`, `find_step_async_with_mode`, and
   `find_step_with_mode` in favour of `lookup_step_with_metadata` and
