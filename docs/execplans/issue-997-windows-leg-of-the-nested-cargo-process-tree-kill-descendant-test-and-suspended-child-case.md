@@ -236,6 +236,11 @@ lines are additions minus deletions.
   92 (commit `4e729de3c`).
   `cargo check --test nested_cargo_tree_kill_windows --target x86_64-pc-windows-msvc`
   is `EXIT=0` on that tree.
+- [x] (2026-12-16) Hosted CI on `383dc4a70` is green on every job: the Linux
+  lane, both Windows lanes (which ran `nested_cargo_tree_kill_windows`
+  natively), both MSRV lanes, and `published-gpui`. All four required status
+  checks pass, and CodeScene reports code health 10.0. The pull request is
+  `CLEAN` and `MERGEABLE`.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
