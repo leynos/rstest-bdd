@@ -344,3 +344,11 @@ retired with the modules; the surviving `# Errors` additions (the harness
 environment helpers and `extract.rs`) are kept. Main also introduced its own
 ADR-0038 (outline Examples headers), so this plan's decision record is
 renumbered ADR-0039.
+
+2026-12-16: rebased to the then-current `main` and fixed four paused-review
+findings in the checker: a quoted run inside a doc-attribute comment is no
+longer read as documentation, a second attribute on the same line is collected,
+an inner `]` in `stringify!([...])` no longer truncates the attribute, and an
+alias re-export is keyed by its imported binding. The checker suite holds 83
+tests. The branch was then rebased again onto `main` (`7eebd8dce`) and CI
+passed on every required check.
