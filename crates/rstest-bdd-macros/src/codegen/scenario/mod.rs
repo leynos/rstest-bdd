@@ -61,7 +61,10 @@ use runtime::{
 };
 
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
-use crate::macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint;
+use crate::{
+    macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
+    parsing::examples::ExampleTable,
+};
 
 /// Return kinds supported by scenario bodies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,22 +158,26 @@ fn text_references_headers(text: &str, headers: &[String]) -> bool {
 /// Undeclared angle-bracket text is literal, so it does not select the
 /// substitution path. An outline whose content has no references keeps the
 /// regular step-processing path and still emits one case per Examples row.
-fn steps_reference_headers(
+/// Because each block owns its headers, the check covers the union of all
+/// blocks' headers, and substitution later resolves each row against its own.
+fn steps_reference_any_headers(
     steps: &[crate::parsing::feature::ParsedStep],
-    headers: &[String],
+    examples: &ExampleTable,
 ) -> bool {
-    steps.iter().any(|step| {
-        text_references_headers(&step.text, headers)
-            || step
-                .docstring
-                .as_deref()
-                .is_some_and(|docstring| text_references_headers(docstring, headers))
-            || step.table.as_ref().is_some_and(|table| {
-                table.iter().any(|row| {
-                    row.iter()
-                        .any(|cell| text_references_headers(cell, headers))
+    examples.blocks.iter().any(|block| {
+        steps.iter().any(|step| {
+            text_references_headers(&step.text, &block.headers)
+                || step
+                    .docstring
+                    .as_deref()
+                    .is_some_and(|docstring| text_references_headers(docstring, &block.headers))
+                || step.table.as_ref().is_some_and(|table| {
+                    table.iter().any(|row| {
+                        row.iter()
+                            .any(|cell| text_references_headers(cell, &block.headers))
+                    })
                 })
-            })
+        })
     })
 }
 
@@ -231,10 +238,13 @@ pub(crate) fn generate_scenario_code(
     let outline_examples = config
         .examples
         .as_ref()
-        .filter(|examples| examples.cases().next().is_some());
+        .filter(|examples| examples.has_cases());
 
     let item = match outline_examples {
-        Some(examples) => assemble_outline_scenario(config, examples, metadata, ctx),
+        Some(examples) => match assemble_outline_scenario(config, examples, metadata, ctx) {
+            Ok(item) => item,
+            Err(error) => return error,
+        },
         None => assemble_regular_scenario(config, metadata, ctx),
     };
 

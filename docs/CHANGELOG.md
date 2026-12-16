@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Scenario Outlines now honour each `Examples:` block's own header row. Blocks
+  may reorder columns or add a column no step uses, and placeholders resolve by
+  header name within the row's own block. A handwritten `#[scenario]` binds
+  case parameters by name in Rust signature order and rejects a parameter whose
+  column is missing from any block that emits a case; `scenarios!` synthesizes
+  no header-derived parameters. Tableless and header-only blocks contribute no
+  cases without hiding populated siblings, and an outline with no cases is
+  rejected by name. A data row whose width disagrees with its own block's
+  header remains a compile-time error.
+
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`
   and `@v1.2` parse instead of failing to compile.

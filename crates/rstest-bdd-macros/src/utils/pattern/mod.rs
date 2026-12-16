@@ -279,6 +279,33 @@ pub(crate) fn infer_pattern(ident: &Ident) -> LitStr {
 /// ```
 pub(crate) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
 
+/// Returns whether a typed argument already carries a `#[case]` attribute.
+///
+/// Both `#[case]` and `#[rstest::case]` count: rstest accepts either spelling,
+/// and the macro must not add a second marker to an explicit one.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use syn::parse_quote;
+/// let mut sig: syn::Signature = parse_quote! { fn test(#[case] value: String) };
+/// let syn::FnArg::Typed(pat_ty) = sig.inputs.first_mut().expect("one argument") else {
+///     unreachable!("typed argument expected");
+/// };
+/// assert!(has_case_attribute(pat_ty));
+/// ```
+pub(crate) fn has_case_attribute(pat_ty: &syn::PatType) -> bool {
+    pat_ty.attrs.iter().any(|attr| {
+        let segments: Vec<_> = attr
+            .path()
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .collect();
+        segments == ["case"] || segments == ["rstest", "case"]
+    })
+}
+
 /// Check if an identifier matches a header after normalization.
 ///
 /// Compares the identifier to the header, applying the same underscore-stripping

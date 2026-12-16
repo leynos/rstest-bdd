@@ -16,7 +16,7 @@ use super::{
     blank,
     generate_scenario_code,
 };
-use crate::parsing::examples::{ExampleTable, OutlineRow};
+use crate::parsing::examples::{BlockRow, ExampleBlock, ExampleTable};
 
 /// A rendered scenario title under construction.
 ///
@@ -191,7 +191,7 @@ fn render_outline(title: &Title<'_>, line: u32, row_tags: &[Vec<String>]) -> Str
     let scenario_name = title.0;
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature = syn::parse_quote!(fn outline_snapshot(count: usize));
+    let sig: syn::Signature = syn::parse_quote!(fn outline_snapshot(#[case] count: usize));
     let block: syn::Block = syn::parse_quote!({});
     let tags = Vec::new();
     let config = SnapshotScenario {
@@ -204,23 +204,34 @@ fn render_outline(title: &Title<'_>, line: u32, row_tags: &[Vec<String>]) -> Str
         steps: vec![step(crate::StepKeyword::Given, "I have <count> items")],
         // The step sits one line below the scenario declaration.
         step_lines: vec![Some(line + 1)],
+        // Each row is its own block so it can carry distinct tags, matching
+        // how a real feature with per-block tags lowers.
         examples: Some(ExampleTable {
-            headers: vec!["count".to_owned()],
-            // Tag the rows through the owning Examples block, so each row
-            // carries the merged set exactly as extraction would.
-            rows: vec![
-                OutlineRow::new(
-                    vec!["1".to_owned()],
-                    row_tags.first().cloned().unwrap_or_default(),
-                    Some("v_1".to_owned()),
-                    format!("{scenario_name} 1"),
-                ),
-                OutlineRow::new(
-                    vec!["2".to_owned()],
-                    row_tags.get(1).cloned().unwrap_or_default(),
-                    Some("v_2".to_owned()),
-                    format!("{scenario_name} 2"),
-                ),
+            blocks: vec![
+                ExampleBlock {
+                    headers: vec!["count".to_owned()],
+                    rows: vec![BlockRow::new(
+                        vec!["1".to_owned()],
+                        Some("v_1".to_owned()),
+                        format!("{scenario_name} 1"),
+                    )],
+                    tags: row_tags.first().cloned().unwrap_or_default(),
+                    ordinal: 0,
+                    line: usize::try_from(line).unwrap_or(0),
+                    name: None,
+                },
+                ExampleBlock {
+                    headers: vec!["count".to_owned()],
+                    rows: vec![BlockRow::new(
+                        vec!["2".to_owned()],
+                        Some("v_2".to_owned()),
+                        format!("{scenario_name} 2"),
+                    )],
+                    tags: row_tags.get(1).cloned().unwrap_or_default(),
+                    ordinal: 1,
+                    line: usize::try_from(line).unwrap_or(0),
+                    name: None,
+                },
             ],
         }),
         line,
