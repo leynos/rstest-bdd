@@ -192,9 +192,14 @@ once scoped.
   allowance.
 - The checker's re-export resolver supports the path shapes in use today,
   including local glob re-exports (`pub use module::*`), aliases, and
-  explicit-before-glob precedence. A new shape (for example a re-export through
-  an inline module) must be added deliberately, with tests, rather than
-  silently skipped.
+  explicit-before-glob precedence. A new shape must be added deliberately, with
+  tests, rather than silently skipped. The following shapes are knowingly out
+  of scope because they need a real parser rather than text scanning, and none
+  occurs in the audited crates: a re-export whose path runs through an inline
+  module (`mod api { pub fn f() {} } pub use api::f;`), a module declared at a
+  non-default `#[path]`, a `use` that aliases a module
+  (`pub use inner as api;`) before importing through it, and fences nested in
+  Markdown containers such as block quotes or list items.
 - The scope can be revisited if the supported surface grows beyond crate-root
   re-exports and `lib.rs` definitions. Such a change updates this ADR, the
   instructions, and the checker together.

@@ -305,7 +305,9 @@ def _decode_unicode(text: str, start: int) -> tuple[str, int]:
     if start >= len(text) or text[start] != "{":
         return "u", start
     close = text.find("}", start)
-    digits = text[start + 1 : close] if close != -1 else ""
+    raw = text[start + 1 : close] if close != -1 else ""
+    # Rust allows `_` separators in a unicode escape, e.g. `\u{0_060}`.
+    digits = raw.replace("_", "")
     if not digits or not all(_is_hex(char) for char in digits):
         return "u", start
     code = int(digits, HEX_RADIX)

@@ -40,7 +40,7 @@ def test_mask_source_reports_every_literal_line(
     _, opaque = mask_source_with_opaque_lines(text)
 
     first = text.count("\n", 0, text.index('"')) + 1
-    last = text.count("\n", 0, text.rindex('"') - 1)
+    last = text.count("\n", 0, text.rindex('"'))
     expected = set(range(first, last + 1))
     assert expected <= opaque.literal, (
         f"literal lines were not reported: expected {expected}, got {opaque.literal}"
