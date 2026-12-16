@@ -152,3 +152,21 @@ def test_parse_source_reads_an_indented_doc_attribute(tmp_path: Path) -> None:
     assert has_fenced_example(functions[0].docs) is True, (
         f"indentation broke the doc attribute: {functions[0].docs}"
     )
+
+
+def test_parse_source_rejects_a_four_slash_comment(tmp_path: Path) -> None:
+    """``////`` is a plain comment, not documentation for the next item."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        r"""//// ```rust
+//// f();
+//// ```
+pub fn undocumented() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert functions[0].docs == (), (
+        f"a `////` comment must not document the item: {functions[0].docs}"
+    )

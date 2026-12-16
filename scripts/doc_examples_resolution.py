@@ -266,8 +266,6 @@ def _extend_named(
 ) -> None:
     """Add the single function a named re-export contributes, under its binding."""
     binding = reexport.target.alias or reexport.target.name
-    if binding in state.claimed:
-        return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None and not item.is_hidden:
         state.exports.setdefault(binding, Export(binding=binding, item=item))
@@ -302,20 +300,37 @@ def _crate_exports(lib_file: Path) -> list[FunctionItem]:
         for item in functions
         if not item.is_hidden
     }
-    # A name the root defines, even `#[doc(hidden)]`, shadows a glob import of
-    # the same name, so reserve every local name before the re-exports run.
-    state = GlobAccumulator(
-        exports=exports,
-        claimed={item.name for item in functions},
-        seen=set(),
-    )
-    # An explicit `use` outranks a glob import of the same name, so apply the
-    # explicit re-exports first and let the globs fill only unclaimed names.
     explicit = [r for r in reexports if r.target.name != "*"]
     globs = [r for r in reexports if r.target.name == "*"]
+    state = GlobAccumulator(
+        exports=exports,
+        claimed=_reserved_names(functions, explicit),
+        seen=set(),
+    )
+    # An explicit `use` outranks a glob of the same name, so apply the explicit
+    # re-exports first and let the globs fill only the names still unclaimed.
     for reexport in (*explicit, *globs):
         _extend_from_reexport(crate_src, reexport, state)
     return [export.item for export in exports.values()]
+
+
+def _reserved_names(
+    functions: list[FunctionItem], explicit: list[ReExport]
+) -> set[str]:
+    """Return names bound before any glob: local items and named re-exports.
+
+    A local name (even `#[doc(hidden)]`) and any name an explicit `use` binds
+    both shadow a glob import of that name, so neither may be supplied by a
+    glob, even when the explicit re-export resolves to nothing local or hidden.
+
+    Returns
+    -------
+    set[str]
+        The binding names that no glob import may claim.
+    """
+    return {item.name for item in functions} | {
+        r.target.alias or r.target.name for r in explicit
+    }
 
 
 def _insert(

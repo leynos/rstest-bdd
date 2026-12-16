@@ -42,14 +42,18 @@ def has_fenced_example(docs: cabc.Sequence[str]) -> bool:
 
 
 def _has_closing_fence(lines: cabc.Sequence[str], start: int, opening: str) -> bool:
-    """Return ``True`` when the fence opened by *opening* has a close."""
+    """Return ``True`` when *opening* has a non-empty body and a matching close."""
     character = opening[0]
     length = len(opening)
+    has_content = False
     for line in lines[start:]:
         closing = CLOSING_FENCE_RE.match(line)
-        if closing is None:
+        if closing is not None:
+            candidate = closing.group("fence")
+            if candidate[0] == character and len(candidate) >= length:
+                # An empty block shows neither usage nor outcome; reject it.
+                return has_content
             continue
-        candidate = closing.group("fence")
-        if candidate[0] == character and len(candidate) >= length:
-            return True
+        if line.strip():
+            has_content = True
     return False
