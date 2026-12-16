@@ -34,6 +34,7 @@ DOC_STRING_RE = re.compile(
 )
 HEX_RADIX = 16
 HEX_ESCAPE_LEN = 2
+MAX_UNICODE = 0x10FFFF
 
 ESCAPES = {
     "n": "\n",
@@ -283,14 +284,27 @@ def _decode_hex(text: str, start: int) -> tuple[str, int]:
 
 
 def _decode_unicode(text: str, start: int) -> tuple[str, int]:
-    r"""Decode a ``\u{...}`` escape beginning at *start*."""
+    r"""Decode a ``\u{...}`` escape beginning at *start*.
+
+    An out-of-range code point is left undecoded rather than raising, so a
+    source that Rust rejects at compile time cannot crash the checker.
+
+    Returns
+    -------
+    tuple[str, int]
+        The decoded character (or a literal ``u`` when malformed) and the
+        index after the escape.
+    """
     if start >= len(text) or text[start] != "{":
         return "u", start
     close = text.find("}", start)
     digits = text[start + 1 : close] if close != -1 else ""
     if not digits or not all(_is_hex(char) for char in digits):
         return "u", start
-    return chr(int(digits, HEX_RADIX)), close + 1
+    code = int(digits, HEX_RADIX)
+    if code > MAX_UNICODE:
+        return "u", start
+    return chr(code), close + 1
 
 
 def _is_hex(character: str) -> bool:

@@ -21,6 +21,13 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
+class Export(typ.NamedTuple):
+    """A function exported under a binding name, which may differ from its own."""
+
+    binding: str
+    item: FunctionItem
+
+
 def module_file(directory: Path, segment: str) -> Path | None:
     """Resolve one module segment beneath *directory* to its source file."""
     flat = directory / f"{segment}.rs"
@@ -141,8 +148,19 @@ def _reexported_definition(
     requested_name: str,
     seen: set[tuple[Path, str]],
 ) -> FunctionItem | None:
-    """Return the first definition reached through *reexports*."""
-    for reexport in reexports:
+    """Return the definition reached through *reexports*.
+
+    An explicit ``use`` outranks a glob import of the same name, so explicit
+    re-exports are tried before globs regardless of their source order.
+
+    Returns
+    -------
+    FunctionItem | None
+        The resolved definition, or ``None`` when no re-export supplies it.
+    """
+    explicit = [r for r in reexports if r.target.name != "*"]
+    globs = [r for r in reexports if r.target.name == "*"]
+    for reexport in (*explicit, *globs):
         item = _reexported_item(crate_src, reexport, requested_name, seen)
         if item is not None:
             return item
@@ -174,37 +192,56 @@ def glob_functions(
     source: Path,
     *,
     visited: set[Path] | None = None,
-) -> list[FunctionItem]:
-    """Collect the functions a local glob re-export of *source* would import."""
+) -> list[Export]:
+    """Collect the exports a local glob re-export of *source* would import.
+
+    Each export carries the binding it is visible under, so an alias in
+    *source* (`pub use inner::f as renamed`) contributes `renamed` rather than
+    the definition's own name. A name a module defines or re-exports explicitly
+    shadows the same name supplied by a glob, at every level.
+
+    Returns
+    -------
+    list[Export]
+        One export per visible binding, in source order.
+    """
     seen = visited if visited is not None else set()
     if source in seen:
         return []
     seen.add(source)
     functions, reexports = parse_source(source)
-    collected = [item for item in functions if not item.is_hidden]
-    for reexport in reexports:
-        _extend_from_reexport(crate_src, reexport, collected, seen)
-    return collected
+    exports: dict[str, Export] = {
+        item.name: Export(binding=item.name, item=item)
+        for item in functions
+        if not item.is_hidden
+    }
+    explicit = [r for r in reexports if r.target.name != "*"]
+    globs = [r for r in reexports if r.target.name == "*"]
+    for reexport in (*explicit, *globs):
+        _extend_from_reexport(crate_src, reexport, exports, seen)
+    return list(exports.values())
 
 
 def _extend_from_reexport(
     crate_src: Path,
     reexport: ReExport,
-    collected: list[FunctionItem],
+    exports: dict[str, Export],
     seen: set[Path],
 ) -> None:
-    """Append the functions one re-export contributes to a glob."""
+    """Add the exports one re-export contributes to a glob."""
     if reexport.is_hidden:
         return
     module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
     if module is None:
         return
     if reexport.target.name == "*":
-        collected.extend(glob_functions(crate_src, module, visited=seen))
+        for export in glob_functions(crate_src, module, visited=seen):
+            exports.setdefault(export.binding, export)
         return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None and not item.is_hidden:
-        collected.append(item)
+        binding = reexport.target.alias or reexport.target.name
+        exports.setdefault(binding, Export(binding=binding, item=item))
 
 
 def public_api_functions(root: Path) -> list[FunctionItem]:
@@ -255,8 +292,8 @@ def _collect_reexport(
     if module is None:
         return
     if reexport.target.name == "*":
-        for item in glob_functions(crate_src, module):
-            _insert(names, item.name, item)
+        for export in glob_functions(crate_src, module):
+            _insert(names, export.binding, export.item)
         return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None:

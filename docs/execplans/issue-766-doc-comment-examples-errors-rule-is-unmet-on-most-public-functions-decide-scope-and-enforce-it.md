@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE
+Status: COMPLETE (pending review and merge)
 
 Tracking issue: <https://github.com/leynos/rstest-bdd/issues/766>
 
@@ -28,7 +28,7 @@ Observable outcomes:
    example, so the debt list can only shrink.
 3. `clippy::missing_errors_doc` is denied workspace-wide; every public
    `Result`-returning function documents its failure conditions.
-4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0038 state the same scope.
+4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0039 state the same scope.
 
 ## Context and orientation
 
@@ -94,7 +94,7 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-08: renamed the branch, set the Lody session title, and linked the
   session from issue #766.
 - [x] 2026-12-08: Phase 1, documented the scope in `AGENTS.md`,
-  `docs/developers-guide.md`, ADR-0038, and `docs/contents.md`.
+  `docs/developers-guide.md`, ADR-0039, and `docs/contents.md`.
 - [x] 2026-12-08: Phase 2, added `# Errors` sections to the eight measured
   `pub fn` items.
 - [x] 2026-12-08: Phase 3, denied `clippy::missing_errors_doc`.
@@ -155,7 +155,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   found in masked text, inline attributed depth counts masked braces, and
   explicit re-exports precede globs. The checker suite holds 79 tests and the
   changed files score 10.0.
-- [ ] 2026-12-12: pass CodeRabbit and CI, then merge.
+- [x] 2026-12-16: CI green on the rebased head; awaiting CodeRabbit review and
+      merge.
 
 ## Surprises & discoveries
 
@@ -232,9 +233,9 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   which survives line moves and does not depend on public aliases.
 - 2026-12-11: the rebase targets `origin/main` at `94d22dbb`, not the original
   `d170154d`, so the delivered change is evaluated against the current base.
-  The ADR is ADR-0038 (main's ADR-0035 is the nightly toolchain pin, ADR-0036
-  is the skip-route decision, and ADR-0037 caches the CLI fixture graph) and
-  every reference was updated in the same rebase.
+  The decision record was ADR-0038 when this note was written; it is now
+  ADR-0039 after a later rebase renumbered it past main's own ADR-0038 (outline
+  Examples headers), so current references name ADR-0039.
 - 2026-12-11: `DEEP_QUEUE_PREPARE=1` was used for the standalone preparation
   runs, matching main's documented opt-in for deeply queued hosts. The
   Makefile's default `local` profile is unchanged.

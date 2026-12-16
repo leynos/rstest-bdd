@@ -326,7 +326,7 @@ def test_parse_source_spans_an_inner_bracket_in_a_doc_attribute(
 ) -> None:
     """An inner ``]`` such as ``stringify!([x])`` does not end the attribute."""
     source = tmp_path / "lib.rs"
-    source.write_text(r"""#[doc = concat!(stringify!([header]), "~~~\nf();\n~~~")]
+    source.write_text(r"""#[doc = concat!("~~~\n", stringify!([header]), "\nf();\n~~~")]
 pub fn f() {}
 """)
 
@@ -334,4 +334,20 @@ pub fn f() {}
 
     assert has_fenced_example(functions[0].docs) is True, (
         f"an inner bracket truncated the attribute: {functions[0].docs}"
+    )
+
+
+def test_parse_source_survives_an_out_of_range_unicode_escape(
+    tmp_path: Path,
+) -> None:
+    r"""An out-of-range ``\u{...}`` escape does not crash the parser."""
+    source = tmp_path / "lib.rs"
+    source.write_text(r"""#[doc = "\u{110000}"]
+pub fn f() {}
+""")
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["f"], (
+        f"an out-of-range escape must not stop the scan: {functions}"
     )

@@ -282,13 +282,13 @@ class SourceScanner:
         """Consume a ``/** ... */`` block and append its documentation text."""
         block = outer_block_doc(self.lines, self.index)
         self.docs.extend(block.lines)
-        self.index = block.end
+        # Skip the closing line so a multiline `pub use` starts on the next one.
+        self.index = block.end + 1
         remainder = block.remainder.strip()
         if remainder:
             self._scan_inline_item(remainder, mask_source(remainder))
             self.docs = []
             self.attributes = []
-        self.index += 1
         return True
 
     def _consume_attribute(self) -> bool:
