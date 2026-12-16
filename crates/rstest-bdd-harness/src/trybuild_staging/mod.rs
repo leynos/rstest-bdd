@@ -167,11 +167,15 @@ fn reject_overlapping_copy_dir_tree_paths(source: &Path, destination: &Path) -> 
 /// # Errors
 ///
 /// Returns an `io::Error` when the source path is a symlink, when the paths
-/// overlap (the destination contains or equals the source), when the source
-/// cannot be read, when the destination cannot be removed or created, or when
-/// an entry cannot be copied. A symlink inside the tree is rejected with
-/// [`io::ErrorKind::InvalidInput`]. A symlink at the destination is not an
-/// error: the existing destination is removed and replaced.
+/// overlap (the destination contains or equals the source, or the destination
+/// lies inside the source), when the source cannot be read, when the
+/// destination cannot be removed or created, or when an entry cannot be
+/// copied. A symlink inside the tree is rejected with
+/// [`io::ErrorKind::InvalidInput`]. A symlink at the destination is normally
+/// not an error: the existing destination is removed and replaced, unless the
+/// overlap check fires first (for example, a destination symlink that resolves
+/// to the source), in which case it returns [`io::ErrorKind::InvalidInput`]
+/// before any removal.
 ///
 /// ```
 /// use std::{
