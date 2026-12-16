@@ -119,10 +119,7 @@ impl ScenarioArg {
             "name" => Ok(Self::Name(input.parse()?)),
             "tags" => Ok(Self::Tags(input.parse()?)),
             "harness" => Ok(Self::Harness(input.parse()?)),
-            "attributes" => Ok(Self::Attributes(parse_attribute_selection(
-                input,
-                keyword_span,
-            )?)),
+            "attributes" => Self::attributes(input, keyword_span),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
             "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
             _ => Err(input.error(concat!(
@@ -130,6 +127,11 @@ impl ScenarioArg {
                 "`libraries`, or `skip_unless`",
             ))),
         }
+    }
+
+    /// Parse the `attributes` value, anchored on the keyword's span.
+    fn attributes(input: ParseStream<'_>, keyword_span: Span) -> syn::Result<Self> {
+        parse_attribute_selection(input, keyword_span).map(Self::Attributes)
     }
 }
 /// Parse the closed list supplied to `libraries = [path, ...]`.
