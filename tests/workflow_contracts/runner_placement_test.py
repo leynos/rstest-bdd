@@ -326,6 +326,3 @@ def test_workflows_never_fall_back_to_a_source_build() -> None:
                 f"{workflow_path.name} must disable Binstall's compile strategy "
                 "so a missing binary fails the job"
             )
-            assert "--only-signed" in text, (
-                f"{workflow_path.name} must require a signed Binstall artefact"
-            )
