@@ -1103,6 +1103,19 @@ tools lane. The recording contract, exit statuses, and release-time baseline
 bump are documented in
 [`tools/public-api/README.md`](../tools/public-api/README.md).
 
+The gate's tests split by what they need.
+`scripts/tests/test_check_public_api.py` drives the script through `main` in
+process, with `cargo` replaced at the
+subprocess seam by a fake that records the argv and the `CARGO_NET_OFFLINE`
+value it received, so every exit status, message, and written recording is
+checked on every platform. `scripts/tests/test_check_public_api_process.py`
+keeps the promises that need a real child: that the script parses its own
+command line, and that a spawned process inherits the environment the gate set.
+Its stand-in is a Python program behind a `.cmd` or `sh` launcher, so it runs on
+Windows too. A test module that drives a shell script instead would be skipped
+off POSIX, and a skipped module's lines still count as uncovered, which would
+pull a platform's coverage figure down by the size of the module.
+
 ## Staging fixtures for trybuild tests
 
 The `rstest-bdd-harness` crate exposes a `#[doc(hidden)]` module
