@@ -940,7 +940,6 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-harness-gpui",
- "rstest-bdd-test-macros",
 ]
 
 [[package]]
@@ -1255,7 +1254,6 @@ version = "0.7.0"
 dependencies = [
  "rstest",
  "rstest-bdd",
- "rstest-bdd-test-macros",
 ]
 
 [[package]]
@@ -2059,7 +2057,6 @@ dependencies = [
  "serial_test",
  "syn 3.0.9",
  "tempfile",
- "thiserror 2.0.21",
  "walkdir",
 ]
 
@@ -2639,7 +2636,6 @@ dependencies = [
  "predicates",
  "rstest",
  "rstest-bdd",
- "rstest-bdd-test-macros",
  "toml 1.1.8+spec-1.1.0",
 ]
 
@@ -2676,7 +2672,6 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-harness-tokio",
- "rstest-bdd-test-macros",
  "thiserror 2.0.21",
  "tokio",
 ]

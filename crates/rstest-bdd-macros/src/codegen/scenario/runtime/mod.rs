@@ -1,15 +1,18 @@
 //! Helpers that generate the runtime scaffolding for scenario tests.
 
 mod body;
+mod case_policy;
 mod components;
 mod driver;
 mod generators;
 mod harness;
+mod literals;
 #[cfg(test)]
 mod tests;
 mod types;
 
 use body::{BlockPlacement, wrap_scenario_block};
+use case_policy::generate_case_policy;
 use components::{
     ComponentConfig,
     generate_code_components,
@@ -18,14 +21,22 @@ use components::{
 };
 use generators::generate_scenario_guard_instance;
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
+use literals::{create_scenario_literals, generate_scenario_name_binding};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use types::{CodeComponents, ScenarioLiterals, ScenarioLiteralsInput, TokenAssemblyContext};
 pub(crate) use types::{
+    CaseMetadata,
     OutlineTestTokensConfig,
     ProcessedSteps,
     ScenarioMetadata,
     TestTokensConfig,
+};
+use types::{
+    CodeComponents,
+    ScenarioLiterals,
+    ScenarioLiteralsInput,
+    ScenarioTokenInputs,
+    TokenAssemblyContext,
 };
 
 use crate::codegen::scenario::ScenarioReturnKind;
@@ -39,6 +50,10 @@ pub(crate) trait ScenarioTestConfig {
     fn metadata(&self) -> &ScenarioMetadata<'_>;
 
     /// Extracts the common scenario metadata fields.
+    ///
+    /// The per-row display names are drawn from the same `cases` array that
+    /// carries each row's tags and skip policy, so the rendered titles and the
+    /// reporting metadata cannot disagree about which row ran.
     fn literals_input(&self) -> ScenarioLiteralsInput<'_> { self.metadata().literals_input() }
 
     /// Returns the test function block.
@@ -112,53 +127,35 @@ where
     }
 }
 
-/// Convert scenario metadata into literals embedded in generated test tokens.
-fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiterals {
-    let allow_literal = syn::LitBool::new(input.allow_skipped, proc_macro2::Span::call_site());
-    let feature_literal =
-        syn::LitStr::new(input.feature_path.as_str(), proc_macro2::Span::call_site());
-    let scenario_literal =
-        syn::LitStr::new(input.scenario_name.as_str(), proc_macro2::Span::call_site());
-    let scenario_line_literal = syn::LitInt::new(
-        &input.scenario_line.to_string(),
-        proc_macro2::Span::call_site(),
-    );
-    let tag_literals = input
-        .tags
-        .iter()
-        .map(|tag| syn::LitStr::new(tag, proc_macro2::Span::call_site()))
-        .collect();
-
-    ScenarioLiterals {
-        allow_literal,
-        feature_literal,
-        scenario_literal,
-        scenario_line_literal,
-        tag_literals,
-    }
-}
-
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
-    literals: ScenarioLiterals,
+    inputs: ScenarioTokenInputs<'_>,
     components: CodeComponents,
     context: TokenAssemblyContext<'_>,
 ) -> TokenStream2 {
+    let ScenarioTokenInputs { literals, policy } = inputs;
     let TokenAssemblyContext {
         ctx_prelude,
         ctx_inserts,
         ctx_postlude,
         block,
     } = context;
+    let name_binding = generate_scenario_name_binding(literals);
     let ScenarioLiterals {
-        allow_literal,
+        case_policy: _case_policy,
         feature_literal,
-        scenario_literal,
+        declaration_name_literal: _declaration_name_literal,
+        display_name_literals: _display_name_literals,
         scenario_line_literal,
-        tag_literals,
     } = literals;
 
-    let precondition_prelude = generate_precondition_prelude(&components, &allow_literal);
+    let path = crate::codegen::rstest_bdd_path();
+    let policy_items = &policy.items;
+    let policy_bindings = &policy.bindings;
+    let tags_expr = &policy.tags_expr;
+
+    let precondition_prelude =
+        generate_precondition_prelude(&components, &policy.allow_expr, tags_expr);
     let CodeComponents {
         step_executor,
         skip_extractor,
@@ -167,22 +164,18 @@ fn assemble_test_tokens(
         skip_handler,
         ..
     } = components;
-    let scenario_guard_instance = generate_scenario_guard_instance();
+    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
 
-    let path = crate::codegen::rstest_bdd_path();
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
-        static __RSTEST_BDD_SCENARIO_TAGS: std::sync::LazyLock<#path::reporting::ScenarioTags> =
-            std::sync::LazyLock::new(|| {
-                std::sync::Arc::<[String]>::from(vec![#(#tag_literals.to_string()),*])
-            });
+        #policy_items
         #step_executor
         #skip_extractor
         #scenario_guard
 
-        let __rstest_bdd_allow_skipped: bool = #allow_literal;
+        #name_binding
+        #policy_bindings
         #precondition_prelude
         #(#ctx_prelude)*
         let mut ctx = {
@@ -226,6 +219,10 @@ where
     let ctx_postlude: Vec<_> = ctx_iterators.postlude.collect();
 
     let literals = create_scenario_literals(literals_input);
+    let path = crate::codegen::rstest_bdd_path();
+    // Resolve the tag and skip-policy tokens once, before the plain/harness
+    // branch, so both runtime assemblies consume the same values.
+    let policy = generate_case_policy(&literals.case_policy, &path);
 
     let block_tokens = wrap_scenario_block(
         block,
@@ -234,15 +231,19 @@ where
     );
     let context =
         TokenAssemblyContext::new(&ctx_prelude, &ctx_inserts, &ctx_postlude, &block_tokens);
+    let inputs = ScenarioTokenInputs {
+        literals: &literals,
+        policy: &policy,
+    };
 
     if let Some((harness_path, harness_crate)) = harness {
         let harness = HarnessAssemblyPaths {
             harness_path,
             harness_crate,
         };
-        assemble_test_tokens_with_harness(&literals, &components, context, harness)
+        assemble_test_tokens_with_harness(inputs, &components, context, harness)
     } else {
-        assemble_test_tokens(literals, components, context)
+        assemble_test_tokens(inputs, components, context)
     }
 }
 

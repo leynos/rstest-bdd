@@ -119,7 +119,14 @@ fn preparation_for(
     root: &std::path::Path,
     target: &std::path::Path,
 ) -> std::io::Result<Preparation> {
-    let environment = env_from_vars(Vec::new(), Some(target), ProfileDestination::Caller)?;
+    let environment = env_from_vars(
+        vec![(
+            "CARGO_HOME".into(),
+            target.join("cargo-home").into_os_string(),
+        )],
+        Some(target),
+        ProfileDestination::Caller,
+    )?;
     Preparation::new(
         Sources::new("unit", "v", "hash"),
         Directories::new(root.to_path_buf(), root.to_path_buf()),

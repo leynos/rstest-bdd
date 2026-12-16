@@ -209,10 +209,12 @@ def test_build_matrix_reports_cache_and_compiler_cache_state() -> None:
     )
     sccache_install = steps[_step_index(steps, "Install prebuilt sccache")]
     sccache_install_command = str(sccache_install.get("run"))
+    # `cargo-quickinstall` stopped publishing sccache's signature asset, so
+    # the installer now fetches the project's own release and verifies it
+    # against the digest published beside it.
     required_fragments = {
-        "cargo binstall",
-        "--disable-strategies compile",
-        "--only-signed",
+        "mozilla/sccache/releases/download",
+        "sha256sum -c -",
         "RUSTC_WRAPPER",
         "--zero-stats",
     }

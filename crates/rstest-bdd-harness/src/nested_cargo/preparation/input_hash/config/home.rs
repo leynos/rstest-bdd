@@ -50,7 +50,7 @@ pub(super) fn cargo_home(working_directory: &Path) -> Option<PathBuf> {
 pub(crate) fn resolve_cargo_home(
     working_directory: &Path,
     explicit: Option<&OsStr>,
-    home: fn() -> Option<PathBuf>,
+    home: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     if let Some(explicit) = explicit {
         let explicit = PathBuf::from(explicit);

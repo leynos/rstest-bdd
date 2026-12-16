@@ -8,6 +8,10 @@
 #![expect(unused_imports, reason = "resolution is the property under test")]
 
 use rstest_bdd::{
+    DataTable,
+    DataTableError,
+    DataTableRow,
+    Rows,
     ScenarioState,
     Slot,
     StepArgs,

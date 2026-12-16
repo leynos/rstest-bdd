@@ -16,9 +16,9 @@
 //! Commands are built with [`std::process::Command::env_clear`] and resolved
 //! through the `CARGO` compile-time variable so the child never resolves
 //! `cargo` via a `PATH` lookup. Execution is bounded in the `bounded`
-//! submodule: both output pipes are drained concurrently, the child is killed
-//! on timeout, and the error carries the command context plus the captured
-//! output.
+//! submodule: both output pipes are drained concurrently, a caller can cap
+//! retained output while the reader drains, the child is killed on timeout, and
+//! the error carries the command context plus the captured output.
 //!
 //! Cold fixture builds are moved out of timed test bodies by the `preparation`
 //! submodule, which stamps prepared artefact directories and fails fast under
@@ -35,7 +35,11 @@ mod environment;
 mod preparation;
 mod profile;
 
-pub use bounded::{run_bounded, run_bounded_with_timeout};
+pub use bounded::{
+    run_bounded,
+    run_bounded_with_timeout,
+    run_bounded_with_timeout_and_output_limit,
+};
 pub use environment::{
     NestedCargoEnv,
     absolute_target_directory,

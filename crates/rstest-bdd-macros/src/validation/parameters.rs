@@ -5,7 +5,7 @@
 
 use proc_macro2::TokenStream;
 
-use crate::utils::{errors::error_to_tokens, pattern::ident_matches_normalized};
+use crate::utils::pattern::ident_matches_normalized;
 
 /// Returns whether a function argument matches an Examples header.
 fn parameter_matches_header(arg: &syn::FnArg, header: &str) -> bool {
@@ -29,10 +29,11 @@ fn find_matching_parameter<'a>(
         .position(|arg| parameter_matches_header(arg, header))
     {
         sig.inputs.iter_mut().nth(pos).ok_or_else(|| {
-            error_to_tokens(&syn::Error::new(
+            syn::Error::new(
                 proc_macro2::Span::call_site(),
                 "position from earlier search exists",
-            ))
+            )
+            .into_compile_error()
         })
     } else {
         Err(create_parameter_mismatch_error(sig, header))
@@ -78,7 +79,7 @@ fn create_parameter_mismatch_error(sig: &syn::Signature, header: &str) -> TokenS
         "parameter `{header}` not found for scenario outline column. Available parameters: [{}]",
         available_params.join(", ")
     );
-    error_to_tokens(&syn::Error::new_spanned(sig, msg))
+    syn::Error::new_spanned(sig, msg).into_compile_error()
 }
 
 /// Process scenario outline examples and modify function parameters.
@@ -86,7 +87,9 @@ pub(crate) fn process_scenario_outline_examples(
     sig: &mut syn::Signature,
     examples: Option<&crate::parsing::examples::ExampleTable>,
 ) -> Result<(), TokenStream> {
-    let Some(ex) = examples else {
+    // A table with no surviving rows generates no cases, so the regular
+    // single-test shape must not require a parameter for each header.
+    let Some(ex) = examples.filter(|ex| ex.cases().next().is_some()) else {
         return Ok(());
     };
 
@@ -97,7 +100,7 @@ pub(crate) fn process_scenario_outline_examples(
                 proc_macro2::Span::call_site(),
                 format!("Duplicate header '{header}' found in examples table"),
             );
-            return Err(error_to_tokens(&err));
+            return Err(err.into_compile_error());
         }
     }
 
@@ -106,4 +109,32 @@ pub(crate) fn process_scenario_outline_examples(
         add_case_attribute_if_missing(matching_param);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for scenario-outline parameter validation.
+
+    use super::process_scenario_outline_examples;
+    use crate::parsing::examples::ExampleTable;
+
+    #[test]
+    fn an_empty_table_requires_no_parameters() {
+        let mut sig: syn::Signature = syn::parse_quote!(fn empty_examples());
+        let examples = ExampleTable {
+            headers: vec!["num".to_owned()],
+            rows: Vec::new(),
+        };
+
+        let result = process_scenario_outline_examples(&mut sig, Some(&examples));
+
+        assert!(
+            result.is_ok(),
+            "a table with no surviving rows must not require case parameters",
+        );
+        assert!(
+            sig.inputs.is_empty(),
+            "no case parameter should be added for an empty table",
+        );
+    }
 }

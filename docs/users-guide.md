@@ -95,11 +95,20 @@ same type for readability.
 
 Scenarios follow the simple `Given‑When‑Then` pattern. Support for **Scenario
 Outline** is available, enabling a single scenario to run with multiple sets of
-data from an `Examples` table. A `Background` section defines steps that run
-before each `Scenario` in a feature file, enabling shared setup across
-scenarios. A `Rule` groups related scenarios under one business rule and may
-declare its own `Background` and tags. Advanced constructs such as data tables
-and doc strings provide structured or free‑form arguments to steps.
+data from an `Examples` table. Within an outline, only a `<name>` token whose
+interior exactly matches a declared Examples header is substituted. Other
+angle-bracket text—XML or HTML markup, attributes, and generic-type-like
+text—reaches the step unchanged, so payloads do not need escaping. A
+`Background` section defines steps that run before each `Scenario` in a feature
+file, enabling shared setup across scenarios. A `Rule` groups related scenarios
+under one business rule and may declare its own `Background` and tags. Advanced
+constructs such as data tables and doc strings provide structured or free‑form
+arguments to steps.
+
+In a Scenario Outline, each declared `<placeholder>` in step text, doc strings,
+and data table cells is replaced by the value in the matching `Examples`
+column. Values are inserted once and never rescanned, so a value that itself
+looks like a placeholder, such as `<none>`, reaches the step verbatim.
 
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
@@ -210,8 +219,9 @@ the structure into their projects.
 ## Importing `rstest-bdd`
 
 An integration test that drives BDD scenarios usually needs the step
-attributes, the scenario macros, the state and capture types, and the runtime
-context. One glob import supplies them all:
+attributes, the scenario macros, the state and capture types, the runtime
+context, and, when a step receives a table, the typed data table set. One glob
+import supplies them all:
 
 <!-- tested-example: prelude-glob-import -->
 
@@ -227,6 +237,10 @@ of its own, so spelling the same import out in full needs no second path:
 
 ```rust
 use rstest_bdd::{
+    DataTable,
+    DataTableError,
+    DataTableRow,
+    Rows,
     ScenarioState,
     Slot,
     StepArgs,
@@ -241,29 +255,35 @@ use rstest_bdd::{
 };
 ```
 
-`ScenarioState` and `StepArgs` each name two items, a trait and a derive macro.
-Rust keeps traits and macros in separate namespaces, so the single import above
-brings both halves into scope, exactly as `serde::Serialize` does. The table
-records which item each spelling delivers and which crate defines it. The
-canonical path is the crate root rather than the defining module, because the
-prelude re-exports these items instead of redefining them.
+`ScenarioState`, `StepArgs`, and `DataTableRow` each name two items, a trait
+and a derive macro. Rust keeps traits and macros in separate namespaces, so the
+single import above brings both halves into scope, exactly as
+`serde::Serialize` does. The table records which item each spelling delivers
+and which crate defines it. The canonical path is the crate root rather than
+the defining module, because the prelude re-exports these items instead of
+redefining them.
 
-| Item                 | Kind                | Defining crate      | Canonical path              |
-| -------------------- | ------------------- | ------------------- | --------------------------- |
-| `given`              | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::given`         |
-| `when`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::when`          |
-| `then`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::then`          |
-| `scenario`           | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::scenario`      |
-| `scenarios`          | function-like macro | `rstest-bdd-macros` | `rstest_bdd::scenarios`     |
-| `ScenarioState`      | derive macro        | `rstest-bdd-macros` | `rstest_bdd::ScenarioState` |
-| `ScenarioState`      | trait               | `rstest-bdd`        | `rstest_bdd::ScenarioState` |
-| `StepArgs`           | derive macro        | `rstest-bdd-macros` | `rstest_bdd::StepArgs`      |
-| `StepArgs`           | trait               | `rstest-bdd`        | `rstest_bdd::StepArgs`      |
-| `Slot`               | struct              | `rstest-bdd`        | `rstest_bdd::Slot`          |
-| `StepContext`        | struct              | `rstest-bdd`        | `rstest_bdd::StepContext`   |
-| `StepError`          | enum                | `rstest-bdd`        | `rstest_bdd::StepError`     |
-| `StepResult`         | type alias          | `rstest-bdd`        | `rstest_bdd::StepResult`    |
-| `#[harness_context]` | parameter marker    | none                | no import required          |
+| Item                 | Kind                | Defining crate      | Canonical path               |
+| -------------------- | ------------------- | ------------------- | ---------------------------- |
+| `given`              | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::given`          |
+| `when`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::when`           |
+| `then`               | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::then`           |
+| `scenario`           | attribute macro     | `rstest-bdd-macros` | `rstest_bdd::scenario`       |
+| `scenarios`          | function-like macro | `rstest-bdd-macros` | `rstest_bdd::scenarios`      |
+| `DataTable`          | derive macro        | `rstest-bdd-macros` | `rstest_bdd::DataTable`      |
+| `DataTableRow`       | derive macro        | `rstest-bdd-macros` | `rstest_bdd::DataTableRow`   |
+| `ScenarioState`      | derive macro        | `rstest-bdd-macros` | `rstest_bdd::ScenarioState`  |
+| `ScenarioState`      | trait               | `rstest-bdd`        | `rstest_bdd::ScenarioState`  |
+| `StepArgs`           | derive macro        | `rstest-bdd-macros` | `rstest_bdd::StepArgs`       |
+| `StepArgs`           | trait               | `rstest-bdd`        | `rstest_bdd::StepArgs`       |
+| `DataTableRow`       | trait               | `rstest-bdd`        | `rstest_bdd::DataTableRow`   |
+| `DataTableError`     | enum                | `rstest-bdd`        | `rstest_bdd::DataTableError` |
+| `Rows`               | struct              | `rstest-bdd`        | `rstest_bdd::Rows`           |
+| `Slot`               | struct              | `rstest-bdd`        | `rstest_bdd::Slot`           |
+| `StepContext`        | struct              | `rstest-bdd`        | `rstest_bdd::StepContext`    |
+| `StepError`          | enum                | `rstest-bdd`        | `rstest_bdd::StepError`      |
+| `StepResult`         | type alias          | `rstest-bdd`        | `rstest_bdd::StepResult`     |
+| `#[harness_context]` | parameter marker    | none                | no import required           |
 
 `#[harness_context]` is an inert marker that the step macros read from the
 parameter's attribute syntax, so it needs no import at all.
@@ -271,9 +291,13 @@ parameter's attribute syntax, so it needs no import at all.
 The import a user writes never names the macro crate `rstest-bdd-macros`
 directly: it is an implementation detail of the facade, which re-exports every
 macro that crate publishes. The prelude carries the subset a step definition or
-a scenario needs. `#[step_library]` sits outside it, at
-`rstest_bdd::step_library`, and the datatable derives sit at the crate root.
-The prelude deliberately carries no harness traits, for the reason given in
+a scenario needs, including the typed data table set: a step that receives a
+table names `Rows<T>` or a `DataTable` wrapper, derives or implements
+`DataTableRow`, and reports failures as `DataTableError`. `#[step_library]`
+sits outside it, at `rstest_bdd::step_library`, and the specialized datatable
+helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) stay in
+`rstest_bdd::datatable`. The prelude deliberately carries no harness traits,
+for the reason given in
 [Harness adapter and attribute policy](#harness-adapter-and-attribute-policy).
 
 `scripts/check_prelude_exports.py` compares this table, the spelled example
@@ -303,6 +327,25 @@ regular expressions. If the step text does not supply a capture for a declared
 argument, the wrapper panics with
 `pattern '<pattern>' missing capture for argument '<name>'`, making the
 mismatch explicit.
+
+Plain parameters bind to the placeholder they name, not to the capture
+position. A function may list its step parameters in any order: the wrapper
+reads each placeholder's captured value and type hint by name, then calls the
+function in Rust declaration order. Implicit names ignore one leading
+underscore, so `_count` binds `{count}`; use `#[from(name)]` when the Rust name
+must differ from the placeholder. A parameter whose name matches no placeholder
+is injected as a fixture, as described under
+[Fixtures and implicit injection](#fixtures-and-implicit-injection). Macro
+expansion still fails when a placeholder has no matching parameter, naming the
+placeholders to add or rename.
+
+```rust,no_run
+#[given("{a} then {b}")]
+fn swapped_parameters(b: i32, a: i32) {
+    // `a` receives the first capture and `b` the second, despite the order.
+    assert_eq!((a, b), (1, 2));
+}
+```
 
 For cucumber-rs migration compatibility notes, see
 [Migration and async patterns][migration-async-patterns].
@@ -1177,9 +1220,10 @@ feature, the matched scenario, and—when dealing with `Scenario Outline`—the
 `Examples:` block that produced each generated row. Expressions support the
 operators `and`, `or`, and `not` (case-insensitive) and respect the precedence
 `not` > `and` > `or`; parentheses may be used to override this ordering. Tags
-include the leading `@`. When the filter is combined with `index` or `name`,
-the macro emits a compile error if the selected scenario does not satisfy the
-expression.
+include the leading `@`. Tag names may contain ASCII letters, digits, `_`, `-`,
+`:` and `.`, so a filter can name tags such as `@stage:draft` or `@v1.2`. When
+the filter is combined with `index` or `name`, the macro emits a compile error
+if the selected scenario does not satisfy the expression.
 
 ### Scenario Outline case names
 
@@ -1216,6 +1260,34 @@ The generated test name is part of the filter syntax and of runner history. An
 exact filter that named an anonymous `case_1` must name the new case instead,
 and runner history keyed by Rust test names may split an outline into new
 entries after the upgrade.
+
+### Scenario Outline display names
+
+A `Scenario Outline` title is a template. For every retained `Examples` row,
+`rstest-bdd` renders the title with that row's values, using the same
+`<placeholder>` substitution as step text, doc strings, and data-table cells.
+The rendered name is the display name recorded in `reporting` scenario records,
+passed to harness adapters as `ScenarioMetadata::scenario_name`, and included
+in step-failure messages. A title whose only placeholder is in the title, with
+no placeholder in any step, still renders per row. An empty cell substitutes
+empty text, exactly as it does in step content, and undeclared angle-bracket
+text stays literal.
+
+The declaration title remains distinct from the display name:
+
+- `#[scenario(name = "...")]` matches the declaration title, including any
+  `<placeholder>` tokens; it does not accept one row's rendered name. A title
+  with no placeholders renders unchanged, so selection still uses its
+  declaration spelling even when that equals a rendered name.
+- `scenarios!` derives a Rust test identifier from the feature file stem and
+  the declaration title, sanitized and deduplicated, while the `#[case]` label
+  described above names the generated case. Each `Examples` row is one
+  `#[case::<label>]` of that test, not a separate function with a per-row
+  identifier.
+
+Tag filters apply to whole rows before names are used. If a filter removes an
+earlier `Examples` block, later blocks keep their own rows and rendered titles;
+names never shift between rows.
 
 ### Harness adapter and attribute policy
 
@@ -2438,8 +2510,11 @@ Pass an optional string to describe the reason, and use the standard `format!`
 syntax to interpolate values when needed. Set the `RSTEST_BDD_FAIL_ON_SKIPPED`
 environment variable to `1`, or call
 `rstest_bdd::config::set_fail_on_skipped(true)`, to escalate skipped scenarios
-into test failures unless the feature or scenario carries an `@allow_skipped`
-tag. (Example-level tags are not yet evaluated.)
+into test failures unless the feature, the scenario, or the `Examples:` block
+that produced the row carries an `@allow_skipped` tag. Tags recorded for an
+outline row are the union of the feature, the owning `Rule:` (for a rule-owned
+scenario), the scenario, and that row's `Examples:` block; sibling rules and
+blocks contribute nothing to each other's rows.
 
 `skip!` records the skip by raising a panic payload that the generated wrapper
 catches. A build that cannot unwind—a test profile compiled with
@@ -2483,14 +2558,39 @@ fn resilience_test() {
 }
 ```
 
-When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature or the
-scenario to document that the skip is expected:
+When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature, the
+scenario, or the `Examples:` block whose rows may skip, to document that the
+skip is expected:
 
 ```gherkin
 @allow_skipped
 Scenario: Behaviour pending external contract
   Given a dependent service is unavailable
 ```
+
+For an outline, place the tag on the `Examples:` block whose rows may skip. The
+sibling block keeps its own policy:
+
+```gherkin
+Scenario Outline: Check <provider>
+  Given the <provider> integration is unavailable
+
+  @optional @allow_skipped
+  Examples: Optional providers
+    | provider |
+    | preview  |
+
+  @required
+  Examples: Required providers
+    | provider |
+    | stable   |
+```
+
+Before the per-row policy existed, an `@allow_skipped` tag on an `Examples:`
+block had no effect: with fail-on-skipped enabled, those rows were reported as
+skipped and forced the run to fail. Tagged rows now pass. Remove the tag from
+the block to keep those rows failing; a feature, owning `Rule:`, or scenario
+`@allow_skipped` tag still permits every row.
 
 #### Skipping without unwinding
 
@@ -2556,6 +2656,10 @@ fn caller_has_permission() -> StepResult<()> {
 because it also works from nested helper functions whose own return type cannot
 carry the marker. Under `panic = "abort"` and Cranelift, use the two routes
 above: `skip!` cannot record a skip there, and the process aborts instead.
+Before this release, an `@allow_skipped` tag on an `Examples:` block had no
+effect, so a tagged row that skipped still failed under `fail_on_skipped`.
+Tagged rows now pass. Remove the tag from the block to keep those rows failing;
+a feature or scenario `@allow_skipped` tag still permits every row.
 
 To record the step definitions bypassed by a skip, build a `BypassedScenario`
 descriptor and pass the bypassed steps to `record_bypassed_steps`:
@@ -2855,6 +2959,12 @@ When `tags` is supplied the macro evaluates the expression against the same
 union of feature, rule, scenario, and example tags described above. Scenarios
 that do not match simply do not generate a test, and outline examples drop
 unmatched rows.
+
+The generated Rust test identifier comes from the feature file stem and the
+declaration title. Outline rows are `#[case::<label>]` values of that
+identifier, not separate functions; their runtime display names are rendered
+per row as described in
+[Scenario Outline display names](#scenario-outline-display-names).
 
 Use `libraries = [path, ...]` to select the step vocabularies for every
 scenario generated by one invocation. The list is closed: only the named
@@ -3376,6 +3486,14 @@ whose coverage is the measurement. `filtered_command` applies the same
 environment to a program other than `cargo`, such as a binary under test that
 itself spawns nested builds.
 
+`run_bounded_with_timeout_and_output_limit(cmd, timeout, output_limit)` is an
+additive variant that also caps what is retained. The cap applies per stream
+and is opt-in: excess bytes are read and discarded, and the retained prefix is
+returned, including in an `io::ErrorKind::TimedOut` error. `run_bounded` and
+`run_bounded_with_timeout` keep whole streams. Use the capped variant only when
+the output is read as a report, not when it is structured data the caller must
+parse.
+
 The successful-exit path uses the same bounded collection, and that has a
 consequence worth knowing before relying on the captured text. A drain that
 waited for EOF would block for as long as any descendant kept the inherited
@@ -3446,17 +3564,34 @@ fn report_only(preparation: &Preparation) -> io::Result<()> {
 
 A preparation writes a stamp inside `Preparation::directory`, recording a
 fingerprint of the build-relevant environment, the toolchain identity (Cargo's
-`-vV` and the compiler's own), the variant label and the caller's input hash.
-`input_hash` and `cargo_config_inputs` derive that hash from fixture sources
-and the workspace Cargo configuration; the latter returns an error, rather than
-skipping an entry, when a configuration path exists but cannot be inspected. A
-later run trusts the stamp only when the fingerprint matches and every
-directory in `Preparation::artefacts` still holds its outputs. Each preparation
-command is bounded by `PREPARATION_COMMAND_TIMEOUT`, which is deliberately
-separate from every assertion deadline. That constant is a value, not a
-wrapper: it does not bound anything by itself. A caller that spawns a
-preparation command must pass it to `run_bounded_with_timeout`, or the command
-runs unbounded.
+`-vV` and the selected compiler's own), the variant label and the caller's
+input hash. The compiler is selected the way Cargo selects it: `RUSTC`, then
+`CARGO_BUILD_RUSTC`, then `build.rustc` in the Cargo configuration the nested
+build reads, and only then does the probe identify the `rustc` beside Cargo.
+The identity recorded is the compiler's complete `-vV` output, which is what
+Cargo hashes for its own fingerprint; a replacement reporting identical
+complete output is indistinguishable, as it is to Cargo. The probe also applies
+the effective Cargo `[env]` configuration, honouring `force` and `relative`, as
+Cargo does for the `rustc -vV` invocation it fingerprints. Option fields merge
+across configuration files as Cargo merges them, so a nearer `value` can keep
+an ancestor's `force` or `relative`; a relative value is anchored at the
+nearest file that defines the entry, and a table/scalar pair Cargo refuses to
+merge is a preparation error. A `CARGO_ENV_<key>` variable overrides an entry,
+keeping the key's spelling, and replaces it with a plain string. A field the
+entry's table defines can be overridden through `CARGO_ENV_<key>_<field>` with
+the field's lowercase spelling (`_value`, `_force`, `_relative`); a field the
+table omits keeps its default, and a malformed boolean field in the file is a
+preparation error even when an override supplies a usable value. Both run
+exactly as they do for Cargo. `input_hash` and `cargo_config_inputs` derive
+that hash from fixture sources and the workspace Cargo configuration; the
+latter returns an error, rather than skipping an entry, when a configuration
+path exists but cannot be inspected. A later run trusts the stamp only when the
+fingerprint matches and every directory in `Preparation::artefacts` still holds
+its outputs. Each preparation command is bounded by
+`PREPARATION_COMMAND_TIMEOUT`, which is deliberately separate from every
+assertion deadline. That constant is a value, not a wrapper: it does not bound
+anything by itself. A caller that spawns a preparation command must pass it to
+`run_bounded_with_timeout`, or the command runs unbounded.
 
 One preparation path cannot be bounded this way. `trybuild` spawns its own
 nested `cargo` and offers no hook to bound or capture that child, so a trybuild
@@ -3720,18 +3855,17 @@ named `datatable`. The declared type must implement
 Existing code can continue to accept a raw `Vec<Vec<String>>`, while the
 `rstest_bdd::datatable` module offers strongly typed helpers.
 
-`datatable::Rows<T>` wraps a vector of parsed rows and derives
-`Deref<Target = [T]>`, `From<Vec<T>>`, and `IntoIterator`, enabling direct
-consumption of the table. The `datatable::DataTableRow` trait describes how
-each row should be interpreted for a given type. When `T::REQUIRES_HEADER` is
-`true`, the first table row is treated as a header and exposed via the
-`HeaderSpec` helpers.
+`Rows<T>` wraps a vector of parsed rows and derives `Deref<Target = [T]>`,
+`From<Vec<T>>`, and `IntoIterator`, enabling direct consumption of the table.
+The `DataTableRow` trait describes how each row should be interpreted for a
+given type. When `T::REQUIRES_HEADER` is `true`, the first table row is treated
+as a header and exposed via the `HeaderSpec` helpers. The four items a typed
+table step names are in the prelude; `RowSpec`, `HeaderSpec`, `truthy_bool` and
+`CachedTable` stay in `rstest_bdd::datatable`.
 
 ```rust,no_run
-use rstest_bdd::datatable::{
-    self, DataTableError, DataTableRow, RowSpec, Rows,
-};
-# use rstest_bdd::prelude::*;
+use rstest_bdd::datatable::{self, RowSpec};
+use rstest_bdd::prelude::*;
 
 #[derive(Debug, PartialEq, Eq)]
 struct UserRow {
@@ -3800,8 +3934,7 @@ attributes:
   `Result<T, E>`.
 
 ```rust,no_run
-use rstest_bdd::datatable::{self, DataTableError, Rows};
-use rstest_bdd::DataTableRow;
+use rstest_bdd::prelude::*;
 
 fn default_region() -> String { String::from("EMEA") }
 
@@ -3846,8 +3979,7 @@ rows before exposing them to the step function:
   a `DataTableError` on failure.
 
 ```rust,no_run
-use rstest_bdd::datatable::{DataTableError, Rows};
-use rstest_bdd::{DataTable, DataTableRow};
+use rstest_bdd::prelude::*;
 
 #[derive(Debug, PartialEq, Eq, DataTableRow)]
 struct UserRow {
@@ -3924,10 +4056,7 @@ inspection of the row and column that triggered the failure:
 
 <!-- tested-example: datatable-missing-column-error -->
 ```rust,no_run
-# use rstest_bdd::{
-#     DataTableRow,
-#     datatable::{DataTableError, Rows},
-# };
+# use rstest_bdd::prelude::*;
 #
 # #[derive(Debug, PartialEq, Eq, DataTableRow)]
 # struct UserRow {
@@ -4639,23 +4768,28 @@ offending attributes is omitted.
   provides a doc string but the matching Rust implementation does not expect
   one, a warning diagnostic is published on the doc string in the feature file.
 
-- **Missing Examples column** (`example-column-missing`): When a step in a
-  Scenario Outline uses a placeholder (e.g., `<count>`) that has no matching
-  column header in the Examples table, a warning diagnostic is published on the
-  step that references the undefined placeholder. The message lists the
-  available columns to help identify typos or missing data.
-
 - **Surplus Examples column** (`example-column-surplus`): When an Examples
   table includes a column header that is not referenced by any `<placeholder>`
   in the Scenario Outline's steps, a warning diagnostic is published on the
   unused column header. This helps identify redundant data in the Examples
   table that may indicate a copy-paste error or an incomplete refactoring.
 
+There is no diagnostic for an undeclared angle-bracket reference. Literal
+angle-bracket text is valid outline content, so
+`<message><item>apples</item></message>`, `<item id="<id>">`, and
+`Vec<HashMap<String>>` are all passed through unchanged unless their tokens
+exactly name a declared Examples header. Check the spelling of an Examples
+header when an expected reference stays literal.
+
+A declared header wins over markup: if an Examples header is named `item`, a
+literal `<item>` tag spells the same token and is substituted. Choose header
+names that do not collide with the payload's angle-bracket text.
+
 Diagnostics are updated incrementally:
 
 - Saving a `.feature` file recomputes diagnostics for that file, including
-  unimplemented steps, table/docstring expectation mismatches, and scenario
-  outline column mismatches.
+  unimplemented steps, table/docstring expectation mismatches, and surplus
+  scenario outline columns.
 - Saving a `.rs` file recomputes diagnostics for all feature files (since new
   or removed step definitions may affect which steps are implemented) and
   checks for unused definitions and placeholder count mismatches in the saved

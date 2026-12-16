@@ -207,7 +207,7 @@ share for the reason given in the "Compiler cache" section;
 | Cache                          | Paths                                                                                                                         | Key inputs                                                                                               |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                                           |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools`             | every tool version pin, scope                                                                            |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                                            |
 | Lint registry and Whitaker     | `~/.cargo/registry`, `~/.cargo/git`; `~/.local/share/whitaker`                                                                | `lint-cargo-v1` and `lint-whitaker-v1`, scope, toolchain, `Cargo.lock`, installer version, `dylint.toml` |
 | Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                                           |
 | Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                           |
@@ -821,24 +821,26 @@ just-in-time self-hosted runners, to which GitHub's six-hour hosted limit does
 not apply.
 
 Both runner images derive from GitHub's `actions/runner-images` templates, so
-the tool inventory is close to identical, but neither ships `uv`, `sccache`,
-`cargo-binstall`, or Bun. The pinned setup actions install Rust, `uv`, and
-`cargo-binstall`; the workflow installs Bun and its own checksum-verified
-`sccache`; and the `published-gpui` job, which runs on GitHub-hosted compute,
-installs its development libraries explicitly. The `lint` job, also hosted,
-takes its Rust and `uv` from the pinned setup action. The GitHub-hosted Windows
-image ships Git, Git Bash, and Chocolatey but not GNU Make, which
-`make publish-check` needs on every lane, so the Windows lane installs it
-before anything else. The lane names no toolchain: it reads
-`rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU host
-would lack the profiler runtime coverage needs, so the lane's coverage step is
-the check that the default holds.
+the tool inventory is close to identical, but neither ships `uv`, `sccache`, or
+`cargo-binstall`. The pinned setup actions install Rust, `uv`, and
+`cargo-binstall`; the workflow installs its own `sccache` from the project's
+release archive, verifying the digest published beside it, because
+`cargo-binstall`'s signed-source path no longer serves a signature; and the
+`published-gpui` job, which runs on GitHub-hosted compute, installs its
+development libraries explicitly. The `lint` job, also hosted, takes its Rust
+and `uv` from the pinned setup action. The GitHub-hosted Windows image ships
+Git, Git Bash, and Chocolatey but not GNU Make, which `make publish-check`
+needs on every lane, so the Windows lane installs it before anything else. The lane
+names no toolchain: it reads `rust-toolchain.toml`, and the runner's default
+Rust host is MSVC. A GNU host would lack the profiler runtime coverage needs,
+so the lane's coverage step is the check that the default holds.
 
-The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
-verify the pinned SHA-256 before extraction, and retain the verified binary in
-the workspace tool directory. Cargo Binstall's quick-install mirror does not
-publish a signature for that archive, so a signed-only Binstall command cannot
-provide it without falling back to a forbidden source build.
+The Linux tools lanes use `leynos/shared-actions/.github/actions/install-nixie`
+to install Nixie 1.1.0 and Merman 0.7.0. The action uses Cargo Binstall with
+source builds disabled and checks the binary's reported version. It caches the
+binary under `~/.cache/merman`. Locally and in CI, `make nixie` selects
+`--renderer merman` so a missing binary fails validation without downloading a
+browser renderer.
 
 The Ubicloud GitHub App is granted for every repository in the account, so no
 per-repository provisioning step precedes a migration. The Ubicloud console
@@ -935,6 +937,18 @@ permitted within a minor line, but it must be recorded in `docs/CHANGELOG.md`
 and noted as potentially requiring disambiguation for glob importers. The
 founding bindings named by roadmap 11.2.2 are grandfathered by that entry.
 
+The typed data table set is a recorded exception to the example test, agreed in
+issue #955. `DataTable`, `DataTableRow`, `Rows`, and `DataTableError` enter as
+one indivisible group because a step that receives a table names all four
+across its signature (`Rows<T>` or a `DataTable` wrapper), its derive or trait
+implementation (`DataTableRow`), and its failure type (`DataTableError`). No
+example currently receives a table, so the exception rests on the step surface
+rather than on an example; admitting only part of the group would leave a
+data-table step reaching past the prelude for the remainder. The specialized
+helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) stay in
+`rstest_bdd::datatable` because they are an advanced parsing surface rather
+than names a step signature declares.
+
 Do not restore root-level `[patch.crates-io]` entries for normal development.
 Patches make local resolution differ from publish-time resolution and can hide
 registry-only failures. If a temporary patch is required for a one-off
@@ -977,13 +991,34 @@ the drift gate parses is the same code the compiled-example suite runs.
 ### Example imports (`scripts/check_example_imports.py`)
 
 The examples are the code users copy, so an import the facade makes unnecessary
-teaches the wrong shape. The check makes two claims. No example manifest may
-declare `rstest-bdd-macros`, because declaring it is what lets a downstream
-crate reach past the facade. Every example source that writes a scenario or
-step attribute must import the facade and name no macro crate; sources that
-write no such attribute, including the CLI driver, are out of scope for that
-half. An example that declares the macros crate is reported even when it never
-uses an attribute.
+teaches the wrong shape, and a dependency that is not published leaves the copy
+unresolvable. The check makes five claims. No example manifest may declare
+`rstest-bdd-macros`, because declaring it is what lets a downstream crate reach
+past the facade, or `rstest-bdd-test-macros`, which is unpublished. Nor may a
+manifest rename the facade dependency: the source half looks for imports of
+`rstest_bdd`, so a local key such as `bdd` would hide every import it makes.
+
+Every example source that writes a scenario or step attribute, under any
+imported name, or invokes the `scenarios!` macro is step-bearing. A
+step-bearing source must import the facade's prelude and must not reach the
+facade crate root; `use rstest_bdd::given;` fails both claims, because it
+imports the root without the prelude. A source that writes no scenario or step
+attribute is out of scope for those two claims unless it invokes the facade's
+`scenarios!` macro or names `rstest_bdd_macros`; either brings it into scope so
+the crate-root and prelude claims can report the import that reaches past the
+facade. Separately, no example source may name `rstest_bdd_test_macros` at all:
+a copied file cannot resolve an unpublished crate, so the examples keep their
+fixture bodies statement-shaped instead. An example that declares either
+forbidden crate is reported even when it never uses an attribute.
+
+The comparison is split across modules so each half can be tested on its own:
+`check_example_imports.py` owns the manifest checks and the report,
+`example_dependencies.py` resolves dependency keys, `example_sources.py` owns
+the example inventory and source-side copyability rules, `example_aliases.py`
+resolves facade and step aliases, `rust_source_blanking.py` blanks comments and
+literals, `rust_source_syntax.py` finds facade paths and use-tree members,
+`rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
+detects step attributes. Each helper has a test module under `scripts/tests/`.
 
 ## Staging fixtures for trybuild tests
 
@@ -1115,21 +1150,91 @@ build-relevant environment, the toolchain identity and the workspace inputs.
 
 The toolchain identity is resolved by running `-vV` twice and keeping each
 result's `release:`, `commit-hash:` and `host:` lines. The first probe is
-`cargo -vV`; the second is the compiler Cargo will invoke — `RUSTC` from the
-nested environment when it is set, and otherwise the `rustc` shipped beside the
-`cargo` being run. Cargo selects and fingerprints its compiler independently,
-so a compiler replaced at a fixed `RUSTC` path leaves `cargo -vV` reporting the
-same text; without the second probe the stamp would admit a timed assertion
-whose first nested build then recompiled the dependency graph inside its own
-deadline. The two identities occupy separate lines, so a Cargo identity cannot
-be spelled to look like a compiler one.
+`cargo -vV`; the second is the compiler Cargo will invoke, chosen with Cargo's
+selectors and then the probe's identification fallback:
+
+1. `RUSTC` from the nested environment.
+2. `CARGO_BUILD_RUSTC`, the environment form of `build.rustc`.
+3. `build.rustc` in the nearest Cargo configuration file the nested build
+   reads.
+4. Otherwise the probe identifies the `rustc` shipped beside the `cargo` being
+   run. That sibling rule is the probe's own; Cargo itself resolves a bare
+   `rustc` through `PATH`, subject to its rustup optimization.
+
+A relative environment value resolves against the directory the nested build
+runs in. A relative configuration value resolves against the configuration's
+anchor, which is the parent of the directory holding the file: the project root
+for `.cargo/config.toml`, and the Cargo home's parent for
+`$CARGO_HOME/config.toml`. A bare name is searched on `PATH`. Cargo treats a
+backslash as a separator for a direct `RUSTC` on every platform, but for a
+configuration value only on Windows; the resolver mirrors both rules. On
+Windows the selector names are matched case-insensitively, as the OS matches
+environment variables. Cargo selects and fingerprints its compiler
+independently, so a compiler replaced at a fixed path leaves `cargo -vV`
+reporting the same text; without the second probe the stamp would admit a timed
+assertion whose first nested build then recompiled the dependency graph inside
+its own deadline. The two identities occupy separate lines, so a Cargo identity
+cannot be spelled to look like a compiler one.
+
+The compiler identity is the probe's complete `rustc -vV` output as printed,
+which is what Cargo hashes in its own rebuild fingerprint. A replacement that
+keeps `release`, `commit-hash` and `host` but changes another reported line —
+an LLVM version, for example — therefore invalidates the stamp exactly as it
+invalidates Cargo's fingerprint, and trailing output is preserved for the same
+reason. A replacement whose complete output is identical is indistinguishable
+to both, so the guarantee covers a changed reported toolchain identity rather
+than byte-level differences.
+
+Cargo also applies its merged `[env]` configuration to the `rustc -vV`
+invocation it fingerprints. The probe applies the same effective values after
+the filtered child environment. Cargo merges the configuration tables
+recursively before it reads an entry, so the probe merges the `[env]` data the
+same way: a nearer file's `value` keeps an ancestor's `force` or `relative`,
+and a scalar keeps the nearer file's value. A relative value is anchored at the
+merged entry's definition, which is the nearest file that defines the entry,
+whatever file supplied the `value` or `relative`. A table/scalar pair Cargo
+refuses to merge refuses the preparation.
+
+Cargo also lets configuration variables override an `[env]` entry. A whole-entry
+`CARGO_ENV_<key>` keeps the map key's spelling, because Cargo builds its
+variable name from the key with its case-sensitive form, and it is looked up
+exactly as Cargo looks it up. The override replaces the whole entry with a
+plain string, so the file's `force` and `relative` no longer apply, and it wins
+before the entry's shape is examined: an options table with no `value` is
+replaced rather than refused. `true`, `false` and integers are typed values an
+`[env]` entry cannot hold, so Cargo fails to read such a table and the probe
+refuses it too.
+
+Option fields follow different rules, all checked against Cargo 1.88. A field's
+override is `CARGO_ENV_<key>_<field>` with the field's own lowercase spelling
+(`CARGO_ENV_<key>_force`, never `_FORCE`), and it applies only to a field the
+table defines: a table that omits `force` keeps `false` however the environment
+spells an override, and a table that omits `value` is still an error. `value`
+is untyped, so `_value=3` supplies the string `"3"`, while `force` and
+`relative` are read as booleans. The file's own field is parsed before any
+override is compared, so a non-boolean `force` or `relative` in the file fails
+preparation even when the environment holds a usable override — Cargo refuses
+that configuration rather than building with the override.
+
+A key Cargo refuses to set from `[env]`, or a value whose shape the probe
+cannot reproduce, refuses the preparation rather than identifying a compiler
+under a different environment.
 
 The probes run on each fingerprint computation rather than being cached: they
 are cheap beside the stamp read they accompany, and a cached value would
-survive a toolchain change within the same process. Each probe overlays the
-nested environment onto the inherited one rather than clearing it, so the
-child's `RUSTC` and `RUSTUP_TOOLCHAIN` decide which compiler is identified
-while a `rustup` shim still finds its toolchains. A toolchain that cannot be
+survive a toolchain change within the same process. Each probe receives exactly
+the nested environment, clearing the inherited one, so only variables the build
+itself will see decide what is identified. `HOME`/`USERPROFILE` are normally in
+that environment, so a `rustup` shim still finds its toolchains; if the child
+omits them, the probe does not read this process's unrelated home. The
+configuration walk starts at the nested build's working directory and reads the
+child's `CARGO_HOME`, so a fixture that redirects either is identified against
+the compiler its build would actually run. Every applicable configuration file
+is parsed, even when an environment selector wins, because Cargo loads the
+whole hierarchy; a file that cannot be parsed, or whose `build.rustc` is not a
+string, is a preparation error rather than a silent fallback. A selector value
+Cargo cannot read as UTF-8 is ignored, matching Cargo's UTF-8-only environment
+snapshot and its fall-through to the configuration. A toolchain that cannot be
 identified is a preparation error rather than an `"unknown"` fingerprint field:
 that placeholder is identical on every host where identification fails, so a
 stamp written under it would survive a toolchain change, which is exactly the
@@ -1572,6 +1677,20 @@ must not read the captured text as the whole of what the child wrote. Any
 future bounded spawner over a process that forks needs the same treatment; the
 shared helper is the only implementation so the rule is applied once rather
 than rediscovered per suite.
+
+`run_bounded_with_timeout_and_output_limit` additionally caps what the reader
+retains per stream. `Drain::spawn_with_limit` reads and drains the pipe past
+the cap but sends nothing further, so a noisy child never blocks on a full
+pipe. The cap is opt-in: `run_bounded` and `run_bounded_with_timeout` keep
+whole streams, because a caller that parses structured output cannot recover a
+record that was discarded. Cap only a capture that is read as a report.
+
+A capped reader also has to be stoppable. Once it stops sending, the channel
+can no longer report that the receiver was dropped, so a surviving descendant
+that keeps writing would keep it draining forever. Dropping `Drain` sets a
+shared flag that ends the reader at its next read. A reader already blocked in
+`read` still cannot observe the flag until the next byte arrives; that
+limitation predates the cap and is recorded in the ExecPlans that rely on it.
 
 ## Rust documentation policy and gates
 
@@ -3103,6 +3222,11 @@ running, so test callers that spawn real builds should enable the feature —
 stays opt-in so fixture crates that depend on this crate do not compile
 `process-wrap` inside the timed tests it protects.
 
+Callers that treat a child's output only as a report may opt into a per-stream
+cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
+the whole stream, because callers such as the feature-rebuild harness parse
+Cargo JSON to locate a test executable and cannot recover a discarded record.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
@@ -3405,7 +3529,12 @@ cannot rename an existing feature-level test.
 The wrapper generator keeps extracted parameters in the ordered `Arg` enum. Its
 `as_fixture()` and `as_step()` methods expose borrowed, typed views without
 requiring later stages to re-match the enum. `ExtractedArgs` provides the
-corresponding iterators for fixture and step arguments.
+corresponding iterators for fixture and step arguments. An `Arg::Step` records
+the placeholder name claimed during classification; wrapper preparation uses
+that name to select the placeholder's capture position and type hint, while the
+ordered argument list still fixes the call order. `Arg::as_step()` is therefore
+no longer a `const fn`: exposing the claimed placeholder as `&str` derefs an
+owned `String`, and `String::deref` is not a constant operation.
 
 Wrapper-local bindings pair those views with generated identifiers. In
 particular, `BoundFixtureArg` carries a `FixtureArg` and its binding, while
@@ -3422,6 +3551,20 @@ type-specific: `bind_args` calls `Arg::as_step()` and builds `BoundStepArg`,
 while `bind_fixture_args` calls `Arg::as_fixture()` and builds
 `BoundFixtureArg`. Their separate panic messages are part of the focused test
 diagnostics and should remain at those type-specific boundaries.
+
+Two modules split the step-argument parsing out of `arguments/mod.rs`. The
+`arguments::placeholder_binding` module owns `PlaceholderSite` and
+`resolve_site`; `resolve_site` turns a claimed placeholder name into its
+capture index and type hint by a borrowed search over the pattern-ordered
+names, so declaration order never selects a capture. The
+`arguments::step_arg_parses` module owns parse generation through
+`StepArgSources`, `PlaceholderMetadata`, `StepArgParseInputs`,
+`StepArgParseResult`, `build_step_arg_parses` and `gen_step_parses`; it reports
+errors for an unresolved claimed placeholder, a missing capture, and excess
+arguments. To let `step_arg_parses` reuse the single-argument emitter,
+`step_parse.rs` now exposes `ArgParseContext` and `gen_single_step_parse` at
+`pub(crate)` rather than `pub(super)`; keep that visibility only as wide as the
+sibling-module reuse requires.
 
 Generated wrappers must also submit typed fixture requirement metadata for
 runtime missing-fixture diagnostics. Keep `Step::fixtures` as the public
@@ -3530,6 +3673,23 @@ precondition. In a harness scenario the assembler emits the binding and branch
 before `HarnessAdapter::run`, so a rejected precondition never constructs the
 adapter. The step loop stays guarded when a precondition exists.
 
+`ScenarioTokenInputs` carries the resolved tag literals and the
+`CasePolicyLiterals` policy into both the plain and the harness assembly, so
+the two paths cannot be called with a mismatched policy. `CasePolicyLiterals`
+distinguishes one shared tag set from one per surviving Examples row, and
+`generate_case_policy` turns it into the per-case arrays plus the bindings that
+select them by `__rstest_bdd_case_idx`. Its `allow_expr` re-expresses the
+selected skip decision where the bindings are not yet in scope, which is what
+lets the precondition branch record the row's own policy. Keep the tag union in
+the parser: the runtime selects a precomputed set and never merges tags.
+
+`ExampleTable::cases()` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
+is the single source of the dense compact case order. Case attributes, the
+runtime step arrays, and the per-row `CaseMetadata` all iterate it;
+`CaseMetadata` is re-exported from `codegen::scenario::runtime`. Blank
+separator rows are omitted, and the hidden `__rstest_bdd_case_idx` selects the
+surviving row whose metadata the runtime uses.
+
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
 rather than through per-shape functions. Keep outline-specific row substitution
@@ -3539,6 +3699,33 @@ API merely to make those shapes look identical. The `reject_async_harness`
 check runs once in `generate_scenario_code`, before the shape dispatch, so an
 `async fn` combined with `harness` is rejected for regular scenarios and
 scenario outlines alike.
+
+### Row-tag child matrix
+
+The per-row tag tests run their generated cases in child processes so the
+libtest outcome, not only the token helpers, proves each case binds the
+intended Examples row. `crates/rstest-bdd/tests/common/row_tag_child_matrix.rs`
+owns the shared runner: it sets `RSTEST_BDD_ROW_TAG_MATRIX`, runs one filtered
+child at a time through `run_bounded_with_timeout_and_output_limit` with a 32
+KiB per-stream cap, and asserts the status, the full result lines, and the
+selected case count. Each test binary supplies its own filters and full case
+names.
+
+`RSTEST_BDD_ROW_TAG_MATRIX` is set only in those children. Ordinary discovery
+must see it unset and keep skipping steps inert, so an ambient
+`RSTEST_BDD_FAIL_ON_SKIPPED=1` cannot turn the parent suite red. A test that
+needs the collector or the fail-on-skipped override in-process enables the
+thread-local `MatrixMarkerGuard` on its own thread instead of changing
+process-wide state for other tests.
+
+A forced-failure case fails either because the row policy forced it or because
+a harness assertion panicked after the caught panic. Both read as `FAILED`, so
+`RowTagHarness` writes `__RSTEST_BDD_ROW_TAG_ASSERTIONS_PASSED__: <scenario>`
+to stderr only after every assertion passes, immediately before it resumes the
+expected panic. Each `ChildCase` declares the scenario names it expects markers
+for, and the parent requires exactly one marker per expected failure. The
+marker goes to stderr because libtest writes `test <name> ...` followed by a
+space and no newline; a stdout marker would split the expected result line.
 
 ### Canonical scenario codegen helpers
 
@@ -3562,10 +3749,11 @@ belongs in one of these helpers rather than in a shape function.
   `quote!` block.
 - **Composition rules.** `step_to_tokens` takes `None` for a regular scenario,
   which uses the parsed step verbatim, and `Some(&SubstitutionContext)` for an
-  outline row, which substitutes placeholders first. The two assembly paths
-  differ only in their step processing, their case attributes, and whether the
-  signature gains the hidden `#[case] __rstest_bdd_case_idx: usize` parameter;
-  the item envelope and its attribute order are fixed by `emit_scenario_test`.
+  outline row, which substitutes declared Examples references first. The two
+  assembly paths differ only in their step processing, their case attributes,
+  and whether the signature gains the hidden
+  `#[case] __rstest_bdd_case_idx: usize` parameter; the item envelope and its
+  attribute order are fixed by `emit_scenario_test`.
 
 The shapes are pinned by
 `crates/rstest-bdd-macros/src/codegen/scenario/tests/step_tokens.rs` (the
@@ -3609,6 +3797,25 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   same `OutlineRow::as_case` iterator, so the hidden `__rstest_bdd_case_idx`
   index and the step array refer to the same row after the empty-row exclusion;
   keep both call sites on that one iterator.
+
+### Scenario Outline reference matching
+
+`rstest_bdd_patterns::find_outline_placeholders` in
+`crates/rstest-bdd-patterns/src/outline.rs` is the single source of truth for
+which `<name>` tokens a Scenario Outline substitutes. It returns byte ranges
+and header indices for tokens whose interior exactly equals a declared Examples
+header; every other angle-bracket sequence is literal text. Its scope is
+outline content only: Rust step-definition captures use the `{name}` grammar in
+the same crate and have a different contract, so do not route step-pattern
+parsing through this matcher.
+
+The macro renderer in
+`crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` copies the
+source spans between matches and appends the matched row values once. Never
+rescan rendered output: a value such as `<second>` must reach the step
+verbatim. The language server's `scenario_outline` diagnostics call the same
+matcher to decide which declared headers are surplus, which keeps editor
+warnings and macro behaviour aligned.
 
 ## Canonical macro-argument parsing: `set_once_arg` and `combined_conflict_error`
 
@@ -3706,6 +3913,41 @@ source when `compile-time-validation` is enabled.
 The loader no longer calls `Feature::parse_path`: it parses the rewritten
 source with `Feature::parse`, so the media-type rewrite and the parser see the
 same text and a parse error can be reported with the feature path.
+
+## Staged `#[scenario]` expansion
+
+`#[scenario]` expansion is staged like the `scenarios!` path's
+`generate_scenario_test`: `try_scenario` in
+`crates/rstest-bdd-macros/src/macros/scenario/mod.rs` is an orchestrator, and
+each concern lives in a named stage in
+`crates/rstest-bdd-macros/src/macros/scenario/expansion.rs`.
+
+- **Ownership:** `try_scenario` in `mod.rs` owns the stage order.
+  `expansion.rs` owns the stage implementations and the `ScenarioExpansion`
+  data holder. The holder is populated by direct assignment and is not a
+  builder. Selection and diagnostic rules stay in `selection.rs`,
+  `diagnostics.rs`, and `return_kind.rs`; the stages call those helpers rather
+  than restating them.
+- **Permitted call sites:** `try_scenario` is the only *production* caller of
+  the stages. It calls them in the order return kind and runtime, selection,
+  validation, adapter diagnostics, fixture setup, warning emission, codegen,
+  and tracking. Stage unit tests call them directly to exercise one stage in
+  isolation. `generate_scenario` and `tracking_item` are the module's
+  code-generation entry points; no other module reimplements their work.
+- **Composition rules:** stages return `proc_macro2::TokenStream` errors so
+  unit tests can exercise them outside an active expansion. Staged *errors*
+  cross back to `proc_macro::TokenStream` through `into_macro_tokens`; a stage
+  must not add its own conversion. The successful `quote!` output is converted
+  once with `proc_macro::TokenStream::from`. The `ScenarioConfig`,
+  `generate_scenario_code`, and `feature_tracking_item` signatures are shared
+  contracts and must not change for staging.
+- **Error fidelity:** stages must keep the existing helper calls, messages, and
+  spans. A stage that rewraps or respans a diagnostic breaks the exact-match
+  `scenario_*.stderr` snapshots.
+
+Behaviour is pinned by the stage unit tests in
+`crates/rstest-bdd-macros/src/macros/scenario/expansion/tests.rs` and by the
+trybuild fixtures under `crates/rstest-bdd/tests/fixtures_macros/`.
 
 ## Assertion vocabulary: `googletest`, `pretty_assertions`, and `insta`
 
@@ -4217,7 +4459,9 @@ accompanied by a warning.
 
 The pair may be reached from exactly two places, the two expansion boundaries:
 
-- `try_scenario` in `crates/rstest-bdd-macros/src/macros/scenario/mod.rs`, and
+- `try_scenario` in `crates/rstest-bdd-macros/src/macros/scenario/mod.rs`,
+  which delegates the resolution and emission stages to
+  `crates/rstest-bdd-macros/src/macros/scenario/expansion.rs`, and
 - `expand_scenarios_tokens` in
   `crates/rstest-bdd-macros/src/macros/scenarios/mod.rs`.
 
@@ -4469,6 +4713,58 @@ appear successful with an incomplete result.
 Any directory-reader seam used to make metadata and iterator failures
 deterministic in unit tests is private to workspace discovery; callers use
 `find_feature_files` rather than that abstraction.
+
+### Canonical feature-directory walk: `DirectoryReader`
+
+The walk itself is the private `DirectoryReader` trait in
+`crates/rstest-bdd-server/src/discovery/workspace.rs`, together with its
+`StandardDirectoryReader` production implementation and the
+`collect_feature_files_recursive` and `search_crate_subdirectories` helpers
+that consume the trait.
+
+- **Ownership:** `discovery::workspace` owns the trait, the standard
+  implementation, and both walk helpers. The trait and the generic
+  `find_feature_files_with` entry point are private; only `find_feature_files`
+  is exported from the crate.
+- **Permitted call-sites:** production callers use `find_feature_files`.
+  In-crate test modules may construct a `DirectoryReader` and call the walk
+  helpers directly, which is what the fault-injection suites do. Production
+  code outside `discovery::workspace` may not do either.
+- **Composition rules:** discovery probes `tests/features/` and `features/` at
+  the workspace root, then each immediate subdirectory that contains a
+  `Cargo.toml` for that crate's `tests/features/`. Every retained directory is
+  walked recursively. A missing optional path (`io::ErrorKind::NotFound`) is
+  ignored; every other metadata or iteration error propagates as
+  `ServerError::Io`. Never downgrade such an error to an empty or partial list.
+
+The handwritten walk is retained after reviewing `walkdir` and `ignore`, and
+`rstest-bdd-server` deliberately takes a direct dependency on neither crate.
+
+- `walkdir` replaces the standard filesystem calls with its own traversal and
+  yields `walkdir::DirEntry` values, so adopting it removes the injectable
+  `DirectoryReader` seam that the failure and property suites use to raise
+  `io::Error` at named traversal sites. The discovery conventions do not require
+  `walkdir`'s distinctive features — symlink-loop detection, descriptor
+  limits, or resistance to directories being renamed mid-walk — so its extra
+  traversal machinery buys nothing here.
+- `ignore` adds `.gitignore`, glob, and hidden-file filtering.
+  Gitignore-awareness is not a requirement of the discovery conventions, and
+  its default hidden-file filter would silently change which directories are
+  searched.
+- The parallel walker in `rstest-bdd-macros`
+  (`src/macros/scenarios/feature_discovery.rs`) does use `walkdir`, but for a
+  different need: sorted output for reproducible generated code and explicit
+  canonicalization of file symlinks. It has a different error model, no
+  fault-injection tests, and is not a template for the server walker.
+
+The behaviour is pinned by `discovery/workspace_tests.rs` (supported locations,
+nested features, and the missing-workspace error),
+`discovery/workspace_failure_tests.rs` (deterministic `PermissionDenied`
+injection at each required operation), and
+`discovery/workspace_property_tests.rs` (generated trees and entry orders,
+required-error propagation, and optional `NotFound` handling). The public
+integration test in `tests/workspace_discovery.rs` pins the exported result
+contract.
 
 ## Canonical diagnostic publish path
 
@@ -4823,6 +5119,46 @@ step appear executed, while `cargo bdd unused` still reflects steps that ran.
 The two rules do not conflict: the scoped query is the pure read, and
 `ResolvedStep::new` is where a read that is meant to count as usage becomes one.
 
+## Canonical step-definition registry keying
+
+`StepDefinitionRegistry` in `crates/rstest-bdd-server/src/indexing/registry.rs`
+owns the language server's compiled step index. The registry assigns every
+compiled step a monotonic `StepId(u64)` and uses that identity as the cross-map
+key for the reverse index (`reverse_index`) and the per-keyword position map
+(`keyword_positions`). The four maps remain: `steps_by_file`,
+`steps_by_keyword`, `reverse_index`, and `keyword_positions`.
+
+- **Ownership:** the `indexing` module owns the registry, the `StepId` type,
+  and its allocation counter. `reverse_index`, `keyword_positions`, and
+  `StepId` stay private to `indexing/registry.rs`; other modules receive
+  compiled steps only through the registry's queries.
+- **Permitted call-sites:** mutation happens only through `replace_rust_file`
+  and `invalidate_file`. Reads happen only through `steps_for_keyword`,
+  `steps_for_keyword_in_scope`, and `steps_for_file`. Callers must not derive
+  their own keys, index compiled steps by pointer, or reach into the private
+  maps.
+- **Composition rules:** `StepId` is monotonic and unique for the registry's
+  lifetime, and a retired identity is never reissued, on the realistic-lifetime
+  assumption that a registry never performs more than `u64::MAX` cumulative
+  insertions. The counter is cumulative rather than bounded by the live index,
+  so this is an assumption rather than a hard guarantee: a release build would
+  wrap only after that unreachable number of insertions, and debug builds trap
+  the overflow. The identity keys the cross-map references that support
+  per-file invalidation and `swap_remove` re-keying, so replacing a file never
+  aliases a stale entry with a newer compiled step. The parallel identity
+  vector inside the private keyword bucket is the only other copy; keep the
+  pairs aligned by mutating them through `KeywordBucket`'s `push` and
+  `swap_remove` methods rather than touching either vector directly.
+
+The registry tests in `crates/rstest-bdd-server/src/indexing/registry/tests.rs`
+pin the contract. `step_ids_are_unique_and_are_not_reused` inserts,
+invalidates, and reinserts one file and asserts that the replacement identities
+are strictly greater than the retired ones.
+`invalidates_swapped_keyword_entries_by_their_updated_position` removes a
+middle entry and then removes the displaced final entry by identity.
+`invalidates_entries_for_a_single_file_incrementally` checks that only the
+saved file's keyword entries are retired.
+
 ## Step-library lookup invariant
 
 `StepScope` is a closed, scenario-owned list of `StepLibraryId` values.
@@ -4998,12 +5334,42 @@ a literal.
 
 #### Fixture-expansion lint allowance
 
-`crates/rstest-bdd-test-macros` owns the narrow `unused_braces` allowance
-needed for `rstest` fixture expansion. Apply its
+`rstest` wraps a fixture body in a nested block. A single-expression body can
+trip `unused_braces` under denied warnings, and the workspace formatter
+collapses a multi-line workaround back into that shape. Reproduce the exact
+case before relying on the lint firing: with the currently pinned `rstest`
+release, an expression-bodied fixture compiles under `#![deny(unused_braces)]`.
+
+`crates/rstest-bdd-test-macros` owns the narrow allowance that silences this in
+workspace test code. Apply its
 `#[rstest_bdd_test_macros::allow_fixture_expansion_lints]` attribute
-immediately above `#[fixture]` in workspace test code. It emits the allowance
-only for that fixture and pairs it with Clippy's conditional `allow_attributes`
-expectation.
+immediately above `#[fixture]`. It emits the allowance only for that fixture
+and pairs it with Clippy's conditional `allow_attributes` expectation.
+
+The example crates are the exception: their source code is copied by users, and
+the helper crate is unpublished, so a copy would fail with
+`E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
+Examples therefore write every fixture body as statements that end in the
+returned value, so the generated block is never a bare expression block. No
+lint attribute is needed, and the examples use none:
+
+```rust
+#[fixture]
+fn counter() -> Counter {
+    let counter = Counter::new();
+    std::hint::black_box(&counter);
+    counter
+}
+```
+
+A fixture whose body is naturally one expression must not be an example
+fixture. Give it statement-shaped setup, or move it to a stand-alone fixture
+that spells the allowance out, as
+`crates/rstest-bdd/tests/fixtures/prelude_only` does.
+
+`scripts/check_example_imports.py` enforces both boundaries: no example
+manifest may declare the helper crate, and no example source may name
+`rstest_bdd_test_macros`.
 
 The crate is a test-only development dependency: production crates and
 non-fixture test helpers must not depend on it. Do not extend the attribute to

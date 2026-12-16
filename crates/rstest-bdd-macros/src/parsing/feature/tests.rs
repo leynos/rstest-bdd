@@ -210,3 +210,168 @@ fn parsed_step_equality_ignores_span() {
     };
     assert_ne!(b, c, "different keywords must not be equal");
 }
+
+#[test]
+fn tag_filter_keeps_only_selected_rows_and_their_tags() {
+    let feature = Feature::parse(
+        concat!(
+            "@feature_scope\n",
+            "Feature: filter\n",
+            "  @scenario_scope\n",
+            "  Scenario Outline: check <provider>\n",
+            "    Given the <provider> integration\n",
+            "    @optional @allow_skipped\n",
+            "    Examples: optional\n",
+            "      | provider |\n",
+            "      | preview  |\n",
+            "    @required\n",
+            "    Examples: required\n",
+            "      | provider |\n",
+            "      | stable   |\n",
+        ),
+        GherkinEnv::default(),
+    )
+    .expect("fixture feature should parse");
+    let mut data =
+        extract_scenario_steps(&feature, Some(0)).expect("scenario extraction should succeed");
+    let expression = crate::parsing::tags::TagExpression::parse("@optional")
+        .expect("tag expression should parse");
+
+    assert!(
+        data.filter_by_tags(&expression),
+        "the optional row should satisfy the filter",
+    );
+
+    let examples = data
+        .examples
+        .as_ref()
+        .expect("the filtered scenario should retain its examples");
+    let cases: Vec<(Vec<String>, Vec<String>)> = examples
+        .cases()
+        .map(|(row, tags)| (row.to_vec(), tags.to_vec()))
+        .collect();
+    assert_eq!(
+        cases,
+        vec![(
+            vec!["preview".to_owned()],
+            vec![
+                "@feature_scope".to_owned(),
+                "@scenario_scope".to_owned(),
+                "@optional".to_owned(),
+                "@allow_skipped".to_owned(),
+            ],
+        )],
+        "filtering should retain the selected row with its effective tags",
+    );
+}
+
+#[test]
+fn examples_rows_inherit_only_their_own_rule_tags() {
+    let feature = Feature::parse(
+        concat!(
+            "@feature_scope\n",
+            "Feature: rules\n",
+            "  @first_rule\n",
+            "  Rule: first\n",
+            "    @first_scenario\n",
+            "    Scenario Outline: check <provider>\n",
+            "      Given the <provider> integration\n",
+            "      @first_block\n",
+            "      Examples: first block\n",
+            "        | provider |\n",
+            "        | preview  |\n",
+            "  @second_rule\n",
+            "  Rule: second\n",
+            "    @second_scenario\n",
+            "    Scenario Outline: check <provider>\n",
+            "      Given the <provider> integration\n",
+            "      @second_block\n",
+            "      Examples: second block\n",
+            "        | provider |\n",
+            "        | stable   |\n",
+        ),
+        GherkinEnv::default(),
+    )
+    .expect("fixture feature should parse");
+
+    let expectation = |scenario_index: usize, rule: &str, scenario: &str, block: &str| {
+        let data = extract_scenario_steps(&feature, Some(scenario_index))
+            .expect("rule-owned scenario extraction should succeed");
+        let examples = data
+            .examples
+            .as_ref()
+            .expect("the outline should retain its examples");
+        let tags: Vec<&str> = examples
+            .cases()
+            .next()
+            .map(|(_, tags)| tags.iter().map(String::as_str).collect())
+            .expect("the outline should yield a row");
+        assert_eq!(
+            tags,
+            vec!["@feature_scope", rule, scenario, block],
+            "a row must inherit its own rule's tags and no sibling rule's",
+        );
+    };
+    expectation(0, "@first_rule", "@first_scenario", "@first_block");
+    expectation(1, "@second_rule", "@second_scenario", "@second_block");
+}
+
+#[test]
+fn tag_filter_retains_whole_example_records() {
+    use crate::parsing::{
+        examples::{ExampleTable, OutlineRow},
+        tags::TagExpression,
+    };
+
+    let mut data = ScenarioData {
+        name: "Accept the <plan> plan".into(),
+        rule_name: None,
+        steps: Vec::new(),
+        step_lines: Vec::new(),
+        examples: Some(ExampleTable {
+            headers: vec!["plan".into()],
+            rows: vec![
+                OutlineRow::new(
+                    vec!["basic".into()],
+                    vec!["@slow".into()],
+                    Some("basic".into()),
+                    "Accept the basic plan".into(),
+                ),
+                OutlineRow::new(
+                    vec!["pro".into()],
+                    vec!["@fast".into()],
+                    Some("pro".into()),
+                    "Accept the pro plan".into(),
+                ),
+            ],
+        }),
+        tags: Vec::new(),
+        line: 1,
+    };
+
+    let expr = TagExpression::parse("@fast").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expr),
+        "the filter should retain the @fast row"
+    );
+
+    let examples = data.examples.expect("filtered examples should remain");
+    assert_eq!(
+        examples.rows.len(),
+        1,
+        "only the matching row should remain"
+    );
+    let Some(row) = examples.rows.first() else {
+        panic!("the filtered examples should retain a row");
+    };
+    assert_eq!(
+        row.as_case().map(|(_, cells)| cells),
+        Some(&["pro".to_owned()][..]),
+        "the retained values must belong to the matching row"
+    );
+    assert_eq!(
+        row.display_name(),
+        "Accept the pro plan",
+        "the retained display name must belong to the retained row",
+    );
+}

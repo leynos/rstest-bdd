@@ -118,6 +118,13 @@ _LOCKFILES = (
     "tests/fixtures/published-gpui-e2e/Cargo.lock",
     "Cargo.lock",
 )
+#: The first-party crate sources the staged fixture compiles. A change to this
+#: code invalidates the cached fixture build, so the key must hash it too; a
+#: stale build otherwise links an old `rstest-bdd-patterns` against new macros.
+_SOURCES = (
+    "crates/*/src/**",
+    "crates/*/Cargo.toml",
+)
 _FAKE_RUSTUP = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$RUSTUP_LOG"
 """
@@ -215,15 +222,15 @@ def test_the_toolchain_step_fails_on_a_pin_without_a_channel(
 
 
 def test_the_fixture_cache_key_covers_both_pins_and_the_three_lockfiles() -> None:
-    """Re-key the cache whenever a pin or a lockfile it was built from moves."""
+    """Re-key the cache whenever a pin, lockfile or source input moves."""
     step = _step_named("Restore fixture caches")
     key = str(typ.cast("dict[str, object]", step["with"])["key"])
     call = re.search(r"hashFiles\(([^)]*)\)", key)
     assert call, f"the key must call hashFiles: {key}"
     hashed = set(re.findall(r"'([^']+)'", call.group(1)))
-    wanted = set(_PINS) | set(_LOCKFILES)
+    wanted = set(_PINS) | set(_LOCKFILES) | set(_SOURCES)
     assert wanted <= hashed, (
         f"the key must hash {sorted(wanted)}; it hashes {sorted(hashed)}"
     )
-    assert "published-gpui-v1" in key, f"the key needs its schema generation: {key}"
+    assert "published-gpui-v2" in key, f"the key needs its schema generation: {key}"
     assert "runner.os" in key, f"the key needs the operating system: {key}"

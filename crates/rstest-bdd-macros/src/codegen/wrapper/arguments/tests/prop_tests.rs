@@ -7,7 +7,7 @@
 use proptest::prelude::*;
 use syn::{Ident, parse_quote};
 
-use super::helpers::{bind_args, bind_fixture_args};
+use super::helpers::{PlaceholderPattern, bind_args, bind_fixture_args, parse_declared_args};
 use crate::codegen::wrapper::args::{Arg, ExtractedArgs};
 
 /// Kinds represented in the generated argument sequence.
@@ -47,6 +47,7 @@ fn argument_at(kind: ArgKind, index: usize) -> Arg {
         },
         ArgKind::Step => Arg::Step {
             pat: ident("step"),
+            placeholder: format!("step_{index}"),
             ty: parse_quote!(usize),
         },
         ArgKind::StepStruct => Arg::StepStruct {
@@ -178,5 +179,88 @@ proptest! {
             "step_binding",
             |binding| (binding.arg.pat.to_string(), binding.binding.to_string()),
         );
+    }
+}
+
+proptest! {
+    /// Each parameter's parser reads the capture and hint of the placeholder it
+    /// names, for any permutation of declaration order.
+    ///
+    /// The pattern declares `p0..p{count-1}` in pattern order with a `:string`
+    /// hint on each even index. `order` is a permutation of the same indices in
+    /// declaration order. The `k`-th generated parser must read
+    /// `captures . get (order[k]usize)` and apply the hint stored at that same
+    /// pattern index, never the declaration index `k`.
+    #[test]
+    fn name_based_binding_reads_by_placeholder_under_any_permutation(
+        count in 1usize..6,
+        permutation in prop::collection::vec(0usize..6, 1..6),
+    ) {
+        // Build a genuine permutation of 0..count from the generated sequence:
+        // take each distinct in-range value once, then append any missing ones
+        // so the result is always a full permutation of the pattern's indices.
+        let mut order: Vec<usize> = Vec::with_capacity(count);
+        for idx in permutation {
+            if idx < count && !order.contains(&idx) {
+                order.push(idx);
+            }
+        }
+        for idx in 0..count {
+            if !order.contains(&idx) {
+                order.push(idx);
+            }
+        }
+
+        let spec: Vec<(String, Option<&str>)> = (0..count)
+            .map(|i| {
+                let hint = if i.is_multiple_of(2) {
+                    Some("string")
+                } else {
+                    None
+                };
+                (format!("p{i}"), hint)
+            })
+            .collect();
+        let spec_refs: Vec<(&str, Option<&str>)> =
+            spec.iter().map(|(n, h)| (n.as_str(), *h)).collect();
+        let pattern = PlaceholderPattern::new(&spec_refs);
+
+        let declared: Vec<Arg> = order
+            .iter()
+            .map(|&i| Arg::Step {
+                pat: Ident::new(&format!("p{i}"), proc_macro2::Span::call_site()),
+                placeholder: format!("p{i}"),
+                ty: parse_quote!(String),
+            })
+            .collect();
+        let declared_refs: Vec<&Arg> = declared.iter().collect();
+
+        let pattern_lit: syn::LitStr = parse_quote!("pattern");
+        let ident: syn::Ident = parse_quote!(step);
+
+        let result = parse_declared_args(&declared_refs, &pattern, &ident, &pattern_lit);
+        prop_assert_eq!(result.step_arg_parses.len(), count);
+
+        // `order` and `step_arg_parses` are both in declaration order, so the
+        // zip pairs each parser with the placeholder it was declared for.
+        for (parsed, &placeholder_index) in result.step_arg_parses.iter().zip(&order) {
+            let code = parsed.to_string();
+            let expected = format!("captures . get ({placeholder_index}usize)");
+            prop_assert!(
+                code.contains(&expected),
+                "placeholder p{} must read {}: {}",
+                placeholder_index,
+                expected,
+                code,
+            );
+            let expects_strip = placeholder_index.is_multiple_of(2);
+            prop_assert_eq!(
+                code.contains("len () - 1"),
+                expects_strip,
+                "p{} hint stripping mismatch: {}",
+                placeholder_index,
+                code,
+            );
+        }
     }
 }

@@ -84,3 +84,36 @@ fn reports_parse_errors(#[case] input: &str, #[case] expected: &str) {
     let err = parse_error_message(input);
     assert!(err.contains(expected), "unexpected error message: {err}");
 }
+
+#[rstest]
+#[case::colon("@stage:draft", "@stage:draft")]
+#[case::full_stop("@v1.2", "@v1.2")]
+#[case::both("@release:v1.2", "@release:v1.2")]
+fn parses_tags_with_colons_and_full_stops(#[case] input: &str, #[case] tag: &str) {
+    let expr = parse_expression(input);
+    assert!(
+        expr.evaluate([tag]),
+        "`{input}` must match its own tag `{tag}`"
+    );
+    assert!(
+        !expr.evaluate(["@stage"]),
+        "`{input}` must not match the truncated tag `@stage`"
+    );
+    assert!(
+        !expr.evaluate(["@v1"]),
+        "`{input}` must not match the truncated tag `@v1`"
+    );
+}
+
+#[test]
+fn punctuated_tags_combine_with_operators() {
+    let expr = parse_expression("@stage:draft and not @v1.2");
+    assert!(
+        expr.evaluate(["@stage:draft"]),
+        "`@stage:draft and not @v1.2` must match when only `@stage:draft` is present"
+    );
+    assert!(
+        !expr.evaluate(["@stage:draft", "@v1.2"]),
+        "`@stage:draft and not @v1.2` must reject a tag set that also carries `@v1.2`"
+    );
+}

@@ -19,11 +19,15 @@ fn multiple_examples_tables_validated_independently(scenario_builder: ScenarioBu
             "      | x     |\n",
         ),
     );
-    // Second table has both: missing 'count' and surplus 'other'
+    // Second table declares an unreferenced 'other' column; 'count' is literal
     assert_eq!(
         diagnostics.len(),
-        2,
-        "second Examples table should produce diagnostics"
+        1,
+        "second Examples table should report its surplus column"
+    );
+    assert!(
+        diagnostics.iter().any(|d| d.message.contains("other")),
+        "should report surplus 'other' column"
     );
 }
 
@@ -42,15 +46,11 @@ fn outline_inside_rule_validates_columns(scenario_builder: ScenarioBuilder) {
             "        | 5     |\n",
         ),
     );
-    // Missing 'count' and surplus 'other'
+    // '<count>' is literal; 'other' is a surplus column
     assert_eq!(
         diagnostics.len(),
-        2,
-        "outline inside Rule should produce diagnostics"
-    );
-    assert!(
-        diagnostics.iter().any(|d| d.message.contains("count")),
-        "should report missing 'count' column"
+        1,
+        "outline inside Rule should report its surplus column"
     );
     assert!(
         diagnostics.iter().any(|d| d.message.contains("other")),
@@ -77,20 +77,21 @@ fn multiple_outlines_diagnostics_scoped_correctly(scenario_builder: ScenarioBuil
             "      | 2     |\n",
         ),
     );
-    // First outline is correct, second has missing 'beta' and surplus 'gamma'
+    // First outline is correct; second has a surplus 'gamma' column and a
+    // literal '<beta>' reference.
     assert_eq!(
         diagnostics.len(),
-        2,
-        "only second outline should produce diagnostics"
+        1,
+        "only second outline should report its surplus column"
     );
     // Ensure diagnostics relate to second outline, not first
     assert!(
-        diagnostics.iter().any(|d| d.message.contains("beta")),
-        "should report missing 'beta' from second outline"
-    );
-    assert!(
         diagnostics.iter().any(|d| d.message.contains("gamma")),
         "should report surplus 'gamma' from second outline"
+    );
+    assert!(
+        !diagnostics.iter().any(|d| d.message.contains("beta")),
+        "'beta' is literal text and should not appear in diagnostics"
     );
     assert!(
         !diagnostics.iter().any(|d| d.message.contains("alpha")),
@@ -100,7 +101,7 @@ fn multiple_outlines_diagnostics_scoped_correctly(scenario_builder: ScenarioBuil
 
 #[rstest]
 #[case::feature_background(
-    // Placeholders in feature Background should be validated against Examples
+    // An undeclared background reference is literal; 'count' is declared
     concat!(
         "Feature: test\n",
         "  Background:\n",
@@ -111,11 +112,10 @@ fn multiple_outlines_diagnostics_scoped_correctly(scenario_builder: ScenarioBuil
         "      | count |\n",
         "      | 5     |\n",
     ),
-    "env",
-    "feature background placeholder without matching column should produce diagnostic",
+    "feature background literal",
 )]
 #[case::rule_background(
-    // Placeholders in Rule Background should be validated against Examples
+    // An undeclared rule-background reference is literal
     concat!(
         "Feature: test\n",
         "  Rule: business rule\n",
@@ -127,21 +127,16 @@ fn multiple_outlines_diagnostics_scoped_correctly(scenario_builder: ScenarioBuil
         "        | count |\n",
         "        | 5     |\n",
     ),
-    "context",
-    "rule background placeholder without matching column should produce diagnostic",
+    "rule background literal",
 )]
-fn background_placeholder_requires_column(
+fn undeclared_background_placeholder_is_literal(
     scenario_builder: ScenarioBuilder,
     #[case] feature_content: &str,
-    #[case] missing_placeholder: &str,
     #[case] assertion_message: &str,
 ) {
     let diagnostics = setup_and_compute_diagnostics(scenario_builder, feature_content);
-    assert_eq!(diagnostics.len(), 1, "{assertion_message}");
     assert!(
-        diagnostics
-            .iter()
-            .any(|d| d.message.contains(missing_placeholder)),
-        "diagnostic should mention missing '{missing_placeholder}' column"
+        diagnostics.is_empty(),
+        "{assertion_message} should produce no diagnostics: {diagnostics:?}"
     );
 }

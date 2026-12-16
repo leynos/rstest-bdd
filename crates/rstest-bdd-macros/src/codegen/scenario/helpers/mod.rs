@@ -12,7 +12,7 @@ use quote::quote;
 mod case_attrs;
 mod steps;
 
-pub(crate) use case_attrs::{generate_case_attrs, generate_indexed_case_attrs};
+pub(crate) use case_attrs::generate_indexed_case_attrs;
 #[cfg(test)]
 pub(crate) use steps::generate_table_tokens;
 pub(crate) use steps::{

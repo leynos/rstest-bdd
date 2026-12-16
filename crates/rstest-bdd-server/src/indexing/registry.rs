@@ -97,17 +97,67 @@ fn format_function_id(function: &RustFunctionId) -> String {
     format!("{}::{}", function.module_path.join("::"), function.name)
 }
 
+/// Identity of one compiled step within a [`StepDefinitionRegistry`].
+///
+/// Identities are allocated monotonically and never reused while the registry
+/// lives. They replace pointer addresses as the cross-map key, so invalidating
+/// one file cannot alias a retired entry with a newer allocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct StepId(u64);
+
+/// Compiled steps for one Gherkin keyword, in insertion order.
+///
+/// `ids` is parallel to `steps`: the entry at each position is the identity
+/// recorded in `keyword_positions`. Keeping both vectors in one type makes the
+/// paired `swap_remove` calls the only way to remove an entry, so the vectors
+/// cannot drift apart.
+#[derive(Debug, Default)]
+struct KeywordBucket {
+    /// Compiled steps in insertion order.
+    steps: Vec<Arc<CompiledStepDefinition>>,
+    /// Registry identities, parallel to `steps`.
+    ids: Vec<StepId>,
+}
+
+impl KeywordBucket {
+    /// Append a compiled step and return its position in the bucket.
+    fn push(&mut self, id: StepId, step: Arc<CompiledStepDefinition>) -> usize {
+        let position = self.steps.len();
+        self.steps.push(step);
+        self.ids.push(id);
+        position
+    }
+
+    /// Remove the step at `position`, mirroring the removal in both vectors.
+    ///
+    /// Returns the identity of the entry that `Vec::swap_remove` moved into
+    /// `position`, so the caller can update that entry's recorded position.
+    fn swap_remove(&mut self, position: usize) -> Option<StepId> {
+        self.steps.swap_remove(position);
+        self.ids.swap_remove(position);
+        self.ids.get(position).copied()
+    }
+
+    /// Return the compiled steps in insertion order.
+    fn as_slice(&self) -> &[Arc<CompiledStepDefinition>] { self.steps.as_slice() }
+
+    /// Return whether the bucket holds no compiled steps.
+    fn is_empty(&self) -> bool { self.steps.is_empty() }
+}
+
 /// In-memory registry of compiled step patterns.
 #[derive(Debug, Default)]
 pub struct StepDefinitionRegistry {
     /// Compiled steps grouped by their source file.
     steps_by_file: HashMap<PathBuf, Vec<Arc<CompiledStepDefinition>>>,
     /// Compiled steps grouped by Gherkin keyword.
-    steps_by_keyword: HashMap<StepType, Vec<Arc<CompiledStepDefinition>>>,
+    steps_by_keyword: HashMap<StepType, KeywordBucket>,
     /// Reverse mapping from source files to keyword entries.
     reverse_index: HashMap<PathBuf, Vec<ReverseIndexEntry>>,
-    /// Positions of compiled steps within each keyword vector.
-    keyword_positions: HashMap<StepType, HashMap<usize, usize>>,
+    /// Positions of compiled steps within each keyword bucket.
+    keyword_positions: HashMap<StepType, HashMap<StepId, usize>>,
+    /// Next step identity to allocate.
+    next_id: u64,
 }
 
 /// Identifies one compiled step within a keyword index.
@@ -115,8 +165,8 @@ pub struct StepDefinitionRegistry {
 struct ReverseIndexEntry {
     /// Gherkin keyword containing the entry.
     keyword: StepType,
-    /// Stable pointer key for the compiled step.
-    key: usize,
+    /// Registry identity for the compiled step.
+    id: StepId,
 }
 
 impl StepDefinitionRegistry {
@@ -149,6 +199,21 @@ impl StepDefinitionRegistry {
         (compiled, errors)
     }
 
+    /// Allocate the registry's next step identity.
+    ///
+    /// Identities are monotonic and are never reissued within a registry
+    /// lifetime, so a retired entry can never alias a newer one. The counter
+    /// is cumulative: exhaustion would require more than `u64::MAX` step
+    /// insertions over that lifetime, not merely a large live index, so
+    /// overflow handling is deliberately omitted. Debug builds trap the
+    /// overflow; a release build could only wrap after that unreachable number
+    /// of insertions, which is the assumption this guarantee rests on.
+    fn allocate_step_id(&mut self) -> StepId {
+        let id = StepId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
     /// Insert compiled steps into the per-file and per-keyword indexes.
     fn insert_compiled_steps(&mut self, path: &Path, compiled: Vec<CompiledStepDefinition>) {
         if compiled.is_empty() {
@@ -160,19 +225,17 @@ impl StepDefinitionRegistry {
         let mut reverse_entries = Vec::with_capacity(shared.len());
 
         for step in &shared {
-            let key = Arc::as_ptr(step) as usize;
-
-            let steps = self.steps_by_keyword.entry(step.keyword).or_default();
-            let index = steps.len();
-            steps.push(Arc::clone(step));
+            let id = self.allocate_step_id();
+            let bucket = self.steps_by_keyword.entry(step.keyword).or_default();
+            let position = bucket.push(id, Arc::clone(step));
             self.keyword_positions
                 .entry(step.keyword)
                 .or_default()
-                .insert(key, index);
+                .insert(id, position);
 
             reverse_entries.push(ReverseIndexEntry {
                 keyword: step.keyword,
-                key,
+                id,
             });
         }
 
@@ -194,26 +257,22 @@ impl StepDefinitionRegistry {
     }
 
     /// Remove one compiled step from its keyword index.
-    fn remove_keyword_entry(&mut self, ReverseIndexEntry { keyword, key }: ReverseIndexEntry) {
-        let Some(steps) = self.steps_by_keyword.get_mut(&keyword) else {
+    fn remove_keyword_entry(&mut self, ReverseIndexEntry { keyword, id }: ReverseIndexEntry) {
+        let Some(bucket) = self.steps_by_keyword.get_mut(&keyword) else {
             return;
         };
-        let Some(positions) = self.keyword_positions.get_mut(&keyword) else {
+        let Some(by_id) = self.keyword_positions.get_mut(&keyword) else {
             return;
         };
-        let Some(&index) = positions.get(&key) else {
+        let Some(position) = by_id.remove(&id) else {
             return;
         };
 
-        let _removed = steps.swap_remove(index);
-        positions.remove(&key);
-
-        if let Some(moved) = steps.get(index) {
-            let moved_key = Arc::as_ptr(moved) as usize;
-            positions.insert(moved_key, index);
+        if let Some(moved) = bucket.swap_remove(position) {
+            by_id.insert(moved, position);
         }
 
-        if steps.is_empty() {
+        if bucket.is_empty() {
             self.steps_by_keyword.remove(&keyword);
             self.keyword_positions.remove(&keyword);
         }
@@ -224,7 +283,7 @@ impl StepDefinitionRegistry {
     pub fn steps_for_keyword(&self, keyword: StepType) -> &[Arc<CompiledStepDefinition>] {
         self.steps_by_keyword
             .get(&keyword)
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[], KeywordBucket::as_slice)
     }
 
     /// Return keyword-compatible definitions from the closed selected libraries.

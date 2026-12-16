@@ -146,7 +146,7 @@ Development (BDD) frameworks and improves the developer experience.
 - [x] 3.4.6. Specify associativity (`and`/`or` left-associative; `not`
   unary-prefix) and reject unknown tokens (`&&`, `||`, `!`) at compile time.
 - [x] 3.4.7. Specify case rules and identifier grammar:
-  - Tag identifiers are case-sensitive and match `[A-Za-z_][A-Za-z0-9_]*`.
+  - Tag identifiers are case-sensitive and match `[A-Za-z0-9_.:-]+`.
   - Operator keywords (`and`, `or`, `not`) are case-insensitive and reserved;
     they cannot be used as identifiers.
 - [x] 3.4.8. Implement a single shared parser used by both macros to guarantee
@@ -857,12 +857,13 @@ changing the public trait contracts.
   `make markdownlint` passed; CodeRabbit `review --agent` completed with zero
   findings. Follow-up 2026-06-28: fixed developer-guide punctuation, replaced
   the migration guide's deprecated `.unwrap_or_else(|| panic!(...))`
-  suggestion, and corrected `optimization` to `optimisation`. Validation:
-  `make fmt`, `make markdownlint`, `make nixie`, and `git diff --check` passed;
-  CodeRabbit `review --agent` completed with zero findings. Follow-up
-  2026-06-28: fixed the Whitaker Dylint library path so Dylint sees
-  `nightly-2025-09-18`, not a host-suffixed rustup channel. Validation passed
-  with `mbake validate Makefile`, `make check-fmt`, `make lint-whitaker`,
+  suggestion, and corrected a non-preferred spelling of `optimization`.
+  Validation: `make fmt`, `make markdownlint`, `make nixie`, and
+  `git diff --check` passed; CodeRabbit `review --agent` completed with zero
+  findings. Follow-up 2026-06-28: fixed the Whitaker Dylint library path so
+  Dylint sees `nightly-2025-09-18`, not a host-suffixed rustup channel.
+  Validation passed with `mbake validate Makefile`, `make check-fmt`,
+  `make lint-whitaker`,
   `uv run pytest -v scripts/tests/test_whitaker_lint_gate.py`, `make lint`, and
   `make test`; CodeRabbit `review --agent` completed with zero findings.
 - [x] 10.2.6. The playbook documents how cargo-nextest's process-per-test
@@ -1086,13 +1087,17 @@ remove the existing `StepContext`, harness, or macro surfaces.
   `rstest` in its manifest and compiles and runs a scenario, and
   `scripts/check_prelude_exports.py` fails when the `docs/users-guide.md` item
   table, the spelled-out import example, or the README imports disagree with
-  the code. Deliberately not exported: the datatable items (`DataTable`,
-  `DataTableRow`, `datatable::Rows`, `DataTableError`), the harness traits,
-  `rstest::fixture` and `rstest::rstest`, `panic_message`, and the reserved
-  harness-context fixture key. A public-API gate remains absent; the follow-up
-  items this entry surfaced are filed as issues #952-#959. The prelude and the
-  root `step_library` re-export are signposted in
-  `docs/v0-7-0-migration-guide.md`. See ExecPlan
+  the code. Deliberately not exported at completion: the datatable items
+  (`DataTable`, `DataTableRow`, `datatable::Rows`, `DataTableError`), the
+  harness traits, `rstest::fixture` and `rstest::rstest`, `panic_message`, and
+  the reserved harness-context fixture key. Follow-up 4 (issue #955) revisited
+  the datatable boundary: the typed data table set now ships in the prelude and
+  the crate root, admitted as a recorded exception to the entry rule (ADR-0028
+  amendment, 2026-12-13), which brings the prelude to fifteen names and
+  eighteen items. A public-API gate remains absent; the follow-up items this
+  entry surfaced are filed as issues #952-#959. The prelude and the root
+  `step_library` re-export are signposted in `docs/v0-7-0-migration-guide.md`.
+  See ExecPlan
   `docs/execplans/11-2-2-prelude-exposes-step-result-and-context-helpers.md` and
   `docs/adrs/adr-0028-publish-a-facade-prelude.md`.
 - [x] 11.2.3. Diagnostics detect non-canonical harness paths and missing or

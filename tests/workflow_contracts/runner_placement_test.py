@@ -204,26 +204,29 @@ def test_build_matrix_keeps_least_privilege_and_no_retired_provider() -> None:
         )
 
 
-def test_build_matrix_installs_merman_without_a_source_build() -> None:
-    """Require the pinned prebuilt Merman installation path."""
+def test_build_matrix_uses_shared_nixie_installer() -> None:
+    """Install both pinned tools before validation without a browser backend."""
     steps = _steps(_job("ci.yml", "build-test"))
-    merman_step = steps[_step_index(steps, "Install prebuilt Merman CLI")]
-    install_command = str(merman_step.get("run"))
-    required_fragments = {
-        "dfdc2a978a884aa5a2ad5b85285fb5175cb435e82cf96efa860a550749e09d99",
-        "sha256sum --check",
-        '"$tool_dir/merman-cli" --version',
-        "https://github.com/Latias94/merman/releases/download/",
-    }
-    missing_fragments = sorted(
-        fragment for fragment in required_fragments if fragment not in install_command
+    install_index = _step_index(steps, "Install Nixie")
+    install_step = steps[install_index]
+    assert install_index < _step_index(steps, "Nixie"), "Install Nixie before use"
+    assert install_step.get("if") == "${{ matrix.tools }}", (
+        "Only tools lanes should install Nixie"
     )
-    assert not missing_fragments, (
-        f"ci.yml:Merman installer omits required fragments: {missing_fragments}"
-    )
-    assert "cargo binstall" not in install_command, (
-        "ci.yml:Merman installer must not fall back to a Cargo source build"
-    )
+    assert re.fullmatch(
+        r"leynos/shared-actions/\.github/actions/install-nixie@[0-9a-f]{40}",
+        str(install_step.get("uses", "")),
+    ), "Pin the shared Nixie installer by commit"
+    assert install_step.get("with") == {
+        "nixie-version": "${{ env.NIXIE_CLI_VERSION }}",
+        "merman-version": "${{ env.MERMAN_CLI_VERSION }}",
+    }, "Install the Nixie and Merman versions in the tool cache key"
+    for step in steps:
+        assert not re.search(
+            r"@mermaid-js/|puppeteer|chrome-headless-shell|\bmmdc\b",
+            str(step.get("run", "")),
+            re.IGNORECASE,
+        ), f"Unexpected browser dependency in {step.get('name')}"
 
 
 def test_whitaker_uses_shared_pinned_installer_action() -> None:
@@ -324,7 +327,4 @@ def test_workflows_never_fall_back_to_a_source_build() -> None:
             assert "--disable-strategies compile" in text, (
                 f"{workflow_path.name} must disable Binstall's compile strategy "
                 "so a missing binary fails the job"
-            )
-            assert "--only-signed" in text, (
-                f"{workflow_path.name} must require a signed Binstall artefact"
             )

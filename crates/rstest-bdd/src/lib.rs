@@ -68,6 +68,12 @@ pub use context::{
     RSTEST_BDD_HARNESS_CONTEXT_FIXTURE,
     StepContext,
 };
+/// Typed data table support shared with the prelude.
+///
+/// `DataTableRow` also names a derive macro re-exported from
+/// `rstest_bdd_macros`; the trait and the macro occupy separate namespaces, so
+/// the one path imports both.
+pub use datatable::{DataTableError, DataTableRow, Rows};
 pub use localization::{
     LocalizationError,
     Localizations,

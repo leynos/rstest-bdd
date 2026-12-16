@@ -4,17 +4,26 @@
 //! that are unavailable at the root, so users can choose this module for a
 //! glob import while keeping the full crate API available separately.
 //!
-//! `ScenarioState` and `StepArgs` each name a trait and a derive macro. Rust
-//! keeps those items in separate namespaces, so one import can bring both
-//! halves into scope, as with `serde::Serialize` and its derive macro.
+//! `ScenarioState`, `StepArgs`, and `DataTableRow` each name a trait and a
+//! derive macro. Rust keeps those items in separate namespaces, so one import
+//! can bring both halves into scope, as with `serde::Serialize` and its derive
+//! macro.
 //!
 //! The inert parameter marker `#[harness_context]` needs no import. A step
 //! macro reads it from the parameter's attribute syntax.
 //!
+//! The typed data table items travel together: `DataTable` and `DataTableRow`
+//! are the derive macros, the `DataTableRow` trait is what a manual row parser
+//! implements, `Rows<T>` is the collection a step declares, and
+//! `DataTableError` is the failure their conversions return. The specialized
+//! helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) stay in
+//! [`rstest_bdd::datatable`].
+//!
 //! # Example
 //!
 //! A prelude glob supplies the step attributes, scenario macros, state and
-//! capture types, and the runtime context used by a step:
+//! capture types, the runtime context used by a step, and the typed data table
+//! set:
 //!
 //! ```
 //! use rstest_bdd::prelude::*;
@@ -61,6 +70,34 @@
 //! assert_eq!(world.value.get(), None);
 //! assert_eq!(CapturedValue::FIELD_COUNT, 1);
 //!
+//! #[derive(DataTableRow)]
+//! struct CountRow {
+//!     count: u32,
+//! }
+//!
+//! #[derive(DataTable)]
+//! #[datatable(row = CountRow, try_map = count_total)]
+//! struct CountTotal(u32);
+//!
+//! fn count_total(rows: Rows<CountRow>) -> Result<u32, DataTableError> {
+//!     Ok(rows.iter().map(|row| row.count).sum())
+//! }
+//!
+//! let rows = Rows::<CountRow>::try_from(vec![
+//!     vec!["count".to_owned()],
+//!     vec!["1".to_owned()],
+//!     vec!["2".to_owned()],
+//! ])
+//! .expect("the typed rows should parse");
+//! assert_eq!(rows.len(), 2, "the table should contain two data rows");
+//! let total = CountTotal::try_from(vec![
+//!     vec!["count".to_owned()],
+//!     vec!["1".to_owned()],
+//!     vec!["2".to_owned()],
+//! ])
+//! .expect("the derived table wrapper should parse");
+//! assert_eq!(total.0, 3, "the mapped total should sum both rows");
+//!
 //! let cell = StepContext::owned_cell(1_u32);
 //! let mut context = StepContext::default();
 //! context.insert_owned_harness_context::<u32>(&cell);
@@ -78,12 +115,25 @@
 //! assert!(result.is_ok());
 //! ```
 
-pub use rstest_bdd_macros::{ScenarioState, StepArgs, given, scenario, scenarios, then, when};
+pub use rstest_bdd_macros::{
+    DataTable,
+    DataTableRow,
+    ScenarioState,
+    StepArgs,
+    given,
+    scenario,
+    scenarios,
+    then,
+    when,
+};
 
 pub use crate::{
+    DataTableError,
+    Rows,
     StepError,
     StepResult,
     context::StepContext,
+    datatable::DataTableRow,
     state::{ScenarioState, Slot},
     step_args::StepArgs,
 };

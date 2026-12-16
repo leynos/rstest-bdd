@@ -67,8 +67,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -215,8 +213,7 @@ jobs:
           # existing `v1` archive is immutable, so the new writer would
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
@@ -260,9 +257,7 @@ jobs:
             ~/.local/bin
             ~/.cache/uv
             ~/.local/share/uv
-            ~/.bun/install/cache
-            ~/.bun/install/global
-            ~/.cache/puppeteer
+            ~/.cache/merman
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
@@ -445,8 +440,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -532,8 +525,7 @@ jobs:
             exit 1
           fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
@@ -570,9 +562,7 @@ jobs:
             ~/.local/bin
             ~/.cache/uv
             ~/.local/share/uv
-            ~/.bun/install/cache
-            ~/.bun/install/global
-            ~/.cache/puppeteer
+            ~/.cache/merman
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
@@ -637,8 +627,44 @@ jobs:
             installed_version="$("$sccache_bin" --version | tr -d '\r')"
           fi
           if [[ "$installed_version" != "$expected_version" ]]; then
-            cargo binstall --no-confirm --only-signed --disable-strategies compile \
-              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"
+            # `cargo-quickinstall` stopped publishing detached signatures for
+            # sccache, so `--only-signed` can no longer find a signed asset and
+            # every cold lane failed here. Fetch the project's own release
+            # archive and the digest published beside it, so the binary is
+            # verified by checksum rather than by the host that served it.
+            case "${RUNNER_OS}-${RUNNER_ARCH}" in
+              Linux-X64) sccache_triple=x86_64-unknown-linux-musl ;;
+              Linux-ARM64) sccache_triple=aarch64-unknown-linux-musl ;;
+              Windows-X64) sccache_triple=x86_64-pc-windows-msvc ;;
+              Windows-ARM64) sccache_triple=aarch64-pc-windows-msvc ;;
+              *)
+                echo "no sccache release asset for ${RUNNER_OS}-${RUNNER_ARCH}" >&2
+                exit 1
+                ;;
+            esac
+            sccache_asset="sccache-v${SCCACHE_VERSION}-${sccache_triple}.tar.gz"
+            sccache_base="https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}"
+            sccache_tmp="$(mktemp -d)"
+            curl -fsSL -o "$sccache_tmp/$sccache_asset" "$sccache_base/$sccache_asset"
+            curl -fsSL -o "$sccache_tmp/$sccache_asset.sha256" \
+              "$sccache_base/$sccache_asset.sha256"
+            digest="$(tr -d '[:space:]' < "$sccache_tmp/$sccache_asset.sha256")"
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "sccache checksum is not a single SHA-256 digest" >&2
+              exit 1
+            fi
+            printf '%s  %s\n' "$digest" "$sccache_tmp/$sccache_asset" | sha256sum -c -
+            tar -xzf "$sccache_tmp/$sccache_asset" -C "$sccache_tmp"
+            # The Windows archive ships `sccache.exe`; resolve whichever name
+            # this asset uses so the wrapper and counter reset name a real
+            # executable on either platform.
+            unpacked="$sccache_tmp/sccache-v${SCCACHE_VERSION}-${sccache_triple}"
+            sccache_file="$unpacked/sccache"
+            if [[ ! -f "$sccache_file" ]]; then
+              sccache_file="$unpacked/sccache.exe"
+            fi
+            cp "$sccache_file" "$tool_dir/$(basename "$sccache_file")"
+            rm -rf "$sccache_tmp"
             sccache_bin="$tool_dir/sccache"
             if [[ ! -x "$sccache_bin" ]]; then
               sccache_bin="$tool_dir/sccache.exe"
@@ -724,8 +750,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -839,8 +863,7 @@ jobs:
           # existing `v1` archive is immutable, so the new writer would
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
@@ -919,8 +942,9 @@ jobs:
           set -euo pipefail
           tool_dir="$GITHUB_WORKSPACE/.ci-tools"
           mkdir -p "$tool_dir"
-          # Binstall writes `sccache.exe` on Windows; resolve the real file so
-          # the wrapper and the counter reset both name an executable.
+          # The install may write `sccache.exe` on Windows; resolve the
+          # real file so the wrapper and the counter reset name an
+          # executable.
           sccache_bin="$tool_dir/sccache"
           if [[ ! -x "$sccache_bin" ]]; then
             sccache_bin="$tool_dir/sccache.exe"
@@ -931,8 +955,44 @@ jobs:
             installed_version="$("$sccache_bin" --version | tr -d '\r')"
           fi
           if [[ "$installed_version" != "$expected_version" ]]; then
-            cargo binstall --no-confirm --only-signed --disable-strategies compile \
-              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"
+            # `cargo-quickinstall` stopped publishing detached signatures for
+            # sccache, so `--only-signed` can no longer find a signed asset and
+            # every cold lane failed here. Fetch the project's own release
+            # archive and the digest published beside it, so the binary is
+            # verified by checksum rather than by the host that served it.
+            case "${RUNNER_OS}-${RUNNER_ARCH}" in
+              Linux-X64) sccache_triple=x86_64-unknown-linux-musl ;;
+              Linux-ARM64) sccache_triple=aarch64-unknown-linux-musl ;;
+              Windows-X64) sccache_triple=x86_64-pc-windows-msvc ;;
+              Windows-ARM64) sccache_triple=aarch64-pc-windows-msvc ;;
+              *)
+                echo "no sccache release asset for ${RUNNER_OS}-${RUNNER_ARCH}" >&2
+                exit 1
+                ;;
+            esac
+            sccache_asset="sccache-v${SCCACHE_VERSION}-${sccache_triple}.tar.gz"
+            sccache_base="https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}"
+            sccache_tmp="$(mktemp -d)"
+            curl -fsSL -o "$sccache_tmp/$sccache_asset" "$sccache_base/$sccache_asset"
+            curl -fsSL -o "$sccache_tmp/$sccache_asset.sha256" \
+              "$sccache_base/$sccache_asset.sha256"
+            digest="$(tr -d '[:space:]' < "$sccache_tmp/$sccache_asset.sha256")"
+            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "sccache checksum is not a single SHA-256 digest" >&2
+              exit 1
+            fi
+            printf '%s  %s\n' "$digest" "$sccache_tmp/$sccache_asset" | sha256sum -c -
+            tar -xzf "$sccache_tmp/$sccache_asset" -C "$sccache_tmp"
+            # The Windows archive ships `sccache.exe`; resolve whichever name
+            # this asset uses so the wrapper and counter reset name a real
+            # executable on either platform.
+            unpacked="$sccache_tmp/sccache-v${SCCACHE_VERSION}-${sccache_triple}"
+            sccache_file="$unpacked/sccache"
+            if [[ ! -f "$sccache_file" ]]; then
+              sccache_file="$unpacked/sccache.exe"
+            fi
+            cp "$sccache_file" "$tool_dir/$(basename "$sccache_file")"
+            rm -rf "$sccache_tmp"
             sccache_bin="$tool_dir/sccache"
             if [[ ! -x "$sccache_bin" ]]; then
               sccache_bin="$tool_dir/sccache.exe"

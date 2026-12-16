@@ -199,6 +199,17 @@ selects a row's substituted steps is computed after the same exclusions, which
 keeps the index and the step array referring to the same row. The full
 sanitization and collision rules are in the users' guide.
 
+Each `Examples` row is also a separate Gherkin Pickle (one executable case):
+the scenario title is rendered against that row, exactly as placeholders in
+step text, doc strings, and data tables are. `rstest-bdd` records that rendered
+title as the runtime display name, while keeping the declaration title for
+`#[scenario(name = ...)]` selection and for `scenarios!` test identifiers.
+Titles whose steps contain no placeholders still render per row, because every
+`Examples`-bearing scenario with a surviving row takes the outline path and
+carries one rendered title per case. Rows pruned by a tag filter are removed as
+whole records, so a retained row always carries the title rendered from its own
+values.
+
 **Feature File (**`login.feature`**):**
 
 ```gherkin
@@ -465,6 +476,18 @@ Tag scope:
   apply to the expanded cases produced from that block.
 - Tag composition uses set union; duplicates are ignored. There is no implicit
   removal or override of inherited tags.
+- Each expanded case carries its own effective tag set into reporting and
+  harness metadata. The `@allow_skipped` skip policy is derived from that same
+  per-case set, so a tag on one `Examples:` block never grants permission to a
+  sibling block's rows.
+
+On the code-generation side, every Examples-bearing scenario uses the outline
+path, including outlines whose steps contain no placeholders. Placeholder-free
+outlines share one step table across their rows and vary only the per-row
+metadata and skip policy by the hidden case index. Case attributes, runtime
+step arrays, and per-row metadata all follow `ExampleTable::cases()`, the dense
+order that drops blank separator rows, so no consumer numbers rows
+independently.
 
 **Example:**
 
@@ -479,7 +502,7 @@ and lacks the `@wip` tag.
 Grammar and semantics:
 
 - Tokens:
-- Tags are identifiers prefixed with `@` and match `[A-Za-z0-9_-]+`.
+- Tags are identifiers prefixed with `@` and match `[A-Za-z0-9_.:-]+`.
   - Operators: `and`, `or`, `not`.
   - Parentheses `(` `)` group sub-expressions.
 - Precedence: `not` > `and` > `or`. Parentheses override precedence.
@@ -506,7 +529,7 @@ and_expr  ::= not_expr { "and" not_expr }
 not_expr  ::= [ "not" ] primary
 primary   ::= TAG | "(" expr ")"
 TAG       ::= "@" IDENT
-IDENT     ::= { A..Z | a..z | 0..9 | "_" | "-" }+
+IDENT     ::= { A..Z | a..z | 0..9 | "_" | "-" | ":" | "." }+
 ```
 
 Implementation stores the parsed expression as an abstract syntax tree (AST)
@@ -2459,14 +2482,16 @@ The release strategy is therefore split by compatibility risk:
   [ADR-0007 addendum](adrs/adr-0007-harness-context-injection.md). Delivered:
   the public prelude for common integration imports (roadmap 11.2.2).
   `rstest_bdd::prelude` publishes the step attributes, the scenario macros,
-  `ScenarioState`, `StepArgs`, `Slot`, `StepContext`, `StepError`, and
-  `StepResult` as a strict subset of the crate root, and the facade re-exports
-  each of them, so an integration test reaches its whole surface through one
-  import. See [ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md). Delivered:
-  harness and attribute-policy diagnostics (roadmap 11.2.3). Five code-prefixed
-  diagnostics report a non-canonical first-party path, a missing attribute
-  policy, conflicting framework selectors, a missing executor, and the runtime
-  alias combined with a harness. See
+  `ScenarioState`, `StepArgs`, `Slot`, `StepContext`, `StepError`,
+  `StepResult`, and the typed data table set (`DataTable`, `DataTableRow`,
+  `Rows`, `DataTableError`) as a strict subset of the crate root, and the
+  facade re-exports each of them, so an integration test reaches its whole
+  surface through one import. See
+  [ADR-0028](adrs/adr-0028-publish-a-facade-prelude.md). Delivered: harness and
+  attribute-policy diagnostics (roadmap 11.2.3). Five code-prefixed diagnostics
+  report a non-canonical first-party path, a missing attribute policy,
+  conflicting framework selectors, a missing executor, and the runtime alias
+  combined with a harness. See
   [ADR-0029](adrs/adr-0029-evidence-based-harness-and-policy-diagnostics.md)
   and ExecPlan
   `docs/execplans/11-2-3-diagnostics-detect-non-canonical-harness-paths.md`.
@@ -2952,7 +2977,13 @@ incrementally.
 - Implement support for `Scenario Outline`. The `#[scenario]` macro detects this
   Gherkin construct and generates the corresponding `#[rstest]` `#[case(…)]`
   attributes on the test function. This behaviour is implemented and verified
-  by the test suite.
+  by the test suite. Substitution follows Gherkin's declared-header rule: only a
+  `<name>` token whose interior exactly matches a declared Examples header is
+  replaced, and every other angle-bracket sequence is literal text. The rule
+  lives in `rstest-bdd-patterns` so macro generation and language-server
+  diagnostics agree, and it deliberately allows XML payloads, attributes, and
+  generic-type-like text without escaping
+  ([ADR-0038](adrs/adr-0038-match-declared-examples-headers-in-outlines.md)).
 - Introduced lightweight `ExampleTable` and `ScenarioData` structs in the
   macros crate. They encapsulate outline table rows and scenario metadata,
   replacing a complex tuple return and enabling clearer helper functions.
@@ -3026,10 +3057,14 @@ incrementally.
   (false). Scenarios tagged `@allow_skipped` never cause a failure when
   `fail_on_skipped` is enabled.
 
-  The initial implementation recognizes `@allow_skipped` on the feature or
-  scenario itself. Example-level tags are currently ignored because the runner
-  does not yet have case indices from `rstest`; once that metadata is available
-  the per-example override can be reinstated without altering public APIs.
+  The macro derives the skip decision from the effective tag set of the
+  generated case: feature and scenario tags plus the tags of the `Examples:`
+  block that produced that row. Generated cases use the hidden `rstest` case
+  index to select that row's tags for reporting and harness metadata, so
+  per-example overrides apply without altering public APIs and sibling blocks
+  cannot leak tags to one another. When macro execution migrates to
+  `ScenarioPlan`, the same per-row values populate `ScenarioPlanBuilder::tag`
+  and `::allow_skipped`.
 
   The runtime exposes a small `config` module so callers (and the CLI) can
   override the `fail_on_skipped` flag programmatically before falling back to
@@ -3073,6 +3108,12 @@ skip details in diagnostic tooling and IDE integrations.
   the bypassed step iterator. This replaces the former six-argument call and
   the separate `record_bypassed_steps_with_tags` entry point, keeping scenario
   metadata together while preserving the no-op, non-diagnostic build path.
+
+- 2026-12-08: `ScenarioMetadata::scenario_name` carries the rendered display
+  name for a `Scenario Outline` row (`Accept the pro plan`), not the
+  declaration template (`Accept the <plan> plan`). The declaration title
+  remains compile-time selection metadata for `#[scenario(name = ...)]` and for
+  generated Rust test identifiers.
 
 ### 3.2 Strengths and weaknesses of the proposed architecture
 
@@ -3673,9 +3714,12 @@ macros parse the pattern's `{name}` placeholders up front and inspect the
 parameters of the attached function. Parameters that match a placeholder become
 step arguments; any remaining parameters are treated as fixture requests, with
 an optional `#[from(name)]` attribute allowing the argument name to differ from
-the fixture's. The macro generates a wrapper function taking a `StepContext`
-and registers this wrapper in the step registry. The wrapper retrieves the
-required fixtures from the context and calls the original step function.
+the fixture's. Each step argument reads the capture and type hint belonging to
+the placeholder it matched, so parameter declaration order affects only the
+call order and never selects a capture. The macro generates a wrapper function
+taking a `StepContext` and registers this wrapper in the step registry. The
+wrapper retrieves the required fixtures from the context and calls the original
+step function.
 
 ```mermaid
 sequenceDiagram
@@ -4048,8 +4092,15 @@ guide.
 To streamline step definitions, the macro system infers fixtures by analysing
 the step pattern during expansion. Placeholder names are extracted from the
 pattern string, and any function parameter whose identifier matches a
-placeholder is treated as a typed step argument. Remaining parameters are
-assumed to be fixtures and are looked up in the [`StepContext`] at runtime.
+placeholder is treated as a typed step argument. The wrapper resolves each
+typed step argument's capture position and type hint from the placeholder name
+it matched, so declaration order does not select a capture. A parameter that
+matches no placeholder, and whose implicit or explicit name therefore claims no
+capture, is not given a positional fallback: it stays a fixture. This follows
+the RFC 0002 decision to reject silent positional fallback for derived structs
+and applies the same rule to plain parameters (issue `#935`). Remaining
+parameters are assumed to be fixtures and are looked up in the [`StepContext`]
+at runtime.
 
 When a scenario or step parameter name is converted into an implicit fixture
 key, macro expansion applies the same single-leading-underscore normalization
@@ -4306,6 +4357,14 @@ rather than through an unflagged shortcut. The cache decision is recorded in
 
 [ADR-0030](adrs/adr-0030-offline-nested-cargo-test-contract.md) carries the
 full rationale, including why each layer is insufficient alone.
+
+The test-support helper `run_bounded_with_timeout_and_output_limit` is additive
+and opt-in. It caps what the drain retains per stream while it keeps reading
+and discarding excess bytes; `run_bounded` and `run_bounded_with_timeout` keep
+whole streams, because a caller that parses structured output cannot recover a
+discarded record. An abandoned capped reader stops at its next read through a
+drop flag, so a surviving descendant cannot keep it draining. The change alters
+no existing public behaviour; the ExecPlan records the decision as D10.
 
 ### 3.14 Canonical poison-recovery lock helpers
 

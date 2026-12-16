@@ -193,6 +193,9 @@
   records caching the fixture's tree closure and metadata under the input hash
   the build stamp uses, so timed tests do not wait on the shared package-cache
   lock.
+- [ADR 0038: match declared Examples headers in outlines][adr-0038] records
+  substituting only declared Examples headers, preserving other angle-bracket
+  text, and retiring the default missing-column diagnostic.
 
 ## Execution plans
 
@@ -230,6 +233,7 @@
 [adr-0035]: adrs/adr-0035-pinned-nightly-build-toolchain.md
 [adr-0036]: adrs/adr-0036-non-unwinding-skip-routes.md
 [adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
+[adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

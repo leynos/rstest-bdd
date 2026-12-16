@@ -46,6 +46,7 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
                     vec!["1".to_owned()],
                     Vec::new(),
                     Some("v_1".to_owned()),
+                    "I have 1 items".to_owned(),
                 )],
             }),
         ),
@@ -63,9 +64,9 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
         }],
         step_lines: vec![Some(1)],
         examples,
-        allow_skipped: false,
         line: 3,
         tags: &tags,
+        allow_skipped: crate::codegen::scenario::scenario_allows_skip(&tags),
         runtime: RuntimeMode::Sync,
         attribute_runtime: RuntimeMode::Sync,
         return_kind: ScenarioReturnKind::Unit,
@@ -110,7 +111,7 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
         "{shape:?}: every step must be dispatched with the harness's run mode: {output}"
     );
     assert!(
-        output.contains("__RSTEST_BDD_SCENARIO_NAME ,) . await"),
+        output.contains("__rstest_bdd_scenario_name ,) . await"),
         "{shape:?}: the step call must be awaited so an async step can suspend: {output}"
     );
     assert!(
@@ -195,9 +196,9 @@ fn harness_body_keeps_the_user_block_in_a_synchronous_closure() {
         }],
         step_lines: vec![Some(1)],
         examples: None,
-        allow_skipped: false,
         line: 3,
         tags: &tags,
+        allow_skipped: crate::codegen::scenario::scenario_allows_skip(&tags),
         runtime: RuntimeMode::Sync,
         attribute_runtime: RuntimeMode::Sync,
         return_kind: ScenarioReturnKind::Unit,

@@ -46,13 +46,19 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
 }
 
 /// Initializes the scenario report guard in the current scope.
-pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance() -> TokenStream2 {
+///
+/// `tags_expr` supplies the tags recorded for the generated case: the shared
+/// scenario tags for a scenario without Examples, or the selected row's tag
+/// set for an outline case.
+pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
+    tags_expr: &TokenStream2,
+) -> TokenStream2 {
     quote! {
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
             __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
+            #tags_expr,
             __RSTEST_BDD_STEP_SCOPE,
         );
     }
@@ -116,7 +122,7 @@ fn generate_forced_failure_panic() -> TokenStream2 {
                 "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
                 __rstest_bdd_detail,
                 __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_scenario_name,
                 __rstest_bdd_skip_suffix
             );
         }
@@ -283,7 +289,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                 #path::record_bypassed_steps(
                     #path::BypassedScenario::new(
                         __RSTEST_BDD_FEATURE_PATH,
-                        __RSTEST_BDD_SCENARIO_NAME,
+                        __rstest_bdd_scenario_name,
                         __RSTEST_BDD_SCENARIO_LINE,
                     )
                     .with_tags(__rstest_bdd_scenario_guard.tags())
@@ -304,7 +310,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
             .with_terminal_line(__rstest_bdd_terminal_line);
             let __rstest_bdd_metadata = #path::reporting::ScenarioMetadata::new(
                 __RSTEST_BDD_FEATURE_PATH,
-                __RSTEST_BDD_SCENARIO_NAME,
+                __rstest_bdd_scenario_name,
                 __RSTEST_BDD_SCENARIO_LINE,
                 __rstest_bdd_scenario_tags_owned,
             )

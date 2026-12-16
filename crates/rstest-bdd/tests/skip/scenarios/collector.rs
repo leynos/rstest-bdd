@@ -2,7 +2,7 @@
 
 use rstest_bdd::{
     assert_scenario_skipped,
-    reporting::{ScenarioStatus, drain as drain_reports},
+    reporting::{ScenarioRecord, ScenarioStatus, drain as drain_reports},
 };
 use serial_test::serial;
 
@@ -17,6 +17,60 @@ use super::{
     returned_skip_disallowed,
     scenario_passes_without_skip,
 };
+
+/// Drain the collector and keep the records for one feature file.
+fn records_for(feature_suffix: &str) -> Vec<ScenarioRecord> {
+    drain_reports()
+        .into_iter()
+        .filter(|record| record.feature_path().ends_with(feature_suffix))
+        .collect()
+}
+
+/// Return the single record carrying `tag`.
+fn record_with_tag<'a>(records: &'a [ScenarioRecord], tag: &str) -> &'a ScenarioRecord {
+    let mut matching = records
+        .iter()
+        .filter(|record| record.tags().iter().any(|candidate| candidate == tag));
+    let Some(record) = matching.next() else {
+        panic!("expected a record tagged {tag}; got {records:?}");
+    };
+    assert!(
+        matching.next().is_none(),
+        "expected exactly one record tagged {tag}; got {records:?}",
+    );
+    record
+}
+
+/// Assert a skip record's policy and effective tags at the reporting boundary.
+fn assert_skip_record(
+    record: &ScenarioRecord,
+    expected_tags: &[&str],
+    expected_allow_skipped: bool,
+    expected_forced_failure: bool,
+) {
+    let actual_tags: Vec<&str> = record.tags().iter().map(String::as_str).collect();
+    assert_eq!(
+        actual_tags, expected_tags,
+        "recorded tags must be the row's effective tag set",
+    );
+    let ScenarioStatus::Skipped(details) = record.status() else {
+        panic!(
+            "expected a skipped record for {}; got {:?}",
+            record.scenario_name(),
+            record.status(),
+        );
+    };
+    assert_eq!(
+        details.allow_skipped(),
+        expected_allow_skipped,
+        "the row's @allow_skipped decision must reach the skip record",
+    );
+    assert_eq!(
+        details.forced_failure(),
+        expected_forced_failure,
+        "fail_on_skipped must combine with the row's own decision",
+    );
+}
 
 #[test]
 #[serial(skip_reporting)]
@@ -165,3 +219,6 @@ fn collector_records_skips_without_message() {
     );
     assert_eq!(details.message(), None);
 }
+
+#[path = "collector/row_tags.rs"]
+mod row_tags;

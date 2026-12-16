@@ -25,6 +25,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Required if called                                                  | `ServerState` folder setter              | Supply startup folders through `handle_initialise`, or drop the call.                                                                                                       |
 | Required if the step reads doc strings with a media-type annotation | Doc string media types                   | Remove manual annotation stripping; the step now receives only the doc string body.                                                                                         |
 | Optional                                                            | New lifecycle surface                    | Use `workspace_lifecycle()` and `workspace_lifecycle_mut()` directly.                                                                                                       |
+| Optional                                                            | Tag filters                              | Name tags containing `:` or `.` (for example `@stage:draft`, `@v1.2`) in `tags = "..."`.                                                                                    |
 | Optional                                                            | Non-unwinding skips                      | Use `skip_unless` or `rstest_bdd::skipped` where `skip!` cannot unwind.                                                                                                     |
 | Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
 | Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
@@ -285,6 +286,19 @@ doc strings with no body, so a step that merely detects the annotation as data
 loses that signal; if the token is meaningful content, move it to its own body
 line, where it is preserved. Same-line doc strings such as `"""json"""` are
 unaffected because their text is one line of content, not an annotation.
+
+## 6. Expect tag filters to accept `:` and `.`
+
+`v0.7.0` rejected a `tags = "..."` filter whose tag name contained a colon or a
+full stop, even though `gherkin` accepts such tags in a feature file. A feature
+tagged `@stage:draft` or `@v1.2` therefore could not be selected by a filter,
+and the macro emitted a tag-expression parse error at the offending character.
+
+`v0.8.0` accepts `:` and `.` in tag names, so `tags = "@stage:draft"` and
+`tags = "@v1.2"` now parse and match the tag exactly. Neither character is an
+operator, so existing filters keep their meaning; a tag such as `@not:ready`
+remains a tag rather than a keyword. This is additive: a filter that compiled
+before still compiles.
 
 ## What does not need to change
 

@@ -2,6 +2,7 @@
 
 use proc_macro2::TokenStream as TokenStream2;
 
+use super::case_policy::CasePolicyTokens;
 use crate::codegen::scenario::{
     FeaturePath,
     ScenarioName,
@@ -24,6 +25,28 @@ pub(crate) struct ProcessedSteps {
     pub(crate) step_lines: Vec<TokenStream2>,
 }
 
+/// Effective tags and skip permission for one generated Examples row.
+///
+/// A row's tags are the union of the feature, scenario, and the `Examples:`
+/// block that produced it, computed at macro-expansion time. Sibling blocks
+/// never contribute to one another's cases. When macro execution migrates to
+/// the runner, this is the value set that populates
+/// `ScenarioPlanBuilder::tag` and `ScenarioPlanBuilder::allow_skipped`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CaseMetadata {
+    /// Effective tags for this row.
+    pub(crate) tags: Vec<String>,
+    /// Whether this row's own effective tags permit skipping.
+    pub(crate) allow_skipped: bool,
+    /// Scenario title rendered against this row's values.
+    ///
+    /// The declaration template is substituted once per row at macro-expansion
+    /// time, so the runtime reports the concrete case name rather than the
+    /// `<placeholder>` text. Rows share one entry per generated case, so the
+    /// hidden case index selects this row's title just as it selects its tags.
+    pub(crate) display_name: String,
+}
+
 /// Shared metadata for scenario test generation.
 #[derive(Debug, Clone)]
 pub(crate) struct ScenarioMetadata<'a> {
@@ -37,8 +60,10 @@ pub(crate) struct ScenarioMetadata<'a> {
     pub(crate) tags: &'a [String],
     /// Stores the internal `block` value.
     pub(crate) block: &'a syn::Block,
-    /// Stores the internal `allow_skipped` value.
+    /// Scenario-wide skip permission for shapes without Examples.
     pub(crate) allow_skipped: bool,
+    /// Per-row metadata for a scenario outline, in generated case order.
+    pub(crate) cases: Option<Vec<CaseMetadata>>,
     /// Whether to generate async step execution code.
     pub(crate) is_async: bool,
     /// Expected return kind for the scenario body.
@@ -53,15 +78,20 @@ pub(crate) struct ScenarioMetadata<'a> {
     pub(crate) scope: TokenStream2,
 }
 
-impl<'a> ScenarioMetadata<'a> {
-    /// Provides the internal `literals_input` operation.
-    pub(crate) fn literals_input(&self) -> ScenarioLiteralsInput<'a> {
+impl ScenarioMetadata<'_> {
+    /// Borrow the metadata as the literal-producing input for code generation.
+    ///
+    /// The returned input borrows the per-case metadata from `self`, so its
+    /// lifetime is the borrow's rather than the metadata's `'a`. The other
+    /// fields are copied references that shorten to the same borrow.
+    pub(crate) fn literals_input(&self) -> ScenarioLiteralsInput<'_> {
         ScenarioLiteralsInput {
             feature_path: self.feature_path,
             scenario_name: self.scenario_name,
             scenario_line: self.scenario_line,
             tags: self.tags,
             allow_skipped: self.allow_skipped,
+            cases: self.cases.as_deref(),
         }
     }
 }
@@ -78,7 +108,7 @@ pub(crate) struct TestTokensConfig<'a> {
 /// Configuration for generating test tokens for scenario outlines.
 #[derive(Debug)]
 pub(crate) struct OutlineTestTokensConfig<'a> {
-    /// Processed steps for each Examples row (one set per row).
+    /// Processed steps for each retained Examples row (one set per row).
     pub(crate) all_rows_steps: Vec<ProcessedStepTokens>,
     /// One `Option<u32>` token per step; substitution leaves lines unchanged,
     /// so every row shares this array.
@@ -90,16 +120,20 @@ pub(crate) struct OutlineTestTokensConfig<'a> {
 #[derive(Debug)]
 /// Internal data used by the macros implementation.
 pub(super) struct ScenarioLiterals {
-    /// Stores the internal `allow_literal` value.
-    pub(super) allow_literal: syn::LitBool,
+    /// Compile-time tag sets and skip decisions for this scenario's cases.
+    pub(super) case_policy: super::case_policy::CasePolicyLiterals,
     /// Stores the internal `feature_literal` value.
     pub(super) feature_literal: syn::LitStr,
-    /// Stores the internal `scenario_literal` value.
-    pub(super) scenario_literal: syn::LitStr,
+    /// Declaration title from the feature file, still containing any outline
+    /// template placeholders.
+    pub(super) declaration_name_literal: syn::LitStr,
+    /// Per-row rendered titles for an Examples outline.
+    ///
+    /// `None` for a regular scenario or a placeholder-free outline, where the
+    /// declaration title is already the runtime display name.
+    pub(super) display_name_literals: Option<Vec<syn::LitStr>>,
     /// Stores the internal `scenario_line_literal` value.
     pub(super) scenario_line_literal: syn::LitInt,
-    /// Stores the internal `tag_literals` value.
-    pub(super) tag_literals: Vec<syn::LitStr>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -107,14 +141,16 @@ pub(super) struct ScenarioLiterals {
 pub(crate) struct ScenarioLiteralsInput<'a> {
     /// Stores the internal `feature_path` value.
     pub(super) feature_path: &'a FeaturePath,
-    /// Stores the internal `scenario_name` value.
+    /// Declaration title of the scenario.
     pub(super) scenario_name: &'a ScenarioName,
     /// Stores the internal `scenario_line` value.
     pub(super) scenario_line: u32,
-    /// Stores the internal `tags` value.
+    /// Scenario-wide tags for shapes without Examples.
     pub(super) tags: &'a [String],
-    /// Stores the internal `allow_skipped` value.
+    /// Scenario-wide skip permission for shapes without Examples.
     pub(super) allow_skipped: bool,
+    /// Per-row metadata when the scenario has Examples.
+    pub(super) cases: Option<&'a [CaseMetadata]>,
 }
 
 #[derive(Debug)]
@@ -134,6 +170,20 @@ pub(crate) struct CodeComponents {
     pub(super) skip_precondition: TokenStream2,
     /// Steps declared outside the fixture prelude for precondition diagnostics.
     pub(super) precondition_steps: TokenStream2,
+}
+
+/// Compile-time token inputs shared by plain and harness-delegated assembly.
+///
+/// The literals and the generated case policy are resolved once per expansion
+/// and travel together: the policy's tag expressions refer to the metadata the
+/// literals embed, so assembling one without the other cannot produce a valid
+/// test.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScenarioTokenInputs<'a> {
+    /// Feature path, scenario name, line, and case-policy literals.
+    pub(super) literals: &'a ScenarioLiterals,
+    /// Generated declarations, bindings, and tag expressions.
+    pub(super) policy: &'a CasePolicyTokens,
 }
 
 #[derive(Debug, Clone, Copy)]

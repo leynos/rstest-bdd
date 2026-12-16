@@ -36,12 +36,19 @@ resolved step no longer appears in `unused_steps()`.
 scenario execution uses, so it marks nothing; execution marks a step only after
 it resolves successfully.
 
-### Bind derived `StepArgs` by placeholder name
+### Bind step arguments by placeholder name
 
 `StepArgs` derives bind captures by placeholder name. Fields whose Rust names
 differ from placeholders must add
 `#[step_args(placeholder = "placeholder_name")]`; positional coincidence is no
-longer accepted by derived bindings. See
+longer accepted by derived bindings.
+
+Plain step parameters follow the same rule. Each parameter reads the capture
+and type hint of the placeholder matched by its implicit name (ignoring one
+leading underscore) or by an explicit `#[from(name)]`. Declaration order no
+longer selects a capture, so reordering parameters keeps their meaning. A
+parameter that matches no placeholder remains a fixture, while a placeholder
+with no matching parameter remains a compile error. See
 [RFC 0002](rfcs/rfc-0002-named-step-argument-binding.md).
 
 ### `StepExecutionRequest` carries a scope
@@ -208,6 +215,18 @@ re-exported it, so downstream code could call it. Callers whose callback returns
 `String` should use the hidden `render_or_fallback` interface. Callers that
 needed any other return type have no public replacement; they must restructure
 around `message`/`message_with_args` or a `String`-returning render closure.
+
+### Examples-level `@allow_skipped` now applies
+
+An `@allow_skipped` tag on an `Examples:` block now permits the rows it
+produces to skip when `RSTEST_BDD_FAIL_ON_SKIPPED=1` is set. Previously the tag
+had no effect: with fail-on-skipped enabled, those rows were reported as
+skipped and forced the run to fail.
+
+To keep such rows failing, remove `@allow_skipped` from that `Examples:` block.
+A tag on the feature, the owning `Rule:`, or the scenario still permits the
+rows, so removing the block tag restores failure only when none of those
+carries the tag.
 
 ## New scoped-vocabulary model
 
@@ -429,22 +448,23 @@ whose higher floor applies to that consumer. See
 `rstest_bdd::prelude` is new, and it is additive: every name it exports is also
 available at the `rstest_bdd` crate root, and no existing path changed. It
 re-exports the step attributes, the scenario macros, the state and capture
-types, and the runtime context, so an integration test reaches the whole
-surface through one import:
+types, the runtime context, and the typed data table set, so an integration
+test reaches the whole surface through one import:
 
 ```rust
 use rstest_bdd::prelude::*;
 ```
 
-Three things stay outside it. `rstest` remains a direct dependency, because
+Two things stay outside it. `rstest` remains a direct dependency, because
 generated code names it in the consuming crate and its version has to stay
-under your control. The datatable derives, `DataTable` and `DataTableRow`, stay
-at the crate root, because only a step that receives a data table needs them.
-`#[step_library]` is reached at `rstest_bdd::step_library`: the facade
-re-exports it, but only a consumer declaring a scoped vocabulary needs it, so
-it is not a prelude item. Everything else is in the prelude: `given`, `when`,
-`then`, `scenario`, `scenarios`, `ScenarioState`, `StepArgs`, `Slot`,
-`StepContext`, `StepResult` and `StepError`. See
+under the consuming crate's control. `#[step_library]` is reached at
+`rstest_bdd::step_library`: the facade re-exports it, but only a consumer
+declaring a scoped vocabulary needs it, so it is not a prelude item. The
+specialized datatable helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`,
+`CachedTable`) remain in `rstest_bdd::datatable`. Everything else is in the
+prelude: `given`, `when`, `then`, `scenario`, `scenarios`, `ScenarioState`,
+`StepArgs`, `Slot`, `StepContext`, `StepResult`, `StepError`, and the typed
+data table set `DataTable`, `DataTableRow`, `Rows` and `DataTableError`. See
 [the users' guide](users-guide.md#importing-rstest-bdd).
 
 ## Policy diagnostics
@@ -554,9 +574,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 
 - [ ] Replace `use rstest_bdd_macros::{...}` in tests and examples with
       `use rstest_bdd::prelude::*;`, add `use rstest_bdd::step_library;` where
-      a module declares a library, take `DataTable` and `DataTableRow` from
-      the crate root where a step receives a data table, and drop
-      `rstest-bdd-macros` from the manifest.
+      a module declares a library, take the typed data table set (`DataTable`,
+      `DataTableRow`, `Rows`, `DataTableError`) from the prelude, import
+      `RowSpec` or another specialized helper from `rstest_bdd::datatable`
+      where needed, and drop `rstest-bdd-macros` from the manifest.
 - [ ] Add ambiguity handling wherever a lookup result is consumed:
       `Result<Option<_>, StepLookupError>` replaced `Option<_>`.
 - [ ] Replace a `&'static Step` result with `ResolvedStep::as_step()` where the
@@ -572,6 +593,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   do not rely on library-list order.
 - [ ] Audit every derived `StepArgs` struct. Add `placeholder = "..."` to a
   field whose Rust name does not equal its pattern placeholder.
+- [ ] Audit plain step signatures whose parameter order differs from the
+  pattern. They now bind by name; a step whose Rust name is not the placeholder
+  must rename the parameter or add `#[from(placeholder)]`. Correct any
+  assertion that encoded the previous swapped values.
 - [ ] Use `trim` and `parse_with` only for capture-specific normalization and
   conversion; retain `#[datatable(...)]` policies for table fields.
 - [ ] If a suite shells out to a nested `cargo`, move the cold build into a
@@ -643,6 +668,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 - **Error:** a derived `StepArgs` field requires a placeholder.
   - **Fix:** align the field and placeholder names or add
     `#[step_args(placeholder = "...")]`.
+- **Error:** `missing step arguments for placeholders: ...`.
+  - **Fix:** rename a parameter to the placeholder name (one leading underscore
+    is ignored) or annotate the parameter that should receive it with
+    `#[from(placeholder)]`.
 - **Error:** `steps` will not start, reporting "invalid configuration
   `cmds.steps.json = true`: set `cmds.steps.skipped = true` or pass
   `--skipped`".
