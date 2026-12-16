@@ -5,12 +5,12 @@
 //! value that wins the merge, and the omitted-home fallback is an injected
 //! seam, so these cases never touch the process environment.
 
+#[cfg(not(windows))]
 use std::path::PathBuf;
 
-use super::{
-    super::config::{ParentHome, child_cargo_home_with},
-    *,
-};
+#[cfg(not(windows))]
+use super::super::config::{ParentHome, child_cargo_home_with};
+use super::*;
 
 #[test]
 fn a_farther_non_string_build_rustc_is_not_an_error_when_the_nearer_wins() -> io::Result<()> {
