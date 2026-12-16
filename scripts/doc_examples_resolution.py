@@ -240,6 +240,10 @@ def _extend_from_reexport(
 ) -> None:
     """Add the exports one re-export contributes to a glob."""
     if reexport.is_hidden:
+        # A hidden explicit re-export still binds its name, so a later glob
+        # import cannot substitute a different function under it.
+        if reexport.target.name != "*":
+            state.claimed.add(reexport.target.alias or reexport.target.name)
         return
     module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
     if module is None:

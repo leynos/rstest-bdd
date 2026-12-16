@@ -179,6 +179,7 @@ pub fn undocumented() {}
 #[doc(hidden)]
 pub fn hidden() {}
 
+pub mod api;
 pub use api::{documented_again, undocumented_reexport};
 pub use external_crate::outside;
 """,
@@ -273,5 +274,27 @@ def test_public_api_functions_hidden_local_shadows_a_glob(tmp_path: Path) -> Non
 
     assert [item.path.name for item in items if item.name == "exposed"] == [], (
         "the hidden root fn shadows the glob, so exposed must not be checked: "
+        f"{[(i.path.name, i.name) for i in items]}"
+    )
+
+
+def test_hidden_explicit_binding_shadows_a_glob(tmp_path: Path) -> None:
+    """A hidden explicit re-export reserves its name ahead of a glob."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "pub mod a;\npub mod b;\n"
+                "#[doc(hidden)]\npub use a::run;\npub use b::*;\n"
+            ),
+            "crates/demo/src/a.rs": "/// From a.\npub fn run() {}\n",
+            "crates/demo/src/b.rs": "/// From b.\npub fn run() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [item.path.name for item in items if item.name == "run"] == [], (
+        "the hidden explicit binding shadows the glob, so run is not checked: "
         f"{[(i.path.name, i.name) for i in items]}"
     )

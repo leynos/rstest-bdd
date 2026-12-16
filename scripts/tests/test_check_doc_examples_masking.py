@@ -37,7 +37,9 @@ def test_mask_source_keeps_a_newline_inside_a_malformed_char_literal() -> None:
 
 def test_mask_source_handles_nested_block_comments() -> None:
     """Nested comment delimiters are consumed without leaking braces."""
-    text = "/* outer /* inner */ still */ pub fn f() {}"
+    # The `{` after the inner `*/` must stay masked; if the masker stopped at
+    # the inner terminator, that brace would leak and inflate the count.
+    text = "/* outer /* inner */ { still */ pub fn f() {}"
 
     masked = mask_source(text)
 
