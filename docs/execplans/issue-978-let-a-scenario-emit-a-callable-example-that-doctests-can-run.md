@@ -121,6 +121,14 @@ documentation budget carries proportional contingency.
 
 ## Progress
 
+- [x] (2026-12-16 02:45Z) Linux CI passes on the review-fix commit
+  `8f2d0b73` (all required Linux gates green). The two Windows `build-test`
+  lanes fail at tool setup: `cargo-binstall` cannot fetch the pinned
+  `sccache@0.12.0` because the quickinstall signature sidecar
+  (`...sccache-0.12.0-x86_64-pc-windows-msvc.tar.gz.sig`) returns HTTP 404. The
+  same 404 and exit 94 recur on `main`'s latest Windows lanes, and a live
+  `curl` confirms the asset is still missing. This is an upstream
+  infrastructure outage outside this change's authority to fix.
 - [x] (2026-12-16 02:15Z) PR #1089 opened and driven to review. Linux CI
   passes all required lanes. The Windows `build-test` lanes fail at tool setup:
   `cargo-binstall` cannot fetch `sccache` because the quickinstall signature
