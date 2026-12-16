@@ -28,6 +28,14 @@ class Export(typ.NamedTuple):
     item: FunctionItem
 
 
+class GlobAccumulator(typ.NamedTuple):
+    """Mutable state while collecting one module's glob-visible exports."""
+
+    exports: dict[str, Export]
+    claimed: set[str]
+    seen: set[Path]
+
+
 def module_file(directory: Path, segment: str) -> Path | None:
     """Resolve one module segment beneath *directory* to its source file."""
     flat = directory / f"{segment}.rs"
@@ -215,18 +223,20 @@ def glob_functions(
         for item in functions
         if not item.is_hidden
     }
+    # A locally defined name shadows a glob import of the same name even when
+    # the local item is `#[doc(hidden)]`: the hidden definition still claims the
+    # name, so a glob cannot substitute a different function under it.
+    claimed = set(exports) | {item.name for item in functions}
+    state = GlobAccumulator(exports=exports, claimed=claimed, seen=seen)
     explicit = [r for r in reexports if r.target.name != "*"]
     globs = [r for r in reexports if r.target.name == "*"]
     for reexport in (*explicit, *globs):
-        _extend_from_reexport(crate_src, reexport, exports, seen)
+        _extend_from_reexport(crate_src, reexport, state)
     return list(exports.values())
 
 
 def _extend_from_reexport(
-    crate_src: Path,
-    reexport: ReExport,
-    exports: dict[str, Export],
-    seen: set[Path],
+    crate_src: Path, reexport: ReExport, state: GlobAccumulator
 ) -> None:
     """Add the exports one re-export contributes to a glob."""
     if reexport.is_hidden:
@@ -235,13 +245,28 @@ def _extend_from_reexport(
     if module is None:
         return
     if reexport.target.name == "*":
-        for export in glob_functions(crate_src, module, visited=seen):
-            exports.setdefault(export.binding, export)
+        _extend_glob(crate_src, module, state)
+    else:
+        _extend_named(crate_src, reexport, module, state)
+
+
+def _extend_glob(crate_src: Path, module: Path, state: GlobAccumulator) -> None:
+    """Add every unclaimed export a glob import of *module* contributes."""
+    for export in glob_functions(crate_src, module, visited=state.seen):
+        if export.binding not in state.claimed:
+            state.exports.setdefault(export.binding, export)
+
+
+def _extend_named(
+    crate_src: Path, reexport: ReExport, module: Path, state: GlobAccumulator
+) -> None:
+    """Add the single function a named re-export contributes, under its binding."""
+    binding = reexport.target.alias or reexport.target.name
+    if binding in state.claimed:
         return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None and not item.is_hidden:
-        binding = reexport.target.alias or reexport.target.name
-        exports.setdefault(binding, Export(binding=binding, item=item))
+        state.exports.setdefault(binding, Export(binding=binding, item=item))
 
 
 def public_api_functions(root: Path) -> list[FunctionItem]:
@@ -268,40 +293,25 @@ def _crate_exports(lib_file: Path) -> list[FunctionItem]:
     """Collect one crate root's exported functions, keyed by exported name."""
     crate_src = lib_file.parent
     functions, reexports = parse_source(lib_file)
-    names: dict[str, FunctionItem] = {}
-    for item in functions:
-        _insert(names, item.name, item)
+    exports: dict[str, Export] = {
+        item.name: Export(binding=item.name, item=item)
+        for item in functions
+        if not item.is_hidden
+    }
+    # A name the root defines, even `#[doc(hidden)]`, shadows a glob import of
+    # the same name, so reserve every local name before the re-exports run.
+    state = GlobAccumulator(
+        exports=exports,
+        claimed={item.name for item in functions},
+        seen=set(),
+    )
     # An explicit `use` outranks a glob import of the same name, so apply the
     # explicit re-exports first and let the globs fill only unclaimed names.
-    explicit = [reexport for reexport in reexports if reexport.target.name != "*"]
-    globs = [reexport for reexport in reexports if reexport.target.name == "*"]
+    explicit = [r for r in reexports if r.target.name != "*"]
+    globs = [r for r in reexports if r.target.name == "*"]
     for reexport in (*explicit, *globs):
-        _collect_reexport(crate_src, reexport, names)
-    return list(names.values())
-
-
-def _collect_reexport(
-    crate_src: Path,
-    reexport: ReExport,
-    names: dict[str, FunctionItem],
-) -> None:
-    """Add the functions reached through one crate-root re-export."""
-    if reexport.is_hidden:
-        return
-    module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
-    if module is None:
-        return
-    if reexport.target.name == "*":
-        for export in glob_functions(crate_src, module):
-            _insert(names, export.binding, export.item)
-        return
-    item = find_definition(crate_src, module, reexport.target.name)
-    if item is not None:
-        # The public binding is the imported name (or its alias), not the
-        # definition's own name: a re-export can resolve through an alias in
-        # the re-exported module while keeping its binding distinct here.
-        binding = reexport.target.alias or reexport.target.name
-        _insert(names, binding, item)
+        _extend_from_reexport(crate_src, reexport, state)
+    return [export.item for export in exports.values()]
 
 
 def _insert(

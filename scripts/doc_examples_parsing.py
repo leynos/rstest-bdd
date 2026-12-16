@@ -44,8 +44,6 @@ FUNCTION_RE = re.compile(
 )
 PREFIXED_USE_RE = re.compile(r"^pub\s+use\s+")
 DOC_HIDDEN_RE = re.compile(r"#\[\s*doc\s*\(\s*hidden\s*\)\s*\]")
-FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
-CLOSING_FENCE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})\s*$")
 ITEM_PREFIXES = (
     "pub ",
     "fn ",
@@ -87,38 +85,6 @@ class StatementContext(typ.NamedTuple):
     is_hidden: bool
 
 
-def has_fenced_example(docs: cabc.Sequence[str]) -> bool:
-    """Return ``True`` when *docs* contains a complete fenced code block."""
-    lines = list(docs)
-    index = 0
-    while index < len(lines):
-        opening = FENCE_RE.match(lines[index])
-        index += 1
-        if opening is None:
-            continue
-        fence = opening.group("fence")
-        if fence.startswith("`") and "`" in opening.group("info"):
-            # A backtick fence's info string cannot contain backticks. A line
-            # such as ```value``` is an inline span, not an opening fence.
-            continue
-        return _has_closing_fence(lines, index, fence)
-    return False
-
-
-def _has_closing_fence(lines: cabc.Sequence[str], start: int, opening: str) -> bool:
-    """Return ``True`` when the fence opened by *opening* has a close."""
-    character = opening[0]
-    length = len(opening)
-    for line in lines[start:]:
-        closing = CLOSING_FENCE_RE.match(line)
-        if closing is None:
-            continue
-        candidate = closing.group("fence")
-        if candidate[0] == character and len(candidate) >= length:
-            return True
-    return False
-
-
 def collect_until(
     lines: cabc.Sequence[str], start: int, terminator: str
 ) -> tuple[list[str], int]:
@@ -158,6 +124,25 @@ def function_name(line: str) -> str | None:
 def _is_inline_item(text: str) -> bool:
     """Return ``True`` when *text* starts an item rather than punctuation."""
     return text.startswith(ITEM_PREFIXES) or FUNCTION_RE.match(text) is not None
+
+
+def _needs_more_signature(text: str) -> bool:
+    """Return ``True`` for a bare ``pub``/modifier prefix a later ``fn`` completes.
+
+    A line like ``pub`` or ``pub async`` is the start of a function whose ``fn``
+    is on a later line (the newline is whitespace). A line naming another item
+    kind (``pub use``, ``pub mod``, ``pub struct``, …) does not qualify.
+
+    Returns
+    -------
+    bool
+        Whether the line is an incomplete prefix a later ``fn`` completes.
+    """
+    stripped = text.strip()
+    if not stripped.startswith("pub") or "fn" in stripped:
+        return False
+    rest = stripped[3:].split()
+    return all(part in {"const", "async", "unsafe", "extern"} for part in rest)
 
 
 def _left_strip_lines(lines: cabc.Sequence[str]) -> str:
@@ -235,7 +220,16 @@ class SourceScanner:
             self.index += 1
             return
         hidden = DOC_HIDDEN_RE.search(" ".join(self.attributes)) is not None
-        name = function_name(masked)
+        # Join a bare `pub`/modifier prefix with following lines: a newline
+        # between `pub` and `fn` is whitespace, not an item boundary.
+        signature = masked
+        lookahead = 1
+        while _needs_more_signature(signature) and self.index + lookahead < len(
+            self.masked
+        ):
+            signature = f"{signature} {self.masked[self.index + lookahead].strip()}"
+            lookahead += 1
+        name = function_name(signature)
         if PREFIXED_USE_RE.match(masked):
             # Braces in a use tree select names; they do not open a block.
             # Masked lines make comments inside the tree act as whitespace.
@@ -246,7 +240,7 @@ class SourceScanner:
                 StatementContext(path=self.path, is_hidden=hidden),
             )
         else:
-            self._record_function(name, hidden=hidden)
+            self._record_function(name, hidden=hidden, consumed=lookahead)
         self.docs = []
         self.attributes = []
 
@@ -370,8 +364,10 @@ class SourceScanner:
             for target in parse_use_tree(use_tree)
         )
 
-    def _record_function(self, name: str | None, *, hidden: bool) -> None:
-        """Record a module-scope function and advance past its line."""
+    def _record_function(
+        self, name: str | None, *, hidden: bool, consumed: int = 1
+    ) -> None:
+        """Record a module-scope function and advance past its declaration."""
         if name is not None:
             self.functions.append(
                 FunctionItem(
@@ -381,8 +377,10 @@ class SourceScanner:
                     is_hidden=hidden,
                 )
             )
-        self.depth = max(0, self.depth + brace_delta(self._masked_line()))
-        self.index += 1
+        # Count braces over every masked line the joined signature spans.
+        span = self.masked[self.index : self.index + consumed]
+        self.depth = max(0, self.depth + sum(brace_delta(line) for line in span))
+        self.index += consumed
 
     def _masked_line(self) -> str:
         """Return the masked text of the current line."""

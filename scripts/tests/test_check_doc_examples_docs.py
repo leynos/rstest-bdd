@@ -10,7 +10,8 @@ detection and surface collection live in ``test_check_doc_examples.py`` and
 import typing as typ
 
 import pytest
-from doc_examples_parsing import has_fenced_example, parse_source
+from doc_examples_fences import has_fenced_example
+from doc_examples_parsing import parse_source
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -350,4 +351,48 @@ pub fn f() {}
 
     assert [item.name for item in functions] == ["f"], (
         f"an out-of-range escape must not stop the scan: {functions}"
+    )
+
+
+def test_parse_source_keeps_a_doc_example_with_a_line_comment(
+    tmp_path: Path,
+) -> None:
+    """A ``//`` inside a doc string is example text, not a source comment."""
+    source = tmp_path / "lib.rs"
+    source.write_text(
+        r"""#[doc = "```rust\n// Example\nlet n = 1;\n```"]
+pub fn f() {}
+"""
+    )
+
+    functions, _ = parse_source(source)
+
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"a line comment inside the example dropped it: {functions[0].docs}"
+    )
+
+
+def test_parse_source_joins_concat_fragments_without_newlines(
+    tmp_path: Path,
+) -> None:
+    """``concat!`` joins its fragments, so no false fence is produced."""
+    source = tmp_path / "lib.rs"
+    source.write_text('#[doc = concat!("```", "text", "```")]\npub fn f() {}\n')
+
+    functions, _ = parse_source(source)
+
+    assert functions[0].docs == ("```text```",), (
+        f"concat fragments must join into one line: {functions[0].docs}"
+    )
+
+
+def test_parse_source_records_a_split_pub_fn(tmp_path: Path) -> None:
+    """A ``pub`` and ``fn`` on separate lines still records the function."""
+    source = tmp_path / "lib.rs"
+    source.write_text("/// Documented.\npub\nfn exposed() {}\npub fn after() {}\n")
+
+    functions, _ = parse_source(source)
+
+    assert [item.name for item in functions] == ["exposed", "after"], (
+        f"a newline between pub and fn hid the function: {functions}"
     )
