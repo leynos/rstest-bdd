@@ -221,6 +221,21 @@ lines are additions minus deletions.
   `Ok(())`. Removed the helper and passed `|| Ok(())` closures at the call
   sites (commit `bd567e8b0`); the bound is still satisfied and the lint does
   not analyse closures.
+- [x] (2026-12-16) The hosted Check formatting step then rejected the ExecPlan
+  because two new Progress entries ran past 80 columns; reflowed them with
+  `mdtablefix` (commit `0fec050f2`).
+- [x] (2026-12-16) Two Windows-only defects surfaced on the native lanes, which
+  the Linux lanes cannot see because the test file is `#![cfg(windows)]` and
+  compiles there to nothing. First, the lingering-descendant assertion used a
+  `concat!` format string, which does not support implicit argument capture, so
+  `{cleaned:?}` had no binding and the file failed to compile with "there is no
+  argument named `cleaned`"; `cleaned` is now passed explicitly. Second, the
+  file reached 442 lines, over the 400-line cap enforced by
+  `check_rs_file_lengths.py` in the Lint step; the Win32 `probe` module moved
+  to a `#[path]` child module, leaving the parent at 350 lines and the probe at
+  92 (commit `4e729de3c`).
+  `cargo check --test nested_cargo_tree_kill_windows --target x86_64-pc-windows-msvc`
+  is `EXIT=0` on that tree.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
