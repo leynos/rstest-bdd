@@ -13,6 +13,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 from makefile_contract_support import (
+    is_native_windows_path,
+    msys_unix_path,
     recipe_shell_environment,
     shell_safe_executable_reference,
 )
@@ -29,12 +31,15 @@ PROOF_ROOT = "verus/harness_borrow/main.rs"
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
 # shell that cannot read a drive-qualified Windows path. Convert every path
 # this module passes to make so the fake executables resolve on both hosts.
-_SHELL_ENV = recipe_shell_environment()
-
-
+# Probe lazily at call time and, on a Windows host, force the MSYS namespace
+# for any drive-qualified path the probe left native: recipes there always run
+# under a POSIX sh, and the probe can misread the shell during collection.
 def _shell_path(path: Path | str) -> str:
     """Return *path* as the recipe shell will resolve it."""
-    return shell_safe_executable_reference(path, _SHELL_ENV)
+    reference = shell_safe_executable_reference(path, recipe_shell_environment())
+    if os.name == "nt" and is_native_windows_path(reference):
+        return msys_unix_path(reference)
+    return reference
 
 
 # The exact argument vector `make verus` must hand to the pinned tool.
