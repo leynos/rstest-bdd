@@ -319,3 +319,12 @@
   additive: no existing path changed. A crate that glob-imports the prelude and
   defines a name from this list itself may need to disambiguate it, and items
   added to the prelude later carry the same hazard.
+- `rstest_bdd::prelude` now re-exports the typed data table set: the
+  `DataTable` and `DataTableRow` derive macros, the `DataTableRow` trait,
+  `Rows<T>`, and `DataTableError`. The crate root re-exports the trait, `Rows`,
+  and `DataTableError` alongside the existing derive re-exports, so the prelude
+  remains a strict subset. The four items are admitted as a recorded exception
+  to the prelude's example-based entry rule (issue #955), because a step that
+  receives a table names them across its signature and row parser. This is
+  additive, but a crate that glob-imports the prelude and defines one of these
+  names itself may need to disambiguate it. See ADR-0028.

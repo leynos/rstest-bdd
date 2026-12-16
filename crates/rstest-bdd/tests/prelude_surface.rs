@@ -8,6 +8,31 @@ use rstest::rstest;
     reason = "every prelude binding must also resolve at the crate root"
 )]
 use rstest_bdd::prelude::{
+    DataTable as _,
+    DataTableError as _,
+    DataTableRow as _,
+    Rows as _,
+    ScenarioState as _,
+    Slot as _,
+    StepArgs as _,
+    StepContext as _,
+    StepError as _,
+    StepResult as _,
+    given as _,
+    scenario as _,
+    scenarios as _,
+    then as _,
+    when as _,
+};
+#[expect(
+    unused_imports,
+    reason = "every prelude binding must also resolve at the crate root"
+)]
+use rstest_bdd::{
+    DataTable as _,
+    DataTableError as _,
+    DataTableRow as _,
+    Rows as _,
     ScenarioState as _,
     Slot as _,
     StepArgs as _,
@@ -26,30 +51,15 @@ use rstest_bdd::prelude::{
 )]
 use rstest_bdd::{
     DataTable as _,
+    DataTableError as _,
     DataTableRow as _,
+    Rows as _,
     ScenarioState as _,
     StepArgs as _,
     given as _,
     scenario as _,
     scenarios as _,
     step_library as _,
-    then as _,
-    when as _,
-};
-#[expect(
-    unused_imports,
-    reason = "every prelude binding must also resolve at the crate root"
-)]
-use rstest_bdd::{
-    ScenarioState as _,
-    Slot as _,
-    StepArgs as _,
-    StepContext as _,
-    StepError as _,
-    StepResult as _,
-    given as _,
-    scenario as _,
-    scenarios as _,
     then as _,
     when as _,
 };

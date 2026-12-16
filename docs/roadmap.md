@@ -1086,13 +1086,17 @@ remove the existing `StepContext`, harness, or macro surfaces.
   `rstest` in its manifest and compiles and runs a scenario, and
   `scripts/check_prelude_exports.py` fails when the `docs/users-guide.md` item
   table, the spelled-out import example, or the README imports disagree with
-  the code. Deliberately not exported: the datatable items (`DataTable`,
-  `DataTableRow`, `datatable::Rows`, `DataTableError`), the harness traits,
-  `rstest::fixture` and `rstest::rstest`, `panic_message`, and the reserved
-  harness-context fixture key. A public-API gate remains absent; the follow-up
-  items this entry surfaced are filed as issues #952-#959. The prelude and the
-  root `step_library` re-export are signposted in
-  `docs/v0-7-0-migration-guide.md`. See ExecPlan
+  the code. Deliberately not exported at completion: the datatable items
+  (`DataTable`, `DataTableRow`, `datatable::Rows`, `DataTableError`), the
+  harness traits, `rstest::fixture` and `rstest::rstest`, `panic_message`, and
+  the reserved harness-context fixture key. Follow-up 4 (issue #955) revisited
+  the datatable boundary: the typed data table set now ships in the prelude and
+  the crate root, admitted as a recorded exception to the entry rule (ADR-0028
+  amendment, 2026-12-13), which brings the prelude to fifteen names and
+  eighteen items. A public-API gate remains absent; the follow-up items this
+  entry surfaced are filed as issues #952-#959. The prelude and the root
+  `step_library` re-export are signposted in `docs/v0-7-0-migration-guide.md`.
+  See ExecPlan
   `docs/execplans/11-2-2-prelude-exposes-step-result-and-context-helpers.md` and
   `docs/adrs/adr-0028-publish-a-facade-prelude.md`.
 - [x] 11.2.3. Diagnostics detect non-canonical harness paths and missing or

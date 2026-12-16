@@ -7,10 +7,7 @@
 #[test]
 fn missing_column_is_reported() {
     // example-body-start
-    use rstest_bdd::{
-        DataTableRow,
-        datatable::{DataTableError, Rows},
-    };
+    use rstest_bdd::prelude::*;
 
     #[derive(Debug, PartialEq, Eq, DataTableRow)]
     struct UserRow {

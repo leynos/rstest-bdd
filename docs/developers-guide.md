@@ -928,6 +928,18 @@ permitted within a minor line, but it must be recorded in `docs/CHANGELOG.md`
 and noted as potentially requiring disambiguation for glob importers. The
 founding bindings named by roadmap 11.2.2 are grandfathered by that entry.
 
+The typed data table set is a recorded exception to the example test, agreed in
+issue #955. `DataTable`, `DataTableRow`, `Rows`, and `DataTableError` enter as
+one indivisible group because a step that receives a table names all four
+across its signature (`Rows<T>` or a `DataTable` wrapper), its derive or trait
+implementation (`DataTableRow`), and its failure type (`DataTableError`). No
+example currently receives a table, so the exception rests on the step surface
+rather than on an example; admitting only part of the group would leave a
+data-table step reaching past the prelude for the remainder. The specialized
+helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) stay in
+`rstest_bdd::datatable` because they are an advanced parsing surface rather
+than names a step signature declares.
+
 Do not restore root-level `[patch.crates-io]` entries for normal development.
 Patches make local resolution differ from publish-time resolution and can hide
 registry-only failures. If a temporary patch is required for a one-off
