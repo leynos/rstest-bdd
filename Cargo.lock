@@ -816,7 +816,6 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-harness-gpui",
  "rstest-bdd-macros",
- "rstest-bdd-test-macros",
 ]
 
 [[package]]
@@ -1126,7 +1125,6 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-macros",
- "rstest-bdd-test-macros",
 ]
 
 [[package]]
@@ -2366,7 +2364,6 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-harness",
  "rstest-bdd-macros",
- "rstest-bdd-test-macros",
  "toml 1.1.5+spec-1.1.0",
 ]
 
@@ -2404,7 +2401,6 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-harness-tokio",
  "rstest-bdd-macros",
- "rstest-bdd-test-macros",
  "thiserror 2.0.20",
  "tokio",
 ]
