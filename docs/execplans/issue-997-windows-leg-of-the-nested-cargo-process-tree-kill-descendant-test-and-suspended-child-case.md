@@ -108,7 +108,7 @@ lines are additions minus deletions.
 - Iterations: three attempts at the same failing Windows assertion, stop and
   escalate with the captured output.
 - Environment: if `make test` cannot produce a verdict because the shared
-  compile queue starves a nested preparation (issue 1020), record the exact
+  compile queue starves a nested preparation (issue 1039), record the exact
   failing leg and continue only with the evidence that did complete.
 - Ambiguity: if the native Windows result contradicts the documented completion
   rule, stop and present the evidence before changing the rule.
@@ -202,8 +202,9 @@ lines are additions minus deletions.
 - [x] (2026-12-15 18:57Z) Rebased twice more as `main` advanced. The second
   rebase onto `cacbd2663` picked up `main`'s own fix for the Mermaid CLI
   browser-install command, which a Linux lane failure had exposed as this
-  branch's only red check. Hosted CI at the final head `48150d97` is green on
-  all of Linux, both Windows lanes, and both MSRV lanes.
+  branch's only red check. Hosted CI was green on all of Linux, both Windows
+  lanes, and both MSRV lanes at `48150d97`; after a further rebase onto
+  `main`'s sccache fix, hosted CI at `c5b7d809a` is green on the same five jobs.
 - [x] (2026-12-15) CodeRabbit's stale pre-merge findings (Unit Architecture
   error, Developer Documentation warning) are resolved in code and
   documentation and answered with evidence in a top-level reply; a fresh review
@@ -287,9 +288,25 @@ lines are additions minus deletions.
 
 ## Outcomes & retrospective
 
-Not yet complete. At completion this section records: the Windows lane verdict
-for the new test, the cross-target check result, any gate that could not run,
-and whether the version floor needed to move.
+Both review points are delivered. The Windows `build-test` lanes compile and run
+`nested_cargo_tree_kill_windows` natively and are green, including the
+successful-leader-with-lingering-descendant case. The cross-target
+`cargo check --target x86_64-pc-windows-msvc` passed, as did the four
+target/feature combinations for the drain refactor. `check-fmt`, `typecheck`,
+`markdownlint`, and Clippy under `-D warnings` passed locally on the rebased
+head, and every required hosted check is green.
+
+Two gates did not reach a local verdict. `make test` was starved by the shared
+compiler queue (issue 1039): preparations and `step_macros_compile` hit their
+per-command or slow-timeout bounds while other agents saturated the pool;
+hosted CI runs the same suite on a warm build and is green. The dependency
+floor stayed at `process-wrap` 10.0.2 — the native rollback experiment
+confirmed it is the version that terminates a suspended child, so no move was
+needed.
+
+`EP-M4`'s local `make test` and `EP-M5`'s merge remain open; the status is
+`COMPLETE` for the implementation and both issue review points, with those two
+delivery actions tracked in Progress and left to the merge.
 
 ## Context and orientation
 
@@ -393,7 +410,7 @@ still alive.
 - `INV-SUSPENDED-CLEANUP`: if `process-wrap` fails after creating the child
   suspended, it terminates that child before returning the error. This is an
   external behaviour of the adopted dependency; the plan records its source and
-  verifies only that our boundary still compiles and runs natively.
+  verifies only that the harness boundary still compiles and runs natively.
 - `L-PROBE`: the Windows liveness probe reports "running" for the test process
   itself and "stopped" only after the handle signals. The test asserts the
   first half directly; the second is exercised by the two killed pids.

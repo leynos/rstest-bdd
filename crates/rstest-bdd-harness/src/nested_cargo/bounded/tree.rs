@@ -113,5 +113,12 @@ impl Spawned {
         while matches!(self.0.inner_mut().try_wait(), Ok(None)) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        if matches!(self.0.inner_mut().try_wait(), Ok(None)) {
+            tracing::warn!(
+                bound_seconds = REAP_BOUND.as_secs(),
+                "nested cargo leader was not reaped within the bound after the tree kill; \
+                 a descendant may still hold the output pipes"
+            );
+        }
     }
 }
