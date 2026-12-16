@@ -52,41 +52,41 @@ pub rstest_bdd::datatable::DataTableError::UnevenRow
 pub rstest_bdd::datatable::DataTableError::UnevenRow::actual: usize
 pub rstest_bdd::datatable::DataTableError::UnevenRow::expected: usize
 pub rstest_bdd::datatable::DataTableError::UnevenRow::row_number: usize
-impl core::error::Error for rstest_bdd::datatable::DataTableError
-pub fn rstest_bdd::datatable::DataTableError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
-impl core::fmt::Debug for rstest_bdd::datatable::DataTableError
-pub fn rstest_bdd::datatable::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::fmt::Display for rstest_bdd::datatable::DataTableError
-pub fn rstest_bdd::datatable::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for rstest_bdd::datatable::DataTableError
-impl core::marker::Send for rstest_bdd::datatable::DataTableError
-impl core::marker::Sync for rstest_bdd::datatable::DataTableError
-impl core::marker::Unpin for rstest_bdd::datatable::DataTableError
-impl core::marker::UnsafeUnpin for rstest_bdd::datatable::DataTableError
-impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::datatable::DataTableError
-impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd::datatable::DataTableError
-impl<T, U> core::convert::Into<U> for rstest_bdd::datatable::DataTableError where U: core::convert::From<T>
-pub fn rstest_bdd::datatable::DataTableError::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::datatable::DataTableError where U: core::convert::Into<T>
-pub type rstest_bdd::datatable::DataTableError::Error = core::convert::Infallible
-pub fn rstest_bdd::datatable::DataTableError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::datatable::DataTableError where U: core::convert::TryFrom<T>
-pub type rstest_bdd::datatable::DataTableError::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::datatable::DataTableError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> alloc::string::ToString for rstest_bdd::datatable::DataTableError where T: core::fmt::Display + ?core::marker::Sized
-pub fn rstest_bdd::datatable::DataTableError::to_string(&self) -> alloc::string::String
-impl<T> core::any::Any for rstest_bdd::datatable::DataTableError where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::datatable::DataTableError::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::datatable::DataTableError where T: ?core::marker::Sized
-pub fn rstest_bdd::datatable::DataTableError::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::datatable::DataTableError where T: ?core::marker::Sized
-pub fn rstest_bdd::datatable::DataTableError::borrow_mut(&mut self) -> &mut T
-impl<T> core::convert::From<T> for rstest_bdd::datatable::DataTableError
-pub fn rstest_bdd::datatable::DataTableError::from(T) -> T
-impl<T> tracing::instrument::Instrument for rstest_bdd::datatable::DataTableError
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::datatable::DataTableError
-impl<T> typenum::type_operators::Same for rstest_bdd::datatable::DataTableError
-pub type rstest_bdd::datatable::DataTableError::Output = T
+impl core::error::Error for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd::DataTableError
+impl core::marker::Send for rstest_bdd::DataTableError
+impl core::marker::Sync for rstest_bdd::DataTableError
+impl core::marker::Unpin for rstest_bdd::DataTableError
+impl core::marker::UnsafeUnpin for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd::DataTableError
+impl<T, U> core::convert::Into<U> for rstest_bdd::DataTableError where U: core::convert::From<T>
+pub fn rstest_bdd::DataTableError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::DataTableError where U: core::convert::Into<T>
+pub type rstest_bdd::DataTableError::Error = core::convert::Infallible
+pub fn rstest_bdd::DataTableError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::DataTableError where U: core::convert::TryFrom<T>
+pub type rstest_bdd::DataTableError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::DataTableError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd::DataTableError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd::DataTableError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::DataTableError
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::DataTableError
+impl<T> typenum::type_operators::Same for rstest_bdd::DataTableError
+pub type rstest_bdd::DataTableError::Output = T
 pub struct rstest_bdd::datatable::CachedTable
 impl rstest_bdd::datatable::CachedTable
 pub fn rstest_bdd::datatable::CachedTable::as_arc(&self) -> rstest_bdd::datatable::OwnedTableArc
@@ -158,8 +158,8 @@ pub fn rstest_bdd::datatable::HeaderSpec::column(&self, usize) -> core::option::
 pub fn rstest_bdd::datatable::HeaderSpec::columns(&self) -> &[alloc::string::String]
 pub fn rstest_bdd::datatable::HeaderSpec::is_empty(&self) -> bool
 pub fn rstest_bdd::datatable::HeaderSpec::len(&self) -> usize
-pub fn rstest_bdd::datatable::HeaderSpec::new(alloc::vec::Vec<alloc::string::String>) -> core::result::Result<Self, rstest_bdd::datatable::DataTableError>
-pub fn rstest_bdd::datatable::HeaderSpec::require(&self, &str, usize) -> core::result::Result<usize, rstest_bdd::datatable::DataTableError>
+pub fn rstest_bdd::datatable::HeaderSpec::new(alloc::vec::Vec<alloc::string::String>) -> core::result::Result<Self, rstest_bdd::DataTableError>
+pub fn rstest_bdd::datatable::HeaderSpec::require(&self, &str, usize) -> core::result::Result<usize, rstest_bdd::DataTableError>
 impl core::clone::Clone for rstest_bdd::datatable::HeaderSpec
 pub fn rstest_bdd::datatable::HeaderSpec::clone(&self) -> rstest_bdd::datatable::HeaderSpec
 impl core::cmp::Eq for rstest_bdd::datatable::HeaderSpec
@@ -208,17 +208,17 @@ impl<T> typenum::type_operators::Same for rstest_bdd::datatable::HeaderSpec
 pub type rstest_bdd::datatable::HeaderSpec::Output = T
 pub struct rstest_bdd::datatable::RowSpec<'h>
 impl<'h> rstest_bdd::datatable::RowSpec<'h>
-pub fn rstest_bdd::datatable::RowSpec<'h>::cell(&self, usize) -> core::result::Result<&str, rstest_bdd::datatable::DataTableError>
+pub fn rstest_bdd::datatable::RowSpec<'h>::cell(&self, usize) -> core::result::Result<&str, rstest_bdd::DataTableError>
 pub fn rstest_bdd::datatable::RowSpec<'h>::cells(&self) -> &[alloc::string::String]
-pub fn rstest_bdd::datatable::RowSpec<'h>::column(&self, &str) -> core::result::Result<&str, rstest_bdd::datatable::DataTableError>
+pub fn rstest_bdd::datatable::RowSpec<'h>::column(&self, &str) -> core::result::Result<&str, rstest_bdd::DataTableError>
 pub fn rstest_bdd::datatable::RowSpec<'h>::index(&self) -> usize
 pub fn rstest_bdd::datatable::RowSpec<'h>::is_empty(&self) -> bool
 pub fn rstest_bdd::datatable::RowSpec<'h>::len(&self) -> usize
-pub fn rstest_bdd::datatable::RowSpec<'h>::parse_column_with<F, T, E>(&self, &str, F) -> core::result::Result<T, rstest_bdd::datatable::DataTableError> where F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>, E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
-pub fn rstest_bdd::datatable::RowSpec<'h>::parse_with<F, T, E>(&self, usize, F) -> core::result::Result<T, rstest_bdd::datatable::DataTableError> where F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>, E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
+pub fn rstest_bdd::datatable::RowSpec<'h>::parse_column_with<F, T, E>(&self, &str, F) -> core::result::Result<T, rstest_bdd::DataTableError> where F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>, E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
+pub fn rstest_bdd::datatable::RowSpec<'h>::parse_with<F, T, E>(&self, usize, F) -> core::result::Result<T, rstest_bdd::DataTableError> where F: core::ops::function::FnOnce(&str) -> core::result::Result<T, E>, E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 pub fn rstest_bdd::datatable::RowSpec<'h>::row_number(&self) -> usize
-pub fn rstest_bdd::datatable::RowSpec<'h>::take_cell(&mut self, usize) -> core::result::Result<alloc::string::String, rstest_bdd::datatable::DataTableError>
-pub fn rstest_bdd::datatable::RowSpec<'h>::take_column(&mut self, &str) -> core::result::Result<alloc::string::String, rstest_bdd::datatable::DataTableError>
+pub fn rstest_bdd::datatable::RowSpec<'h>::take_cell(&mut self, usize) -> core::result::Result<alloc::string::String, rstest_bdd::DataTableError>
+pub fn rstest_bdd::datatable::RowSpec<'h>::take_column(&mut self, &str) -> core::result::Result<alloc::string::String, rstest_bdd::DataTableError>
 impl<'h> core::fmt::Debug for rstest_bdd::datatable::RowSpec<'h>
 pub fn rstest_bdd::datatable::RowSpec<'h>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'h> core::marker::Freeze for rstest_bdd::datatable::RowSpec<'h>
@@ -249,76 +249,76 @@ impl<T> tracing::instrument::WithSubscriber for rstest_bdd::datatable::RowSpec<'
 impl<T> typenum::type_operators::Same for rstest_bdd::datatable::RowSpec<'h>
 pub type rstest_bdd::datatable::RowSpec<'h>::Output = T
 pub struct rstest_bdd::datatable::Rows<T>(_)
-impl<T> rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::into_vec(self) -> alloc::vec::Vec<T>
-impl<'a, T> core::iter::traits::collect::IntoIterator for &'a mut rstest_bdd::datatable::Rows<T>
-pub type &'a mut rstest_bdd::datatable::Rows<T>::IntoIter = core::slice::iter::IterMut<'a, T>
-pub type &'a mut rstest_bdd::datatable::Rows<T>::Item = &'a mut T
-pub fn &'a mut rstest_bdd::datatable::Rows<T>::into_iter(self) -> Self::IntoIter
-impl<'a, T> core::iter::traits::collect::IntoIterator for &'a rstest_bdd::datatable::Rows<T>
-pub type &'a rstest_bdd::datatable::Rows<T>::IntoIter = core::slice::iter::Iter<'a, T>
-pub type &'a rstest_bdd::datatable::Rows<T>::Item = &'a T
-pub fn &'a rstest_bdd::datatable::Rows<T>::into_iter(self) -> Self::IntoIter
-impl<T: core::clone::Clone> core::clone::Clone for rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::clone(&self) -> rstest_bdd::datatable::Rows<T>
-impl<T: core::cmp::Eq> core::cmp::Eq for rstest_bdd::datatable::Rows<T>
-impl<T: core::cmp::PartialEq> core::cmp::PartialEq for rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::eq(&self, &rstest_bdd::datatable::Rows<T>) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for rstest_bdd::datatable::Rows<T>
-impl<T: core::fmt::Debug> core::fmt::Debug for rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<T> core::convert::From<alloc::vec::Vec<T>> for rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::from(alloc::vec::Vec<T>) -> Self
-impl<T> core::convert::TryFrom<alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>> for rstest_bdd::datatable::Rows<T> where T: rstest_bdd::datatable::DataTableRow
-pub type rstest_bdd::datatable::Rows<T>::Error = rstest_bdd::datatable::DataTableError
-pub fn rstest_bdd::datatable::Rows<T>::try_from(alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>) -> core::result::Result<Self, Self::Error>
-impl<T> core::iter::traits::collect::IntoIterator for rstest_bdd::datatable::Rows<T>
-pub type rstest_bdd::datatable::Rows<T>::IntoIter = alloc::vec::into_iter::IntoIter<T>
-pub type rstest_bdd::datatable::Rows<T>::Item = T
-pub fn rstest_bdd::datatable::Rows<T>::into_iter(self) -> Self::IntoIter
-impl<T> core::ops::deref::Deref for rstest_bdd::datatable::Rows<T>
-pub type rstest_bdd::datatable::Rows<T>::Target = [T]
-pub fn rstest_bdd::datatable::Rows<T>::deref(&self) -> &Self::Target
-impl<T> core::marker::Freeze for rstest_bdd::datatable::Rows<T>
-impl<T> core::marker::Send for rstest_bdd::datatable::Rows<T> where T: core::marker::Send
-impl<T> core::marker::Sync for rstest_bdd::datatable::Rows<T> where T: core::marker::Sync
-impl<T> core::marker::Unpin for rstest_bdd::datatable::Rows<T> where T: core::marker::Unpin
-impl<T> core::marker::UnsafeUnpin for rstest_bdd::datatable::Rows<T>
-impl<T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::datatable::Rows<T> where T: core::panic::unwind_safe::RefUnwindSafe
-impl<T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::datatable::Rows<T> where T: core::panic::unwind_safe::UnwindSafe
-impl<P, T> core::ops::deref::Receiver for rstest_bdd::datatable::Rows<T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
-pub type rstest_bdd::datatable::Rows<T>::Target = T
-impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::datatable::Rows<T> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
-pub fn rstest_bdd::datatable::Rows<T>::equivalent(&self, &K) -> bool
-impl<T, U> core::convert::Into<U> for rstest_bdd::datatable::Rows<T> where U: core::convert::From<T>
-pub fn rstest_bdd::datatable::Rows<T>::into(self) -> U
-impl<T, U> core::convert::TryFrom<U> for rstest_bdd::datatable::Rows<T> where U: core::convert::Into<T>
-pub type rstest_bdd::datatable::Rows<T>::Error = core::convert::Infallible
-pub fn rstest_bdd::datatable::Rows<T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
-impl<T, U> core::convert::TryInto<U> for rstest_bdd::datatable::Rows<T> where U: core::convert::TryFrom<T>
-pub type rstest_bdd::datatable::Rows<T>::Error = <U as core::convert::TryFrom<T>>::Error
-pub fn rstest_bdd::datatable::Rows<T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
-impl<T> alloc::borrow::ToOwned for rstest_bdd::datatable::Rows<T> where T: core::clone::Clone
-pub type rstest_bdd::datatable::Rows<T>::Owned = T
-pub fn rstest_bdd::datatable::Rows<T>::clone_into(&self, &mut T)
-pub fn rstest_bdd::datatable::Rows<T>::to_owned(&self) -> T
-impl<T> core::any::Any for rstest_bdd::datatable::Rows<T> where T: 'static + ?core::marker::Sized
-pub fn rstest_bdd::datatable::Rows<T>::type_id(&self) -> core::any::TypeId
-impl<T> core::borrow::Borrow<T> for rstest_bdd::datatable::Rows<T> where T: ?core::marker::Sized
-pub fn rstest_bdd::datatable::Rows<T>::borrow(&self) -> &T
-impl<T> core::borrow::BorrowMut<T> for rstest_bdd::datatable::Rows<T> where T: ?core::marker::Sized
-pub fn rstest_bdd::datatable::Rows<T>::borrow_mut(&mut self) -> &mut T
-impl<T> core::clone::CloneToUninit for rstest_bdd::datatable::Rows<T> where T: core::clone::Clone
-pub unsafe fn rstest_bdd::datatable::Rows<T>::clone_to_uninit(&self, *mut u8)
-impl<T> core::convert::From<T> for rstest_bdd::datatable::Rows<T>
-pub fn rstest_bdd::datatable::Rows<T>::from(T) -> T
-impl<T> fluent_bundle::types::AnyEq for rstest_bdd::datatable::Rows<T> where T: core::any::Any + core::cmp::PartialEq
-pub fn rstest_bdd::datatable::Rows<T>::as_any(&self) -> &(dyn core::any::Any + 'static)
-pub fn rstest_bdd::datatable::Rows<T>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
-impl<T> tracing::instrument::Instrument for rstest_bdd::datatable::Rows<T>
-impl<T> tracing::instrument::WithSubscriber for rstest_bdd::datatable::Rows<T>
-impl<T> typenum::type_operators::Same for rstest_bdd::datatable::Rows<T>
-pub type rstest_bdd::datatable::Rows<T>::Output = T
+impl<T> rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::into_vec(self) -> alloc::vec::Vec<T>
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a mut rstest_bdd::Rows<T>
+pub type &'a mut rstest_bdd::Rows<T>::IntoIter = core::slice::iter::IterMut<'a, T>
+pub type &'a mut rstest_bdd::Rows<T>::Item = &'a mut T
+pub fn &'a mut rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a rstest_bdd::Rows<T>
+pub type &'a rstest_bdd::Rows<T>::IntoIter = core::slice::iter::Iter<'a, T>
+pub type &'a rstest_bdd::Rows<T>::Item = &'a T
+pub fn &'a rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T: core::clone::Clone> core::clone::Clone for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::clone(&self) -> rstest_bdd::Rows<T>
+impl<T: core::cmp::Eq> core::cmp::Eq for rstest_bdd::Rows<T>
+impl<T: core::cmp::PartialEq> core::cmp::PartialEq for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::eq(&self, &rstest_bdd::Rows<T>) -> bool
+impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for rstest_bdd::Rows<T>
+impl<T: core::fmt::Debug> core::fmt::Debug for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::convert::From<alloc::vec::Vec<T>> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(alloc::vec::Vec<T>) -> Self
+impl<T> core::convert::TryFrom<alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>> for rstest_bdd::Rows<T> where T: rstest_bdd::DataTableRow
+pub type rstest_bdd::Rows<T>::Error = rstest_bdd::DataTableError
+pub fn rstest_bdd::Rows<T>::try_from(alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>) -> core::result::Result<Self, Self::Error>
+impl<T> core::iter::traits::collect::IntoIterator for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::IntoIter = alloc::vec::into_iter::IntoIter<T>
+pub type rstest_bdd::Rows<T>::Item = T
+pub fn rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T> core::ops::deref::Deref for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Target = [T]
+pub fn rstest_bdd::Rows<T>::deref(&self) -> &Self::Target
+impl<T> core::marker::Freeze for rstest_bdd::Rows<T>
+impl<T> core::marker::Send for rstest_bdd::Rows<T> where T: core::marker::Send
+impl<T> core::marker::Sync for rstest_bdd::Rows<T> where T: core::marker::Sync
+impl<T> core::marker::Unpin for rstest_bdd::Rows<T> where T: core::marker::Unpin
+impl<T> core::marker::UnsafeUnpin for rstest_bdd::Rows<T>
+impl<T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::RefUnwindSafe
+impl<T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::UnwindSafe
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::Rows<T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::Rows<T>::Target = T
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::Rows<T> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::Rows<T> where U: core::convert::From<T>
+pub fn rstest_bdd::Rows<T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::Rows<T> where U: core::convert::Into<T>
+pub type rstest_bdd::Rows<T>::Error = core::convert::Infallible
+pub fn rstest_bdd::Rows<T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::Rows<T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::Rows<T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::Rows<T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub type rstest_bdd::Rows<T>::Owned = T
+pub fn rstest_bdd::Rows<T>::clone_into(&self, &mut T)
+pub fn rstest_bdd::Rows<T>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::Rows<T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::Rows<T>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::Rows<T> where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::Rows<T>::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::Rows<T>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::Rows<T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::Rows<T>
+impl<T> typenum::type_operators::Same for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Output = T
 pub struct rstest_bdd::datatable::TrimmedParseError<E> where E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 impl<E> rstest_bdd::datatable::TrimmedParseError<E> where E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 pub fn rstest_bdd::datatable::TrimmedParseError<E>::original_input(&self) -> &str
@@ -413,7 +413,7 @@ impl<T> typenum::type_operators::Same for rstest_bdd::datatable::TruthyBoolError
 pub type rstest_bdd::datatable::TruthyBoolError::Output = T
 pub trait rstest_bdd::datatable::DataTableRow: core::marker::Sized
 pub const rstest_bdd::datatable::DataTableRow::REQUIRES_HEADER: bool
-pub fn rstest_bdd::datatable::DataTableRow::parse_row(rstest_bdd::datatable::RowSpec<'_>) -> core::result::Result<Self, rstest_bdd::datatable::DataTableError>
+pub fn rstest_bdd::datatable::DataTableRow::parse_row(rstest_bdd::datatable::RowSpec<'_>) -> core::result::Result<Self, rstest_bdd::DataTableError>
 pub fn rstest_bdd::datatable::cache_miss_count() -> usize
 pub fn rstest_bdd::datatable::record_cache_miss()
 pub fn rstest_bdd::datatable::reset_cache_miss_count()
@@ -690,6 +690,8 @@ impl<T> typenum::type_operators::Same for rstest_bdd::panic_support::CatchUnwind
 pub type rstest_bdd::panic_support::CatchUnwindFuture<F>::Output = T
 pub fn rstest_bdd::panic_support::catch_unwind_future<F>(F) -> rstest_bdd::panic_support::CatchUnwindFuture<F> where F: core::future::future::Future
 pub mod rstest_bdd::prelude
+pub use rstest_bdd::prelude::DataTable
+pub use rstest_bdd::prelude::DataTableRow
 pub use rstest_bdd::prelude::ScenarioState
 pub use rstest_bdd::prelude::StepArgs
 pub use rstest_bdd::prelude::given
@@ -697,6 +699,64 @@ pub use rstest_bdd::prelude::scenario
 pub use rstest_bdd::prelude::scenarios
 pub use rstest_bdd::prelude::then
 pub use rstest_bdd::prelude::when
+#[non_exhaustive] pub enum rstest_bdd::prelude::DataTableError
+pub rstest_bdd::prelude::DataTableError::CacheLockFailure
+pub rstest_bdd::prelude::DataTableError::CellParse
+pub rstest_bdd::prelude::DataTableError::CellParse::column_index: usize
+pub rstest_bdd::prelude::DataTableError::CellParse::column_label: alloc::string::String
+pub rstest_bdd::prelude::DataTableError::CellParse::row_number: usize
+pub rstest_bdd::prelude::DataTableError::CellParse::source: alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub rstest_bdd::prelude::DataTableError::DuplicateHeader
+pub rstest_bdd::prelude::DataTableError::DuplicateHeader::column: alloc::string::String
+pub rstest_bdd::prelude::DataTableError::MissingCell
+pub rstest_bdd::prelude::DataTableError::MissingCell::column_index: usize
+pub rstest_bdd::prelude::DataTableError::MissingCell::row_number: usize
+pub rstest_bdd::prelude::DataTableError::MissingColumn
+pub rstest_bdd::prelude::DataTableError::MissingColumn::column: alloc::string::String
+pub rstest_bdd::prelude::DataTableError::MissingColumn::row_number: usize
+pub rstest_bdd::prelude::DataTableError::MissingHeader
+pub rstest_bdd::prelude::DataTableError::RowParse
+pub rstest_bdd::prelude::DataTableError::RowParse::row_number: usize
+pub rstest_bdd::prelude::DataTableError::RowParse::source: alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub rstest_bdd::prelude::DataTableError::UnevenRow
+pub rstest_bdd::prelude::DataTableError::UnevenRow::actual: usize
+pub rstest_bdd::prelude::DataTableError::UnevenRow::expected: usize
+pub rstest_bdd::prelude::DataTableError::UnevenRow::row_number: usize
+impl core::error::Error for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd::DataTableError
+impl core::marker::Send for rstest_bdd::DataTableError
+impl core::marker::Sync for rstest_bdd::DataTableError
+impl core::marker::Unpin for rstest_bdd::DataTableError
+impl core::marker::UnsafeUnpin for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd::DataTableError
+impl<T, U> core::convert::Into<U> for rstest_bdd::DataTableError where U: core::convert::From<T>
+pub fn rstest_bdd::DataTableError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::DataTableError where U: core::convert::Into<T>
+pub type rstest_bdd::DataTableError::Error = core::convert::Infallible
+pub fn rstest_bdd::DataTableError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::DataTableError where U: core::convert::TryFrom<T>
+pub type rstest_bdd::DataTableError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::DataTableError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd::DataTableError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd::DataTableError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::DataTableError
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::DataTableError
+impl<T> typenum::type_operators::Same for rstest_bdd::DataTableError
+pub type rstest_bdd::DataTableError::Output = T
 #[non_exhaustive] pub enum rstest_bdd::prelude::StepError
 pub rstest_bdd::prelude::StepError::ExecutionError
 pub rstest_bdd::prelude::StepError::ExecutionError::function: alloc::string::String
@@ -765,6 +825,77 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::StepError
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::StepError
 impl<T> typenum::type_operators::Same for rstest_bdd::StepError
 pub type rstest_bdd::StepError::Output = T
+pub struct rstest_bdd::prelude::Rows<T>(_)
+impl<T> rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::into_vec(self) -> alloc::vec::Vec<T>
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a mut rstest_bdd::Rows<T>
+pub type &'a mut rstest_bdd::Rows<T>::IntoIter = core::slice::iter::IterMut<'a, T>
+pub type &'a mut rstest_bdd::Rows<T>::Item = &'a mut T
+pub fn &'a mut rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a rstest_bdd::Rows<T>
+pub type &'a rstest_bdd::Rows<T>::IntoIter = core::slice::iter::Iter<'a, T>
+pub type &'a rstest_bdd::Rows<T>::Item = &'a T
+pub fn &'a rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T: core::clone::Clone> core::clone::Clone for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::clone(&self) -> rstest_bdd::Rows<T>
+impl<T: core::cmp::Eq> core::cmp::Eq for rstest_bdd::Rows<T>
+impl<T: core::cmp::PartialEq> core::cmp::PartialEq for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::eq(&self, &rstest_bdd::Rows<T>) -> bool
+impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for rstest_bdd::Rows<T>
+impl<T: core::fmt::Debug> core::fmt::Debug for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::convert::From<alloc::vec::Vec<T>> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(alloc::vec::Vec<T>) -> Self
+impl<T> core::convert::TryFrom<alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>> for rstest_bdd::Rows<T> where T: rstest_bdd::DataTableRow
+pub type rstest_bdd::Rows<T>::Error = rstest_bdd::DataTableError
+pub fn rstest_bdd::Rows<T>::try_from(alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>) -> core::result::Result<Self, Self::Error>
+impl<T> core::iter::traits::collect::IntoIterator for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::IntoIter = alloc::vec::into_iter::IntoIter<T>
+pub type rstest_bdd::Rows<T>::Item = T
+pub fn rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T> core::ops::deref::Deref for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Target = [T]
+pub fn rstest_bdd::Rows<T>::deref(&self) -> &Self::Target
+impl<T> core::marker::Freeze for rstest_bdd::Rows<T>
+impl<T> core::marker::Send for rstest_bdd::Rows<T> where T: core::marker::Send
+impl<T> core::marker::Sync for rstest_bdd::Rows<T> where T: core::marker::Sync
+impl<T> core::marker::Unpin for rstest_bdd::Rows<T> where T: core::marker::Unpin
+impl<T> core::marker::UnsafeUnpin for rstest_bdd::Rows<T>
+impl<T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::RefUnwindSafe
+impl<T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::UnwindSafe
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::Rows<T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::Rows<T>::Target = T
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::Rows<T> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::Rows<T> where U: core::convert::From<T>
+pub fn rstest_bdd::Rows<T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::Rows<T> where U: core::convert::Into<T>
+pub type rstest_bdd::Rows<T>::Error = core::convert::Infallible
+pub fn rstest_bdd::Rows<T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::Rows<T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::Rows<T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::Rows<T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub type rstest_bdd::Rows<T>::Owned = T
+pub fn rstest_bdd::Rows<T>::clone_into(&self, &mut T)
+pub fn rstest_bdd::Rows<T>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::Rows<T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::Rows<T>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::Rows<T> where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::Rows<T>::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::Rows<T>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::Rows<T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::Rows<T>
+impl<T> typenum::type_operators::Same for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Output = T
 pub struct rstest_bdd::prelude::Slot<T>
 impl<T> rstest_bdd::state::Slot<T>
 pub fn rstest_bdd::state::Slot<T>::clear(&self)
@@ -858,6 +989,9 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::StepContext<'a>
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::StepContext<'a>
 impl<T> typenum::type_operators::Same for rstest_bdd::StepContext<'a>
 pub type rstest_bdd::StepContext<'a>::Output = T
+pub trait rstest_bdd::prelude::DataTableRow: core::marker::Sized
+pub const rstest_bdd::prelude::DataTableRow::REQUIRES_HEADER: bool
+pub fn rstest_bdd::prelude::DataTableRow::parse_row(rstest_bdd::datatable::RowSpec<'_>) -> core::result::Result<Self, rstest_bdd::DataTableError>
 pub trait rstest_bdd::prelude::ScenarioState: core::default::Default
 pub fn rstest_bdd::prelude::ScenarioState::reset(&self)
 pub trait rstest_bdd::prelude::StepArgs: core::marker::Sized
@@ -2240,6 +2374,64 @@ pub macro rstest_bdd::assert_step_ok!
 pub macro rstest_bdd::assert_step_skipped!
 pub macro rstest_bdd::skip!
 pub macro rstest_bdd::step!
+#[non_exhaustive] pub enum rstest_bdd::DataTableError
+pub rstest_bdd::DataTableError::CacheLockFailure
+pub rstest_bdd::DataTableError::CellParse
+pub rstest_bdd::DataTableError::CellParse::column_index: usize
+pub rstest_bdd::DataTableError::CellParse::column_label: alloc::string::String
+pub rstest_bdd::DataTableError::CellParse::row_number: usize
+pub rstest_bdd::DataTableError::CellParse::source: alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub rstest_bdd::DataTableError::DuplicateHeader
+pub rstest_bdd::DataTableError::DuplicateHeader::column: alloc::string::String
+pub rstest_bdd::DataTableError::MissingCell
+pub rstest_bdd::DataTableError::MissingCell::column_index: usize
+pub rstest_bdd::DataTableError::MissingCell::row_number: usize
+pub rstest_bdd::DataTableError::MissingColumn
+pub rstest_bdd::DataTableError::MissingColumn::column: alloc::string::String
+pub rstest_bdd::DataTableError::MissingColumn::row_number: usize
+pub rstest_bdd::DataTableError::MissingHeader
+pub rstest_bdd::DataTableError::RowParse
+pub rstest_bdd::DataTableError::RowParse::row_number: usize
+pub rstest_bdd::DataTableError::RowParse::source: alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>
+pub rstest_bdd::DataTableError::UnevenRow
+pub rstest_bdd::DataTableError::UnevenRow::actual: usize
+pub rstest_bdd::DataTableError::UnevenRow::expected: usize
+pub rstest_bdd::DataTableError::UnevenRow::row_number: usize
+impl core::error::Error for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd::DataTableError
+impl core::marker::Send for rstest_bdd::DataTableError
+impl core::marker::Sync for rstest_bdd::DataTableError
+impl core::marker::Unpin for rstest_bdd::DataTableError
+impl core::marker::UnsafeUnpin for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::DataTableError
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd::DataTableError
+impl<T, U> core::convert::Into<U> for rstest_bdd::DataTableError where U: core::convert::From<T>
+pub fn rstest_bdd::DataTableError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::DataTableError where U: core::convert::Into<T>
+pub type rstest_bdd::DataTableError::Error = core::convert::Infallible
+pub fn rstest_bdd::DataTableError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::DataTableError where U: core::convert::TryFrom<T>
+pub type rstest_bdd::DataTableError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::DataTableError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd::DataTableError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd::DataTableError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::DataTableError where T: ?core::marker::Sized
+pub fn rstest_bdd::DataTableError::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd::DataTableError
+pub fn rstest_bdd::DataTableError::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::DataTableError
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::DataTableError
+impl<T> typenum::type_operators::Same for rstest_bdd::DataTableError
+pub type rstest_bdd::DataTableError::Output = T
 #[non_exhaustive] pub enum rstest_bdd::ExecutionError
 pub rstest_bdd::ExecutionError::HandlerFailed
 pub rstest_bdd::ExecutionError::HandlerFailed::error: alloc::sync::Arc<rstest_bdd::StepError>
@@ -3127,6 +3319,77 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::ResolvedStep
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::ResolvedStep
 impl<T> typenum::type_operators::Same for rstest_bdd::ResolvedStep
 pub type rstest_bdd::ResolvedStep::Output = T
+pub struct rstest_bdd::Rows<T>(_)
+impl<T> rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::into_vec(self) -> alloc::vec::Vec<T>
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a mut rstest_bdd::Rows<T>
+pub type &'a mut rstest_bdd::Rows<T>::IntoIter = core::slice::iter::IterMut<'a, T>
+pub type &'a mut rstest_bdd::Rows<T>::Item = &'a mut T
+pub fn &'a mut rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<'a, T> core::iter::traits::collect::IntoIterator for &'a rstest_bdd::Rows<T>
+pub type &'a rstest_bdd::Rows<T>::IntoIter = core::slice::iter::Iter<'a, T>
+pub type &'a rstest_bdd::Rows<T>::Item = &'a T
+pub fn &'a rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T: core::clone::Clone> core::clone::Clone for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::clone(&self) -> rstest_bdd::Rows<T>
+impl<T: core::cmp::Eq> core::cmp::Eq for rstest_bdd::Rows<T>
+impl<T: core::cmp::PartialEq> core::cmp::PartialEq for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::eq(&self, &rstest_bdd::Rows<T>) -> bool
+impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for rstest_bdd::Rows<T>
+impl<T: core::fmt::Debug> core::fmt::Debug for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<T> core::convert::From<alloc::vec::Vec<T>> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(alloc::vec::Vec<T>) -> Self
+impl<T> core::convert::TryFrom<alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>> for rstest_bdd::Rows<T> where T: rstest_bdd::DataTableRow
+pub type rstest_bdd::Rows<T>::Error = rstest_bdd::DataTableError
+pub fn rstest_bdd::Rows<T>::try_from(alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>>) -> core::result::Result<Self, Self::Error>
+impl<T> core::iter::traits::collect::IntoIterator for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::IntoIter = alloc::vec::into_iter::IntoIter<T>
+pub type rstest_bdd::Rows<T>::Item = T
+pub fn rstest_bdd::Rows<T>::into_iter(self) -> Self::IntoIter
+impl<T> core::ops::deref::Deref for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Target = [T]
+pub fn rstest_bdd::Rows<T>::deref(&self) -> &Self::Target
+impl<T> core::marker::Freeze for rstest_bdd::Rows<T>
+impl<T> core::marker::Send for rstest_bdd::Rows<T> where T: core::marker::Send
+impl<T> core::marker::Sync for rstest_bdd::Rows<T> where T: core::marker::Sync
+impl<T> core::marker::Unpin for rstest_bdd::Rows<T> where T: core::marker::Unpin
+impl<T> core::marker::UnsafeUnpin for rstest_bdd::Rows<T>
+impl<T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::RefUnwindSafe
+impl<T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::Rows<T> where T: core::panic::unwind_safe::UnwindSafe
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::Rows<T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::Rows<T>::Target = T
+impl<Q, K> equivalent::Equivalent<K> for rstest_bdd::Rows<T> where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for rstest_bdd::Rows<T> where U: core::convert::From<T>
+pub fn rstest_bdd::Rows<T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::Rows<T> where U: core::convert::Into<T>
+pub type rstest_bdd::Rows<T>::Error = core::convert::Infallible
+pub fn rstest_bdd::Rows<T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::Rows<T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::Rows<T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::Rows<T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub type rstest_bdd::Rows<T>::Owned = T
+pub fn rstest_bdd::Rows<T>::clone_into(&self, &mut T)
+pub fn rstest_bdd::Rows<T>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::Rows<T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::Rows<T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Rows<T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::Rows<T> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::Rows<T>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::Rows<T>
+pub fn rstest_bdd::Rows<T>::from(T) -> T
+impl<T> fluent_bundle::types::AnyEq for rstest_bdd::Rows<T> where T: core::any::Any + core::cmp::PartialEq
+pub fn rstest_bdd::Rows<T>::as_any(&self) -> &(dyn core::any::Any + 'static)
+pub fn rstest_bdd::Rows<T>::equals(&self, &(dyn core::any::Any + 'static)) -> bool
+impl<T> tracing::instrument::Instrument for rstest_bdd::Rows<T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::Rows<T>
+impl<T> typenum::type_operators::Same for rstest_bdd::Rows<T>
+pub type rstest_bdd::Rows<T>::Output = T
 pub struct rstest_bdd::Slot<T>
 impl<T> rstest_bdd::state::Slot<T>
 pub fn rstest_bdd::state::Slot<T>::clear(&self)
@@ -3703,6 +3966,9 @@ impl<T> typenum::type_operators::Same for rstest_bdd::UnsupportedStepType
 pub type rstest_bdd::UnsupportedStepType::Output = T
 pub const rstest_bdd::GLOBAL_STEP_LIBRARY: rstest_bdd::StepLibraryId
 pub const rstest_bdd::RSTEST_BDD_HARNESS_CONTEXT_FIXTURE: &str
+pub trait rstest_bdd::DataTableRow: core::marker::Sized
+pub const rstest_bdd::DataTableRow::REQUIRES_HEADER: bool
+pub fn rstest_bdd::DataTableRow::parse_row(rstest_bdd::datatable::RowSpec<'_>) -> core::result::Result<Self, rstest_bdd::DataTableError>
 pub trait rstest_bdd::ScenarioState: core::default::Default
 pub fn rstest_bdd::ScenarioState::reset(&self)
 pub trait rstest_bdd::StepArgs: core::marker::Sized

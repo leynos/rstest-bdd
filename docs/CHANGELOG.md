@@ -23,6 +23,14 @@
   which its own recording would otherwise hide; and the re-exported
   `StepKeyword` variants. See ADR-0040.
 
+- The recorded `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was
+  refreshed after the typed data table set entered the prelude. The recording
+  now carries the four datatable items and their members under
+  `rstest_bdd::prelude`, and `DataTableError` is recorded at its crate-root
+  path. The addition is the one issue #955 already announced; refreshing the
+  recording is what the gate requires of it, and the prelude-addition reminder
+  names each item so the glob-import caveat above stays visible.
+
 - Scenario Outline substitution now replaces only `<name>` tokens whose
   interior exactly matches a declared Examples header. Other angle-bracket
   text, including XML/HTML tags, attributes, and generic-type-like text, is
