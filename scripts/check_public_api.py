@@ -36,6 +36,9 @@ from public_api_commands import (
 from public_api_gate import run_gates
 from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
 DEFAULT_TOOL_VERSION = "0.53.0"
@@ -125,8 +128,22 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     return outcome.exit_code
 
 
-def _run_cli() -> int:
-    """Build the Cyclopts app and run it, mapping a usage error to status 2."""
+def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
+    """
+    Build the Cyclopts app and run it, mapping a usage error to status 2.
+
+    Parameters
+    ----------
+    argv : collections.abc.Sequence[str] | None
+        The arguments after the program name, or ``None`` to use
+        ``sys.argv``. The parameter exists so a test can drive the real parser
+        in process without replacing the process's own command line.
+
+    Returns
+    -------
+    int
+        The gate's exit status, or cyclopts' own for a help request.
+    """
     import cyclopts
     from cyclopts import Parameter
     from cyclopts.exceptions import CycloptsError
@@ -189,7 +206,7 @@ def _run_cli() -> int:
         )
 
     try:
-        return app()
+        return app(argv)
     except CycloptsError as error:
         # `--help` still exits `0` inside cyclopts; only a parse failure lands
         # here, and it is a gate error, not an unrecorded decision.

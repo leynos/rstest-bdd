@@ -5,7 +5,6 @@ tests pin the argv the gate hands Cargo and the configuration validation,
 which a subprocess test would only show indirectly.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -14,12 +13,7 @@ from public_api_commands import (
     GateConfiguration,
     PublicApiInvocation,
 )
-
-# These tests execute a POSIX shell stand-in as the Cargo executable.
-posix_only = pytest.mark.skipif(
-    os.name != "posix",
-    reason="the Cargo stand-in is a POSIX shell script",
-)
+from public_api_gate_support import write_cargo_stand_in
 
 
 def _invocation(
@@ -178,15 +172,19 @@ def test_invalid_toml_reports_a_parse_error(tmp_path: Path) -> None:
 
 
 def _write_cargo(tmp_path: Path, body: str) -> Path:
-    """Write an executable shell stand-in and return its path."""
-    import os
-    import stat
+    """Write a portable Cargo stand-in that runs *body* and return its path.
 
-    script = tmp_path / "cargo"
-    script.write_text("#!/usr/bin/env sh\n" + body, encoding="utf-8")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
-    assert os.access(script, os.X_OK), "the stand-in must be executable"
-    return script
+    *body* is Python source run as the stand-in's program, so a case states
+    the behaviour it needs without a shell. The launcher is a ``.cmd`` file on
+    Windows and an ``sh`` script elsewhere, so every case runs on every
+    platform.
+
+    Returns
+    -------
+    Path
+        The launcher, suitable as the invocation's ``cargo``.
+    """
+    return write_cargo_stand_in(tmp_path, body)
 
 
 def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
@@ -201,35 +199,35 @@ def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
     )
 
 
-@posix_only
 def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
     """A matching version passes; a different one raises ToolVersionError."""
     from public_api_commands import ToolVersionError, check_tool_version
 
-    cargo = _write_cargo(tmp_path, "echo 'cargo-public-api 0.53.0'\n")
+    cargo = _write_cargo(tmp_path, 'print("cargo-public-api 0.53.0")\n')
     invocation = _invocation_for(cargo, tmp_path)
     check_tool_version(invocation, "0.53.0")
     with pytest.raises(ToolVersionError, match=r"0\.52\.0 is required, found 0\.53\.0"):
         check_tool_version(invocation, "0.52.0")
 
 
-@posix_only
 def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> None:
     """The listing and diff wrappers return the tool's standard output."""
     from public_api_commands import current_listing, published_diff
 
-    cargo = _write_cargo(tmp_path, 'printf "%s\\n" "$*"\n')
+    cargo = _write_cargo(tmp_path, "import sys\nprint(' '.join(sys.argv[1:]))\n")
     invocation = _invocation_for(cargo, tmp_path)
     assert "public-api" in current_listing(invocation), "listing runs public-api"
     assert "diff 0.6.0" in published_diff(invocation), "diff names the version"
 
 
-@posix_only
 def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None:
     """A non-zero exit raises CommandError carrying the status and stderr."""
     from public_api_commands import CommandError, current_listing
 
-    cargo = _write_cargo(tmp_path, "echo boom >&2\nexit 3\n")
+    cargo = _write_cargo(
+        tmp_path,
+        "import sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n",
+    )
     invocation = _invocation_for(cargo, tmp_path)
     with pytest.raises(CommandError) as raised:
         current_listing(invocation)

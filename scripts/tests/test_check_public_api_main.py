@@ -1,20 +1,19 @@
 """In-process tests for the `check_public_api` command-line entry point.
 
-The process-level tests in ``test_check_public_api`` run the script as a child,
-so coverage never sees the entry module's lines. These tests call ``main`` in
-this process, exercising the option resolution, configuration-error path, and
-outcome emission directly.
+``test_check_public_api`` drives the gate's behaviour through ``main``. These
+tests cover what that leaves: the option resolution, the configuration-error
+path, the outcome emission, and the Cyclopts command line itself, all called in
+this process so every line is measured on every platform.
 """
 
 import typing as typ
 
 import check_public_api
+import pytest
 from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, GateOutcome
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 CONFIG_BODY = 'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
 
@@ -92,3 +91,56 @@ def test_main_emits_messages_to_the_right_stream(
     assert status == 1, "the outcome status is returned"
     assert "drift" in captured.err, "a non-zero outcome prints to stderr"
     assert not captured.out, "nothing prints to stdout for a failure"
+
+
+def test_the_cli_parses_every_documented_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Cyclopts surface resolves to the option object `main` takes."""
+    seen: list[check_public_api.GateOptions] = []
+
+    def capture(options: check_public_api.GateOptions) -> int:
+        """Record the resolved options and report success."""
+        seen.append(options)
+        return EXIT_OK
+
+    monkeypatch.setattr(check_public_api, "main", capture)
+    # Cyclopts turns a successful `main` return into `SystemExit(0)`; the
+    # caught code is the gate's status.
+    with pytest.raises(SystemExit) as raised:
+        check_public_api._run_cli([
+            "--tool-version",
+            "9.9.9",
+            "--root",
+            str(tmp_path),
+            "--cargo",
+            "cargo-next",
+            "--toolchain",
+            "nightly-x",
+            "--update",
+        ])
+    assert raised.value.code == EXIT_OK, "the CLI must exit with the gate's status"
+    (options,) = seen
+    assert options.tool_version == "9.9.9", "every option must reach the gate"
+    assert options.cargo == "cargo-next", "the cargo option must reach the gate"
+    assert options.toolchain == "nightly-x", "the toolchain must reach the gate"
+    assert options.update is True, "the update flag must reach the gate"
+
+
+def test_the_cli_rejects_an_unknown_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    """A usage error is the gate-error status, not the unrecorded status."""
+    status = check_public_api._run_cli(["--not-an-option"])
+    assert status == EXIT_GATE_ERROR, "a parse failure must be a gate error"
+    assert capsys.readouterr().err, "the parse failure must be reported"
+
+
+def test_the_cli_help_succeeds(capsys: pytest.CaptureFixture[str]) -> None:
+    """`--help` prints the options and exits zero.
+
+    Cyclopts answers a help request with `SystemExit(0)` rather than a return
+    value, so the exit is what proves the request succeeded.
+    """
+    with pytest.raises(SystemExit) as raised:
+        check_public_api._run_cli(["--help"])
+    assert raised.value.code == 0, "--help must exit zero"
+    assert "--tool-version" in capsys.readouterr().out, "the options must be listed"

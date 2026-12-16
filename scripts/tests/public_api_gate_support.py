@@ -1,29 +1,44 @@
-"""A temporary repository root and a POSIX `cargo` stand-in.
+"""An in-process driver for the recorded public-API gate.
 
-The recorded public-API gate is exercised as a process, so every test needs a
-repository root, a recording, and a `cargo` executable that reports the
-argument vector and environment it received. Both test modules share this
-support module so neither owns the stand-in's shape.
+The gate is a script, but almost every behaviour it owns — the exit status for
+each failure, the messages, the recording it writes, and the environment it
+gives its children — is decided by Python it calls directly. Driving the script
+through ``main`` in this process with the one subprocess seam replaced exercises
+all of that on every platform.
 
-``build_gate`` returns a fresh :class:`Gate` under pytest's ``tmp_path``;
-tests reach it through the ``gate`` fixture that each module declares.
+The seam is ``public_api_commands.subprocess.run``: :class:`FakeCargo` answers
+it the way a ``cargo public-api`` binary would, recording each argv and the
+``CARGO_NET_OFFLINE`` value it received, and reproducing a failure status or a
+start failure on request.
+
+The same fake, written out as a program, is what
+``test_check_public_api_process`` runs as a real child. It is Python rather
+than a shell script so that child runs on every platform: the launcher is a
+``.cmd`` file on Windows and a ``sh`` script elsewhere, and both hand the same
+program to this interpreter. :func:`write_cargo_stand_in` is the single
+definition of that pair.
 """
 
+import contextlib
 import dataclasses
+import io
 import os
-import stat
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes a fixed test-controlled stand-in.
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - replaced by a fake; no command runs.
 import sys
 import typing as typ
 from pathlib import Path
+from unittest import mock
+
+import check_public_api
+import public_api_commands
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-GATE_SCRIPT = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
 RECORDED = Path("tools") / "public-api" / "rstest-bdd.api"
 HARNESS_RECORDED = Path("tools") / "public-api" / "rstest-bdd-harness.api"
+PATTERNS_RECORDED = Path("tools") / "public-api" / "rstest-bdd-patterns.api"
 CONFIGURATION = Path("tools") / "public-api" / "gate.toml"
 LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
 HARNESS_LISTING = "pub struct rstest_bdd_harness::HarnessError\n"
@@ -41,53 +56,123 @@ Added items to the public API
 =============================
 +pub struct rstest_bdd::prelude::Slot
 """
+PACKAGES = {
+    "gate.toml": "rstest-bdd",
+    "harness.toml": "rstest-bdd-harness",
+    "patterns.toml": "rstest-bdd-patterns",
+}
 
-FAKE_CARGO = """\
-#!/usr/bin/env sh
-printf '%s\\n' "$*" >> "$FAKE_CARGO_LOG"
-printf 'CARGO_NET_OFFLINE=%s\\n' "${CARGO_NET_OFFLINE:-unset}" >> "$FAKE_ENV_LOG"
-mode=listing
-package=
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --version) mode=version ;;
-        diff) mode=diff ;;
-        -p) shift; package="$1" ;;
-    esac
-    shift
-done
-# Each package gets its own listing file, so a gate that generated the wrong
-# package's surface would read a different file and fail.
-if [ -n "$package" ] && [ -f "$FAKE_LISTING_FILE.$package" ]; then
-    listing="$FAKE_LISTING_FILE.$package"
-else
-    listing="$FAKE_LISTING_FILE"
-fi
-case "$mode" in
-    version)
-        printf '%s\\n' "${FAKE_VERSION_OUTPUT:-cargo-public-api 0.53.0}"
-        exit "${FAKE_VERSION_STATUS:-0}"
-        ;;
-    diff)
-        cat "$FAKE_DIFF_FILE"
-        printf '%s' "${FAKE_DIFF_STDERR:-}" >&2
-        exit "${FAKE_DIFF_STATUS:-0}"
-        ;;
-    *)
-        cat "$listing"
-        printf '%s' "${FAKE_LISTING_STDERR:-}" >&2
-        exit "${FAKE_LISTING_STATUS:-0}"
-        ;;
-esac
-"""
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Result:
+    """What a gate run reported, shaped like a completed process."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FakeCargo:
+    """A `cargo public-api` stand-in at the subprocess boundary.
+
+    Attributes
+    ----------
+    listing : Path
+        The file holding the ``rstest-bdd`` surface.
+    published : Path
+        The file holding the published diff.
+    cargo_log : Path
+        Receives one line per invocation.
+    environment_log : Path
+        Receives the ``CARGO_NET_OFFLINE`` value seen per invocation.
+    overrides : collections.abc.Mapping[str, str]
+        Stand-in settings, mirroring the shell stand-in's ``FAKE_*`` variables.
+    """
+
+    listing: Path
+    published: Path
+    cargo_log: Path
+    environment_log: Path
+    overrides: cabc.Mapping[str, str]
+
+    def __call__(
+        self, argv: cabc.Sequence[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        """Answer one fixed-argv Cargo invocation."""
+        argument_vector = tuple(argv)
+        self._append(self.cargo_log, " ".join(argument_vector))
+        offline = typ.cast("cabc.Mapping[str, str]", kwargs.get("env") or {}).get(
+            "CARGO_NET_OFFLINE", "unset"
+        )
+        self._append(self.environment_log, f"CARGO_NET_OFFLINE={offline}")
+        if self.overrides.get("FAKE_START_FAILURE") == "1":
+            message = "could not start the command"
+            raise FileNotFoundError(message)
+        mode, package = self._parse(argument_vector)
+        if mode == "version":
+            return self._completed(
+                argument_vector,
+                self.overrides.get("FAKE_VERSION_OUTPUT", "cargo-public-api 0.53.0"),
+                "",
+                self.overrides.get("FAKE_VERSION_STATUS", "0"),
+            )
+        if mode == "diff":
+            return self._completed(
+                argument_vector,
+                self.published.read_text(encoding="utf-8"),
+                self.overrides.get("FAKE_DIFF_STDERR", ""),
+                self.overrides.get("FAKE_DIFF_STATUS", "0"),
+            )
+        return self._completed(
+            argument_vector,
+            self._listing(package).read_text(encoding="utf-8"),
+            self.overrides.get("FAKE_LISTING_STDERR", ""),
+            self.overrides.get("FAKE_LISTING_STATUS", "0"),
+        )
+
+    def _listing(self, package: str) -> Path:
+        """Return the per-package listing, or the facade listing when absent."""
+        candidate = self.listing.with_name(f"{self.listing.name}.{package}")
+        return candidate if package and candidate.is_file() else self.listing
+
+    @staticmethod
+    def _parse(argv: cabc.Sequence[str]) -> tuple[str, str]:
+        """Return the mode and package an argv selects."""
+        mode = "listing"
+        package = ""
+        remaining = list(argv)
+        while remaining:
+            argument = remaining.pop(0)
+            if argument == "--version":
+                mode = "version"
+            elif argument == "diff":
+                mode = "diff"
+            elif argument == "-p" and remaining:
+                package = remaining.pop(0)
+        return mode, package
+
+    @staticmethod
+    def _completed(
+        argv: cabc.Sequence[str], stdout: str, stderr: str, status: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Return a completed process carrying *stdout* and *stderr*."""
+        return subprocess.CompletedProcess(
+            args=tuple(argv), returncode=int(status), stdout=stdout, stderr=stderr
+        )
+
+    @staticmethod
+    def _append(path: Path, line: str) -> None:
+        """Append one line to *path*."""
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"{line}\n")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Gate:
-    """A temporary repository root and the stand-in it drives."""
+    """A temporary repository root and the fake it drives."""
 
     root: Path
-    fake_cargo: Path
     listing: Path
     published: Path
     cargo_log: Path
@@ -97,77 +182,82 @@ class Gate:
         self,
         *arguments: str,
         overrides: cabc.Mapping[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> Result:
         """
-        Run the gate against this root.
+        Run the gate against this root in this process.
 
         Parameters
         ----------
         *arguments : str
-            Extra command-line arguments for the gate.
+            Extra command-line arguments; ``--update`` selects record mode.
         overrides : collections.abc.Mapping[str, str] | None
-            Extra child-environment settings, such as a stand-in failure
-            status. They never touch the pytest process environment.
+            Stand-in settings, such as a failure status.
 
         Returns
         -------
-        subprocess.CompletedProcess[str]
-            The completed gate process.
+        Result
+            The status the script would exit with, and what it printed.
         """
-        return self.run_with_cargo(self.fake_cargo, *arguments, overrides=overrides)
+        fake = FakeCargo(
+            listing=self.listing,
+            published=self.published,
+            cargo_log=self.cargo_log,
+            environment_log=self.environment_log,
+            overrides=overrides or {},
+        )
+        options = check_public_api.GateOptions(
+            tool_version="0.53.0",
+            root=self.root,
+            config=None,
+            cargo="cargo",
+            toolchain="nightly-test",
+            update="--update" in arguments,
+        )
+        return self._invoke(options, fake)
 
-    def run_with_cargo(
-        self,
-        cargo: Path,
-        *arguments: str,
-        overrides: cabc.Mapping[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    def run_with_cargo(self, cargo: Path, *arguments: str) -> Result:
         """
-        Run the gate with *cargo* in place of the stand-in.
+        Run the gate with *cargo* as the executable, which cannot start.
 
         Parameters
         ----------
         cargo : Path
-            The executable to pass as ``--cargo``.
+            A path that does not exist, to exercise the start failure.
         *arguments : str
-            Extra command-line arguments for the gate.
-        overrides : collections.abc.Mapping[str, str] | None
-            Extra child-environment settings.
+            Extra command-line arguments.
 
         Returns
         -------
-        subprocess.CompletedProcess[str]
-            The completed gate process.
+        Result
+            The status the script would exit with, and what it printed.
         """
-        environment = os.environ.copy()
-        environment["FAKE_CARGO_LOG"] = str(self.cargo_log)
-        environment["FAKE_ENV_LOG"] = str(self.environment_log)
-        environment["FAKE_LISTING_FILE"] = str(self.listing)
-        environment["FAKE_DIFF_FILE"] = str(self.published)
-        # The parent's offline setting, if any, must not reach the gate: the
-        # gate sets it for its own children. A caller can also force one in
-        # through `overrides` to prove the gate overrides rather than defers.
-        environment.pop("CARGO_NET_OFFLINE", None)
-        if overrides is not None:
-            environment.update(overrides)
-        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the test controls the executable and arguments.
-            [
-                sys.executable,
-                str(GATE_SCRIPT),
-                "--root",
-                str(self.root),
-                "--cargo",
-                str(cargo),
-                "--tool-version",
-                "0.53.0",
-                *arguments,
-            ],
-            cwd=REPOSITORY_ROOT,
-            env=environment,
-            text=True,
-            capture_output=True,
-            check=False,
+        fake = FakeCargo(
+            listing=self.listing,
+            published=self.published,
+            cargo_log=self.cargo_log,
+            environment_log=self.environment_log,
+            overrides={"FAKE_START_FAILURE": "1"},
         )
+        options = check_public_api.GateOptions(
+            tool_version="0.53.0",
+            root=self.root,
+            cargo=str(cargo),
+            toolchain="nightly-test",
+            update="--update" in arguments,
+        )
+        return self._invoke(options, fake)
+
+    @staticmethod
+    def _invoke(options: check_public_api.GateOptions, fake: FakeCargo) -> Result:
+        """Run `main` with the subprocess seam replaced by *fake*."""
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(public_api_commands.subprocess, "run", fake),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            status = check_public_api.main(options)
+        return Result(returncode=status, stdout=out.getvalue(), stderr=err.getvalue())
 
     def invocations(self) -> list[str]:
         """
@@ -207,27 +297,20 @@ def build_gate(tmp_path: Path) -> Gate:
     Returns
     -------
     Gate
-        The temporary repository root and the stand-in it drives.
+        The temporary repository root and the fake it drives.
     """
     root = tmp_path / "repository"
     (root / CONFIGURATION.parent).mkdir(parents=True)
-    packages = {
-        "gate.toml": "rstest-bdd",
-        "harness.toml": "rstest-bdd-harness",
-        "patterns.toml": "rstest-bdd-patterns",
-    }
-    for name, package in packages.items():
+    for name, package in PACKAGES.items():
         (root / CONFIGURATION.parent / name).write_text(
             f'package = "{package}"\npublished-version = "0.6.0"\n',
             encoding="utf-8",
         )
-    # The harness gets its own item, so a gate that generated the facade
-    # surface for the harness would compare against the wrong recording.
+    # The harness and patterns get their own items, so a gate that generated
+    # the facade surface for either would compare against the wrong recording.
     (root / RECORDED).write_text(LISTING, encoding="utf-8")
     (root / HARNESS_RECORDED).write_text(HARNESS_LISTING, encoding="utf-8")
-    (root / "tools/public-api/rstest-bdd-patterns.api").write_text(
-        PATTERNS_LISTING, encoding="utf-8"
-    )
+    (root / PATTERNS_RECORDED).write_text(PATTERNS_LISTING, encoding="utf-8")
     listing = tmp_path / "listing.txt"
     listing.write_text(LISTING, encoding="utf-8")
     (tmp_path / "listing.txt.rstest-bdd-harness").write_text(
@@ -238,18 +321,101 @@ def build_gate(tmp_path: Path) -> Gate:
     )
     published = tmp_path / "published-diff.txt"
     published.write_text(PUBLISHED_DIFF, encoding="utf-8")
-    fake_cargo = tmp_path / "fake-cargo"
-    fake_cargo.write_text(FAKE_CARGO, encoding="utf-8")
-    fake_cargo.chmod(fake_cargo.stat().st_mode | stat.S_IXUSR)
     cargo_log = tmp_path / "cargo.log"
     environment_log = tmp_path / "environment.log"
     cargo_log.touch()
     environment_log.touch()
     return Gate(
         root=root,
-        fake_cargo=fake_cargo,
         listing=listing,
         published=published,
         cargo_log=cargo_log,
         environment_log=environment_log,
     )
+
+
+#: The program the launcher runs. It answers one `cargo public-api`
+#: invocation from the `FAKE_*` settings, the way a real tool would, so the
+#: gate exercises its own parsing, environment, and error handling unchanged.
+FAKE_CARGO_PROGRAM = """\
+import os
+import pathlib
+import sys
+
+arguments = sys.argv[1:]
+with open(os.environ["FAKE_CARGO_LOG"], "a", encoding="utf-8") as log:
+    log.write(" ".join(arguments) + "\\n")
+with open(os.environ["FAKE_ENV_LOG"], "a", encoding="utf-8") as log:
+    value = os.environ.get("CARGO_NET_OFFLINE", "unset")
+    log.write(f"CARGO_NET_OFFLINE={value}\\n")
+
+mode = "listing"
+package = ""
+index = 0
+while index < len(arguments):
+    argument = arguments[index]
+    if argument == "--version":
+        mode = "version"
+    elif argument == "diff":
+        mode = "diff"
+    elif argument == "-p" and index + 1 < len(arguments):
+        index += 1
+        package = arguments[index]
+    index += 1
+
+listing = pathlib.Path(os.environ["FAKE_LISTING_FILE"])
+candidate = listing.with_name(f"{listing.name}.{package}")
+if package and candidate.is_file():
+    listing = candidate
+
+if mode == "version":
+    sys.stdout.write(os.environ.get("FAKE_VERSION_OUTPUT", "cargo-public-api 0.53.0"))
+    sys.stdout.write("\\n")
+    sys.exit(int(os.environ.get("FAKE_VERSION_STATUS", "0")))
+if mode == "diff":
+    sys.stdout.write(pathlib.Path(os.environ["FAKE_DIFF_FILE"]).read_text("utf-8"))
+    sys.stderr.write(os.environ.get("FAKE_DIFF_STDERR", ""))
+    sys.exit(int(os.environ.get("FAKE_DIFF_STATUS", "0")))
+sys.stdout.write(listing.read_text("utf-8"))
+sys.stderr.write(os.environ.get("FAKE_LISTING_STDERR", ""))
+sys.exit(int(os.environ.get("FAKE_LISTING_STATUS", "0")))
+"""
+
+
+def write_cargo_stand_in(directory: Path, program: str) -> Path:
+    """
+    Write a portable `cargo` stand-in that runs *program*.
+
+    The launcher differs by platform only in how a program is started: a
+    ``.cmd`` file invokes this interpreter on Windows, an executable ``sh``
+    script elsewhere. Both pass their arguments through unchanged, so the
+    stand-in behaves the same wherever the suite runs.
+
+    Parameters
+    ----------
+    directory : Path
+        The directory to write the program and its launcher into.
+    program : str
+        The Python source the launcher runs.
+
+    Returns
+    -------
+    Path
+        The launcher, suitable for the gate's ``--cargo``.
+    """
+    program_path = directory / "cargo-stand-in.py"
+    program_path.write_text(program, encoding="utf-8")
+    if os.name == "nt":
+        launcher = directory / "cargo.cmd"
+        launcher.write_text(
+            f'@echo off\r\n"{sys.executable}" "{program_path}" %*\r\n',
+            encoding="utf-8",
+        )
+        return launcher
+    launcher = directory / "cargo"
+    launcher.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{program_path}" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    return launcher

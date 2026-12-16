@@ -1,9 +1,11 @@
-"""Integration tests for the recorded public-API gate.
+"""Behavioural tests for the recorded public-API gate.
 
-The gate is exercised as a process, through a recording ``cargo`` stand-in on
-its configured ``--cargo`` path. Each test builds its own repository root under
-``tmp_path``, so the checkout's own recording is never read or written, and the
-stand-in reports the argument vector and environment the gate really used.
+The gate is driven through ``main`` in this process with the ``cargo`` subprocess
+seam replaced by :class:`public_api_gate_support.FakeCargo`. Each test builds its
+own repository root under ``tmp_path``, so the checkout's own recording is never
+read or written, and the fake reports the argument vector and environment the
+gate really used. The genuine process boundary is covered separately, on the
+platforms whose shell can run a stand-in.
 """
 
 import os
@@ -15,6 +17,7 @@ from public_api_gate_support import (
     HARNESS_RECORDED,
     LISTING,
     PATTERNS_LISTING,
+    PATTERNS_RECORDED,
     RECORDED,
     Gate,
     build_gate,
@@ -22,11 +25,6 @@ from public_api_gate_support import (
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
-
-pytestmark = pytest.mark.skipif(
-    os.name != "posix",
-    reason="the recording cargo stand-in is a POSIX shell script",
-)
 
 
 @pytest.fixture
@@ -59,16 +57,19 @@ def test_matching_surface_passes_and_reports_the_published_delta(
 
 @pytest.mark.parametrize("inherited", [None, "true"])
 def test_gate_sets_the_network_override_only_for_its_children(
-    gate: Gate, inherited: str | None
+    gate: Gate, inherited: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every stand-in invocation receives CARGO_NET_OFFLINE=false.
 
     `inherited` runs the gate both with no offline setting and with one forced
-    to `true` through the child environment, so an unconditional override is
+    to `true` in the ambient environment, so an unconditional override is
     distinguishable from a `setdefault` that would defer to an inherited value.
     """
-    overrides = None if inherited is None else {"CARGO_NET_OFFLINE": inherited}
-    result = gate.run(overrides=overrides)
+    if inherited is not None:
+        monkeypatch.setenv("CARGO_NET_OFFLINE", inherited)
+    else:
+        monkeypatch.delenv("CARGO_NET_OFFLINE", raising=False)
+    result = gate.run()
     assert result.returncode == 0, result.stderr
     environments = gate.child_environments()
     assert environments, "the stand-in must have run"
@@ -328,7 +329,7 @@ def test_any_surface_disagreement_fails_the_combined_run(gate: Gate) -> None:
 
 def test_the_patterns_surface_is_checked(gate: Gate) -> None:
     """A patterns-only disagreement fails; the surface is not skipped."""
-    patterns = gate.root / "tools/public-api/rstest-bdd-patterns.api"
+    patterns = gate.root / PATTERNS_RECORDED
     patterns.write_text(
         f"{PATTERNS_LISTING}pub rstest_bdd_patterns::StepKeyword::Extra\n",
         encoding="utf-8",
@@ -340,12 +341,17 @@ def test_the_patterns_surface_is_checked(gate: Gate) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="Windows has no umask, so there is no mode to derive",
+)
 def test_update_keeps_the_recording_mode(gate: Gate) -> None:
     """The recording gets the umask-derived mode, not the temporary's 0600.
 
-    A permissive umask (0o022) is forced for the child so the expected mode,
-    0o644, differs from the temporary's private 0o600; a missing `chmod` then
-    fails the assertion instead of accidentally matching.
+    A permissive umask (0o022) is forced so the expected mode, 0o644, differs
+    from the temporary's private 0o600; a missing `chmod` then fails the
+    assertion instead of accidentally matching. Windows derives no mode from a
+    umask, so the guarantee is POSIX-only.
     """
     surface = f"{LISTING}pub fn rstest_bdd::third\n"
     gate.listing.write_text(surface, encoding="utf-8")
@@ -371,9 +377,3 @@ def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:
     assert "could not read or write" in result.stderr, (
         "the filesystem failure must be reported as a gate error"
     )
-
-
-def test_a_usage_error_exits_two(gate: Gate) -> None:
-    """A bad flag is a gate error, not the unrecorded-decision status."""
-    result = gate.run("--bogus")
-    assert result.returncode == 2, "a usage error must not read as unrecorded"
