@@ -12,12 +12,6 @@ use quote::{format_ident, quote};
 use super::cell_to_lit;
 use crate::parsing::examples::{ExampleTable, OutlineRow};
 
-/// Generate named rstest case attributes for a regular Examples-backed
-/// scenario.
-pub(crate) fn generate_case_attrs(examples: &ExampleTable) -> Vec<TokenStream2> {
-    generate_case_attrs_internal(examples, false)
-}
-
 /// Generate named case attributes with a prepended case index for outlines.
 ///
 /// The index is the row's position after all-empty rows are excluded, which is
@@ -101,13 +95,13 @@ mod tests {
     }
 
     #[test]
-    fn unindexed_cases_are_named() {
+    fn indexed_cases_are_named_with_their_position() {
         let examples = table(&[("Alice", Some("alice"))]);
 
         assert_eq!(
-            rendered(&generate_case_attrs(&examples)),
-            ["# [case :: alice (\"Alice\")]"],
-            "regular Examples-backed scenarios should emit the named case form",
+            rendered(&generate_indexed_case_attrs(&examples)),
+            ["# [case :: alice (0usize , \"Alice\")]"],
+            "an outline case should pair its label with its compact row index",
         );
     }
 }

@@ -18,7 +18,7 @@ use quote::quote;
 use super::{
     components::generate_precondition_prelude,
     generators::generate_scenario_guard_instance,
-    types::{CodeComponents, ScenarioLiterals, TokenAssemblyContext},
+    types::{CodeComponents, ScenarioLiterals, ScenarioTokenInputs, TokenAssemblyContext},
 };
 
 /// Generates the const/static metadata declarations and item definitions
@@ -27,19 +27,16 @@ use super::{
 fn generate_metadata_constants(
     literals: &ScenarioLiterals,
     components: &CodeComponents,
-    path: &TokenStream2,
+    policy_items: &TokenStream2,
 ) -> TokenStream2 {
     // Deliberately exhaustive (no `..` rest): a future field addition to
     // `ScenarioLiterals` must be a hard error here, not a silent omission
-    // (ExecPlan Milestone 6). `allow_literal` is unused by this assembler —
-    // the harness accepts the scenario's skip policy from its request —
-    // so it is bound as `_allow_literal` to satisfy that contract.
+    // (ExecPlan Milestone 6).
     let ScenarioLiterals {
         feature_literal,
         scenario_literal,
         scenario_line_literal,
-        tag_literals,
-        allow_literal: _allow_literal,
+        case_policy: _case_policy,
     } = literals;
     let CodeComponents {
         step_executor,
@@ -52,10 +49,7 @@ fn generate_metadata_constants(
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
         const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
-        static __RSTEST_BDD_SCENARIO_TAGS: std::sync::LazyLock<#path::reporting::ScenarioTags> =
-            std::sync::LazyLock::new(|| {
-                std::sync::Arc::<[String]>::from(vec![#(#tag_literals.to_string()),*])
-            });
+        #policy_items
 
         #step_executor
         #skip_extractor
@@ -66,8 +60,10 @@ fn generate_metadata_constants(
 /// Parameters for generating the runner closure body.
 #[derive(Clone, Copy)]
 struct RunnerClosureParams<'a> {
-    /// Stores the internal `allow_literal` value.
-    allow_literal: &'a syn::LitBool,
+    /// Bindings that select the current case's tags and skip policy.
+    case_bindings: &'a TokenStream2,
+    /// Expression evaluating to the current case's reporting tags.
+    tags_expr: &'a TokenStream2,
     /// Stores the internal `ctx_prelude` value.
     ctx_prelude: &'a [TokenStream2],
     /// Stores the internal `ctx_inserts` value.
@@ -90,7 +86,8 @@ struct RunnerClosureParams<'a> {
 /// execution loop, skip handling, postlude, and the user block.
 fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2 {
     let RunnerClosureParams {
-        allow_literal,
+        case_bindings,
+        tags_expr,
         ctx_prelude,
         ctx_inserts,
         ctx_postlude,
@@ -100,10 +97,10 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         path,
         harness_context_ty,
     } = params;
-    let scenario_guard_instance = generate_scenario_guard_instance();
+    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
 
     quote! {
-        let __rstest_bdd_allow_skipped: bool = #allow_literal;
+        #case_bindings
         #(#ctx_prelude)*
         let __rstest_bdd_harness_context_cell =
             #path::StepContext::owned_cell(__rstest_bdd_harness_context);
@@ -141,8 +138,8 @@ struct HarnessInvocation<'a> {
     harness_context_ty: &'a TokenStream2,
     /// The generated async runner body.
     closure_body: &'a TokenStream2,
-    /// Literal tags for the scenario metadata.
-    tag_literals: &'a [syn::LitStr],
+    /// Expression evaluating to the current case's harness metadata tags.
+    harness_tags_expr: &'a TokenStream2,
 }
 
 /// Generates the adapter construction and invocation around the runner closure.
@@ -152,14 +149,14 @@ fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
         harness_path,
         harness_context_ty,
         closure_body,
-        tag_literals,
+        harness_tags_expr,
     } = params;
     quote! {
         let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
             __RSTEST_BDD_FEATURE_PATH,
             __RSTEST_BDD_SCENARIO_NAME,
             __RSTEST_BDD_SCENARIO_LINE,
-            vec![#(#tag_literals.to_string()),*],
+            #harness_tags_expr,
         );
 
         // The body is written once, in async form. The harness chooses how
@@ -218,11 +215,12 @@ pub(super) struct HarnessAssemblyPaths<'a> {
 
 /// Assembles test tokens with harness delegation.
 pub(super) fn assemble_test_tokens_with_harness(
-    literals: &ScenarioLiterals,
+    inputs: ScenarioTokenInputs<'_>,
     components: &CodeComponents,
     context: TokenAssemblyContext<'_>,
     harness: HarnessAssemblyPaths<'_>,
 ) -> TokenStream2 {
+    let ScenarioTokenInputs { literals, policy } = inputs;
     let HarnessAssemblyPaths {
         harness_path,
         harness_crate,
@@ -232,9 +230,10 @@ pub(super) fn assemble_test_tokens_with_harness(
         <#harness_path as #harness_crate::HarnessAdapter>::Context
     };
 
-    let constants = generate_metadata_constants(literals, components, &path);
+    let constants = generate_metadata_constants(literals, components, &policy.items);
     let closure_body = generate_runner_closure_body(RunnerClosureParams {
-        allow_literal: &literals.allow_literal,
+        case_bindings: &policy.bindings,
+        tags_expr: &policy.tags_expr,
         ctx_prelude: context.ctx_prelude,
         ctx_inserts: context.ctx_inserts,
         ctx_postlude: context.ctx_postlude,
@@ -244,14 +243,15 @@ pub(super) fn assemble_test_tokens_with_harness(
         path: &path,
         harness_context_ty: &harness_context_ty,
     });
-    let precondition_prelude = generate_precondition_prelude(components, &literals.allow_literal);
+    let precondition_prelude =
+        generate_precondition_prelude(components, &policy.allow_expr, &policy.tags_expr);
 
     let invocation = generate_harness_invocation(HarnessInvocation {
         harness_crate,
         harness_path,
         harness_context_ty: &harness_context_ty,
         closure_body: &closure_body,
-        tag_literals: &literals.tag_literals,
+        harness_tags_expr: &policy.harness_tags_expr,
     });
 
     quote! {

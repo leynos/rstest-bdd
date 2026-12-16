@@ -67,6 +67,11 @@ pub(crate) struct ExampleTable {
     pub(crate) rows: Vec<OutlineRow>,
 }
 
+/// Returns true when an Examples row carries at least one non-empty cell.
+///
+/// A fully blank row separates groups visually and generates no test case.
+fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
+
 impl ExampleTable {
     /// Keep only the rows whose tags satisfy `keep`.
     ///
@@ -81,6 +86,19 @@ impl ExampleTable {
         let mut matched = kept.into_iter();
         self.rows.retain(|_| matched.next().unwrap_or(false));
         true
+    }
+
+    /// Iterate the rows that generate test cases, paired with their effective
+    /// tags.
+    ///
+    /// All-empty rows generate no `#[case(...)]` attribute, so they are skipped
+    /// here. Every consumer that numbers cases uses this iterator, which keeps
+    /// compile-time case attributes, runtime step selection, and per-row
+    /// metadata on the same compact index.
+    pub(crate) fn cases(&self) -> impl Iterator<Item = (&[String], &[String])> + '_ {
+        self.rows
+            .iter()
+            .filter_map(|row| row.as_case().map(|(_, cells)| (cells, row.tags())))
     }
 }
 
@@ -137,9 +155,6 @@ fn collect_rows(
     }
     Ok(rows)
 }
-
-/// Returns true when a row contains at least one non-empty cell.
-fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
 /// Extract examples table data from a scenario if present.
 pub(crate) fn extract_examples(

@@ -36,6 +36,8 @@ mod helpers;
 
 mod metadata;
 
+mod outline;
+
 mod runtime;
 
 pub(crate) mod test_attrs;
@@ -44,11 +46,10 @@ use adapters::resolve_scenario_adapters;
 pub(crate) use domain::*;
 use emit::{ScenarioEmit, emit_scenario_test, scenario_metadata};
 pub(crate) use helpers::process_steps;
-use helpers::{generate_case_attrs, generate_indexed_case_attrs, process_steps_substituted};
 pub(crate) use metadata::{FeaturePath, ScenarioName};
+use outline::assemble_outline_scenario;
 use runtime::{
     ContextIterators,
-    OutlineTestTokensConfig,
     ProcessedSteps,
     ScenarioMetadata,
     TestTokensConfig,
@@ -56,10 +57,7 @@ use runtime::{
 };
 
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
-use crate::{
-    macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::examples::OutlineRow,
-};
+use crate::macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint;
 
 /// Return kinds supported by scenario bodies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,10 +97,14 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) step_lines: Vec<Option<u32>>,
     /// Examples table for scenario outlines.
     pub(crate) examples: Option<crate::parsing::examples::ExampleTable>,
-    /// Whether the scenario permits skipping without failing the suite.
-    pub(crate) allow_skipped: bool,
     /// Line number where the scenario is declared in the feature file.
     pub(crate) line: u32,
+    /// Scenario-wide skip permission, as computed from `tags`.
+    ///
+    /// `scenario_metadata` derives an outline row's permission from that row's
+    /// effective tags instead; this value therefore decides the shared case
+    /// only, and is compared against `tags` there to keep the two in step.
+    pub(crate) allow_skipped: bool,
     /// Tags inherited from the feature and scenario declarations.
     pub(crate) tags: &'a [String],
     /// Runtime mode for test execution (sync or async/Tokio).
@@ -135,7 +137,11 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) postlude: Q,
 }
 
-/// Determine whether inherited scenario tags permit skipping the scenario.
+/// Determine whether a tag set permits skipping the scenario.
+///
+/// For a scenario outline row, callers pass that row's effective tags rather
+/// than the feature/scenario union, so an `@allow_skipped` tag on an Examples
+/// block applies only to that block's rows.
 pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
     tags.iter().any(|tag| tag == "@allow_skipped")
 }
@@ -170,13 +176,13 @@ fn steps_reference_headers(
 }
 
 /// The shape-specific materials for one generated scenario item.
-struct ScenarioItem<'a> {
+pub(super) struct ScenarioItem<'a> {
     /// The test signature, with any shape-specific parameters inserted.
-    signature: Cow<'a, syn::Signature>,
+    pub(super) signature: Cow<'a, syn::Signature>,
     /// Attributes generated once per Examples row.
-    case_attrs: Vec<TokenStream2>,
+    pub(super) case_attrs: Vec<TokenStream2>,
     /// The generated test body.
-    body: TokenStream2,
+    pub(super) body: TokenStream2,
 }
 
 /// Generate the runtime test for a single scenario.
@@ -211,14 +217,22 @@ pub(crate) fn generate_scenario_code(
         postlude: ctx_postlude,
     };
 
+    // Every Examples-bearing scenario with at least one surviving row runs
+    // through the outline path, even when its steps reference no declared
+    // header: each generated case needs its own tag set and skip policy, and
+    // that requires the hidden case index. Whether the rows share one step
+    // table or get a substituted table each is decided inside the outline
+    // assembly. A header-only (or all-blank) table has no cases to index, so
+    // it keeps the regular single-test shape; otherwise the generated
+    // `#[rstest]` would carry a case-index parameter with no `#[case]` to
+    // bind it.
     let outline_examples = config
         .examples
         .as_ref()
-        .filter(|examples| steps_reference_headers(&config.steps, &examples.headers));
-    let item = if let Some(examples) = outline_examples {
-        assemble_outline_scenario(config, examples, metadata, ctx)
-    } else {
-        assemble_regular_scenario(config, metadata, ctx)
+        .filter(|examples| examples.cases().next().is_some());
+    let item = match outline_examples {
+        Some(examples) => assemble_outline_scenario(config, examples, metadata, ctx),
+        None => assemble_regular_scenario(config, metadata, ctx),
     };
 
     let ScenarioItem {
@@ -303,10 +317,10 @@ where
         },
         metadata,
     };
-    let case_attrs = config
-        .examples
-        .as_ref()
-        .map_or_else(Vec::new, generate_case_attrs);
+    // Only a scenario with no Examples reaches this path, and one whose table
+    // has no surviving row emits no cases at all; either way there is no case
+    // index to bind, so no per-row attributes are generated here.
+    let case_attrs = Vec::new();
     let body = generate_test_tokens(
         &test_config,
         ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
@@ -314,68 +328,6 @@ where
 
     ScenarioItem {
         signature: Cow::Borrowed(config.sig),
-        case_attrs,
-        body,
-    }
-}
-/// Assemble the body, signature, and case attributes for a scenario outline.
-///
-/// An outline substitutes each Examples row into the steps and prepends the
-/// hidden case-index parameter, so the generated test can select the row's
-/// substituted step array at runtime. Rows without values are skipped rather
-/// than rejected: a blank Examples line is how a table stays readable between
-/// groups, and Gherkin itself does not give it meaning. The row index in each
-/// case attribute is the unfiltered index, so skipping a blank row never
-/// shifts a later case onto the wrong step array.
-fn assemble_outline_scenario<'a, P, I, Q>(
-    config: &'a ScenarioConfig<'_>,
-    examples: &'a crate::parsing::examples::ExampleTable,
-    metadata: ScenarioMetadata<'a>,
-    ctx: ContextConfig<P, I, Q>,
-) -> ScenarioItem<'a>
-where
-    P: Iterator<Item = TokenStream2>,
-    I: Iterator<Item = TokenStream2>,
-    Q: Iterator<Item = TokenStream2>,
-{
-    let headers = ExampleHeaders::new(examples.headers.clone());
-    let all_rows_steps: Vec<helpers::ProcessedStepTokens> = examples
-        .rows
-        .iter()
-        .filter_map(OutlineRow::as_case)
-        .map(|(_, cells)| {
-            let row = ExampleRow::new(cells.to_vec());
-            process_steps_substituted(&config.steps, &headers, &row)
-        })
-        .collect();
-    let step_lines = helpers::process_step_lines(&config.step_lines);
-    debug_assert_eq!(
-        step_lines.len(),
-        config.steps.len(),
-        "every generated outline step must carry exactly one source line",
-    );
-
-    let outline_config = OutlineTestTokensConfig {
-        all_rows_steps,
-        step_lines,
-        metadata,
-    };
-    let case_attrs = generate_indexed_case_attrs(examples);
-    let body = generate_test_tokens(
-        &outline_config,
-        ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
-    );
-
-    // The hidden index parameter must come first so each `#[case(...)]` can
-    // carry the row index ahead of the row's own values.
-    let mut signature: Cow<'a, syn::Signature> = Cow::Owned(config.sig.clone());
-    let case_idx_param: syn::FnArg = syn::parse_quote! {
-        #[case] __rstest_bdd_case_idx: usize
-    };
-    signature.to_mut().inputs.insert(0, case_idx_param);
-
-    ScenarioItem {
-        signature,
         case_attrs,
         body,
     }

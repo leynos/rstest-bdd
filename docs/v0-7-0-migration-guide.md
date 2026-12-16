@@ -216,6 +216,18 @@ re-exported it, so downstream code could call it. Callers whose callback returns
 needed any other return type have no public replacement; they must restructure
 around `message`/`message_with_args` or a `String`-returning render closure.
 
+### Examples-level `@allow_skipped` now applies
+
+An `@allow_skipped` tag on an `Examples:` block now permits the rows it
+produces to skip when `RSTEST_BDD_FAIL_ON_SKIPPED=1` is set. Previously the tag
+had no effect: with fail-on-skipped enabled, those rows were reported as
+skipped and forced the run to fail.
+
+To keep such rows failing, remove `@allow_skipped` from that `Examples:` block.
+A tag on the feature, the owning `Rule:`, or the scenario still permits the
+rows, so removing the block tag restores failure only when none of those
+carries the tag.
+
 ## New scoped-vocabulary model
 
 Unannotated definitions and scenarios remain compatible through the built-in

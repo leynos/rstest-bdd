@@ -84,7 +84,6 @@ pub(crate) fn scenario(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => err,
     }
 }
-
 /// Orchestrate the staged expansion of one `#[scenario]` attribute.
 ///
 /// Each stage owns one concern and speaks `proc_macro2` tokens; the only
@@ -115,6 +114,8 @@ fn try_scenario(
     // beside an error, which ADR-0029 forbids.
     emit_boundary_warnings(&diagnostics);
 
+    // The scenario-wide decision; each outline row overrides it with its own
+    // effective tags when the code generator projects per-row metadata.
     let allow_skipped = scenario_allows_skip(&data.tags);
     let scope = library_scope_tokens(args.libraries.as_deref());
     let BoundaryDiagnostics {

@@ -46,13 +46,19 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
 }
 
 /// Initializes the scenario report guard in the current scope.
-pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance() -> TokenStream2 {
+///
+/// `tags_expr` supplies the tags recorded for the generated case: the shared
+/// scenario tags for a scenario without Examples, or the selected row's tag
+/// set for an outline case.
+pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
+    tags_expr: &TokenStream2,
+) -> TokenStream2 {
     quote! {
         let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
             __RSTEST_BDD_FEATURE_PATH,
             __RSTEST_BDD_SCENARIO_NAME,
             __RSTEST_BDD_SCENARIO_LINE,
-            __RSTEST_BDD_SCENARIO_TAGS.clone(),
+            #tags_expr,
             __RSTEST_BDD_STEP_SCOPE,
         );
     }

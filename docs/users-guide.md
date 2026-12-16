@@ -2482,8 +2482,11 @@ Pass an optional string to describe the reason, and use the standard `format!`
 syntax to interpolate values when needed. Set the `RSTEST_BDD_FAIL_ON_SKIPPED`
 environment variable to `1`, or call
 `rstest_bdd::config::set_fail_on_skipped(true)`, to escalate skipped scenarios
-into test failures unless the feature or scenario carries an `@allow_skipped`
-tag. (Example-level tags are not yet evaluated.)
+into test failures unless the feature, the scenario, or the `Examples:` block
+that produced the row carries an `@allow_skipped` tag. Tags recorded for an
+outline row are the union of the feature, the owning `Rule:` (for a rule-owned
+scenario), the scenario, and that row's `Examples:` block; sibling rules and
+blocks contribute nothing to each other's rows.
 
 `skip!` records the skip by raising a panic payload that the generated wrapper
 catches. A build that cannot unwind—a test profile compiled with
@@ -2527,14 +2530,39 @@ fn resilience_test() {
 }
 ```
 
-When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature or the
-scenario to document that the skip is expected:
+When `fail_on_skipped` is enabled, apply `@allow_skipped` to the feature, the
+scenario, or the `Examples:` block whose rows may skip, to document that the
+skip is expected:
 
 ```gherkin
 @allow_skipped
 Scenario: Behaviour pending external contract
   Given a dependent service is unavailable
 ```
+
+For an outline, place the tag on the `Examples:` block whose rows may skip. The
+sibling block keeps its own policy:
+
+```gherkin
+Scenario Outline: Check <provider>
+  Given the <provider> integration is unavailable
+
+  @optional @allow_skipped
+  Examples: Optional providers
+    | provider |
+    | preview  |
+
+  @required
+  Examples: Required providers
+    | provider |
+    | stable   |
+```
+
+Before the per-row policy existed, an `@allow_skipped` tag on an `Examples:`
+block had no effect: with fail-on-skipped enabled, those rows were reported as
+skipped and forced the run to fail. Tagged rows now pass. Remove the tag from
+the block to keep those rows failing; a feature, owning `Rule:`, or scenario
+`@allow_skipped` tag still permits every row.
 
 #### Skipping without unwinding
 
@@ -2600,6 +2628,10 @@ fn caller_has_permission() -> StepResult<()> {
 because it also works from nested helper functions whose own return type cannot
 carry the marker. Under `panic = "abort"` and Cranelift, use the two routes
 above: `skip!` cannot record a skip there, and the process aborts instead.
+Before this release, an `@allow_skipped` tag on an `Examples:` block had no
+effect, so a tagged row that skipped still failed under `fail_on_skipped`.
+Tagged rows now pass. Remove the tag from the block to keep those rows failing;
+a feature or scenario `@allow_skipped` tag still permits every row.
 
 To record the step definitions bypassed by a skip, build a `BypassedScenario`
 descriptor and pass the bypassed steps to `record_bypassed_steps`:
@@ -3419,6 +3451,14 @@ gated profile, and `ProfileDestination::Caller` for the process under test,
 whose coverage is the measurement. `filtered_command` applies the same
 environment to a program other than `cargo`, such as a binary under test that
 itself spawns nested builds.
+
+`run_bounded_with_timeout_and_output_limit(cmd, timeout, output_limit)` is an
+additive variant that also caps what is retained. The cap applies per stream
+and is opt-in: excess bytes are read and discarded, and the retained prefix is
+returned, including in an `io::ErrorKind::TimedOut` error. `run_bounded` and
+`run_bounded_with_timeout` keep whole streams. Use the capped variant only when
+the output is read as a report, not when it is structured data the caller must
+parse.
 
 The successful-exit path uses the same bounded collection, and that has a
 consequence worth knowing before relying on the captured text. A drain that
