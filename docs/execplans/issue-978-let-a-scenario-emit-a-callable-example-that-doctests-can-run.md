@@ -121,6 +121,16 @@ documentation budget carries proportional contingency.
 
 ## Progress
 
+- [x] (2026-12-16 02:15Z) PR #1089 opened and driven to review. Linux CI
+  passes all required lanes. The Windows `build-test` lanes fail at tool setup:
+  `cargo-binstall` cannot fetch `sccache` because the quickinstall signature
+  sidecar returns 404, and `main`'s latest Windows lanes fail identically. That
+  is an upstream infrastructure outage, not a candidate defect. Review findings
+  on the callable path were fixed in `847f6bb43`: the missing-`rstest` E003
+  error is suppressed for callable expansions, assertion messages and error
+  propagation were added to the tests, a stray conflict separator was removed,
+  and the ExecPlan toolchain text corrected.
+
 - [x] (2026-12-15 16:00Z) The PR (#1089) was found conflicting with `main`
   after eight more commits landed, so the branch was replayed onto `f9435d619`
   from the exclusive boundary `a9b9ae455`. Upstream had staged `#[scenario]`
