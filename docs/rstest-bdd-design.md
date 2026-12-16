@@ -437,6 +437,13 @@ fn create_users(
   to be passed to a step. This will be provided as a `String` argument to the
   step function, again mirroring `pytest-bdd`.[^11]
 
+The v0.6 feature loader locates doc string openers using parsed Background and
+scenario steps. Its private `docstring::parse_feature` reparses only annotated
+sources, removing the media type before Gherkin dedents the body. This
+preserves whitespace-only lines that affect the common indent. Both macro entry
+points use the cached result. Diagnostics use the original path and Examples
+validation uses the original source.
+
 For outlines, `retained_example_rows` supplies both case generation and the
 substituted step table. It filters all-empty rows after tag selection and
 before enumeration. Keeping it private to scenario generation preserves raw

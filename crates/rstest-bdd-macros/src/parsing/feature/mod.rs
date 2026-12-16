@@ -6,7 +6,9 @@ use std::{
     sync::{LazyLock, RwLock},
 };
 
-use gherkin::{Feature, GherkinEnv, Scenario, Step};
+mod docstring;
+
+use gherkin::{Feature, Scenario, Step};
 
 use crate::{
     parsing::{
@@ -124,6 +126,17 @@ fn validate_feature_file_exists(feature_path: &Path) -> Result<(), syn::Error> {
     }
 }
 
+/// Read relative to the resolved parent so symlinked feature files still work.
+fn read_feature_source(path: &Path) -> std::io::Result<String> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "expected a file path",
+        ));
+    };
+    cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())?.read_to_string(name)
+}
+
 /// Parse and load a feature file from the given path.
 ///
 /// Emits a compile-time error (as tokens) when the feature path does not exist
@@ -156,19 +169,23 @@ pub(crate) fn parse_and_load_feature(path: &Path) -> Result<Feature, proc_macro2
         return Err(error_to_tokens(&err));
     }
 
-    let feature = Feature::parse_path(&feature_path, GherkinEnv::default()).map_err(|err| {
-        #[cfg(feature = "compile-time-validation")]
-        {
-            if let Ok(text) = std::fs::read_to_string(&feature_path)
-                && let Err(validation_err) =
-                    validate_examples_in_feature_text(FeatureText::new(&text))
-            {
-                return validation_err;
-            }
-        }
-        let msg = format!("failed to parse feature file: {err}");
+    let resolved = canonical.as_deref().unwrap_or(&feature_path);
+    let diagnostic = |err: &dyn std::fmt::Display| {
+        let msg = format!(
+            "failed to parse feature file {}: {err}",
+            feature_path.display()
+        );
         error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), msg))
+    };
+    let source = read_feature_source(resolved).map_err(|err| diagnostic(&err))?;
+    let mut feature = docstring::parse_feature(&source).map_err(|err| {
+        #[cfg(feature = "compile-time-validation")]
+        if let Err(validation_err) = validate_examples_in_feature_text(FeatureText::new(&source)) {
+            return validation_err;
+        }
+        diagnostic(&err)
     })?;
+    feature.path = Some(feature_path.clone());
 
     let key = canonical.unwrap_or_else(|| feature_path.clone());
     // Recover from a poisoned lock: the cache only holds parsed features,

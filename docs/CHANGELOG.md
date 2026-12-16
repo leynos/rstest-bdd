@@ -42,6 +42,9 @@ the v0.6.0 release.
   fails there, at run time, or as a missing step definition. Malformed Examples
   rows are still rejected at compile time. The language server's
   `example-column-missing` warning still reports such tokens.
+- Annotated doc strings now deliver the same body as a bare delimiter.
+  Both triple quotes and backticks support media types. Inline text stays
+  literal (#931, #1041, thanks to robot-head).
 - Scenario Outlines now skip empty Examples rows before numbering cases.
   Each retained case runs its own substituted steps, even after leading or
   interior empty rows (#927, thanks to robot-head for the reproducer).

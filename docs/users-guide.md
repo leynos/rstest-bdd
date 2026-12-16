@@ -2607,6 +2607,12 @@ Best practices for writing effective scenarios include:
 
 ## Data tables and doc strings
 
+A `docstring: String` step parameter receives the body of a triple-quoted or
+triple-backtick block. A media type on its opening line, such as `"""json` or
+```` ```application/json; charset=utf-8 ````, is removed before dedenting. The
+body keeps the same whitespace as a bare block. Closing the delimiter on the
+same line preserves literal content, so `"""json"""` passes `json`.
+
 Steps may supply structured or free-form data via a trailing argument. A data
 table is received by including a parameter annotated with `#[datatable]` or
 named `datatable`. The declared type must implement
