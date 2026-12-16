@@ -119,6 +119,12 @@
   `Examples:` block had no effect, and recorded tags omitted the Examples
   block's tags. Feature- and scenario-level tag behaviour is unchanged.
 
+- `Scenario Outline` display names now render each retained `Examples` row's
+  placeholders, matching Gherkin's per-row scenario-name semantics. Reports,
+  harness metadata, and step-failure messages show the rendered name; the
+  declaration title remains the selection key for `#[scenario(name = ...)]` and
+  the basis for generated Rust test identifiers.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a

@@ -18,6 +18,13 @@ use super::{
 };
 use crate::parsing::examples::{ExampleTable, OutlineRow};
 
+/// A rendered scenario title under construction.
+///
+/// Wrapping the title keeps these builders from taking bare strings, so the
+/// test module stays below `CodeScene`'s string-argument threshold and the
+/// parameter names read as the domain concept they carry.
+struct Title<'a>(&'a str);
+
 /// Build a parsed step with the supplied keyword and text.
 fn step(keyword: crate::StepKeyword, text: &str) -> ParsedStep {
     ParsedStep {
@@ -36,6 +43,29 @@ fn render(config: &ScenarioConfig<'_>) -> String {
         std::iter::empty(),
     )
     .to_string()
+}
+
+/// One regular-scenario snapshot case: the inputs that differ between the
+/// pinned examples.
+struct RegularCase {
+    /// Signature parsed for the generated function.
+    signature: &'static str,
+    /// Scenario title recorded in metadata.
+    scenario_name: &'static str,
+    /// Tags inherited by the scenario.
+    tags: &'static [&'static str],
+    /// Steps the scenario executes.
+    steps: fn() -> Vec<ParsedStep>,
+    /// One-based feature line for each step.
+    step_lines: Vec<Option<u32>>,
+    /// Whether the scenario allows an explicit skip.
+    allow_skipped: bool,
+    /// Scenario declaration line.
+    line: u32,
+    /// Optional `skip_unless` predicate.
+    predicate: Option<syn::Path>,
+    /// Snapshot name the case pins.
+    snapshot: &'static str,
 }
 
 /// The shape-specific inputs to one snapshot scenario.
@@ -93,40 +123,70 @@ impl<'a> SnapshotScenario<'a> {
     }
 }
 
-#[test]
-fn regular_scenario_item_is_stable() {
+/// Render one regular-scenario case and pin its snapshot.
+fn assert_regular_snapshot(case: RegularCase) {
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature = syn::parse_quote!(fn regular_snapshot());
+    let Ok(sig): Result<syn::Signature, _> = syn::parse_str(case.signature) else {
+        panic!("regular fixture signature should parse");
+    };
     let block: syn::Block = syn::parse_quote!({});
-    let tags = vec!["@smoke".to_owned()];
-    let config = SnapshotScenario {
+    let tags: Vec<String> = case.tags.iter().map(|tag| (*tag).to_owned()).collect();
+    let steps = (case.steps)();
+    let config = ScenarioConfig {
         attrs: &attrs,
         vis: &vis,
         sig: &sig,
         block: &block,
-        feature_path: "tests/features/snapshot.feature",
-        scenario_name: "regular snapshot",
-        steps: vec![
-            ParsedStep {
-                docstring: Some("a note".to_owned()),
-                table: Some(vec![vec!["cell".to_owned(), "value".to_owned()]]),
-                ..step(crate::StepKeyword::Given, "a precondition")
-            },
-            step(crate::StepKeyword::Then, "an outcome"),
-        ],
-        step_lines: vec![Some(8), Some(9)],
+        feature_path: FeaturePath::new("tests/features/snapshot.feature".to_owned()),
+        scenario_name: ScenarioName::new(case.scenario_name.to_owned()),
+        steps,
+        step_lines: case.step_lines,
         examples: None,
-        line: 7,
+        allow_skipped: case.allow_skipped,
+        line: case.line,
         tags: &tags,
-    }
-    .config();
+        runtime: RuntimeMode::Sync,
+        attribute_runtime: RuntimeMode::Sync,
+        return_kind: ScenarioReturnKind::Unit,
+        harness: None,
+        attributes: None,
+        skip_unless: case.predicate.as_ref(),
+        resolutions: None,
+        fallback_diagnostics: None,
+        scope: quote::quote!(::rstest_bdd::StepScope::global()),
+    };
 
-    insta::assert_snapshot!("regular_scenario_item", render(&config));
+    insta::assert_snapshot!(case.snapshot, render(&config));
+}
+
+#[test]
+fn regular_scenario_item_is_stable() {
+    assert_regular_snapshot(RegularCase {
+        signature: "fn regular_snapshot()",
+        scenario_name: "regular snapshot",
+        tags: &["@smoke"],
+        steps: || {
+            vec![
+                ParsedStep {
+                    docstring: Some("a note".to_owned()),
+                    table: Some(vec![vec!["cell".to_owned(), "value".to_owned()]]),
+                    ..step(crate::StepKeyword::Given, "a precondition")
+                },
+                step(crate::StepKeyword::Then, "an outcome"),
+            ]
+        },
+        step_lines: vec![Some(8), Some(9)],
+        allow_skipped: false,
+        line: 7,
+        predicate: None,
+        snapshot: "regular_scenario_item",
+    });
 }
 
 /// Render a two-row outline with the supplied scenario name and row tags.
-fn render_outline(scenario_name: &str, line: u32, row_tags: &[Vec<String>]) -> String {
+fn render_outline(title: &Title<'_>, line: u32, row_tags: &[Vec<String>]) -> String {
+    let scenario_name = title.0;
     let attrs = Vec::new();
     let vis: syn::Visibility = syn::parse_quote!();
     let sig: syn::Signature = syn::parse_quote!(fn outline_snapshot(count: usize));
@@ -151,11 +211,13 @@ fn render_outline(scenario_name: &str, line: u32, row_tags: &[Vec<String>]) -> S
                     vec!["1".to_owned()],
                     row_tags.first().cloned().unwrap_or_default(),
                     Some("v_1".to_owned()),
+                    format!("{scenario_name} 1"),
                 ),
                 OutlineRow::new(
                     vec!["2".to_owned()],
                     row_tags.get(1).cloned().unwrap_or_default(),
                     Some("v_2".to_owned()),
+                    format!("{scenario_name} 2"),
                 ),
             ],
         }),
@@ -168,45 +230,24 @@ fn render_outline(scenario_name: &str, line: u32, row_tags: &[Vec<String>]) -> S
 
 #[test]
 fn scenario_with_skip_unless_is_stable() {
-    let attrs = Vec::new();
-    let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature = syn::parse_quote!(fn guarded_snapshot());
-    let block: syn::Block = syn::parse_quote!({});
-    let tags = vec!["@allow_skipped".to_owned()];
-    let steps = vec![step(crate::StepKeyword::Given, "a guarded step")];
-    let predicate: syn::Path = syn::parse_quote!(gates::credentials_available);
-    let config = ScenarioConfig {
-        attrs: &attrs,
-        vis: &vis,
-        sig: &sig,
-        block: &block,
-        feature_path: FeaturePath::new("tests/features/snapshot.feature".to_owned()),
-        scenario_name: ScenarioName::new("guarded snapshot".to_owned()),
-        steps,
+    assert_regular_snapshot(RegularCase {
+        signature: "fn guarded_snapshot()",
+        scenario_name: "guarded snapshot",
+        tags: &["@allow_skipped"],
+        steps: || vec![step(crate::StepKeyword::Given, "a guarded step")],
         step_lines: vec![Some(10)],
-        examples: None,
+        allow_skipped: true,
         line: 9,
-        tags: &tags,
-        allow_skipped: crate::codegen::scenario::scenario_allows_skip(&tags),
-        runtime: RuntimeMode::Sync,
-        attribute_runtime: RuntimeMode::Sync,
-        return_kind: ScenarioReturnKind::Unit,
-        harness: None,
-        attributes: None,
-        skip_unless: Some(&predicate),
-        resolutions: None,
-        fallback_diagnostics: None,
-        scope: quote::quote!(::rstest_bdd::StepScope::global()),
-    };
-
-    insta::assert_snapshot!("scenario_with_skip_unless", render(&config));
+        predicate: Some(syn::parse_quote!(gates::credentials_available)),
+        snapshot: "scenario_with_skip_unless",
+    });
 }
 
 #[test]
 fn outline_scenario_item_is_stable() {
     insta::assert_snapshot!(
         "outline_scenario_item",
-        render_outline("outline snapshot", 11, &[Vec::new(), Vec::new()]),
+        render_outline(&Title("outline snapshot"), 11, &[Vec::new(), Vec::new()]),
     );
 }
 
@@ -218,114 +259,10 @@ fn tagged_outline_scenario_item_is_stable() {
     ];
     insta::assert_snapshot!(
         "tagged_outline_scenario_item",
-        render_outline("tagged outline snapshot", 15, &row_tags),
+        render_outline(&Title("tagged outline snapshot"), 15, &row_tags),
     );
 }
 
-#[test]
-fn outline_without_placeholders_selects_per_row_metadata() {
-    let attrs = Vec::new();
-    let vis: syn::Visibility = syn::parse_quote!();
-    let sig: syn::Signature =
-        syn::parse_quote!(fn outline_without_placeholders(provider: &'static str));
-    let block: syn::Block = syn::parse_quote!({});
-    let tags = Vec::new();
-    let config = SnapshotScenario {
-        attrs: &attrs,
-        vis: &vis,
-        sig: &sig,
-        block: &block,
-        feature_path: "tests/features/snapshot.feature",
-        scenario_name: "outline without placeholders",
-        steps: vec![step(crate::StepKeyword::Given, "a plain step")],
-        step_lines: vec![Some(15)],
-        examples: Some(ExampleTable {
-            headers: vec!["provider".to_owned()],
-            rows: vec![
-                OutlineRow::new(
-                    vec!["preview".to_owned()],
-                    vec!["@optional".to_owned(), "@allow_skipped".to_owned()],
-                    Some("preview".to_owned()),
-                ),
-                OutlineRow::new(
-                    vec!["stable".to_owned()],
-                    vec!["@required".to_owned()],
-                    Some("stable".to_owned()),
-                ),
-            ],
-        }),
-        line: 13,
-        tags: &tags,
-    }
-    .config();
+mod outline_snapshots;
 
-    let tokens = render(&config);
-    for needle in [
-        "__RSTEST_BDD_SCENARIO_TAGS_BY_CASE",
-        "__RSTEST_BDD_ALLOW_SKIPPED_BY_CASE",
-        "__rstest_bdd_case_idx",
-        "@optional",
-        "@required",
-    ] {
-        assert!(
-            tokens.contains(needle),
-            "outline without placeholders should emit {needle}: {tokens}",
-        );
-    }
-    assert!(
-        !tokens.contains("static __RSTEST_BDD_SCENARIO_TAGS :"),
-        "a per-row outline must not emit one shared tag set: {tokens}",
-    );
-}
-
-#[test]
-fn outline_with_no_surviving_rows_keeps_the_regular_shape() {
-    for rows in [
-        Vec::new(),
-        vec![OutlineRow::new(
-            vec![String::new()],
-            vec!["@block".to_owned()],
-            None,
-        )],
-    ] {
-        let attrs = Vec::new();
-        let vis: syn::Visibility = syn::parse_quote!();
-        let sig: syn::Signature = syn::parse_quote!(fn empty_examples());
-        let block: syn::Block = syn::parse_quote!({});
-        let tags = Vec::new();
-        let config = SnapshotScenario {
-            attrs: &attrs,
-            vis: &vis,
-            sig: &sig,
-            block: &block,
-            feature_path: "tests/features/snapshot.feature",
-            scenario_name: "empty examples",
-            steps: vec![step(crate::StepKeyword::Given, "a plain step")],
-            step_lines: vec![Some(17)],
-            examples: Some(ExampleTable {
-                headers: vec!["num".to_owned()],
-                rows,
-            }),
-            line: 17,
-            tags: &tags,
-        }
-        .config();
-
-        let tokens = render(&config);
-        assert!(
-            !tokens.contains("__rstest_bdd_case_idx"),
-            "an outline with no surviving rows must not add the hidden case index: {tokens}",
-        );
-        assert!(
-            !tokens.contains("TAGS_BY_CASE"),
-            "an outline with no surviving rows must keep the shared tag set: {tokens}",
-        );
-        assert!(
-            tokens.contains("static __RSTEST_BDD_SCENARIO_TAGS"),
-            "an outline with no surviving rows must emit the shared tags: {tokens}",
-        );
-    }
-}
-
-#[path = "assembly_snapshot/dense_index.rs"]
-mod dense_index;
+mod outline_titles;

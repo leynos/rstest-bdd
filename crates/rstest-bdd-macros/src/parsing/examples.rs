@@ -1,11 +1,13 @@
 //! Extraction of example tables from scenarios.
 //!
 //! An Examples table is flattened across every block of one outline. Cells,
-//! merged tags, and the row's descriptive rstest case label stay together in
-//! an [`OutlineRow`] so tag filtering cannot separate a row from its name.
-//! All-empty rows remain excluded from case generation and consume no label.
+//! merged tags, the row's descriptive rstest case label, and the scenario
+//! title rendered for that row stay together in an [`OutlineRow`] so tag
+//! filtering cannot separate a row from its name. All-empty rows remain
+//! excluded from case generation and consume no label.
 
 use proc_macro2::TokenStream;
+use rstest_bdd_patterns::find_outline_placeholders;
 
 use crate::{
     parsing::case_names::CaseNamer,
@@ -30,6 +32,8 @@ pub(crate) struct OutlineRow {
     tags: Vec<String>,
     /// Label emitted as `#[case::<label>(...)]`, or `None` for an empty row.
     case_name: Option<String>,
+    /// Scenario title with this row's placeholders substituted.
+    display_name: String,
 }
 
 impl OutlineRow {
@@ -37,16 +41,25 @@ impl OutlineRow {
     ///
     /// Callers outside extraction pass `None` only for an all-empty row, which
     /// generates no case. Extraction allocates a label for every retained row.
-    pub(crate) fn new(cells: Vec<String>, tags: Vec<String>, case_name: Option<String>) -> Self {
+    pub(crate) fn new(
+        cells: Vec<String>,
+        tags: Vec<String>,
+        case_name: Option<String>,
+        display_name: String,
+    ) -> Self {
         Self {
             cells,
             tags,
             case_name,
+            display_name,
         }
     }
 
     /// Tags inherited from the feature, scenario, and Examples block.
     pub(crate) fn tags(&self) -> &[String] { &self.tags }
+
+    /// Scenario title rendered against this row's values.
+    pub(crate) fn display_name(&self) -> &str { &self.display_name }
 
     /// The case label and cells to emit, when this row generates a case.
     ///
@@ -100,6 +113,22 @@ impl ExampleTable {
             .iter()
             .filter_map(|row| row.as_case().map(|(_, cells)| (cells, row.tags())))
     }
+
+    /// Iterate the case-generating rows with their cells, tags, and rendered
+    /// display name.
+    ///
+    /// The display name is the row's title rendered against its own values.
+    /// Every per-row runtime value — tags, step array, case index, and title —
+    /// comes from this one sequence, so the hidden case index cannot pick one
+    /// row's title and another row's steps.
+    pub(crate) fn cases_with_names(
+        &self,
+    ) -> impl Iterator<Item = (&[String], &[String], &str)> + '_ {
+        self.rows.iter().filter_map(|row| {
+            row.as_case()
+                .map(|(_, cells)| (cells, row.tags(), row.display_name()))
+        })
+    }
 }
 
 /// Provides the internal `should_process_outline` operation.
@@ -124,6 +153,36 @@ fn get_first_examples_table(scenario: &gherkin::Scenario) -> Result<&gherkin::Ta
         })
 }
 
+/// Render the declaration title for one Examples row.
+///
+/// Matches come from the original title only and each cell value is copied
+/// once, so a value that itself looks like a placeholder stays verbatim. An
+/// undeclared angle-bracket token is literal text, exactly as it is in step
+/// content; a declared header that the row does not supply is a parse defect
+/// the width validation has already rejected.
+fn render_display_name(scenario_name: &str, headers: &[String], row: &[String]) -> String {
+    let references = find_outline_placeholders(scenario_name, headers);
+    if references.is_empty() {
+        return scenario_name.to_owned();
+    }
+
+    let mut rendered = String::with_capacity(scenario_name.len());
+    let mut cursor = 0;
+    for reference in references {
+        if let Some(fragment) = scenario_name.get(cursor..reference.range.start) {
+            rendered.push_str(fragment);
+        }
+        if let Some(value) = row.get(reference.header_index) {
+            rendered.push_str(value);
+        }
+        cursor = reference.range.end;
+    }
+    if let Some(fragment) = scenario_name.get(cursor..) {
+        rendered.push_str(fragment);
+    }
+    rendered
+}
+
 /// Flatten one outline's Examples blocks into named row records.
 ///
 /// Rows are validated in source order, labels are allocated across all blocks
@@ -141,16 +200,25 @@ fn collect_rows(
             continue;
         };
         let tags = crate::parsing::tags::merge_tag_sets(base_tags, &examples.tags);
+        let Some((headers, data_rows)) = table.rows.split_first() else {
+            continue;
+        };
         let block_name = examples
             .name
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty());
-        for cells in table.rows.iter().skip(1) {
+        for cells in data_rows {
             validate_row_width(cells, row_number, expected_width)?;
             row_number += 1;
+            let display_name = render_display_name(&scenario.name, headers, cells);
             let case_name = row_has_values(cells).then(|| namer.name(block_name, cells));
-            rows.push(OutlineRow::new(cells.clone(), tags.clone(), case_name));
+            rows.push(OutlineRow::new(
+                cells.clone(),
+                tags.clone(),
+                case_name,
+                display_name,
+            ));
         }
     }
     Ok(rows)

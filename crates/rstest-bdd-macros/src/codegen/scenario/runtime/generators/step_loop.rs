@@ -97,7 +97,7 @@ pub(super) fn generate_step_result_handler(step_call: &StepCall) -> TokenStream2
             __rstest_bdd_table,
             &mut ctx,
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
         )#await_suffix
     };
     quote! {

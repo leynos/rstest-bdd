@@ -199,6 +199,17 @@ selects a row's substituted steps is computed after the same exclusions, which
 keeps the index and the step array referring to the same row. The full
 sanitization and collision rules are in the users' guide.
 
+Each `Examples` row is also a separate Gherkin Pickle (one executable case):
+the scenario title is rendered against that row, exactly as placeholders in
+step text, doc strings, and data tables are. `rstest-bdd` records that rendered
+title as the runtime display name, while keeping the declaration title for
+`#[scenario(name = ...)]` selection and for `scenarios!` test identifiers.
+Titles whose steps contain no placeholders still render per row, because every
+`Examples`-bearing scenario with a surviving row takes the outline path and
+carries one rendered title per case. Rows pruned by a tag filter are removed as
+whole records, so a retained row always carries the title rendered from its own
+values.
+
 **Feature File (**`login.feature`**):**
 
 ```gherkin
@@ -3097,6 +3108,12 @@ skip details in diagnostic tooling and IDE integrations.
   the bypassed step iterator. This replaces the former six-argument call and
   the separate `record_bypassed_steps_with_tags` entry point, keeping scenario
   metadata together while preserving the no-op, non-diagnostic build path.
+
+- 2026-12-08: `ScenarioMetadata::scenario_name` carries the rendered display
+  name for a `Scenario Outline` row (`Accept the pro plan`), not the
+  declaration template (`Accept the <plan> plan`). The declaration title
+  remains compile-time selection metadata for `#[scenario(name = ...)]` and for
+  generated Rust test identifiers.
 
 ### 3.2 Strengths and weaknesses of the proposed architecture
 

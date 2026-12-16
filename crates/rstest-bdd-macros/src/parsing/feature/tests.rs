@@ -315,3 +315,63 @@ fn examples_rows_inherit_only_their_own_rule_tags() {
     expectation(0, "@first_rule", "@first_scenario", "@first_block");
     expectation(1, "@second_rule", "@second_scenario", "@second_block");
 }
+
+#[test]
+fn tag_filter_retains_whole_example_records() {
+    use crate::parsing::{
+        examples::{ExampleTable, OutlineRow},
+        tags::TagExpression,
+    };
+
+    let mut data = ScenarioData {
+        name: "Accept the <plan> plan".into(),
+        rule_name: None,
+        steps: Vec::new(),
+        step_lines: Vec::new(),
+        examples: Some(ExampleTable {
+            headers: vec!["plan".into()],
+            rows: vec![
+                OutlineRow::new(
+                    vec!["basic".into()],
+                    vec!["@slow".into()],
+                    Some("basic".into()),
+                    "Accept the basic plan".into(),
+                ),
+                OutlineRow::new(
+                    vec!["pro".into()],
+                    vec!["@fast".into()],
+                    Some("pro".into()),
+                    "Accept the pro plan".into(),
+                ),
+            ],
+        }),
+        tags: Vec::new(),
+        line: 1,
+    };
+
+    let expr = TagExpression::parse("@fast").expect("tag expression should parse");
+    assert!(
+        data.filter_by_tags(&expr),
+        "the filter should retain the @fast row"
+    );
+
+    let examples = data.examples.expect("filtered examples should remain");
+    assert_eq!(
+        examples.rows.len(),
+        1,
+        "only the matching row should remain"
+    );
+    let Some(row) = examples.rows.first() else {
+        panic!("the filtered examples should retain a row");
+    };
+    assert_eq!(
+        row.as_case().map(|(_, cells)| cells),
+        Some(&["pro".to_owned()][..]),
+        "the retained values must belong to the matching row"
+    );
+    assert_eq!(
+        row.display_name(),
+        "Accept the pro plan",
+        "the retained display name must belong to the retained row",
+    );
+}

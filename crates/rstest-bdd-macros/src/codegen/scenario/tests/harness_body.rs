@@ -46,6 +46,7 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
                     vec!["1".to_owned()],
                     Vec::new(),
                     Some("v_1".to_owned()),
+                    "I have 1 items".to_owned(),
                 )],
             }),
         ),
@@ -110,7 +111,7 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
         "{shape:?}: every step must be dispatched with the harness's run mode: {output}"
     );
     assert!(
-        output.contains("__RSTEST_BDD_SCENARIO_NAME ,) . await"),
+        output.contains("__rstest_bdd_scenario_name ,) . await"),
         "{shape:?}: the step call must be awaited so an async step can suspend: {output}"
     );
     assert!(

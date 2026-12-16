@@ -26,7 +26,7 @@ const CASES: &[ChildCase] = &[
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_1_optional_providers_preview ... ok",
             "test all_rows::row_tags_scenarios::row_tags_check_provider::case_2_required_providers_stable ... FAILED",
         ],
-        expected_assertions: &["Check <provider>"],
+        expected_assertions: &["Check stable"],
         should_fail: true,
     },
     ChildCase {
@@ -66,7 +66,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test required_rows::row_tags_scenarios::row_tags_check_provider::case_1_required_providers_stable ... FAILED",
         ],
-        expected_assertions: &["Check <provider>"],
+        expected_assertions: &["Check stable"],
         should_fail: true,
     },
     ChildCase {
@@ -168,7 +168,7 @@ const CASES: &[ChildCase] = &[
         expected_results: &[
             "test all_rows::row_tags_scenarios::row_tags_bypass_provider::case_1_bypassed_providers_preview ... FAILED",
         ],
-        expected_assertions: &["Bypass <provider>"],
+        expected_assertions: &["Bypass preview"],
         should_fail: true,
     },
 ];

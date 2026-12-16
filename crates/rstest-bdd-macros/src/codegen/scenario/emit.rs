@@ -35,10 +35,11 @@ pub(super) fn scenario_metadata<'a>(
     // the shared shape; the assembly path makes the same choice.
     let cases = config.examples.as_ref().and_then(|examples| {
         let cases: Vec<CaseMetadata> = examples
-            .cases()
-            .map(|(_, tags)| CaseMetadata {
+            .cases_with_names()
+            .map(|(_, tags, display_name)| CaseMetadata {
                 tags: tags.to_vec(),
                 allow_skipped: scenario_allows_skip(tags),
+                display_name: display_name.to_owned(),
             })
             .collect();
         (!cases.is_empty()).then_some(cases)
