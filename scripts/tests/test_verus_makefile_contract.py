@@ -365,7 +365,7 @@ def test_workflow_runs_on_push_and_uploads_transcripts() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     triggers = yaml.safe_load(workflow)[True]
     assert "push" in triggers, "proofs.yml must also run on push (D23)"
-    assert "upload-artifact" in workflow, (
+    assert "actions/upload-artifact@" in workflow, (
         "proofs.yml must upload the proof transcripts (D23)"
     )
     for transcript in (
