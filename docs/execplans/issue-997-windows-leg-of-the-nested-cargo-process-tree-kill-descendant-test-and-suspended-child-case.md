@@ -211,16 +211,16 @@ lines are additions minus deletions.
   is queued for the final head.
 - [x] (2026-12-16) Rebased onto the current `origin/main` and force-pushed as
   `f688d8fc0`. Hosted CI there failed both Windows lanes and the Linux Lint
-  lane on the `no_drain` shim (Clippy `unnecessary_wraps` on Linux, dead code on
-  Windows). The shim is replaced by a `DrainState` type gated to its readers
+  lane on the `no_drain` shim (Clippy `unnecessary_wraps` on Linux, dead code
+  on Windows). The shim is replaced by a `DrainState` type gated to its readers
   (decision D6), committed as `535945e1a`; `make check-fmt`, `make markdownlint`
   (`0 errors`), and the harness `cargo fmt --check` pass on that tree.
 - [x] (2026-12-16) The next hosted run still failed the Linux Lint lane, whose
   annotation named `drain_tests.rs:19`: Clippy's `unnecessary_wraps` also
   covered the `always_ok` test helper, a named `fn` returning a constant
   `Ok(())`. Removed the helper and passed `|| Ok(())` closures at the call
-  sites (commit `bd567e8b0`); the bound is still satisfied and the lint does not
-  analyse closures.
+  sites (commit `bd567e8b0`); the bound is still satisfied and the lint does
+  not analyse closures.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
