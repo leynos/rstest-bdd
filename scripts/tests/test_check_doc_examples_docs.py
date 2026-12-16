@@ -288,3 +288,50 @@ pub fn later() {}
     assert functions[1].docs == (), (
         "the block doc must not attach to the following item"
     )
+
+
+def test_parse_source_ignores_quoted_text_in_a_doc_attribute_comment(
+    tmp_path: Path,
+) -> None:
+    """A quoted run inside a comment in a doc attribute is not documentation."""
+    source = tmp_path / "lib.rs"
+    source.write_text(r"""#[doc = "Summary." /* "~~~ f(); ~~~" */]
+pub fn f() {}
+""")
+
+    functions, _ = parse_source(source)
+
+    assert functions[0].docs == ("Summary.",), (
+        f"comment content entered the docs: {functions[0].docs}"
+    )
+
+
+def test_parse_source_collects_the_doc_attribute_after_another(
+    tmp_path: Path,
+) -> None:
+    """A ``#[doc]`` sharing a line with ``#[inline]`` is still collected."""
+    source = tmp_path / "lib.rs"
+    source.write_text(r"""#[inline] #[doc = "~~~\nf();\n~~~"] pub fn f() {}
+""")
+
+    functions, _ = parse_source(source)
+
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"the second attribute's example was lost: {functions[0].docs}"
+    )
+
+
+def test_parse_source_spans_an_inner_bracket_in_a_doc_attribute(
+    tmp_path: Path,
+) -> None:
+    """An inner ``]`` such as ``stringify!([x])`` does not end the attribute."""
+    source = tmp_path / "lib.rs"
+    source.write_text(r"""#[doc = concat!(stringify!([header]), "~~~\nf();\n~~~")]
+pub fn f() {}
+""")
+
+    functions, _ = parse_source(source)
+
+    assert has_fenced_example(functions[0].docs) is True, (
+        f"an inner bracket truncated the attribute: {functions[0].docs}"
+    )

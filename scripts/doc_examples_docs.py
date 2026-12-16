@@ -12,6 +12,8 @@ import re
 import string
 import typing as typ
 
+from doc_examples_masking import mask_comments
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -59,7 +61,18 @@ def attribute_end(text: str) -> int | None:
 
 
 def after_attribute(line: str) -> str:
-    """Return the text following an attribute's matching closing bracket."""
+    """Return the text following an attribute's matching closing bracket.
+
+    *line* is masked text, so brackets inside literals and comments are blank
+    and a ``concat!(stringify!([x]))`` inner bracket cannot end the attribute
+    early. The returned remainder retains the original offsets.
+
+    Returns
+    -------
+    str
+        The text following the last leading attribute, or empty when an
+        attribute's bracket never closes.
+    """
     remainder = line.lstrip()
     while remainder.startswith("#["):
         end = attribute_end(remainder)
@@ -69,30 +82,60 @@ def after_attribute(line: str) -> str:
     return remainder
 
 
-def doc_lines_from_attribute(original: str, masked: str) -> list[str]:
-    """Return the decoded documentation of a ``#[doc = ...]`` attribute.
+def attribute_spans(masked: str) -> list[tuple[int, int]]:
+    """Return the ``(start, end)`` spans of the leading attributes in *masked*.
 
-    *masked* locates the attribute's closing bracket, whose position is the
-    same in *original*; *original* supplies the text the masker blanked.
+    *masked* is offset-aligned with the original attribute text. Each span runs
+    from its ``#[`` to the matching ``]`` inclusive, so a caller can slice the
+    original text for each attribute independently.
+
+    Returns
+    -------
+    list[tuple[int, int]]
+        The inclusive ``(start, end)`` index spans of the leading attributes.
+    """
+    spans: list[tuple[int, int]] = []
+    position = 0
+    length = len(masked)
+    while position < length:
+        while position < length and masked[position] in " \t\n":
+            position += 1
+        if not masked.startswith("#[", position):
+            break
+        end = attribute_end(masked[position:])
+        if end is None:
+            break
+        spans.append((position, position + end))
+        position += end + 1
+    return spans
+
+
+def doc_lines_from_attribute(original: str, masked: str) -> list[str]:
+    """Return the decoded documentation from every ``#[doc = ...]`` attribute.
+
+    *masked* locates each attribute's closing bracket, whose position is the
+    same in *original*; *original* supplies the text the masker blanked. Every
+    attribute in the span is inspected, so an ``#[inline]`` before a
+    ``#[doc = ...]`` does not hide the documentation.
 
     Returns
     -------
     list[str]
-        One entry per documentation line, or an empty list for another form.
+        One entry per documentation line across all ``doc`` attributes.
     """
-    if re.match(r"#\[\s*doc\s*=", masked) is None:
-        return []
-    end = attribute_end(masked)
-    if end is None:
-        return []
-    match = DOC_ATTRIBUTE_RE.match(original[: end + 1])
-    if match is None:
-        return []
-    return [
-        line
-        for literal in _doc_strings(match.group("value"))
-        for line in _doc_text(literal).splitlines()
-    ]
+    lines: list[str] = []
+    for start, end in attribute_spans(masked):
+        if re.match(r"#\[\s*doc\s*=", masked[start:]) is None:
+            continue
+        match = DOC_ATTRIBUTE_RE.match(original[start : end + 1])
+        if match is None:
+            continue
+        lines.extend(
+            line
+            for literal in _doc_strings(match.group("value"))
+            for line in _doc_text(literal).splitlines()
+        )
+    return lines
 
 
 def is_outer_block_doc(line: str) -> bool:
@@ -181,12 +224,23 @@ def _delimiter_at(body: str, position: int) -> int | None:
 
 
 def _doc_strings(value: str) -> list[DocLiteral]:
-    """Return the string literals in *value*, in order, keeping their kind."""
+    """Return the string literals in *value*, in order, keeping their kind.
+
+    Comment content is blanked first, so a quoted run inside a ``/* ... */``
+    comment is not mistaken for a documentation string, while literal bodies
+    keep their bytes for decoding and fence detection.
+
+    Returns
+    -------
+    list[DocLiteral]
+        The string literals in source order, each tagged raw or escaped.
+    """
+    scan = mask_comments(value)
     literals: list[DocLiteral] = []
-    for match in DOC_STRING_RE.finditer(value):
+    for match in DOC_STRING_RE.finditer(scan):
         raw = match.group("raw")
-        text = raw if raw is not None else match.group("escaped")
-        literals.append(DocLiteral(text=text, is_raw=raw is not None))
+        start, end = match.span("raw" if raw is not None else "escaped")
+        literals.append(DocLiteral(text=value[start:end], is_raw=raw is not None))
     return literals
 
 
