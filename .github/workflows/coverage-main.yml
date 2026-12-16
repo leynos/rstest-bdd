@@ -617,6 +617,8 @@ jobs:
           set -euo pipefail
           tool_dir="$GITHUB_WORKSPACE/.ci-tools"
           mkdir -p "$tool_dir"
+          # Binstall writes `sccache.exe` on Windows; resolve the real file so
+          # the wrapper and the counter reset both name an executable.
           sccache_bin="$tool_dir/sccache"
           if [[ ! -x "$sccache_bin" ]]; then
             sccache_bin="$tool_dir/sccache.exe"
@@ -624,18 +626,36 @@ jobs:
           expected_version="sccache ${SCCACHE_VERSION}"
           installed_version=""
           if [[ -x "$sccache_bin" ]]; then
-            installed_version="$("$sccache_bin" --version | tr -d '\r')"
-          fi
-          if [[ "$installed_version" != "$expected_version" ]]; then
-            cargo binstall --no-confirm --only-signed --disable-strategies compile \
-              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"
-            sccache_bin="$tool_dir/sccache"
-            if [[ ! -x "$sccache_bin" ]]; then
-              sccache_bin="$tool_dir/sccache.exe"
+            # A stale or corrupt cached binary may exit non-zero here, and under
+            # `set -o pipefail` a bare assignment would abort the step. Only a
+            # *successful* probe supplies the version: a failed probe that still
+            # printed the expected text must not be trusted, or the installer
+            # would skip the reinstall.
+            if probed_version="$("$sccache_bin" --version 2>/dev/null | tr -d '\r')"; then
+              installed_version="$probed_version"
             fi
           fi
-          test -x "$sccache_bin"
-          "$sccache_bin" --version | grep -Fx "$expected_version"
+          if [[ "$installed_version" != "$expected_version" ]]; then
+            # An unavailable sccache is not a build failure: the job runs
+            # uncached and says so. This step used to abort under `set -e`
+            # whenever the prebuilt could not be fetched, which fails the job
+            # before the later "Report compiler-cache effectiveness" step can
+            # reach its own `cargo-binstall`/absent branch. The release
+            # `cargo-quickinstall` serves has no Windows artefact, so a
+            # Windows cache miss previously downloaded nothing and failed the
+            # whole lane; warn and continue uncached instead.
+            if cargo binstall --no-confirm --only-signed --disable-strategies compile \
+              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"; then
+              sccache_bin="$tool_dir/sccache"
+              if [[ ! -x "$sccache_bin" ]]; then
+                sccache_bin="$tool_dir/sccache.exe"
+              fi
+            fi
+          fi
+          if [[ ! -x "$sccache_bin" ]] || ! "$sccache_bin" --version | grep -Fx "$expected_version"; then
+            echo "::warning title=sccache-unavailable::prebuilt sccache ${SCCACHE_VERSION} was unavailable for ${RUNNER_OS}; building uncached"
+            exit 0
+          fi
           printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
           printf 'RUSTC_WRAPPER=%s\n' "$sccache_bin" >> "$GITHUB_ENV"
           # The `offline-proof` profile starts every test inside a private
@@ -649,8 +669,9 @@ jobs:
             mkdir -p "$uds_dir"
             printf 'SCCACHE_SERVER_UDS=%s/sccache.sock\n' "$uds_dir" >> "$GITHUB_ENV"
           fi
+          # Zero the counters before the first compilation so the reported
+          # statistics describe this job's builds rather than installer noise.
           "$sccache_bin" --zero-stats
-
       # Compiles the instrumented test binaries the pull-request coverage lane
       # builds and stops: same feature and target selection, same instrumented
       # environment, so the compiler-cache entries it writes are the ones that
@@ -915,18 +936,36 @@ jobs:
           expected_version="sccache ${SCCACHE_VERSION}"
           installed_version=""
           if [[ -x "$sccache_bin" ]]; then
-            installed_version="$("$sccache_bin" --version | tr -d '\r')"
-          fi
-          if [[ "$installed_version" != "$expected_version" ]]; then
-            cargo binstall --no-confirm --only-signed --disable-strategies compile \
-              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"
-            sccache_bin="$tool_dir/sccache"
-            if [[ ! -x "$sccache_bin" ]]; then
-              sccache_bin="$tool_dir/sccache.exe"
+            # A stale or corrupt cached binary may exit non-zero here, and under
+            # `set -o pipefail` a bare assignment would abort the step. Only a
+            # *successful* probe supplies the version: a failed probe that still
+            # printed the expected text must not be trusted, or the installer
+            # would skip the reinstall.
+            if probed_version="$("$sccache_bin" --version 2>/dev/null | tr -d '\r')"; then
+              installed_version="$probed_version"
             fi
           fi
-          test -x "$sccache_bin"
-          "$sccache_bin" --version | grep -Fx "$expected_version"
+          if [[ "$installed_version" != "$expected_version" ]]; then
+            # An unavailable sccache is not a build failure: the job runs
+            # uncached and says so. This step used to abort under `set -e`
+            # whenever the prebuilt could not be fetched, which fails the job
+            # before the later "Report compiler-cache effectiveness" step can
+            # reach its own `cargo-binstall`/absent branch. The release
+            # `cargo-quickinstall` serves has no Windows artefact, so a
+            # Windows cache miss previously downloaded nothing and failed the
+            # whole lane; warn and continue uncached instead.
+            if cargo binstall --no-confirm --only-signed --disable-strategies compile \
+              --install-path "$tool_dir" "sccache@${SCCACHE_VERSION}"; then
+              sccache_bin="$tool_dir/sccache"
+              if [[ ! -x "$sccache_bin" ]]; then
+                sccache_bin="$tool_dir/sccache.exe"
+              fi
+            fi
+          fi
+          if [[ ! -x "$sccache_bin" ]] || ! "$sccache_bin" --version | grep -Fx "$expected_version"; then
+            echo "::warning title=sccache-unavailable::prebuilt sccache ${SCCACHE_VERSION} was unavailable for ${RUNNER_OS}; building uncached"
+            exit 0
+          fi
           printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
           printf 'RUSTC_WRAPPER=%s\n' "$sccache_bin" >> "$GITHUB_ENV"
           # The `offline-proof` profile starts every test inside a private
