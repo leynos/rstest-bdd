@@ -88,9 +88,9 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
         "the wall-clock bound, not a spawn failure, must end the call: {error}"
     );
     let message = error.to_string();
-    let leader =
-        parse_pid(&message, "leader=").expect("the leader's pid must be captured before the kill");
-    let descendant = parse_pid(&message, "descendant=")
+    let leader = parse_pid(&message, PidMarker::Leader)
+        .expect("the leader's pid must be captured before the kill");
+    let descendant = parse_pid(&message, PidMarker::Descendant)
         .expect("the descendant's pid must be captured before the kill");
     let survivors = wait_until_stopped(leader, descendant, STOP_BOUND)?;
     // Capture the survivors before any cleanup: a cleanup step that killed a
@@ -132,7 +132,7 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
     // its own field.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let descendant = parse_pid(&stdout, "descendant=")
+    let descendant = parse_pid(&stdout, PidMarker::Descendant)
         .expect("the helper's descendant pid must be captured on stdout before the exit");
     let descendant_still_running = !probe::process_has_stopped(descendant)?;
     // Stop the descendant before asserting, so a failing assertion below still
@@ -263,10 +263,31 @@ fn write_line(line: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-/// The pid that follows `label` in captured child output.
-fn parse_pid(message: &str, label: &str) -> Option<u32> {
+/// The pid the helper prints, keyed by which process it names.
+///
+/// A small enum keeps the marker a closed set rather than an arbitrary
+/// `&str`, so a typo cannot silently match nothing and `parse_pid` takes one
+/// string rather than two.
+#[derive(Debug, Clone, Copy)]
+enum PidMarker {
+    Leader,
+    Descendant,
+}
+
+impl PidMarker {
+    /// The exact `key=value` prefix the helper writes for this process.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Leader => "leader=",
+            Self::Descendant => "descendant=",
+        }
+    }
+}
+
+/// The pid that follows `marker` in captured child output.
+fn parse_pid(message: &str, marker: PidMarker) -> Option<u32> {
     message
-        .split(label)
+        .split(marker.label())
         .nth(1)?
         .split_whitespace()
         .next()?
