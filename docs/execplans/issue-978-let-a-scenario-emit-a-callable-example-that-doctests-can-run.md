@@ -446,9 +446,10 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 ## Delivery state
 
 The implementation, documentation, ADR-0039, and all review findings are
-complete. Linux CI (`build-test (linux, default features)`), both MSRV lanes,
-`changes`, and `published-gpui` pass; CodeScene and Gecko pass; every review
-thread is resolved.
+complete on head `6232e4350` (rebased onto `1edc8ca14`). Linux CI
+(`build-test (linux, default features)`), both MSRV lanes, `changes`, and
+`published-gpui` pass; CodeScene and Gecko pass; every review thread is
+resolved.
 
 Merge is blocked only by the two required Windows `build-test` lanes, which
 fail at tool setup because the pinned `sccache@0.12.0` cannot be installed: the
