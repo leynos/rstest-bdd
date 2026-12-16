@@ -982,13 +982,13 @@ imported name, or invokes the `scenarios!` macro is step-bearing. A
 step-bearing source must import the facade's prelude and must not reach the
 facade crate root; `use rstest_bdd::given;` fails both claims, because it
 imports the root without the prelude. A source that writes no scenario or step
-attribute is out of scope for those two claims unless it names
-`rstest_bdd_macros`, which brings it into scope so the crate-root and prelude
-claims can report the import that reaches past the facade. Separately, no
-example source may name `rstest_bdd_test_macros` at all: a copied file cannot
-resolve an unpublished crate, so the examples keep their fixture bodies
-statement-shaped instead. An example that declares either forbidden crate is
-reported even when it never uses an attribute.
+attribute is out of scope for those two claims unless it invokes the facade's
+`scenarios!` macro or names `rstest_bdd_macros`; either brings it into scope so
+the crate-root and prelude claims can report the import that reaches past the
+facade. Separately, no example source may name `rstest_bdd_test_macros` at all:
+a copied file cannot resolve an unpublished crate, so the examples keep their
+fixture bodies statement-shaped instead. An example that declares either
+forbidden crate is reported even when it never uses an attribute.
 
 The comparison is split across modules so each half can be tested on its own:
 `check_example_imports.py` owns the manifest checks and the report,
