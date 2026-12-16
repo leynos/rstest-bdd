@@ -146,6 +146,27 @@ def _is_concat(value: str) -> bool:
     return re.match(r"\s*concat!\s*\(", value) is not None
 
 
+def split_lines(text: str) -> list[str]:
+    r"""Split *text* on ``\n`` only, so indices match the masker's line count."""
+    return text.replace("\r\n", "\n").split("\n")
+
+
+def left_strip_lines(lines: cabc.Sequence[str]) -> str:
+    """Join *lines*, stripping only the first line's indent.
+
+    Continuation lines keep their bytes, because a multi-line string literal's
+    later lines carry content, not indentation, and must not be truncated.
+
+    Returns
+    -------
+    str
+        The lines joined by newlines with only the first line's indent removed.
+    """
+    if not lines:
+        return ""
+    return "\n".join([lines[0].lstrip(), *lines[1:]])
+
+
 def is_outer_block_doc(line: str) -> bool:
     """Return ``True`` when *line* starts an outer block doc comment.
 

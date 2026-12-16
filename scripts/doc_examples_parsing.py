@@ -22,6 +22,12 @@ from doc_examples_docs import (
     is_outer_block_doc,
     outer_block_doc,
 )
+from doc_examples_docs import (
+    left_strip_lines as _left_strip_lines,
+)
+from doc_examples_docs import (
+    split_lines as _split_lines,
+)
 from doc_examples_masking import (
     brace_delta,
     mask_source,
@@ -145,24 +151,6 @@ def _needs_more_signature(text: str) -> bool:
     return all(part in {"const", "async", "unsafe", "extern"} for part in rest)
 
 
-def _left_strip_lines(lines: cabc.Sequence[str]) -> str:
-    """Join *lines* with newlines, removing the indent shared by the first line.
-
-    The first line opens the attribute, so it carries the same indentation in
-    the masked and the original span. Stripping that same count from both keeps
-    character offsets identical between them.
-
-    Returns
-    -------
-    str
-        The lines joined by newlines with the first line's indent removed.
-    """
-    if not lines:
-        return ""
-    indent = len(lines[0]) - len(lines[0].lstrip())
-    return "\n".join(line[indent:] for line in lines)
-
-
 class SourceScanner:
     """Scan one Rust source file for module-scope functions and re-exports.
 
@@ -176,12 +164,15 @@ class SourceScanner:
     def __init__(self, path: Path, text: str) -> None:
         """Create a scanner for *text*, which was read from *path*."""
         self.path = path
-        self.lines = text.splitlines()
+        # Split on `\n` only: the masker counts lines by `\n`, and other
+        # characters `str.splitlines` breaks on (form feed, U+2028) would leave
+        # the original and masked index spaces misaligned.
+        self.lines = _split_lines(text)
         masked, opaque = mask_source_with_opaque_lines(text)
         self.comment_lines = opaque.comment
         self.literal_lines = opaque.literal
         self.comment_start_lines = opaque.comment_start
-        self.masked = masked.splitlines()
+        self.masked = _split_lines(masked)
         self.functions: list[FunctionItem] = []
         self.reexports: list[ReExport] = []
         self.docs: list[str] = []
@@ -247,25 +238,36 @@ class SourceScanner:
     def _consume_documentation(self) -> bool:
         """Consume a doc comment, line comment, or attribute line."""
         original = self.lines[self.index].strip()
-        if self.index in self.literal_lines:
-            # A doc-looking line inside a string literal is literal text, not
-            # documentation for the next item.
-            self.index += 1
+        if self._consume_opaque_span(original):
             return True
-        if self.index in self.comment_start_lines and is_outer_block_doc(original):
-            return self._consume_block_docs()
-        if self._is_comment_content():
-            # A doc-looking line continuing an ordinary block comment is
-            # comment content, not documentation for the next item.
-            self.index += 1
-            return True
-        if original.startswith("///"):
+        if original.startswith("///") and not original.startswith("////"):
+            # Exactly three slashes documents the item; `////` is a plain
+            # comment, the same class as the `/***` block-comment case.
             self.docs.append(original[3:])
         if original.startswith("//"):
             self.index += 1
             return True
         if self._masked_line().strip().startswith("#["):
             return self._consume_attribute()
+        return False
+
+    def _consume_opaque_span(self, original: str) -> bool:
+        """Consume a line that is literal or block-comment content, if so.
+
+        Returns
+        -------
+        bool
+            Whether the current line was inside a literal, an outer block doc
+            (also consumed here), or an ordinary block comment.
+        """
+        if self.index in self.literal_lines:
+            self.index += 1
+            return True
+        if self.index in self.comment_start_lines and is_outer_block_doc(original):
+            return self._consume_block_docs()
+        if self._is_comment_content():
+            self.index += 1
+            return True
         return False
 
     def _is_comment_content(self) -> bool:

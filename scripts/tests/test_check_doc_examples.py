@@ -22,8 +22,8 @@ if typ.TYPE_CHECKING:
 @pytest.mark.parametrize(
     ("docs", "expected"),
     [
-        pytest.param((" ```", " ```"), True, id="backtick-fence"),
-        pytest.param((" ~~~rust", " ~~~"), True, id="tilde-fence"),
+        pytest.param((" ```", " code", " ```"), True, id="backtick-fence"),
+        pytest.param((" ~~~rust", " code", " ~~~"), True, id="tilde-fence"),
         pytest.param((" ```rust", " code", " ```"), True, id="multi-line"),
         pytest.param((" No example here.",), False, id="prose-only"),
         pytest.param((), False, id="empty-doc"),
@@ -39,7 +39,7 @@ if typ.TYPE_CHECKING:
             False,
             id="shorter-fence-is-content",
         ),
-        pytest.param((" ```rust", " ```"), True, id="empty-fence-block"),
+        pytest.param((" ```rust", " ```"), False, id="empty-fence-block"),
     ],
 )
 def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None:

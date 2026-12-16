@@ -298,3 +298,23 @@ def test_hidden_explicit_binding_shadows_a_glob(tmp_path: Path) -> None:
         "the hidden explicit binding shadows the glob, so run is not checked: "
         f"{[(i.path.name, i.name) for i in items]}"
     )
+
+
+def test_unresolved_named_reexport_blocks_a_glob(tmp_path: Path) -> None:
+    """An explicit `use` naming an external item reserves the name before a glob."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "pub use external_crate::run;\npub mod local;\npub use local::*;\n"
+            ),
+            "crates/demo/src/local.rs": "/// Local.\npub fn run() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [i.name for i in items if i.name == "run"] == [], (
+        "the unresolved explicit `run` reserves the name; the glob must not "
+        f"supply it: {[(i.path.name, i.name) for i in items]}"
+    )

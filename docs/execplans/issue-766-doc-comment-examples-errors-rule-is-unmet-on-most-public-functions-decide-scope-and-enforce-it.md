@@ -104,10 +104,10 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
   to ADR-0035, and shrank the allowlist for three functions main documented.
 - [x] 2026-12-12: rebased onto `origin/main` at `8fa80b9e`, which moved the
   default toolchain to the pinned `nightly-2026-12-03` and added its own
-  ADR-0035; our record became ADR-0036 and the gates were re-run.
+  ADR-0035; this decision record became ADR-0036 and the gates were re-run.
 - [x] 2026-12-12: rebased onto `origin/main` at `5e0e93ae`, which added
-  ADR-0036 for non-unwinding skip routes; our record became ADR-0038 and the
-  gates were re-run.
+  ADR-0036 for non-unwinding skip routes; this decision record became ADR-0038
+  and the gates were re-run.
 - [x] 2026-12-12: all gate legs passed on revision `b8db6013` on the pinned
   `nightly-2026-12-03`: formatting, Markdown, Mermaid, Python linters and
   checkers, Clippy, rustdoc, Whitaker, 2,916 workspace tests, 935
@@ -115,8 +115,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-12: opened draft pull request #1060 and began the review and
   merge lifecycle.
 - [x] 2026-12-12: rebased onto `origin/main` at `28206df2`, which added
-  ADR-0037 for the CLI fixture graph cache; our record became ADR-0038 and the
-  gates were re-run.
+  ADR-0037 for the CLI fixture graph cache; this decision record became
+  ADR-0038 and the gates were re-run.
 - [x] 2026-12-13: repaired the CodeRabbit findings on `df0578f48`: an item
   after a multi-line attribute is recorded, and an attributed multi-line
   `pub use` collects its targets. Regression tests cover both, plus a bare
