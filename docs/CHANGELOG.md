@@ -5,6 +5,9 @@
 The entries in this section are the v0.6.1 maintenance changes, backported onto
 the v0.6.0 release.
 
+- The Todo CLI, Tokio Reminders, Japanese Ledger and GPUI Counter examples
+  no longer depend on `rstest-bdd-test-macros`. Their fixtures can be copied
+  without the private lint macro (#956, #1058).
 - Fixed Scenario Outlines whose steps (or whose feature's Background steps)
   carry a data table failing to compile on stable Rust. The generated table
   literals now use unsizing coercions instead of range indexing, which is not

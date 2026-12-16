@@ -31,8 +31,11 @@ placeholders, and doc strings when upgrading.
   itself can lose body text. Put literal content on the line after a bare
   opening fence, or close the fence on the same line as the literal.
 
-The remaining changes need no action:
+Other changes in v0.6.1 include the following.
 
+- When copying an example from v0.6.0, omit the
+  `rstest_bdd_test_macros::allow_fixture_expansion_lints` attribute and the
+  private dev-dependency. The v0.6.1 examples already omit both.
 - `async fn` steps that suspend now run to completion under
   `harness = TokioHarness` and the legacy `runtime = "tokio-current-thread"`
   alias. Custom `HarnessAdapter` implementations keep working unchanged; an

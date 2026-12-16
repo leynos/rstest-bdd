@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "Shared step-pattern compilation utilities for rstest-bdd."
-homepage.workspace = true
 repository.workspace = true
 readme = "README.md"
 include = ["src/**", "README.md", "LICENSE*", "CHANGELOG*", "Cargo.toml"]

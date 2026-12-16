@@ -6,7 +6,6 @@ authors.workspace = true
 license.workspace = true
 description = "Diagnostic tooling for rstest-bdd"
 readme = "README.md"
-homepage.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
