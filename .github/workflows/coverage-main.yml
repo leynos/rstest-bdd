@@ -67,9 +67,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
-      PUPPETEER_BROWSERS_VERSION: '2.10.10'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -216,8 +213,7 @@ jobs:
           # existing `v1` archive is immutable, so the new writer would
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
@@ -261,9 +257,7 @@ jobs:
             ~/.local/bin
             ~/.cache/uv
             ~/.local/share/uv
-            ~/.bun/install/cache
-            ~/.bun/install/global
-            ~/.cache/puppeteer
+            ~/.cache/merman
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
@@ -446,9 +440,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
-      PUPPETEER_BROWSERS_VERSION: '2.10.10'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -534,8 +525,7 @@ jobs:
             exit 1
           fi
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
@@ -572,9 +562,7 @@ jobs:
             ~/.local/bin
             ~/.cache/uv
             ~/.local/share/uv
-            ~/.bun/install/cache
-            ~/.bun/install/global
-            ~/.cache/puppeteer
+            ~/.cache/merman
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
@@ -726,9 +714,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      BUN_VERSION: '1.2.21'
-      MERMAID_CLI_VERSION: '11.9.0'
-      PUPPETEER_BROWSERS_VERSION: '2.10.10'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -842,8 +827,7 @@ jobs:
           # existing `v1` archive is immutable, so the new writer would
           # otherwise never replace what the old one saved.
           scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
-          tool_pins="bun${BUN_VERSION}-mermaid${MERMAID_CLI_VERSION}"
-          tool_pins="${tool_pins}-merman${MERMAN_CLI_VERSION}"
+          tool_pins="merman${MERMAN_CLI_VERSION}"
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"

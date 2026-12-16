@@ -501,14 +501,8 @@ cargo run -- list             # runs in a new process; prints an empty list
 Dependencies for examples are captured in the repository's `Cargo.lock` to
 ensure reproducible builds.
 
-Note: `make nixie` renders Mermaid diagrams via `@mermaid-js/mermaid-cli`.
-Ensure a supported runner is available (listed in preferred order):
-
-- Bun: `bun x @mermaid-js/mermaid-cli`
-- pnpm: `pnpm dlx @mermaid-js/mermaid-cli`
-- Node.js: `npx --yes @mermaid-js/mermaid-cli`
-
-If none is installed, install one, and re-run `make nixie`.
+`make nixie` validates Mermaid diagrams with Merman. Put `nixie` (from
+`nixie-cli`) and the prebuilt `merman-cli` binary on `PATH` before running it.
 
 ______________________________________________________________________
 

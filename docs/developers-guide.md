@@ -206,7 +206,7 @@ share for the reason given in the "Compiler cache" section;
 | Cache                          | Paths                                                                                                                         | Key inputs                                                                                  |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Cargo registry                 | `~/.cargo/registry`, `~/.cargo/git`                                                                                           | toolchain, `Cargo.lock`, scope                                                              |
-| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, Bun stores, `~/.cache/puppeteer`, `.ci-tools`             | every tool version pin, scope                                                               |
+| CI tool binaries               | `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv`, `~/.cache/merman`, `.ci-tools`                            | every tool version pin, scope                                                               |
 | Whitaker suite                 | `~/.local/share/whitaker`                                                                                                     | installer version, `dylint.toml`                                                            |
 | Compiler cache                 | `.sccache`                                                                                                                    | toolchain, `Cargo.lock`, scope                                                              |
 | Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                              |
@@ -813,23 +813,23 @@ just-in-time self-hosted runners, to which GitHub's six-hour hosted limit does
 not apply.
 
 Both runner images derive from GitHub's `actions/runner-images` templates, so
-the tool inventory is close to identical, but neither ships `uv`, `sccache`,
-`cargo-binstall`, or Bun. The pinned setup actions install Rust, `uv`, and
-`cargo-binstall`; the workflow installs Bun and its own checksum-verified
-`sccache`; and the `published-gpui` job, which runs on GitHub-hosted compute,
-installs its development libraries explicitly. The GitHub-hosted Windows image
-ships Git, Git Bash, and Chocolatey but not GNU Make, which
-`make publish-check` needs on every lane, so the Windows lane installs it
-before anything else. The lane names no toolchain: it reads
-`rust-toolchain.toml`, and the runner's default Rust host is MSVC. A GNU host
-would lack the profiler runtime coverage needs, so the lane's coverage step is
-the check that the default holds.
+the tool inventory is close to identical, but neither ships `uv`, `sccache`, or
+`cargo-binstall`. The pinned setup actions install Rust, `uv`, and
+`cargo-binstall`; the workflow installs its own checksum-verified `sccache`;
+and the `published-gpui` job, which runs on GitHub-hosted compute, installs its
+development libraries explicitly. The GitHub-hosted Windows image ships Git,
+Git Bash, and Chocolatey but not GNU Make, which `make publish-check` needs on
+every lane, so the Windows lane installs it before anything else. The lane
+names no toolchain: it reads `rust-toolchain.toml`, and the runner's default
+Rust host is MSVC. A GNU host would lack the profiler runtime coverage needs,
+so the lane's coverage step is the check that the default holds.
 
-The Linux tools lanes install Merman 0.7.0 from its upstream release archive,
-verify the pinned SHA-256 before extraction, and retain the verified binary in
-the workspace tool directory. Cargo Binstall's quick-install mirror does not
-publish a signature for that archive, so a signed-only Binstall command cannot
-provide it without falling back to a forbidden source build.
+The Linux tools lanes use `leynos/shared-actions/.github/actions/install-nixie`
+to install Nixie 1.1.0 and Merman 0.7.0. The action uses Cargo Binstall with
+source builds disabled and checks the binary's reported version. It caches the
+binary under `~/.cache/merman`. Locally and in CI, `make nixie` selects
+`--renderer merman` so a missing binary fails validation without downloading a
+browser renderer.
 
 The Ubicloud GitHub App is granted for every repository in the account, so no
 per-repository provisioning step precedes a migration. The Ubicloud console

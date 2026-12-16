@@ -384,9 +384,7 @@ spelling: ## Enforce en-GB-oxendict in tracked text
 	$(TYPOS_CONFIG_BUILDER) gate --repository . --scope all
 
 nixie:
-	# CI currently requires --no-sandbox; remove once nixie supports
-	# environment variable control for this option
-	nixie --no-sandbox
+	nixie --renderer merman
 
 # The staged manifests are Cargo's package projection, so inspect them before
 # Lading's dry run verifies compilation. This catches stale internal lower
