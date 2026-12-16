@@ -8,7 +8,6 @@ use japanese_ledger::HouseholdLedger;
 use rstest::fixture;
 use rstest_bdd::prelude::*;
 
-#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
 fn ledger() -> HouseholdLedger {
     let ledger = HouseholdLedger::new();

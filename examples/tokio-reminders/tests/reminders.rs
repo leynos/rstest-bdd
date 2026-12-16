@@ -9,7 +9,6 @@ use rstest_bdd::prelude::*;
 use rstest_bdd_harness_tokio::TokioTestContext;
 use tokio_reminders::{ReminderService, ReminderServiceError};
 
-#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
 #[fixture]
 fn service() -> ReminderService {
     let service = ReminderService::new();

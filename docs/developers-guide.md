@@ -982,13 +982,34 @@ the drift gate parses is the same code the compiled-example suite runs.
 ### Example imports (`scripts/check_example_imports.py`)
 
 The examples are the code users copy, so an import the facade makes unnecessary
-teaches the wrong shape. The check makes two claims. No example manifest may
-declare `rstest-bdd-macros`, because declaring it is what lets a downstream
-crate reach past the facade. Every example source that writes a scenario or
-step attribute must import the facade and name no macro crate; sources that
-write no such attribute, including the CLI driver, are out of scope for that
-half. An example that declares the macros crate is reported even when it never
-uses an attribute.
+teaches the wrong shape, and a dependency that is not published leaves the copy
+unresolvable. The check makes five claims. No example manifest may declare
+`rstest-bdd-macros`, because declaring it is what lets a downstream crate reach
+past the facade, or `rstest-bdd-test-macros`, which is unpublished. Nor may a
+manifest rename the facade dependency: the source half looks for imports of
+`rstest_bdd`, so a local key such as `bdd` would hide every import it makes.
+
+Every example source that writes a scenario or step attribute, under any
+imported name, or invokes the `scenarios!` macro is step-bearing. A
+step-bearing source must import the facade's prelude and must not reach the
+facade crate root; `use rstest_bdd::given;` fails both claims, because it
+imports the root without the prelude. A source that writes no scenario or step
+attribute is out of scope for those two claims unless it invokes the facade's
+`scenarios!` macro or names `rstest_bdd_macros`; either brings it into scope so
+the crate-root and prelude claims can report the import that reaches past the
+facade. Separately, no example source may name `rstest_bdd_test_macros` at all:
+a copied file cannot resolve an unpublished crate, so the examples keep their
+fixture bodies statement-shaped instead. An example that declares either
+forbidden crate is reported even when it never uses an attribute.
+
+The comparison is split across modules so each half can be tested on its own:
+`check_example_imports.py` owns the manifest checks and the report,
+`example_dependencies.py` resolves dependency keys, `example_sources.py` owns
+the example inventory and source-side copyability rules, `example_aliases.py`
+resolves facade and step aliases, `rust_source_blanking.py` blanks comments and
+literals, `rust_source_syntax.py` finds facade paths and use-tree members,
+`rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
+detects step attributes. Each helper has a test module under `scripts/tests/`.
 
 ## Staging fixtures for trybuild tests
 
@@ -5142,12 +5163,42 @@ a literal.
 
 #### Fixture-expansion lint allowance
 
-`crates/rstest-bdd-test-macros` owns the narrow `unused_braces` allowance
-needed for `rstest` fixture expansion. Apply its
+`rstest` wraps a fixture body in a nested block. A single-expression body can
+trip `unused_braces` under denied warnings, and the workspace formatter
+collapses a multi-line workaround back into that shape. Reproduce the exact
+case before relying on the lint firing: with the currently pinned `rstest`
+release, an expression-bodied fixture compiles under `#![deny(unused_braces)]`.
+
+`crates/rstest-bdd-test-macros` owns the narrow allowance that silences this in
+workspace test code. Apply its
 `#[rstest_bdd_test_macros::allow_fixture_expansion_lints]` attribute
-immediately above `#[fixture]` in workspace test code. It emits the allowance
-only for that fixture and pairs it with Clippy's conditional `allow_attributes`
-expectation.
+immediately above `#[fixture]`. It emits the allowance only for that fixture
+and pairs it with Clippy's conditional `allow_attributes` expectation.
+
+The example crates are the exception: their source code is copied by users, and
+the helper crate is unpublished, so a copy would fail with
+`E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
+Examples therefore write every fixture body as statements that end in the
+returned value, so the generated block is never a bare expression block. No
+lint attribute is needed, and the examples use none:
+
+```rust
+#[fixture]
+fn counter() -> Counter {
+    let counter = Counter::new();
+    std::hint::black_box(&counter);
+    counter
+}
+```
+
+A fixture whose body is naturally one expression must not be an example
+fixture. Give it statement-shaped setup, or move it to a stand-alone fixture
+that spells the allowance out, as
+`crates/rstest-bdd/tests/fixtures/prelude_only` does.
+
+`scripts/check_example_imports.py` enforces both boundaries: no example
+manifest may declare the helper crate, and no example source may name
+`rstest_bdd_test_macros`.
 
 The crate is a test-only development dependency: production crates and
 non-fixture test helpers must not depend on it. Do not extend the attribute to
