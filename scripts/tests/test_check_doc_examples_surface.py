@@ -318,3 +318,58 @@ def test_unresolved_named_reexport_blocks_a_glob(tmp_path: Path) -> None:
         "the unresolved explicit `run` reserves the name; the glob must not "
         f"supply it: {[(i.path.name, i.name) for i in items]}"
     )
+
+
+def test_cross_crate_reexport_is_checked(tmp_path: Path) -> None:
+    """A workspace crate re-exported through another is part of the surface."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/alpha/src/lib.rs": (
+                "/// Documented.\n"
+                "///\n"
+                "/// ```\n"
+                "/// alpha::documented();\n"
+                "/// ```\n"
+                "pub fn documented() {}\n\n"
+                "/// Undocumented.\npub fn undocumented() {}\n"
+            ),
+            "crates/beta/src/lib.rs": (
+                "pub use alpha::documented;\npub use alpha::undocumented;\n"
+            ),
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    # Beta's re-exports resolve to alpha's definitions, so `undocumented`
+    # appears (from alpha) rather than being silently skipped.
+    undocumented = [i for i in items if i.name == "undocumented"]
+    assert undocumented, (
+        "a cross-crate re-export must be resolved, not skipped: "
+        f"{[(i.path.parent.parent.name, i.name) for i in items]}"
+    )
+    assert all(i.path.parent.parent.name == "alpha" for i in undocumented), (
+        "the re-export must resolve to alpha's definition"
+    )
+
+
+def test_reexported_module_alias_resolves(tmp_path: Path) -> None:
+    """A module re-exported as an alias resolves its members at the root."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/alpha/src/lib.rs": "pub mod localization;\n",
+            "crates/alpha/src/localization.rs": "/// L.\npub fn load() {}\n",
+            "crates/beta/src/lib.rs": (
+                "pub use alpha::localization;\npub use localization::load;\n"
+            ),
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [item.name for item in items if item.name == "load"] == ["load"], (
+        "a re-exported module alias must resolve its member: "
+        f"{[(i.path.name, i.name) for i in items]}"
+    )

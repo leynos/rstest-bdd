@@ -19,3 +19,6 @@ crates/rstest-bdd/src/registry/projection_lookup.rs:find_step
 crates/rstest-bdd/src/registry/projection_lookup.rs:find_step_async
 crates/rstest-bdd/src/registry/projection_lookup.rs:lookup_step
 crates/rstest-bdd/src/registry/projection_lookup.rs:lookup_step_async
+crates/rstest-bdd-harness/src/localization.rs:current_languages
+crates/rstest-bdd-harness/src/localization.rs:install_localization_loader
+crates/rstest-bdd-harness/src/localization.rs:select_localizations
