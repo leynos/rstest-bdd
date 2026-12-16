@@ -15,14 +15,14 @@ use super::DrainState;
 /// A drain that always fails, so the test drives the logged-failure path.
 fn always_failing() -> io::Result<()> { Err(io::Error::other("injected drain failure")) }
 
-/// A drain that always succeeds, so the test can re-arm the warning.
-fn always_ok() -> io::Result<()> { Ok(()) }
-
 #[test]
 fn drain_state_logs_once_per_failure_transition() {
     // A persistent failure must warn on the first poll and then stay quiet;
     // a success must re-arm the warning for the next failure. The observable
     // is `was_failing`, which is exactly what gates the `tracing::warn!`.
+    // A successful drain is written as an inline closure: a named `fn`
+    // returning a constant `Ok(())` is an always-`Ok` wrapper that Clippy
+    // rejects as `unnecessary_wraps`.
     let mut state = DrainState::new();
     state.step(always_failing);
     assert!(
@@ -34,7 +34,7 @@ fn drain_state_logs_once_per_failure_transition() {
         state.was_failing,
         "a second consecutive failure must not clear the flag, so the warning is not repeated"
     );
-    state.step(always_ok);
+    state.step(|| Ok(()));
     assert!(
         !state.was_failing,
         "a successful drain must re-arm the warning for a later failure"
@@ -64,7 +64,7 @@ fn drain_state_swallows_the_error() {
 #[test]
 fn a_successful_drain_never_sets_the_flag() {
     let mut state = DrainState::new();
-    state.step(always_ok);
+    state.step(|| Ok(()));
     assert!(
         !state.was_failing,
         "a drain that always succeeds must never mark a failure"
