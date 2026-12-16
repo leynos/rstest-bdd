@@ -94,49 +94,67 @@ pub(super) fn bind_arguments<'a>(
         docstring: None,
     };
     for (arg, binding) in args.iter().zip(binding_idents.iter()) {
-        match arg {
-            Arg::Fixture {
+        record_bound_arg(&mut bound, arg, binding);
+    }
+    bound
+}
+
+/// Bind one plain step argument, pairing its typed view with its binding.
+fn bind_step_arg<'a>(
+    pat: &'a syn::Ident,
+    placeholder: &'a str,
+    ty: &'a syn::Type,
+    binding: &'a syn::Ident,
+) -> BoundStepArg<'a> {
+    BoundStepArg {
+        arg: StepArg {
+            pat,
+            placeholder,
+            ty,
+        },
+        binding,
+    }
+}
+
+/// Record one classified [`Arg`] and its binding on the accumulator.
+///
+/// The per-variant construction lives here rather than inline in
+/// `bind_arguments`, so that function is a flat build-and-loop. That keeps its
+/// nested complexity in one concentrated match instead of two separated bumps
+/// spread across the loop, which `bumpy_road_function` flags.
+fn record_bound_arg<'a>(bound: &mut BoundArguments<'a>, arg: &'a Arg, binding: &'a syn::Ident) {
+    match arg {
+        Arg::Fixture {
+            pat,
+            name,
+            ty,
+            harness,
+        } => bound.fixtures.push(BoundFixtureArg {
+            arg: FixtureArg {
                 pat,
                 name,
                 ty,
-                harness,
-            } => bound.fixtures.push(BoundFixtureArg {
-                arg: FixtureArg {
-                    pat,
-                    name,
-                    ty,
-                    harness: harness.as_ref(),
-                },
-                binding,
-            }),
-            Arg::Step {
-                pat,
-                placeholder,
-                ty,
-            } => bound.step_args.push(BoundStepArg {
-                arg: StepArg {
-                    pat,
-                    placeholder,
-                    ty,
-                },
-                binding,
-            }),
-            Arg::StepStruct { pat, ty } => {
-                bound.step_struct = Some(BoundStepStructArg {
-                    arg: StepStructArg { pat, ty },
-                    binding,
-                });
-            }
-            Arg::DataTable { ty, .. } => {
-                bound.datatable = Some(BoundDataTableArg {
-                    arg: DataTableArg { ty },
-                    binding,
-                });
-            }
-            Arg::DocString { .. } => {
-                bound.docstring = Some(BoundDocStringArg { binding });
-            }
+                harness: harness.as_ref(),
+            },
+            binding,
+        }),
+        Arg::Step {
+            pat,
+            placeholder,
+            ty,
+        } => bound
+            .step_args
+            .push(bind_step_arg(pat, placeholder, ty, binding)),
+        Arg::StepStruct { pat, ty } => {
+            let view = StepStructArg { pat, ty };
+            bound.step_struct = Some(BoundStepStructArg { arg: view, binding });
+        }
+        Arg::DataTable { ty, .. } => {
+            let view = DataTableArg { ty };
+            bound.datatable = Some(BoundDataTableArg { arg: view, binding });
+        }
+        Arg::DocString { .. } => {
+            bound.docstring = Some(BoundDocStringArg { binding });
         }
     }
-    bound
 }
