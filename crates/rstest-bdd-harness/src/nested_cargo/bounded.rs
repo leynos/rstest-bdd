@@ -72,10 +72,34 @@ pub fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
 /// [`run_bounded`] with an explicit timeout, for callers that size their own
 /// bound.
 ///
+/// Capture is not capped, so callers that parse the child's structured output
+/// still see the whole stream. Use
+/// [`run_bounded_with_timeout_and_output_limit`] when the output is only
+/// reported and the caller wants a memory bound instead.
+///
 /// # Errors
 ///
 /// As [`run_bounded`].
 pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
+    run_bounded_with_timeout_and_output_limit(cmd, timeout, usize::MAX)
+}
+
+/// [`run_bounded_with_timeout`] with an explicit per-stream output cap.
+///
+/// The cap bounds retained output while the child runs; bytes beyond it are
+/// read and discarded. The returned [`Output`] never exceeds `output_limit`
+/// bytes per stream, including the output attached to a timeout error. The cap
+/// is opt-in because a caller that parses the child's output cannot recover a
+/// record that was discarded.
+///
+/// # Errors
+///
+/// As [`run_bounded`].
+pub fn run_bounded_with_timeout_and_output_limit(
+    cmd: &mut Command,
+    timeout: Duration,
+    output_limit: usize,
+) -> io::Result<Output> {
     let mut child = Spawned::spawn(cmd)?;
     let Some(stdout_pipe) = child.take_stdout() else {
         return Err(broken_pipe("stdout"));
@@ -83,8 +107,8 @@ pub fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Res
     let Some(stderr_pipe) = child.take_stderr() else {
         return Err(broken_pipe("stderr"));
     };
-    let mut stdout = Drain::spawn(stdout_pipe);
-    let mut stderr = Drain::spawn(stderr_pipe);
+    let mut stdout = Drain::spawn_with_limit(stdout_pipe, output_limit);
+    let mut stderr = Drain::spawn_with_limit(stderr_pipe, output_limit);
 
     match wait_bounded(&mut child, timeout) {
         Outcome::Exited(status) => Ok(Output {

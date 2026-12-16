@@ -186,18 +186,19 @@ pub(super) fn generate_code_components_outline(
 /// skip. It runs in the test body's scope, before fixtures and any adapter.
 pub(super) fn generate_precondition_branch(
     components: &CodeComponents,
-    allow_literal: &syn::LitBool,
+    allow_expr: &TokenStream2,
+    tags_expr: &TokenStream2,
 ) -> TokenStream2 {
     if components.skip_precondition.is_empty() {
         return TokenStream2::new();
     }
     let skip_handler = &components.skip_handler;
-    let scenario_guard_instance = generate_scenario_guard_instance();
+    let scenario_guard_instance = generate_scenario_guard_instance(tags_expr);
     quote! {
         if let ::core::option::Option::Some(__rstest_bdd_precondition_message) =
             __rstest_bdd_precondition_skip
         {
-            let __rstest_bdd_allow_skipped: bool = #allow_literal;
+            let __rstest_bdd_allow_skipped: bool = #allow_expr;
             #scenario_guard_instance
             let mut __rstest_bdd_skipped: ::core::option::Option<
                 ::core::option::Option<String>,
@@ -216,11 +217,12 @@ pub(super) fn generate_precondition_branch(
 /// Emits the precondition binding, step declaration, and rejection branch.
 pub(super) fn generate_precondition_prelude(
     components: &CodeComponents,
-    allow_literal: &syn::LitBool,
+    allow_expr: &TokenStream2,
+    tags_expr: &TokenStream2,
 ) -> TokenStream2 {
     let binding = &components.skip_precondition;
     let steps = &components.precondition_steps;
-    let branch = generate_precondition_branch(components, allow_literal);
+    let branch = generate_precondition_branch(components, allow_expr, tags_expr);
     quote! {
         #binding
         #steps
