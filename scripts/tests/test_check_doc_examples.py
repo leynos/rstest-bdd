@@ -10,7 +10,8 @@ import typing as typ
 
 import pytest
 from check_doc_examples import check_allowlist_integrity, load_allowlist
-from doc_examples_parsing import has_fenced_example, parse_source
+from doc_examples_fences import has_fenced_example
+from doc_examples_parsing import parse_source
 from doc_examples_use_tree import UseTarget, parse_use_tree
 
 if typ.TYPE_CHECKING:

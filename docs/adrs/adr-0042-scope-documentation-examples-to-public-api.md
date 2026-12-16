@@ -190,9 +190,11 @@ once scoped.
   failure mode. The intended response is a specific, item-scoped
   `#[expect(clippy::missing_errors_doc, reason = "...")]`, not a module-level
   allowance.
-- The checker's re-export resolver supports the path shapes in use today. A new
-  shape (for example a glob re-export of functions) must be added deliberately,
-  with tests, rather than silently skipped.
+- The checker's re-export resolver supports the path shapes in use today,
+  including local glob re-exports (`pub use module::*`), aliases, and
+  explicit-before-glob precedence. A new shape (for example a re-export through
+  an inline module) must be added deliberately, with tests, rather than
+  silently skipped.
 - The scope can be revisited if the supported surface grows beyond crate-root
   re-exports and `lib.rs` definitions. Such a change updates this ADR, the
   instructions, and the checker together.

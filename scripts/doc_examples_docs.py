@@ -131,12 +131,19 @@ def doc_lines_from_attribute(original: str, masked: str) -> list[str]:
         match = DOC_ATTRIBUTE_RE.match(original[start : end + 1])
         if match is None:
             continue
-        lines.extend(
-            line
-            for literal in _doc_strings(match.group("value"))
-            for line in _doc_text(literal).splitlines()
-        )
+        value = match.group("value")
+        # ``concat!`` joins its string fragments without inserting newlines, so
+        # decode and join them first, then split the single result into lines.
+        text = "".join(_doc_text(lit) for lit in _doc_strings(value))
+        if not _is_concat(value):
+            text = "\n".join(_doc_text(lit) for lit in _doc_strings(value))
+        lines.extend(text.splitlines() if text else [])
     return lines
+
+
+def _is_concat(value: str) -> bool:
+    """Return ``True`` when the attribute value is a ``concat!(...)`` call."""
+    return re.match(r"\s*concat!\s*\(", value) is not None
 
 
 def is_outer_block_doc(line: str) -> bool:

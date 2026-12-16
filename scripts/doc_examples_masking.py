@@ -101,12 +101,52 @@ def mask_comments(text: str) -> str:
 def _mask_comment_token(
     chars: list[str], text: str, index: int, lines: OpaqueLines
 ) -> int:
-    """Mask a comment at *index* if present, else advance one character."""
+    """Mask a comment at *index*, or step over a literal, else advance one."""
     if text.startswith("//", index):
         return _mask_line_comment(chars, text, index)
     if text.startswith("/*", index):
         return _mask_block_comment(chars, text, index, lines)
+    # Step over a literal whole so a `//` or `/*` inside it is not a comment.
+    if RAW_STRING_RE.match(text, index) is not None:
+        return _skip_raw_string(text, index)
+    if text[index] == '"':
+        return _skip_quoted(text, index)
+    if text[index] == "'":
+        return _skip_char(text, index)
     return index + 1
+
+
+def _skip_raw_string(text: str, start: int) -> int:
+    """Return the index after the raw string at *start*, unmasked."""
+    raw = RAW_STRING_RE.match(text, start)
+    if raw is None:
+        return start + 1
+    end = text.find('"' + raw.group("hashes"), raw.end())
+    return len(text) if end == -1 else end + len(raw.group("hashes")) + 1
+
+
+def _skip_quoted(text: str, start: int) -> int:
+    """Return the index after the quoted literal at *start*, unmasked."""
+    index = start + 1
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text):
+            index += 2
+            continue
+        if text[index] == '"':
+            return index + 1
+        index += 1
+    return index
+
+
+def _skip_char(text: str, start: int) -> int:
+    """Return the index after a character literal or lifetime, unmasked."""
+    after = start + 1
+    if after < len(text) and text[after] == "\\":
+        end = _closing_quote(text, after)
+        return len(text) if end is None else end + 1
+    if after + 1 < len(text) and text[after + 1] == "'":
+        return after + 2
+    return after
 
 
 def _mask_token(chars: list[str], text: str, index: int, lines: OpaqueLines) -> int:

@@ -39,7 +39,7 @@ import typing as typ
 from pathlib import Path
 
 import cyclopts
-from doc_examples_parsing import has_fenced_example
+from doc_examples_fences import has_fenced_example
 from doc_examples_resolution import identify, public_api_functions
 
 if typ.TYPE_CHECKING:

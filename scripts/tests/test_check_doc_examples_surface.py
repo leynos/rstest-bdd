@@ -255,3 +255,23 @@ def test_public_api_functions_keeps_an_alias_distinct_from_the_root(
         "the aliased binding must reach the inner definition without colliding "
         f"with the root's documented {name}: {identities}"
     )
+
+
+def test_public_api_functions_hidden_local_shadows_a_glob(tmp_path: Path) -> None:
+    """A `#[doc(hidden)]` root fn still shadows a same-named glob import."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "#[doc(hidden)]\npub fn exposed() {}\n\npub mod api;\npub use api::*;\n"
+            ),
+            "crates/demo/src/api.rs": "/// From api.\npub fn exposed() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    assert [item.path.name for item in items if item.name == "exposed"] == [], (
+        "the hidden root fn shadows the glob, so exposed must not be checked: "
+        f"{[(i.path.name, i.name) for i in items]}"
+    )
