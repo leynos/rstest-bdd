@@ -830,10 +830,10 @@ release archive, verifying the digest published beside it, because
 development libraries explicitly. The `lint` job, also hosted, takes its Rust
 and `uv` from the pinned setup action. The GitHub-hosted Windows image ships
 Git, Git Bash, and Chocolatey but not GNU Make, which `make publish-check`
-needs on every lane, so the Windows lane installs it before anything else. The lane
-names no toolchain: it reads `rust-toolchain.toml`, and the runner's default
-Rust host is MSVC. A GNU host would lack the profiler runtime coverage needs,
-so the lane's coverage step is the check that the default holds.
+needs on every lane, so the Windows lane installs it before anything else. The
+lane names no toolchain: it reads `rust-toolchain.toml`, and the runner's
+default Rust host is MSVC. A GNU host would lack the profiler runtime coverage
+needs, so the lane's coverage step is the check that the default holds.
 
 The Linux tools lanes use `leynos/shared-actions/.github/actions/install-nixie`
 to install Nixie 1.1.0 and Merman 0.7.0. The action uses Cargo Binstall with
