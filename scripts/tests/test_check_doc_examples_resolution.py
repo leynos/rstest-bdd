@@ -361,3 +361,38 @@ pub fn undocumented_reexport() {}
     assert all(item.name != "outside" for item in items), (
         "external re-exports must not be part of the checked surface"
     )
+
+
+def test_public_api_functions_keeps_an_indirect_alias_distinct(
+    tmp_path: Path,
+) -> None:
+    """A re-export through an alias is not dropped against the root's name."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": (
+                "/// Original.\n"
+                "///\n"
+                "/// ```\n"
+                "/// demo::original();\n"
+                "/// ```\n"
+                "pub fn original() {}\n\n"
+                "pub mod api;\n"
+                "pub use api::exported;\n"
+            ),
+            "crates/demo/src/api.rs": (
+                "pub mod inner;\npub use inner::original as exported;\n"
+            ),
+            "crates/demo/src/api/inner.rs": (
+                "/// Inner, undocumented.\npub fn original() {}\n"
+            ),
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+
+    identities = sorted((item.path.name, item.name) for item in items)
+    assert identities == [("inner.rs", "original"), ("lib.rs", "original")], (
+        "the alias binding must keep the inner definition alongside the root's "
+        f"documented original: {identities}"
+    )

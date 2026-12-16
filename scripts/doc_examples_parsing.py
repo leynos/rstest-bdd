@@ -304,8 +304,11 @@ class SourceScanner:
         return True
 
     def _collect_attribute(self) -> tuple[str, str]:
-        """Return the current attribute's masked and original text, aligned.
+        """Return the leading attribute run's masked and original text.
 
+        The run continues until the bracket depth returns to zero, so an inner
+        ``]`` (as in ``stringify!([x])``) cannot end the attribute early, and
+        consecutive attributes on the same or following lines are all captured.
         Both spans are joined from the same raw lines, so masking preserving
         line lengths keeps character offsets identical between them.
 
@@ -314,9 +317,17 @@ class SourceScanner:
         tuple[str, str]
             The masked and original attribute text, offset-aligned.
         """
-        _, end = collect_until(self.masked, self.index, "]")
-        masked = _left_strip_lines(self.masked[self.index : end])
-        original = _left_strip_lines(self.lines[self.index : end])
+        start = self.index
+        depth = 0
+        end = start
+        while end < len(self.masked):
+            line = self.masked[end]
+            depth += line.count("[") - line.count("]")
+            end += 1
+            if depth <= 0:
+                break
+        masked = _left_strip_lines(self.masked[start:end])
+        original = _left_strip_lines(self.lines[start:end])
         self.index = end
         return masked, original
 

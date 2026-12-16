@@ -260,7 +260,11 @@ def _collect_reexport(
         return
     item = find_definition(crate_src, module, reexport.target.name)
     if item is not None:
-        _insert(names, reexport.target.alias or item.name, item)
+        # The public binding is the imported name (or its alias), not the
+        # definition's own name: a re-export can resolve through an alias in
+        # the re-exported module while keeping its binding distinct here.
+        binding = reexport.target.alias or reexport.target.name
+        _insert(names, binding, item)
 
 
 def _insert(

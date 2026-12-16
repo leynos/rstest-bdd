@@ -78,6 +78,37 @@ def mask_source_with_opaque_lines(text: str) -> tuple[str, OpaqueLines]:
     return "".join(chars), lines
 
 
+def mask_comments(text: str) -> str:
+    """Blank only ``//`` and ``/* ... */`` comments in *text*.
+
+    Literals are left intact, so a caller that must find string literals in an
+    attribute can skip commented lookalikes without losing the literal bytes.
+    Newlines and character offsets are preserved.
+
+    Returns
+    -------
+    str
+        *text* with comment content replaced by spaces.
+    """
+    chars = list(text)
+    lines = OpaqueLines(comment=set(), literal=set(), comment_start=set())
+    index = 0
+    while index < len(text):
+        index = _mask_comment_token(chars, text, index, lines)
+    return "".join(chars)
+
+
+def _mask_comment_token(
+    chars: list[str], text: str, index: int, lines: OpaqueLines
+) -> int:
+    """Mask a comment at *index* if present, else advance one character."""
+    if text.startswith("//", index):
+        return _mask_line_comment(chars, text, index)
+    if text.startswith("/*", index):
+        return _mask_block_comment(chars, text, index, lines)
+    return index + 1
+
+
 def _mask_token(chars: list[str], text: str, index: int, lines: OpaqueLines) -> int:
     """Mask the token at *index*, returning the index after it."""
     if text.startswith("//", index):
