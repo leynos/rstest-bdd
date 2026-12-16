@@ -14,7 +14,6 @@ use super::{
         naming::{dedupe_name, scenario_test_base_name},
     },
     ScenarioTestContext,
-    build_example_params,
     build_fixture_params,
     build_test_signature,
     resolve_effective_runtime,
@@ -22,7 +21,7 @@ use super::{
 };
 use crate::{
     codegen::scenario::ScenarioReturnKind,
-    parsing::{examples::ExampleTable, feature::ScenarioData},
+    parsing::feature::ScenarioData,
     utils::fixtures::{FixtureBindingCode, bind_wildcard_fixtures, extract_function_fixtures},
 };
 
@@ -60,20 +59,13 @@ pub(super) fn resolve_test_ident(
 pub(super) fn build_scenario_signature(
     ctx: &ScenarioTestContext<'_>,
     fn_ident: &syn::Ident,
-    examples: Option<&ExampleTable>,
 ) -> Result<ScenarioSignature, TokenStream2> {
     let fixture_params = build_fixture_params(ctx.fixtures);
-    let example_params = build_example_params(examples);
     let alias = runtime_compatibility_alias(ctx.runtime);
     // The effective harness is constant across the expansion, so it is
     // resolved once at the `scenarios!` boundary alongside its diagnostic.
     let effective_runtime = resolve_effective_runtime(ctx.runtime, alias, ctx.harness);
-    let mut sig = build_test_signature(
-        fn_ident,
-        &fixture_params,
-        &example_params,
-        effective_runtime.is_async(),
-    );
+    let mut sig = build_test_signature(fn_ident, &fixture_params, effective_runtime.is_async());
     bind_wildcard_fixtures(&mut sig).map_err(|err| err.to_compile_error())?;
     let (_args, fixture_setup) =
         extract_function_fixtures(&sig).map_err(|err| err.to_compile_error())?;

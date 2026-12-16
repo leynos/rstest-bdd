@@ -18,7 +18,7 @@ use super::{
     blank,
     generate_scenario_code,
 };
-use crate::parsing::examples::{ExampleTable, OutlineRow};
+use crate::parsing::examples::{ExampleTable, single_block_table};
 
 /// The scenario shapes whose step loops are generated separately.
 #[derive(Debug, Clone, Copy)]
@@ -40,15 +40,10 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
         Shape::Outline => (
             syn::parse_quote!(fn rendered(count: usize)),
             "I have <count> items",
-            Some(ExampleTable {
-                headers: vec!["count".to_owned()],
-                rows: vec![OutlineRow::new(
-                    vec!["1".to_owned()],
-                    Vec::new(),
-                    Some("v_1".to_owned()),
-                    "I have 1 items".to_owned(),
-                )],
-            }),
+            Some(single_block_table(
+                &["count"],
+                &[(vec!["1".to_owned()], Some("v_1"))],
+            )),
         ),
     };
     let config = ScenarioConfig {

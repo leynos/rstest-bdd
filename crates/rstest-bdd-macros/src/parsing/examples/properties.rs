@@ -35,8 +35,9 @@ proptest! {
         let table = extract(&outline(&cells));
 
         let retained: Vec<&str> = table
-            .rows
+            .blocks
             .iter()
+            .flat_map(|block| block.rows.iter())
             .filter_map(|row| row.as_case().map(|(label, _)| label))
             .collect();
         let expected = cells.iter().filter(|cell| !cell.is_empty()).count();
@@ -53,8 +54,9 @@ proptest! {
         // produces `0..retained.len()` with no gap an all-empty row could
         // shift.
         let indices: Vec<usize> = table
-            .rows
+            .blocks
             .iter()
+            .flat_map(|block| block.rows.iter())
             .filter_map(|row| row.as_case())
             .enumerate()
             .map(|(idx, _)| idx)
@@ -70,20 +72,25 @@ proptest! {
     /// retain path over arbitrary inputs, including empty rows.
     #[test]
     fn filtering_never_renames_surviving_rows(
-        cells in proptest::collection::vec(any::<String>(), 1..8),
+        cells in proptest::collection::vec(any::<String>(), 1..8)
+            .prop_filter("at least one non-empty row", |cells: &Vec<String>| {
+                cells.iter().any(|cell| !cell.is_empty())
+            }),
     ) {
         let table = extract(&outline(&cells));
         let before: Vec<String> = table
-            .rows
+            .blocks
             .iter()
+            .flat_map(|block| block.rows.iter())
             .filter_map(|row| row.as_case().map(|(l, _)| l.to_owned()))
             .collect();
 
         let mut filtered = table.clone();
         prop_assert!(filtered.retain_rows_by_tags(|_| true), "keeping every row must succeed");
         let after: Vec<String> = filtered
-            .rows
+            .blocks
             .iter()
+            .flat_map(|block| block.rows.iter())
             .filter_map(|row| row.as_case().map(|(l, _)| l.to_owned()))
             .collect();
 

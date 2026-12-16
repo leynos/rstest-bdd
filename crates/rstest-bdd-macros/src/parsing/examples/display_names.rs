@@ -6,7 +6,7 @@
 //! unknown title column.
 
 use super::{
-    super::{ExampleTable, OutlineRow},
+    super::ExampleTable,
     Block,
     Title,
     block,
@@ -18,7 +18,11 @@ use super::{
 
 /// Rendered scenario display names, in table order.
 fn display_names(table: &ExampleTable) -> Vec<&str> {
-    table.rows.iter().map(OutlineRow::display_name).collect()
+    table
+        .blocks
+        .iter()
+        .flat_map(|block| block.rows.iter().map(super::super::BlockRow::display_name))
+        .collect()
 }
 
 #[test]
@@ -105,7 +109,8 @@ fn an_undeclared_angle_bracket_token_stays_literal() {
     );
 
     // Undeclared angle-bracket text is content, not a placeholder, so it
-    // survives verbatim and the row's own column still renders.
+    // survives verbatim. The block declares `plan` but the title references
+    // only `missing`, so nothing is substituted.
     let table = extract(&scenario);
 
     assert_eq!(
