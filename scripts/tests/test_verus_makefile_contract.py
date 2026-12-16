@@ -9,6 +9,8 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration te
 import typing as typ
 from pathlib import Path
 
+import yaml
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -356,3 +358,19 @@ def test_workflow_installs_z3_at_the_pinned_solver_path() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert f"z3-install-dir: .cache/z3/{version.group(1)}" in workflow, workflow
+
+
+def test_workflow_runs_on_push_and_uploads_transcripts() -> None:
+    """D23 requires a push trigger and uploaded proof transcripts."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    triggers = yaml.safe_load(workflow)[True]
+    assert "push" in triggers, "proofs.yml must also run on push (D23)"
+    assert "upload-artifact" in workflow, (
+        "proofs.yml must upload the proof transcripts (D23)"
+    )
+    for transcript in (
+        "verus-transcript.log",
+        "verus-negative-transcript.log",
+        "verus-trust-audit-transcript.log",
+    ):
+        assert transcript in workflow, f"proofs.yml must capture {transcript}"

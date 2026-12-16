@@ -113,3 +113,36 @@ fn span_for_pattern_points_to_full_destructuring_pattern() {
         "expected span to cover at least one token"
     );
 }
+
+/// A `#[harness_context]` marker on a reference outranks the type name.
+///
+/// `&app::Harness` has an extractor-looking final segment, but the marker
+/// names an ordinary context under the reserved key, so the extractor
+/// classifier must decline and let the marker classifier accept it. A bare
+/// `Harness<Ctx>` with the marker is still an extractor misuse.
+#[test]
+fn marker_on_reference_defers_to_the_marker_classifier() {
+    let marker_ref: syn::PatType = {
+        let func = parse_fn("fn step(#[harness_context] cx: &app::Harness) {}");
+        let syn::FnArg::Typed(arg) = first_input(func) else {
+            panic!("expected a typed argument");
+        };
+        arg
+    };
+    assert!(
+        extractor_request(&marker_ref, &marker_ref.ty).is_none(),
+        "a marker on a reference must reach the marker classifier, not the extractor rejection"
+    );
+
+    let marker_bare: syn::PatType = {
+        let func = parse_fn("fn step(#[harness_context] cx: Harness<Ctx>) {}");
+        let syn::FnArg::Typed(arg) = first_input(func) else {
+            panic!("expected a typed argument");
+        };
+        arg
+    };
+    assert!(
+        extractor_request(&marker_bare, &marker_bare.ty).is_some(),
+        "a bare extractor with the marker stays an extractor misuse"
+    );
+}

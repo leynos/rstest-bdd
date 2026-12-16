@@ -259,7 +259,7 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 	$(PROJECT_PYTHON) scripts/check_gpui_mapping_table.py
 	$(PROJECT_PYTHON) scripts/check_example_imports.py
 	$(PROJECT_PYTHON) scripts/check_prelude_exports.py
-	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py
+	$(PROJECT_PYTHON) scripts/check_verus_kernel_bridge.py --repo-root .
 	$(PROJECT_PYTHON) scripts/check_serial_nextest_matrix.py
 
 # The public-API gate is deliberately outside `lint`: it needs a nightly

@@ -14,6 +14,17 @@ on:
     # Weekly, ahead of the daily mutation lane.
     - cron: "17 3 * * 1"
   workflow_dispatch:
+  push:
+    paths:
+      - "verus/**"
+      - "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
+      - "tools/verus/**"
+      - "tools/rust-prover-tools/**"
+      - "scripts/check_verus_kernel_bridge.py"
+      - "scripts/tests/test_check_verus_kernel_bridge.py"
+      - "scripts/tests/test_verus_makefile_contract.py"
+      - "Makefile"
+      - ".github/workflows/proofs.yml"
   pull_request:
     paths:
       - "verus/**"
@@ -62,8 +73,22 @@ jobs:
           # with tools/verus/VERSION; a contract test compares the two.
           z3-install-dir: .cache/z3/4.16.0
       - name: Run the Verus proof
-        run: make verus
+        run: make verus 2>&1 | tee verus-transcript.log
+        shell: bash
       - name: Reject every seeded negative control
-        run: make verus-negative
+        run: make verus-negative 2>&1 | tee verus-negative-transcript.log
+        shell: bash
       - name: Audit the proof tree for trusted items
-        run: make verus-trust-audit
+        run: make verus-trust-audit 2>&1 | tee verus-trust-audit-transcript.log
+        shell: bash
+      - name: Upload the proof transcripts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: verus-transcripts
+          path: |
+            verus-transcript.log
+            verus-negative-transcript.log
+            verus-trust-audit-transcript.log
+          if-no-files-found: warn
+          retention-days: 30
