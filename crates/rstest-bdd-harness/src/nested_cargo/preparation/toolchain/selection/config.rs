@@ -268,6 +268,10 @@ pub(super) fn child_cargo_home_with(
 }
 
 /// The error for a child home that cannot be reproduced.
+///
+/// Only the Unix rule produces it; Windows has its own message naming
+/// `USERPROFILE`.
+#[cfg(not(windows))]
 fn no_home_error() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
