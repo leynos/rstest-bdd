@@ -3127,15 +3127,21 @@ lines:
 
 The extractor lives in `crates/rstest-bdd/tests/documentation_examples/` and
 enforces the rules regionally — the regions under enforcement are a small
-explicit list of `(document, section-heading)` pairs, currently only the
-guide's "Feature file rebuild invalidation" section. Inside an enforced region
-every fence must be marked; duplicate or empty identifiers and language-less or
-unterminated fences are hard errors. The `scenarios-build-script` example is
-the recipe currently executed: the suite writes it into a fixture crate's
-`build.rs`, adds the `build` key, and proves a newly added `.feature` file is
-compiled and run by the next `cargo test`. To add a new executable example, add
-the marker + fence in an enforced region and consume it with
-`documented_example("id")` from a test.
+explicit list of `(document, section-heading)` pairs covering the guide's
+"Feature file rebuild invalidation" and "Simple mutable world" sections. Inside
+an enforced region every fence must be marked; duplicate or empty identifiers
+and language-less or unterminated fences are hard errors. The
+`scenarios-build-script` example is a build script. The suite writes it into a
+fixture crate's `build.rs`, adds the `build` key, and proves a newly added
+`.feature` file is compiled and run by the next `cargo test`. To add a new
+executable example, add the marker + fence in an enforced region and consume it
+with `documented_example("id")` from a test.
+
+The `mutable-world-scenario` test uses a separate copy of the locked rebuild
+fixture under `target/tests/documented-scenario`. Only this test writes the
+extracted fence and original feature there. The ordinary Rust test harness runs
+the generated scenario and checks the final count. Changing the scratch
+feature's expected count from three to four must then fail in the final step.
 
 ### Rust indexing results and recoverable diagnostics
 

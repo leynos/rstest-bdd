@@ -102,10 +102,16 @@ use scanner::scan_region;
 /// The regions currently under enforcement. Keep this list in sync with the
 /// documents; the loaders below enforce exactly it.
 fn enforced_regions() -> Vec<EnforcedRegion> {
-    vec![EnforcedRegion {
-        document: DocumentPath("docs/users-guide.md"),
-        section: SectionHeading("Feature file rebuild invalidation"),
-    }]
+    vec![
+        EnforcedRegion {
+            document: DocumentPath("docs/users-guide.md"),
+            section: SectionHeading("Feature file rebuild invalidation"),
+        },
+        EnforcedRegion {
+            document: DocumentPath("docs/users-guide.md"),
+            section: SectionHeading("Simple mutable world"),
+        },
+    ]
 }
 
 /// Every marked example in the enforced documents, in document order.
@@ -173,28 +179,30 @@ fn find_region_bounds(lines: &[&str], section: SectionHeading) -> Result<(usize,
     }
     fn heading_text(line: &str) -> &str { line.trim().trim_start_matches('#').trim() }
 
-    let headings: Vec<(usize, usize)> = lines
+    let (start, start_level) = lines
         .iter()
         .enumerate()
-        .filter_map(|(idx, line)| heading_level(line).map(|level| (idx, level)))
-        .collect();
-    let (start, start_level) = headings
-        .iter()
-        .copied()
-        .find(|(idx, _)| {
-            lines
-                .get(*idx)
-                .is_some_and(|line| heading_text(line) == section.as_str())
+        .find_map(|(idx, line)| {
+            let level = heading_level(line)?;
+            (heading_text(line) == section.as_str()).then_some((idx, level))
         })
         .wrap_err_with(|| format!("document has no `{}` heading to enforce", section.as_str()))?;
-    // The boundary is the next heading of the same or higher level, whatever
-    // its text.
-    let end = headings
-        .iter()
-        .skip_while(|(idx, _)| *idx <= start)
-        .find(|(_, level)| *level <= start_level)
-        .map_or(lines.len(), |(idx, _)| *idx);
-    Ok((start, end))
+
+    // Only track fences in the enforced region. Rust attributes and hidden
+    // doctest lines inside them can both start with '#'.
+    let mut fence = None;
+    for (idx, line) in lines.iter().enumerate().skip(start + 1) {
+        if let Some((delimiter, length)) = fence {
+            if is_closing_fence(line, delimiter, length) {
+                fence = None;
+            }
+        } else if heading_level(line).is_some_and(|level| level <= start_level) {
+            return Ok((start, idx));
+        } else {
+            fence = fence_delimiter(line);
+        }
+    }
+    Ok((start, lines.len()))
 }
 
 /// Whether a line opens a Markdown fence (up to three spaces, then three or

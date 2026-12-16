@@ -31,6 +31,8 @@
 
 #[path = "harness/addition.rs"]
 mod addition;
+#[path = "harness/documented_scenario.rs"]
+mod documented_scenario;
 #[path = "harness/fixtures.rs"]
 mod fixtures;
 #[path = "harness/outcome.rs"]

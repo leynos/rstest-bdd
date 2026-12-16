@@ -278,6 +278,8 @@ exactly as before; mutability is an opt‑in convenience.
 
 #### Simple mutable world
 
+<!-- tested-example: mutable-world-scenario -->
+
 ```rust,no_run
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};

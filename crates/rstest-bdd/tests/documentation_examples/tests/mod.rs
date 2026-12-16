@@ -25,6 +25,15 @@ use super::{
 
 fn lines(text: &str) -> Vec<&str> { text.lines().collect() }
 
+#[rstest]
+#[case("```")]
+#[case("~~~")]
+fn rust_attributes_and_hidden_lines_stay_inside_the_region(#[case] fence: &str) {
+    let source = format!("## World\n{fence}rust\n#[fixture]\n# hidden\n{fence}\n## Next");
+    let bounds = find_region_bounds(&lines(&source), SectionHeading("World"));
+    assert_eq!(bounds.expect("world section"), (0, 5));
+}
+
 #[test]
 fn region_runs_from_heading_to_next_same_or_higher_level() {
     let text = lines(
@@ -230,6 +239,9 @@ fn enforced_regions_list_is_what_we_think() {
         .collect();
     assert_eq!(
         regions,
-        vec![("docs/users-guide.md", "Feature file rebuild invalidation")]
+        vec![
+            ("docs/users-guide.md", "Feature file rebuild invalidation"),
+            ("docs/users-guide.md", "Simple mutable world"),
+        ]
     );
 }

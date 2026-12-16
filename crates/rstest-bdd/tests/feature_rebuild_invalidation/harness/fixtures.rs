@@ -134,6 +134,20 @@ pub(crate) fn ensure_fixture_copied() {
     );
 }
 
+/// Copy the existing locked fixture for the published-scenario experiment.
+///
+/// Only `documented_scenario` owns this scratch copy. Its extracted test and
+/// feature must never become extra inputs to the rebuild experiment.
+pub(crate) fn ensure_documented_fixture_copied() {
+    let root = shared_target_dir().join("tests/documented-scenario");
+    copy_fixture(&source_fixture_dir(), &scratch_documented_dir(), &root);
+}
+
+/// Scratch crate owned by the published-scenario documentation test.
+pub(crate) fn scratch_documented_dir() -> PathBuf {
+    shared_target_dir().join("tests/documented-scenario/fixture")
+}
+
 /// The second fixture used by Milestone 7's build-script test: bound via
 /// `scenarios!` with a declared but **uncommitted** `build.rs` (the test writes
 /// it from the extracted documentation example). Own scratch tree of its own.
