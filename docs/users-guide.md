@@ -31,7 +31,7 @@ The workspace uses the Rust 2024 edition.
 
 The 1.88 floor describes the libraries' own requirements; a consuming lockfile
 must also resolve their dependencies to releases that keep it satisfied. A
-default library build no longer reaches `cargo_metadata`, so its
+default build of `rstest-bdd-harness` no longer reaches `cargo_metadata`, so its
 `cargo-platform` requirement does not apply unless the harness's test support
 is enabled. Enabling `rstest-bdd-harness`'s `test-support` feature brings
 `cargo_metadata` back into the graph: it accepts any `cargo-platform` from

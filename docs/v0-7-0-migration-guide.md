@@ -448,8 +448,8 @@ stops `steps` before it runs. The
 
 Building `cargo-bdd` now requires Rust 1.89 because its configuration
 dependency raises the floor. The reusable library crates keep the 1.88 minimum,
-so a workspace build needs 1.89 only when it builds the binary. A default
-library build no longer reaches `cargo-platform`: the harness's
+so a workspace build needs 1.89 only when it builds the binary. A default build
+of `rstest-bdd-harness` no longer reaches `cargo-platform`: the harness's
 `cargo_metadata` dependency is optional behind its `test-support` feature. A
 workspace that enables that feature reaches `cargo-platform` through
 `cargo_metadata`; this repository's lockfile pins v0.3.2, which satisfies 1.88,
