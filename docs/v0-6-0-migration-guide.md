@@ -36,6 +36,8 @@ The remaining changes need no action:
   `request.run_async(context)`.
 - Scenario Outlines whose steps or Background carry a data table now compile on
   stable Rust.
+- Rows with every Examples cell empty are still skipped. Later rows now
+  receive their own steps, with no gaps in case indexes.
 
 ## Breaking changes
 

@@ -39,7 +39,7 @@ use helpers::{
     generate_case_attrs,
     generate_indexed_case_attrs,
     process_steps_substituted,
-    row_has_values,
+    retained_example_rows,
 };
 pub(crate) use metadata::{FeaturePath, ScenarioName};
 use runtime::{
@@ -273,10 +273,7 @@ where
         return err.into_compile_error();
     };
     let headers = ExampleHeaders::new(examples.headers.clone());
-    let all_rows_steps: Vec<_> = examples
-        .rows
-        .iter()
-        .filter(|row| row_has_values(row))
+    let all_rows_steps: Vec<_> = retained_example_rows(examples)
         .map(|row| {
             let row = ExampleRow::new(row.clone());
             process_steps_substituted(&config.steps, &headers, &row)

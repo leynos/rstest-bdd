@@ -43,7 +43,15 @@ fn cell_to_lit(value: &str) -> syn::LitStr {
 }
 
 /// Returns true when an Examples row contains at least one non-empty cell.
-pub(crate) fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
+fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
+
+/// Supply both cases and their step table in the same order. For example,
+/// an empty row followed by "alpha" gives "alpha" the hidden index zero.
+pub(super) fn retained_example_rows(
+    examples: &crate::parsing::examples::ExampleTable,
+) -> impl Iterator<Item = &Vec<String>> {
+    examples.rows.iter().filter(|row| row_has_values(row))
+}
 
 /// Returns true when any parameter uses an underscore-prefixed identifier.
 ///
@@ -128,11 +136,8 @@ fn generate_case_attrs_internal(
     examples: &crate::parsing::examples::ExampleTable,
     prepend_index: bool,
 ) -> Vec<TokenStream2> {
-    examples
-        .rows
-        .iter()
+    retained_example_rows(examples)
         .enumerate()
-        .filter(|(_, row)| row_has_values(row))
         .map(|(idx, row)| {
             let cells = row.iter().map(|v| {
                 let lit = cell_to_lit(v);
@@ -231,7 +236,7 @@ pub(crate) fn process_steps(
 
 /// Generate case attributes with a prepended case index for scenario outlines.
 ///
-/// Each `#[case(...)]` attribute includes the row index as its first argument,
+/// Each `#[case(...)]` attribute includes the retained row index first,
 /// enabling the generated test to select the correct substituted step array.
 ///
 /// # Examples
@@ -358,5 +363,29 @@ mod tests {
     #[case(parse_quote! { fn test() }, false)]
     fn detects_underscore_prefixed_params(#[case] sig: syn::Signature, #[case] expected: bool) {
         assert_eq!(has_underscore_prefixed_params(&sig), expected);
+    }
+
+    #[test]
+    fn indexed_cases_skip_empty_rows_without_gaps() {
+        let examples = crate::parsing::examples::ExampleTable {
+            headers: vec!["value".to_owned()],
+            rows: vec![
+                vec![String::new()],
+                vec!["alpha".to_owned()],
+                vec![String::new()],
+                vec!["beta".to_owned()],
+            ],
+            row_tags: vec![Vec::new(); 4],
+        };
+
+        let actual = generate_indexed_case_attrs(&examples);
+        let expected = [
+            quote!(#[case(0usize, "alpha")]),
+            quote!(#[case(1usize, "beta")]),
+        ];
+        assert_eq!(
+            actual.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            expected.map(|tokens| tokens.to_string()),
+        );
     }
 }

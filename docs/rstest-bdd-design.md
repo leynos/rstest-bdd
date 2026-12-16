@@ -437,6 +437,13 @@ fn create_users(
   to be passed to a step. This will be provided as a `String` argument to the
   step function, again mirroring `pytest-bdd`.[^11]
 
+For outlines, `retained_example_rows` supplies both case generation and the
+substituted step table. It filters all-empty rows after tag selection and
+before enumeration. Keeping it private to scenario generation preserves raw
+rows and their tags for validation and filtering. This adapts the
+[row alignment in #1074](https://github.com/leynos/rstest-bdd/pull/1074) while
+retaining v0.6's unnamed case attributes.
+
 #### 1.3.4 Filtering scenarios with tags
 
 Tags provide a convenient way to organize scenarios and control which tests

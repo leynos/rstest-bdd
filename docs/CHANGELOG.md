@@ -42,6 +42,9 @@ the v0.6.0 release.
   fails there, at run time, or as a missing step definition. Malformed Examples
   rows are still rejected at compile time. The language server's
   `example-column-missing` warning still reports such tokens.
+- Scenario Outlines now skip empty Examples rows before numbering cases.
+  Each retained case runs its own substituted steps, even after leading or
+  interior empty rows (#927, thanks to robot-head for the reproducer).
 
 ## 0.6.0
 

@@ -99,6 +99,11 @@ as `<none>`, reaches the step verbatim. Because an undeclared token is valid
 literal text, a misspelt placeholder is not a compile error; the language
 server's `example-column-missing` warning reports such tokens in the editor.
 
+Both macros skip Examples rows whose cells are all empty. Each remaining row
+generates one case in source order and supplies the values for its own steps.
+Generated tests keep their numbered names, such as `case_1` and `case_2`, so
+existing exact test filters still work.
+
 ### Example feature file
 
 ```gherkin
