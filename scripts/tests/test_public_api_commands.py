@@ -171,22 +171,6 @@ def test_invalid_toml_reports_a_parse_error(tmp_path: Path) -> None:
         read_configuration(config)
 
 
-def _write_cargo(tmp_path: Path, body: str) -> Path:
-    """Write a portable Cargo stand-in that runs *body* and return its path.
-
-    *body* is Python source run as the stand-in's program, so a case states
-    the behaviour it needs without a shell. The launcher is a ``.cmd`` file on
-    Windows and an ``sh`` script elsewhere, so every case runs on every
-    platform.
-
-    Returns
-    -------
-    Path
-        The launcher, suitable as the invocation's ``cargo``.
-    """
-    return write_cargo_stand_in(tmp_path, body)
-
-
 def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
     """Build an invocation that runs *cargo* in *tmp_path*."""
     return PublicApiInvocation(
@@ -203,7 +187,7 @@ def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
     """A matching version passes; a different one raises ToolVersionError."""
     from public_api_commands import ToolVersionError, check_tool_version
 
-    cargo = _write_cargo(tmp_path, 'print("cargo-public-api 0.53.0")\n')
+    cargo = write_cargo_stand_in(tmp_path, 'print("cargo-public-api 0.53.0")\n')
     invocation = _invocation_for(cargo, tmp_path)
     check_tool_version(invocation, "0.53.0")
     with pytest.raises(ToolVersionError, match=r"0\.52\.0 is required, found 0\.53\.0"):
@@ -214,7 +198,9 @@ def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> Non
     """The listing and diff wrappers return the tool's standard output."""
     from public_api_commands import current_listing, published_diff
 
-    cargo = _write_cargo(tmp_path, "import sys\nprint(' '.join(sys.argv[1:]))\n")
+    cargo = write_cargo_stand_in(
+        tmp_path, "import sys\nprint(' '.join(sys.argv[1:]))\n"
+    )
     invocation = _invocation_for(cargo, tmp_path)
     assert "public-api" in current_listing(invocation), "listing runs public-api"
     assert "diff 0.6.0" in published_diff(invocation), "diff names the version"
@@ -224,7 +210,7 @@ def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None
     """A non-zero exit raises CommandError carrying the status and stderr."""
     from public_api_commands import CommandError, current_listing
 
-    cargo = _write_cargo(
+    cargo = write_cargo_stand_in(
         tmp_path,
         "import sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n",
     )
