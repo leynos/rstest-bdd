@@ -322,7 +322,7 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
   callable outline fixture, because a proc-macro span derived from a parse
   stream or a call site has no stable column extent. Impact: the callable
   diagnostic now anchors on the single `attributes` identifier, and the shared
-  normaliser collapses any caret run, since underline width is a rendering
+  normalizer collapses any caret run, since underline width is a rendering
   detail rather than diagnostic content.
 - Observation: the Whitaker `macro_aware_cognitive_complexity` lint counts an
   argument passed on its own line as extra nesting. Evidence: passing
