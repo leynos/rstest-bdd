@@ -8,12 +8,12 @@ which a subprocess test would only show indirectly.
 from pathlib import Path
 
 import pytest
+from public_api_cargo_stand_in import write_cargo_stand_in
 from public_api_commands import (
     ConfigurationError,
     GateConfiguration,
     PublicApiInvocation,
 )
-from public_api_gate_support import write_cargo_stand_in
 
 
 def _invocation(

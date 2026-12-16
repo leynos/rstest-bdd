@@ -20,14 +20,8 @@ import typing as typ
 from pathlib import Path
 
 import pytest
-from public_api_gate_support import (
-    FAKE_CARGO_PROGRAM,
-    LISTING,
-    RECORDED,
-    Gate,
-    build_gate,
-    write_cargo_stand_in,
-)
+from public_api_cargo_stand_in import FAKE_CARGO_PROGRAM, write_cargo_stand_in
+from public_api_gate_support import LISTING, RECORDED, Gate, build_gate
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
