@@ -445,14 +445,14 @@ use rstest_bdd::prelude::*;
 
 Two things stay outside it. `rstest` remains a direct dependency, because
 generated code names it in the consuming crate and its version has to stay
-under your control. `#[step_library]` is reached at `rstest_bdd::step_library`:
-the facade re-exports it, but only a consumer declaring a scoped vocabulary
-needs it, so it is not a prelude item. The specialized datatable helpers
-(`RowSpec`, `HeaderSpec`, `truthy_bool`, `CachedTable`) remain in
-`rstest_bdd::datatable`. Everything else is in the prelude: `given`, `when`,
-`then`, `scenario`, `scenarios`, `ScenarioState`, `StepArgs`, `Slot`,
-`StepContext`, `StepResult`, `StepError`, and the typed data table set
-`DataTable`, `DataTableRow`, `Rows` and `DataTableError`. See
+under the consuming crate's control. `#[step_library]` is reached at
+`rstest_bdd::step_library`: the facade re-exports it, but only a consumer
+declaring a scoped vocabulary needs it, so it is not a prelude item. The
+specialized datatable helpers (`RowSpec`, `HeaderSpec`, `truthy_bool`,
+`CachedTable`) remain in `rstest_bdd::datatable`. Everything else is in the
+prelude: `given`, `when`, `then`, `scenario`, `scenarios`, `ScenarioState`,
+`StepArgs`, `Slot`, `StepContext`, `StepResult`, `StepError`, and the typed
+data table set `DataTable`, `DataTableRow`, `Rows` and `DataTableError`. See
 [the users' guide](users-guide.md#importing-rstest-bdd).
 
 ## Policy diagnostics
