@@ -316,6 +316,21 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 
 ## Surprises & discoveries
 
+- Observation: caret underline width in compile-fail snapshots is
+  platform-dependent. Evidence: Windows rendered the whole-attribute span with
+  two fewer `^` than Linux for the two Gherkin fixtures and one fewer for the
+  callable outline fixture, because a proc-macro span derived from a parse
+  stream or a call site has no stable column extent. Impact: the callable
+  diagnostic now anchors on the single `attributes` identifier, and the shared
+  normaliser collapses any caret run, since underline width is a rendering
+  detail rather than diagnostic content.
+- Observation: the Whitaker `macro_aware_cognitive_complexity` lint counts an
+  argument passed on its own line as extra nesting. Evidence: passing
+  `ident.span()` inline as a second argument to `parse_attribute_selection`
+  made the `attributes` match arm span two lines and the lint failed Linux CI.
+  Impact: the keyword span is bound once before the match so the arm stays one
+  line.
+
 - Observation: `crates/rstest-bdd/src/prelude.rs` already contains a doctest
   that expands `#[scenario]` and `scenarios!`, which is why the failure is a
   missing callable binding rather than a macro-in-doctest failure. Evidence:
