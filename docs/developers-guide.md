@@ -815,8 +815,10 @@ not apply.
 Both runner images derive from GitHub's `actions/runner-images` templates, so
 the tool inventory is close to identical, but neither ships `uv`, `sccache`, or
 `cargo-binstall`. The pinned setup actions install Rust, `uv`, and
-`cargo-binstall`; the workflow installs its own checksum-verified `sccache`;
-and the `published-gpui` job, which runs on GitHub-hosted compute, installs its
+`cargo-binstall`; the workflow installs its own `sccache` from the project's
+release archive, verifying the digest published beside it, because
+`cargo-binstall`'s signed-source path no longer serves a signature; and the
+`published-gpui` job, which runs on GitHub-hosted compute, installs its
 development libraries explicitly. The GitHub-hosted Windows image ships Git,
 Git Bash, and Chocolatey but not GNU Make, which `make publish-check` needs on
 every lane, so the Windows lane installs it before anything else. The lane
