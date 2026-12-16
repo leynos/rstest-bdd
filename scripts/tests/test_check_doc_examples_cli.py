@@ -143,20 +143,35 @@ def test_stale_allowlist_entry_exits_one(
     )
 
 
-def test_non_utf8_source_exits_one(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("relative", "diagnostic"),
+    [
+        pytest.param(
+            "crates/demo/src/lib.rs", "could not read a Rust source file", id="source"
+        ),
+        pytest.param(
+            "scripts/doc-examples-allowlist.txt",
+            "could not read the allowlist",
+            id="allowlist",
+        ),
+    ],
+)
+def test_non_utf8_file_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], relative: str, diagnostic: str
 ) -> None:
-    """A source file that is not UTF-8 fails with an actionable diagnostic."""
-    source = tmp_path / "crates" / "demo" / "src" / "lib.rs"
-    source.parent.mkdir(parents=True)
-    source.write_bytes(b"\xff\xfe")
+    """A non-UTF-8 source or allowlist fails with an actionable diagnostic."""
+    if relative.endswith("allowlist.txt"):
+        write_crate(tmp_path, DOCUMENTED_CRATE)
+    target = tmp_path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"\xff\xfe")
 
     exit_code = main(root=tmp_path)
     captured = capsys.readouterr()
 
     assert exit_code == 1, f"expected exit 1, got {exit_code}: {captured.err}"
-    assert "could not read a Rust source file" in captured.err, (
-        f"missing unreadable-source diagnostic: {captured.err}"
+    assert diagnostic in captured.err, (
+        f"missing {diagnostic!r} diagnostic: {captured.err}"
     )
 
 

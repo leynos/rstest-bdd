@@ -8,6 +8,7 @@ and collects the crate-root surface that ``check_doc_examples.py`` checks.
 
 import typing as typ
 
+from doc_examples_modules import crate_root_of, resolve_use_module
 from doc_examples_parsing import (
     CRATES_DIR,
     LIB_FILE_NAME,
@@ -17,7 +18,6 @@ from doc_examples_parsing import (
 )
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
     from pathlib import Path
 
 
@@ -34,90 +34,6 @@ class GlobAccumulator(typ.NamedTuple):
     exports: dict[str, Export]
     claimed: set[str]
     seen: set[Path]
-
-
-def module_file(directory: Path, segment: str) -> Path | None:
-    """Resolve one module segment beneath *directory* to its source file."""
-    flat = directory / f"{segment}.rs"
-    if flat.is_file():
-        return flat
-    nested = directory / segment / "mod.rs"
-    return nested if nested.is_file() else None
-
-
-def module_directory(path: Path) -> Path:
-    """Return the directory in which *path*'s child modules live."""
-    if path.stem in {"lib", "mod"}:
-        return path.parent
-    return path.parent / path.stem
-
-
-def resolve_module(current: Path, segments: cabc.Sequence[str]) -> Path | None:
-    """Resolve module *segments* relative to *current* to a source file."""
-    directory = current
-    resolved: Path | None = None
-    for segment in segments:
-        resolved = module_file(directory, segment)
-        if resolved is None:
-            return None
-        directory = module_directory(resolved)
-    return resolved
-
-
-def module_file_for_directory(directory: Path, crate_src: Path) -> Path | None:
-    """Return the source file that declares items in *directory*."""
-    if directory == crate_src:
-        return crate_src / LIB_FILE_NAME
-    nested = directory / "mod.rs"
-    if nested.is_file():
-        return nested
-    flat = directory.parent / f"{directory.name}.rs"
-    return flat if flat.is_file() else None
-
-
-def resolve_use_module(
-    crate_src: Path, source: Path, module: tuple[str, ...]
-) -> Path | None:
-    """Resolve a ``use`` path to the file that owns the named item."""
-    if not module:
-        # An unprefixed braced import resolves in the current scope.
-        return source
-    head = module[:1]
-    if head == ("crate",):
-        return _resolve_crate(crate_src, module[1:])
-    if head == ("self",):
-        return _resolve_self(source, module[1:])
-    if head == ("super",):
-        return _resolve_super(crate_src, source, module)
-    return resolve_module(module_directory(source), module)
-
-
-def _resolve_crate(crate_src: Path, remaining: tuple[str, ...]) -> Path | None:
-    """Resolve a ``crate``-rooted path, whose empty tail is ``lib.rs``."""
-    if not remaining:
-        return crate_src / LIB_FILE_NAME
-    return resolve_module(crate_src, remaining)
-
-
-def _resolve_self(source: Path, remaining: tuple[str, ...]) -> Path | None:
-    """Resolve a ``self``-rooted path, whose empty tail is *source*."""
-    if not remaining:
-        return source
-    return resolve_module(module_directory(source), remaining)
-
-
-def _resolve_super(
-    crate_src: Path, source: Path, module: tuple[str, ...]
-) -> Path | None:
-    """Resolve a ``super``-rooted path, including a bare ``super``."""
-    base = module_directory(source)
-    remaining = module
-    while remaining[:1] == ("super",):
-        base = base.parent
-        remaining = remaining[1:]
-    if not remaining:
-        return module_file_for_directory(base, crate_src)
-    return resolve_module(base, remaining)
 
 
 def find_definition(
@@ -182,17 +98,28 @@ def _reexported_item(
     seen: set[tuple[Path, str]],
 ) -> FunctionItem | None:
     """Resolve *requested_name* through one re-export, if it matches."""
-    name = reexport.target.alias or reexport.target.name
-    if reexport.is_hidden:
-        return None
-    if reexport.target.name != "*" and name != requested_name:
+    if not _reexport_matches(reexport, requested_name):
         return None
     module = resolve_use_module(crate_src, reexport.path, reexport.target.module)
     if module is None:
         return None
-    if reexport.target.name == "*":
-        return find_definition(crate_src, module, requested_name, visited=seen)
-    return find_definition(crate_src, module, reexport.target.name, visited=seen)
+    # A glob re-export forwards the requested name; a named one forwards its own.
+    forwarded = requested_name if reexport.target.name == "*" else reexport.target.name
+    return find_definition(crate_root_of(module), module, forwarded, visited=seen)
+
+
+def _reexport_matches(reexport: ReExport, requested_name: str) -> bool:
+    """Return whether *reexport* can supply *requested_name*.
+
+    Returns
+    -------
+    bool
+        ``False`` for a hidden re-export, or a named one bound to another name.
+    """
+    if reexport.is_hidden:
+        return False
+    name = reexport.target.alias or reexport.target.name
+    return reexport.target.name == "*" or name == requested_name
 
 
 def glob_functions(
@@ -256,7 +183,8 @@ def _extend_from_reexport(
 
 def _extend_glob(crate_src: Path, module: Path, state: GlobAccumulator) -> None:
     """Add every unclaimed export a glob import of *module* contributes."""
-    for export in glob_functions(crate_src, module, visited=state.seen):
+    del crate_src  # The module's own crate root governs the glob's paths.
+    for export in glob_functions(crate_root_of(module), module, visited=state.seen):
         if export.binding not in state.claimed:
             state.exports.setdefault(export.binding, export)
 
@@ -265,8 +193,9 @@ def _extend_named(
     crate_src: Path, reexport: ReExport, module: Path, state: GlobAccumulator
 ) -> None:
     """Add the single function a named re-export contributes, under its binding."""
+    del crate_src  # The module's own crate root governs the named path.
     binding = reexport.target.alias or reexport.target.name
-    item = find_definition(crate_src, module, reexport.target.name)
+    item = find_definition(crate_root_of(module), module, reexport.target.name)
     if item is not None and not item.is_hidden:
         state.exports.setdefault(binding, Export(binding=binding, item=item))
 

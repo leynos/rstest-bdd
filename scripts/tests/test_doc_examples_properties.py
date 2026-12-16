@@ -103,3 +103,25 @@ def test_parse_use_tree_expands_a_braced_tree(
     assert targets == [
         UseTarget(module=tuple(prefix), name=name, alias=None) for name in names
     ], f"braced tree flattened incorrectly: {targets}"
+
+
+@given(st.text(alphabet=st.characters(blacklist_characters="\\\n"), max_size=40))
+def test_decode_leaves_plain_text_unchanged(text: str) -> None:
+    """With no backslash, the decoder returns its input verbatim."""
+    from doc_examples_docs import _decode
+
+    assert _decode(text) == text, "a backslash-free string must decode unchanged"
+
+
+@given(st.text(max_size=40))
+def test_has_fenced_example_is_independent_of_a_leading_trailing_line(
+    text: str,
+) -> None:
+    """Adding a non-fence line outside a block does not change the verdict."""
+    from doc_examples_fences import has_fenced_example
+
+    block = (" ```rust", " code", " ```")
+    assert has_fenced_example(block) is True, "a plain block is an example"
+    assert has_fenced_example((text, *block)) == has_fenced_example(block), (
+        "a leading prose line must not change fenced-example detection"
+    )

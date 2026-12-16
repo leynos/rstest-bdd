@@ -107,7 +107,11 @@ def _check(root: Path | None) -> int:
     if not repository.is_dir():
         print(f"repository root is not a directory: {repository}", file=sys.stderr)
         return 1
-    allowlist = load_allowlist(repository)
+    try:
+        allowlist = load_allowlist(repository)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"could not read the allowlist: {error}", file=sys.stderr)
+        return 1
     try:
         items = public_api_functions(repository)
     except (OSError, UnicodeDecodeError) as error:

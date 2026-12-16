@@ -73,9 +73,11 @@ The outcome has four parts:
 ### Scope boundary
 
 The checker reads Rust source text. It does not expand macros, execute Cargo,
-or inspect generated documentation. A re-export it cannot resolve to a local
-definition is treated as external and skipped; the current cross-crate
-re-exports of procedural macros are covered where the macros are defined.
+or inspect generated documentation. It follows a re-export into a sibling
+workspace crate (`pub use rstest_bdd_harness::localization;`, then
+`pub use localization::{f};`), so in-workspace cross-crate re-exports are part
+of the checked surface. A path that resolves neither within the crate nor to a
+sibling crate's `src` is treated as external and skipped.
 
 The checker examines functions only. The instructions state the examples rule
 for function documentation, and the issue measures `pub fn` counts. A type or
