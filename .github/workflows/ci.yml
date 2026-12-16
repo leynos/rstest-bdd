@@ -34,6 +34,7 @@ jobs:
       LADING_REF: b771852411b428ff6fc779cc3a68b153a8f2439a
       BUN_VERSION: '1.2.21'
       MERMAID_CLI_VERSION: '11.9.0'
+      PUPPETEER_BROWSERS_VERSION: '2.10.10'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -413,7 +414,8 @@ jobs:
         run: |
           set -euxo pipefail
           bun install --no-progress --global "@mermaid-js/mermaid-cli@${MERMAID_CLI_VERSION}"
-          bun x @puppeteer/browsers browsers install chrome-headless-shell
+          # Puppeteer expects the subcommand immediately after the package name.
+          bun x "@puppeteer/browsers@${PUPPETEER_BROWSERS_VERSION}" install chrome-headless-shell
           mmdc --version
 
       - name: Install Nixie
