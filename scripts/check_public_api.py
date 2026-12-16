@@ -128,6 +128,19 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     return outcome.exit_code
 
 
+_HELP = {
+    "tool_version": "Pinned cargo-public-api version.",
+    "root": "Repository root the configured paths resolve against.",
+    "config": (
+        "One gate configuration; a relative path resolves against --root."
+        " Defaults to every file in tools/public-api named by CONFIGURATION_PATHS."
+    ),
+    "cargo": "Cargo executable used to dispatch the tool.",
+    "toolchain": "Rust toolchain that supplies rustdoc JSON.",
+    "update": "Record the generated surface instead of checking it.",
+}
+
+
 def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
     """
     Build the Cyclopts app and run it, mapping a usage error to status 2.
@@ -135,9 +148,8 @@ def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
     Parameters
     ----------
     argv : collections.abc.Sequence[str] | None
-        The arguments after the program name, or ``None`` to use
-        ``sys.argv``. The parameter exists so a test can drive the real parser
-        in process without replacing the process's own command line.
+        The arguments after the program name, or ``None`` for ``sys.argv``, so
+        a test can drive the real parser in process.
 
     Returns
     -------
@@ -148,47 +160,21 @@ def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
     from cyclopts import Parameter
     from cyclopts.exceptions import CycloptsError
 
-    # A usage error exits `1` by default, the status reserved for an unrecorded
-    # decision. Re-raise it instead so this entry point can report it as `2`.
-    app = cyclopts.App(
-        name="check-public-api",
-        help="Check rstest-bdd public-API changes against the recorded surface.",
-        exit_on_error=False,
-    )
-
     @dataclasses.dataclass(frozen=True, slots=True)
     class _CliOptions:
         """The command-line surface, flattened by Cyclopts from `GateOptions`."""
 
-        tool_version: typ.Annotated[
-            str, Parameter(help="Pinned cargo-public-api version.")
-        ] = DEFAULT_TOOL_VERSION
-        root: typ.Annotated[
-            Path,
-            Parameter(help="Repository root the configured paths resolve against."),
-        ] = REPOSITORY_ROOT
-        config: typ.Annotated[
-            Path | None,
-            Parameter(
-                help=(
-                    "One gate configuration; a relative path resolves against"
-                    " --root. Defaults to every file in tools/public-api named by"
-                    " CONFIGURATION_PATHS."
-                )
-            ),
-        ] = None
-        cargo: typ.Annotated[
-            str, Parameter(help="Cargo executable used to dispatch the tool.")
-        ] = "cargo"
-        toolchain: typ.Annotated[
-            str, Parameter(help="Rust toolchain that supplies rustdoc JSON.")
-        ] = DEFAULT_TOOLCHAIN
-        update: typ.Annotated[
-            bool,
-            Parameter(help="Record the generated surface instead of checking it."),
-        ] = False
+        tool_version: typ.Annotated[str, Parameter(help=_HELP["tool_version"])] = (
+            DEFAULT_TOOL_VERSION
+        )
+        root: typ.Annotated[Path, Parameter(help=_HELP["root"])] = REPOSITORY_ROOT
+        config: typ.Annotated[Path | None, Parameter(help=_HELP["config"])] = None
+        cargo: typ.Annotated[str, Parameter(help=_HELP["cargo"])] = "cargo"
+        toolchain: typ.Annotated[str, Parameter(help=_HELP["toolchain"])] = (
+            DEFAULT_TOOLCHAIN
+        )
+        update: typ.Annotated[bool, Parameter(help=_HELP["update"])] = False
 
-    @app.default
     def _cli(
         options: typ.Annotated[_CliOptions, Parameter(name="*")] | None = None,
     ) -> int:
@@ -205,11 +191,18 @@ def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
             )
         )
 
+    # A usage error exits `1` by default, the status reserved for an unrecorded
+    # decision, so `exit_on_error` is off and the error is mapped to `2` below.
+    app: cyclopts.App = cyclopts.App(
+        name="check-public-api",
+        help="Check rstest-bdd public-API changes against the recorded surface.",
+        exit_on_error=False,
+    )
+    app.default(_cli)
     try:
         return app(argv)
     except CycloptsError as error:
-        # `--help` still exits `0` inside cyclopts; only a parse failure lands
-        # here, and it is a gate error, not an unrecorded decision.
+        # `--help` exits `0` inside cyclopts; only a parse failure lands here.
         print(error, file=sys.stderr)
         return EXIT_GATE_ERROR
 
