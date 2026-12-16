@@ -1,12 +1,28 @@
-//! Property tests for the dense outline case order and label stability.
+//! Property tests for the examples-table invariants.
 //!
-//! These live apart from the example-table suite so that suite stays within the
-//! repository's 400-line module cap. The helpers here resolve through the
-//! parent test module, which owns the shared fixtures.
+//! These prove the dense case-index and label-stability properties over
+//! arbitrary cell inputs with `proptest`. The single-column outline helper they
+//! share lives here beside them.
 
+use gherkin::Scenario;
 use proptest::prelude::*;
 
-use super::{extract, outline};
+use super::{Block, block, extract, scenario_with};
+
+fn outline(cells: &[String]) -> Scenario {
+    let mut rows: Vec<Vec<String>> = vec![vec!["label".to_owned()]];
+    rows.extend(cells.iter().map(|cell| vec![cell.clone()]));
+    let borrowed: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|row| row.iter().map(String::as_str).collect())
+        .collect();
+    let row_refs: Vec<&[&str]> = borrowed.iter().map(Vec::as_slice).collect();
+    scenario_with(vec![block(&Block {
+        name: Some("Block"),
+        tags: &[],
+        rows: &row_refs,
+    })])
+}
 
 proptest! {
     /// Retained rows carry distinct labels, and the `as_case` iterator the case

@@ -38,6 +38,13 @@ pub(crate) struct CaseMetadata {
     pub(crate) tags: Vec<String>,
     /// Whether this row's own effective tags permit skipping.
     pub(crate) allow_skipped: bool,
+    /// Scenario title rendered against this row's values.
+    ///
+    /// The declaration template is substituted once per row at macro-expansion
+    /// time, so the runtime reports the concrete case name rather than the
+    /// `<placeholder>` text. Rows share one entry per generated case, so the
+    /// hidden case index selects this row's title just as it selects its tags.
+    pub(crate) display_name: String,
 }
 
 /// Shared metadata for scenario test generation.
@@ -101,7 +108,7 @@ pub(crate) struct TestTokensConfig<'a> {
 /// Configuration for generating test tokens for scenario outlines.
 #[derive(Debug)]
 pub(crate) struct OutlineTestTokensConfig<'a> {
-    /// Processed steps for each Examples row (one set per row).
+    /// Processed steps for each retained Examples row (one set per row).
     pub(crate) all_rows_steps: Vec<ProcessedStepTokens>,
     /// One `Option<u32>` token per step; substitution leaves lines unchanged,
     /// so every row shares this array.
@@ -117,8 +124,14 @@ pub(super) struct ScenarioLiterals {
     pub(super) case_policy: super::case_policy::CasePolicyLiterals,
     /// Stores the internal `feature_literal` value.
     pub(super) feature_literal: syn::LitStr,
-    /// Stores the internal `scenario_literal` value.
-    pub(super) scenario_literal: syn::LitStr,
+    /// Declaration title from the feature file, still containing any outline
+    /// template placeholders.
+    pub(super) declaration_name_literal: syn::LitStr,
+    /// Per-row rendered titles for an Examples outline.
+    ///
+    /// `None` for a regular scenario or a placeholder-free outline, where the
+    /// declaration title is already the runtime display name.
+    pub(super) display_name_literals: Option<Vec<syn::LitStr>>,
     /// Stores the internal `scenario_line_literal` value.
     pub(super) scenario_line_literal: syn::LitInt,
 }
@@ -128,7 +141,7 @@ pub(super) struct ScenarioLiterals {
 pub(crate) struct ScenarioLiteralsInput<'a> {
     /// Stores the internal `feature_path` value.
     pub(super) feature_path: &'a FeaturePath,
-    /// Stores the internal `scenario_name` value.
+    /// Declaration title of the scenario.
     pub(super) scenario_name: &'a ScenarioName,
     /// Stores the internal `scenario_line` value.
     pub(super) scenario_line: u32,

@@ -308,11 +308,17 @@ fn assert_status_and_policy(case: &CaseContext, record: &ScenarioRecord) -> bool
 }
 
 /// Assert the row value that executed matches the block the tags name.
+///
+/// The runtime name is the row's rendered title, so the provider-bearing
+/// outlines (`Check <provider>`, `Pass <provider>`, `Bypass <provider>`) arrive
+/// as e.g. `Check stable`. Match by prefix to recognize them; the
+/// placeholder-free outline renders unchanged and has no provider step, so it is
+/// skipped.
 fn assert_provider_matches(case: &CaseContext) {
-    if !matches!(
-        case.name.as_str(),
-        "Check <provider>" | "Pass <provider>" | "Bypass <provider>"
-    ) {
+    let has_provider_step = ["Check ", "Pass ", "Bypass "]
+        .iter()
+        .any(|prefix| case.name.starts_with(prefix));
+    if !has_provider_step {
         return;
     }
     let provider = lock(&LAST_PROVIDER).clone();

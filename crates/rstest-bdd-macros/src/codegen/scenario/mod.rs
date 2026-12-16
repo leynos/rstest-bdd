@@ -226,10 +226,14 @@ pub(crate) fn generate_scenario_code(
     // it keeps the regular single-test shape; otherwise the generated
     // `#[rstest]` would carry a case-index parameter with no `#[case]` to
     // bind it.
+    // The title-only repro needs no extra condition here: a scenario whose
+    // only placeholder is in the title still has Examples rows, so it already
+    // takes the outline path and renders each row's title there.
     let outline_examples = config
         .examples
         .as_ref()
         .filter(|examples| examples.cases().next().is_some());
+
     let item = match outline_examples {
         Some(examples) => assemble_outline_scenario(config, examples, metadata, ctx),
         None => assemble_regular_scenario(config, metadata, ctx),

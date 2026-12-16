@@ -2,7 +2,8 @@
 //!
 //! The suite covers the fixed naming and filtering contract with readable
 //! examples. The dense-index and label-stability invariants over arbitrary
-//! inputs live in the [`properties`] child module.
+//! inputs live in the `properties` submodule, and the rendered-title cases in
+//! `display_names`.
 
 use gherkin::{Examples, LineCol, Scenario, Span, Table};
 
@@ -115,7 +116,7 @@ fn cases_skip_all_empty_rows_without_shifting_indices() {
 }
 
 /// Build a scenario with every field empty.
-fn empty_scenario() -> Scenario {
+pub(super) fn empty_scenario() -> Scenario {
     Scenario {
         keyword: String::new(),
         name: String::new(),
@@ -128,17 +129,34 @@ fn empty_scenario() -> Scenario {
     }
 }
 
-/// Build an outline carrying only its name and no Examples blocks.
-fn scenario_outline_without_examples(name: &str) -> Scenario {
+/// A scenario title under construction.
+///
+/// Wrapping the title keeps these builders from taking bare strings, so the
+/// test module stays below `CodeScene`'s string-argument threshold and the
+/// parameter names read as the domain concept they carry.
+pub(super) struct Title<'a>(pub(super) &'a str);
+
+/// Build an outline carrying only its title and no Examples blocks.
+pub(super) fn scenario_outline_without_examples(title: &Title<'_>) -> Scenario {
     Scenario {
         keyword: "Scenario Outline".into(),
-        name: name.to_owned(),
+        name: title.0.to_owned(),
         ..empty_scenario()
     }
 }
 
+/// One Examples block: optional name, tags, and the table's string rows.
+pub(super) struct Block<'a> {
+    /// Optional `Examples:` name.
+    pub(super) name: Option<&'a str>,
+    /// Tags attached to the block.
+    pub(super) tags: &'a [&'a str],
+    /// Header row followed by data rows.
+    pub(super) rows: &'a [&'a [&'a str]],
+}
+
 /// Build a Gherkin table from string rows.
-fn table(rows: &[&[&str]]) -> Table {
+pub(super) fn table(rows: &[&[&str]]) -> Table {
     Table {
         rows: rows
             .iter()
@@ -149,21 +167,30 @@ fn table(rows: &[&[&str]]) -> Table {
     }
 }
 
-/// Build one Examples block with an optional name, tags, and rows.
-fn examples(name: Option<&str>, tags: &[&str], rows: &[&[&str]]) -> Examples {
+/// Build one unnamed, untagged Examples block.
+pub(super) fn examples(rows: &[&[&str]]) -> Examples {
+    block(&Block {
+        name: None,
+        tags: &[],
+        rows,
+    })
+}
+
+/// Build one Examples block from its name, tags, and rows.
+pub(super) fn block(spec: &Block<'_>) -> Examples {
     Examples {
         keyword: "Examples".to_owned(),
-        name: name.map(str::to_owned),
+        name: spec.name.map(str::to_owned),
         description: None,
-        table: Some(table(rows)),
-        tags: tags.iter().copied().map(str::to_owned).collect(),
+        table: Some(table(spec.rows)),
+        tags: spec.tags.iter().copied().map(str::to_owned).collect(),
         span: Span { start: 0, end: 0 },
         position: LineCol { line: 0, col: 0 },
     }
 }
 
 /// Build an outline containing the supplied Examples blocks.
-fn scenario_with(examples: Vec<Examples>) -> Scenario {
+pub(super) fn scenario_with(examples: Vec<Examples>) -> Scenario {
     Scenario {
         keyword: "Scenario Outline".into(),
         name: "outline".into(),
@@ -172,8 +199,16 @@ fn scenario_with(examples: Vec<Examples>) -> Scenario {
     }
 }
 
+/// Build an outline with the given declaration title and Examples blocks.
+pub(super) fn scenario_named(title: &Title<'_>, examples: Vec<Examples>) -> Scenario {
+    Scenario {
+        name: title.0.to_owned(),
+        ..scenario_with(examples)
+    }
+}
+
 /// Extract a table, failing the test when extraction reports an error.
-fn extract(scenario: &Scenario) -> ExampleTable {
+pub(super) fn extract(scenario: &Scenario) -> ExampleTable {
     let Ok(Some(table)) = extract_examples(scenario, &[]) else {
         panic!("outline should produce an examples table");
     };
@@ -181,7 +216,7 @@ fn extract(scenario: &Scenario) -> ExampleTable {
 }
 
 /// The case label of every row, with `None` for all-empty rows.
-fn labels(table: &ExampleTable) -> Vec<Option<&str>> {
+pub(super) fn labels(table: &ExampleTable) -> Vec<Option<&str>> {
     table
         .rows
         .iter()
@@ -228,7 +263,7 @@ fn rule_tags_merge_into_examples_row_tags() {
 
 #[test]
 fn missing_examples_error_includes_scenario_name() {
-    let scenario = scenario_outline_without_examples("outline without examples");
+    let scenario = scenario_outline_without_examples(&Title("outline without examples"));
 
     let tokens = get_first_examples_table(&scenario).expect_err("expected missing examples error");
 
@@ -246,13 +281,21 @@ fn missing_examples_error_includes_scenario_name() {
 #[test]
 fn labels_retained_rows_across_blocks_and_skips_empty_rows() {
     let scenario = scenario_with(vec![
-        examples(
-            Some("Alpha"),
-            &[],
-            &[&["label"], &["basic"], &[""], &["pro"]],
-        ),
-        examples(Some("Repeated"), &["@slow"], &[&["label"], &["same"]]),
-        examples(Some("Repeated"), &["@fast"], &[&["label"], &["same"]]),
+        block(&Block {
+            name: Some("Alpha"),
+            tags: &[],
+            rows: &[&["label"], &["basic"], &[""], &["pro"]],
+        }),
+        block(&Block {
+            name: Some("Repeated"),
+            tags: &["@slow"],
+            rows: &[&["label"], &["same"]],
+        }),
+        block(&Block {
+            name: Some("Repeated"),
+            tags: &["@fast"],
+            rows: &[&["label"], &["same"]],
+        }),
     ]);
 
     let table = extract(&scenario);
@@ -273,8 +316,16 @@ fn labels_retained_rows_across_blocks_and_skips_empty_rows() {
 #[test]
 fn tag_filter_keeps_the_surviving_rows_label() {
     let scenario = scenario_with(vec![
-        examples(Some("Repeated"), &["@slow"], &[&["label"], &["same"]]),
-        examples(Some("Repeated"), &["@fast"], &[&["label"], &["same"]]),
+        block(&Block {
+            name: Some("Repeated"),
+            tags: &["@slow"],
+            rows: &[&["label"], &["same"]],
+        }),
+        block(&Block {
+            name: Some("Repeated"),
+            tags: &["@fast"],
+            rows: &[&["label"], &["same"]],
+        }),
     ]);
     let mut table = extract(&scenario);
     let filter = TagExpression::parse("@fast").expect("tag expression should parse");
@@ -292,11 +343,11 @@ fn tag_filter_keeps_the_surviving_rows_label() {
 
 #[test]
 fn tag_filter_preserves_the_table_when_nothing_matches() {
-    let scenario = scenario_with(vec![examples(
-        Some("Only"),
-        &["@fast"],
-        &[&["label"], &["same"]],
-    )]);
+    let scenario = scenario_with(vec![block(&Block {
+        name: Some("Only"),
+        tags: &["@fast"],
+        rows: &[&["label"], &["same"]],
+    })]);
     let mut table = extract(&scenario);
     assert!(
         !table.retain_rows_by_tags(|_| false),
@@ -312,7 +363,11 @@ fn tag_filter_preserves_the_table_when_nothing_matches() {
 /// Extract an outline whose single block has `rows` and return the validation
 /// diagnostic.
 fn width_error(rows: &[&[&str]]) -> String {
-    let scenario = scenario_with(vec![examples(Some("Data"), &[], rows)]);
+    let scenario = scenario_with(vec![block(&Block {
+        name: Some("Data"),
+        tags: &[],
+        rows,
+    })]);
     let Err(error) = extract_examples(&scenario, &[]) else {
         panic!("row width mismatch should fail extraction");
     };
@@ -339,17 +394,6 @@ fn reports_extra_column_with_source_row_number() {
     );
 }
 
-/// Build a single-block, single-column outline from `cells`.
-fn outline(cells: &[String]) -> Scenario {
-    let mut rows: Vec<Vec<String>> = vec![vec!["label".to_owned()]];
-    rows.extend(cells.iter().map(|cell| vec![cell.clone()]));
-    let borrowed: Vec<Vec<&str>> = rows
-        .iter()
-        .map(|row| row.iter().map(String::as_str).collect())
-        .collect();
-    let row_refs: Vec<&[&str]> = borrowed.iter().map(Vec::as_slice).collect();
-    scenario_with(vec![examples(Some("Block"), &[], &row_refs)])
-}
-
-#[path = "tests/properties.rs"]
 mod properties;
+
+mod display_names;

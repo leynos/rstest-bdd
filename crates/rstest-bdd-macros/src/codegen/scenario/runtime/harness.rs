@@ -17,6 +17,7 @@ use quote::quote;
 
 use super::{
     components::generate_precondition_prelude,
+    generate_scenario_name_binding,
     generators::generate_scenario_guard_instance,
     types::{CodeComponents, ScenarioLiterals, ScenarioTokenInputs, TokenAssemblyContext},
 };
@@ -31,10 +32,13 @@ fn generate_metadata_constants(
 ) -> TokenStream2 {
     // Deliberately exhaustive (no `..` rest): a future field addition to
     // `ScenarioLiterals` must be a hard error here, not a silent omission
-    // (ExecPlan Milestone 6).
+    // (ExecPlan Milestone 6). The case policy and the display-name literals
+    // are emitted by their own bindings elsewhere, so the unused fields are
+    // bound with a leading underscore.
     let ScenarioLiterals {
         feature_literal,
-        scenario_literal,
+        declaration_name_literal: _declaration_name_literal,
+        display_name_literals: _display_name_literals,
         scenario_line_literal,
         case_policy: _case_policy,
     } = literals;
@@ -47,7 +51,6 @@ fn generate_metadata_constants(
 
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         #policy_items
 
@@ -154,7 +157,7 @@ fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
     quote! {
         let __rstest_bdd_harness_metadata = #harness_crate::ScenarioMetadata::new(
             __RSTEST_BDD_FEATURE_PATH,
-            __RSTEST_BDD_SCENARIO_NAME,
+            __rstest_bdd_scenario_name,
             __RSTEST_BDD_SCENARIO_LINE,
             #harness_tags_expr,
         );
@@ -184,7 +187,7 @@ fn generate_harness_invocation(params: HarnessInvocation<'_>) -> TokenStream2 {
         )
         .unwrap_or_else(|err| {
             let feature_path = __RSTEST_BDD_FEATURE_PATH;
-            let scenario_name = __RSTEST_BDD_SCENARIO_NAME;
+            let scenario_name = __rstest_bdd_scenario_name;
             let harness_type = std::any::type_name::<#harness_path>();
             let err = err.with_scenario_context(feature_path, scenario_name);
             #harness_crate::tracing::error!(
@@ -231,6 +234,7 @@ pub(super) fn assemble_test_tokens_with_harness(
     };
 
     let constants = generate_metadata_constants(literals, components, &policy.items);
+    let name_binding = generate_scenario_name_binding(literals);
     let closure_body = generate_runner_closure_body(RunnerClosureParams {
         case_bindings: &policy.bindings,
         tags_expr: &policy.tags_expr,
@@ -257,6 +261,7 @@ pub(super) fn assemble_test_tokens_with_harness(
     quote! {
         #constants
 
+        #name_binding
         #precondition_prelude
 
         #invocation

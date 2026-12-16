@@ -3,9 +3,6 @@ use super::{
     test_attrs::{TestAttrPolicy, generate_test_attrs, generate_test_attrs_with_boundary},
     *,
 };
-// The outline assembler owns substitution now, so its helper is imported here
-// rather than arriving through `super::*`.
-use crate::codegen::scenario::helpers::process_steps_substituted;
 use crate::parsing::feature::ParsedStep;
 
 /// Parse a `syn::Path` from a string literal.

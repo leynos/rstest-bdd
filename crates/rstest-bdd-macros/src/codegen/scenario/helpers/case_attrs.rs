@@ -69,7 +69,12 @@ mod tests {
                 .iter()
                 .copied()
                 .map(|(cell, name)| {
-                    OutlineRow::new(vec![cell.to_owned()], Vec::new(), name.map(str::to_owned))
+                    OutlineRow::new(
+                        vec![cell.to_owned()],
+                        Vec::new(),
+                        name.map(str::to_owned),
+                        cell.to_owned(),
+                    )
                 })
                 .collect(),
         }

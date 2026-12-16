@@ -14,6 +14,7 @@ use super::{
 };
 use crate::codegen::scenario::ScenarioReturnKind;
 
+mod name_binding;
 mod support;
 
 use support::*;

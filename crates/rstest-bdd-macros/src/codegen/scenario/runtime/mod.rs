@@ -6,12 +6,13 @@ mod components;
 mod driver;
 mod generators;
 mod harness;
+mod literals;
 #[cfg(test)]
 mod tests;
 mod types;
 
 use body::{BlockPlacement, wrap_scenario_block};
-use case_policy::{CasePolicyLiterals, generate_case_policy};
+use case_policy::generate_case_policy;
 use components::{
     ComponentConfig,
     generate_code_components,
@@ -20,6 +21,7 @@ use components::{
 };
 use generators::generate_scenario_guard_instance;
 use harness::{HarnessAssemblyPaths, assemble_test_tokens_with_harness};
+use literals::{create_scenario_literals, generate_scenario_name_binding};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 pub(crate) use types::{
@@ -48,6 +50,10 @@ pub(crate) trait ScenarioTestConfig {
     fn metadata(&self) -> &ScenarioMetadata<'_>;
 
     /// Extracts the common scenario metadata fields.
+    ///
+    /// The per-row display names are drawn from the same `cases` array that
+    /// carries each row's tags and skip policy, so the rendered titles and the
+    /// reporting metadata cannot disagree about which row ran.
     fn literals_input(&self) -> ScenarioLiteralsInput<'_> { self.metadata().literals_input() }
 
     /// Returns the test function block.
@@ -121,48 +127,6 @@ where
     }
 }
 
-/// Convert one tag list into string literals for generated tokens.
-fn tag_literals(tags: &[String]) -> Vec<syn::LitStr> {
-    tags.iter()
-        .map(|tag| syn::LitStr::new(tag, proc_macro2::Span::call_site()))
-        .collect()
-}
-
-/// Convert scenario metadata into literals embedded in generated test tokens.
-///
-/// A scenario with Examples carries one tag set and skip decision per row; one
-/// without carries a single shared pair.
-fn create_scenario_literals(input: ScenarioLiteralsInput<'_>) -> ScenarioLiterals {
-    let feature_literal =
-        syn::LitStr::new(input.feature_path.as_str(), proc_macro2::Span::call_site());
-    let scenario_literal =
-        syn::LitStr::new(input.scenario_name.as_str(), proc_macro2::Span::call_site());
-    let scenario_line_literal = syn::LitInt::new(
-        &input.scenario_line.to_string(),
-        proc_macro2::Span::call_site(),
-    );
-    let case_policy = input.cases.map_or_else(
-        || CasePolicyLiterals::Shared {
-            tag_literals: tag_literals(input.tags),
-            allow_literal: syn::LitBool::new(input.allow_skipped, proc_macro2::Span::call_site()),
-        },
-        |cases| CasePolicyLiterals::PerCase {
-            tag_literals: cases.iter().map(|case| tag_literals(&case.tags)).collect(),
-            allow_literals: cases
-                .iter()
-                .map(|case| syn::LitBool::new(case.allow_skipped, proc_macro2::Span::call_site()))
-                .collect(),
-        },
-    );
-
-    ScenarioLiterals {
-        case_policy,
-        feature_literal,
-        scenario_literal,
-        scenario_line_literal,
-    }
-}
-
 /// Assemble a generated test without harness delegation.
 fn assemble_test_tokens(
     inputs: ScenarioTokenInputs<'_>,
@@ -176,10 +140,12 @@ fn assemble_test_tokens(
         ctx_postlude,
         block,
     } = context;
+    let name_binding = generate_scenario_name_binding(literals);
     let ScenarioLiterals {
         case_policy: _case_policy,
         feature_literal,
-        scenario_literal,
+        declaration_name_literal: _declaration_name_literal,
+        display_name_literals: _display_name_literals,
         scenario_line_literal,
     } = literals;
 
@@ -202,13 +168,13 @@ fn assemble_test_tokens(
 
     quote! {
         const __RSTEST_BDD_FEATURE_PATH: &str = #feature_literal;
-        const __RSTEST_BDD_SCENARIO_NAME: &str = #scenario_literal;
         const __RSTEST_BDD_SCENARIO_LINE: u32 = #scenario_line_literal;
         #policy_items
         #step_executor
         #skip_extractor
         #scenario_guard
 
+        #name_binding
         #policy_bindings
         #precondition_prelude
         #(#ctx_prelude)*
