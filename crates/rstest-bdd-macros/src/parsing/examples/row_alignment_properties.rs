@@ -203,7 +203,12 @@ fn assert_row_payload(
         #[cfg(feature = "compile-time-validation")]
         span: Span::call_site(),
     };
-    let headers = ExampleHeaders::new(table.headers.clone());
+    let Some((block, _)) = table.cases_with_headers().nth(index) else {
+        return Err(TestCaseError::fail(format!(
+            "case {index} should resolve to an Examples block"
+        )));
+    };
+    let headers = ExampleHeaders::new(block.headers.clone());
     let cells = vec![row.label.clone(), row.value.clone()];
     let examples = ExampleRow::new(cells.clone());
     let processed = process_steps_substituted(std::slice::from_ref(&step), &headers, &examples);
@@ -224,7 +229,7 @@ fn assert_row_payload(
     );
     let expected_pairs = format!("label = {:?}, value = {:?}", row.label, row.value);
     prop_assert_eq!(
-        format_example_pairs(&table.headers, &cells),
+        format_example_pairs(&block.headers, &cells),
         expected_pairs,
         "case {} example pairs must describe the same row",
         index
@@ -243,7 +248,13 @@ proptest! {
         let table = build_generated_table(&blocks, filter.as_deref());
         let expected = expected_retained_rows(&blocks, filter.as_deref());
         let headers = vec!["label".to_owned(), "value".to_owned()];
-        prop_assert_eq!(&table.headers, &headers, "generated headers must match");
+        for block in &table.blocks {
+            prop_assert_eq!(
+                &block.headers,
+                &headers,
+                "generated headers must match on every block"
+            );
+        }
         let named: Vec<(Vec<String>, Vec<String>, String)> = table
             .cases_with_names()
             .map(|(cells, tags, display_name)| {

@@ -141,47 +141,6 @@ mod column_tests {
     }
 }
 
-/// Extracts and validates the headers from the first Examples table.
-pub(crate) fn extract_and_validate_headers(
-    table: &gherkin::Table,
-) -> Result<Vec<String>, TokenStream> {
-    let first = table.rows.first().ok_or_else(|| {
-        error_to_tokens(&syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "Examples table must have at least one row",
-        ))
-    })?;
-    Ok(first.clone())
-}
-
-/// Checks that all Examples tables use the same headers.
-pub(crate) fn validate_header_consistency(
-    scenario: &gherkin::Scenario,
-    expected_headers: &[String],
-) -> Result<(), TokenStream> {
-    for ex in scenario.examples.iter().skip(1) {
-        let table = ex.table.as_ref().ok_or_else(|| {
-            error_to_tokens(&syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "Examples table missing rows",
-            ))
-        })?;
-        let headers = table.rows.first().ok_or_else(|| {
-            error_to_tokens(&syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "Examples table must have at least one row",
-            ))
-        })?;
-        if headers != expected_headers {
-            return Err(error_to_tokens(&syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "All Examples tables must have the same headers",
-            )));
-        }
-    }
-    Ok(())
-}
-
 /// Validate one Examples data row's width against the header width.
 ///
 /// `row_number` is the one-based, header-inclusive source row number used in

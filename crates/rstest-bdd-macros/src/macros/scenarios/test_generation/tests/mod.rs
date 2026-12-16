@@ -14,7 +14,6 @@ use super::{
         runtime_compatibility_alias,
     },
     ScenarioTestContext,
-    build_example_params,
     build_fixture_params,
     build_lint_attributes,
     build_test_signature,
@@ -23,10 +22,7 @@ use super::{
     resolve_fixture_error_type,
     resolve_harness_path,
 };
-use crate::{
-    codegen::SharedPolicyDiagnostics,
-    parsing::{examples::ExampleTable, feature::ScenarioData},
-};
+use crate::{codegen::SharedPolicyDiagnostics, parsing::feature::ScenarioData};
 
 mod naming;
 
@@ -85,37 +81,6 @@ macro_rules! make_fixture_spec {
     }};
 }
 
-/// Assert fixture parameters precede example parameters in a generated
-/// signature, returning the rendered signature for further checks.
-///
-/// A macro rather than a helper function so that panic line numbers point at
-/// the calling test.
-macro_rules! assert_fixtures_before_examples {
-    ($is_async:expr) => {{
-    let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
-    let fixture_params: Vec<TokenStream2> = vec![quote!(world: TestWorld)];
-    let example_params: Vec<TokenStream2> = vec![
-        quote!(#[case] col1: &'static str),
-        quote!(#[case] col2: &'static str),
-    ];
-
-    let sig = build_test_signature(&fn_ident, &fixture_params, &example_params, $is_async);
-    let sig_str = sig_to_string(&sig);
-
-    let Some(world_pos) = sig_str.find("world") else {
-        panic!("should contain world: {sig_str}");
-    };
-    let Some(col1_pos) = sig_str.find("col1") else {
-        panic!("should contain col1: {sig_str}");
-    };
-    assert!(
-        world_pos < col1_pos,
-        "fixture 'world' should appear before example 'col1'"
-    );
-    sig_str
-    }};
-}
-
 fn sig_to_string(sig: &syn::Signature) -> String { quote!(#sig).to_string() }
 
 #[test]
@@ -164,7 +129,7 @@ fn build_lint_attributes_multiple_fixtures_still_produces_single_attribute() {
 fn build_test_signature_no_fixtures_no_examples(#[case] case: (bool, &str)) {
     let (is_async, expected) = case;
     let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
-    let sig = build_test_signature(&fn_ident, &[], &[], is_async);
+    let sig = build_test_signature(&fn_ident, &[], is_async);
     assert_eq!(sig_to_string(&sig), expected);
 }
 
@@ -176,39 +141,12 @@ fn build_test_signature_fixtures_only(#[case] case: (bool, &str)) {
     let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
     let fixture_params: Vec<TokenStream2> = vec![quote!(f1: T1), quote!(f2: T2)];
 
-    let sig = build_test_signature(&fn_ident, &fixture_params, &[], is_async);
+    let sig = build_test_signature(&fn_ident, &fixture_params, is_async);
     let sig_str = sig_to_string(&sig);
 
     assert!(sig_str.starts_with(prefix), "should start with {prefix}");
     assert!(sig_str.contains("f1 : T1"), "should contain f1: T1");
     assert!(sig_str.contains("f2 : T2"), "should contain f2: T2");
-}
-
-#[test]
-fn build_test_signature_examples_only() {
-    let fn_ident = syn::Ident::new("test_name", proc_macro2::Span::call_site());
-    let example_params: Vec<TokenStream2> = vec![
-        quote!(#[case] col1: &'static str),
-        quote!(#[case] col2: &'static str),
-    ];
-
-    let sig = build_test_signature(&fn_ident, &[], &example_params, false);
-    let sig_str = sig_to_string(&sig);
-
-    assert!(sig_str.contains("# [case]"), "should contain #[case]");
-    assert!(sig_str.contains("col1"), "should contain col1");
-    assert!(sig_str.contains("col2"), "should contain col2");
-}
-
-#[test]
-fn build_test_signature_fixtures_then_examples() {
-    assert_fixtures_before_examples!(false);
-}
-
-#[test]
-fn build_test_signature_async_fixtures_then_examples() {
-    let sig_str = assert_fixtures_before_examples!(true);
-    assert!(sig_str.starts_with("async fn"), "should be async fn");
 }
 
 #[test]
@@ -359,7 +297,7 @@ fn runtime_harness_signature_pipeline(#[case] case: RuntimePipelineCase) {
 
     // And: the generated test signature starts with expected prefix
     let fn_ident = syn::Ident::new("test_scenario", proc_macro2::Span::call_site());
-    let sig = build_test_signature(&fn_ident, &[], &[], effective_runtime.is_async());
+    let sig = build_test_signature(&fn_ident, &[], effective_runtime.is_async());
     let sig_str = sig_to_string(&sig);
     assert!(
         sig_str.starts_with(expected_sig_prefix),
@@ -375,19 +313,4 @@ fn scenario_facts() -> crate::codegen::ScenarioFacts {
         is_async: false,
         attributes: crate::codegen::UserAttributes::default(),
     }
-}
-
-#[test]
-fn an_empty_examples_table_contributes_no_case_parameters() {
-    let examples = ExampleTable {
-        headers: vec!["num".to_owned()],
-        rows: Vec::new(),
-    };
-
-    let params = build_example_params(Some(&examples));
-
-    assert!(
-        params.is_empty(),
-        "a table with no surviving rows must not add case parameters",
-    );
 }

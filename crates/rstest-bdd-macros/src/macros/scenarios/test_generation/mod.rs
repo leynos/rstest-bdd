@@ -9,7 +9,7 @@ mod signature;
 use std::{collections::HashSet, path::Path};
 
 use proc_macro2::TokenStream as TokenStream2;
-use quote::{format_ident, quote};
+use quote::quote;
 
 use self::signature::{ScenarioSignature, build_scenario_signature, resolve_test_ident};
 use super::macro_args::{FixtureSpec, RuntimeCompatibilityAlias, RuntimeMode};
@@ -25,9 +25,9 @@ use crate::{
         },
     },
     macros::scenario::paths::render_feature_path,
-    parsing::{examples::ExampleTable, feature::ScenarioData, tags::TagExpression},
+    parsing::{feature::ScenarioData, tags::TagExpression},
     return_classifier::{ReturnKind, classify_return_type},
-    utils::{ident::sanitize_ident, result_type::try_extract_result_error_type},
+    utils::result_type::try_extract_result_error_type,
 };
 
 /// Context for generating a scenario test, capturing the feature file stem,
@@ -148,44 +148,22 @@ fn build_fixture_params(fixtures: &[FixtureSpec]) -> Vec<TokenStream2> {
         .collect()
 }
 
-/// Builds example parameters for scenario outline test functions.
-fn build_example_params(examples: Option<&ExampleTable>) -> Vec<TokenStream2> {
-    // A table with no surviving rows generates no cases, so it contributes no
-    // case parameters either.
-    examples
-        .filter(|ex| ex.cases().next().is_some())
-        .map_or_else(Vec::new, |ex| {
-            ex.headers
-                .iter()
-                .map(|h| {
-                    let param_ident = format_ident!("{}", sanitize_ident(h));
-                    quote! { #[case] #param_ident: &'static str }
-                })
-                .collect()
-        })
-}
-
-/// Combines fixture and example parameters into a single token stream.
-fn combine_params(
-    fixture_params: &[TokenStream2],
-    example_params: &[TokenStream2],
-) -> TokenStream2 {
-    match (fixture_params.is_empty(), example_params.is_empty()) {
-        (true, true) => quote! {},
-        (true, false) => quote! { #(#example_params),* },
-        (false, true) => quote! { #(#fixture_params),* },
-        (false, false) => quote! { #(#fixture_params,)* #(#example_params),* },
-    }
+/// Combines fixture parameters into a single token stream.
+///
+/// `scenarios!` synthesizes no header-derived parameters: the generated body
+/// never consumes example values directly. Outlines still gain the hidden
+/// case-index parameter inside code generation, so each row remains a test.
+fn combine_params(fixture_params: &[TokenStream2]) -> TokenStream2 {
+    quote! { #(#fixture_params),* }
 }
 
 /// Builds the test function signature from fixture and example parameters.
 fn build_test_signature(
     fn_ident: &syn::Ident,
     fixture_params: &[TokenStream2],
-    example_params: &[TokenStream2],
     is_async: bool,
 ) -> syn::Signature {
-    let params = combine_params(fixture_params, example_params);
+    let params = combine_params(fixture_params);
     if is_async {
         syn::parse_quote! { async fn #fn_ident(#params) }
     } else {
@@ -296,7 +274,7 @@ pub(super) fn generate_scenario_test(
         return_kind,
         fixture_setup,
         effective_runtime,
-    } = match build_scenario_signature(ctx, &fn_ident, examples.as_ref()) {
+    } = match build_scenario_signature(ctx, &fn_ident) {
         Ok(signature) => signature,
         Err(error) => return error,
     };

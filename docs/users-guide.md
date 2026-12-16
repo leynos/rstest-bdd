@@ -112,6 +112,27 @@ and data table cells is replaced by the value in the matching `Examples`
 column. Values are inserted once and never rescanned, so a value that itself
 looks like a placeholder, such as `<none>`, reaches the step verbatim.
 
+Each `Examples:` block is its own table, with its own header row. A block may
+reorder columns, or add a column that no step uses, without affecting a sibling
+block: a placeholder resolves by header name within the block that produced the
+row. An unused column therefore does not change step substitution.
+
+For a handwritten `#[scenario]`, case values reach the Rust test by parameter
+name. The generated `#[case(...)]` cells follow the signature's declaration
+order, not the block's column order, so a block listing `count` after `item`
+still binds a signature that declares `count` first. Every emitting block must
+declare each column a parameter requests; a column declared by only some blocks
+must not have a matching parameter. Underscore-prefixed parameter names bind
+after stripping one underscore. `scenarios!` synthesizes no header-derived
+parameters: it emits one test per data row, and the row's index selects that
+row's substituted steps at runtime.
+
+An `Examples:` block with no table, or with only a header row, contributes no
+cases and does not suppress a populated sibling block, whatever its position.
+An outline whose blocks produce no cases at all is rejected with a diagnostic
+that names the scenario. A data row whose width disagrees with its own block's
+header remains a compile-time error.
+
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
 bullet after `Then` resolves to the same step definition as a `Then` step.

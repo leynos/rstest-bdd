@@ -189,6 +189,19 @@ parameterization capabilities. The `#[scenario]` macro will detect a
 `Scenario Outline` and generate code equivalent to a standard `rstest`
 parameterized test using multiple `#[case]` attributes.[^9]
 
+Each `Examples:` block is an independent source of cases, mirroring the
+Cucumber Pickle compiler: the block's own header row names its variable cells,
+and a scenario may declare several blocks whose headers differ. Lowering
+therefore keeps the blocks intact, each with its own headers, tags, and rows,
+rather than merging them into one header vector. A row substitutes placeholders
+by header name within its own block, so reordered columns and columns no step
+uses behave as they do in Cucumber. Case attributes for a handwritten
+`#[scenario]` follow the Rust signature's declaration order, resolved by
+parameter name; a parameter that requests a column must find it in every block
+that emits a case. A tableless or header-only block emits no cases but does not
+suppress populated siblings. Autodiscovered `scenarios!` tests synthesize no
+header-derived parameters and still emit one test per data row.
+
 Each retained Examples row is emitted in rstest's named case form, so the
 generated test name identifies the row: the label is the sanitized first cell,
 prefixed with the Examples block name when present. Labels are allocated before
