@@ -103,6 +103,27 @@ def test_matching_paren_returns_none_for_unbalanced_input() -> None:
     assert _matching_paren("plain", 0) is None, "no opening parenthesis exists"
 
 
+@given(body=st.text(alphabet="abc", max_size=20))
+def test_group_body_rejects_a_generated_unclosed_brace(body: str) -> None:
+    """Opening a group without closing it yields ``None``.
+
+    The body has no closing brace of its own, so the only ``}`` would be one
+    the strategy did not generate; a parser that returned an unterminated body
+    would fail here.
+    """
+    assert group_body("{" + body) is None, (
+        "an opening brace with no closing brace is unbalanced"
+    )
+
+
+@given(body=st.text(alphabet="abc", max_size=20))
+def test_matching_paren_rejects_a_generated_unclosed_paren(body: str) -> None:
+    """Opening a parenthesis without closing it yields ``None``."""
+    assert _matching_paren("(" + body, 0) is None, (
+        "an opening parenthesis with no closing parenthesis is unbalanced"
+    )
+
+
 def test_matching_paren_skips_nested_groups() -> None:
     """A nested pair does not end the outer pair early."""
     assert _matching_paren("(a(b)c)", 0) == 6, (

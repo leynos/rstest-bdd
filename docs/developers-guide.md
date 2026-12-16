@@ -5163,8 +5163,8 @@ workspace test code. Apply its
 immediately above `#[fixture]`. It emits the allowance only for that fixture
 and pairs it with Clippy's conditional `allow_attributes` expectation.
 
-The example crates are the exception: they are source that users copy, and the
-helper crate is unpublished, so a copy would fail with
+The example crates are the exception: their source code is copied by users, and
+the helper crate is unpublished, so a copy would fail with
 `E0433: cannot find module or crate rstest_bdd_test_macros in this scope`.
 Examples therefore write every fixture body as statements that end in the
 returned value, so the generated block is never a bare expression block. No
