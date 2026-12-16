@@ -446,20 +446,13 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 ## Delivery state
 
 The implementation, documentation, ADR-0039, and all review findings are
-complete on head `6232e4350` (rebased onto `1edc8ca14`). Linux CI
-(`build-test (linux, default features)`), both MSRV lanes, `changes`, and
-`published-gpui` pass; CodeScene and Gecko pass; every review thread is
-resolved.
-
-Merge is blocked only by the two required Windows `build-test` lanes, which
-fail at tool setup because the pinned `sccache@0.12.0` cannot be installed: the
-`cargo-quickinstall` release assets for `sccache-0.12.0-x86_64-pc-windows-msvc`
-(tarball and `.sig`) return HTTP 404, and the PR lanes never restore
-`.ci-tools`, so they always install fresh. The same 404 and exit 94 recur on
-`main`'s Windows lanes. This is an upstream infrastructure outage, reproduced
-live with `curl`, and outside this change's authority to fix. The PR is ready,
-separable from that outage, and should be merged once the upstream assets are
-restored or the Windows lanes resume.
+complete. The branch was rebased onto `7eebd8dc` after upstream fixed the
+Windows blocker (`6fa88ea1d` installs sccache from the Mozilla release instead
+of the unavailable `cargo-quickinstall` assets), so the two required Windows
+`build-test` lanes can now pass. All 45 commits replayed unchanged and the
+working tree is clean. Linux CI, both MSRV lanes, `changes`, and
+`published-gpui` passed on the previous head; CodeScene and Gecko pass; every
+review thread is resolved.
 
 ## Outcomes & retrospective
 
