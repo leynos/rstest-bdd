@@ -23,6 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use camino::Utf8PathBuf;
 use rstest_bdd_harness::nested_cargo::run_bounded_with_timeout;
 
 /// Names the role this copy of the test binary should take.
@@ -44,12 +45,14 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Upper bound on how long a successful leader's call may take to return.
 ///
 /// The runner drains a successful child's output until EOF or `DRAIN_GRACE`
-/// (2 s) after the exit, so a completed call returns within that grace plus
-/// process-startup and scheduling margin. This ceiling keeps the test honest
-/// about the drain bound instead of accepting any return below the 30 s
-/// descendant lifetime: a mutant that raised the grace to tens of seconds
-/// would fail here. It is deliberately far below `HELPER_LIFETIME` and the
-/// killed-child `KILL_BOUND`, either of which a hang would approach.
+/// after the exit, applying that grace to stdout and stderr separately, so a
+/// lingering descendant can delay the call by up to two grace periods (about
+/// four seconds) plus process-startup and scheduling margin. The 10 s ceiling
+/// keeps the test honest about that bound instead of accepting any return
+/// below the 30 s descendant lifetime: a mutant that raised the grace into the
+/// tens of seconds would fail here. It is deliberately far below
+/// [`DRAINED_DESCENDANT_LIFETIME`] and the killed-child [`KILL_BOUND`], either
+/// of which a hang would approach.
 const DRAIN_RETURN_BOUND: Duration = Duration::from_secs(10);
 /// How long the helper and its descendant would live if nothing killed them.
 const HELPER_LIFETIME: Duration = Duration::from_secs(120);
@@ -90,8 +93,15 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
     let descendant = parse_pid(&message, "descendant=")
         .expect("the descendant's pid must be captured before the kill");
     let survivors = wait_until_stopped(leader, descendant, STOP_BOUND)?;
+    // Capture the survivors before any cleanup: a cleanup step that killed a
+    // straggler would otherwise hide the very regression this test exists to
+    // catch. The result is asserted first, then the run is tidied.
+    let stopped = survivors.is_empty();
+    if !stopped {
+        let _ = stop_process(descendant);
+    }
     assert!(
-        survivors.is_empty(),
+        stopped,
         "the timed-out tree must stop both processes; still running: {survivors:?}\n{message}"
     );
     Ok(())
@@ -117,35 +127,42 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
         ))
     })?;
     let elapsed = started.elapsed();
-    let captured = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let descendant = parse_pid(&captured, "descendant=")
-        .expect("the helper's descendant pid must be captured before the exit");
+    // Keep the streams separate: a collector that dropped one stream's text
+    // would still pass a merged-buffer assertion, so each is checked against
+    // its own field.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let descendant = parse_pid(&stdout, "descendant=")
+        .expect("the helper's descendant pid must be captured on stdout before the exit");
     let descendant_still_running = !probe::process_has_stopped(descendant)?;
     // Stop the descendant before asserting, so a failing assertion below still
     // leaves no 30 s process behind on the runner.
     let cleaned = stop_process(descendant);
     assert!(
         output.status.success(),
-        "the leader's success status must survive the lingering descendant: {:?}\n{captured}",
-        output.status
+        "the leader's success status must survive the lingering descendant: {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        stdout,
+        stderr
     );
     assert!(
-        captured.contains("finished"),
-        "output written before the exit must be captured: {captured:?}"
+        stdout.contains("finished-stdout"),
+        "stdout written before the exit must be captured: {stdout:?}"
+    );
+    assert!(
+        stderr.contains("finished-stderr"),
+        "stderr written before the exit must be captured: {stderr:?}"
     );
     assert!(
         elapsed < DRAIN_RETURN_BOUND,
-        "the call must return after the drain grace period, not when the descendant exits: \
-         {elapsed:?}"
+        "the call must return after the drain grace period, not when the descendant exits: {elapsed:?}"
     );
     assert!(
         descendant_still_running,
-        "the descendant must outlive the leader for this test to prove anything; \
-         it had already stopped. Cleanup result: {cleaned:?}"
+        concat!(
+            "the descendant must outlive the leader for this test to prove anything; ",
+            "it had already stopped. Cleanup result: {cleaned:?}"
+        )
     );
     cleaned?;
     Ok(())
@@ -175,12 +192,22 @@ fn descendant_helper() -> io::Result<()> {
     write_line(&format!("descendant={}", descendant.id()))?;
     if role == OsStr::new(SUCCESS_LEADER_ROLE) {
         // Exit without waiting: the descendant keeps the inherited pipes open.
+        // A distinct marker per stream lets the test prove each pipe was
+        // captured independently rather than through one merged buffer.
         drop(descendant);
-        write_line("finished")?;
+        write_line("finished-stdout")?;
+        write_err_line("finished-stderr")?;
         return Ok(());
     }
     let _status = descendant.wait()?;
     Ok(())
+}
+
+/// Write one line to standard error and flush it before the next step.
+fn write_err_line(line: &str) -> io::Result<()> {
+    let mut stderr = io::stderr();
+    writeln!(stderr, "{line}")?;
+    stderr.flush()
 }
 
 /// Run the helper test in a fresh copy of this binary, as `role`.
@@ -197,7 +224,7 @@ fn helper_command(role: &str) -> io::Result<Command> {
             "--nocapture",
         ])
         .env(ROLE_VARIABLE, role)
-        .env("LLVM_PROFILE_FILE", fixture_profile_pattern());
+        .env("LLVM_PROFILE_FILE", fixture_profile_pattern()?);
     if role == SUCCESS_LEADER_ROLE {
         // The descendant the leader leaves behind lives briefly, so a failed
         // success-path assertion cannot strand a long process on the runner.
@@ -209,12 +236,17 @@ fn helper_command(role: &str) -> io::Result<Command> {
 /// A per-process coverage pattern outside the workspace.
 ///
 /// `%p` keeps the leader and the descendant in distinct files; the parent's
-/// pid keeps concurrent test runs apart.
-fn fixture_profile_pattern() -> std::path::PathBuf {
-    env::temp_dir().join(format!(
-        "rstest-bdd-tree-kill-{}-%p.profraw",
-        std::process::id()
-    ))
+/// pid keeps concurrent test runs apart. It is a [`Utf8PathBuf`] so a
+/// non-UTF-8 temporary directory (possible on some hosts) surfaces as an error
+/// through `helper_command` rather than being lossily mangled.
+fn fixture_profile_pattern() -> io::Result<Utf8PathBuf> {
+    let name = format!("rstest-bdd-tree-kill-{}-%p.profraw", std::process::id());
+    let base = Utf8PathBuf::try_from(env::temp_dir()).map_err(|error| {
+        io::Error::other(format!(
+            "the temporary directory is not valid UTF-8 for the coverage pattern: {error}"
+        ))
+    })?;
+    Ok(base.join(name))
 }
 
 /// The name libtest filters on: the binary's crate segment is not part of it.
@@ -290,6 +322,15 @@ fn wait_until_stopped(leader: u32, descendant: u32, budget: Duration) -> io::Res
     reason = "Win32 process liveness has no safe wrapper in this tree; the calls are confined to this probe"
 )]
 mod probe {
+    //! Win32 process liveness and termination for the tree-kill tests.
+    //!
+    //! The tests must observe whether a process this test binary did not spawn
+    //! has exited, and end the one lingering descendant a successful leader
+    //! leaves behind. `std` offers neither for a process it does not own, and
+    //! shelling out to `tasklist` would depend on the runner's locale, so this
+    //! module wraps the two `kernel32` calls it needs and owns every handle it
+    //! opens. The `unsafe` in here is deliberately confined to this module.
+
     use std::{
         ffi::c_void,
         io,

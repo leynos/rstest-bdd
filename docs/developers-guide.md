@@ -3206,8 +3206,10 @@ empties. Three mechanisms keep those facts apart.
   leader for at most `REAP_BOUND`.
 - Output collection has a separate bound, `DRAIN_GRACE`, described under
   [a bound must bound its own bookkeeping](#a-bound-must-bound-its-own-bookkeeping).
-  A descendant that keeps a pipe write end open delays the call by that grace
-  period and no longer.
+  The grace is applied to each stream independently: stdout and stderr are
+  collected one after the other, each against its own deadline. A descendant
+  that keeps one pipe write end open can therefore delay the call by up to two
+  grace periods (about four seconds), not one, and no longer.
 
 Completion never depends on the Windows job-notification drain.
 `Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
