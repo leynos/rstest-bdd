@@ -1,11 +1,10 @@
 //! Tests for example table extraction, naming, and tag filtering.
 //!
 //! The suite covers the fixed naming and filtering contract with readable
-//! examples, then proves the dense-index and label-stability invariants over
-//! arbitrary inputs with `proptest`.
+//! examples. The dense-index and label-stability invariants over arbitrary
+//! inputs live in the [`properties`] child module.
 
 use gherkin::{Examples, LineCol, Scenario, Span, Table};
-use proptest::prelude::*;
 
 use super::{ExampleTable, extract_examples, get_first_examples_table};
 use crate::parsing::tags::TagExpression;
@@ -352,73 +351,5 @@ fn outline(cells: &[String]) -> Scenario {
     scenario_with(vec![examples(Some("Block"), &[], &row_refs)])
 }
 
-proptest! {
-    /// Retained rows carry distinct labels, and the `as_case` iterator the case
-    /// attributes and the step array both enumerate is dense: its indices run
-    /// `0..retained` with no gaps, whatever the empty-row pattern.
-    #[test]
-    fn retained_rows_are_dense_and_uniquely_labelled(
-        cells in proptest::collection::vec(any::<String>(), 0..10),
-    ) {
-        let table = extract(&outline(&cells));
-
-        let retained: Vec<&str> = table
-            .rows
-            .iter()
-            .filter_map(|row| row.as_case().map(|(label, _)| label))
-            .collect();
-        let expected = cells.iter().filter(|cell| !cell.is_empty()).count();
-        prop_assert_eq!(
-            retained.len(),
-            expected,
-            "every non-empty row, and only those, must generate a case",
-        );
-        let mut seen = std::collections::HashSet::new();
-        for label in &retained {
-            prop_assert!(seen.insert(*label), "duplicate label {:?} in {:?}", label, retained);
-        }
-        // Dense indices: enumerating the same iterator the emitter uses
-        // produces `0..retained.len()` with no gap an all-empty row could
-        // shift.
-        let indices: Vec<usize> = table
-            .rows
-            .iter()
-            .filter_map(|row| row.as_case())
-            .enumerate()
-            .map(|(idx, _)| idx)
-            .collect();
-        prop_assert_eq!(indices, (0..retained.len()).collect::<Vec<_>>());
-    }
-
-    /// The tag-filter machinery never renames a row it retains: keeping every
-    /// row leaves each allocated label unchanged.
-    ///
-    /// A drop-a-row filter is covered separately by
-    /// `tag_filter_keeps_the_surviving_rows_label`; this property exercises the
-    /// retain path over arbitrary inputs, including empty rows.
-    #[test]
-    fn filtering_never_renames_surviving_rows(
-        cells in proptest::collection::vec(any::<String>(), 1..8),
-    ) {
-        let table = extract(&outline(&cells));
-        let before: Vec<String> = table
-            .rows
-            .iter()
-            .filter_map(|row| row.as_case().map(|(l, _)| l.to_owned()))
-            .collect();
-
-        let mut filtered = table.clone();
-        prop_assert!(filtered.retain_rows_by_tags(|_| true), "keeping every row must succeed");
-        let after: Vec<String> = filtered
-            .rows
-            .iter()
-            .filter_map(|row| row.as_case().map(|(l, _)| l.to_owned()))
-            .collect();
-
-        prop_assert_eq!(
-            &after,
-            &before,
-            "retaining every row must not rename any allocated label",
-        );
-    }
-}
+#[path = "tests/properties.rs"]
+mod properties;
