@@ -1,9 +1,9 @@
 //! Tokenizes tag expressions into keywords, parentheses, and tag identifiers.
 //!
 //! The lexer accepts tags that already include the leading `@` and supports
-//! alphanumeric, underscore, and hyphen characters. Keywords are case
-//! insensitive so teams can write expressions like `@fast Or not @wip` without
-//! surprises. The emitted [`Token`] stream feeds the recursive-descent parser.
+//! ASCII letters, digits, underscores, hyphens, colons, and full stops.
+//! Keywords are case insensitive, as in `@fast Or not @wip`.
+//! The emitted [`Token`] stream feeds the recursive-descent parser.
 
 use super::ast::TagExprError;
 
@@ -181,4 +181,6 @@ impl<'a> Lexer<'a> {
 }
 
 /// Return whether a character may occur in a tag identifier.
-fn is_tag_char(ch: char) -> bool { ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') }
+fn is_tag_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | ':' | '.')
+}

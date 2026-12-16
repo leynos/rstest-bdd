@@ -42,6 +42,8 @@ The remaining changes need no action:
   stable Rust.
 - Rows with every Examples cell empty are still skipped. Later rows now
   receive their own steps, with no gaps in case indexes.
+- Tag filters accept `@stage:draft` and `@v1.2` with the same exact matching
+  and operator precedence as other tags.
 
 ## Breaking changes
 

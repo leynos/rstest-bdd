@@ -899,8 +899,11 @@ feature, the matched scenario, and—when dealing with `Scenario Outline`—the
 `Examples:` block that produced each generated row. Expressions support the
 operators `and`, `or`, and `not` (case-insensitive) and respect the precedence
 `not` > `and` > `or`; parentheses may be used to override this ordering. Tags
-include the leading `@`. When the filter is combined with `index` or `name`,
-the macro emits a compile error if the selected scenario does not satisfy the
+include the leading `@` followed by one or more ASCII letters, digits,
+underscores, hyphens, colons, or full stops. Matching is exact and
+case-sensitive. For example, `@stage:draft and @v1.2` excludes `@v1.20` when
+`@v1.2` is absent. When the filter is combined with `index` or `name`, the
+macro emits a compile error if the selected scenario does not satisfy the
 expression.
 
 ### Harness adapter and attribute policy

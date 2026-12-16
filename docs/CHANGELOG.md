@@ -48,6 +48,8 @@ the v0.6.0 release.
 - Scenario Outlines now skip empty Examples rows before numbering cases.
   Each retained case runs its own substituted steps, even after leading or
   interior empty rows (#927, thanks to robot-head for the reproducer).
+- Tag filters accept colons and full stops. For example, `@stage:draft` and
+  `@v1.2` match exact scenario and Examples tags (#929, thanks to robot-head).
 
 ## 0.6.0
 

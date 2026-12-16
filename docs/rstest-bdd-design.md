@@ -482,7 +482,7 @@ and lacks the `@wip` tag.
 Grammar and semantics:
 
 - Tokens:
-- Tags are identifiers prefixed with `@` and match `[A-Za-z0-9_-]+`.
+- Tags are identifiers prefixed with `@` and match `[A-Za-z0-9_.:-]+`.
   - Operators: `and`, `or`, `not`.
   - Parentheses `(` `)` group sub-expressions.
 - Precedence: `not` > `and` > `or`. Parentheses override precedence.
