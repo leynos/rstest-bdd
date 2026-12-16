@@ -146,50 +146,66 @@ enum Outcome {
     Failed(io::Error),
 }
 
-/// Run one drain step and warn **once** per failure transition.
+/// Failure bookkeeping for the Windows job-notification drain.
 ///
-/// `drain` is injectable so the policy can be unit-tested on every platform:
-/// the Windows tree-kill builder passes a closure over
-/// `Spawned::drain_job_notifications`, and the platform with no job queue
-/// passes [`no_drain`]. Logging only when `was_failing` is false keeps a
-/// persistent drain error from filling the log at the poll interval (every
-/// 50 ms); the next success re-arms the warning. The error is still discarded
-/// here on purpose: a bookkeeping failure must not end a healthy build.
-fn drain_step<D>(drain: D, was_failing: &mut bool)
-where
-    D: FnOnce() -> io::Result<()>,
-{
-    if let Err(err) = drain() {
-        if !*was_failing {
-            tracing::warn!(
-                error = %err,
-                "nested cargo could not drain its job notifications; continuing to poll"
-            );
-            *was_failing = true;
+/// The drain is a Windows-only side effect, so this type exists only for the
+/// build that has a job-notification queue to consume, plus the test build
+/// that exercises the policy on any platform. A drain failure is bookkeeping,
+/// not a child failure: it never ends the wait, and it is reported **once per
+/// failure transition** rather than on every 50 ms poll. Compiling the type
+/// only where it is used keeps the other builds free of a no-op drain and of
+/// the always-`Ok` shim that would otherwise be needed to fill the slot.
+#[cfg(any(all(windows, feature = "nested-cargo-process-tree"), test))]
+struct DrainState {
+    /// Whether the previous drain attempt failed, so a repeat can stay quiet
+    /// and the next success can re-arm the warning.
+    was_failing: bool,
+}
+
+#[cfg(any(all(windows, feature = "nested-cargo-process-tree"), test))]
+impl DrainState {
+    /// Start with no recorded failure, so the first failure warns.
+    const fn new() -> Self { Self { was_failing: false } }
+
+    /// Run one drain step, warning once per failure transition.
+    ///
+    /// `drain` is injectable so the policy can be unit-tested on every
+    /// platform: the Windows tree-kill build passes a closure over
+    /// `Spawned::drain_job_notifications`. The error is discarded here on
+    /// purpose: a bookkeeping failure must not end a healthy build.
+    fn step<D>(&mut self, drain: D)
+    where
+        D: FnOnce() -> io::Result<()>,
+    {
+        if let Err(err) = drain() {
+            if !self.was_failing {
+                tracing::warn!(
+                    error = %err,
+                    "nested cargo could not drain its job notifications; continuing to poll"
+                );
+                self.was_failing = true;
+            }
+        } else {
+            self.was_failing = false;
         }
-    } else {
-        *was_failing = false;
     }
 }
 
-/// A drain that can never fail, for a platform with no job-notification queue.
-fn no_drain() -> io::Result<()> { Ok(()) }
-
 /// Poll the child until it exits, the deadline passes, or waiting fails.
 ///
-/// Each iteration runs [`drain_step`] before asking the leader whether it has
-/// exited. The drain closure is chosen per build: the Windows tree-kill build
-/// drains its job-notification queue, and every other build uses [`no_drain`].
-/// A drain failure is reported once per failure transition and the wait
-/// continues.
+/// On the Windows tree-kill build each iteration drains the job-notification
+/// queue before asking the leader whether it has exited; every other build has
+/// no queue and skips the step entirely. A drain failure is reported once per
+/// failure transition and the wait continues.
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
-    let mut drain_failing = false;
+    // The state is only read on the Windows tree-kill build; on every other
+    // build it has no consumer, so it is not created there at all.
+    #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
+    let mut drain_state = DrainState::new();
     loop {
         #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
-        drain_step(|| child.drain_job_notifications(), &mut drain_failing);
-        #[cfg(not(all(windows, feature = "nested-cargo-process-tree")))]
-        drain_step(no_drain, &mut drain_failing);
+        drain_state.step(|| child.drain_job_notifications());
         match child.try_wait() {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {

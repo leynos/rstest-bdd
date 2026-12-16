@@ -285,6 +285,18 @@ lines are additions minus deletions.
   `process-wrap`'s `wrap_child`, unreachable from a caller. The plan records
   the source evidence and uses the native Windows lane as compatibility
   evidence. Date/Author: 2026-12-08, agent.
+- D6. Decision: model the drain's failure bookkeeping as a small `DrainState`
+  type compiled only for the Windows tree-kill build and for tests, rather than
+  a free `drain_step` function plus a no-op `no_drain` closure to fill the
+  non-Windows arm. Rationale: the first form put an always-`Ok` function in the
+  tree solely to satisfy a generic slot. Clippy rejects that as
+  `unnecessary_wraps` on Linux, and the same function is dead code on the
+  Windows build, so the hosted Linux Lint and Windows build-test lanes both
+  failed on it. Gating the type and its `step` method to the builds that read
+  them removes the shim, the dead code, and the two failures without a lint
+  exception. The dispatch separates by `cfg` on the type and call site, so no
+  unused item reaches a build that does not use it. Date/Author: 2026-12-16,
+  agent, after the hosted build-test lanes flagged it.
 
 ## Outcomes & retrospective
 
@@ -808,3 +820,8 @@ liveness, promote it then, not speculatively.
   hashes and pending claims. No requirement or obligation changed; the new test
   discharges `INV-LEADER-COMPLETION` on Windows rather than leaving it to the
   Unix-only test.
+- 2026-12-16: rebased onto `origin/main`, and after the hosted build-test lanes
+  failed, replaced the `drain_step`/`no_drain` pair with a `DrainState` type
+  gated to the builds that read it (decision D6). The change removes an
+  always-`Ok` shim that tripped Clippy's `unnecessary_wraps` on Linux and was
+  dead code on Windows; no guarantee or test intent changed.
