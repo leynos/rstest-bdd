@@ -466,9 +466,11 @@ Existing documentation entry points are `docs/users-guide.md`,
 so the published function binding itself runs.
 
 The inspected base revision is `d170154dbfb81804b3832fd1f18bd2640bd32ae2`.
-Focused commands use the stable toolchain from `rust-toolchain.toml` unless a
-Make target selects another. Repository gates are `make check-fmt`, `make lint`,
-`make test`, `make markdownlint`, and `make nixie`.
+Focused commands use the pinned nightly `nightly-2026-12-03` from
+`rust-toolchain.toml` for builds, tests, and Clippy, unless a Make target
+selects another; formatting uses the separate `FMT_TOOLCHAIN`. Repository gates
+are `make check-fmt`, `make lint`, `make test`, `make markdownlint`, and
+`make nixie`.
 
 ## Conformance basis
 

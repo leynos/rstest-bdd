@@ -7,41 +7,42 @@ use super::{reject_outline, validate_attributes, validate_signature};
 use crate::macros::scenario::args::AttributeSelection;
 
 /// Parse a function signature for one validation case.
-fn signature(source: &str) -> syn::Signature {
-    let item: syn::ItemFn = syn::parse_str(source).expect("test source must be a function");
-    item.sig
+fn signature(source: &str) -> syn::Result<syn::Signature> {
+    syn::parse_str::<syn::ItemFn>(source).map(|item| item.sig)
 }
 
 /// Parse function attributes for one validation case.
-fn attributes(source: &str) -> Vec<syn::Attribute> {
-    let item: syn::ItemFn = syn::parse_str(source).expect("test source must be a function");
-    item.attrs
+fn attributes(source: &str) -> syn::Result<Vec<syn::Attribute>> {
+    syn::parse_str::<syn::ItemFn>(source).map(|item| item.attrs)
 }
 
 #[test]
-fn accepts_a_synchronous_parameterless_signature() {
-    validate_signature(&signature("fn example() {}"))
-        .expect("a plain synchronous function must be callable");
+fn accepts_a_synchronous_parameterless_signature() -> syn::Result<()> {
+    validate_signature(&signature("fn example() {}")?)
 }
 
 #[rstest]
 #[case("async fn example() {}", "async")]
 #[case("fn example(value: u32) {}", "parameters")]
 #[case("fn example(rstest_bdd_harness_context: u32) {}", "parameters")]
-fn rejects_signatures_that_cannot_be_called_directly(#[case] source: &str, #[case] expected: &str) {
-    let error = validate_signature(&signature(source))
+fn rejects_signatures_that_cannot_be_called_directly(
+    #[case] source: &str,
+    #[case] expected: &str,
+) -> syn::Result<()> {
+    let error = validate_signature(&signature(source)?)
         .expect_err("the signature must be rejected in callable mode");
     assert!(
         error.to_string().contains(expected),
         "the diagnostic must mention `{expected}`: {error}"
     );
+    Ok(())
 }
 
 #[test]
-fn accepts_ordinary_source_attributes() {
+fn accepts_ordinary_source_attributes() -> syn::Result<()> {
     let attrs =
-        attributes("#[cfg(feature = \"example\")]\n#[doc = \"An example.\"]\nfn example() {}");
-    validate_attributes(&attrs).expect("cfg and doc must be preserved");
+        attributes("#[cfg(feature = \"example\")]\n#[doc = \"An example.\"]\nfn example() {}")?;
+    validate_attributes(&attrs)
 }
 
 #[rstest]
@@ -55,14 +56,15 @@ fn accepts_ordinary_source_attributes() {
 #[case("#[case(1)]\nfn example() {}")]
 #[case("#[should_panic]\nfn example() {}")]
 #[case("#[ignore]\nfn example() {}")]
-fn rejects_test_wrapper_attributes(#[case] source: &str) {
-    let attrs = attributes(source);
+fn rejects_test_wrapper_attributes(#[case] source: &str) -> syn::Result<()> {
+    let attrs = attributes(source)?;
     let error = validate_attributes(&attrs)
         .expect_err("a test-wrapper attribute must be rejected in callable mode");
     assert!(
         error.to_string().contains("turns it into a test"),
         "the diagnostic must explain the conflict: {error}"
     );
+    Ok(())
 }
 
 #[test]

@@ -321,6 +321,7 @@ fn a_manifest_failure_suppresses_a_would_be_warning() {
         harness: None,
         attributes: None,
         rstest: crate::codegen::RstestResolution::read(default_resolver()),
+        needs_rstest: true,
         state: Some(state),
     };
     assert!(

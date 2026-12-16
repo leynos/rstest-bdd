@@ -87,8 +87,14 @@ fn parses_harness_and_attributes_together() {
         attributes = my::Policy
     ))
     .expect("scenario args should parse");
-    assert!(args.harness.is_some());
-    assert!(args.attributes.policy_path().is_some());
+    assert!(
+        args.harness.is_some(),
+        "the harness argument must be present"
+    );
+    assert!(
+        args.attributes.policy_path().is_some(),
+        "the explicit attribute policy must be present"
+    );
 }
 
 #[test]
@@ -104,8 +110,14 @@ fn parses_harness_with_all_other_arguments() {
     assert_eq!(args.path.value(), "test.feature");
     assert!(args.selector.is_some());
     assert!(args.tag_filter.is_some());
-    assert!(args.harness.is_some());
-    assert!(args.attributes.policy_path().is_some());
+    assert!(
+        args.harness.is_some(),
+        "the harness argument must be present"
+    );
+    assert!(
+        args.attributes.policy_path().is_some(),
+        "the explicit attribute policy must be present"
+    );
 }
 
 #[test]
@@ -113,7 +125,10 @@ fn defaults_harness_and_attributes_to_absent() {
     let args =
         parse_scenario_args(quote!(path = "test.feature")).expect("scenario args should parse");
     assert!(args.harness.is_none());
-    assert!(matches!(args.attributes, AttributeSelection::Omitted));
+    assert!(
+        matches!(args.attributes, AttributeSelection::Omitted),
+        "an omitted argument must produce `AttributeSelection::Omitted`"
+    );
     assert!(
         args.skip_unless.is_none(),
         "skip_unless must default to None when the argument is absent",

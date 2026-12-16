@@ -72,6 +72,10 @@ pub(crate) struct SharedPolicyDiagnostics {
     pub(crate) attributes: Option<HarnessApiResolution>,
     /// Cargo's answer about the consumer's `rstest` dependency.
     rstest: RstestResolution,
+    /// Whether generated code references `rstest`, so a missing dependency is
+    /// an error. Callable emission emits no `rstest` attribute, so it clears
+    /// this to avoid rejecting a buildable callable scenario.
+    needs_rstest: bool,
     /// Classified slots, spans, and findings; absent for an API-only value.
     state: Option<DiagnosticState>,
 }
@@ -154,6 +158,7 @@ impl SharedPolicyDiagnostics {
             harness: harness.map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
             rstest: RstestResolution::read(resolver),
+            needs_rstest: true,
             state: None,
         }
     }
@@ -197,6 +202,7 @@ impl SharedPolicyDiagnostics {
                 .map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
             rstest,
+            needs_rstest: true,
             state: Some(DiagnosticState {
                 inputs,
                 manifest_error,
@@ -231,6 +237,7 @@ impl SharedPolicyDiagnostics {
     /// still changes which API types are generated against.
     #[must_use]
     pub(crate) fn without_attribute_inference(mut self) -> Self {
+        self.needs_rstest = false;
         if let Some(state) = self.state.as_mut() {
             state.findings.missing_attribute_policy = false;
             state.findings.conflicting_frameworks = None;
@@ -272,7 +279,11 @@ impl SharedPolicyDiagnostics {
     /// owns no user-facing error even when Cargo could not name `rstest`.
     pub(crate) fn policy_errors(&self) -> Option<TokenStream2> {
         self.state.as_ref()?;
-        render::rstest_error(&self.rstest).or_else(|| self.state.as_ref().and_then(render::errors))
+        let rstest = self
+            .needs_rstest
+            .then(|| render::rstest_error(&self.rstest))
+            .flatten();
+        rstest.or_else(|| self.state.as_ref().and_then(render::errors))
     }
 
     /// The warning tokens this boundary owns. Pure.

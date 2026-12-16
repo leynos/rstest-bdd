@@ -49,6 +49,7 @@ fn callable_emission_drops_attribute_inference_findings() {
         harness: None,
         attributes: None,
         rstest: crate::codegen::RstestResolution::read(default_resolver()),
+        needs_rstest: true,
         state: Some(state),
     }
     .without_attribute_inference();
@@ -70,11 +71,36 @@ fn ordinary_emission_keeps_attribute_inference_findings() {
         harness: None,
         attributes: None,
         rstest: crate::codegen::RstestResolution::read(default_resolver()),
+        needs_rstest: true,
         state: Some(inference_state()),
     };
 
     assert!(
         diagnostics.findings().missing_attribute_policy,
         "the suppression must be opt-in, not a change to diagnose"
+    );
+}
+
+#[test]
+fn callable_emission_suppresses_the_missing_rstest_error() {
+    // A callable expansion emits no `rstest` attribute, so a consumer without
+    // a direct `rstest` dependency must still build. `without_attribute_inference`
+    // clears the flag that gates the E003 error.
+    let diagnostics = SharedPolicyDiagnostics {
+        harness: None,
+        attributes: None,
+        rstest: crate::codegen::RstestResolution::Missing,
+        needs_rstest: true,
+        state: Some(inference_state()),
+    };
+    assert!(
+        diagnostics.errors().is_some(),
+        "an ordinary expansion must still report the missing `rstest` dependency"
+    );
+
+    let callable = diagnostics.without_attribute_inference();
+    assert!(
+        callable.errors().is_none(),
+        "a callable expansion must not report a missing `rstest` dependency it never uses"
     );
 }

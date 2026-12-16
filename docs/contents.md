@@ -196,7 +196,6 @@
 - [ADR 0038: match declared Examples headers in outlines][adr-0038] records
   substituting only declared Examples headers, preserving other angle-bracket
   text, and retiring the default missing-column diagnostic.
-||||||| parent of b87ff4ab1 (Document callable scenario emission for doctests)
 - [ADR 0039: callable scenario emission for doctests][adr-0039] records
   the `attributes = []` opt-in, its synchronous parameterless row-free
   contract, and the diagnostic suppression that keeps the claim honest.
