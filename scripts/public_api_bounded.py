@@ -88,35 +88,54 @@ def terminate_tree(process: subprocess.Popen[str]) -> None:
         still has a member.
     """
     if os.name != "posix":
-        if process.returncode is None:
-            process.kill()
-            _reap(process)
-        return
-    group = process.pid
+        failure = _kill_direct_child(process)
+    elif process.returncode is not None:
+        failure = _reaped_leader_failure(process.pid)
+    else:
+        failure = _end_group(process)
+    if failure is not None:
+        raise TreeSurvivedError(failure)
+
+
+def _kill_direct_child(process: subprocess.Popen[str]) -> str | None:
+    """Kill and reap the direct child, reporting a reap failure."""
     if process.returncode is not None:
-        if not _group_exited(group):
-            msg = (
-                f"process {group} was already reaped and its group still has a "
-                "member; the group cannot be signalled once its id may be reused"
-            )
-            raise TreeSurvivedError(msg)
-        return
+        return None
+    process.kill()
+    return _reap(process)
+
+
+def _reaped_leader_failure(group: int) -> str | None:
+    """Return why a reaped leader's group cannot be left as it is."""
+    if _group_exited(group):
+        return None
+    return (
+        f"process {group} was already reaped and its group still has a "
+        "member; the group cannot be signalled once its id may be reused"
+    )
+
+
+def _end_group(process: subprocess.Popen[str]) -> str | None:
+    """Signal an unreaped leader's group, reporting a surviving group."""
+    group = process.pid
     os.killpg(group, signal.SIGTERM)
-    _await_leader_exit(process.pid)
+    _await_leader_exit(group)
     os.killpg(group, signal.SIGKILL)
-    _reap(process)
+    failure = _reap(process)
+    if failure is not None:
+        return failure
     if not _group_exited(group):
-        msg = f"process group {group} still has a member after SIGKILL"
-        raise TreeSurvivedError(msg)
+        return f"process group {group} still has a member after SIGKILL"
+    return None
 
 
-def _reap(process: subprocess.Popen[str]) -> None:
+def _reap(process: subprocess.Popen[str]) -> str | None:
     """Reap *process* within the grace period, or report that it survived."""
     try:
         process.wait(timeout=REAP_SECONDS)
-    except subprocess.TimeoutExpired as error:
-        msg = f"process {process.pid} did not exit after SIGKILL"
-        raise TreeSurvivedError(msg) from error
+    except subprocess.TimeoutExpired:
+        return f"process {process.pid} did not exit after SIGKILL"
+    return None
 
 
 def _await_leader_exit(pid: int) -> None:
