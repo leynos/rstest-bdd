@@ -213,6 +213,21 @@ share for the reason given in the "Compiler cache" section;
 | Publish dry-run compiler cache | `.sccache`, Windows only                                                                                                      | toolchain, `Cargo.lock`, scope                                                                           |
 | Published-GPUI fixtures        | `~/.cargo/registry`, `~/.cargo/git`, `tests/fixtures/published-gpui-0-2-2/target`, `tests/fixtures/published-gpui-e2e/target` | `published-gpui-v1`, `runner.os`, both toolchain pins, both fixture lockfiles, `Cargo.lock`              |
 
+sccache is installed by the shared `install-tool` action, pinned to a full
+shared-actions commit SHA, with `tool: sccache`,
+`version: ${{ env.SCCACHE_VERSION }}` and
+`bin-dir: ${{ github.workspace }}/.ci-tools`. The action owns the executable
+only: its manifest pins the digest, which is verified before extraction, and
+the step that follows still owns the wrapper, the offline-proof socket and the
+counter reset. A warm cache hit is only a version probe and does not
+authenticate restored bytes, so the tool cache key is at `ci-tools-v2` and was
+raised from `v1` when the installer changed, so that entries an earlier
+installer wrote are never restored. To bump sccache, change `SCCACHE_VERSION`
+in all three workflows once the shared manifest carries that version, and bump
+the key generation only if the installer changes again. Bash steps take
+`steps.sccache.outputs.posix-path`; Cargo's `RUSTC_WRAPPER` takes
+`steps.sccache.outputs.path`, which differ on Windows.
+
 Every lane, the `lint` and `published-gpui` jobs included, use
 `actions/cache/restore` and `actions/cache/save` pinned to v6.1.0. Ubicloud's
 transparent cache intercepts that revision: the Ubicloud cache listing on

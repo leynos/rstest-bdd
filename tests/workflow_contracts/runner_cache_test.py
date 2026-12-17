@@ -31,6 +31,9 @@ from workflow_support import workflow as _workflow
 SETUP_RUST_USES_RE = re.compile(
     r"^leynos/shared-actions/\.github/actions/setup-rust@[0-9a-f]{40}$"
 )
+SHARED_INSTALL_TOOL_RE = re.compile(
+    r"^leynos/shared-actions/\.github/actions/install-tool@[0-9a-f]{40}$"
+)
 GITHUB_SCRIPT_USES_RE = re.compile(r"^actions/github-script@[0-9a-f]{40}$")
 SCCACHE_LOCAL_VARIABLE = "vars.RSTEST_BDD_SCCACHE_LOCAL"
 # One job executes the workspace suite, so one job owns the caches.
@@ -207,25 +210,38 @@ def test_build_matrix_reports_cache_and_compiler_cache_state() -> None:
     assert "GITHUB_STEP_SUMMARY" in observation_script, (
         "the cache observation summary must reach the job summary"
     )
+    installer = steps[_step_index(steps, "Install sccache")]
+    # The executable comes from the shared install-tool action, which verifies
+    # a digest pinned in its manifest before extraction, rather than from a
+    # handwritten download that trusted a checksum fetched at run time.
+    assert SHARED_INSTALL_TOOL_RE.fullmatch(str(installer.get("uses") or "")), (
+        "ci.yml:Install sccache must use install-tool pinned to a full "
+        "lowercase 40-character SHA"
+    )
+    assert installer.get("with") == {
+        "tool": "sccache",
+        "version": "${{ env.SCCACHE_VERSION }}",
+        "bin-dir": "${{ github.workspace }}/.ci-tools",
+    }, "ci.yml:Install sccache must pass exactly the pinned tool, version and bin-dir"
     sccache_install = steps[_step_index(steps, "Install prebuilt sccache")]
     sccache_install_command = str(sccache_install.get("run"))
-    # `cargo-quickinstall` stopped publishing sccache's signature asset, so
-    # the installer now fetches the project's own release and verifies it
-    # against the digest published beside it.
-    required_fragments = {
-        "mozilla/sccache/releases/download",
-        "sha256sum -c -",
-        "RUSTC_WRAPPER",
-        "--zero-stats",
-    }
+    # Installation owns the executable only: the wrapper, the offline-proof
+    # socket and the counter reset stay with this step.
+    required_fragments = {"RUSTC_WRAPPER", "SCCACHE_SERVER_UDS", "--zero-stats"}
     missing_fragments = sorted(
         fragment
         for fragment in required_fragments
         if fragment not in sccache_install_command
     )
     assert not missing_fragments, (
-        f"ci.yml:sccache installer omits required fragments: {missing_fragments}"
+        f"ci.yml:sccache wrapper step omits required fragments: {missing_fragments}"
     )
+    assert "mozilla/sccache" not in sccache_install_command, (
+        "ci.yml must not download sccache by hand; install-tool owns the archive"
+    )
+    assert _step_index(steps, "Install sccache") < _step_index(
+        steps, "Install prebuilt sccache"
+    ), "the executable must be installed before the step that starts the server"
     effectiveness = steps[_step_index(steps, "Report compiler-cache effectiveness")]
     effectiveness_script = str(effectiveness.get("run"))
     assert effectiveness.get("if") == "${{ always() }}", (

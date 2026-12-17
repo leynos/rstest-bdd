@@ -222,7 +222,7 @@ jobs:
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
             printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
-            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v1-%s-%s\n' "$scope" "$tool_pins"
+            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
             printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
@@ -534,7 +534,7 @@ jobs:
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
             printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
-            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v1-%s-%s\n' "$scope" "$tool_pins"
+            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
             printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
@@ -609,71 +609,29 @@ jobs:
             }
             core.exportVariable('ACTIONS_CACHE_SERVICE_V2', '');
 
+      # The shared action owns the executable only: it resolves the pinned
+      # digest from its manifest, verifies it before extraction and refuses a
+      # binary that does not report the pinned version. Cache routing, the
+      # wrapper and the server stay with the step below.
+      - name: Install sccache
+        id: sccache
+        uses: leynos/shared-actions/.github/actions/install-tool@13eaa238c0bf61414cf04ade055bd94db68bf8ef
+        with:
+          tool: sccache
+          version: ${{ env.SCCACHE_VERSION }}
+          bin-dir: ${{ github.workspace }}/.ci-tools
+
       - name: Install prebuilt sccache
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          # Cargo executes the wrapper, so it takes the native form; Bash
+          # takes the POSIX one. They differ on Windows.
+          SCCACHE_NATIVE_PATH: ${{ steps.sccache.outputs.path }}
+          SCCACHE_POSIX_PATH: ${{ steps.sccache.outputs.posix-path }}
         run: |
           set -euo pipefail
-          tool_dir="$GITHUB_WORKSPACE/.ci-tools"
-          mkdir -p "$tool_dir"
-          sccache_bin="$tool_dir/sccache"
-          if [[ ! -x "$sccache_bin" ]]; then
-            sccache_bin="$tool_dir/sccache.exe"
-          fi
-          expected_version="sccache ${SCCACHE_VERSION}"
-          installed_version=""
-          if [[ -x "$sccache_bin" ]]; then
-            installed_version="$("$sccache_bin" --version | tr -d '\r')"
-          fi
-          if [[ "$installed_version" != "$expected_version" ]]; then
-            # `cargo-quickinstall` stopped publishing detached signatures for
-            # sccache, so `--only-signed` can no longer find a signed asset and
-            # every cold lane failed here. Fetch the project's own release
-            # archive and the digest published beside it, so the binary is
-            # verified by checksum rather than by the host that served it.
-            case "${RUNNER_OS}-${RUNNER_ARCH}" in
-              Linux-X64) sccache_triple=x86_64-unknown-linux-musl ;;
-              Linux-ARM64) sccache_triple=aarch64-unknown-linux-musl ;;
-              Windows-X64) sccache_triple=x86_64-pc-windows-msvc ;;
-              Windows-ARM64) sccache_triple=aarch64-pc-windows-msvc ;;
-              *)
-                echo "no sccache release asset for ${RUNNER_OS}-${RUNNER_ARCH}" >&2
-                exit 1
-                ;;
-            esac
-            sccache_asset="sccache-v${SCCACHE_VERSION}-${sccache_triple}.tar.gz"
-            sccache_base="https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}"
-            sccache_tmp="$(mktemp -d)"
-            curl -fsSL -o "$sccache_tmp/$sccache_asset" "$sccache_base/$sccache_asset"
-            curl -fsSL -o "$sccache_tmp/$sccache_asset.sha256" \
-              "$sccache_base/$sccache_asset.sha256"
-            digest="$(tr -d '[:space:]' < "$sccache_tmp/$sccache_asset.sha256")"
-            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "sccache checksum is not a single SHA-256 digest" >&2
-              exit 1
-            fi
-            printf '%s  %s\n' "$digest" "$sccache_tmp/$sccache_asset" | sha256sum -c -
-            tar -xzf "$sccache_tmp/$sccache_asset" -C "$sccache_tmp"
-            # The Windows archive ships `sccache.exe`; resolve whichever name
-            # this asset uses so the wrapper and counter reset name a real
-            # executable on either platform.
-            unpacked="$sccache_tmp/sccache-v${SCCACHE_VERSION}-${sccache_triple}"
-            sccache_file="$unpacked/sccache"
-            if [[ ! -f "$sccache_file" ]]; then
-              sccache_file="$unpacked/sccache.exe"
-            fi
-            cp "$sccache_file" "$tool_dir/$(basename "$sccache_file")"
-            rm -rf "$sccache_tmp"
-            sccache_bin="$tool_dir/sccache"
-            if [[ ! -x "$sccache_bin" ]]; then
-              sccache_bin="$tool_dir/sccache.exe"
-            fi
-          fi
-          test -x "$sccache_bin"
-          "$sccache_bin" --version | grep -Fx "$expected_version"
-          printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
-          printf 'RUSTC_WRAPPER=%s\n' "$sccache_bin" >> "$GITHUB_ENV"
+          test -x "$SCCACHE_POSIX_PATH"
+          printf 'RUSTC_WRAPPER=%s\n' "$SCCACHE_NATIVE_PATH" >> "$GITHUB_ENV"
           # The `offline-proof` profile starts every test inside a private
           # network namespace, where sccache's default TCP port on loopback
           # does not exist. A filesystem socket is reachable from inside the
@@ -685,7 +643,9 @@ jobs:
             mkdir -p "$uds_dir"
             printf 'SCCACHE_SERVER_UDS=%s/sccache.sock\n' "$uds_dir" >> "$GITHUB_ENV"
           fi
-          "$sccache_bin" --zero-stats
+          # Zero the counters before the first compilation so the reported
+          # statistics describe this job's builds rather than installer noise.
+          "$SCCACHE_POSIX_PATH" --zero-stats
 
       # Compiles the instrumented test binaries the pull-request coverage lane
       # builds and stops: same feature and target selection, same instrumented
@@ -872,7 +832,7 @@ jobs:
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
             printf 'CARGO_CACHE_RESTORE_PREFIX=cargo-v1-%s-%s-\n' \
               "$scope" "$TOOLCHAIN"
-            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v1-%s-%s\n' "$scope" "$tool_pins"
+            printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
             printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
@@ -934,74 +894,29 @@ jobs:
           use-sccache: 'false'
           install-mold: 'true'
 
+      # The shared action owns the executable only: it resolves the pinned
+      # digest from its manifest, verifies it before extraction and refuses a
+      # binary that does not report the pinned version. Cache routing, the
+      # wrapper and the server stay with the step below.
+      - name: Install sccache
+        id: sccache
+        uses: leynos/shared-actions/.github/actions/install-tool@13eaa238c0bf61414cf04ade055bd94db68bf8ef
+        with:
+          tool: sccache
+          version: ${{ env.SCCACHE_VERSION }}
+          bin-dir: ${{ github.workspace }}/.ci-tools
+
       - name: Install prebuilt sccache
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          # Cargo executes the wrapper, so it takes the native form; Bash
+          # takes the POSIX one. They differ on Windows.
+          SCCACHE_NATIVE_PATH: ${{ steps.sccache.outputs.path }}
+          SCCACHE_POSIX_PATH: ${{ steps.sccache.outputs.posix-path }}
         run: |
           set -euo pipefail
-          tool_dir="$GITHUB_WORKSPACE/.ci-tools"
-          mkdir -p "$tool_dir"
-          # The install may write `sccache.exe` on Windows; resolve the
-          # real file so the wrapper and the counter reset name an
-          # executable.
-          sccache_bin="$tool_dir/sccache"
-          if [[ ! -x "$sccache_bin" ]]; then
-            sccache_bin="$tool_dir/sccache.exe"
-          fi
-          expected_version="sccache ${SCCACHE_VERSION}"
-          installed_version=""
-          if [[ -x "$sccache_bin" ]]; then
-            installed_version="$("$sccache_bin" --version | tr -d '\r')"
-          fi
-          if [[ "$installed_version" != "$expected_version" ]]; then
-            # `cargo-quickinstall` stopped publishing detached signatures for
-            # sccache, so `--only-signed` can no longer find a signed asset and
-            # every cold lane failed here. Fetch the project's own release
-            # archive and the digest published beside it, so the binary is
-            # verified by checksum rather than by the host that served it.
-            case "${RUNNER_OS}-${RUNNER_ARCH}" in
-              Linux-X64) sccache_triple=x86_64-unknown-linux-musl ;;
-              Linux-ARM64) sccache_triple=aarch64-unknown-linux-musl ;;
-              Windows-X64) sccache_triple=x86_64-pc-windows-msvc ;;
-              Windows-ARM64) sccache_triple=aarch64-pc-windows-msvc ;;
-              *)
-                echo "no sccache release asset for ${RUNNER_OS}-${RUNNER_ARCH}" >&2
-                exit 1
-                ;;
-            esac
-            sccache_asset="sccache-v${SCCACHE_VERSION}-${sccache_triple}.tar.gz"
-            sccache_base="https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}"
-            sccache_tmp="$(mktemp -d)"
-            curl -fsSL -o "$sccache_tmp/$sccache_asset" "$sccache_base/$sccache_asset"
-            curl -fsSL -o "$sccache_tmp/$sccache_asset.sha256" \
-              "$sccache_base/$sccache_asset.sha256"
-            digest="$(tr -d '[:space:]' < "$sccache_tmp/$sccache_asset.sha256")"
-            if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "sccache checksum is not a single SHA-256 digest" >&2
-              exit 1
-            fi
-            printf '%s  %s\n' "$digest" "$sccache_tmp/$sccache_asset" | sha256sum -c -
-            tar -xzf "$sccache_tmp/$sccache_asset" -C "$sccache_tmp"
-            # The Windows archive ships `sccache.exe`; resolve whichever name
-            # this asset uses so the wrapper and counter reset name a real
-            # executable on either platform.
-            unpacked="$sccache_tmp/sccache-v${SCCACHE_VERSION}-${sccache_triple}"
-            sccache_file="$unpacked/sccache"
-            if [[ ! -f "$sccache_file" ]]; then
-              sccache_file="$unpacked/sccache.exe"
-            fi
-            cp "$sccache_file" "$tool_dir/$(basename "$sccache_file")"
-            rm -rf "$sccache_tmp"
-            sccache_bin="$tool_dir/sccache"
-            if [[ ! -x "$sccache_bin" ]]; then
-              sccache_bin="$tool_dir/sccache.exe"
-            fi
-          fi
-          test -x "$sccache_bin"
-          "$sccache_bin" --version | grep -Fx "$expected_version"
-          printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
-          printf 'RUSTC_WRAPPER=%s\n' "$sccache_bin" >> "$GITHUB_ENV"
+          test -x "$SCCACHE_POSIX_PATH"
+          printf 'RUSTC_WRAPPER=%s\n' "$SCCACHE_NATIVE_PATH" >> "$GITHUB_ENV"
           # The `offline-proof` profile starts every test inside a private
           # network namespace, where sccache's default TCP port on loopback
           # does not exist. A filesystem socket is reachable from inside the
@@ -1015,7 +930,7 @@ jobs:
           fi
           # Zero the counters before the first compilation so the reported
           # statistics describe this job's builds rather than installer noise.
-          "$sccache_bin" --zero-stats
+          "$SCCACHE_POSIX_PATH" --zero-stats
 
       # The Nextest setup scripts fetch with `--offline`, so every package has
       # to be in the cache before the suite starts. This is the one step in
