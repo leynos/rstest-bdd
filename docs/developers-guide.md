@@ -1098,8 +1098,8 @@ a `2` from the script; run `scripts/check_public_api.py` directly to tell them
 apart.
 
 The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
-build, the pinned tool binary, and registry access. CI runs it in the Linux
-tools lane. The recording contract, exit statuses, and release-time baseline
+build, the pinned tool binary, and registry access. CI runs it in the hosted
+`lint` job, which also runs `make lint` and the type check. The recording contract, exit statuses, and release-time baseline
 bump are documented in
 [`tools/public-api/README.md`](../tools/public-api/README.md).
 

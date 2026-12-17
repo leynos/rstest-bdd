@@ -67,7 +67,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      CARGO_PUBLIC_API_VERSION: '0.53.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -232,13 +231,6 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
-          # `cargo-public-api` installs into `~/.cargo/bin` on the Linux tools
-          # lane only. Name it in the key there so the archive captures the
-          # binary; the Windows key stays unchanged, since no Windows step
-          # installs it.
-          if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
-          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -462,7 +454,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      CARGO_PUBLIC_API_VERSION: '0.53.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -566,13 +557,6 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
-          # `cargo-public-api` installs into `~/.cargo/bin` on the Linux tools
-          # lane only. Name it in the key there so the archive captures the
-          # binary; the Windows key stays unchanged, since no Windows step
-          # installs it.
-          if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
-          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
@@ -761,7 +745,6 @@ jobs:
       RUSTFLAGS: -D warnings -Zthreads=8
       RUSTDOCFLAGS: -D warnings
       LADING_REF: f2a24c51a59783318f76182053ade0ed1e1cd329
-      CARGO_PUBLIC_API_VERSION: '0.53.0'
       MERMAN_CLI_VERSION: '0.7.0'
       NIXIE_CLI_VERSION: '1.1.0'
       RUFF_VERSION: '0.16.4'
@@ -893,13 +876,6 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
-          # `cargo-public-api` installs into `~/.cargo/bin` on the Linux tools
-          # lane only. Name it in the key there so the archive captures the
-          # binary; the Windows key stays unchanged, since no Windows step
-          # installs it.
-          if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
-          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"

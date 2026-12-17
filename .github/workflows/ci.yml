@@ -304,13 +304,6 @@ jobs:
           tool_pins="${tool_pins}-nixie${NIXIE_CLI_VERSION}"
           tool_pins="${tool_pins}-sccache${SCCACHE_VERSION}"
           tool_pins="${tool_pins}-whitaker${WHITAKER_INSTALLER_VERSION}"
-          # `cargo-public-api` installs into `~/.cargo/bin` on the Linux tools
-          # lane only. Name it in the key there so the archive captures the
-          # binary; the Windows key stays unchanged, since no Windows step
-          # installs it.
-          if [[ "$RUNNER_OS" == 'Linux' ]]; then
-            tool_pins="${tool_pins}-cargo-public-api${CARGO_PUBLIC_API_VERSION}"
-          fi
           {
             printf 'CARGO_CACHE_KEY=cargo-v1-%s-%s-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
