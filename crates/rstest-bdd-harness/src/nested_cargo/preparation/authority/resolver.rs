@@ -378,7 +378,9 @@ pub(in crate::nested_cargo::preparation) fn split_volume(
 /// unstable on the pinned toolchain, so the error carries the message and the
 /// stable `Other` kind. Callers distinguish a loop from absence by kind only
 /// where absence is `NotFound`, which this is not.
-fn loop_error() -> io::Error { io::Error::other("too many levels of symbolic links") }
+pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
+    io::Error::other("too many levels of symbolic links")
+}
 
 #[cfg(windows)]
 mod windows;

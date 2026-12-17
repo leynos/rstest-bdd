@@ -6,13 +6,20 @@
 //! themselves use the process's ambient authority, and they live here.
 //!
 //! [`canonical_path`] belongs here for a second reason: the operating system,
-//! not a single directory, defines its behaviour. The input walk uses it for the
-//! two questions a capability cannot answer — the identity it compares its
-//! ancestor stack against, and the target of a symbolic link whose destination
-//! lies outside the directory holding the link.
+//! not a single directory, defines its behaviour. The input walk uses it for
+//! the target of a symbolic link that is rooted or absolute, whose position is
+//! its own rather than relative to the directory holding the link. A relative
+//! link target stays inside the capability tree and is resolved by
+//! `input_hash::walk::target`, using [`open_parent_dir`] when it climbs.
+//!
+//! [`directory_identity`] is here for a related reason. The operating system
+//! defines which directories are the same, and on Windows only a handle query
+//! can answer it on stable Rust; the `identity` child module queries the
+//! capability the walk already holds, so the answer belongs to the tree that
+//! was read.
 //!
 //! Keeping that here is what makes the expansion auditable: a caller that has
-//! to leave its capability must name this function, and the function documents
+//! to leave its capability must name this module, and its functions document
 //! why. Everything else in the module can only act on names below a handle it
 //! was given.
 
@@ -27,11 +34,13 @@ use cap_std::{
     fs::{Dir, Metadata},
 };
 
+mod identity;
 mod resolver;
 
-// Re-exported so callers keep naming the boundary module; the resolver is a
-// child so neither file crosses the line budget on its own.
-pub(super) use resolver::{canonical_path, requires_directory, split_volume};
+// Re-exported so callers keep naming the boundary module; the resolver and
+// identity query are children so no file crosses the line budget on its own.
+pub(super) use identity::{DirectoryIdentity, directory_identity};
+pub(super) use resolver::{canonical_path, loop_error, requires_directory, split_volume};
 
 /// The number of symbolic links one path may traverse.
 ///
@@ -48,6 +57,24 @@ pub(super) const MAX_SYMLINK_TRAVERSALS: usize = 40;
 /// is [`io::ErrorKind::NotADirectory`], on both Unix and Windows.
 pub(super) fn open_dir(path: &Path) -> io::Result<Dir> {
     Dir::open_ambient_dir(path, ambient_authority())
+}
+
+/// Open the parent directory of an open directory capability.
+///
+/// `..` is resolved by the operating system from the handle the caller already
+/// holds, so the parent belongs to the tree that handle reaches rather than to
+/// a logical path a replacement could occupy. cap-std exposes this only as an
+/// explicitly unsandboxed operation because it leaves the directory's subtree,
+/// which is why the wrapper lives at this boundary. cap-std has no
+/// handle-relative parent open on Windows, so there it derives the parent from
+/// the open handle's path; its directory handles also withhold delete sharing,
+/// so the directory cannot be renamed underneath the query.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the parent cannot be opened.
+pub(super) fn open_parent_dir(directory: &Dir) -> io::Result<Dir> {
+    directory.open_parent_dir(ambient_authority())
 }
 
 /// Open `path`'s containing directory as a capability, with its final name.

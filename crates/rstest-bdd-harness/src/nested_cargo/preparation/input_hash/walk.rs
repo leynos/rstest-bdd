@@ -4,8 +4,9 @@
 //! documents stay in one readable file while the mechanism — one capability per
 //! directory reached, one entry hash at a time — lives here. The walk is the
 //! only place in `preparation` that follows a symbolic link out of the
-//! directory holding it, and it does so through
-//! [`authority::canonical_path`](super::super::authority::canonical_path),
+//! directory holding it: a relative target is resolved by the child `target`
+//! module starting from the listing capability, and a rooted or absolute
+//! target through [`authority::canonical_path`](super::super::authority::canonical_path),
 //! whose documentation states why that expansion is deliberate.
 
 use std::{
@@ -17,9 +18,13 @@ use std::{
 };
 
 use cap_std::fs::Dir;
+use target::Target;
 
 use super::{
-    super::{authority, stamp::STAMP_VERSION},
+    super::{
+        authority::{self, DirectoryIdentity},
+        stamp::STAMP_VERSION,
+    },
     markers::{
         CYCLE_MARKER,
         DIRECTORY_END,
@@ -31,6 +36,8 @@ use super::{
         is_build_output,
     },
 };
+
+mod target;
 
 /// Hash every entry beneath `roots`, in the order the caller gave them.
 ///
@@ -69,16 +76,16 @@ pub(super) fn hash_roots(roots: &[PathBuf]) -> io::Result<String> {
 pub(in crate::nested_cargo::preparation) struct Walk<'a, H: Hasher> {
     /// The digest every entry feeds.
     hasher: &'a mut H,
-    /// The canonical identities of the directories being walked, outermost
+    /// The handle identities of the directories being walked, outermost
     /// first; a link back into one of them is cut rather than followed.
-    ancestors: &'a mut Vec<PathBuf>,
+    ancestors: &'a mut Vec<DirectoryIdentity>,
 }
 
 impl<'a, H: Hasher> Walk<'a, H> {
     /// Borrow `hasher` and `ancestors` for one walk.
     pub(in crate::nested_cargo::preparation) fn new(
         hasher: &'a mut H,
-        ancestors: &'a mut Vec<PathBuf>,
+        ancestors: &'a mut Vec<DirectoryIdentity>,
     ) -> Self {
         Self { hasher, ancestors }
     }
@@ -182,7 +189,8 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
 /// link's own name is recorded as well, because removing or renaming it changes
 /// what Cargo discovers even when the target is untouched.
 ///
-/// The link is resolved with the operating system's own rules — see
+/// The link is resolved from the capability that listed it — a relative
+/// target by the child `target` module, a rooted or absolute one through
 /// [`authority::canonical_path`] — and its target is then walked as the
 /// directory or file Cargo would read. Walking it calls back into
 /// [`hash_directory`], which cuts a descent that re-enters a directory already
@@ -199,55 +207,45 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Res
     // named files, whose base behaviour included it.
     // Read the link through the capability that listed it, so the target is
     // the one that directory contained rather than whatever the logical path
-    // names after a replacement. A relative target is resolved against the
-    // same logical directory, which is how the operating system reads it.
+    // names after a replacement. A relative target is resolved from that same
+    // handle, so it stays bound to the listed tree; only a rooted or absolute
+    // target has a position of its own and goes through the authority boundary.
     let link = entry.parent.read_link_contents(&entry.name)?;
-    let logical_target = match entry.path.parent() {
-        Some(parent) => parent.join(&link),
-        None => link,
-    };
-    // The target may lie outside the directory holding the link, which that
-    // directory's capability is not allowed to follow. Resolving it with the
-    // operating system's own rules is the module's one deliberate expansion of
-    // authority, and it is also what makes a dangling link a read error rather
-    // than a silent absence. The identity the cycle check compares stays a
-    // canonical path: a capability exposes no portable file identity on stable
-    // Windows, so an opened directory cannot name itself.
-    let target = authority::canonical_path(&logical_target)?;
-    match authority::open_dir(&target) {
-        Ok(directory) => {
-            return hash_directory(&directory, entry.path, walk);
+    match target::resolve(entry.parent, entry.path, &link)? {
+        Target::Directory(directory) => hash_directory(&directory, entry.path, walk),
+        Target::Entry { parent, name } => {
+            // Not a directory, so the target is a file, a socket or a pipe;
+            // only the file contributes its contents. `metadata` matches the
+            // baseline's `stat`: an entry swapped for a link that leaves this
+            // capability is a refused read rather than a silent skip.
+            if parent.metadata(&name)?.is_file() {
+                let contents = parent.read(&name)?;
+                contents.hash(walk.hasher);
+            }
+            Ok(())
         }
-        Err(error) if error.kind() == io::ErrorKind::NotADirectory => (),
-        Err(error) => return Err(error),
     }
-    // Not a directory, so the target is a file, a socket or a pipe; only the
-    // file contributes its contents.
-    let (parent, name) = authority::open_parent(&target)?;
-    if parent.metadata(&name)?.is_file() {
-        let contents = parent.read(&name)?;
-        contents.hash(walk.hasher);
-    }
-    Ok(())
 }
 
 /// Walk `directory` in sorted order, hashing each entry.
 ///
-/// The directory's resolved identity is pushed for the duration of the walk so
-/// a link back into it is recognized. Resolution happens on the identity only
-/// — the names hashed stay as the tree gives them, so the hash keeps depending
+/// The directory's handle identity is pushed for the duration of the walk so
+/// a link back into it is recognized. Identity happens on the handle only —
+/// the names hashed stay as the tree gives them, so the hash keeps depending
 /// on the checkout rather than on where it is mounted.
 ///
-/// The identity comes from [`authority::canonical_path`] rather than from a
-/// capability API: `Dir::canonicalize` refuses an absolute link target and any
-/// `..` above its own root, and a fixture tree may contain both. The directory
-/// itself is already an open capability, so no step here opens it by name.
+/// The identity comes from [`authority::directory_identity`], which reads the
+/// operating system's device and inode (or volume and file index) from the
+/// directory's own handle. `Dir::canonicalize` refuses an absolute link target
+/// and any `..` above its own root, and a fixture tree may contain both, and a
+/// logical path could name a replacement directory. The directory itself is
+/// already an open capability, so no step here opens it by name.
 fn hash_directory<H: Hasher>(
     directory: &Dir,
     logical: &Path,
     walk: &mut Walk<'_, H>,
 ) -> io::Result<()> {
-    let identity = authority::canonical_path(logical)?;
+    let identity = authority::directory_identity(directory, logical)?;
     if walk.ancestors.contains(&identity) {
         CYCLE_MARKER.hash(walk.hasher);
         return Ok(());
@@ -331,7 +329,7 @@ fn hash_named<H: Hasher>(
 pub(in crate::nested_cargo::preparation) fn hash_sorted<H: Hasher>(
     mut entries: Vec<PathBuf>,
     hasher: &mut H,
-    ancestors: &mut Vec<PathBuf>,
+    ancestors: &mut Vec<DirectoryIdentity>,
 ) -> io::Result<()> {
     entries.sort();
     let mut walk = Walk::new(hasher, ancestors);
