@@ -147,9 +147,14 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
     // leaves behind, so report the parse failure instead of panicking. There is
     // no other tracked process to clean up on this success path.
     let Some(descendant) = parse_pid(&stdout, PidMarker::Descendant) else {
+        // `concat!` cannot use implicit capture, so `stdout` and `stderr` are
+        // passed explicitly.
         return Err(io::Error::other(format!(
-            "the helper's descendant pid was not captured on stdout before the exit; \
-             its own lifetime ends it: stdout:\n{stdout}\nstderr:\n{stderr}"
+            concat!(
+                "the helper's descendant pid was not captured on stdout before the exit; ",
+                "its own lifetime ends it: stdout:\n{}\nstderr:\n{}"
+            ),
+            stdout, stderr
         )));
     };
     let descendant_still_running = !probe::process_has_stopped(descendant)?;
