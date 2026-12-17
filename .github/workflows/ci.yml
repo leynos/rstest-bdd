@@ -96,6 +96,8 @@ jobs:
       # returned: the sampler measured a 3,294 MiB peak, so memory never
       # explained the earlier silent job death. Broken sccache routing did.
       UBICLOUD_LINUX_VCPUS: '2'
+      # GitHub-hosted Linux images have 4 vCPUs; the Ubicloud shape has 2.
+      GITHUB_LINUX_VCPUS: '4'
       GITHUB_WINDOWS_VCPUS: '4'
       # One explicit workspace directory keeps the compiler cache in a
       # single, cacheable location whose path is identical on both
@@ -220,6 +222,7 @@ jobs:
         shell: bash
         env:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
+          HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
           # One workflow variable selects the documented local-directory
           # fallback. Leave it unset to use the GitHub Actions cache backend
@@ -229,6 +232,8 @@ jobs:
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
             vcpus="$WINDOWS_VCPUS"
+          elif [[ "$RUNNER_ENVIRONMENT" == 'github-hosted' ]]; then
+            vcpus="$HOSTED_LINUX_VCPUS"
           else
             vcpus="$LINUX_VCPUS"
           fi
@@ -240,8 +245,16 @@ jobs:
           # The shared Rust setup is called with `use-sccache: false`, so no
           # action wires a compiler-cache backend on Windows. That lane
           # therefore uses the local directory, which the cache step owns.
+          # Only an Ubicloud runner has a GitHub Actions cache address that
+          # sccache can use: on a GitHub-hosted runner (a Dependabot or fork
+          # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
+          # address is GitHub's retired v1 service and answers 400, so the
+          # server would not start. Those runners use the local directory,
+          # like Windows, and save nothing from it.
           gha_enabled=false
-          if [[ "$RUNNER_OS" != 'Windows' && "$SCCACHE_LOCAL_MODE" != 'true' ]]; then
+          if [[ "$RUNNER_OS" != 'Windows' &&
+            "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
+            "$SCCACHE_LOCAL_MODE" != 'true' ]]; then
             gha_enabled=true
           fi
           printf 'SCCACHE_GHA_ENABLED=%s\n' "$gha_enabled" >> "$GITHUB_ENV"
@@ -451,9 +464,14 @@ jobs:
       # uses the v1 API that proxy serves. `ACTIONS_RESULTS_URL` is
       # deliberately not exported: it addresses GitHub's own results service,
       # and every sccache write failed while it was the configured endpoint.
+      #
+      # Skipped on a GitHub-hosted runner, where that address is GitHub's own
+      # retired v1 service and answers 400; the configure step then points
+      # sccache at the local directory instead (rstest-bdd#1105).
       - name: Export Actions cache credentials
         if: >-
-          runner.os == 'Linux' && vars.RSTEST_BDD_SCCACHE_LOCAL != 'true'
+          runner.os == 'Linux' && runner.environment != 'github-hosted' &&
+          vars.RSTEST_BDD_SCCACHE_LOCAL != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         with:
           script: |
