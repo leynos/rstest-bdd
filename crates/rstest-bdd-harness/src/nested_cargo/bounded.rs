@@ -12,7 +12,7 @@
 
 use std::{
     io,
-    process::{Command, Output},
+    process::{Command, ExitStatus, Output},
     thread,
     time::{Duration, Instant},
 };
@@ -146,11 +146,46 @@ enum Outcome {
     Failed(io::Error),
 }
 
+/// The per-poll hooks of [`wait_loop`], bundled so the loop takes few arguments.
+///
+/// `drain` runs first (a no-op on builds with no job-notification queue) and
+/// its error is folded into the warning state as bookkeeping, never a child
+/// outcome. `poll` then reports the child's own status. Both take the child by
+/// `&mut` reborrow rather than capturing it, so they never hold two mutable
+/// borrows at once. `sleep` paces the polls between iterations.
+struct Wait<D, P> {
+    /// Consumes the job-notification queue before each poll (a no-op elsewhere).
+    drain: D,
+    /// Reports the child's own exit status, or `None` while it still runs.
+    poll: P,
+    /// The pause between polls once the child has not exited.
+    sleep: Duration,
+}
+
 /// Poll the child until it exits, the deadline passes, or waiting fails.
-fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
+///
+/// Each iteration runs [`Wait::drain`], folds its result into the warning state
+/// with [`record_drain`], then asks [`Wait::poll`] for the child's status. The
+/// poll result is returned unchanged, so a drain failure can never turn a
+/// finished child into `Failed`. `timeout` bounds the wall-clock wait.
+///
+/// This is the seam the tests drive with a fake child, exercising the real loop
+/// on every platform instead of asserting on a hand-built constant.
+fn wait_loop<C, D, P>(child: &mut C, timeout: Duration, wait: Wait<D, P>) -> Outcome
+where
+    D: FnMut(&mut C) -> io::Result<()>,
+    P: FnMut(&mut C) -> io::Result<Option<ExitStatus>>,
+{
+    let Wait {
+        mut drain,
+        mut poll,
+        sleep,
+    } = wait;
     let deadline = Instant::now() + timeout;
+    let mut was_failing = false;
     loop {
-        match child.try_wait() {
+        record_drain(&mut was_failing, drain(child));
+        match poll(child) {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {
                 if Instant::now() >= deadline {
@@ -159,8 +194,52 @@ fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
             }
             Err(err) => return Outcome::Failed(err),
         }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(sleep);
     }
+}
+
+/// Fold one drain result into the warning state, emitting a single warning per
+/// failure transition.
+///
+/// A failing drain is reported once (gated by `was_failing`, so a persistent
+/// error does not fill the log at the poll interval) and the next success
+/// re-arms the warning. The error is then discarded: the caller polls the child
+/// separately, so a drain failure never changes the poll outcome.
+fn record_drain(was_failing: &mut bool, drain: io::Result<()>) {
+    if let Err(err) = drain {
+        if !*was_failing {
+            tracing::warn!(
+                error = %err,
+                "nested cargo could not drain its job notifications; continuing to poll"
+            );
+            *was_failing = true;
+        }
+    } else {
+        *was_failing = false;
+    }
+}
+
+/// Poll the child until it exits, the deadline passes, or waiting fails.
+///
+/// On the Windows tree-kill build each iteration drains the job-notification
+/// queue before asking the leader whether it has exited; every other build has
+/// no queue, so the drain is a no-op. The loop is [`wait_loop`]; a drain
+/// failure is reported once per failure transition and never changes the poll
+/// result.
+fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
+    #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
+    let drain = |child: &mut Spawned| child.drain_job_notifications();
+    #[cfg(not(all(windows, feature = "nested-cargo-process-tree")))]
+    let drain = |_child: &mut Spawned| Ok(());
+    wait_loop(
+        child,
+        timeout,
+        Wait {
+            drain,
+            poll: Spawned::try_wait,
+            sleep: Duration::from_millis(50),
+        },
+    )
 }
 
 /// Error for a missing piped stream; `run_bounded` always pipes both.
@@ -186,3 +265,7 @@ fn timeout_error(timeout: Duration, stdout: &[u8], stderr: &[u8]) -> io::Error {
         ),
     )
 }
+
+#[cfg(test)]
+#[path = "bounded/drain_tests.rs"]
+mod drain_tests;

@@ -1,0 +1,216 @@
+//! Unit tests for the bounded run's wait loop and drain-warning policy.
+//!
+//! The Windows job-notification drain and `Spawned::try_wait` cannot run on a
+//! Linux host, but the *loop* that wraps them — [`wait_loop`] — is generic over
+//! the drain and the status query. These tests drive that real loop with a fake
+//! child, so on every platform they pin the promises the Windows lane only
+//! exercises implicitly: a failing drain keeps the loop polling and never turns
+//! a finished child into `Failed`; the loop drains before each poll and returns
+//! at the deadline when the child never exits; and its warning is emitted once
+//! per failure transition.
+
+use std::{
+    cell::Cell,
+    io,
+    process::ExitStatus,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use tracing::{
+    Event,
+    Level,
+    Metadata,
+    Subscriber,
+    span::{Attributes, Id, Record},
+};
+
+use super::{Outcome, Wait, record_drain, wait_loop};
+
+/// A zero grace so the loop's own timeout is the only bound under test.
+const NO_SLEEP: Duration = Duration::from_millis(0);
+/// A short bound, so a "never exits" fake still returns promptly as `TimedOut`.
+const SHORT: Duration = Duration::from_millis(20);
+/// A bound far above any test's runtime, so a child that exits on a fixed poll
+/// can never race the deadline; the loop returns `Exited` first.
+const PATIENT: Duration = Duration::from_secs(600);
+
+/// A drain result that always fails, so the test drives the warning path.
+fn failing_drain() -> io::Result<()> { Err(io::Error::other("injected drain failure")) }
+
+/// A portable exited `ExitStatus` carrying `code`.
+fn exited_status(code: u8) -> ExitStatus {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        ExitStatus::from_raw(i32::from(code) << 8)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::ExitStatusExt as _;
+        ExitStatus::from_raw(u32::from(code))
+    }
+}
+
+/// Whether an `Outcome` is `Exited` (never `Failed`).
+fn is_exited(outcome: &Outcome) -> bool { matches!(outcome, Outcome::Exited(_)) }
+
+/// A minimal subscriber that counts `WARN` events and ignores everything else.
+///
+/// The flag-only view cannot tell "warn once per transition" from "warn on
+/// every failure", because both keep the flag correct. Counting events rejects
+/// a mutant that drops the `!*was_failing` guard, which is the point of the
+/// guard.
+struct WarningCounter(Arc<AtomicUsize>);
+
+impl Subscriber for WarningCounter {
+    fn enabled(&self, _metadata: &Metadata<'_>) -> bool { true }
+
+    fn new_span(&self, _span: &Attributes<'_>) -> Id { Id::from_u64(1) }
+
+    fn record(&self, _span: &Id, _values: &Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        if *event.metadata().level() == Level::WARN {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn enter(&self, _span: &Id) {}
+
+    fn exit(&self, _span: &Id) {}
+}
+
+#[test]
+fn failing_drain_with_a_finished_child_returns_exited() {
+    // The child exits on the first poll. A failing drain must not change that:
+    // the loop returns `Exited`, never `Failed`. The `Cell` is the fake child,
+    // touched through the `&mut u8` reborrow so both closures stay borrow-clean.
+    let mut child = 0_u8;
+    let outcome = wait_loop(
+        &mut child,
+        SHORT,
+        Wait {
+            drain: |_child: &mut u8| failing_drain(),
+            poll: |_child: &mut u8| Ok(Some(exited_status(0))),
+            sleep: NO_SLEEP,
+        },
+    );
+    assert!(
+        is_exited(&outcome),
+        "a failing drain must not turn a finished child into a non-Exited outcome"
+    );
+}
+
+#[test]
+fn failing_drain_with_a_running_child_times_out_rather_than_fails() {
+    // The child never exits, so the loop reaches its deadline and reports
+    // `TimedOut`. A failing drain must never produce `Failed`.
+    let mut child = 0_u8;
+    let outcome = wait_loop(
+        &mut child,
+        SHORT,
+        Wait {
+            drain: |_child: &mut u8| failing_drain(),
+            poll: |_child: &mut u8| Ok(None),
+            sleep: NO_SLEEP,
+        },
+    );
+    assert!(
+        matches!(outcome, Outcome::TimedOut),
+        "a running child under a failing drain must time out, not fail"
+    );
+}
+
+#[test]
+fn a_status_error_is_reported_as_failed() {
+    // The child's own query error is the only source of `Failed`; the drain's
+    // outcome never masks it. This proves the three outcomes are distinct.
+    let mut child = 0_u8;
+    let outcome = wait_loop(
+        &mut child,
+        SHORT,
+        Wait {
+            drain: |_child: &mut u8| Ok(()),
+            poll: |_child: &mut u8| Err(io::Error::other("injected query failure")),
+            sleep: NO_SLEEP,
+        },
+    );
+    assert!(
+        matches!(outcome, Outcome::Failed(_)),
+        "a failing status query must surface as Failed"
+    );
+}
+
+#[test]
+fn the_drain_runs_before_every_poll() {
+    // The loop must drain before each poll. Count drain calls and poll calls
+    // with `Cell` counters; the child exits on the third poll, so the drain
+    // must also have run three times. A mutant that dropped the drain from the
+    // loop would leave the drain count zero. The timeout is generous so the
+    // three immediate polls can never race the deadline (deadline expiry has its
+    // own test), which keeps this free of any scheduling dependency.
+    let drains = Cell::new(0_u8);
+    let polls = Cell::new(0_u8);
+    let mut child = 0_u8;
+    let outcome = wait_loop(
+        &mut child,
+        PATIENT,
+        Wait {
+            drain: |_child: &mut u8| {
+                drains.set(drains.get() + 1);
+                Ok(())
+            },
+            poll: |_child: &mut u8| {
+                polls.set(polls.get() + 1);
+                Ok((polls.get() >= 3).then(|| exited_status(0)))
+            },
+            sleep: NO_SLEEP,
+        },
+    );
+    assert!(is_exited(&outcome), "the loop must return Exited");
+    assert_eq!(
+        drains.get(),
+        polls.get(),
+        "the drain must run before every poll, so the counts are equal"
+    );
+    assert_eq!(polls.get(), 3, "the child exited on the third poll");
+}
+
+#[test]
+fn a_successful_drain_never_marks_a_failure() {
+    let mut was_failing = false;
+    record_drain(&mut was_failing, Ok(()));
+    assert!(
+        !was_failing,
+        "a drain that always succeeds must never mark a failure"
+    );
+}
+
+#[test]
+fn drain_emits_exactly_two_warnings_across_err_err_ok_err() {
+    // The flag-only view cannot distinguish "warn once per transition" from
+    // "warn on every failure": both leave the flag correct. Count the actual
+    // WARN events across `Err, Err, Ok, Err`, which must be two (the first
+    // failure and the failure after the success); a mutant that dropped the
+    // `!*was_failing` guard would emit three.
+    let count = Arc::new(AtomicUsize::new(0));
+    let subscriber = WarningCounter(Arc::clone(&count));
+    tracing::subscriber::with_default(subscriber, || {
+        let mut was_failing = false;
+        record_drain(&mut was_failing, failing_drain());
+        record_drain(&mut was_failing, failing_drain());
+        record_drain(&mut was_failing, Ok(()));
+        record_drain(&mut was_failing, failing_drain());
+    });
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        2,
+        "Err, Err, Ok, Err must warn exactly twice (first failure and post-success failure)"
+    );
+}

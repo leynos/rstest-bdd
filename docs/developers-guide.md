@@ -3262,6 +3262,59 @@ cap with `run_bounded_with_timeout_and_output_limit`. The default helpers keep
 the whole stream, because callers such as the feature-rebuild harness parse
 Cargo JSON to locate a test executable and cannot recover a discarded record.
 
+#### Completion and tree termination are separate guarantees
+
+`run_bounded_with_timeout` returns when the *leader* exits, not when its tree
+empties. Three mechanisms keep those facts apart.
+
+- Completion is the leader's own exit status, read from the child beneath the
+  `process-wrap` wrapper. `process-wrap` 10 reports a Windows job-object child
+  as running until every process in the job has exited, so trusting the
+  wrapper's completion rule would let a descendant that outlives its parent
+  turn a finished build into a timeout. Asking the leader's child also avoids a
+  Unix path where the wrapper reaps the leader before its inner
+  `std::process::Child` can report it.
+- Tree termination runs only on the timeout path: `start_kill` signals the Unix
+  process group or terminates the Windows job object, and the adapter polls the
+  leader for at most `REAP_BOUND`.
+- Output collection has a separate bound, `DRAIN_GRACE`.
+  [Drain bound](#a-bound-must-bound-its-own-bookkeeping) describes it. The
+  grace applies to each stream independently: stdout and stderr are collected
+  one after the other. A descendant that keeps one pipe write end open can
+  therefore delay the call by up to two grace periods (about four seconds), not
+  one, and no longer.
+
+Completion never depends on the Windows job-notification drain.
+`Spawned::drain_job_notifications` exists only on Windows, and `wait_bounded`
+calls it only when the `nested-cargo-process-tree` feature is enabled: its job
+object is the only thing that posts notifications to a completion port. Each
+poll runs the drain so a long build cannot grow that queue without bound. A
+drain failure is logged as a warning and polling continues, because the drain
+is bookkeeping, not the completion signal — the leader's own exit is. The
+warning is emitted once per failure transition (a persistent error does not
+fill the log at the poll interval) and re-armed by the next successful drain.
+Keeping the two apart is what lets `try_wait` stay a pure query over the leader.
+
+On Windows the job object is owned by the `process-wrap` wrapper: it creates
+the child suspended, assigns it to the job, and resumes its threads. The
+dependency floor is load-bearing. Version 9.1.1 returned a job-creation or
+thread-resume error with the child still suspended and never resumed; 10.x
+terminates the child on each of those failure paths instead. Keep the floor
+unless a later release demonstrably keeps that cleanup.
+
+The native proof is
+`crates/rstest-bdd-harness/tests/nested_cargo_tree_kill_windows.rs`, which has
+two tests. `run_bounded_kills_the_descendants_of_a_timed_out_child` starts a
+leader that spawns a descendant, times the call out, and requires both process
+ids to stop.
+`run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant`
+has a leader exit while its descendant keeps the inherited pipes open, and
+requires `Ok`, a success status, the output written before the exit, a return
+inside the drain bound, and a descendant still alive at that moment. That
+second test is what would fail if completion reverted to the wrapper's job-wide
+rule. The Unix tests in `nested_cargo_env.rs` remain the behavioural baseline
+for the group kill and for the Unix success-with-lingering-descendant path.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
