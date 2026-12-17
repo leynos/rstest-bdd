@@ -251,8 +251,8 @@ the decision and its rationale.
       all 13 branch commits reapply unchanged (`range-diff` reports every pair
       `=`), the only overlapping paths are `Cargo.lock`, `docs/contents.md` and
       `docs/developers-guide.md`, and both documentation files compose without
-      loss. Our capability ADR is 0038, above the range `main` has now claimed
-      (0033--0037), so no further renumbering was needed. `main` touched
+      loss. Our capability ADR is 0039 on the current base (it was 0038 here,
+      above the range `main` had then claimed, 0033--0037). `main` touched
       `rstest-bdd-harness/src/localization.rs` only, a different harness
       module. The root lockfile keeps main's resolution plus this branch's one
       `windows-sys` edge; every standalone fixture lockfile still validates
@@ -337,7 +337,7 @@ the decision and its rationale.
       store's logical path, so a stable `.fingerprint/unit -> ../shared-records`
       link records as the baseline did without reopening a path a replacement
       could occupy. Only a relative target that escapes the profile is skipped;
-      that single divergence from `Path::is_dir` is recorded in ADR 0038 and in
+      that single divergence from `Path::is_dir` is recorded in ADR 0039 and in
       the `resolve_link` documentation. Tests read the stable in-profile link,
       skip the escaping one, and assert the replacement profile never
       contributes. The head passes the harness suite (329 of 329), Clippy,
@@ -349,7 +349,7 @@ the decision and its rationale.
       binding of a *relative* outward target does not exist on a portable target
       without reopening a path, which AC-2 forbids and `/proc` cannot supply off
       Linux, so every relative outward target is skipped and the exception is
-      recorded in ADR 0038 as the one departure from `Path::is_dir`. The
+      recorded in ADR 0039 as the one departure from `Path::is_dir`. The
       exception test now uses a real directory holding a record, not a file.
       The head passes the harness suite (328 of 328), Clippy, `make check-fmt`,
       and per-file CodeScene 10.0.
