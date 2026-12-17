@@ -714,6 +714,7 @@ pub fn rstest_bdd_harness::nested_cargo::prepare_now<F>(&rstest_bdd_harness::nes
 pub fn rstest_bdd_harness::nested_cargo::prepare_now_staged<S, F>(&rstest_bdd_harness::nested_cargo::Preparation, S, F) -> core::io::error::Result<()> where S: core::ops::function::FnOnce() -> core::io::error::Result<()>, F: core::ops::function::FnOnce() -> core::io::error::Result<rstest_bdd_harness::nested_cargo::PreparationSummary>
 pub fn rstest_bdd_harness::nested_cargo::run_bounded(&mut std::process::Command) -> core::io::error::Result<std::process::Output>
 pub fn rstest_bdd_harness::nested_cargo::run_bounded_with_timeout(&mut std::process::Command, core::time::Duration) -> core::io::error::Result<std::process::Output>
+pub fn rstest_bdd_harness::nested_cargo::run_bounded_with_timeout_and_output_limit(&mut std::process::Command, core::time::Duration, usize) -> core::io::error::Result<std::process::Output>
 pub fn rstest_bdd_harness::nested_cargo::running_under_nextest() -> bool
 pub mod rstest_bdd_harness::policy_conformance
 pub fn rstest_bdd_harness::policy_conformance::assert_attribute_policy_conformance<P: rstest_bdd_harness::AttributePolicy>(&[&str])
