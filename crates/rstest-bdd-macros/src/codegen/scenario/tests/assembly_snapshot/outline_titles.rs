@@ -58,6 +58,7 @@ impl OutlineFixture {
             resolutions: None,
             fallback_diagnostics: None,
             skip_unless: None,
+            is_callable: false,
             scope: quote::quote!(::rstest_bdd::StepScope::global()),
         }
     }
