@@ -60,6 +60,29 @@ const EDITED_EXPECTATION: u32 = 101;
 /// `strict-compile-time-validation`).
 const THEN_STEP_PREFIX: &str = "Then the bound expectation is ";
 
+/// Warm the scratch workspaces outside the assertion clock. Timed runs
+/// still clean the fixture package and check real rebuilds after edits.
+pub(crate) fn prepare_fixtures() -> eyre::Result<()> {
+    fixtures::ensure_fixture_copied();
+    fixtures::restore_feature_file();
+    addition::stage_addition().map_err(eyre::Report::msg)?;
+    let env = process::build_child_env();
+    for dir in [
+        fixtures::scratch_fixture_dir(),
+        fixtures::scratch_addition_dir(),
+    ] {
+        let status = process::cargo_command(&env, &dir)
+            .args(["test", "--locked", "--offline", "--no-run"])
+            .status()?;
+        eyre::ensure!(
+            status.success(),
+            "preparing {} failed with {status}",
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
 /// Build the fixture and read its dep-info, once per process.
 pub(crate) fn dep_info_outcome() -> &'static DepInfoOutcome {
     DEP_INFO.get_or_init(build_dep_info_outcome)

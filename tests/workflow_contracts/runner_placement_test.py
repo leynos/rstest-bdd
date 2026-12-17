@@ -113,6 +113,39 @@ def test_one_job_executes_the_workspace_suite() -> None:
     )
 
 
+def test_nested_fixtures_share_the_coverage_environment() -> None:
+    """All lanes must preserve the prepared graph through llvm-cov cleanup."""
+    steps = _steps(_job("ci.yml", "build-test"))
+    prepare = _step_index(steps, "Prepare nested Cargo fixtures for coverage")
+    assert _step_index(steps, "Prefetch fixture dependencies") < prepare, (
+        "prefetch must precede offline builds"
+    )
+    warm = steps[prepare]
+    assert "if" not in warm, "all lanes must prepare fixtures"
+    assert "make prepare-cargo-fixtures" in str(warm["run"]), (
+        "run the shared preparation target"
+    )
+    assert "llvm-cov --no-report" in str(warm["run"]), (
+        "prepare under coverage without reporting"
+    )
+    environment = warm["env"]
+    assert isinstance(environment, dict), "setup needs a coverage environment"
+    outer = environment["CARGO_LLVM_COV_TARGET_DIR"]
+    assert environment["CARGO_TARGET_DIR"] == f"{outer}/nested", (
+        "isolate child builds from workspace cleanup"
+    )
+    for index, step in enumerate(steps):
+        if not str(step.get("name")).startswith("Test and Measure Coverage"):
+            continue
+        assert prepare < index, "prepare before every coverage run"
+        timed = step["env"]
+        assert isinstance(timed, dict), "coverage must share the setup environment"
+        for key in ("CARGO_TARGET_DIR", "CARGO_LLVM_COV_TARGET_DIR", "RUST_BACKTRACE"):
+            assert timed[key] == environment[key], (
+                "the timed run must reuse the prepared target and settings"
+            )
+
+
 def test_linux_coverage_is_the_only_linux_test_execution() -> None:
     """One instrumented run covers the whole workspace and every feature."""
     steps = _steps(_job("ci.yml", "build-test"))

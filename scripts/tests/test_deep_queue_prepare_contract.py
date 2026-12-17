@@ -161,24 +161,43 @@ def test_only_the_exact_value_opts_in(value: str) -> None:
             f"{assignment} must not select {DEEP_QUEUE_PROFILE} for {target},"
             f" got {commands!r}"
         )
-    assert not any(
-        is_preparation(invocation)
-        for invocation in nextest_invocations(dry_run(SUITE, assignment))
-    ), f"{assignment} must not add a warm-up to the suite"
+    warm_up, timed = nextest_invocations(dry_run(SUITE, assignment))
+    assert is_preparation(warm_up), "expected a filtered warm-up"
+    assert not is_preparation(timed), "the timed run must be unfiltered"
+    assert selects_local(warm_up), "the warm-up must use the local profile"
+    assert selects_local(timed), "the timed run must use the local profile"
 
 
-def test_suite_is_unchanged_without_the_opt_in() -> None:
-    """``make test`` alone runs one unfiltered pass under the local profile."""
+@pytest.mark.parametrize("target", [PREPARE, SUITE])
+@pytest.mark.parametrize("opt_in", ["0", "1"])
+def test_plain_cargo_precedes_nextest(target: str, opt_in: str) -> None:
+    """The CLI and rebuild setup must finish before either nextest clock."""
+    commands = dry_run(target, f"{OPT_IN}={opt_in}")
+    before, separator, after = commands.partition("nextest run")
+    assert separator, "the preparation must precede a nextest run"
+    setup = re.findall(
+        r"cargo test --locked --workspace --all-features "
+        r".*?--exact prepare_nested_fixture",
+        before,
+    )
+    assert len(setup) == 1, f"expected one plain Cargo setup, got {setup!r}"
+    assert "--test cli --test feature_rebuild_invalidation" in setup[0], (
+        "both nested fixture binaries must be prepared"
+    )
+    assert "--ignored --exact prepare_nested_fixture" in setup[0], (
+        "only the ignored fixture setup should run"
+    )
+    assert "prepare_nested_fixture" not in after, "setup must precede nextest"
+
+
+def test_suite_prepares_by_default() -> None:
+    """The default suite warms trybuild before its unfiltered local pass."""
     commands = dry_run(SUITE)
-    invocations = nextest_invocations(commands)
-
-    assert len(invocations) == 1, f"expected only the timed pass, got {invocations!r}"
-    assert not is_preparation(invocations[0]), (
-        f"the timed pass must not be filtered, got {invocations[0]!r}"
-    )
-    assert selects_local(invocations[0]), (
-        f"the timed pass must select {LOCAL_PROFILE}, got {invocations[0]!r}"
-    )
+    warm_up, timed = nextest_invocations(commands)
+    assert is_preparation(warm_up), "expected a filtered warm-up"
+    assert not is_preparation(timed), "the timed run must be unfiltered"
+    assert selects_local(warm_up), "the warm-up must use the local profile"
+    assert selects_local(timed), "the timed run must use the local profile"
     assert DEEP_QUEUE_PROFILE not in commands, (
         f"the default suite must not select {DEEP_QUEUE_PROFILE}, got {commands!r}"
     )

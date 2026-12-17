@@ -47,10 +47,15 @@ const ADDED_FILE_NAME: &str = "zzz_added.feature";
 /// `zzz_added` plus the sanitized scenario title).
 const ADDED_TEST_NAME: &str = "zzz_added_the_added_scenario";
 
-fn run_addition_experiment() -> AdditionOutcome {
+/// Restore the same documented baseline for preparation and the timed test.
+pub(super) fn stage_addition() -> Result<(), String> {
     fixtures::ensure_addition_fixture_copied();
     reset_added_file();
-    if let Err(err) = write_build_script_from_docs() {
+    write_build_script_from_docs()
+}
+
+fn run_addition_experiment() -> AdditionOutcome {
+    if let Err(err) = stage_addition() {
         return AdditionOutcome {
             baseline_error: Some(err),
             baseline_output: String::new(),
@@ -141,6 +146,11 @@ fn write_build_script_from_docs() -> Result<(), String> {
         ));
     }
     let build_rs = fixtures::scratch_addition_dir().join("build.rs");
+    // Rewriting identical bytes invalidates the prepared build script and
+    // forces the baseline to rebuild before the test has added a feature.
+    if std::fs::read_to_string(&build_rs).is_ok_and(|body| body == example.body) {
+        return Ok(());
+    }
     std::fs::write(&build_rs, example.body)
         .map_err(|err| format!("cannot write {}: {err}", build_rs.display()))
 }

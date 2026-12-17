@@ -30,6 +30,11 @@ mod documentation_examples;
 #[path = "feature_rebuild_invalidation/harness.rs"]
 mod harness;
 
+/// Build dependencies with plain Cargo before nextest starts its clock.
+#[test]
+#[ignore = "run by make prepare-cargo-fixtures before the timed suite"]
+fn prepare_nested_fixture() -> eyre::Result<()> { harness::prepare_fixtures() }
+
 // ---------------------------------------------------------------------------
 // Step functions for scenario 0: "A bound feature file is a tracked build
 // dependency".
