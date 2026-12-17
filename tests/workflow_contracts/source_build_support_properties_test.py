@@ -12,7 +12,11 @@ import typing as typ
 
 from hypothesis import given
 from hypothesis import strategies as st
-from source_build_support import SOURCE_BUILD_EXCEPTIONS, source_build_violations
+from source_build_support import (
+    SOURCE_BUILD_EXCEPTIONS,
+    is_exception,
+    source_build_violations,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -28,6 +32,36 @@ _ENV_PREFIXES = st.lists(
 _ENV_COMMANDS = st.sampled_from(["", "env "])
 _TOOLCHAINS = st.sampled_from(["", "+nightly-2026-08-07", "+stable"])
 _PACKAGE_NAMES = st.from_regex(r"[a-z][a-z0-9-]{1,12}", fullmatch=True)
+# The detector is fail-closed: any line naming `cargo` then a standalone
+# `install` word is reported. A package such as `install` or `install-x` would
+# supply that word itself, so the binstall property draws from names that do
+# not begin with it. The env prefix is a fixed safe set for the same reason: a
+# generated `X=install` before `cargo` would put `install` after an earlier
+# `cargo` value such as `Y=cargo`.
+_BINSTALL_PACKAGES = _PACKAGE_NAMES.filter(lambda name: not name.startswith("install"))
+_OTHER_PACKAGES = _PACKAGE_NAMES.filter(
+    lambda name: not name.startswith("install") and name != "cargo-public-api"
+)
+_SAFE_PREFIXES = st.sampled_from(["", "env ", "CARGO_NET_OFFLINE=false ", "A=1 B=2 "])
+_GLOBAL_OPTIONS = st.lists(
+    st.sampled_from([
+        "--locked",
+        "-q",
+        "--color never",
+        "--config cfg.toml",
+        "--config='a = 1'",
+    ]),
+    max_size=2,
+)
+_OPERATOR_TEMPLATES = st.sampled_from([
+    "true && {command}",
+    "true; {command}",
+    "true || {command}",
+    "{command} && true",
+    "{command}; true",
+    "{command} || true",
+    "({command})",
+])
 _WRAPPERS = st.sampled_from([
     "{command}",
     "bash -c '{command}'",
@@ -68,7 +102,7 @@ def test_an_unreviewed_cargo_install_is_always_flagged(line: str) -> None:
 
 @given(
     gaps=st.lists(_SPACING, min_size=5, max_size=5),
-    prefix=st.sampled_from(["", "env ", "CARGO_NET_OFFLINE=false ", "A=1 B=2 "]),
+    prefix=_SAFE_PREFIXES,
 )
 def test_the_reviewed_install_stays_exempt_under_safe_spacing(
     gaps: list[str], prefix: str
@@ -93,15 +127,52 @@ def test_a_whole_line_comment_is_never_reported(text: str, indent: str) -> None:
 @given(
     gaps=st.lists(_SPACING, min_size=5, max_size=5),
     toolchain=st.sampled_from(["", "+nightly-2026-08-07"]),
-    package=_PACKAGE_NAMES,
-    prefix=_ENV_PREFIXES,
+    package=_BINSTALL_PACKAGES,
+    prefix=_SAFE_PREFIXES,
 )
 def test_cargo_binstall_is_never_reported(
     gaps: list[str], toolchain: str, package: str, prefix: str
 ) -> None:
-    """`cargo binstall` is not a source build, whatever surrounds it."""
+    """`cargo binstall` is not a source build, whatever surrounds it.
+
+    A package name beginning with `install` is excluded: the fail-closed
+    detector reads it as a standalone `install` word after `cargo`, so that
+    input is deliberately reported and is not a binstall exemption case.
+    """
     parts = ["cargo", *([toolchain] if toolchain else []), "binstall", package]
     line = f"{prefix}{_join(parts, gaps)}"
     assert not source_build_violations(line), (
         f"binstall must not be reported as an install: {line!r}"
     )
+
+
+@given(
+    gaps=st.lists(_SPACING, min_size=5, max_size=5),
+    options=_GLOBAL_OPTIONS,
+    package=_OTHER_PACKAGES,
+    prefix=_SAFE_PREFIXES,
+)
+def test_unreviewed_installs_with_global_options_are_reported(
+    gaps: list[str], options: list[str], package: str, prefix: str
+) -> None:
+    """Global cargo options between `cargo` and `install` do not exempt it."""
+    parts = ["cargo", *options, "install", package]
+    line = f"{prefix}{_join(parts, gaps)}"
+    violations = source_build_violations(line)
+    assert violations, f"global options must not hide the install: {line!r}"
+    assert not is_exception(line), f"the line must not be exempt: {line!r}"
+
+
+@given(
+    gaps=st.lists(_SPACING, min_size=5, max_size=5),
+    template=_OPERATOR_TEMPLATES,
+)
+def test_operators_around_the_reviewed_install_are_not_exempt(
+    gaps: list[str], template: str
+) -> None:
+    """An operator beside the reviewed command makes the line unreviewed."""
+    command = _join(APPROVED.split(), gaps)
+    line = template.format(command=command)
+    violations = source_build_violations(line)
+    assert violations, f"an operator must not exempt the install: {line!r}"
+    assert not is_exception(line), f"the line must not be exempt: {line!r}"

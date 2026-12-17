@@ -10,44 +10,26 @@ Those need a process, so this module runs the script as one.
 The stand-in is the same Python program the in-process fake models, written out
 by :func:`public_api_cargo_stand_in.write_cargo_stand_in`. Its launcher is a
 ``.cmd`` file on Windows and an ``sh`` script elsewhere, so the module runs on
-every platform.
+every platform. The POSIX-only test that confirms a stalled child's descendant
+is killed lives in ``test_public_api_bounded``, because Windows only kills the
+direct child.
 """
 
-import os
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the trusted gate script and a stand-in.
-import sys
 import typing as typ
-from pathlib import Path
 
 import pytest
-from public_api_cargo_stand_in import FAKE_CARGO_PROGRAM, write_cargo_stand_in
+from public_api_cargo_stand_in import (
+    FAKE_CARGO_PROGRAM,
+    run_gate_process,
+    stand_in_settings,
+    write_cargo_stand_in,
+)
 from public_api_gate_support import LISTING, RECORDED, Gate, build_gate
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-GATE_SCRIPT = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
-
-
-def _run_gate(
-    root: Path,
-    *arguments: str,
-    environment: cabc.Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run the real gate script against *root* as a child process."""
-    child = os.environ.copy()
-    child.pop("CARGO_NET_OFFLINE", None)
-    if environment is not None:
-        child.update(environment)
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the argv is this test's own command.
-        [sys.executable, str(GATE_SCRIPT), "--root", str(root), *arguments],
-        cwd=REPOSITORY_ROOT,
-        env=child,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    import subprocess
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -57,16 +39,6 @@ def gate(tmp_path: Path) -> tuple[Gate, Path]:
     return staged, write_cargo_stand_in(tmp_path, FAKE_CARGO_PROGRAM)
 
 
-def _stand_in_environment(staged: Gate) -> dict[str, str]:
-    """Return the settings the stand-in reads for *staged*."""
-    return {
-        "FAKE_CARGO_LOG": str(staged.cargo_log),
-        "FAKE_ENV_LOG": str(staged.environment_log),
-        "FAKE_LISTING_FILE": str(staged.listing),
-        "FAKE_DIFF_FILE": str(staged.published),
-    }
-
-
 def _run_with_stand_in(
     staged: Gate,
     stand_in: Path,
@@ -74,10 +46,8 @@ def _run_with_stand_in(
     environment: cabc.Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the gate as a child with *stand_in* as its `cargo`."""
-    settings = _stand_in_environment(staged)
-    if environment is not None:
-        settings.update(environment)
-    return _run_gate(
+    settings = stand_in_settings(staged, environment=environment)
+    return run_gate_process(
         staged.root,
         "--cargo",
         str(stand_in),
@@ -108,14 +78,14 @@ def test_the_child_receives_the_network_override(
 def test_a_usage_error_exits_two(gate: tuple[Gate, Path]) -> None:
     """A bad flag is a gate error, not the unrecorded-decision status."""
     staged, _ = gate
-    result = _run_gate(staged.root, "--bogus")
+    result = run_gate_process(staged.root, "--bogus")
     assert result.returncode == 2, "a usage error must not read as unrecorded"
 
 
 def test_a_help_request_succeeds(gate: tuple[Gate, Path]) -> None:
     """`--help` prints the options and exits zero."""
     staged, _ = gate
-    result = _run_gate(staged.root, "--help")
+    result = run_gate_process(staged.root, "--help")
     assert result.returncode == 0, "--help must succeed"
     assert "--tool-version" in result.stdout, "the options must be listed"
 
@@ -135,8 +105,8 @@ def test_a_stalled_child_times_out_as_a_gate_error(
 ) -> None:
     """A real child that outlives `--timeout` is ended and reported, not hung."""
     staged, stand_in = gate
-    environment = _stand_in_environment(staged) | {"FAKE_SLEEP": "30"}
-    result = _run_gate(
+    environment = stand_in_settings(staged, environment={"FAKE_SLEEP": "30"})
+    result = run_gate_process(
         staged.root,
         "--cargo",
         str(stand_in),

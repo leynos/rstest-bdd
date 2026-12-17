@@ -50,10 +50,20 @@ def test_no_features_emits_no_feature_flag() -> None:
 
 
 @pytest.mark.parametrize(
-    "version", ["1.2..3", "00.6.0", "1.02.3", "0.6.0-01", "0.6.0-rc.01"]
+    "version",
+    [
+        "1.2..3",
+        "00.6.0",
+        "1.02.3",
+        "0.6.0-01",
+        "0.6.0-rc.01",
+        "1\u0660.6.0",
+        "0.6.0-1\u0660",
+        "0.6.0-\u0661rc",
+    ],
 )
 def test_invalid_version_is_rejected(tmp_path: Path, version: str) -> None:
-    """Malformed SemVer is refused before Cargo sees it."""
+    """Malformed or non-ASCII-digit SemVer is refused before Cargo sees it."""
     from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"

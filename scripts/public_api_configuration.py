@@ -23,8 +23,8 @@ RECORDED_DIRECTORY = Path("tools") / "public-api"
 # must not carry a leading zero. Rejecting an empty identifier (a doubled dot)
 # matters because the tool would interpret `1.2..3` as a Git range before
 # validating.
-_NUMERIC = r"(?:0|[1-9]\d*)"
-_PRE_RELEASE_IDENTIFIER = rf"(?:{_NUMERIC}|\d*[A-Za-z-][0-9A-Za-z-]*)"
+_NUMERIC = r"(?:0|[1-9][0-9]*)"
+_PRE_RELEASE_IDENTIFIER = rf"(?:{_NUMERIC}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 _BUILD_IDENTIFIER = r"[0-9A-Za-z-]+"
 SEMVER = re.compile(
     rf"^{_NUMERIC}\.{_NUMERIC}\.{_NUMERIC}"
@@ -46,7 +46,21 @@ class ConfigurationError(ValueError):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GateConfiguration:
-    """The reviewed settings that define one public-API surface."""
+    """The reviewed settings that define one public-API surface.
+
+    Attributes
+    ----------
+    package : str
+        The Cargo package whose public surface is checked.
+    published_version : str
+        The release the working tree is compared against; explicit SemVer.
+    all_features : bool
+        Whether the tool enables every feature of *package*.
+    no_default_features : bool
+        Whether the tool disables *package*'s default feature set.
+    features : tuple[str, ...]
+        Extra features to enable, one Cargo feature name per entry.
+    """
 
     package: str
     published_version: str
@@ -55,7 +69,18 @@ class GateConfiguration:
     features: tuple[str, ...] = ()
 
     def recorded_path(self, root: Path) -> Path:
-        """Return the recorded surface's path under *root*."""
+        """Return the recorded surface's path under *root*.
+
+        Parameters
+        ----------
+        root : Path
+            Repository root beneath which the recordings live.
+
+        Returns
+        -------
+        Path
+            The path to ``tools/public-api/<package>.api``.
+        """
         return root / RECORDED_DIRECTORY / f"{self.package}.api"
 
 

@@ -4,7 +4,8 @@
 download a crate from the registry. Either can stall on something outside this
 repository's control. Without a deadline the gate would wait forever and never
 reach its documented gate-error status, so this module gives one fixed child a
-wall-clock bound and, when it expires, ends the child's whole process tree.
+wall-clock bound and, when it expires or the gate is interrupted, ends the
+child's whole process tree.
 
 The termination rules are the ones :mod:`prepared_fixture_tree` already uses for
 a nested build: the child starts in a group of its own, `SIGTERM` goes to the
@@ -63,23 +64,43 @@ def terminate_tree(process: subprocess.Popen[str]) -> None:
     before the child is reaped: an unreaped leader keeps the group id bound to
     this tree, so neither call can reach an unrelated group.
 
+    A leader that `Popen.communicate` already reaped before re-raising an
+    interrupt has released its id: the group may have been reused, so it is
+    only asked whether it still exists. A descendant left behind is reported
+    as a surviving tree rather than signalled through a possibly reused id.
+
     Windows has no POSIX group to signal, so only the direct child is killed.
     That is a weaker guarantee, stated in the module documentation; the gate's
     release lane is Linux.
 
+    Parameters
+    ----------
+    process : subprocess.Popen[str]
+        The direct child whose group is ended. On POSIX it must have been
+        started with a session of its own so that its process group id is its
+        process id.
+
     Raises
     ------
     TreeSurvivedError
-        When the group still has a member after `SIGKILL`, or the child cannot
-        be reaped within the grace period.
+        When the group still has a member after `SIGKILL`, the child cannot be
+        reaped within the grace period, or an already-reaped leader's group
+        still has a member.
     """
-    if process.returncode is not None:
-        return
     if os.name != "posix":
-        process.kill()
-        _reap(process)
+        if process.returncode is None:
+            process.kill()
+            _reap(process)
         return
     group = process.pid
+    if process.returncode is not None:
+        if not _group_exited(group):
+            msg = (
+                f"process {group} was already reaped and its group still has a "
+                "member; the group cannot be signalled once its id may be reused"
+            )
+            raise TreeSurvivedError(msg)
+        return
     os.killpg(group, signal.SIGTERM)
     _await_leader_exit(process.pid)
     os.killpg(group, signal.SIGKILL)
@@ -125,7 +146,7 @@ def _group_exited(group: int) -> bool:
 
 
 def _settle(stack: contextlib.ExitStack, process: subprocess.Popen[str]) -> None:
-    """Terminate a timed-out child's tree, abandoning it if it will not go.
+    """Terminate a timed-out or interrupted tree, abandoning it if it will not go.
 
     *stack* owns *process*, and leaving it waits for the process with no bound,
     which a process that survived `SIGKILL` will not allow. So when the tree
@@ -184,6 +205,15 @@ def run_bounded(
     ------
     subprocess.TimeoutExpired
         When the child outlives *timeout*. Its tree has been terminated first.
+    KeyboardInterrupt
+        When the caller is interrupted while the child runs. Its tree has been
+        terminated first, then the interrupt is re-raised.
+
+    Notes
+    -----
+    The tree has been terminated when either is raised. If it could not be
+    confirmed gone, [`_settle`] raises `TreeSurvivedError` in their place,
+    because the child must then be abandoned rather than waited for.
     """
     with contextlib.ExitStack() as stack:
         process = stack.enter_context(
@@ -203,7 +233,7 @@ def run_bounded(
         )
         try:
             stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired, KeyboardInterrupt:
             _settle(stack, process)
             raise
         return subprocess.CompletedProcess(

@@ -1087,6 +1087,12 @@ the pin, so a tool upgrade cannot silently rewrite the surface. The published
 comparison needs registry access; the Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only.
 
+Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
+seconds by default, overridden by `--timeout`, which must be a positive finite
+number). When the bound expires or the gate is interrupted, the child's process
+group on POSIX is ended before the error or interrupt is reported; a tree that
+cannot be confirmed gone is reported as a gate error rather than waited for.
+
 A difference from the recording makes the script exit `1` and prints a unified
 diff; the reported delta against the published release does not itself make the
 script fail. A deliberate change is recorded in the same pull request with
@@ -1105,18 +1111,40 @@ build, the pinned tool binary, and registry access. CI runs it in the hosted
 contract, exit statuses, and release-time baseline bump are documented in
 [`tools/public-api/README.md`](../tools/public-api/README.md).
 
+The gate's Python modules split by responsibility. `public_api_bounded` runs
+one fixed child under a finite, positive wall-clock bound and ends its process
+tree on timeout or interruption. `public_api_commands` builds the argv and owns
+the command boundary, including the pinned tool-version check and the
+`CARGO_NET_OFFLINE=false` override for its own children.
+`public_api_configuration` validates each TOML document, including explicit
+SemVer 2.0.0 with ASCII digits. `public_api_gate` orchestrates the checks,
+reports differences, and records deliberate changes. `public_api_outcome` holds
+the exit codes, `GateOutcome`, and the result types the gate combines.
+`public_api_surface` compares listings and parses the published-release diff.
+`public_api_write` performs the atomic recording write. `cyclopts` is a
+`python-tools` dependency loaded only when `check_public_api` runs as a script,
+so the in-process tests do not instrument it in the coverage measurement.
+
 The gate's tests split by what they need.
 `scripts/tests/test_check_public_api.py` drives the script through `main` in
 process, with `cargo` replaced at the subprocess seam by a fake that records
 the argv and the `CARGO_NET_OFFLINE` value it received, so every exit status,
 message, and written recording is checked on every platform.
 `scripts/tests/test_check_public_api_process.py` keeps the promises that need a
-real child: that the script parses its own command line, and that a spawned
-process inherits the environment the gate set. Its stand-in is a Python program
-behind a `.cmd` or `sh` launcher, so it runs on Windows too. A test module that
-drives a shell script instead would be skipped off POSIX, and a skipped
-module's lines still count as uncovered, which would pull a platform's coverage
-figure down by the size of the module.
+real child: that the script parses its own command line, that a spawned process
+inherits the environment the gate set, and, against the real gate script, that
+a stalled child is ended and reported. Its stand-in is a Python program behind a
+`.cmd` or `sh` launcher, so it runs on Windows too.
+`scripts/tests/test_public_api_bounded_logic.py` states the termination rules
+against a recorded operating system on every platform, and
+`scripts/tests/test_public_api_bounded.py` proves them against real process
+groups on POSIX: a timed-out or interrupted run ends the whole tree, including
+a descendant holding the captured pipes open, and a tree that cannot be
+confirmed gone is reported rather than waited for. That module is listed in
+`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
+rather than skipped where process groups do not exist; a skipped module's lines
+still count as uncovered, which would pull a platform's coverage figure down by
+the size of the module.
 
 ## Staging fixtures for trybuild tests
 
@@ -2637,10 +2665,19 @@ GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
 it starts beside `build-test` and not after it, and it carries its own 60-minute
 `timeout-minutes`. Its steps are the checkout, the pinned shared Rust setup
 (which provides `uv` for the Python linters and `mold` for proc-macro linking),
-the shared `install-whitaker` action, `make lint`, and `make typecheck`, with
-the registry and Whitaker caches described in the cache section above. It uses
-no compiler cache: the work is a check-mode build that a hosted runner compiles
-cold, and a hosted run needs no Ubicloud quota.
+the shared `install-whitaker` action, `make lint`, `make typecheck`, an
+"Install cargo-public-api" step, and a "Public API surface" step running
+`make public-api`, with the registry and Whitaker caches described in the cache
+section above. The install step checks the installed version and runs
+`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}"
+--locked`
+only when it differs from the pin; the tool binary installs on stable and the
+invocation selects `PUBLIC_API_TOOLCHAIN`. The "Public API surface" step is the
+one gate in this lane allowed to reach the registry, because it diffs the
+working tree against the last published release; the install step may also
+fetch on a cache miss. It uses no compiler cache: the work is a check-mode
+build that a hosted runner compiles cold, and a hosted run needs no Ubicloud
+quota.
 
 `make typecheck` runs `cargo check` and `ty check` over the Python targets. It
 stays in this job, after the lint, so that its Cargo half can reuse the
@@ -2652,9 +2689,10 @@ The job's check name is `lint`. A config-only pull request skips the job, and
 `lint-config-only` publishes the same name, so the context is always reported.
 `tests/workflow_contracts/lint_job_test.py` holds the arrangement: neither
 target runs in `build-test`, each runs in `lint` as a step's whole command with
-no condition and no tolerated failure, the type check follows the lint, the job
-is hosted and needs only `changes`, and the job and its twin split on the
-classifier under one name. A change to the lint recipe itself stays covered by
+no condition and no tolerated failure, the type check follows the lint, the
+public-API install and surface steps follow them, the job is hosted and needs
+only `changes`, and the job and its twin split on the classifier under one
+name. A change to the lint recipe itself stays covered by
 `build_standard_test.py` and the other Makefile contracts.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
@@ -2942,9 +2980,22 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
 `feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
 `feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
-`runner_label_support`, and `job_name_support` — are private to the directory.
-They are importable only because pytest puts the test directory on `sys.path`,
-and nothing outside `tests/workflow_contracts` imports them.
+`runner_label_support`, `job_name_support`, and `source_build_support` — are
+private to the directory. They are importable only because pytest puts the test
+directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
+them.
+
+`source_build_support` detects `cargo install` in workflow `run` scripts. It
+scans the YAML-decoded `run` values, falling back to the raw text for a bare
+snippet, joins backslash continuations, skips whole-line comments, and applies
+a conservative line scan rather than a shell parser: any executable line naming
+`cargo` and a standalone `install` word in that order is reported unless the
+normalized line equals the single entry in `SOURCE_BUILD_EXCEPTIONS`. Its
+contract tests are `source_build_support_test`, which pins the workflow shapes
+seen in the repository and the detector's negatives, and
+`source_build_support_properties_test`, which varies spacing, environment
+prefixes, toolchains, global options, shell operators, wrappers, and package
+names around the same commands.
 
 `feature_off_lane` owns the identity, the pull-request guard, and the one
 direct-runner exemption `runner_placement_test` consumes for the blocking
@@ -3018,6 +3069,22 @@ its own contract test, driven over documents written for each form it reads.
   a named context. Contracts that ask whether a step runs for an event, a ref,
   or a matrix leg ask this evaluator rather than searching the guard for a
   phrase, because a substring check accepts a guard with an `||` appended.
+
+### Workflow source-build contract
+
+Workflows install tools from checksum-verified or signed prebuilt binaries.
+`cargo-public-api` publishes no release binaries, so its pinned `--locked`
+install
+(`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}" --locked`
+in the hosted `lint` job) is the single exception, recorded in
+`SOURCE_BUILD_EXCEPTIONS` in
+[`source_build_support.py`](../tests/workflow_contracts/source_build_support.py).
+Any other `cargo install` line in any workflow fails
+`runner_placement_test.test_workflows_never_fall_back_to_a_source_build`, and
+`source_build_support_test` pins that the approved line is exempt while a
+changed version, extra arguments, a different toolchain, a wrapper, or an
+environment prefix cannot hide an install. The decision is recorded in
+[ADR-0039](adrs/adr-0039-public-api-surface-gate.md).
 
 ## Mutation-testing workflow contract tests
 

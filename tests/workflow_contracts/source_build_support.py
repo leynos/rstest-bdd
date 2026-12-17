@@ -28,9 +28,11 @@ import yaml
 # `cargo` then `install` as words on the same physical line, allowing any
 # global options (including quoted values that contain `;`, `&`, or `|`) or a
 # toolchain selector between them. Failing closed, a line that names both words
-# in that order is treated as a source build unless it is the reviewed command;
+# in that order is treated as a source build unless it is the reviewed command.
 # `binstall` and `--install-path` have no word boundary before `install`, so
-# neither matches.
+# neither matches; a package argument that itself begins with `install`, such
+# as `cargo binstall install-tool`, is deliberately over-matched rather than
+# exempted by a narrower pattern.
 _CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b.*?(?<![\w-])install\b")
 # A leading `NAME=value` assignment is throw-away noise only when the value is
 # a single plain word followed by whitespace. The value excludes shell control

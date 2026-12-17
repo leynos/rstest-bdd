@@ -10,6 +10,7 @@ from pathlib import Path
 
 import check_public_api
 import pytest
+from public_api_gate_support import CONFIGURATION, LISTING, RECORDED, build_gate
 from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, GateOutcome
 
 CONFIG_BODY = 'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
@@ -31,7 +32,7 @@ def test_main_passes_when_the_gate_passes(
     monkeypatch.setattr(
         check_public_api,
         "run_gates",
-        lambda *a, **k: GateOutcome(EXIT_OK, ("public API matches",)),
+        lambda *_args, **_kwargs: GateOutcome(EXIT_OK, ("public API matches",)),
     )
     status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     assert status == EXIT_OK, "a passing gate must return success"
@@ -81,7 +82,7 @@ def test_main_emits_messages_to_the_right_stream(
     monkeypatch.setattr(
         check_public_api,
         "run_gates",
-        lambda *a, **k: GateOutcome(1, ("drift",)),
+        lambda *_args, **_kwargs: GateOutcome(1, ("drift",)),
     )
     status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     captured = capsys.readouterr()
@@ -152,3 +153,67 @@ def test_the_cli_help_succeeds(capsys: pytest.CaptureFixture[str]) -> None:
         check_public_api._run_cli(["--help"])
     assert raised.value.code == 0, "--help must exit zero"
     assert "--tool-version" in capsys.readouterr().out, "the options must be listed"
+
+
+@pytest.mark.parametrize(
+    "timeout",
+    [float("inf"), float("-inf"), float("nan"), 0.0, -1.0],
+    ids=["infinity", "negative-infinity", "nan", "zero", "negative"],
+)
+def test_main_rejects_a_timeout_that_cannot_bound_a_child(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timeout: float,
+) -> None:
+    """A non-finite or non-positive bound is a gate error before any child runs."""
+    ran: list[object] = []
+    monkeypatch.setattr(
+        check_public_api,
+        "run_gates",
+        lambda *_args, **_kwargs: ran.append(True),
+    )
+    status = check_public_api.main(
+        check_public_api.GateOptions(root=tmp_path, timeout=timeout)
+    )
+    assert status == EXIT_GATE_ERROR, "an unusable timeout must be a gate error"
+    assert not ran, "no gate may run under a timeout that cannot bound it"
+    assert "positive finite" in capsys.readouterr().err, (
+        "the rejected bound must be reported as such"
+    )
+
+
+@pytest.mark.parametrize("timeout", ["inf", "nan", "0", "-1"])
+def test_the_cli_rejects_an_unusable_timeout(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    timeout: str,
+) -> None:
+    """The CLI passes the value through and exits with the gate-error status."""
+    with pytest.raises(SystemExit) as raised:
+        check_public_api._run_cli(["--root", str(tmp_path), "--timeout", timeout])
+    assert raised.value.code == EXIT_GATE_ERROR, (
+        "an unusable timeout must exit with the gate-error status"
+    )
+    assert "positive finite" in capsys.readouterr().err, (
+        "the CLI must report why the timeout was rejected"
+    )
+
+
+@pytest.mark.parametrize("arguments", [(), ("--update",)], ids=["check", "update"])
+def test_an_invalid_configuration_never_runs_cargo_or_records(
+    tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    """An invalid version stops both modes before a child or a write."""
+    gate = build_gate(tmp_path)
+    config = gate.root / CONFIGURATION
+    config.write_text(
+        config.read_text(encoding="utf-8").replace("0.6.0", "1\u0660.6.0"),
+        encoding="utf-8",
+    )
+    result = gate.run(*arguments)
+    assert result.returncode == EXIT_GATE_ERROR, "an invalid version is a gate error"
+    assert "explicit release" in result.stderr, "the invalid version must be named"
+    assert gate.invocations() == [], "no cargo child may run for an invalid config"
+    recorded = (gate.root / RECORDED).read_text(encoding="utf-8")
+    assert recorded == LISTING, "an invalid config must not rewrite the recording"

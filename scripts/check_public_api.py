@@ -22,6 +22,7 @@ the entry point without instrumenting Cyclopts in the coverage measurement.
 """
 
 import dataclasses
+import math
 import sys
 import typing as typ
 from pathlib import Path
@@ -85,6 +86,25 @@ class GateOptions:
 DEFAULT_OPTIONS = GateOptions()
 
 
+def _timeout_error(timeout: float) -> str | None:
+    """Return why *timeout* cannot bound a child, or ``None`` when it can.
+
+    ``float("inf")`` and NaN are accepted by the option parser, but a selector
+    cannot wait for them: the wait raises ``OverflowError`` or ``ValueError``
+    instead of ``TimeoutExpired``, leaving a live child with no deadline.
+    Every bound the gate runs under must be a finite, positive number of
+    seconds.
+
+    Returns
+    -------
+    str | None
+        A diagnostic naming the unusable bound, or ``None`` when it is usable.
+    """
+    if not math.isfinite(timeout) or timeout <= 0:
+        return f"timeout must be a positive finite number of seconds, not {timeout!r}"
+    return None
+
+
 def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     """
     Check or record the `rstest-bdd` public API.
@@ -99,6 +119,10 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     int
         The gate's exit status.
     """
+    invalid_timeout = _timeout_error(options.timeout)
+    if invalid_timeout is not None:
+        print(invalid_timeout, file=sys.stderr)
+        return EXIT_GATE_ERROR
     # Both an explicit `--config` and the defaults resolve against `--root`,
     # matching the `--root` help. An absolute `--config` is left as given.
     configuration_paths = (
@@ -142,7 +166,8 @@ _HELP = {
     "cargo": "Cargo executable used to dispatch the tool.",
     "toolchain": "Rust toolchain that supplies rustdoc JSON.",
     "update": "Record the generated surface instead of checking it.",
-    "timeout": "Wall-clock bound in seconds for each cargo-public-api child.",
+    "timeout": "Wall-clock bound in seconds for each cargo-public-api child;"
+    " a positive finite number.",
 }
 
 
