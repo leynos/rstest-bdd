@@ -263,8 +263,9 @@ lint: ## Run Clippy and the Whitaker Dylint suite with warnings denied
 
 # The public-API gate is deliberately outside `lint`: it needs a nightly
 # rustdoc JSON build, the pinned cargo-public-api binary, and registry access to
-# fetch the last published release. CI runs it in the Linux tools lane; the
-# recording contract lives in tools/public-api/README.md.
+# fetch the last published release. CI runs it in the hosted `lint` job, beside
+# `make lint` and `make typecheck`; the recording contract lives in
+# tools/public-api/README.md.
 public-api: build-python ## Check the recorded rstest-bdd public API surface
 	$(PROJECT_PYTHON) scripts/check_public_api.py \
 		--toolchain $(PUBLIC_API_TOOLCHAIN) \
