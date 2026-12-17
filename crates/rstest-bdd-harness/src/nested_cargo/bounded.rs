@@ -12,7 +12,7 @@
 
 use std::{
     io,
-    process::{Command, Output},
+    process::{Command, ExitStatus, Output},
     thread,
     time::{Duration, Instant},
 };
@@ -146,17 +146,55 @@ enum Outcome {
     Failed(io::Error),
 }
 
-/// Fold one drain result into the warning state, returning nothing.
+/// One iteration of the bounded wait loop, shared by every build and test.
 ///
-/// The drain is bookkeeping, not a child outcome. A failing drain is reported
-/// **once per failure transition** (`was_failing` keeps a persistent error from
-/// filling the log at the poll interval, and the next success re-arms the
-/// warning) and is then discarded: the caller polls the child separately, so a
-/// drain failure can never turn a finished child into a `Failed` outcome. The
-/// helper takes an already-computed result rather than a closure so it is pure
-/// and testable on every platform, and so it does not compete with the caller
-/// for a borrow of the child.
-#[cfg(any(all(windows, feature = "nested-cargo-process-tree"), test))]
+/// `drain` runs first (a no-op on builds with no job-notification queue) and
+/// its error is folded into `was_failing` as a **warn-once-per-transition**
+/// bookkeeping event, never a child outcome. `poll` then reports the child's
+/// own status. Both take the child by `&mut` reborrow rather than capturing it,
+/// so they never hold two mutable borrows at once, and the poll result is
+/// returned unchanged: a drain failure can never turn a finished child into
+/// `Failed`. `timeout` bounds the wall-clock wait; `sleep` paces the polls.
+///
+/// This is the seam the tests drive with a fake child, exercising the real loop
+/// on every platform instead of asserting on a hand-built constant.
+fn wait_loop<C, D, P>(
+    child: &mut C,
+    timeout: Duration,
+    drain: D,
+    poll: P,
+    sleep: Duration,
+) -> Outcome
+where
+    D: FnMut(&mut C) -> io::Result<()>,
+    P: FnMut(&mut C) -> io::Result<Option<ExitStatus>>,
+{
+    let mut drain = drain;
+    let mut poll = poll;
+    let deadline = Instant::now() + timeout;
+    let mut was_failing = false;
+    loop {
+        record_drain(&mut was_failing, drain(child));
+        match poll(child) {
+            Ok(Some(status)) => return Outcome::Exited(status),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    return Outcome::TimedOut;
+                }
+            }
+            Err(err) => return Outcome::Failed(err),
+        }
+        thread::sleep(sleep);
+    }
+}
+
+/// Fold one drain result into the warning state, emitting a single warning per
+/// failure transition.
+///
+/// A failing drain is reported once (gated by `was_failing`, so a persistent
+/// error does not fill the log at the poll interval) and the next success
+/// re-arms the warning. The error is then discarded: the caller polls the child
+/// separately, so a drain failure never changes the poll outcome.
 fn record_drain(was_failing: &mut bool, drain: io::Result<()>) {
     if let Err(err) = drain {
         if !*was_failing {
@@ -175,33 +213,21 @@ fn record_drain(was_failing: &mut bool, drain: io::Result<()>) {
 ///
 /// On the Windows tree-kill build each iteration drains the job-notification
 /// queue before asking the leader whether it has exited; every other build has
-/// no queue and skips the drain entirely. The drain and the status query are
-/// separate statements so neither borrows the child while the other runs. A
-/// drain failure is reported once per failure transition and the wait
-/// continues; it never changes the poll result.
+/// no queue, so the drain is a no-op. The loop is [`wait_loop`]; a drain
+/// failure is reported once per failure transition and never changes the poll
+/// result.
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
-    let deadline = Instant::now() + timeout;
-    // The flag is only read on the Windows tree-kill build; on every other
-    // build there is no drain to track, so it is not created there at all.
     #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
-    let mut was_failing = false;
-    loop {
-        #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
-        {
-            let drained = child.drain_job_notifications();
-            record_drain(&mut was_failing, drained);
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => return Outcome::Exited(status),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    return Outcome::TimedOut;
-                }
-            }
-            Err(err) => return Outcome::Failed(err),
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
+    let drain = |child: &mut Spawned| child.drain_job_notifications();
+    #[cfg(not(all(windows, feature = "nested-cargo-process-tree")))]
+    let drain = |_child: &mut Spawned| Ok(());
+    wait_loop(
+        child,
+        timeout,
+        drain,
+        Spawned::try_wait,
+        Duration::from_millis(50),
+    )
 }
 
 /// Error for a missing piped stream; `run_bounded` always pipes both.
