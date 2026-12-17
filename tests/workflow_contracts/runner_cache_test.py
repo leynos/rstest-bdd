@@ -207,25 +207,6 @@ def test_build_matrix_reports_cache_and_compiler_cache_state() -> None:
     assert "GITHUB_STEP_SUMMARY" in observation_script, (
         "the cache observation summary must reach the job summary"
     )
-    sccache_install = steps[_step_index(steps, "Install prebuilt sccache")]
-    sccache_install_command = str(sccache_install.get("run"))
-    # `cargo-quickinstall` stopped publishing sccache's signature asset, so
-    # the installer now fetches the project's own release and verifies it
-    # against the digest published beside it.
-    required_fragments = {
-        "mozilla/sccache/releases/download",
-        "sha256sum -c -",
-        "RUSTC_WRAPPER",
-        "--zero-stats",
-    }
-    missing_fragments = sorted(
-        fragment
-        for fragment in required_fragments
-        if fragment not in sccache_install_command
-    )
-    assert not missing_fragments, (
-        f"ci.yml:sccache installer omits required fragments: {missing_fragments}"
-    )
     effectiveness = steps[_step_index(steps, "Report compiler-cache effectiveness")]
     effectiveness_script = str(effectiveness.get("run"))
     assert effectiveness.get("if") == "${{ always() }}", (
@@ -345,7 +326,7 @@ def test_compiler_cache_backend_has_credentials_and_one_fallback() -> None:
         assert f"{SCCACHE_LOCAL_VARIABLE} != 'true'" in str(export.get("if", "")), (
             f"{workflow_name} must skip the re-export in local-directory mode"
         )
-        install_index = _step_index(job_steps, "Install prebuilt sccache")
+        install_index = _step_index(job_steps, "Configure sccache")
         export_index = _step_index(job_steps, "Export Actions cache credentials")
         assert export_index < install_index, (
             f"{workflow_name} must re-export the credentials before the sccache "

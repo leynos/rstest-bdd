@@ -53,7 +53,8 @@ REQUIRED_SETUP = frozenset({
 #: without one and owes none of it.
 CACHE_WRITER_SETUP = frozenset({
     "Restore compiler cache",
-    "Install prebuilt sccache",
+    "Install sccache",
+    "Configure sccache",
 })
 #: Keys that legitimately differ between a gate step and its publisher copy:
 #: the gate's names carry a platform suffix, and its guards choose among
