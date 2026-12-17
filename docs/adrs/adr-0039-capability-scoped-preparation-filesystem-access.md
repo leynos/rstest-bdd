@@ -156,18 +156,16 @@ are kept without giving every caller ambient access.
   other probe outcome — a missing target, a regular file, an unreadable link, a
   symlink loop — answers "not a directory", exactly as `Path::is_dir` answered.
   A record directory at the profile root is listed through the profile handle
-  itself. The compiler-probe checks in `toolchain.rs` and the staged
-  working-directory check in `lifecycle/staged.rs` ask `authority::is_dir` and
-  `authority::is_file`, which use capability metadata and answer `false` for
-  any error, exactly as `Path::is_dir`/`Path::is_file` did.
+  itself. The compiler-probe checks in `toolchain.rs` and its `selection.rs`
+  child, and the staged working-directory check in `lifecycle/staged.rs`, ask
+  `authority::is_dir` and `authority::is_file`, which use capability metadata
+  and answer `false` for any error, exactly as `Path::is_dir`/`Path::is_file`
+  did. Cargo configuration files are read through `authority::read_to_string`,
+  which resolves a link to another tree before reading it.
 - `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
   path past the traversal bound reports `io::Error::other` with the ELOOP
   message; the stable kinds callers distinguish are `NotFound` and
   `NotADirectory`.
-- `preparation/toolchain.rs` and `preparation/lifecycle/staged.rs` still ask
-  `Path::is_file` / `Path::is_dir` about the compiler and the working
-  directory. Those are discovery of what the child will run, not access to a
-  prepared tree.
 
 ## Architectural rationale
 

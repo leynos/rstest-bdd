@@ -3297,10 +3297,11 @@ written and removed relative to `Preparation::directory`, the discovery walk
 descends with `Dir::open_dir` from the profile it was given, and the input hash
 holds one capability per directory it walks. New filesystem work in this module
 follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and the working-directory check in
-`preparation/lifecycle/staged.rs` ask whether a path is a file or a directory;
-both are discovery of the compiler or the directory the child will run in, not
-access to a prepared tree, and they are the remaining `std::path` predicates.
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
 
 ### In-crate test-support re-exports
 
