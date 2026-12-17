@@ -34,6 +34,9 @@ use super::{Outcome, Wait, record_drain, wait_loop};
 const NO_SLEEP: Duration = Duration::from_millis(0);
 /// A short bound, so a "never exits" fake still returns promptly as `TimedOut`.
 const SHORT: Duration = Duration::from_millis(20);
+/// A bound far above any test's runtime, so a child that exits on a fixed poll
+/// can never race the deadline; the loop returns `Exited` first.
+const PATIENT: Duration = Duration::from_secs(600);
 
 /// A drain result that always fails, so the test drives the warning path.
 fn failing_drain() -> io::Result<()> { Err(io::Error::other("injected drain failure")) }
@@ -149,13 +152,15 @@ fn the_drain_runs_before_every_poll() {
     // The loop must drain before each poll. Count drain calls and poll calls
     // with `Cell` counters; the child exits on the third poll, so the drain
     // must also have run three times. A mutant that dropped the drain from the
-    // loop would leave the drain count zero.
+    // loop would leave the drain count zero. The timeout is generous so the
+    // three immediate polls can never race the deadline (deadline expiry has its
+    // own test), which keeps this free of any scheduling dependency.
     let drains = Cell::new(0_u8);
     let polls = Cell::new(0_u8);
     let mut child = 0_u8;
     let outcome = wait_loop(
         &mut child,
-        SHORT,
+        PATIENT,
         Wait {
             drain: |_child: &mut u8| {
                 drains.set(drains.get() + 1);
