@@ -482,6 +482,19 @@ the parallelism step, the three `ACTIONS_*` credentials from the re-export, and
 `SCCACHE_SERVER_UDS`, which the step exports in its own shell as well as to
 `GITHUB_ENV`. A variable set by a later step never reaches that server.
 
+That backend exists only on Ubicloud runners. A GitHub-hosted Linux runner (a
+Dependabot or fork pull request, or the `UBICLOUD_RUNNERS=off` fallback) holds
+GitHub's retired v1 cache address in the same variables, which answers 400 and
+stops the server from starting. On `runner.environment == 'github-hosted'` the
+configure step therefore sets `SCCACHE_GHA_ENABLED=false` and skips the
+credential re-export, so sccache uses the local `.sccache` directory like the
+Windows lanes, bounded by `SCCACHE_CACHE_SIZE`. Those runs are cold and the
+store counts against the runner's disk, because nothing archives it, unless
+`RSTEST_BDD_SCCACHE_LOCAL` is `true`: the `UBICLOUD_RUNNERS=off` fallback sets
+it, and `coverage-warmup` then saves `.sccache` and later jobs restore it,
+which uses repository cache quota. The same step gives a GitHub-hosted Linux
+runner its 4 vCPUs instead of Ubicloud's 2.
+
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
 proxy, and every `sccache` write failed against it. Clearing
