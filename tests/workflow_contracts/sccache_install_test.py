@@ -12,9 +12,9 @@ import re
 
 import pytest
 from workflow_support import job as _job
+from workflow_support import jobs as _jobs
 from workflow_support import step_index as _step_index
 from workflow_support import steps as _steps
-from workflow_support import workflow as _workflow
 
 INSTALL_STEP = "Install sccache"
 CONFIGURE_STEP = "Configure sccache"
@@ -158,8 +158,8 @@ def test_every_tool_cache_key_is_at_the_raised_generation(
     """All four key definitions move together, or an old entry is restored."""
     keys = [
         line.strip()
-        for job in _workflow(workflow_name)["jobs"].values()
-        for step in job.get("steps", [])
+        for job in _jobs(workflow_name).values()
+        for step in _steps(job)
         for line in str(step.get("run", "")).splitlines()
         if "CI_TOOLS_CACHE_KEY=" in line
     ]
