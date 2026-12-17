@@ -14,6 +14,7 @@ import pytest
 from workflow_support import job as _job
 from workflow_support import step_index as _step_index
 from workflow_support import steps as _steps
+from workflow_support import workflow as _workflow
 
 INSTALL_STEP = "Install sccache"
 CONFIGURE_STEP = "Configure sccache"
@@ -23,6 +24,12 @@ SITES = (
     ("coverage-main.yml", "coverage-warmup"),
     ("coverage-main.yml", "coverage-baseline-windows"),
 )
+#: Workflows that compute the tool cache key, and how many definitions each
+#: carries: one per job that restores the cache.
+TOOL_CACHE_KEY_DEFINITIONS = {"ci.yml": 1, "coverage-main.yml": 3}
+#: The generation raised when the sccache installer changed, so that entries an
+#: earlier installer wrote are never restored and trusted by a version probe.
+TOOL_CACHE_KEY_PREFIX = "ci-tools-v2-"
 SHARED_INSTALL_TOOL_RE = re.compile(
     r"^leynos/shared-actions/\.github/actions/install-tool@[0-9a-f]{40}$"
 )
@@ -140,3 +147,25 @@ class TestSccacheInstallSite:
 def _has(steps: list[dict], name: str) -> bool:
     """Return whether a step called ``name`` exists."""
     return any(step.get("name") == name for step in steps)
+
+
+@pytest.mark.parametrize(
+    ("workflow_name", "expected"), sorted(TOOL_CACHE_KEY_DEFINITIONS.items())
+)
+def test_every_tool_cache_key_is_at_the_raised_generation(
+    workflow_name: str, expected: int
+) -> None:
+    """All four key definitions move together, or an old entry is restored."""
+    keys = [
+        line.strip()
+        for job in _workflow(workflow_name)["jobs"].values()
+        for step in job.get("steps", [])
+        for line in str(step.get("run", "")).splitlines()
+        if "CI_TOOLS_CACHE_KEY=" in line
+    ]
+
+    assert len(keys) == expected, f"{workflow_name}: found {keys}"
+    for key in keys:
+        assert f"CI_TOOLS_CACHE_KEY={TOOL_CACHE_KEY_PREFIX}" in key, (
+            f"{workflow_name}: {key} is not at {TOOL_CACHE_KEY_PREFIX}"
+        )
