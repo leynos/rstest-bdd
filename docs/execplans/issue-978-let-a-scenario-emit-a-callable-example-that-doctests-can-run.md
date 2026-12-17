@@ -448,7 +448,7 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
   Date/Author: 2026-12-08, agent.
 - D8. Decision: accept the measured overrun of two size tolerances and continue.
   Rationale: the final diff changes 45 non-ExecPlan files (limit 40) and adds
-  1,061 net lines of Rust and test code (limit 900), while documentation adds
+  1,065 net lines of Rust and test code (limit 900), while documentation adds
   210 net lines (limit 500) and configuration and dependencies are unchanged.
   The overrun is driven by the repository's required unit, compile-fail,
   server, doctest, and ADR coverage for the approved issue plan; the ExecPlan
