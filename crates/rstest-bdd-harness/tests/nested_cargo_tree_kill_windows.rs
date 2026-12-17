@@ -88,10 +88,21 @@ fn run_bounded_kills_the_descendants_of_a_timed_out_child() -> io::Result<()> {
         "the wall-clock bound, not a spawn failure, must end the call: {error}"
     );
     let message = error.to_string();
-    let leader = parse_pid(&message, PidMarker::Leader)
-        .expect("the leader's pid must be captured before the kill");
-    let descendant = parse_pid(&message, PidMarker::Descendant)
-        .expect("the descendant's pid must be captured before the kill");
+    // Both pids must be read before the wait, but a missing pid must not panic
+    // and strand the processes the parse did find. When the leader parsed but
+    // the descendant did not, stop the leader before returning, so it does not
+    // outlive the test for `HELPER_LIFETIME`.
+    let Some(leader) = parse_pid(&message, PidMarker::Leader) else {
+        return Err(io::Error::other(format!(
+            "the leader's pid was not captured before the kill; nothing to stop: {message}"
+        )));
+    };
+    let Some(descendant) = parse_pid(&message, PidMarker::Descendant) else {
+        let _ = stop_process(leader);
+        return Err(io::Error::other(format!(
+            "the descendant's pid was not captured before the kill; the leader was stopped: {message}"
+        )));
+    };
     let survivors = wait_until_stopped(leader, descendant, STOP_BOUND)?;
     // Capture the survivors before any cleanup: a cleanup step that killed a
     // straggler would otherwise hide the very regression this test exists to
@@ -132,8 +143,15 @@ fn run_bounded_returns_when_a_successful_child_leaves_a_pipe_holding_descendant(
     // its own field.
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let descendant = parse_pid(&stdout, PidMarker::Descendant)
-        .expect("the helper's descendant pid must be captured on stdout before the exit");
+    // Without the pid the test cannot stop the 30 s descendant it deliberately
+    // leaves behind, so report the parse failure instead of panicking. There is
+    // no other tracked process to clean up on this success path.
+    let Some(descendant) = parse_pid(&stdout, PidMarker::Descendant) else {
+        return Err(io::Error::other(format!(
+            "the helper's descendant pid was not captured on stdout before the exit; \
+             its own lifetime ends it: stdout:\n{stdout}\nstderr:\n{stderr}"
+        )));
+    };
     let descendant_still_running = !probe::process_has_stopped(descendant)?;
     // Stop the descendant before asserting, so a failing assertion below still
     // leaves no 30 s process behind on the runner.

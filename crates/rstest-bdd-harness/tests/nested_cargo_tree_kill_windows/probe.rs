@@ -6,6 +6,12 @@
 //! to `tasklist` would depend on the runner's locale, so this module wraps the
 //! two `kernel32` calls it needs and owns every handle it opens. The `unsafe`
 //! in here is deliberately confined to this module.
+//!
+//! PID reuse: `process_has_stopped` answers "has this pid exited?" and a pid
+//! the OS has since reissued to a new process reads as running. That can only
+//! produce a false failure (a stopped process mistaken for a live one), never a
+//! false pass, so a flaky failure here is more likely a reused pid than a
+//! regression in the tree kill.
 
 use std::{
     ffi::c_void,
