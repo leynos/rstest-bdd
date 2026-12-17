@@ -146,31 +146,41 @@ enum Outcome {
     Failed(io::Error),
 }
 
-/// One iteration of the bounded wait loop, shared by every build and test.
+/// The per-poll hooks of [`wait_loop`], bundled so the loop takes few arguments.
 ///
 /// `drain` runs first (a no-op on builds with no job-notification queue) and
-/// its error is folded into `was_failing` as a **warn-once-per-transition**
-/// bookkeeping event, never a child outcome. `poll` then reports the child's
-/// own status. Both take the child by `&mut` reborrow rather than capturing it,
-/// so they never hold two mutable borrows at once, and the poll result is
-/// returned unchanged: a drain failure can never turn a finished child into
-/// `Failed`. `timeout` bounds the wall-clock wait; `sleep` paces the polls.
+/// its error is folded into the warning state as bookkeeping, never a child
+/// outcome. `poll` then reports the child's own status. Both take the child by
+/// `&mut` reborrow rather than capturing it, so they never hold two mutable
+/// borrows at once. `sleep` paces the polls between iterations.
+struct Wait<D, P> {
+    /// Consumes the job-notification queue before each poll (a no-op elsewhere).
+    drain: D,
+    /// Reports the child's own exit status, or `None` while it still runs.
+    poll: P,
+    /// The pause between polls once the child has not exited.
+    sleep: Duration,
+}
+
+/// Poll the child until it exits, the deadline passes, or waiting fails.
+///
+/// Each iteration runs [`Wait::drain`], folds its result into the warning state
+/// with [`record_drain`], then asks [`Wait::poll`] for the child's status. The
+/// poll result is returned unchanged, so a drain failure can never turn a
+/// finished child into `Failed`. `timeout` bounds the wall-clock wait.
 ///
 /// This is the seam the tests drive with a fake child, exercising the real loop
 /// on every platform instead of asserting on a hand-built constant.
-fn wait_loop<C, D, P>(
-    child: &mut C,
-    timeout: Duration,
-    drain: D,
-    poll: P,
-    sleep: Duration,
-) -> Outcome
+fn wait_loop<C, D, P>(child: &mut C, timeout: Duration, wait: Wait<D, P>) -> Outcome
 where
     D: FnMut(&mut C) -> io::Result<()>,
     P: FnMut(&mut C) -> io::Result<Option<ExitStatus>>,
 {
-    let mut drain = drain;
-    let mut poll = poll;
+    let Wait {
+        mut drain,
+        mut poll,
+        sleep,
+    } = wait;
     let deadline = Instant::now() + timeout;
     let mut was_failing = false;
     loop {
@@ -224,9 +234,11 @@ fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     wait_loop(
         child,
         timeout,
-        drain,
-        Spawned::try_wait,
-        Duration::from_millis(50),
+        Wait {
+            drain,
+            poll: Spawned::try_wait,
+            sleep: Duration::from_millis(50),
+        },
     )
 }
 

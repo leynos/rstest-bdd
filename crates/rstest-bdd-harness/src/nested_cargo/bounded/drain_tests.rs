@@ -28,7 +28,7 @@ use tracing::{
     span::{Attributes, Id, Record},
 };
 
-use super::{Outcome, record_drain, wait_loop};
+use super::{Outcome, Wait, record_drain, wait_loop};
 
 /// A zero grace so the loop's own timeout is the only bound under test.
 const NO_SLEEP: Duration = Duration::from_millis(0);
@@ -92,9 +92,11 @@ fn failing_drain_with_a_finished_child_returns_exited() {
     let outcome = wait_loop(
         &mut child,
         SHORT,
-        |_child: &mut u8| failing_drain(),
-        |_child: &mut u8| Ok(Some(exited_status(0))),
-        NO_SLEEP,
+        Wait {
+            drain: |_child: &mut u8| failing_drain(),
+            poll: |_child: &mut u8| Ok(Some(exited_status(0))),
+            sleep: NO_SLEEP,
+        },
     );
     assert!(
         is_exited(&outcome),
@@ -110,9 +112,11 @@ fn failing_drain_with_a_running_child_times_out_rather_than_fails() {
     let outcome = wait_loop(
         &mut child,
         SHORT,
-        |_child: &mut u8| failing_drain(),
-        |_child: &mut u8| Ok(None),
-        NO_SLEEP,
+        Wait {
+            drain: |_child: &mut u8| failing_drain(),
+            poll: |_child: &mut u8| Ok(None),
+            sleep: NO_SLEEP,
+        },
     );
     assert!(
         matches!(outcome, Outcome::TimedOut),
@@ -128,9 +132,11 @@ fn a_status_error_is_reported_as_failed() {
     let outcome = wait_loop(
         &mut child,
         SHORT,
-        |_child: &mut u8| Ok(()),
-        |_child: &mut u8| Err(io::Error::other("injected query failure")),
-        NO_SLEEP,
+        Wait {
+            drain: |_child: &mut u8| Ok(()),
+            poll: |_child: &mut u8| Err(io::Error::other("injected query failure")),
+            sleep: NO_SLEEP,
+        },
     );
     assert!(
         matches!(outcome, Outcome::Failed(_)),
@@ -150,15 +156,17 @@ fn the_drain_runs_before_every_poll() {
     let outcome = wait_loop(
         &mut child,
         SHORT,
-        |_child: &mut u8| {
-            drains.set(drains.get() + 1);
-            Ok(())
+        Wait {
+            drain: |_child: &mut u8| {
+                drains.set(drains.get() + 1);
+                Ok(())
+            },
+            poll: |_child: &mut u8| {
+                polls.set(polls.get() + 1);
+                Ok((polls.get() >= 3).then(|| exited_status(0)))
+            },
+            sleep: NO_SLEEP,
         },
-        |_child: &mut u8| {
-            polls.set(polls.get() + 1);
-            Ok((polls.get() >= 3).then(|| exited_status(0)))
-        },
-        NO_SLEEP,
     );
     assert!(is_exited(&outcome), "the loop must return Exited");
     assert_eq!(
