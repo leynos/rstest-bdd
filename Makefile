@@ -619,6 +619,12 @@ VERUS_NEGATIVE_CONTROLS ?= \
 	verus/harness_borrow/negative/main_n5.rs:verus/harness_borrow/negative/../model_lemmas.rs:88-98
 VERUS_TRUST_ROOTS ?= $(VERUS_PROOF_FILE) $(foreach control,$(VERUS_NEGATIVE_CONTROLS),$(firstword $(subst :, ,$(control))))
 
+# The prover-tools runner accepts `VERUS_BIN`/`INPUT_VERUS_BIN` as an override
+# of the verifier it runs. An ambient value would let a proof target verify
+# with a binary other than the pinned release, so clear both before any recipe
+# runs (the completeness assessment's reproducibility finding).
+unexport VERUS_BIN INPUT_VERUS_BIN
+
 .PHONY: install-verus verus verus-negative verus-trust-audit
 
 install-verus: ## Install the pinned Verus release and Z3

@@ -60,6 +60,11 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
 
 FAKE = """\
 #!/usr/bin/env sh
+if [ -n "${VERUS_BIN:-}" ] || [ -n "${INPUT_VERUS_BIN:-}" ]; then
+    printf 'inherited verifier override: %s %s\\n' \
+        "${VERUS_BIN:-}" "${INPUT_VERUS_BIN:-}" >&2
+    exit 97
+fi
 printf '%s' "$0" >> "$FAKE_PROVER_TOOLS_LOG"
 for argument in "$@"; do
     printf '\\0%s' "$argument" >> "$FAKE_PROVER_TOOLS_LOG"
@@ -194,6 +199,20 @@ def test_pin_files_are_well_formed() -> None:
 def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
     """The proof target runs the registered root with the pinned solver."""
     invocation = run_make("verus", tmp_path)
+
+    assert invocation.result.returncode == 0, invocation.result.stdout
+    assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (
+        invocation.records
+    )
+
+
+def test_proof_targets_clear_verus_binary_overrides(tmp_path: Path) -> None:
+    """An ambient verifier override never reaches the prover-tools runner."""
+    overrides = {
+        "VERUS_BIN": "/nonexistent/verus",
+        "INPUT_VERUS_BIN": "/nonexistent/verus",
+    }
+    invocation = run_make("verus", tmp_path, environment_extra=overrides)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
     assert list(recorded_arguments(invocation)) == EXPECTED_VERUS_ARGUMENTS, (

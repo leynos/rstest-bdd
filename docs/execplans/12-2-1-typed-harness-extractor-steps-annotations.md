@@ -772,8 +772,34 @@ Budgets, with the survey that justifies them in `Context and orientation`
     follow-up "Restore the blank line" commit became empty because rustfmt now
     supplies it. Audit: no target-only path diverges, no branch-touched file is
     dropped, `git diff --check` is clean, and the sem summary is 123 files.
-
-## Surprises & discoveries
+  - [x] (2026-12-17) Confirmed the branch is already on the current
+    `origin/main` tip `e2ccaa57b` (including the Windows sccache fixes #1096,
+    #1102, #1106): `git merge-base HEAD origin/main` equals the main tip, so no
+    further replay was needed. Fixed the stale `prelude_omits_datatable`
+    registration in the split `ui_cases.rs`: main's #1086 deleted the fixture
+    and its registration in `trybuild_macros.rs`, but this branch's separate
+    list kept the entry, failing `step_macros_compile` (`8fbbce48f`). Addressed
+    the CodeRabbit completeness assessment on `c6e4cfc87` (EP886-C-2026-16-b):
+    D35 defers all three reserved-key spellings on references to their legacy
+    classifiers, with a nine-case unit table and compile-pass steps for the
+    foreign `Harness<u32>` reference forms; D36 clears `VERUS_BIN` and
+    `INPUT_VERUS_BIN` in the Makefile and the recording fake now fails if
+    either leaks; the `harness_borrow_conflicts.rs` separation now has three
+    intervening ordinary fixtures (snapshot span moves to line 32); D15/D31/D32
+    are annotated with D35 and the D34 authorization; D37 reconciles the direct
+    `cyclopts` declaration with C5 (already locked transitively, so no new
+    package).
+  - [x] (2026-12-18) Fourth rebase, onto `main` `af6715013` ("Gate harness test
+    support behind its feature", #954/#1088). Main added the harness
+    `test-support` feature, optional `cargo_metadata`, eight refreshed fixture
+    lockfiles, and documentation updates; this branch touches none of those
+    files except the four Markdown guides, where the replay applied all 54
+    commits identically (`git range-diff` reports every entry `=`). The replay
+    used the recorded `e2ccaa57b` boundary with the built-in Git text merge
+    (Weave bypassed for the unattended replay) and produced no conflicts. The
+    branch's `uv.lock` declaration for `cyclopts` remains valid and adds no new
+    locked package; `uv lock --check` succeeds. The new main changes do not
+    alter this branch's implementation or tests. Gates rerun next.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1097,7 +1123,9 @@ supersedes one, a dated annotation follows it.
   checks ahead of the `#[step_args]` classifier, without which the
   `#[step_args]` message was unreachable, and adds the reserved `datatable` and
   `docstring` names; D18 adds unsized inner types and D20 adds `'static` outer
-  and named inner lifetimes.
+  and named inner lifetimes. Annotation (2026-12-17): D35 narrows the
+  behind-a-reference rejection for reference types that carry a reserved-key
+  spelling.
 - D6. Decision: extractor borrow failures produce the same
   `StepError::MissingFixture` variant, with the same fixture name, as the
   marker path; the `ty` field carries the written extractor type with lifetimes
@@ -1246,7 +1274,13 @@ supersedes one, a dated annotation follows it.
   explicitly. Rationale: the extractor's validation must see the parameter
   before any classifier that can consume it, but gating stage 4 on the shape
   and on the absence of an opt-out leaves every other parameter on exactly
-  today's path (R12). Date/Author: 2026-12-06, planner.
+  today's path (R12). Date/Author: 2026-12-06, planner. Annotation
+  (2026-12-17): D35 lets a reference type carrying a reserved-key spelling
+  defer to stage 5 as well, so `#[harness_context]`,
+  `#[from(rstest_bdd_harness_context)]`, or a parameter named
+  `rstest_bdd_harness_context` over a referent whose final segment is `Harness`
+  or `HarnessMut` keeps its legacy context meaning; a bare `&Harness<T>`
+  reference is still rejected at stage 4.
 - D16. Decision: the ADR for this item is ADR-0039,
   `docs/adrs/adr-0039-typed-harness-context-extractors.md`. ADR-0029 is now
   `adr-0029-evidence-based-harness-and-policy-diagnostics.md` (11.2.3, PR #887)
@@ -1492,7 +1526,9 @@ supersedes one, a dated annotation follows it.
   contract. The code budget as a whole is re-measured at EP-M9. Date/Author:
   2026-12-10, implementer. Requires approval at review; the alternative
   (deleting controls, witnesses, or the extracted lemma) would weaken the
-  verification evidence the plan requires.
+  verification evidence the plan requires. Annotation (2026-12-17): resolved by
+  the maintainer's D34 authorization, which raised the `verus/` ceiling to
+  1,900 net lines and the total to 10,000.
 - D32. Decision: accept and record the code-budget overage, re-measured at
   EP-M9 on 2026-12-10 with the tolerance's classification. Code is 6,674 net
   lines in 75 files against 5,200 lines and 70 files. Method: working-tree
@@ -1512,7 +1548,9 @@ supersedes one, a dated annotation follows it.
   section. Production Rust stays within its 1,500-line sub-budget. No feature
   outside the approved scope was added. Date/Author: 2026-12-10, implementer.
   Requires approval at review; the alternative is to delete required
-  verification evidence.
+  verification evidence. Annotation (2026-12-17): resolved by the maintainer's
+  D34 authorization, which raised the ceilings these overages exceeded and
+  recorded the spend and the reduction effort.
 - D33. Decision: the proofs workflow sets the shared installer's
   `z3-install-dir` to `.cache/z3/4.16.0`, the path `prover-tools z3 install`
   writes locally, so `--z3 pinned` in `make verus` resolves in CI as it does on
@@ -1564,6 +1602,40 @@ supersedes one, a dated annotation follows it.
   This exception is recorded so the overage is an accepted, evidenced decision
   rather than a silent breach; the production-Rust sub-budget now sits at 2,059
   against 2,200, and the total at 7,864 against 10,000.
+- D35. Decision: the three reserved-key spellings on a reference type
+  (`#[harness_context] cx: &app::Harness<u32>`,
+  `#[from(rstest_bdd_harness_context)] cx: &app::Harness<u32>`, and
+  `rstest_bdd_harness_context: &app::Harness<u32>`) defer to their legacy
+  harness-context classifiers instead of stage 4's behind-reference rejection.
+  Rationale: macro expansion cannot distinguish an unrelated context type named
+  `app::Harness<u32>` from `rstest_bdd::Harness<Ctx>`, and C2 requires the
+  legacy spellings to keep compiling. A bare `&Harness<Ctx>` reference with no
+  reserved-key spelling keeps the D5 diagnostic, and the owned forms
+  `#[harness_context] cx: Harness<Ctx>` and
+  `#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>` stay extractor
+  misuses. This refines D5 and D15 for reference types. Evidence: the `rstest`
+  table `reserved_key_spelling_decides_whether_a_reference_defers` and the
+  compile-pass steps in `harness_extractors_pass.rs`. Date/Author: 2026-12-17,
+  implementer, from the CodeRabbit completeness assessment finding 1.
+- D36. Decision: the Makefile clears `VERUS_BIN` and `INPUT_VERUS_BIN` with
+  `unexport` before any recipe runs. `prover-tools` accepts either variable as
+  a verifier override, so an ambient value would let `make verus`,
+  `make verus-negative`, or `make verus-trust-audit` verify with a binary other
+  than the pinned release. Evidence: the recording fake in
+  `scripts/tests/test_verus_makefile_contract.py` exits 97 when either variable
+  is present, and `test_proof_targets_clear_verus_binary_overrides` sets both
+  in the make environment and still observes the pinned invocation.
+  Date/Author: 2026-12-17, implementer, from the completeness assessment
+  finding 3.
+- D37. Decision: `pyproject.toml`'s `python-tools` dependency group declares
+  `cyclopts>=2.9` directly, because `scripts/check_verus_kernel_bridge.py`
+  imports it and `docs/scripting-standards.md` mandates Cyclopts for CLIs. This
+  adds no new locked package: `cyclopts 4.25.3` is already in `uv.lock` as a
+  transitive dependency of `lading`, so C5 ("no new Python package") and the
+  dependency tolerance are preserved; the direct declaration records the
+  script's actual import instead of relying on a transitive edge. Date/Author:
+  2026-12-17, implementer, reconciling the completeness assessment's wording
+  query.
 
 ## Outcomes & retrospective
 
@@ -3942,3 +4014,9 @@ Scripts: `scripts/check_verus_kernel_bridge.py` (under `make lint`),
   those decisions (and a pointer from D14 to D20). Why: the user accepted the
   recommendations. Effect on remaining work: no design change; the plan still
   awaits explicit approval to begin implementation at EP-M0.
+- 2026-12-18: fourth rebase onto `main` `af6715013` (#954/#1088,
+  harness `test-support` gating). Replayed the 54 branch commits onto the
+  recorded `e2ccaa57b` boundary with the built-in text merge; `git range-diff`
+  is identical throughout and the overlapping documentation guides carry both
+  sides' changes. The branch has no dependency or code interaction with the new
+  gated harness test-support modules; `uv lock --check` passes.
