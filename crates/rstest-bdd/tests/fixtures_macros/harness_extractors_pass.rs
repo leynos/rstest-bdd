@@ -119,6 +119,21 @@ fn opted_out_named(#[from(harness)] harness: foreign::Harness<u8>) { let _ = har
 #[when("a foreign harness type is bare opted out")]
 fn opted_out_bare(#[from] harness: foreign::Harness<u8>) { let _ = harness.0; }
 
+#[when("a foreign harness type is the marked context behind a reference")]
+fn foreign_marker_reference(#[harness_context] cx: &foreign::Harness<u32>) {
+    let _ = cx.0;
+}
+
+#[when("a foreign harness type is the legacy context behind a reference")]
+fn foreign_legacy_reference(#[from(rstest_bdd_harness_context)] cx: &foreign::Harness<u32>) {
+    let _ = cx.0;
+}
+
+#[when("a foreign harness type is the named context behind a reference")]
+fn foreign_named_reference(rstest_bdd_harness_context: &foreign::Harness<u32>) {
+    let _ = rstest_bdd_harness_context.0;
+}
+
 #[scenario(path = "basic.feature", harness = LocalHarness)]
 fn extractor_steps_run(ui: UiWorld) { let _ = ui; }
 

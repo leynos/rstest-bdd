@@ -176,34 +176,60 @@ fn classify_argument(
 ///
 /// A bare `#[from]` or `#[from(other)]` keeps an ordinary fixture whose type
 /// merely looks like an extractor; only the reserved name stays in the
-/// extractor stage, where it is rejected with a targeted diagnostic. An
-/// explicit `#[harness_context]` marker likewise wins over the type shape: a
-/// legacy `#[harness_context] cx: &app::Harness` names an ordinary context,
+/// extractor stage, where it is rejected with a targeted diagnostic. All three
+/// reserved-key spellings on a reference type likewise win over the type
+/// shape: a legacy `#[harness_context] cx: &app::Harness<u32>`,
+/// `#[from(rstest_bdd_harness_context)] cx: &app::Harness<u32>`, or
+/// `rstest_bdd_harness_context: &app::Harness<u32>` names an ordinary context,
 /// even though `app::Harness`'s final segment looks like an extractor, so the
-/// marker classifier must see it rather than the reference-shape rejection.
+/// marker or terminal classifier must see it rather than the reference-shape
+/// rejection.
 fn extractor_request(
     arg: &syn::PatType,
     ty: &syn::Type,
 ) -> Option<harness_extractor::HarnessRequest> {
-    if harness_extractor::reads_opt_out(arg) || marker_on_reference(arg, ty) {
+    if harness_extractor::reads_opt_out(arg) || reserved_key_on_reference(arg, ty) {
         return None;
     }
     harness_extractor::extractor_shape(ty)
 }
 
-/// Whether `arg` is a `#[harness_context]` marker on a reference type.
+/// Whether `arg` names the harness context through a reserved-key spelling on
+/// a reference type.
 ///
-/// A legacy `#[harness_context] cx: &app::Harness` names an ordinary context
-/// whose final segment happens to look like an extractor. The marker wins so
-/// the marker classifier accepts it, preserving the reserved-key spelling. A
-/// bare `#[harness_context] cx: Harness<Ctx>` is still an extractor misuse and
-/// keeps the type-shape rejection.
-fn marker_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Reference(_))
-        && arg
-            .attrs
-            .iter()
-            .any(|attribute| attribute.path().is_ident("harness_context"))
+/// A reference whose referent happens to end in `Harness` or `HarnessMut` is
+/// indistinguishable, at macro expansion, from an unrelated context type of
+/// that name, so a reserved-key spelling (`#[harness_context]`,
+/// `#[from(rstest_bdd_harness_context)]`, or the parameter named
+/// `rstest_bdd_harness_context`) keeps its legacy meaning and defers to the
+/// classifier that owns that spelling. A bare `&Harness<Ctx>` without one is
+/// still an extractor behind a reference and keeps the D5 rejection; a bare
+/// owned `#[harness_context] cx: Harness<Ctx>` or
+/// `#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>` stays an extractor
+/// misuse, because no legacy reference spelling is present.
+fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
+    if !matches!(ty, syn::Type::Reference(_)) {
+        return false;
+    }
+    let has_marker = arg
+        .attrs
+        .iter()
+        .any(|attribute| attribute.path().is_ident("harness_context"));
+    let has_reserved_from = arg
+        .attrs
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("from"))
+        .any(|attribute| {
+            matches!(&attribute.meta, syn::Meta::List(_))
+                && attribute
+                    .parse_args::<syn::Ident>()
+                    .is_ok_and(|name| name == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE)
+        });
+    let named_reserved = matches!(
+        &*arg.pat,
+        syn::Pat::Ident(pattern) if pattern.ident == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE
+    );
+    has_marker || has_reserved_from || named_reserved
 }
 
 /// The diagnostic label for a classified parameter.
