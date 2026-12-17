@@ -461,9 +461,27 @@ resolved.
 
 ## Outcomes & retrospective
 
-Pending implementation. At completion this section records the observable
-doctest transcript, the focused regressions, the full gate results, and any
-remaining limitation.
+The feature is implemented and validated. The canonical rustdoc example
+(`crates/rstest-bdd/src/lib.rs - CallableScenarioExample`) executes the
+generated callable once and passes, and the fallible integration test
+`callable_scenario_returns_the_body_error_unchanged` confirms that a body error
+reaches the caller unchanged. Focused macro, server, trybuild, and codegen
+suites pass.
+
+On the rebased head `5fe620d51`, hosted CI is green across the required lanes:
+`build-test (linux, default features)`, both Windows `build-test` lanes,
+`published-gpui`, `lint`, both MSRV lanes, `changes`, CodeScene, and Gecko. The
+earlier Windows blocker was the upstream `cargo-quickinstall` `sccache` 404,
+fixed on `main` by `6fa88ea1d` and picked up by the rebase.
+
+Locally, `make check-fmt` and `make lint` pass (logs
+`/tmp/check-fmt-978-r8.out` and `/tmp/lint-978-r8.out`). Local `make test`
+reached `prepare-nested-fixtures`, where `cargo bdd steps` hit its fixed
+1500-second wall-clock bound while queued behind shared compile admission on
+this contended host; that is the documented environmental bound, not an
+assertion failure, and the hosted `build-test` lanes execute the same suite.
+The trybuild outline diagnostic snapshot normalizes the platform-dependent
+caret underline width so Linux and Windows agree.
 
 ## Context and orientation
 
