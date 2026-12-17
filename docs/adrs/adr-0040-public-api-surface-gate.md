@@ -165,8 +165,8 @@ protected by the existing tool-version contract test. The toolchain is the same
 nightly the repository already installs for rustfmt. The published comparison
 is the only part that needs the registry; the gate sets
 `CARGO_NET_OFFLINE=false` for its own children, leaving the repository's
-offline default intact for every other process. CI runs the gate in the
-hosted `lint` job beside `make lint`, outside `make lint` itself.
+offline default intact for every other process. CI runs the gate in the hosted
+`lint` job beside `make lint`, outside `make lint` itself.
 
 `cargo-public-api` publishes no prebuilt release binaries, so CI installs the
 pinned crate with `cargo install --locked`. The workflow contract that
