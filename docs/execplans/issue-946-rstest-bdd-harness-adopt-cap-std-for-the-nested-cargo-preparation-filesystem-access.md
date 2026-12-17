@@ -375,6 +375,19 @@ the decision and its rationale.
       *different* digest than plain `file`, because a named root records its full
       spelling as provenance; the test now asserts only that the hash succeeds
       there, which is what the base did.
+- [x] 2026-12-17: rebased onto `e2ccaa57b` (main after #961, the Mermaid
+      and sccache CI fixes, and #1082). Conflicts were confined to
+      `preparation/input_hash.rs` and `docs/developers-guide.md` while replaying
+      the capability adoption, and to `toolchain.rs` while replaying the final
+      repair. The resolution kept #961's module exports and compiler selection,
+      and routed its new ambient probes (`toolchain/selection.rs` sibling
+      compiler check and `toolchain/selection/config.rs` configuration read)
+      through `authority::is_file` and `authority::read_to_string`. All
+      lockfiles keep main's resolution plus this branch's `cap-std` and
+      `windows-sys` edges, and validate offline with `cargo metadata --locked`
+      except `published-gpui-e2e`, whose patch root is staged by its test
+      script. Documentation updated for the `selection.rs` split and the
+      authority predicates; the capability ADR is ADR 0039 on this base.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -394,10 +407,13 @@ the decision and its rationale.
   is exactly what `std::fs::read_dir` and `DirEntry::file_type` gave the
   discovery walk. `record_directories` needs the opposite (`Path::is_dir`
   followed), so it stats the name through the capability instead.
-- `toolchain.rs` and `lifecycle/staged.rs` still ask `Path::is_file` /
-  `Path::is_dir` about the compiler and the working directory. They are outside
-  the six files this issue names and outside the prepared tree, so the
-  conversion stops at the gate's own filesystem access.
+- `toolchain.rs` and `lifecycle/staged.rs` were first left asking
+  `Path::is_file` / `Path::is_dir` about the compiler and the working directory
+  as discovery outside the prepared tree; later rounds routed those probes
+  through `authority::is_dir` and `authority::is_file`. After #961, the
+  beside-Cargo probe lives in `toolchain/selection.rs`, and its configuration
+  read in `toolchain/selection/config.rs` goes through the authority boundary
+  too.
 - A `cap_std::fs::Dir` refuses to follow a symbolic link whose target escapes
   the capability, so `hash_symlink` cannot ask the linking directory for the
   target's metadata or contents. It resolves the link with
