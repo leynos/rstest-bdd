@@ -211,9 +211,9 @@ Classification is by path and purpose:
 Budgets, with the survey that justifies them in `Context and orientation`
 ("Change-size survey"):
 
-- Code: stop and escalate above 5,200 net lines in total; above 1,500 net lines
-  of production Rust; above 900 net lines in `verus/`; or above 70 changed code
-  files.
+- Code: stop and escalate above 10,000 net lines in total (raised from 5,200 by
+  the authorized exception D33); above 2,200 net lines of production Rust;
+  above 1,900 net lines in `verus/`; or above 90 changed code files.
 - Configuration: stop above 220 net lines or 12 changed files.
 - Documentation: stop above 1,300 net lines or 18 changed files.
 - Generated snapshots: stop above 16 new or changed `.snap` and `.stderr`
@@ -1499,6 +1499,50 @@ supersedes one, a dated annotation follows it.
   prover-tools' pinned solver locations. A Makefile contract test compares the
   workflow value with the solver release named in `tools/verus/README.md`, so
   the two cannot drift silently. Date/Author: 2026-12-08, implementer.
+- D34. Decision: the maintainer authorized raising the code ceiling to 10,000
+  net lines (from 5,200), with the production-Rust and `verus/` sub-budgets
+  raised in step to 2,200 and 1,900. Date/Author: 2026-12-16, maintainer.
+  Measured spend against the merge base `23a87c85f`, by the tolerance's method
+  (`git diff --numstat "$(git merge-base HEAD origin/main)"`, additive minus
+  deletive): **code 7,864 net lines in 86 files** — production Rust 2,059, test
+  Rust 2,968, `verus/` 1,834, Python scripts 554, `Makefile` 76; configuration
+  165 lines in 7 files; documentation 893 lines in 14 files; generated
+  snapshots 10 files; and this ExecPlan 3,879 lines, which the tolerance
+  excludes. The overage is inherent to the accepted verification obligation,
+  not feature creep: the kernel's Verus proof and its six seeded controls are
+  the 1,834-line `verus/` delta, and the exhaustive conformance, precedence,
+  property, and compile-fail suites that the plan requires are the bulk of the
+  2,968-line test delta. Reduction effort applied before accepting the overage:
+  - **Duplication.** Shared helpers were extracted rather than copied:
+    `gen_sized_ref_fixture_decl`/`gen_mut_ref_fixture_decl` and the
+    `FixtureDeclContext` are reused by the extractor path instead of a parallel
+    declaration generator; `record_bound_arg`/`bind_step_arg` keep the bind
+    `match` in one place; the recipe-shell probing and MSYS path conversion
+    live once in `scripts/tests/makefile_contract_support.py` and are imported
+    by both `test_dev_fast_makefile_contract.py` and
+    `test_verus_makefile_contract.py`; the trybuild target-directory folding is
+    one `normalize_dir_spelling` used by every path check.
+  - **Not-invented-here.** The branch consumes existing APIs rather than new
+    ones: the extractor declaration reuses `StepContext::borrow_ref`/
+    `borrow_mut` with the `&'static T` fallback and the ADR-0012 guard, only
+    changing what is bound and the reported error type; `HarnessView` reuses
+    the marker's `MissingFixture` path; Verus runs through the pinned
+    `rust-prover-tools` (`4d0c6d453f…`) instead of a vendored toolchain; the
+    Cyclopts CLI and Cap-std/`camino` filesystem access follow existing
+    repository conventions.
+  - **Unnecessary addition.** Splits were used to stay under the 400-line file
+    cap (`passing.rs`, `ui_cases.rs`, `wrappers/target_dir.rs`,
+    `harness_borrow/{kernel,oracle,signature_model,signature_props}.rs`), not
+    to add surface. The four pre-existing mis-references (an `ADR-0034` link
+    labelled `ADR-0038`) were left untouched rather than opportunistically
+    "fixed". The review loop removed dead helpers (the `DeclIdents` struct
+    after the `FixtureDeclContext` reuse), an unreachably-broad marker guard was
+    narrowed to reference types, and the proofs-workflow transcript steps were
+    added with `shell: bash` so a failing proof still fails rather than being
+    masked. No feature outside the approved scope was added.
+  This exception is recorded so the overage is an accepted, evidenced decision
+  rather than a silent breach; the production-Rust sub-budget now sits at 2,059
+  against 2,200, and the total at 7,864 against 10,000.
 
 ## Outcomes & retrospective
 
