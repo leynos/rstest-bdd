@@ -813,6 +813,20 @@ jobs:
             nested_fixture_preparation
           cargo test -p rstest-bdd --all-targets --no-default-features
 
+      # The harness's `binary_test_support` and `macrotest_support` modules,
+      # and the `cargo_metadata` they use, are gated behind `test-support`. A
+      # default `cargo check` proves the modules are gated rather than merely
+      # unbuilt: an un-gated module, or a `cargo_metadata` reference left in a
+      # default-compiled path, fails this step. The feature graph this
+      # compiles is also asserted by the `harness_optional_metadata_contract`
+      # workflow-contract test, so the pruned dependency cannot return
+      # silently.
+      - name: Check the harness default build gates its test support
+        if: >-
+          ${{ runner.os == 'Linux' && github.event_name == 'pull_request' }}
+        shell: bash
+        run: cargo check -p rstest-bdd-harness --no-default-features
+
       # The prepared-fixture workflow check no longer runs here: it took 1,880 s
       # of this job on Ubicloud. `prepared-fixture-workflow.yml` runs it daily
       # on a GitHub-hosted runner, and on dispatch for a candidate ref.

@@ -125,6 +125,13 @@
   declaration title remains the selection key for `#[scenario(name = ...)]` and
   the basis for generated Rust test identifiers.
 
+- `rstest-bdd-harness`'s hidden `binary_test_support` and `macrotest_support`
+  modules now compile only with its `test-support` feature. `cargo_metadata` is
+  optional behind that feature, so a default build of the harness, and of every
+  crate that depends on it, no longer compiles `cargo_metadata` on the
+  harness's behalf. Test code that uses either module enables the feature on
+  its dev-dependency; no supported API changed.
+
 - Added `rstest-bdd[W001]`: a `harness` or `attributes` path that carries
   first-party evidence but is not the canonical spelling now reports that base
   harness API types were used, and names the canonical path. On stable it is a

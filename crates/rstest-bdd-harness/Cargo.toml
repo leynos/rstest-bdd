@@ -16,7 +16,11 @@ workspace = true
 
 [features]
 testing = []
-test-support = []
+# Compiles the hidden `binary_test_support` and `macrotest_support` modules.
+# `cargo_metadata` is optional so a consumer that does not run the harness test
+# suites does not build it, or its `cargo-platform` and `semver` dependencies,
+# through the harness.
+test-support = ["dep:cargo_metadata"]
 # Ends a timed-out nested command's whole process tree. Off by default and
 # enabled only by the crates whose tests spawn nested builds, so the fixtures
 # those tests build (which depend on this crate) do not compile `process-wrap`
@@ -33,7 +37,7 @@ localization = [
 ]
 
 [dependencies]
-cargo_metadata.workspace = true
+cargo_metadata = { workspace = true, optional = true }
 fluent = { workspace = true, optional = true }
 i18n-embed = { workspace = true, optional = true }
 process-wrap = { workspace = true, optional = true }
@@ -52,7 +56,7 @@ unic-langid = { workspace = true, optional = true }
 # Self dev-dependency so this crate's own test targets always see the
 # `testing`-gated helpers (notably `FailingHarness`) without relying on the
 # caller passing `--all-features`.
-rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree", "localization"] }
+rstest-bdd-harness = { path = ".", features = ["testing", "nested-cargo-process-tree", "localization", "test-support"] }
 camino.workspace = true
 cap-std.workspace = true
 insta.workspace = true

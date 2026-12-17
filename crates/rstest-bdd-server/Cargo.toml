@@ -52,7 +52,7 @@ rstest.workspace = true
 rstest-bdd-test-macros.workspace = true
 # The shared preparation policy that keeps this crate's trybuild dependency
 # graph out of `workspace_discovery_compile`'s own deadline.
-rstest-bdd-harness.workspace = true
+rstest-bdd-harness = { workspace = true, features = ["test-support"] }
 rstest-bdd-server = { path = ".", features = ["test-support"] }
 tempfile.workspace = true
 trybuild.workspace = true

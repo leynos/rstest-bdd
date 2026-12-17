@@ -9,11 +9,13 @@
 //! it, so they do not depend on the runtime crate merely to format a message.
 
 mod adapter;
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub mod binary_test_support;
 mod error;
 #[cfg(feature = "localization")]
 pub mod localization;
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub mod macrotest_support;
 pub mod nested_cargo;

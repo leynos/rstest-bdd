@@ -398,8 +398,20 @@ collecting them outside this helper.
 ## Test-support binary lookup
 
 `rstest_bdd_harness::binary_test_support` is `#[doc(hidden)]` test support and
-is not part of the supported public API. The following additions need no action
-from a caller of the supported crates.
+is not part of the supported public API.
+
+The module, and its sibling `macrotest_support`, now compile only when the
+harness's `test-support` feature is enabled. `cargo_metadata` is an optional
+dependency behind that feature, so a default graph no longer builds it. Test
+code that uses either hidden module must enable the feature:
+
+```toml
+[dev-dependencies]
+rstest-bdd-harness = { version = "0.7.0", features = ["test-support"] }
+```
+
+No supported API changed. The following additions need no action from a caller
+of the supported crates.
 
 - `binary_test_support::target_directory_of` is new. It takes a `&Path` to a
   test executable and returns `Option<PathBuf>`: the nearest ancestor that
@@ -436,10 +448,12 @@ stops `steps` before it runs. The
 
 Building `cargo-bdd` now requires Rust 1.89 because its configuration
 dependency raises the floor. The reusable library crates keep the 1.88 minimum,
-so a workspace build needs 1.89 only when it builds the binary. That 1.88 floor
-holds for a dependency resolution that keeps the libraries' own requirements
-satisfied — in this repository, a lockfile pinning `cargo-platform` v0.3.2. An
-independent consumer lockfile may instead resolve a newer `cargo-platform`,
+so a workspace build needs 1.89 only when it builds the binary. A default build
+of `rstest-bdd-harness` no longer reaches `cargo-platform`: the harness's
+`cargo_metadata` dependency is optional behind its `test-support` feature. A
+workspace that enables that feature reaches `cargo-platform` through
+`cargo_metadata`; this repository's lockfile pins v0.3.2, which satisfies 1.88,
+while an independent consumer lockfile may instead resolve a newer release
 whose higher floor applies to that consumer. See
 [ADR 0026](adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md).
 
