@@ -106,7 +106,7 @@ clean: ## Remove build artefacts
 # supplies the same llvm-cov driver and feature selection as its timed lane.
 FIXTURE_DRIVER ?= test
 FIXTURE_FEATURES ?= --all-features
-prepare-cargo-fixtures: ## Compile CLI and rebuild fixtures outside test deadlines
+prepare-cargo-fixtures: prefetch-fixture-deps ## Compile CLI and rebuild fixtures outside test deadlines
 	RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) $(FIXTURE_DRIVER) --locked --workspace $(FIXTURE_FEATURES) \
 		--test cli --test feature_rebuild_invalidation $(BUILD_JOBS) \
 		-- --ignored --exact prepare_nested_fixture --nocapture
@@ -328,12 +328,9 @@ check-fixture-lockfiles: check-published-gpui-e2e-lock ## Validate every fixture
 update-fixture-lockfiles: update-published-gpui-e2e-lock ## Regenerate every fixture lockfile via cargo generate-lockfile
 	$(PROJECT_PYTHON) scripts/check_fixture_lockfiles.py --refresh
 
-# Warm ~/.cargo/registry from every committed fixture lockfile. The nested
-# cargo-spawning harnesses build their fixtures with `--locked --offline`, and
-# the mutation lane, unlike the ordinary CI lane, runs no outer online
-# workspace build that would have resolved those lockfiles already, so this
-# prefetch has to finish before cargo-mutants starts.
-prefetch-fixture-deps: ## Warm the Cargo cache for the mutation lane's offline fixture builds
+# Fixture locks can pin versions absent from the outer workspace graph.
+# Fetch those before the offline builds in local, coverage and mutation runs.
+prefetch-fixture-deps: ## Seed the Cargo cache from the committed fixture locks
 	$(PROJECT_PYTHON) scripts/check_fixture_lockfiles.py --fetch
 
 help: ## Show available targets

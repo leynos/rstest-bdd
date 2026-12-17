@@ -811,18 +811,20 @@ Windows; use a TOML serializer for any broader configuration-writing need.
 ### Preparing nested fixtures (`make prepare-nested-fixtures`)
 
 `make test` always runs `make prepare-nested-fixtures` before the timed
-workspace pass. The first prerequisite, `make prepare-cargo-fixtures`, runs
-only the two ignored `prepare_nested_fixture` entry points with Cargo. They
-share their test binaries' child environments and target directories. The CLI
-builds the minimal fixture with all features. The rebuild harness restores the
-scratch copies and stages the documented build script for feature addition.
-Each runs `cargo test --locked --offline --no-run` outside nextest and the
-nested command timeout. The timed experiments still clean the fixture package
-and exercise the edits under the original deadlines. Both rebuild fixtures
-contain only integration tests. An empty library would add library builds and
-doctests to each timed rebuild.
+workspace pass. The `make prepare-cargo-fixtures` prerequisite runs
+`make prefetch-fixture-deps` first because fixture locks can pin versions
+absent from the workspace lock. It then runs only the two ignored
+`prepare_nested_fixture` entry points with Cargo. They share their test
+binaries' child environments and target directories. The CLI builds the minimal
+fixture with all features. The rebuild harness restores the scratch copies and
+stages the documented build script for feature addition. Each runs
+`cargo test --locked --offline --no-run` outside nextest and the nested command
+timeout. The timed experiments still clean the fixture package and exercise the
+edits under the original deadlines. Both rebuild fixtures contain only
+integration tests. An empty library would add library builds and doctests to
+each timed rebuild.
 
-After fixture prefetch, CI invokes this prerequisite through
+CI uses the same prerequisite and runs the setup tests through
 `cargo llvm-cov --no-report` with the lane's features. Both steps use
 `target/llvm-cov-target` for the instrumented workspace and its `nested`
 subdirectory for child Cargo commands. This keeps llvm-cov's workspace clean

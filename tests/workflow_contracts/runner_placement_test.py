@@ -117,9 +117,6 @@ def test_nested_fixtures_share_the_coverage_environment() -> None:
     """All lanes must preserve the prepared graph through llvm-cov cleanup."""
     steps = _steps(_job("ci.yml", "build-test"))
     prepare = _step_index(steps, "Prepare nested Cargo fixtures for coverage")
-    assert _step_index(steps, "Prefetch fixture dependencies") < prepare, (
-        "prefetch must precede offline builds"
-    )
     warm = steps[prepare]
     assert "if" not in warm, "all lanes must prepare fixtures"
     assert "make prepare-cargo-fixtures" in str(warm["run"]), (

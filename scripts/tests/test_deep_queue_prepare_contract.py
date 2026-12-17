@@ -175,6 +175,11 @@ def test_plain_cargo_precedes_nextest(target: str, opt_in: str) -> None:
     commands = dry_run(target, f"{OPT_IN}={opt_in}")
     before, separator, after = commands.partition("nextest run")
     assert separator, "the preparation must precede a nextest run"
+    prefetch = "scripts/check_fixture_lockfiles.py --fetch"
+    assert commands.count(prefetch) == 1, "fetch fixture locks exactly once"
+    assert before.index(prefetch) < before.index("cargo test --locked"), (
+        "fetch the fixture locks before building offline"
+    )
     setup = re.findall(
         r"cargo test --locked --workspace --all-features "
         r".*?--exact prepare_nested_fixture",

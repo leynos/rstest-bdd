@@ -496,14 +496,6 @@ jobs:
           rustup toolchain install nightly-2026-08-07 --profile minimal
           make e2e-published-gpui
 
-      # The nested fixture builds run `--locked --offline`, so every package
-      # their lockfiles pin has to be in the cache before the suite starts.
-      # This is the one step in the test route allowed to reach the network.
-      # It runs on every lane, Windows included: without it a lane fails
-      # `feature_rebuild_invalidation` on a package only a fixture resolves.
-      - name: Prefetch fixture dependencies
-        run: make prefetch-fixture-deps
-
       # Match the shared coverage action's driver. Its initial cargo clean
       # removes workspace packages, including the path dependencies used by
       # fixtures. Keep nested Cargo output under a separate child directory.
@@ -513,6 +505,7 @@ jobs:
           tool: cargo-llvm-cov
           version: "0.9.0"
 
+      # Make fetches the fixture locks before starting offline child builds.
       - name: Prepare nested Cargo fixtures for coverage
         shell: bash
         env:
