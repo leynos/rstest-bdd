@@ -455,9 +455,13 @@ upstream's outline/skip refactors: `generate_scenario_test` keeps the hoisted
 snapshot tests take upstream's builder-based configuration while threading
 `is_callable` through every `ScenarioConfig` literal.
 `cargo check -p rstest-bdd-macros --all-targets --all-features` passed on the
-resolved head. Linux CI, both MSRV lanes, `changes`, and `published-gpui`
-passed on the previous head; CodeScene and Gecko pass; every review thread is
-resolved.
+resolved head. Linux CI, both MSRV lanes, `changes`, `published-gpui`, `lint`,
+both Windows `build-test` lanes, CodeScene, and Gecko passed on head
+`390aa2dfd`. Both stale review threads received substantive replies and are
+resolved; the `users-guide.md` example link stays inline because
+`scripts/check_users_guide_links.py` only accepts canonical `docs/` URLs in
+reference definitions, and the inline link passes `mdtablefix --check`, the
+link checker, and markdownlint.
 
 ## Outcomes & retrospective
 
@@ -468,20 +472,21 @@ generated callable once and passes, and the fallible integration test
 reaches the caller unchanged. Focused macro, server, trybuild, and codegen
 suites pass.
 
-On the rebased head `5fe620d51`, hosted CI is green across the required lanes:
+Hosted CI is green on head `390aa2dfd` across the required lanes:
 `build-test (linux, default features)`, both Windows `build-test` lanes,
 `published-gpui`, `lint`, both MSRV lanes, `changes`, CodeScene, and Gecko. The
 earlier Windows blocker was the upstream `cargo-quickinstall` `sccache` 404,
 fixed on `main` by `6fa88ea1d` and picked up by the rebase.
 
-Locally, `make check-fmt` and `make lint` pass (logs
-`/tmp/check-fmt-978-r8.out` and `/tmp/lint-978-r8.out`). Local `make test`
-reached `prepare-nested-fixtures`, where `cargo bdd steps` hit its fixed
-1500-second wall-clock bound while queued behind shared compile admission on
-this contended host; that is the documented environmental bound, not an
-assertion failure, and the hosted `build-test` lanes execute the same suite.
-The trybuild outline diagnostic snapshot normalizes the platform-dependent
-caret underline width so Linux and Windows agree.
+Locally on the same code, `make check-fmt`, `make lint`, and `make typecheck`
+exit 0 (logs `/tmp/check-fmt-978-r9.out`, `/tmp/lint-978-r8.out`, and
+`/tmp/typecheck-978-r9.out`). Local `make test` reached
+`prepare-nested-fixtures`, where `cargo bdd steps` hit its fixed 1500-second
+wall-clock bound while queued behind shared compile admission on this contended
+host; that is the documented environmental bound, not an assertion failure, and
+the hosted `build-test` lanes execute the same suite. The trybuild outline
+diagnostic snapshot normalizes the platform-dependent caret underline width so
+Linux and Windows agree.
 
 ## Context and orientation
 
