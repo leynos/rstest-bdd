@@ -1582,9 +1582,9 @@ expansion, so avoid them on a callable scenario.
 
 Callable emission still runs the selected scenario through the normal step
 executor, reporting guard, and harness adapter. The canonical
-[`callable_scenario_example.md`][callable-scenario-example] is included in the
-`rstest-bdd` crate's documentation under `cfg(doctest)` and executed by
-`cargo test --doc`, so the published fence itself is the test.
+[`callable_scenario_example.md`](https://github.com/leynos/rstest-bdd/blob/main/crates/rstest-bdd/src/docs/callable_scenario_example.md)
+is included in the `rstest-bdd` crate's documentation under `cfg(doctest)` and
+executed by `cargo test --doc`, so the published fence itself is the test.
 
 #### Third-party harness adapter cookbook
 
@@ -4866,7 +4866,6 @@ integrate acceptance criteria into their Rust test suites and to engage all
 three amigos in the specification process.
 
 [scenario-status]: https://docs.rs/rstest-bdd/latest/rstest_bdd/reporting/enum.ScenarioStatus.html
-[callable-scenario-example]: https://github.com/leynos/rstest-bdd/blob/main/crates/rstest-bdd/src/docs/callable_scenario_example.md
 [adr-0018-parser-neutral-runtime]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0018-parser-neutral-scenario-execution.md
 [adr-0001]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0001-async-fixtures-and-test.md
 [adr-0007]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0007-harness-context-injection.md
