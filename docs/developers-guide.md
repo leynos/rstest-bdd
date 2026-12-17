@@ -222,10 +222,13 @@ the step that follows still owns the wrapper, the offline-proof socket and the
 counter reset. A warm cache hit is only a version probe and does not
 authenticate restored bytes, so the tool cache key is at `ci-tools-v2` and was
 raised from `v1` when the installer changed, so that entries an earlier
-installer wrote are never restored. To bump sccache, change `SCCACHE_VERSION`
-in all three workflows once the shared manifest carries that version, and bump
-the key generation only if the installer changes again. Bash steps take
-`steps.sccache.outputs.posix-path`; Cargo's `RUSTC_WRAPPER` takes
+installer wrote are never restored. To bump sccache, first move the
+`install-tool` SHA, at every `uses:` line, to a shared-actions commit whose
+manifest carries the new version (the action reads the manifest at the pinned
+commit, and refuses a version or target it lacks), then change every
+`SCCACHE_VERSION` definition: `ci.yml` once and `coverage-main.yml` three
+times. Bump the key generation only if the installer changes again. Bash steps
+take `steps.sccache.outputs.posix-path`; Cargo's `RUSTC_WRAPPER` takes
 `steps.sccache.outputs.path`, which differ on Windows.
 
 Every lane, the `lint` and `published-gpui` jobs included, use
@@ -471,9 +474,13 @@ Ubicloud's runner-local cache proxy. A plain `run:` step never sees the Actions
 cache credentials, because the runner exposes them to JavaScript actions only,
 so a pinned `actions/github-script` step re-exports `ACTIONS_CACHE_URL` and
 `ACTIONS_RUNTIME_TOKEN` and clears `ACTIONS_CACHE_SERVICE_V2` before the
-workflow's own checksum-verified `sccache` binary starts. The re-export must
-precede the installation step, which starts the `sccache` server when it zeroes
-the counters.
+workflow's own `sccache` server starts. The re-export must precede the
+`Configure sccache` step, which starts the server when it zeroes the counters,
+so that step must find in its own environment every variable the server needs:
+`SCCACHE_DIR` and `SCCACHE_CACHE_SIZE` from the job, `SCCACHE_GHA_ENABLED` from
+the parallelism step, the three `ACTIONS_*` credentials from the re-export, and
+`SCCACHE_SERVER_UDS`, which the step exports in its own shell as well as to
+`GITHUB_ENV`. A variable set by a later step never reaches that server.
 
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
@@ -838,8 +845,8 @@ not apply.
 Both runner images derive from GitHub's `actions/runner-images` templates, so
 the tool inventory is close to identical, but neither ships `uv`, `sccache`, or
 `cargo-binstall`. The pinned setup actions install Rust, `uv`, and
-`cargo-binstall`; the workflow installs its own `sccache` from the project's
-release archive, verifying the digest published beside it, because
+`cargo-binstall`; the workflow installs `sccache` through the shared
+`install-tool` action, which verifies a digest pinned in its manifest, because
 `cargo-binstall`'s signed-source path no longer serves a signature; and the
 `published-gpui` job, which runs on GitHub-hosted compute, installs its
 development libraries explicitly. The `lint` job, also hosted, takes its Rust

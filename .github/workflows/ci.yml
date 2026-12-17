@@ -479,7 +479,7 @@ jobs:
           version: ${{ env.SCCACHE_VERSION }}
           bin-dir: ${{ github.workspace }}/.ci-tools
 
-      - name: Install prebuilt sccache
+      - name: Configure sccache
         shell: bash
         env:
           # Cargo executes the wrapper, so it takes the native form; Bash
@@ -499,7 +499,12 @@ jobs:
           if [[ "$RUNNER_OS" != 'Windows' ]]; then
             uds_dir="${RUNNER_TEMP:-/tmp}/sccache"
             mkdir -p "$uds_dir"
-            printf 'SCCACHE_SERVER_UDS=%s/sccache.sock\n' "$uds_dir" >> "$GITHUB_ENV"
+            # Exported here as well as to `GITHUB_ENV`, which reaches later
+            # steps only. The reset below starts the server the build and the
+            # report use, so a server started without the variable would
+            # listen on TCP while they talk to the socket.
+            export SCCACHE_SERVER_UDS="$uds_dir/sccache.sock"
+            printf 'SCCACHE_SERVER_UDS=%s\n' "$SCCACHE_SERVER_UDS" >> "$GITHUB_ENV"
           fi
           # Zero the counters before the first compilation so the reported
           # statistics describe this job's builds rather than installer noise.
