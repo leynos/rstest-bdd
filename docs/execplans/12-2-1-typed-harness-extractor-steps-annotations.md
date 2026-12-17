@@ -751,6 +751,27 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `step_named_arguments.rs` fixture into `passing.rs`. The macro crate
     compiles; main's new `step_parse.rs`/`step_arg_parses.rs` overlap this
     branch not at all.
+  - [x] (2026-12-16) Third rebase, onto `main` `e2ccaa57b` (50 commits replayed
+    on a detached candidate, the shared merge driver overridden to
+    `git merge-file --zdiff3` so the unattended replay did not use Weave, with a
+    per-replay `cargo fmt --check` floor). Three conflict clusters, all
+    additive and resolved by keeping both sides:
+    - `Document typed harness-context extractors`: `prelude.rs` and
+      `scripts/prelude_exports.py` each gained main's typed data-table set
+      (`DataTableError`, `Rows`, `DataTableRow`) beside this branch's
+      `Harness`/`HarnessMut`; `docs/users-guide.md`'s spelled import, item
+      table, and prose were merged so the table and the exports dict still
+      agree.
+    - `spelled.rs`: the compile-checked import kept character-identical to the
+      guide's merged block.
+    - `Move the compile-pass fixture list into its own module`: main's four new
+      passing fixtures (`scenario_punctuated_tags`, `scenario_outline_row_tags`,
+      `scenario_outline_empty_examples`, `statement_fixture_prelude`) were
+      removed from the deleted in-file list and added to `passing.rs`.
+    `git range-diff` marks only the four resolution commits as `!`; the
+    follow-up "Restore the blank line" commit became empty because rustfmt now
+    supplies it. Audit: no target-only path diverges, no branch-touched file is
+    dropped, `git diff --check` is clean, and the sem summary is 123 files.
 
 ## Surprises & discoveries
 
