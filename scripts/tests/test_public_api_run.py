@@ -6,17 +6,15 @@ POSIX, so these tests patch `subprocess.run` and exercise the same branches on
 every host, which the Windows coverage measurement needs.
 """
 
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - patches subprocess.run to unit-test the boundary.
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - patches run_bounded to unit-test the boundary.
 import typing as typ
 from unittest import mock
 
+import public_api_commands
 import pytest
-from public_api_commands import (
-    CommandError,
-    GateConfiguration,
-    PublicApiInvocation,
-    current_listing,
-)
+from public_api_bounded import TreeSurvivedError
+from public_api_commands import CommandError, PublicApiInvocation, current_listing
+from public_api_configuration import GateConfiguration
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -41,6 +39,11 @@ def _completed(returncode: int, stdout: str = "", stderr: str = "") -> object:
     )
 
 
+def _patch_run_bounded(fake: object) -> mock._patch:
+    """Patch the module's bounded-run seam with *fake*."""
+    return mock.patch.object(public_api_commands, "run_bounded", fake)
+
+
 def test_run_sets_the_registry_and_colour_environment(tmp_path: Path) -> None:
     """The child sees CARGO_NET_OFFLINE=false and CARGO_TERM_COLOR=never."""
     seen: dict[str, object] = {}
@@ -50,7 +53,7 @@ def test_run_sets_the_registry_and_colour_environment(tmp_path: Path) -> None:
         seen["env"] = kwargs["env"]
         return _completed(0, stdout="listing\n")
 
-    with mock.patch.object(subprocess, "run", fake):
+    with _patch_run_bounded(fake):
         output = current_listing(_invocation(tmp_path))
     assert output == "listing\n", "stdout is returned"
     env = typ.cast("dict[str, str]", seen["env"])
@@ -65,10 +68,7 @@ def test_run_raises_on_a_non_zero_exit(tmp_path: Path) -> None:
         """Return a failed CompletedProcess."""
         return _completed(7, stderr="bad")
 
-    with (
-        mock.patch.object(subprocess, "run", fake),
-        pytest.raises(CommandError) as raised,
-    ):
+    with _patch_run_bounded(fake), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode == 7, "the exit status is preserved"
     assert "bad" in raised.value.stderr, "the stderr is preserved"
@@ -82,10 +82,35 @@ def test_run_raises_on_a_start_failure(tmp_path: Path) -> None:
         message = "no such file"
         raise FileNotFoundError(message)
 
-    with (
-        mock.patch.object(subprocess, "run", boom),
-        pytest.raises(CommandError) as raised,
-    ):
+    with _patch_run_bounded(boom), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a start failure has no status"
     assert "could not be started" in str(raised.value), "the message says so"
+
+
+def test_run_maps_a_timeout_to_the_gate_error(tmp_path: Path) -> None:
+    """A bounded-run timeout becomes CommandError named by the bound."""
+
+    def slow(*_: object, **__: object) -> object:
+        """Simulate a child that outlived the bound."""
+        raise subprocess.TimeoutExpired(["cargo"], 900)
+
+    with _patch_run_bounded(slow), pytest.raises(CommandError) as raised:
+        current_listing(_invocation(tmp_path))
+    assert raised.value.returncode is None, "a timeout has no exit status"
+    assert "timed out" in raised.value.stderr, "the message names the timeout"
+    assert "terminated" in raised.value.stderr, "it says the tree was ended"
+
+
+def test_run_maps_a_survived_tree_to_the_gate_error(tmp_path: Path) -> None:
+    """A tree that outlived SIGKILL becomes CommandError, not a bare raise."""
+
+    def stuck(*_: object, **__: object) -> object:
+        """Simulate a child whose tree could not be confirmed gone."""
+        message = "process group 42 still has a member after SIGKILL"
+        raise TreeSurvivedError(message)
+
+    with _patch_run_bounded(stuck), pytest.raises(CommandError) as raised:
+        current_listing(_invocation(tmp_path))
+    assert raised.value.returncode is None, "a survived tree has no exit status"
+    assert "could not be confirmed gone" in raised.value.stderr, "the message says so"

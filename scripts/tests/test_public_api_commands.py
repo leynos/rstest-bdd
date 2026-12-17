@@ -9,11 +9,8 @@ from pathlib import Path
 
 import pytest
 from public_api_cargo_stand_in import write_cargo_stand_in
-from public_api_commands import (
-    ConfigurationError,
-    GateConfiguration,
-    PublicApiInvocation,
-)
+from public_api_commands import PublicApiInvocation
+from public_api_configuration import ConfigurationError, GateConfiguration
 
 
 def _invocation(
@@ -54,7 +51,7 @@ def test_no_features_emits_no_feature_flag() -> None:
 
 def test_invalid_version_is_rejected(tmp_path: Path) -> None:
     """A doubled-dot version is refused before Cargo sees it."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_text(
@@ -66,7 +63,7 @@ def test_invalid_version_is_rejected(tmp_path: Path) -> None:
 
 def test_valid_prerelease_version_is_accepted(tmp_path: Path) -> None:
     """A dotted pre-release and build metadata are accepted."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_text(
@@ -144,7 +141,7 @@ def test_configuration_validation_errors(
     tmp_path: Path, body: str, needle: str
 ) -> None:
     """Every invalid configuration shape raises with a naming message."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_text(body, encoding="utf-8")
@@ -154,7 +151,7 @@ def test_configuration_validation_errors(
 
 def test_missing_configuration_reports_the_path(tmp_path: Path) -> None:
     """A missing file names the path and the remedy."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "absent.toml"
     with pytest.raises(ConfigurationError, match="gate configuration is missing"):
@@ -163,7 +160,7 @@ def test_missing_configuration_reports_the_path(tmp_path: Path) -> None:
 
 def test_invalid_toml_reports_a_parse_error(tmp_path: Path) -> None:
     """Malformed TOML reports a parse error, not a crash."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_text("not = [valid\n", encoding="utf-8")
@@ -239,7 +236,7 @@ def test_an_unstartable_command_raises_command_error_without_status(
 
 def test_non_utf8_configuration_is_rejected(tmp_path: Path) -> None:
     """A configuration file that is not UTF-8 is a named configuration error."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_bytes(b'package = "p"\npublished-version = "\xff\xfe"\n')
@@ -249,7 +246,7 @@ def test_non_utf8_configuration_is_rejected(tmp_path: Path) -> None:
 
 def test_a_directory_as_configuration_is_rejected(tmp_path: Path) -> None:
     """A path that is a directory, not a file, is a named configuration error."""
-    from public_api_commands import read_configuration
+    from public_api_configuration import read_configuration
 
     directory = tmp_path / "gate.toml"
     directory.mkdir()

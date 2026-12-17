@@ -26,13 +26,13 @@ import sys
 import typing as typ
 from pathlib import Path
 
+from public_api_bounded import CHILD_TIMEOUT_SECONDS
 from public_api_commands import (
     CONFIGURATION_PATH,
     CONFIGURATION_PATHS,
-    ConfigurationError,
     PublicApiInvocation,
-    read_configuration,
 )
+from public_api_configuration import ConfigurationError, read_configuration
 from public_api_gate import run_gates
 from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
 
@@ -69,6 +69,8 @@ class GateOptions:
         Rust toolchain that supplies rustdoc JSON.
     update : bool
         Whether to record the generated surface instead of checking it.
+    timeout : float
+        Wall-clock bound in seconds for each child command.
     """
 
     tool_version: str = DEFAULT_TOOL_VERSION
@@ -77,6 +79,7 @@ class GateOptions:
     cargo: str = "cargo"
     toolchain: str = DEFAULT_TOOLCHAIN
     update: bool = False
+    timeout: float = CHILD_TIMEOUT_SECONDS
 
 
 DEFAULT_OPTIONS = GateOptions()
@@ -113,6 +116,7 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
                 cargo=options.cargo,
                 toolchain=options.toolchain,
                 configuration=read_configuration(path),
+                timeout=options.timeout,
             )
             for path in configuration_paths
         )
@@ -138,6 +142,7 @@ _HELP = {
     "cargo": "Cargo executable used to dispatch the tool.",
     "toolchain": "Rust toolchain that supplies rustdoc JSON.",
     "update": "Record the generated surface instead of checking it.",
+    "timeout": "Wall-clock bound in seconds for each cargo-public-api child.",
 }
 
 
@@ -174,6 +179,9 @@ def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
             DEFAULT_TOOLCHAIN
         )
         update: typ.Annotated[bool, Parameter(help=_HELP["update"])] = False
+        timeout: typ.Annotated[float, Parameter(help=_HELP["timeout"])] = (
+            CHILD_TIMEOUT_SECONDS
+        )
 
     def _cli(
         options: typ.Annotated[_CliOptions, Parameter(name="*")] | None = None,
@@ -188,6 +196,7 @@ def _run_cli(argv: cabc.Sequence[str] | None = None) -> int:
                 cargo=resolved.cargo,
                 toolchain=resolved.toolchain,
                 update=resolved.update,
+                timeout=resolved.timeout,
             )
         )
 

@@ -10,7 +10,8 @@ import collections.abc as cabc
 import typing as typ
 
 import public_api_gate as gate
-from public_api_commands import CommandError, GateConfiguration, PublicApiInvocation
+from public_api_commands import CommandError, PublicApiInvocation
+from public_api_configuration import GateConfiguration
 from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, EXIT_UNRECORDED, GateOutcome
 
 if typ.TYPE_CHECKING:

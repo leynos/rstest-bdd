@@ -14,7 +14,8 @@ import typing as typ
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-    from public_api_commands import CommandError, GateConfiguration
+    from public_api_commands import CommandError
+    from public_api_configuration import GateConfiguration
     from public_api_surface import PublishedDiff
 
 EXIT_OK = 0

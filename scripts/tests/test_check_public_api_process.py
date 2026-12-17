@@ -118,6 +118,26 @@ def test_the_recording_is_untouched_by_a_failed_check(gate: tuple[Gate, Path]) -
     assert recorded == LISTING, "a failed check must not rewrite the recording"
 
 
+def test_a_stalled_child_times_out_as_a_gate_error(
+    gate: tuple[Gate, Path],
+) -> None:
+    """A real child that outlives `--timeout` is ended and reported, not hung."""
+    staged, stand_in = gate
+    environment = _stand_in_environment(staged) | {"FAKE_SLEEP": "30"}
+    result = _run_gate(
+        staged.root,
+        "--cargo",
+        str(stand_in),
+        "--toolchain",
+        "nightly-test",
+        "--timeout",
+        "1",
+        environment=environment,
+    )
+    assert result.returncode == 2, "a timeout is a gate error, not drift or a pass"
+    assert "timed out" in result.stderr, "the timeout must be named"
+
+
 def test_the_published_diff_is_read_from_the_real_child(
     gate: tuple[Gate, Path],
 ) -> None:

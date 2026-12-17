@@ -26,6 +26,11 @@ FAKE_CARGO_PROGRAM = """\
 import os
 import pathlib
 import sys
+import time
+
+delay = float(os.environ.get("FAKE_SLEEP", "0"))
+if delay:
+    time.sleep(delay)
 
 arguments = sys.argv[1:]
 with open(os.environ["FAKE_CARGO_LOG"], "a", encoding="utf-8") as log:

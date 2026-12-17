@@ -141,6 +141,14 @@ def test_listing_failure_exits_two_and_preserves_the_tool_error(gate: Gate) -> N
     )
 
 
+def test_timeout_exits_two_and_names_the_bound(gate: Gate) -> None:
+    """A child that outlives its bound is a gate error, not a hang."""
+    result = gate.run(overrides={"FAKE_TIMEOUT": "1"})
+    assert result.returncode == 2, "a timed-out command must not pass the gate"
+    assert "timed out" in result.stderr, "the timeout must be named"
+    assert "terminated" in result.stderr, "the message must say the tree was ended"
+
+
 def test_registry_failure_exits_two_and_names_the_offline_override(gate: Gate) -> None:
     """A failed published diff is reported with its registry context."""
     result = gate.run(

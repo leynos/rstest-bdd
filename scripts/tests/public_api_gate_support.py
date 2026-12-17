@@ -95,18 +95,24 @@ class FakeCargo:
     overrides: cabc.Mapping[str, str]
 
     def __call__(
-        self, argv: cabc.Sequence[str], **kwargs: object
+        self,
+        argv: cabc.Sequence[str],
+        *,
+        cwd: object = None,
+        env: cabc.Mapping[str, str] | None = None,
+        timeout: object = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Answer one fixed-argv Cargo invocation."""
+        """Answer one fixed-argv Cargo invocation at the bounded-run seam."""
         argument_vector = tuple(argv)
         self._append(self.cargo_log, " ".join(argument_vector))
-        offline = typ.cast("cabc.Mapping[str, str]", kwargs.get("env") or {}).get(
-            "CARGO_NET_OFFLINE", "unset"
-        )
+        offline = (env or {}).get("CARGO_NET_OFFLINE", "unset")
         self._append(self.environment_log, f"CARGO_NET_OFFLINE={offline}")
         if self.overrides.get("FAKE_START_FAILURE") == "1":
             message = "could not start the command"
             raise FileNotFoundError(message)
+        if self.overrides.get("FAKE_TIMEOUT") == "1":
+            seconds = timeout if isinstance(timeout, float) else 0.0
+            raise subprocess.TimeoutExpired(list(argument_vector), seconds)
         mode, package = self._parse(argument_vector)
         if mode == "version":
             return self._completed(
@@ -250,7 +256,7 @@ class Gate:
         """Run `main` with the subprocess seam replaced by *fake*."""
         out, err = io.StringIO(), io.StringIO()
         with (
-            mock.patch.object(public_api_commands.subprocess, "run", fake),
+            mock.patch.object(public_api_commands, "run_bounded", fake),
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
