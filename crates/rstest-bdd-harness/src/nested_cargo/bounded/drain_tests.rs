@@ -9,12 +9,54 @@
 //! and a drain failure never changes the poll outcome because it is recorded
 //! apart from the status query.
 
-use std::io;
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use tracing::{
+    Event,
+    Level,
+    Metadata,
+    Subscriber,
+    span::{Attributes, Id, Record},
+};
 
 use super::record_drain;
 
 /// A drain result that always fails, so the test drives the warning path.
 fn failing_drain() -> io::Result<()> { Err(io::Error::other("injected drain failure")) }
+
+/// A minimal subscriber that counts `WARN` events and ignores everything else.
+///
+/// The flag-only tests cannot tell "warn once per transition" from "warn on
+/// every failure", because both keep `was_failing` correct. Counting events
+/// rejects a mutant that drops the `!*was_failing` guard, which is the whole
+/// point of the guard.
+struct WarningCounter(Arc<AtomicUsize>);
+
+impl Subscriber for WarningCounter {
+    fn enabled(&self, _metadata: &Metadata<'_>) -> bool { true }
+
+    fn new_span(&self, _span: &Attributes<'_>) -> Id { Id::from_u64(1) }
+
+    fn record(&self, _span: &Id, _values: &Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        if *event.metadata().level() == Level::WARN {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn enter(&self, _span: &Id) {}
+
+    fn exit(&self, _span: &Id) {}
+}
 
 #[test]
 fn drain_warns_once_per_failure_transition() {
@@ -71,5 +113,28 @@ fn recording_the_drain_leaves_the_poll_outcome_alone() {
     assert!(
         was_failing,
         "the failed drain is still recorded for the warning even though the poll succeeded"
+    );
+}
+
+#[test]
+fn drain_emits_exactly_two_warnings_across_err_err_ok_err() {
+    // The flag-only tests cannot distinguish "warn once per transition" from
+    // "warn on every failure": both leave `was_failing` correct. Count the
+    // actual WARN events across `Err, Err, Ok, Err`, which must be two (the
+    // first failure and the failure after the success); a mutant that dropped
+    // the `!*was_failing` guard would emit three.
+    let count = Arc::new(AtomicUsize::new(0));
+    let subscriber = WarningCounter(Arc::clone(&count));
+    tracing::subscriber::with_default(subscriber, || {
+        let mut was_failing = false;
+        record_drain(&mut was_failing, failing_drain());
+        record_drain(&mut was_failing, failing_drain());
+        record_drain(&mut was_failing, Ok(()));
+        record_drain(&mut was_failing, failing_drain());
+    });
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        2,
+        "Err, Err, Ok, Err must warn exactly twice (first failure and post-success failure)"
     );
 }
