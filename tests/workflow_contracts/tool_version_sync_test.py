@@ -1,8 +1,8 @@
 """Contract tests that keep CI and Makefile tool pins in step.
 
 The values are deliberately not asserted here: upgrades should need only a
-single paired configuration change. The contract is that CI supplies exactly
-the version that the Makefile resolves for every pinned tool.
+single paired configuration change. The contract is that the CI job owning
+each pinned tool runs with exactly the version the Makefile resolves for it.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -20,7 +20,14 @@ WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 # upgrade that moves CI and Make together must move this too or the documented
 # direct command rejects the newly installed binary.
 SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "check_public_api.py"
-TOOL_NAMES = ("CARGO_PUBLIC_API", "RUFF", "TY")
+# Each pin belongs to the job whose steps consume it. `cargo-public-api` is
+# installed and run only by the hosted `lint` job; the Python linters run in
+# both, and `build-test` is the lane that has always carried their pins.
+_TOOL_JOBS = (
+    ("CARGO_PUBLIC_API", "lint"),
+    ("RUFF", "build-test"),
+    ("TY", "build-test"),
+)
 
 
 def _makefile_tool_version(makefile: str, tool: str) -> str:
@@ -31,16 +38,16 @@ def _makefile_tool_version(makefile: str, tool: str) -> str:
     return match["version"]
 
 
-def _workflow_environment() -> dict[str, str]:
-    """Return the build-test environment mapping with a string-only shape."""
+def _job_environment(job_name: str) -> dict[str, str]:
+    """Return one job's environment mapping with a string-only shape."""
     workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
     assert isinstance(workflow, dict), "the workflow must be a mapping"
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "the workflow must define jobs"
-    build_test = jobs.get("build-test")
-    assert isinstance(build_test, dict), "the workflow must define build-test"
-    environment = build_test.get("env")
-    assert isinstance(environment, dict), "build-test must define env"
+    job = jobs.get(job_name)
+    assert isinstance(job, dict), f"the workflow must define {job_name}"
+    environment = job.get("env")
+    assert isinstance(environment, dict), f"{job_name} must define env"
     assert all(
         isinstance(name, str) and isinstance(value, str)
         for name, value in environment.items()
@@ -48,15 +55,15 @@ def _workflow_environment() -> dict[str, str]:
     return environment
 
 
-@pytest.mark.parametrize("tool", TOOL_NAMES)
-def test_ci_tool_version_matches_makefile(tool: str) -> None:
+@pytest.mark.parametrize(("tool", "job_name"), _TOOL_JOBS)
+def test_ci_tool_version_matches_makefile(tool: str, job_name: str) -> None:
     """CI must pass the same version that Make resolves for each tool."""
-    environment = _workflow_environment()
+    environment = _job_environment(job_name)
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
     version_name = f"{tool}_VERSION"
-    assert version_name in environment, f"CI must define {version_name}"
+    assert version_name in environment, f"CI {job_name} must define {version_name}"
     assert environment[version_name] == _makefile_tool_version(makefile, tool), (
-        f"CI {tool}_VERSION must match the Makefile {tool}_VERSION pin"
+        f"CI {version_name} in {job_name} must match the Makefile pin"
     )
 
 

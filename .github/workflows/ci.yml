@@ -568,10 +568,6 @@ jobs:
         if: ${{ matrix.tools }}
         run: make spelling
 
-      - name: Lint
-        if: ${{ matrix.tools }}
-        run: make lint
-
       - name: Workflow contract tests
         if: ${{ matrix.tools }}
         run: make test-workflow-contracts
