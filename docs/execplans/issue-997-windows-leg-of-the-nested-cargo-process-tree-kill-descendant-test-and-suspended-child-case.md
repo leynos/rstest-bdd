@@ -241,6 +241,19 @@ lines are additions minus deletions.
   natively), both MSRV lanes, and `published-gpui`. All four required status
   checks pass, and CodeScene reports code health 10.0. The pull request is
   `CLEAN` and `MERGEABLE`.
+- [x] (2026-12-17) CodeRabbit's re-review added the `PidMarker` enum (closing
+  the `parse_pid` string argument to a two-variant set so the
+  `String Heavy Function Arguments` advisory stays at 10.0) and, across further
+  rounds, requested the changes now shipped: `record_drain` taking the drain
+  result, a `concat!`-built parse-failure message, and a warning-count test. A
+  re-review then flagged the poll-outcome test as tautological; `wait_loop` was
+  extracted as a generic seam the tests drive with a fake child, asserting
+  `Exited`, `TimedOut`, `Failed`, and drain-before-each-poll (commits
+  `81dc3c5c6`, `0b678540e`, `18e5ed98d`, and the follow-up).
+- [x] (2026-12-17) Hosted CI on `18e5ed98d` is green on every job, including
+  `lint` (which the ruleset now also requires) and both Windows lanes; all five
+  required checks pass. `cargo test -p rstest-bdd-harness --lib drain` runs 11
+  tests, all passing on Linux.
 - [ ] `EP-M5` Pull request merged.
 
 ## Surprises & discoveries
@@ -317,18 +330,26 @@ lines are additions minus deletions.
   `process-wrap`'s `wrap_child`, unreachable from a caller. The plan records
   the source evidence and uses the native Windows lane as compatibility
   evidence. Date/Author: 2026-12-08, agent.
-- D6. Decision: model the drain's failure bookkeeping as a small `DrainState`
-  type compiled only for the Windows tree-kill build and for tests, rather than
-  a free `drain_step` function plus a no-op `no_drain` closure to fill the
-  non-Windows arm. Rationale: the first form put an always-`Ok` function in the
-  tree solely to satisfy a generic slot. Clippy rejects that as
-  `unnecessary_wraps` on Linux, and the same function is dead code on the
-  Windows build, so the hosted Linux Lint and Windows build-test lanes both
-  failed on it. Gating the type and its `step` method to the builds that read
-  them removes the shim, the dead code, and the two failures without a lint
-  exception. The dispatch separates by `cfg` on the type and call site, so no
-  unused item reaches a build that does not use it. Date/Author: 2026-12-16,
-  agent, after the hosted build-test lanes flagged it.
+- D6. Decision: implement the drain's failure bookkeeping as a free
+  `record_drain(was_failing, io::Result<()>)` function in `bounded.rs` that
+  folds an already-computed drain result into the warning state, rather than a
+  generic helper that takes the drain as a closure. Rationale: an earlier
+  always-`Ok` `no_drain` closure, used only to fill the non-Windows arm of a
+  generic slot, tripped Clippy's `unnecessary_wraps` on Linux and was dead code
+  on the Windows build, so the hosted Lint and Windows build-test lanes failed.
+  Taking the result rather than a closure removes the shim entirely, and the
+  caller runs the drain and the status query as separate statements so neither
+  borrows the child while the other runs (a two-closure form failed to compile
+  on Windows with "two closures require unique access to `*child`").
+  `record_drain` warns once per failure transition and re-arms on the next
+  success. The polling loop itself is the generic `wait_loop`, which the tests
+  drive with a fake child on every platform. Date/Author: 2026-12-16, agent,
+  after the hosted build-test lanes flagged it; revised 2026-12-17 to name the
+  shipped construct.
+  - Addendum 2026-12-17: the earlier `DrainState` type and its `step` method
+    were the immediate fix for the Lint failure; the final shape is the free
+    `record_drain` plus the generic `wait_loop`, which also gives the
+    platform-independent test seam the re-review asked for.
 
 ## Outcomes & retrospective
 
@@ -857,3 +878,10 @@ liveness, promote it then, not speculatively.
   gated to the builds that read it (decision D6). The change removes an
   always-`Ok` shim that tripped Clippy's `unnecessary_wraps` on Linux and was
   dead code on Windows; no guarantee or test intent changed.
+- 2026-12-17: after further hosted-lane and re-review rounds, the construct is
+  the free `record_drain` plus the generic `wait_loop` (decision D6 revised).
+  The `PidMarker` enum closed the `parse_pid` string argument, the
+  parse-failure messages use `concat!`, and the drain tests drive `wait_loop`
+  with a fake child (Exited, TimedOut, Failed, and drain-before-each-poll)
+  instead of asserting on a local constant. Hosted CI is green on `18e5ed98d`
+  with all five required checks. `EP-M4` and `EP-M5` remain open.
