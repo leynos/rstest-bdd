@@ -212,7 +212,7 @@ Budgets, with the survey that justifies them in `Context and orientation`
 ("Change-size survey"):
 
 - Code: stop and escalate above 10,000 net lines in total (raised from 5,200 by
-  the authorized exception D33); above 2,200 net lines of production Rust;
+  the authorized exception D34); above 2,200 net lines of production Rust;
   above 1,900 net lines in `verus/`; or above 90 changed code files.
 - Configuration: stop above 220 net lines or 12 changed files.
 - Documentation: stop above 1,300 net lines or 18 changed files.
