@@ -146,27 +146,19 @@ enum Outcome {
     Failed(io::Error),
 }
 
-/// One poll iteration: run the optional drain, then the status query.
+/// Fold one drain result into the warning state, returning nothing.
 ///
 /// The drain is bookkeeping, not a child outcome. A failing drain is reported
-/// **once per failure transition** (gated by `was_failing`, so a persistent
-/// error does not fill the log at the poll interval and the next success
-/// re-arms the warning) and is then discarded: the iteration still returns the
-/// status query's own result, so a drain failure never turns a finished child
-/// into a `Failed` outcome. Both closures are injected so the policy is
-/// testable on every platform; the Windows tree-kill build passes
-/// `Spawned::drain_job_notifications` and `Spawned::try_wait`.
-///
-/// The helper is compiled only for the build that calls it (the Windows
-/// tree-kill build) and for tests, so the other builds pay neither for the
-/// bookkeeping nor for an always-`Ok` drain shim.
+/// **once per failure transition** (`was_failing` keeps a persistent error from
+/// filling the log at the poll interval, and the next success re-arms the
+/// warning) and is then discarded: the caller polls the child separately, so a
+/// drain failure can never turn a finished child into a `Failed` outcome. The
+/// helper takes an already-computed result rather than a closure so it is pure
+/// and testable on every platform, and so it does not compete with the caller
+/// for a borrow of the child.
 #[cfg(any(all(windows, feature = "nested-cargo-process-tree"), test))]
-fn poll_after_drain<T, D, Q>(was_failing: &mut bool, drain: D, query: Q) -> io::Result<Option<T>>
-where
-    D: FnOnce() -> io::Result<()>,
-    Q: FnOnce() -> io::Result<Option<T>>,
-{
-    if let Err(err) = drain() {
+fn record_drain(was_failing: &mut bool, drain: io::Result<()>) {
+    if let Err(err) = drain {
         if !*was_failing {
             tracing::warn!(
                 error = %err,
@@ -177,15 +169,16 @@ where
     } else {
         *was_failing = false;
     }
-    query()
 }
 
 /// Poll the child until it exits, the deadline passes, or waiting fails.
 ///
 /// On the Windows tree-kill build each iteration drains the job-notification
 /// queue before asking the leader whether it has exited; every other build has
-/// no queue and skips the drain entirely. A drain failure is reported once per
-/// failure transition and the wait continues.
+/// no queue and skips the drain entirely. The drain and the status query are
+/// separate statements so neither borrows the child while the other runs. A
+/// drain failure is reported once per failure transition and the wait
+/// continues; it never changes the poll result.
 fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let deadline = Instant::now() + timeout;
     // The flag is only read on the Windows tree-kill build; on every other
@@ -194,14 +187,11 @@ fn wait_bounded(child: &mut Spawned, timeout: Duration) -> Outcome {
     let mut was_failing = false;
     loop {
         #[cfg(all(windows, feature = "nested-cargo-process-tree"))]
-        let polled = poll_after_drain(
-            &mut was_failing,
-            || child.drain_job_notifications(),
-            || child.try_wait(),
-        );
-        #[cfg(not(all(windows, feature = "nested-cargo-process-tree")))]
-        let polled = child.try_wait();
-        match polled {
+        {
+            let drained = child.drain_job_notifications();
+            record_drain(&mut was_failing, drained);
+        }
+        match child.try_wait() {
             Ok(Some(status)) => return Outcome::Exited(status),
             Ok(None) => {
                 if Instant::now() >= deadline {
