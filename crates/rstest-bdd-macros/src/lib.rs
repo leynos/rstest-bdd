@@ -208,7 +208,11 @@ pub fn step_library(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - Provide `attributes = []` to emit a plain synchronous function with no generated test
 ///   attribute. A rustdoc doctest can then call the function by name, which ordinary test emission
 ///   cannot support because rustdoc removes `#[test]` items. Callable emission takes no parameters
-///   and cannot select a scenario outline. The users' guide documents the full contract.
+///   and cannot select a scenario outline, and the annotated function must not carry a test
+///   attribute or test helper such as `#[test]`, `#[tokio::test]`, `#[gpui::test]`, `#[rstest]`,
+///   `#[test_case]`, `#[case]`, `#[should_panic]`, or `#[ignore]`. Conditional or custom attributes
+///   that expand to a test attribute cannot be evaluated during macro expansion, so avoid them on a
+///   callable scenario. The users' guide documents the full contract.
 ///
 /// Example:
 /// ```ignore
