@@ -26,7 +26,8 @@ private helper module that opens those roots and resolves symbolic links the
 way the operating system does. Public APIs, the stamp version and grammar, the
 gate's decisions and the eviction outcomes stay byte-for-byte the same, except
 for the single relative-outward-record-link case recorded under **Recorded
-compatibility exception (AC-4)** below.
+compatibility exception (AC-4)** below and the macOS execute-only-parent
+limitation recorded under **Recorded macOS execute-only-parent limitation**.
 
 ## Requirements traced from the issue
 
@@ -38,8 +39,10 @@ compatibility exception (AC-4)** below.
   unchanged.
 - `AC-4`: no stamp-format, digest or eviction-outcome change for equivalent
   inputs, with one recorded exception forced by `AC-2` (see **Recorded
-  compatibility exception** below). The regressions in `preparation/tests/` and
-  the module-level tests stay as they are.
+  compatibility exception** below) and one recorded platform limitation forced
+  by cap-std's macOS implementation (see **Recorded macOS execute-only-parent
+  limitation**). The regressions in `preparation/tests/` and the module-level
+  tests stay as they are.
 
 ### Recorded compatibility exception (AC-4)
 
@@ -68,6 +71,24 @@ the same directory are unaffected.
 `docs/adrs/adr-0039-capability-scoped-preparation-filesystem-access.md` records
 the decision and its rationale.
 
+### Recorded macOS execute-only-parent limitation
+
+cap-primitives 4.0.3 opens ambient and child directories with `O_PATH` only
+where the platform provides it (Linux, FreeBSD and others). On macOS it opens
+them for reading (`O_RDONLY | O_DIRECTORY`), so opening a named root's parent
+needs read permission on that parent, where the `std::fs` baseline needed only
+search permission. A searchable but unreadable parent (`--x`) therefore fails
+with `PermissionDenied` on macOS even when the named file is readable. Linux
+preserves the baseline behaviour through `O_PATH`, pinned by
+`input_hash::link_tests::a_named_file_in_an_execute_only_parent_still_hashes`,
+and Windows opens directories through handles with
+`FILE_FLAG_BACKUP_SEMANTICS`. Preserving the macOS behaviour would need a
+macOS-only raw `open` with `O_SEARCH`/`O_EXEC` outside cap-std, which needs
+unsafe platform flags this Linux host cannot compile or test. The requirement
+is therefore reconciled by accepting and documenting the macOS narrowing rather
+than shipping unverified platform code; macOS is not a CI lane here and the
+case has not been verified on a macOS host. ADR 0039 records the limitation.
+
 ## Constraints
 
 - Public APIs in `nested_cargo::preparation` do not change: `Preparation`, its
@@ -86,18 +107,23 @@ the decision and its rationale.
 - A capability handle may be opened once per operation; the walk itself
   descends through `Dir::open_dir` rather than re-opening ambient paths.
 - `Dir::canonicalize` refuses to resolve an absolute symbolic-link target or to
-  climb above its root, so the one helper that needs a canonical identity
-  resolves component by component. That helper is the only place allowed to
-  re-anchor authority mid-path.
+  climb above its root, so the one helper that resolves a rooted or absolute
+  link target does so component by component. That helper is the only place
+  allowed to re-anchor authority mid-path; relative target resolution stays
+  inside the listing capability and climbs only with `Dir::open_parent_dir`.
 - Windows is a supported CI platform. The identity/discovery code must compile
   and behave without Unix-only assumptions.
 
 ## Risks
 
 - Cycle detection in `input_hash` depends on stable directory identity. The
-  replacement must reproduce `fs::canonicalize`'s answer, including absolute
-  symlink targets and `..` collapse; a weaker identity would either hang on a
-  cyclic fixture tree or change the digest.
+  cycle identity is taken from the open directory handle (device/inode on Unix,
+  volume/file index on Windows) and only falls back to a canonical path where
+  no handle identity exists. A weaker identity would either hang on a cyclic
+  fixture tree or change the digest. Rooted and absolute link targets still
+  reproduce `fs::canonicalize`'s answer, including `..` collapse; relative
+  targets are resolved from the listing handle so a replaced path cannot
+  substitute another tree.
 - `write_stamp` creates the stamp's parent directory. `Dir` cannot create the
   directory it is opened on, so creation needs an explicit ambient
   `create_ambient_dir_all` before the capability is opened.
@@ -410,6 +436,22 @@ the decision and its rationale.
       nine fixture lockfiles whose patch root is not staged by a test script
       pass `cargo metadata --offline --locked`. `make test` and hosted CI are
       pending on this head.
+- [x] 2026-12-17: a hosted assessment found that a relative input link's target
+      was resolved from the listing directory's logical path, so a directory
+      renamed and replaced after its handle was opened could hash the
+      replacement's target, and asked for target resolution inside the listing
+      capability with a replacement regression. `authority::directory_identity`
+      now takes the cycle identity from the open handle (Unix device/inode,
+      Windows volume/file index via `GetFileInformationByHandle`), and
+      `input_hash::walk::target` resolves a relative link target through
+      handles from the listing capability, climbing with
+      `authority::open_parent_dir`; rooted and absolute targets still go
+      through the authority boundary. `input_hash/link_tests.rs` covers
+      replacement after the handle is opened (relative, climbing, chain and
+      cycle), a dangling relative link, a relative loop and a trailing
+      separator. The same assessment's macOS execute-only-parent finding is
+      reconciled in ADR 0039 and the developers' guide as a recorded platform
+      limitation, with a Linux `O_PATH` test pinning the preserved behaviour.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -419,7 +461,18 @@ the decision and its rationale.
   cannot replace `fs::canonicalize` directly.
 - `cap_std::fs::MetadataExt` exposes no file identity on stable Windows
   (`volume_serial_number` / `file_index` are nightly-gated), so cycle detection
-  cannot key on open handles portably.
+  cannot key on it portably. The earlier entries here and in the design that
+  treated a canonical path as the cycle identity were superseded on 2026-12-17:
+  `GetFileInformationByHandle` on the `Dir`'s raw handle returns the same
+  volume serial and file index on stable Windows, and Linux/Unix capabilities
+  expose `dev`/`ino` through `dir_metadata`, so the identity is taken from the
+  handle everywhere it exists. Only platforms with neither fall back to the
+  canonical path.
+- cap-primitives 4.0.3 opens ambient and child directories with `O_PATH` only
+  where `target_o_path` is set; on macOS it opens them for reading, so an
+  execute-only parent fails there. Linux preserves the baseline search-only
+  access. macOS is not a CI lane here, so the limitation is documented rather
+  than patched with untestable platform code.
 - `Dir::open_ambient_dir` enforces a directory on both Unix (`O_DIRECTORY`) and
   Windows (`ERROR_DIRECTORY`), so it maps a regular file to
   `ErrorKind::NotADirectory`, which `artefacts::state::inspect` needs.
@@ -470,11 +523,12 @@ the decision and its rationale.
   green. The walk's sort is now tested by handing `hash_names` an unsorted
   `Vec<OsString>` and one directory handle, which fails if the sort disappears.
 - The walk now reads a link's contents through the capability that listed it
-  and joins a relative target to that same directory's logical path. Resolving
-  the target itself still uses `authority::canonical_path`, because an absolute
-  or climbing target leaves every handle; the cycle identity likewise stays a
-  canonical path, because stable Windows exposes no file identity through a
-  capability.
+  and resolves a relative target from that same handle
+  (`input_hash/walk/target.rs`), so a renamed-and-replaced directory cannot mix
+  trees; rooted or absolute targets keep using `authority::canonical_path`,
+  because their position is their own. The cycle identity is likewise
+  handle-based (`authority::directory_identity`), replacing the earlier
+  canonical-path identity recorded above.
 - Main's #951 rewrote the `artefacts` module while this branch converted
   `artefacts/state.rs`; the two changes met at the module boundary but not in
   the same lines, so the rebase kept both. Main's #959 added the
@@ -501,13 +555,20 @@ the decision and its rationale.
 - The capability root for discovery is each caller-named artefact profile.
   The walk descends with `Dir::open_dir` on entries; `Layout` keeps logical
   (absolute) paths so the recorded names and the existing tests are unchanged.
-- `input_hash` keeps a capability per directory it walks. A symbolic link to a
-  directory is opened through the OS (the link may point outside the parent),
-  which is the single deliberate authority expansion.
-- Directory identity for cycle detection is a canonical path produced by
-  `authority::canonical_path`, a component-by-component resolver anchored at
-  the volume root. This reproduces `fs::canonicalize`, including absolute
-  targets and `..`, and keeps the ancestor stack a `Vec<PathBuf>`.
+- `input_hash` keeps a capability per directory it walks. A symbolic link's
+  relative target is resolved from that listing capability
+  (`input_hash::walk::target`), climbing through `authority::open_parent_dir`;
+  a rooted or absolute target is opened through the OS at the authority
+  boundary (its position is its own), which is the single deliberate authority
+  expansion.
+- Directory identity for cycle detection is the operating system's identity
+  for the open directory handle, from `authority::directory_identity`: device
+  and inode on Unix, volume serial number and file index on Windows, and a
+  canonical path only where neither exists. The ancestor stack is a
+  `Vec<DirectoryIdentity>`. The earlier decision used
+  `authority::canonical_path` against the logical path; the 2026-12-17
+  assessment showed that a directory renamed and replaced after its handle was
+  opened could be misidentified, so the handle identity replaced it.
 - `cargo_config_inputs`' existence probe opens the containing directory as a
   capability and stats the name through it; `profiles::resolved_stem` uses
   `authority::canonical_path`.

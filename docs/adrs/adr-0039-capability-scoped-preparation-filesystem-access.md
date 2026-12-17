@@ -60,19 +60,34 @@ are kept without giving every caller ambient access.
   handle, so a replaced profile is seen either fully old or fully new.
 - The input hash keeps one capability per directory it walks. The entry's name
   and the logical path travel together; reads and listings use the capability.
-- Cycle identity is the canonical path from `authority::canonical_path`, a
-  component-by-component resolver anchored at the volume root. The identity is
-  compared, never hashed, so the digest still depends only on the checkout.
-- A symbolic link is resolved with `authority::canonical_path` and opened at the
-  resolved target (a directory) or through the resolved target's parent (a
-  file). A `Dir` deliberately refuses to follow a link that leaves it, and the
-  walk has always followed such links.
+- Cycle identity is the operating system's identity for the open directory
+  handle, read by `authority::directory_identity`: device and inode from
+  `Dir::dir_metadata` on Unix, volume serial number and file index from
+  `GetFileInformationByHandle` on Windows (the handle cap-std already holds,
+  queried through `windows-sys` under the same item-level `expect` and SAFETY
+  discipline as the normalized-path query), and a canonical path only on
+  platforms with neither. The identity is compared, never hashed, so the digest
+  still depends only on the checkout, and it belongs to the tree the handle
+  reaches rather than to a logical path a replacement could occupy.
+- A symbolic link's contents are read through the capability that listed it. A
+  **relative** target is resolved from that same capability by the
+  `input_hash::walk::target` child module: `.` is skipped, `..` ascends with
+  `Dir::open_parent_dir` through the capability boundary, a normal component is
+  examined and entered below the handle reached so far, and a link component is
+  followed within the same traversal bound as `canonical_path`. The target
+  therefore stays bound to the listed tree when the directory's path is renamed
+  or replaced, and a target that cannot be bound fails rather than falling back
+  to the logical path. A **rooted or absolute** target has a position of its
+  own and is resolved with `authority::canonical_path` and opened at the
+  resolved target (a directory) or through its parent (a file), as the baseline
+  resolved it.
 - The `preparation/authority` module is the only one that opens a capability
   from an ambient path. Everything else names work below a handle it was given.
-  The component resolver lives in its `resolver` child, split out when the
-  boundary file outgrew the line budget; the two files remain one auditable
-  boundary and `authority.rs` re-exports `canonical_path` and
-  `requires_directory` for callers.
+  The component resolver lives in its `resolver` child and the handle-identity
+  query in its `identity` child, split out when the boundary file outgrew the
+  line budget; the files remain one auditable boundary, and `authority.rs`
+  exposes `open_parent_dir` alongside the re-exported `canonical_path`,
+  `requires_directory`, `directory_identity` and `loop_error` for callers.
 
 ## Known risks and limitations
 
@@ -83,16 +98,40 @@ are kept without giving every caller ambient access.
   contents with `Dir::read_link_contents` and re-anchors deliberately. Both
   `read_link` and `canonicalize` are safe by refusal; the resolver is the one
   place that chooses to follow instead.
-- The input walk reads a symbolic link through the capability that listed it,
-  and joins a relative target to that same directory's logical path before
-  resolving it. Enumeration and link contents therefore come from one opened
-  directory even if the path is replaced mid-walk. Resolving the target itself
-  still names the logical directory, because an absolute or climbing target
-  leaves every handle by definition, and the identity used to cut cycles stays
-  a canonical path because stable Windows exposes no file identity through a
-  capability. A directory renamed during a walk could therefore still be hashed
-  as whatever now sits at its path, an exposure the previous `std::fs` walk had
-  in the same window.
+- The input walk reads a symbolic link through the capability that listed it
+  and resolves a relative target from that same handle, so enumeration, link
+  contents and relative targets all belong to the listed tree even if the
+  directory's path is renamed or replaced mid-walk. A relative target that
+  climbs uses `Dir::open_parent_dir`, which leaves the directory's subtree at
+  the capability boundary: Linux opens the parent relative to the handle, while
+  Windows has no handle-relative parent open so cap-std derives the parent from
+  the open handle's path (its directory handles withhold delete sharing, so the
+  directory cannot be renamed underneath the query). A target that climbs above
+  the volume root stops there, as the operating system does. A rooted or
+  absolute target is resolved at the authority boundary and can name another
+  tree, exactly as an absolute link always could. Platforms with neither
+  device/inode nor volume/file-index identity fall back to the canonical path
+  for the cycle check and retain the old replacement exposure in their identity
+  comparison only.
+- **macOS execute-only parent limitation.** cap-primitives 4.0.3 opens ambient
+  and child directories with `O_PATH` only on platforms whose `target_o_path`
+  is set (Linux, FreeBSD and others); on macOS it opens them for reading
+  (`O_RDONLY | O_DIRECTORY`), because rustix exposes no `O_SEARCH` flag for
+  Apple targets. Opening a named root's parent therefore needs read permission
+  on that parent on macOS, where the `std::fs` baseline needed only search
+  permission (`--x`). A searchable but unreadable parent thus fails with
+  `PermissionDenied` on macOS even when the named file itself is readable.
+  Linux preserves the baseline behaviour through `O_PATH`, pinned by
+  `input_hash::link_tests`'s
+  `a_named_file_in_an_execute_only_parent_still_hashes`, and Windows opens
+  directories through handles with `FILE_FLAG_BACKUP_SEMANTICS`. Preserving the
+  macOS behaviour would require a macOS-only raw `open` with
+  `O_SEARCH`/`O_EXEC` outside cap-std, which needs unsafe platform flags this
+  Linux host cannot compile or test. This record reconciles the compatibility
+  requirement by accepting and documenting the macOS narrowing instead of
+  shipping unverified platform code. macOS is not a CI lane for this repository
+  and the case has not been verified on a macOS host; it should be verified
+  under an unprivileged account if macOS support is added to CI.
 - `Dir::symlink` refuses an absolute target, while the Unix-only
   `Dir::symlink_contents` permits one. The provenance test uses the latter so
   its two links keep the same absolute target and differ only in the directory

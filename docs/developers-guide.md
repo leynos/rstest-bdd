@@ -3285,12 +3285,23 @@ child module:
 - `canonical_path` resolves `.`, `..` and symbolic links component by
   component. `Dir::canonicalize` cannot answer this: it refuses an absolute
   link target and any `..` above its own root, both of which occur in fixture
-  trees. The input walk uses the result for the identity it compares its
-  ancestor stack against, and for the target of a link whose destination lies
-  outside the directory holding it — which a capability deliberately refuses to
-  follow. The link's own contents are read through the capability that listed
-  it, so the target hashed belongs to the directory that was enumerated; only
-  the target's resolution, which may leave that directory, names a path.
+  trees. The input walk uses it for the target of a link that is rooted or
+  absolute, whose position is its own and may lie outside the directory holding
+  the link — which a capability deliberately refuses to follow. A relative link
+  target is resolved from the capability that listed the link by the
+  `input_hash::walk::target` child module, climbing with `Dir::open_parent_dir`
+  through this same boundary, so it stays bound to the listed tree if the
+  directory's path is renamed or replaced; a target that cannot be bound fails
+  rather than falling back to the logical path.
+- `directory_identity` answers the input walk's cycle check from the open
+  directory handle — device and inode on Unix, volume serial number and file
+  index through `GetFileInformationByHandle` on Windows, and a canonical path
+  only on platforms with neither — so the identity belongs to the tree that was
+  read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
+  with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
+  `PermissionDenied` where the baseline succeeded; ADR 0039 records this as an
+  accepted compatibility limitation, since macOS is not a CI lane here. Linux
+  keeps the baseline behaviour through `O_PATH`, pinned by a test.
 
 Every other module names its work below a capability: the stamp is read,
 written and removed relative to `Preparation::directory`, the discovery walk

@@ -91,3 +91,10 @@ pub fn input_hash(roots: &[PathBuf]) -> io::Result<String> { walk::hash_roots(ro
 #[cfg(test)]
 #[path = "input_hash/tests.rs"]
 mod tests;
+
+// Symbolic links are only created by these cases on Unix; the Windows lanes
+// compile with `-D warnings`, so an empty Unix-only module would leave its
+// imports unused there.
+#[cfg(all(test, unix))]
+#[path = "input_hash/link_tests.rs"]
+mod link_tests;
