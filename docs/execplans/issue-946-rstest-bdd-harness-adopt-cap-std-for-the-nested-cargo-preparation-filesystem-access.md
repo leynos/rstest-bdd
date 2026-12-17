@@ -388,6 +388,28 @@ the decision and its rationale.
       except `published-gpui-e2e`, whose patch root is staged by its test
       script. Documentation updated for the `selection.rs` split and the
       authority predicates; the capability ADR is ADR 0039 on this base.
+- [x] 2026-12-17: rebased again onto `af6715013` (main's #1088, which gates
+      harness test support and `cargo_metadata` behind the `test-support`
+      feature). Conflicts were confined to the capability adoption's first
+      commit (`crates/rstest-bdd-harness/Cargo.toml`,
+      `preparation/input_hash.rs`, `docs/developers-guide.md`), the commit
+      adding the `cap-std` edge to the new fixture lockfiles, and all ten
+      fixture lockfiles. The resolution kept main's feature gating and pruned
+      lockfiles, adding this branch's `cap-std` and `windows-sys` edges;
+      `input_hash.rs` keeps `cargo_config_inputs_from_with` behind
+      `test-support` and `effective_cargo_configs_from_with` unconditional. The
+      capability developers'-guide section now follows main's new "Harness
+      test-support modules" section. The previous local `make test` run at
+      `5672dccde` (preparation 4 of 7 families passed) was stopped when main
+      advanced and the candidate was rebased; gates on the new head are run
+      below.
+- [x] 2026-12-17: at `b3fc11566`, `make check-fmt`, `make markdownlint`
+      (spelling included), `make typecheck`, `make lint` (Clippy, rustdoc,
+      Whitaker, Python and script checks), and `cargo check -p
+      rstest-bdd-harness --no-default-features` pass. The root lockfile and the
+      nine fixture lockfiles whose patch root is not staged by a test script
+      pass `cargo metadata --offline --locked`. `make test` and hosted CI are
+      pending on this head.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -462,6 +484,14 @@ the decision and its rationale.
 - Both main and this branch claimed ADR number 0031. The rebase renumbered
   this branch's record to ADR 0032 and updated the contents index and the
   plan's reference; main's attribute-path ADR keeps 0031.
+- Main's #1088 made `cargo_metadata` optional and gated the hidden
+  test-support modules and `cargo_config_inputs_from_with` behind the
+  `test-support` feature, pruning `cargo_metadata`, `cargo-platform` and their
+  lockfile chain from the fixture lockfiles. The rebase kept that pruned
+  baseline and re-added this branch's `cap-std` and `windows-sys` edges, and
+  kept `cargo_config_inputs_from_with` gated while
+  `effective_cargo_configs_from_with` stays unconditional for toolchain
+  selection.
 
 ## Decision log
 
