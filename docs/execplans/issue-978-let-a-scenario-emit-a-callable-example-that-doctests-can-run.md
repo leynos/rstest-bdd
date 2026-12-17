@@ -446,13 +446,18 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 ## Delivery state
 
 The implementation, documentation, ADR-0039, and all review findings are
-complete. The branch was rebased onto `7eebd8dc` after upstream fixed the
-Windows blocker (`6fa88ea1d` installs sccache from the Mozilla release instead
-of the unavailable `cargo-quickinstall` assets), so the two required Windows
-`build-test` lanes can now pass. All 45 commits replayed unchanged and the
-working tree is clean. Linux CI, both MSRV lanes, `changes`, and
-`published-gpui` passed on the previous head; CodeScene and Gecko pass; every
-review thread is resolved.
+complete. The branch was rebased onto `af6715013` (which includes the upstream
+Windows sccache fix `6fa88ea1d`, the shared lint/type-check job, and the
+`test-support` feature gate) to pick up the CI changes landed since the prior
+rebase. The rebase replayed 48 commits and resolved two conflicts from
+upstream's outline/skip refactors: `generate_scenario_test` keeps the hoisted
+`allow_skipped` computation while setting `is_callable: false`, and the
+snapshot tests take upstream's builder-based configuration while threading
+`is_callable` through every `ScenarioConfig` literal.
+`cargo check -p rstest-bdd-macros --all-targets --all-features` passed on the
+resolved head. Linux CI, both MSRV lanes, `changes`, and `published-gpui`
+passed on the previous head; CodeScene and Gecko pass; every review thread is
+resolved.
 
 ## Outcomes & retrospective
 
@@ -768,6 +773,8 @@ change.
 
 - 2026-12-08: Initial draft based on issue #978, the approved CodeRabbit plan,
   ADR-0008, ADR-0029, and repository reconnaissance at `d170154d`.
+- 2026-12-17: Rebased onto `af6715013` and recorded the conflict-resolution
+  decisions for the upstream outline/skip refactors in the delivery state.
 - 2026-12-08: Raised the file-count tolerance from 24 to 40 after the
   implementation survey reached 34 non-ExecPlan files. The approved plan
   genuinely spans parser, validation, codegen, diagnostics, language server,
