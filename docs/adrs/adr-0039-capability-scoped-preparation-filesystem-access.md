@@ -128,10 +128,13 @@ are kept without giving every caller ambient access.
   a readable tree is still hashed. The Windows-only cases compare the handle's
   answer with `std::fs::canonicalize` for a real directory and pin the drive
   and UNC forms of the fallback.
-- A root spelled `file/` or `file/.` keeps the operating system's refusal: the
-  walk resolves such a root as a whole instead of splitting off a final name,
-  which would have hashed the file. A directory spelled that way hashes the
-  same as its plain spelling.
+- A root spelled `file/` keeps the operating system's refusal on both Unix and
+  Windows, and so does `file/.` on Unix: the walk resolves such a root as a
+  whole instead of splitting off a final name, which would have hashed the
+  file. On Windows a final `.` is cancelled lexically before the filesystem
+  sees it, so `file/.` is accepted and hashed as the baseline's
+  `std::fs::symlink_metadata` hashed it. A directory spelled either way hashes
+  the same as its plain spelling.
 - The stamp read falls back to resolving the link at the authority boundary
   when the stamp directory's capability refuses an outward target. The previous
   `std::fs::read_to_string` followed such a link, and admission has to keep the
