@@ -124,7 +124,7 @@ WHITAKER ?= whitaker
 
 build: target/debug/$(APP) ## Build debug binary
 build-python: pyproject.toml ## Build Python tooling environment
-	$(UV_ENV) $(UV) sync --group python-tools
+	$(UV_ENV) $(UV) sync --python 3.14 --group python-tools
 release: target/release/$(APP) ## Build release binary
 
 all: release spelling test-workflow-contracts ## Build the release binary and enforce spelling
@@ -421,7 +421,7 @@ publish-check: build-python check-published-workspace-dependencies ## Package cr
 
 test-workflow-contracts: ## Validate the mutation-testing caller contract
 	$(CV005_CONTRACTS) check --repository .
-	$(UV_ENV) $(UV) run --with 'pytest>=8' --with 'pyyaml>=6' pytest tests/workflow_contracts -q
+	$(UV_ENV) $(UV) run --python 3.14 --with 'pytest>=8' --with 'pyyaml>=6' pytest tests/workflow_contracts -q
 
 update-ui-lints-lock: ## Refresh ui_lints trybuild lockfile for `--locked` CI
 	$(CARGO) generate-lockfile --manifest-path crates/rstest-bdd/tests/ui_lints/Cargo.toml

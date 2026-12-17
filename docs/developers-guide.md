@@ -2894,6 +2894,21 @@ The users-guide reference block is generated from one recorded base URL by
 `make update-users-guide-links`; see the users-guide link validation section
 above.
 
+## Python tooling environment (`make build-python`)
+
+`make build-python` runs `uv sync --python 3.14 --group python-tools`, and
+`make test-workflow-contracts` passes `--python 3.14` to its `uv run` too. Both
+must name the baseline interpreter: `pyproject.toml` sets only a `>=3.14`
+floor, so an unpinned `uv sync` builds `.venv` for the newest release uv
+resolves. A later `uv run --python 3.14` then removes and recreates that
+environment. In the workflow-contract suite, `pylint_gate_test` runs Make
+targets that expand `$(PYLINT)`, whose recipe names Python 3.14. Once that
+recreated `.venv` mid-run, a later test's lazy import from the deleted
+`site-packages` tree raised `ModuleNotFoundError`, and CPython 3.15's traceback
+formatter raised `FileNotFoundError` while reporting it. Pinning both commands
+keeps one environment in step;
+`tests/workflow_contracts/python_baseline_test.py` protects the pins.
+
 ## Python lint gate (Pylint on CPython 3.14)
 
 `make lint` runs the standard Pylint pass over `scripts` and
