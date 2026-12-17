@@ -198,7 +198,6 @@ def test_build_matrix_reports_cache_and_compiler_cache_state() -> None:
     for key_name in (
         "CARGO_CACHE_KEY",
         "CI_TOOLS_CACHE_KEY",
-        "WHITAKER_CACHE_KEY",
         "SCCACHE_CACHE_KEY",
         "SCCACHE_PUBLISH_CACHE_KEY",
     ):

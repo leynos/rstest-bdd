@@ -370,16 +370,6 @@ jobs:
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
-      # Mount only the installer-managed suite directory. The installer
-      # binary itself lives in `~/.cargo/bin`, which the tool cache owns.
-      - name: Restore Whitaker suite
-        id: whitaker-suite
-        if: ${{ runner.os == 'Linux' && matrix.tools }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.local/share/whitaker
-          key: ${{ env.WHITAKER_CACHE_KEY }}
-
       # The Ubicloud lanes use sccache's GitHub Actions cache backend, whose
       # objects reach Ubicloud storage when the sccache process holds the
       # Actions cache credentials; the Cuprum cache listing on 2026-09-03
@@ -582,16 +572,6 @@ jobs:
           nixie-version: ${{ env.NIXIE_CLI_VERSION }}
           merman-version: ${{ env.MERMAN_CLI_VERSION }}
 
-      - name: Install Whitaker
-        if: ${{ matrix.tools }}
-        # Merged shared-actions PR #432: installs the official release
-        # archive against a pinned digest manifest, hashing the archive from
-        # stdin so Git Bash on Windows cannot mangle the file name.
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
-        with:
-          installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
-          cache-provider: external
-
       - name: Nixie
         if: ${{ matrix.tools }}
         run: make nixie
@@ -606,10 +586,6 @@ jobs:
         if: ${{ matrix.tools }}
         run: make spelling
 
-      - name: Lint
-        if: ${{ matrix.tools }}
-        run: make lint
-
       - name: Workflow contract tests
         if: ${{ matrix.tools }}
         run: make test-workflow-contracts
@@ -617,10 +593,6 @@ jobs:
       - name: Ensure async-trait is absent
         if: ${{ matrix.tools }}
         run: make forbid-async-trait
-
-      - name: Type check
-        if: ${{ matrix.tools }}
-        run: make typecheck
 
       # Prove that the skip routes added for panic=abort do not rely on
       # `catch_unwind`. The target reuses the pinned nightly installed above
@@ -864,11 +836,10 @@ jobs:
       # on a GitHub-hosted runner, and on dispatch for a candidate ref.
 
       # `make publish-check` compiles the workspace a second time, into
-      # `target/package`. By this point the lint tree and the instrumented
-      # coverage tree have no consumer left, and
-      # sccache holds every object the publish build could have reused from
-      # them, so discard them rather than pay for every tree at once on a
-      # 72 GB disk. Mirrors the scratch-discard rule Whitaker landed in its
+      # `target/package`. By this point the instrumented coverage tree and the
+      # debug tree have no consumer left, and sccache holds every object the
+      # publish build could have reused from them, so discard them rather than
+      # pay for every tree at once on a 72 GB disk. Mirrors the scratch-discard rule Whitaker landed in its
       # PR #394.
       - name: Discard spent build trees
         if: ${{ runner.os == 'Linux' }}
@@ -1019,17 +990,6 @@ jobs:
             ${{ github.workspace }}/.ci-tools
           key: ${{ env.CI_TOOLS_CACHE_KEY }}
 
-      - name: Save Whitaker suite
-        if: >-
-          runner.os == 'Linux' && matrix.tools &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          matrix.features == '' &&
-          steps.whitaker-suite.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.local/share/whitaker
-          key: ${{ env.WHITAKER_CACHE_KEY }}
-
       # The instrumented compiler cache is not saved here: this lane's trunk
       # run does not build the instrumented workspace, and coverage-main.yml,
       # which does, is that family's one writer. What this lane's trunk run
@@ -1080,7 +1040,6 @@ jobs:
           CARGO_CACHE_HIT: ${{ steps.cargo-registry.outputs.cache-hit }}
           CI_TOOLS_CACHE_HIT: >-
             ${{ steps.ci-tools-linux.outputs.cache-hit }}${{ steps.ci-tools-windows.outputs.cache-hit }}
-          WHITAKER_CACHE_HIT: ${{ steps.whitaker-suite.outputs.cache-hit }}
           RUNNER_LABEL: ${{ matrix.os }}
           RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
           SCCACHE_CACHE_HIT: >-
@@ -1097,8 +1056,6 @@ jobs:
               "${CARGO_CACHE_KEY:-unset}" "${CARGO_CACHE_HIT:-skipped}"
             printf -- '- tool key: %s hit: %s\n' \
               "${CI_TOOLS_CACHE_KEY:-unset}" "${CI_TOOLS_CACHE_HIT:-skipped}"
-            printf -- '- whitaker key: %s hit: %s\n' \
-              "${WHITAKER_CACHE_KEY:-unset}" "${WHITAKER_CACHE_HIT:-skipped}"
             printf -- '- sccache key: %s hit: %s gha-backend: %s\n' \
               "${SCCACHE_CACHE_KEY:-unset}" "${SCCACHE_CACHE_HIT:-skipped}" \
               "${SCCACHE_GHA_ENABLED:-unset}"
@@ -1279,6 +1236,156 @@ jobs:
     steps:
       - name: Report the skip
         run: echo "Config-only pull request; the published-GPUI checks were skipped."
+
+  # `make lint` and `make typecheck` compile the workspace under Clippy,
+  # rustdoc, the Whitaker Dylint driver and `cargo check`, a second set of
+  # builds no other step shares, so they run here, beside the paid build rather
+  # than inside it. The job starts as soon as the classifier reports, needs
+  # nothing from `build-test`, and runs on GitHub-hosted compute. It is its own
+  # required context, so a failure here blocks merge exactly as it did when the
+  # steps lived in `build-test`. The type check (`cargo check` and `ty`)
+  # follows the lint in one job so its Cargo half can reuse the dependency build
+  # the lint leaves in `target`. The tools are the lint's own: the Rust setup, with `uv` for the
+  # Python linters and `mold` for proc-macro linking, and Whitaker.
+  lint:
+    name: lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # The Linux build-standard value the lint ran under inside `build-test`:
+      # an assigned RUSTFLAGS displaces `.cargo/config.toml`.
+      RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
+      RUSTDOCFLAGS: -D warnings
+      RUFF_VERSION: '0.16.4'
+      TY_VERSION: '0.0.74'
+      WHITAKER_INSTALLER_VERSION: '0.2.12'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+
+      # The disk readings bracket the job, so the PR that moves the lint here
+      # can show how much of the runner's disk the two builds take.
+      - name: Report disk use before the lint
+        run: df -h /
+
+      # The key families are this job's own (`lint-` prefix, hosted scope), so
+      # they never meet the Ubicloud lane's keys. The workflow restores them on
+      # every run and saves them only on a push to main (below).
+      - name: Compute cache keys
+        shell: bash
+        env:
+          LOCKFILE_HASH: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          DYLINT_HASH: ${{ hashFiles('dylint.toml') }}
+          RUNNER_ENVIRONMENT_NAME: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          if [[ -z "$TOOLCHAIN" ]]; then
+            echo "rust-toolchain.toml names no channel" >&2
+            exit 1
+          fi
+          scope="${RUNNER_OS}-${RUNNER_ARCH}-${RUNNER_ENVIRONMENT_NAME}"
+          {
+            printf 'LINT_CARGO_CACHE_KEY=lint-cargo-v1-%s-%s-%s\n' \
+              "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
+            printf 'LINT_CARGO_CACHE_RESTORE_PREFIX=lint-cargo-v1-%s-%s-\n' \
+              "$scope" "$TOOLCHAIN"
+            printf 'LINT_WHITAKER_CACHE_KEY=lint-whitaker-v1-%s-%s-%s\n' \
+              "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore Cargo registry
+        id: cargo-registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ env.LINT_CARGO_CACHE_KEY }}
+          restore-keys: ${{ env.LINT_CARGO_CACHE_RESTORE_PREFIX }}
+
+      # Mount only the installer-managed suite directory. The installer binary
+      # itself lives in `~/.cargo/bin`, which the shared action installs.
+      - name: Restore Whitaker suite
+        id: whitaker-suite
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/whitaker
+          key: ${{ env.LINT_WHITAKER_CACHE_KEY }}
+
+      - name: Setup Rust
+        # The pin `build-test` uses. No compiler cache: the lint is a
+        # check-mode build that a hosted runner compiles cold.
+        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        with:
+          cache-provider: external
+          use-sccache: 'false'
+          install-mold: 'true'
+
+      - name: Install Whitaker
+        # Merged shared-actions PR #432: installs the official release
+        # archive against a pinned digest manifest.
+        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        with:
+          installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
+          cache-provider: external
+
+      - name: Lint
+        run: make lint
+
+      - name: Type check
+        run: make typecheck
+
+      # One writer per key: the trunk's run of this job, and only when the
+      # restore missed the exact key.
+      - name: Save Cargo registry
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.cargo-registry.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ env.LINT_CARGO_CACHE_KEY }}
+
+      - name: Save Whitaker suite
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.whitaker-suite.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/whitaker
+          key: ${{ env.LINT_WHITAKER_CACHE_KEY }}
+
+      - name: Report disk use after the lint
+        if: ${{ always() }}
+        run: |
+          df -h /
+          du -sh target 2>/dev/null || true
+
+  # `lint` has a static name, so a skip reports that name as passing, but a
+  # required context should never rest on how a skipped job is reported. This
+  # job publishes the same name for the config-only case, when the real one
+  # does not run.
+  lint-config-only:
+    name: lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.config-only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Report the skip
+        run: echo "Config-only pull request; the lint and type checks were skipped."
 
   msrv:
     # Each declared `rust-version`, exercised by a check and nothing more

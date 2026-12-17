@@ -230,12 +230,14 @@ def test_build_matrix_uses_shared_nixie_installer() -> None:
 
 
 def test_whitaker_uses_shared_pinned_installer_action() -> None:
-    """Require the shared action, with the caller owning its cached paths."""
-    build_test = _job("ci.yml", "build-test")
-    steps = _steps(build_test)
+    """Require the shared action in the lint job, with the caller owning caches."""
+    assert "Install Whitaker" not in {
+        step.get("name") for step in _steps(_job("ci.yml", "build-test"))
+    }, "ci.yml:build-test must not install Whitaker; the lint job owns it"
+    steps = _steps(_job("ci.yml", "lint"))
     install_step = steps[_step_index(steps, "Install Whitaker")]
-    assert install_step.get("if") == "${{ matrix.tools }}", (
-        "ci.yml:Install Whitaker must remain limited to Linux tools lanes"
+    assert "if" not in install_step, (
+        "ci.yml:Install Whitaker must run on every lint run"
     )
     assert re.fullmatch(
         r"leynos/shared-actions/\.github/actions/install-whitaker@[0-9a-f]{40}",
