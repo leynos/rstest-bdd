@@ -73,7 +73,11 @@ def _version_key(version: str) -> tuple[int, ...]:
 def run_staged_fixture_gate() -> subprocess.CompletedProcess[str]:
     """Run the staged fixture gate through the local Make executable."""
     return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Make executable is trusted.
-        [shutil.which("make") or "make", "check-published-gpui-e2e-lock"],
+        [
+            shutil.which("make") or "make",
+            "check-published-gpui-e2e-lock",
+            "CARGO_TARGET_DIR=target/llvm-cov-target/nested",
+        ],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
