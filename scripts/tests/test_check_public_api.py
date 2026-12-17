@@ -4,8 +4,7 @@ The gate is driven through ``main`` in this process with the ``cargo`` subproces
 seam replaced by :class:`public_api_gate_support.FakeCargo`. Each test builds its
 own repository root under ``tmp_path``, so the checkout's own recording is never
 read or written, and the fake reports the argument vector and environment the
-gate really used. The genuine process boundary is covered separately, on the
-platforms whose shell can run a stand-in.
+gate really used. The genuine process boundary is covered separately.
 """
 
 import os
@@ -75,6 +74,9 @@ def test_gate_sets_the_network_override_only_for_its_children(
     assert environments, "the stand-in must have run"
     assert all(value == "CARGO_NET_OFFLINE=false" for value in environments), (
         "the gate must enable registry access for its own children"
+    )
+    assert os.environ.get("CARGO_NET_OFFLINE") == inherited, (
+        "the override must not leak into the gate's own process"
     )
 
 

@@ -157,6 +157,22 @@ def test_run_gate_reports_a_registry_failure(
     )
 
 
+def test_a_parse_failure_does_not_blame_the_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unreadable diff output must not send the operator to the network."""
+    outcome = _check(
+        _record(tmp_path, LISTING), monkeypatch, published="no headings here\n"
+    )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a parse failure is a gate error"
+    assert not any("CARGO_NET_OFFLINE" in m for m in outcome.messages), (
+        "a parse failure is not a registry problem"
+    )
+    assert any(
+        "could not read the published comparison" in m for m in outcome.messages
+    ), "the parse failure must name what failed"
+
+
 def test_run_gate_update_records_the_surface(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

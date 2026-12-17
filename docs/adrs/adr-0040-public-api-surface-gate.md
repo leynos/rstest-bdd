@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-08): `make public-api` records the `rstest-bdd`,
-`rstest-bdd-harness`, and `rstest-bdd-patterns` public surfaces in
-`tools/public-api/*.api`, fails an unrecorded change, and reports each
-surface's delta against the last published release. A deliberate change is
+Accepted (2026-12-08): `make public-api` checks the `rstest-bdd`,
+`rstest-bdd-harness`, and `rstest-bdd-patterns` public surfaces against the
+recordings in `tools/public-api/*.api`, fails an unrecorded change, and reports
+each surface's delta against the last published release. A deliberate change is
 recorded with `make update-public-api` in the same pull request.
 
 ## Date
@@ -186,7 +186,8 @@ contract.
   any item an opt-in feature reaches, but not a change in which features are
   default: dropping `diagnostics` from `default` would leave
   `rstest_bdd::dump_registry` in the recording while breaking a default-feature
-  import. The `--no-default-features` test leg covers that contract; a
+  import. The `--no-default-features` test leg covers that contract: its
+  positive probe fails when `diagnostics` is absent from the default graph. A
   default-feature recording is a possible later addition if the gap matters.
 - `cargo-public-api` reports items from rustdoc JSON. Macro re-exports are not
   guaranteed to appear as distinct prelude paths, so the gate is not the sole

@@ -6,7 +6,7 @@ gives its children — is decided by Python it calls directly. Driving the scrip
 through ``main`` in this process with the one subprocess seam replaced exercises
 all of that on every platform.
 
-The seam is ``public_api_commands.subprocess.run``: :class:`FakeCargo` answers
+The seam is ``public_api_commands.run_bounded``: :class:`FakeCargo` answers
 it the way a ``cargo public-api`` binary would, recording each argv and the
 ``CARGO_NET_OFFLINE`` value it received, and reproducing a failure status or a
 start failure on request.
@@ -15,8 +15,8 @@ The same fake, written out as a program, is what
 ``test_check_public_api_process`` runs as a real child. It is Python rather
 than a shell script so that child runs on every platform: the launcher is a
 ``.cmd`` file on Windows and a ``sh`` script elsewhere, and both hand the same
-program to this interpreter. :func:`write_cargo_stand_in` is the single
-definition of that pair.
+program to this interpreter. :func:`public_api_cargo_stand_in.write_cargo_stand_in`
+is the single definition of that pair.
 """
 
 import contextlib

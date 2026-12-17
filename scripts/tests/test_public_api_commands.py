@@ -49,16 +49,90 @@ def test_no_features_emits_no_feature_flag() -> None:
     assert "--features" not in argv, "no feature selection means no flag"
 
 
-def test_invalid_version_is_rejected(tmp_path: Path) -> None:
-    """A doubled-dot version is refused before Cargo sees it."""
+@pytest.mark.parametrize(
+    "version", ["1.2..3", "00.6.0", "1.02.3", "0.6.0-01", "0.6.0-rc.01"]
+)
+def test_invalid_version_is_rejected(tmp_path: Path, version: str) -> None:
+    """Malformed SemVer is refused before Cargo sees it."""
     from public_api_configuration import read_configuration
 
     config = tmp_path / "gate.toml"
     config.write_text(
-        'package = "rstest-bdd"\npublished-version = "1.2..3"\n', encoding="utf-8"
+        f'package = "rstest-bdd"\npublished-version = "{version}"\n', encoding="utf-8"
     )
     with pytest.raises(ConfigurationError):
         read_configuration(config)
+
+
+def test_nul_in_package_or_feature_is_rejected(tmp_path: Path) -> None:
+    """A NUL byte is a configuration error, not a ValueError from Popen."""
+    from public_api_configuration import read_configuration
+
+    for body in (
+        'package = "rstest-bdd\\u0000"\npublished-version = "0.6.0"\n',
+        (
+            'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
+            'features = ["a\\u0000b"]\n'
+        ),
+    ):
+        config = tmp_path / "gate.toml"
+        config.write_text(body, encoding="utf-8")
+        with pytest.raises(ConfigurationError, match="NUL"):
+            read_configuration(config)
+
+
+def test_joined_feature_entries_are_rejected(tmp_path: Path) -> None:
+    """One feature per entry: a joined comma or space is refused."""
+    from public_api_configuration import read_configuration
+
+    for entry in ('"diagnostics,test-support"', '"diagnostics test-support"'):
+        config = tmp_path / "gate.toml"
+        config.write_text(
+            'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
+            f"features = [{entry}]\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ConfigurationError, match="one feature"):
+            read_configuration(config)
+
+
+def test_published_diff_isolates_its_build_directory_by_selection(
+    tmp_path: Path,
+) -> None:
+    """Different feature selections get different published build directories."""
+    root = tmp_path / "repository"
+    plain = PublicApiInvocation(
+        root=root,
+        cargo="cargo",
+        toolchain="nightly-test",
+        configuration=GateConfiguration(
+            package="rstest-bdd", published_version="0.6.0"
+        ),
+    )
+    selected = PublicApiInvocation(
+        root=root,
+        cargo="cargo",
+        toolchain="nightly-test",
+        configuration=GateConfiguration(
+            package="rstest-bdd",
+            published_version="0.6.0",
+            all_features=False,
+            features=("diagnostics",),
+        ),
+    )
+    first = plain.diff_argv()
+    second = selected.diff_argv()
+    index = first.index("--target-dir")
+    first_dir = Path(first[index + 1])
+    assert first_dir != Path(second[second.index("--target-dir") + 1]), (
+        "a different feature selection must not share a published build directory"
+    )
+    assert not first_dir.is_relative_to(root), (
+        "the published build root must stay outside the workspace"
+    )
+    assert first.index("--target-dir") < first.index("diff"), (
+        "the target directory is a global option of the tool"
+    )
 
 
 def test_valid_prerelease_version_is_accepted(tmp_path: Path) -> None:

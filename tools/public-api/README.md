@@ -30,9 +30,10 @@ run if any surface differs, reporting each one.
 compares it with its recording (`rstest-bdd.api`, `rstest-bdd-harness.api`, and
 `rstest-bdd-patterns.api`). A difference in any contributes status `1` and
 prints a unified diff against that recording, unless that surface's published
-output fails to parse, in which case it contributes `2`; the run status is the
-highest per-surface status (see [Exit statuses](#exit-statuses)). The change is
-permitted only when the same pull request updates the recordings:
+comparison failed (registry or command error, or unreadable output), in which
+case it contributes `2`; the run status is the highest per-surface status (see
+[Exit statuses](#exit-statuses)). The change is permitted only when the same
+pull request updates the recordings:
 
 ```sh
 make update-public-api
@@ -68,12 +69,13 @@ for either a `1` or a `2` from the script. Run the script directly when the
 distinction matters.
 
 With more than one surface, the combined status is the **highest** per-surface
-status. Within one surface, a registry failure is an execution failure and
-contributes `2` even when that surface's recording also differs; the drift is
-still reported in the messages. A surface with drift and a successful registry
-comparison contributes `1`. The run therefore exits `2` whenever any surface's
-registry comparison failed, and `1` only when every failure is drift. So a `1`
-does not by itself prove the published comparisons ran; read the messages.
+status. Within one surface, a failed published comparison is an execution
+failure and contributes `2` even when that surface's recording also differs;
+the drift is still reported in the messages. A surface with drift and a
+successful published comparison contributes `1`. The run therefore exits `2`
+whenever any surface's published comparison failed, and `1` only when every
+failure is drift. A `1` therefore also proves that every published comparison
+succeeded.
 
 A failed check never writes. Only `make update-public-api` writes the
 recording, and it replaces the file atomically.
@@ -90,7 +92,10 @@ output.
 
 The published comparison needs registry access. The Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only; every
-other gate keeps the repository's offline default.
+other gate keeps the repository's offline default. That comparison runs with
+its own `--target-dir` under the user cache directory, keyed by the feature
+selection, so two local runs with different settings do not overwrite each
+other's published-crate manifest.
 
 ## Releasing
 

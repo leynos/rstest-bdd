@@ -64,6 +64,30 @@ class PublishedComparison:
             return self.error.stderr or self.error.command
         return self.parse_error or "the published diff could not be parsed"
 
+    def failure_headline(self, package: str, baseline: str) -> str:
+        """Name the failure without implying the wrong cause.
+
+        Only a failed command may be a registry or toolchain problem, so only
+        that cause mentions the offline override. A parse failure names the
+        comparison it could not read.
+
+        Returns
+        -------
+        str
+            The headline naming the failure and, for a command failure, the
+            offline override.
+        """
+        if self.error is not None:
+            return (
+                f"could not diff {package} against published {baseline};"
+                " the gate needs registry access and sets"
+                " CARGO_NET_OFFLINE=false for this command:"
+            )
+        return (
+            f"could not read the published comparison for"
+            f" {package} against published {baseline}:"
+        )
+
 
 class GenerationError(Exception):
     """The generated listing could not be produced; carries the gate messages."""

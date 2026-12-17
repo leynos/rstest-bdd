@@ -18,6 +18,7 @@ own children only; no other gate inherits the override.
 """
 
 import dataclasses
+import hashlib
 import os
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argv, never shell text.
@@ -95,9 +96,45 @@ class PublicApiInvocation:
         """Return the argv that reports the installed tool version."""
         return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
 
+    def published_target_dir(self) -> Path:
+        """Return this selection's build root for the published comparison.
+
+        `cargo-public-api` writes its downloader manifest under
+        ``<target-dir>/cargo-public-api/build-root-for-published-crates``,
+        keyed by crate name and version alone. Two runs with different feature
+        selections would otherwise overwrite each other's manifest, so the
+        target directory is keyed by the feature selection. It is stable across
+        runs, so repeated builds with the same selection stay incremental.
+
+        The directory stays outside the repository because the downloader
+        manifest is a standalone Cargo package; inside the workspace Cargo
+        rejects it as not being a member.
+
+        Returns
+        -------
+        Path
+            The build root for this selection's published comparison.
+        """
+        configuration = self.configuration
+        selection = "\n".join((
+            f"all-features={configuration.all_features}",
+            f"no-default-features={configuration.no_default_features}",
+            *configuration.features,
+        ))
+        digest = hashlib.sha256(selection.encode("utf-8")).hexdigest()[:16]
+        cache_base = os.environ.get("XDG_CACHE_HOME")
+        cache = Path(cache_base) if cache_base else Path.home() / ".cache"
+        return cache / "rstest-bdd-public-api" / digest
+
     def diff_argv(self) -> tuple[str, ...]:
         """Return the argv that diffs against the published release."""
-        return (*self.base_argv(), "diff", self.configuration.published_version)
+        return (
+            *self.base_argv(),
+            "--target-dir",
+            str(self.published_target_dir()),
+            "diff",
+            self.configuration.published_version,
+        )
 
 
 class CommandError(Exception):

@@ -19,13 +19,17 @@ import typing as typ
 from pathlib import Path
 
 RECORDED_DIRECTORY = Path("tools") / "public-api"
-# A pre-release or build identifier is a dot-separated list of non-empty
-# alphanumeric/hyphen parts. Rejecting an empty part (a doubled dot) matters
-# because the tool would interpret `1.2..3` as a Git range before validating.
+# Full SemVer 2.0.0: the core numbers and any numeric pre-release identifier
+# must not carry a leading zero. Rejecting an empty identifier (a doubled dot)
+# matters because the tool would interpret `1.2..3` as a Git range before
+# validating.
+_NUMERIC = r"(?:0|[1-9]\d*)"
+_PRE_RELEASE_IDENTIFIER = rf"(?:{_NUMERIC}|\d*[A-Za-z-][0-9A-Za-z-]*)"
+_BUILD_IDENTIFIER = r"[0-9A-Za-z-]+"
 SEMVER = re.compile(
-    r"^\d+\.\d+\.\d+"
-    r"(?:-(?:[0-9A-Za-z-]+)(?:\.(?:[0-9A-Za-z-]+))*)"
-    r"?(?:\+(?:[0-9A-Za-z-]+)(?:\.(?:[0-9A-Za-z-]+))*)?$"
+    rf"^{_NUMERIC}\.{_NUMERIC}\.{_NUMERIC}"
+    rf"(?:-{_PRE_RELEASE_IDENTIFIER}(?:\.{_PRE_RELEASE_IDENTIFIER})*)?"
+    rf"(?:\+{_BUILD_IDENTIFIER}(?:\.{_BUILD_IDENTIFIER})*)?$"
 )
 CONFIGURATION_KEYS = {
     "package",
@@ -140,7 +144,11 @@ def _required_text(document: dict[str, object], key: str, path: Path) -> str:
     """Return one required non-empty string setting."""
     match document.get(key):
         case str() as value if value.strip():
-            return value.strip()
+            text = value.strip()
+            if "\x00" in text:
+                message = f"{path}: {key} must not contain a NUL byte"
+                raise ConfigurationError(message)
+            return text
         case _:
             message = f"{path}: {key} must be a non-empty string"
             raise ConfigurationError(message)
@@ -159,12 +167,31 @@ def _optional_bool(
 
 
 def _optional_features(document: dict[str, object], path: Path) -> tuple[str, ...]:
-    """Return the optional feature list as a tuple of non-empty names."""
+    """Return the optional feature list as a tuple of single feature names."""
     value = document.get("features", [])
     if not _is_feature_list(value):
         message = f"{path}: features must be a list of feature names"
         raise ConfigurationError(message)
-    return tuple(feature.strip() for feature in value)
+    return tuple(_feature_name(feature, path) for feature in value)
+
+
+def _feature_name(feature: str, path: Path) -> str:
+    """Return *feature* normalized, rejecting names Cargo would reinterpret."""
+    name = feature.strip()
+    if "\x00" in name:
+        message = f"{path}: feature name must not contain a NUL byte"
+        raise ConfigurationError(message)
+    # `cargo public-api diff` copies each value into the downloader manifest as
+    # one feature name, while the working-tree listing splits commas and
+    # whitespace. A joined value would therefore compare against a manifest
+    # selection that does not exist.
+    if "," in name or any(character.isspace() for character in name):
+        message = (
+            f"{path}: feature {name!r} must name one feature;"
+            " list each feature separately"
+        )
+        raise ConfigurationError(message)
+    return name
 
 
 def _is_feature_list(value: object) -> typ.TypeGuard[list[str]]:

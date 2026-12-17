@@ -11,9 +11,9 @@
 # catches a removal or change of any item an opt-in feature reaches, but not a
 # change in which features are *default*: dropping `diagnostics` from `default`
 # leaves `rstest_bdd::dump_registry` in the all-features recording while
-# breaking a default-feature import. The `--no-default-features` test leg
-# disables defaults and so does not guard their membership either; no test
-# currently asserts that `diagnostics` stays in `default`.
+# breaking a default-feature import. The `--no-default-features` CI leg's
+# positive probe requires `diagnostics` in the default feature graph, so
+# dropping it from `default` fails that leg as well.
 package = "rstest-bdd"
 published-version = "0.6.0"
 all-features = true

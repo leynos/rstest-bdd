@@ -81,6 +81,27 @@ def test_environment_prefixes_do_not_hide_an_install() -> None:
         assert source_build_violations(line), f"prefix must not hide it: {line!r}"
 
 
+def test_an_assignment_ended_by_an_operator_is_not_a_prefix() -> None:
+    """A `;` completes the assignment before the install runs."""
+    for line in (
+        (
+            "CARGO_PUBLIC_API_VERSION=0.54.0; cargo install cargo-public-api"
+            ' --version "${CARGO_PUBLIC_API_VERSION}" --locked'
+        ),
+        "CARGO_NET_OFFLINE=false && cargo install other",
+        "CARGO_NET_OFFLINE=false | cargo install other",
+    ):
+        assert source_build_violations(line), f"operator must not hide it: {line!r}"
+
+
+def test_a_plain_prefix_on_the_approved_install_is_still_exempt() -> None:
+    """A whitespace-separated prefix leaves the reviewed command intact."""
+    for line in (f"env {APPROVED}", f"CARGO_NET_OFFLINE=false {APPROVED}"):
+        assert not source_build_violations(line), (
+            f"a plain environment prefix must stay exempt: {line!r}"
+        )
+
+
 def test_operators_and_wrappers_do_not_hide_an_install() -> None:
     """An attached operator or a `bash -c` payload still names the install."""
     for line in (

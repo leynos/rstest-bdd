@@ -1075,8 +1075,9 @@ keep their signatures reviewed. `tools/public-api/patterns.toml` records
 the facade re-exports, so a new or removed variant is reviewed before it can
 break an exhaustive match. A new inline re-export of another crate needs its
 own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
-discover them. Every configured surface is checked, and any difference fails
-the run.
+discover them. Every configured surface is checked, and any difference from a
+recording fails the run. A difference from the published release is reported as
+a summary, but does not by itself fail the gate.
 
 The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
 `PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and
@@ -1086,15 +1087,16 @@ the pin, so a tool upgrade cannot silently rewrite the surface. The published
 comparison needs registry access; the Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only.
 
-A difference makes the script exit `1` and prints a unified diff. A deliberate
-change is recorded in the same pull request with `make update-public-api`; the
-recording diff is the decision. An addition to `rstest_bdd::prelude` must also
-be noted in `docs/CHANGELOG.md` as a possible disambiguation for glob
-importers. The script exits `2` when it cannot run: bad configuration, a
-mismatched tool version, an empty listing, or a failed listing or
-registry-backed published diff. A failed check never writes. Because Make does
-not preserve a recipe's status, `make public-api` exits `2` for either a `1` or
-a `2` from the script; run `scripts/check_public_api.py` directly to tell them
+A difference from the recording makes the script exit `1` and prints a unified
+diff; the reported delta against the published release does not itself make the
+script fail. A deliberate change is recorded in the same pull request with
+`make update-public-api`; the recording diff is the decision. An addition to
+`rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
+disambiguation for glob importers. The script exits `2` when it cannot run: bad
+configuration, a mismatched tool version, an empty listing, or a failed listing
+or published comparison. A failed check never writes. Because Make does not
+preserve a recipe's status, `make public-api` exits `2` for either a `1` or a
+`2` from the script; run `scripts/check_public_api.py` directly to tell them
 apart.
 
 The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON

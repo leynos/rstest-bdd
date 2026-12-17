@@ -169,14 +169,12 @@ def _recorded_status(
 ) -> GateOutcome:
     """Report success, or the failure that prevented the published check."""
     if published.failed:
+        configuration = subject.configuration
         return GateOutcome(
             EXIT_GATE_ERROR,
             (
-                (
-                    f"could not diff {subject.configuration.package}"
-                    f" against published {subject.configuration.published_version};"
-                    " the gate needs registry access and sets"
-                    " CARGO_NET_OFFLINE=false for this command:"
+                published.failure_headline(
+                    configuration.package, configuration.published_version
                 ),
                 published.failure_text,
             ),
@@ -350,7 +348,6 @@ def run_gate(
             subject,
             lambda: _record(subject, generated),
         )
-    published = PublishedComparison()
     try:
         published = PublishedComparison(
             diff=parse_published_diff(published_diff(invocation))

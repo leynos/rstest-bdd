@@ -8,7 +8,7 @@ status, and that a real ``cargo`` child inherits the environment the gate set.
 Those need a process, so this module runs the script as one.
 
 The stand-in is the same Python program the in-process fake models, written out
-by :func:`public_api_gate_support.write_cargo_stand_in`. Its launcher is a
+by :func:`public_api_cargo_stand_in.write_cargo_stand_in`. Its launcher is a
 ``.cmd`` file on Windows and an ``sh`` script elsewhere, so the module runs on
 every platform.
 """
@@ -68,23 +68,35 @@ def _stand_in_environment(staged: Gate) -> dict[str, str]:
 
 
 def _run_with_stand_in(
-    staged: Gate, stand_in: Path
+    staged: Gate,
+    stand_in: Path,
+    *,
+    environment: cabc.Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the gate as a child with *stand_in* as its `cargo`."""
+    settings = _stand_in_environment(staged)
+    if environment is not None:
+        settings.update(environment)
     return _run_gate(
         staged.root,
         "--cargo",
         str(stand_in),
         "--toolchain",
         "nightly-test",
-        environment=_stand_in_environment(staged),
+        "--tool-version",
+        "0.53.0",
+        environment=settings,
     )
 
 
-def test_the_child_receives_the_network_override(gate: tuple[Gate, Path]) -> None:
+@pytest.mark.parametrize("inherited", [None, "true"])
+def test_the_child_receives_the_network_override(
+    gate: tuple[Gate, Path], inherited: str | None
+) -> None:
     """A real cargo child sees CARGO_NET_OFFLINE=false, whatever it inherited."""
     staged, stand_in = gate
-    result = _run_with_stand_in(staged, stand_in)
+    environment = None if inherited is None else {"CARGO_NET_OFFLINE": inherited}
+    result = _run_with_stand_in(staged, stand_in, environment=environment)
     assert result.returncode == 0, result.stderr
     recorded = staged.child_environments()
     assert recorded, "the stand-in must have run"
@@ -130,6 +142,8 @@ def test_a_stalled_child_times_out_as_a_gate_error(
         str(stand_in),
         "--toolchain",
         "nightly-test",
+        "--tool-version",
+        "0.53.0",
         "--timeout",
         "1",
         environment=environment,

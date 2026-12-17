@@ -32,7 +32,13 @@ import yaml
 # `binstall` and `--install-path` have no word boundary before `install`, so
 # neither matches.
 _CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b.*?(?<![\w-])install\b")
-_ENV_PREFIX = re.compile(r"^(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*")
+# A leading `NAME=value` assignment is throw-away noise only when the value is
+# a single plain word followed by whitespace. The value excludes shell control
+# operators: in `VAR=0.54.0; cargo install ...` the `;` ends the assignment and
+# starts a new command, so stripping it would hide which value the shell uses.
+_ENV_PREFIX = re.compile(
+    r"^(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;&|()<>`$'\"\\]*\s+)*"
+)
 _APPROVED_SUFFIX = (
     "cargo install cargo-public-api --version ${CARGO_PUBLIC_API_VERSION} --locked"
 )

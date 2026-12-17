@@ -6,14 +6,11 @@ path, the outcome emission, and the Cyclopts command line itself, all called in
 this process so every line is measured on every platform.
 """
 
-import typing as typ
+from pathlib import Path
 
 import check_public_api
 import pytest
 from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, GateOutcome
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
 
 CONFIG_BODY = 'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
 
@@ -67,7 +64,7 @@ def test_main_with_an_explicit_config_uses_one_surface(
 
     monkeypatch.setattr(check_public_api, "run_gates", fake_run)
     options = check_public_api.GateOptions(
-        root=tmp_path, config=typ.cast("Path", "tools/public-api/gate.toml")
+        root=tmp_path, config=Path("tools/public-api/gate.toml")
     )
     status = check_public_api.main(options)
     assert status == EXIT_OK, "an explicit config must run"
@@ -113,17 +110,28 @@ def test_the_cli_parses_every_documented_option(
             "9.9.9",
             "--root",
             str(tmp_path),
+            "--config",
+            "tools/public-api/gate.toml",
             "--cargo",
             "cargo-next",
             "--toolchain",
             "nightly-x",
+            "--timeout",
+            "12.5",
             "--update",
         ])
     assert raised.value.code == EXIT_OK, "the CLI must exit with the gate's status"
     (options,) = seen
     assert options.tool_version == "9.9.9", "every option must reach the gate"
+    assert options.root == tmp_path, "the root option must reach the gate"
+    assert options.config == Path("tools/public-api/gate.toml"), (
+        "the config option must reach the gate, to resolve against the root"
+    )
     assert options.cargo == "cargo-next", "the cargo option must reach the gate"
     assert options.toolchain == "nightly-x", "the toolchain must reach the gate"
+    assert options.timeout == pytest.approx(12.5), (
+        "the timeout option must reach the gate"
+    )
     assert options.update is True, "the update flag must reach the gate"
 
 
