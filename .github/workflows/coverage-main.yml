@@ -179,7 +179,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows, and save nothing from it.
+          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
+          # selects the archive steps, which then save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -511,7 +512,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows, and save nothing from it.
+          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
+          # selects the archive steps, which then save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -822,7 +824,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows, and save nothing from it.
+          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
+          # selects the archive steps, which then save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
