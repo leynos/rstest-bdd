@@ -102,10 +102,11 @@ def _brace_depths(text: str) -> list[int]:
     depth = 0
     for char in text:
         depths.append(depth)
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth = max(0, depth - 1)
+        match char:
+            case "{":
+                depth += 1
+            case "}":
+                depth = max(0, depth - 1)
     return depths
 
 
