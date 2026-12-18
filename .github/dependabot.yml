@@ -92,11 +92,12 @@ updates:
     labels:
       - dependencies
       - rust-toolchain
-    # Thursday-dated nightlies only: the Thursday nightly is published by about
-    # 01:15 UTC, so 09:00 UTC leaves hours of margin, and weekly makes a cooldown
-    # redundant.
+    # Thursday-dated nightlies only, and weekly makes a cooldown redundant.
+    # Nightlies are published by about 01:15 UTC. Start times are spread across
+    # repositories so that they do not all queue at once; keep this one at 02:00
+    # or later.
     schedule:
       interval: "weekly"
       day: "thursday"
-      time: "09:00"
+      time: "03:40"
       timezone: "Etc/UTC"
