@@ -596,6 +596,114 @@ after installing `sccache`, and the final step publishes `sccache --show-stats`
 in text and JSON to the job summary alongside every cache key, hit result, and
 the backend in use.
 
+#### Warming the nested fixture compiler graphs
+
+`coverage-warmup` writes the compiler cache that Linux pull-request coverage
+lanes read. The outer `generate-coverage` step compiles the instrumented
+workspace in build-only mode, but the first pull-request Linux run also builds
+nested fixture dependency graphs inside `nested_fixture_preparation` tests.
+Those graphs have their own target directories, feature selections and
+generated projects, so the outer build fills none of their cache entries. The
+main-only `make warm-fixture-cache` step fills them after the outer compile and
+before the statistics report and cache save.
+
+The step is guarded to `push` events on `refs/heads/main` with
+`runner.os == 'Linux'`. Pull requests, workflow dispatches and Windows jobs
+never run it. `coverage-warmup` also runs `make prefetch-fixture-deps` after
+sccache configuration and before the outer compile, so the locked package cache
+is present before either compiler pass starts.
+
+`scripts/warm_fixture_cache.py` is an explicit allowlist of 23 build-only
+recipes; it never discovers fixture recipes dynamically. It uses the same
+effective toolchain and cache path as the outer build: the nightly pinned by
+`rust-toolchain.toml`, the workflow's `RUSTFLAGS` including the Linux `mold`
+linker, the `sccache` wrapper and backend configured by `Configure sccache`
+(Ubicloud's GitHub Actions cache proxy, or the local `.sccache` fallback). No
+recipe runs a test binary, fixture binary, doctest or trybuild diagnostic
+comparison, and none writes a preparation `.stamp`.
+
+For the instrumented lane, the driver runs `cargo llvm-cov show-env` itself and
+merges the output into the job environment. It removes the show-env leak
+variables (`CARGO_LLVM_COV_SHOW_ENV`, `CARGO_LLVM_COV_TARGET_DIR` and
+`CARGO_LLVM_COV_BUILD_DIR`) and the codegen-backend overrides, rebases
+`LLVM_PROFILE_FILE` under the `llvm-cov-target` directory, and keeps
+`RUSTC_WRAPPER=cargo-llvm-cov` with the previous wrapper recorded as
+`__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING`, so nested builds still write
+through sccache. Cargo exports `CARGO_HOME` to plain test processes and the
+Cargo-launched `nextest` (and `cargo llvm-cov nextest`) subcommands, so the
+modelled test environments derive `$HOME/.cargo` when the ambient environment
+names no home; sccache hashes that variable, so omitting it would shift the
+warm-up keys. The no-default lane uses the ambient environment without
+instrumentation. Nested commands reproduce the Rust `nested_cargo` filtering:
+`CARGO_MAKEFLAGS`, `CARGO_PKG_*` and `CARGO_LLVM_COV*` are removed, an inherited
+`CARGO_TARGET_DIR` is preserved with its exact lexical spelling (including
+`..`), the fixture fallback remains `crates/rstest-bdd/../../target`, and
+coverage profiles for nested children are redirected to child-scratch paths.
+
+Trybuild recipes reproduce the pinned rules in Python rather than invoking the
+trybuild test API. Each generated project is a standalone package with only an
+inert `*-tests` binary whose `main.rs` is trybuild's exact two-line file;
+fixture binaries are omitted. The manifest keeps the source features, merges
+dev-dependencies into dependencies, rewrites path dependencies to absolute
+directories with trailing slashes, filters workspace dependencies and patches,
+and copies the workspace `Cargo.lock`. Support feature files are staged from
+the checked-in trees. The child environment removes `RUSTFLAGS`, sets
+`CARGO_INCREMENTAL=0`, targets `<target_root>/tests/trybuild`, and forwards the
+base rustflags `--cfg trybuild --verbose -A dead_code`. It adds
+`-C instrument-coverage` only when the modelled test `RUSTFLAGS` contains that
+exact substring. The recipe mirrors trybuild's `build_dependencies` Cargo
+invocation: it passes no `--message-format=json`, `--quiet` or `--color=never`
+and no per-test `--diagnostic-width=140`, because sccache hashes rustc's
+`--error-format` and `--json` arguments and the cacheable dependency graph uses
+plain output. Feature forwarding is:
+
+- `rstest-bdd` no-default: `test-support`.
+- `rstest-bdd` instrumented:
+  `default,diagnostics,mutable_world_macro,test-support`.
+- `gpui` instrumented: `native-gpui-tests`.
+- `tokio` instrumented: an empty feature list, forwarded as
+  `--no-default-features --features ""`.
+- `server` instrumented: `default,test-support`.
+
+The cargo-bdd recipes model the CLI child's environment chain: empty `HOME` and
+XDG discovery roots, carried Cargo and Rustup homes, forced
+`CARGO_NET_OFFLINE`, the canonical workspace target and the two fixture test
+targets (`diagnostics_fixture` and `unsupported_dump_steps`). The
+feature-addition recipe runs its `cargo metadata` preflight before the
+build-only compile, and the Tokio recipe writes only the exact positive
+`TEST_MODE_POSITIVE` source for `cargo check --test generated_harness_blocks`,
+then removes it.
+
+The deliberate differences from the timed test commands are:
+
+- Doctest dependencies cannot be built with `cargo test --doc --no-run` on this
+  Cargo, so the first recipe runs
+  `cargo test --no-run --workspace --all-features --lib` and a test-profile
+  library build of the four example packages. This includes a few extra units
+  beyond the doctest graph.
+- Trybuild projects compile only the inert binary, not every fixture binary,
+  and never compare diagnostics.
+- Runtime graph-cache queries, negative trybuild probes and variant admission
+  are not reproduced; variant admission creates unique temporary inputs and
+  remains an explained residual miss, as do the later publish dry-run misses
+  outside the coverage step.
+
+Every recipe is bracketed by `sccache --show-stats --stats-format=json`
+snapshots and prints one compact JSON line with `name`, `elapsed_seconds` and
+the nested `stats_delta`. Child commands run serially with bounded output,
+per-command timeouts and process-group termination on timeout; failures name
+the argv, working directory and bounded output tail.
+
+After a merge, confirm the main push wrote the cache under the default-branch
+scope, then open a fresh pull request from that warmed revision changing no
+crate source. Compare the first Linux coverage run with an unchanged rerun
+using the hit delta and executed-compile delta from the cache statistics (the
+target is within two percentage points), and compare the `coverage-warmup`
+extra time against the pull-request time saved. If the first-run gap exceeds
+that tolerance, correct the target path, feature list, rustflags or environment
+mismatch; remove or qualify any recipe with no measured benefit. Record the
+per-recipe timing, statistics and job timings on issue rstest-bdd#1107.
+
 #### What the release dry run does, and what it costs
 
 `make publish-check` runs `lading publish` against the workspace. Its phases,

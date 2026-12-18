@@ -31,6 +31,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("cmd_mox.pytest_plugin",)
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -50,6 +52,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 POSIX_ONLY_MODULES = [
     "test_prepared_fixture_abandon.py",
     "test_prepared_fixture_tree.py",
+    "test_warm_fixture_process_group.py",
 ]
 
 collect_ignore = [] if os.name == "posix" else POSIX_ONLY_MODULES

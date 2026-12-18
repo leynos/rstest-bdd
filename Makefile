@@ -7,7 +7,7 @@ VALE ?= vale
 .PHONY: check-published-gpui-e2e-lock
 .PHONY: forbid-async-trait vale update-ui-lints-lock update-published-gpui-0-2-2-lock update-published-gpui-e2e-lock
 .PHONY: update-feature-rebuild-fixtures-lock
-.PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps prepare-nested-fixtures nextest-run
+.PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps warm-fixture-cache prepare-nested-fixtures nextest-run
 .PHONY: check-prepared-fixture-workflow
 .PHONY: test-workflow-contracts
 .PHONY: test-skip-abort test-skip-cranelift test-doc-compile-fail
@@ -450,6 +450,13 @@ update-fixture-lockfiles: update-published-gpui-e2e-lock ## Regenerate every fix
 prefetch-fixture-deps: ## Warm the Cargo cache for every offline test route
 	$(CARGO) fetch --locked
 	$(PROJECT_PYTHON) scripts/check_fixture_lockfiles.py --fetch
+
+# Populate sccache for the nested fixture dependency graphs, the no-default
+# test graph and the doctest dependency graph. Only the main-branch coverage
+# warm-up job runs this, after the outer build-only coverage compile has filled
+# the workspace entries and before the cache is saved.
+warm-fixture-cache: ## Warm sccache for nested fixture dependency graphs
+	$(PROJECT_PYTHON) scripts/warm_fixture_cache.py --repository-root "$(CURDIR)"
 
 # Compile the fixture dependency graphs the nested-Cargo suites need, before
 # any timed assertion runs.

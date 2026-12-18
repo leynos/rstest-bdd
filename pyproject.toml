@@ -14,10 +14,13 @@ default-groups = ["python-tools"]
 
 [dependency-groups]
 python-tools = [
+    "cmd-mox>=0.2.0,<0.3",
+    "cyclopts==4.25.3",
     "df12-python-lints @ git+https://github.com/leynos/df12-python-lints.git@390ab091270cc3f70ac013deee8ed16f5180d802",
     "hypothesis",
     "lading @ git+https://github.com/leynos/lading@f2a24c51a59783318f76182053ade0ed1e1cd329",
     "pathspec==1.1.1",
+    "plumbum>=2.0.2,<3",
     "pylint",
     "pytest",
     "pyyaml",
