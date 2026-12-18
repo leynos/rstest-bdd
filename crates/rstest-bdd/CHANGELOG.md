@@ -24,7 +24,8 @@
   `#[datatable]`, or `#[from(rstest_bdd_harness_context)]`, an extractor
   written behind a reference, a placeholder binding, the reserved parameter
   names `datatable` and `docstring`, an unsized context, an explicit `'static`
-  outer lifetime, and a named lifetime inside the context type.
+  outer lifetime, and any non-`'static` lifetime (named or `'_`) inside the
+  context type.
 - A step signature that cannot hold its harness borrows is now a compile error
   rather than a run-time missing-fixture failure: at most one exclusive harness
   borrow and no shared borrow alongside it. The diagnostic is spanned at the

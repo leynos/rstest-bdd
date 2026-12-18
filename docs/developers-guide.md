@@ -4382,16 +4382,22 @@ precedence contract recorded as ExecPlan decision D15:
    parameter; every other pattern keeps the existing unsupported-pattern error.
 3. Opt-out resolution, read without stripping attributes: a bare `#[from]` or
    `#[from(name)]` whose name is not the reserved key is never an extractor and
-   continues to stage 5 unchanged.
+   continues to stage 5 unchanged. A reference type carrying a reserved-key
+   spelling — `#[harness_context] cx: &app::Harness<Ctx>`,
+   `#[from(rstest_bdd_harness_context)] cx: &app::Harness<Ctx>`, or the
+   parameter named `rstest_bdd_harness_context` — likewise opts out: stage 4
+   leaves it to the classifier that owns that spelling, so the marker path
+   keeps its legacy meaning and the extractor stage does not reject the
+   reference.
 4. Extractor stage: when the type, or a reference's referent, is
-   extractor-shaped, `classify_harness_extractor` owns the parameter before the
-   `#[step_args]` classifier can consume it. It rejects `#[step_args]`,
-   `#[harness_context]`, `#[datatable]`, and
+   extractor-shaped and stage 3 did not defer it, `classify_harness_extractor`
+   owns the parameter before the `#[step_args]` classifier can consume it. It
+   rejects `#[step_args]`, `#[harness_context]`, `#[datatable]`, and
    `#[from(rstest_bdd_harness_context)]`, a reference to an extractor, a
    placeholder binding, the reserved parameter names `datatable` and
-   `docstring`, an explicit `'static` outer lifetime, a named lifetime inside
-   the context type, and an unsized context. On success it rewrites only the
-   outer lifetime and pushes `Arg::Fixture` with
+   `docstring`, an explicit `'static` outer lifetime, any non-`'static`
+   lifetime (named or `'_`) inside the context type, and an unsized context. On
+   success it rewrites only the outer lifetime and pushes `Arg::Fixture` with
    `harness: Some(HarnessRequest)`.
 5. The previous pipeline, unchanged: `#[step_args]`, then
    `#[harness_context]`, then the data-table and doc-string classifiers for
@@ -4428,10 +4434,10 @@ Lifetime rewriting lives in `harness_extractor/lifetimes.rs`. `user_type`
 inserts `'_` when the author wrote no outer lifetime, keeps a written `'_` or
 named lifetime, and rejects an explicit `'static`; `wrapper_type` always emits
 `'_` because the generated wrapper cannot name the author's lifetimes.
-`validate_context` rejects a named lifetime inside the context type and any
-syntactically unsized context (`str`, a slice, a trait object, or
-`impl Trait`). The context is otherwise emitted verbatim, so a sized `T: Any`
-context is the whole supported set.
+`validate_context` rejects any non-`'static` lifetime (named or `'_`) inside
+the context type and any syntactically unsized context (`str`, a slice, a trait
+object, or `impl Trait`). The context is otherwise emitted verbatim, so a sized
+`T: Any` context is the whole supported set.
 
 The runtime side lives in `crates/rstest-bdd/src/context/extractors.rs`.
 `Harness<'a, T>` and `HarnessMut<'a, T>` keep `?Sized` so handwritten code can
@@ -4467,7 +4473,7 @@ must be Clippy-clean. The permanent control,
 `crates/rstest-bdd/tests/ui_lints/src/bin/harness_extractor_lint_negative_control.rs`,
 is a guard-holding by-value view that must fail for
 `clippy::needless_pass_by_value`. The runner in
-`crates/rstest-bdd/tests/trybuild_macros/lint_lane.rs`,
+`crates/rstest-bdd/tests/trybuild_macros/lint.rs`,
 `run_lint_ui_case_expecting(bin, lint_args, expected_lint)`, runs the same
 `ui_clippy_command` the positive cases use and returns an error when Clippy
 succeeds or fails without naming the expected lint. That is what prevents a
@@ -6349,7 +6355,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   which does. A direct run also requires `uv` and Python 3.14 on the host,
   because every setup command launches the validator through
   `uv run --no-project --offline --python 3.14` (`.config/nextest.toml`,
-  [ADR-0038](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)).
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)).
   Without it the baseline fails, because nothing has downloaded the crates the
   fixture lockfiles pin (`proc-macro-error-attr3` was the crate that surfaced
   it).
@@ -6359,7 +6365,7 @@ pattern in `crates/rstest-bdd/tests/feature_rebuild_invalidation/`:
   scripts to each. Before the first run, `make test` executes the locked,
   offline fetch for every covered manifest once and writes an invocation-scoped
   receipt (`scripts/validate_fixture_cache.py`,
-  [ADR-0038](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)). The
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)). The
   receipt records the resolved Cargo home, a random per-invocation token, a
   digest over every workspace and local path-dependency manifest, a digest of
   the repository's, its ancestors', and the Cargo home's configuration files,

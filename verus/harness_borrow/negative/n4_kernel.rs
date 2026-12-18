@@ -82,7 +82,7 @@ pub fn first_harness_conflict(requests: &[Option<HarnessAccess>]) -> Option<Borr
                     first_index,
                     exclusive_seen,
                 );
-                assert(latest_index == first_index);
+                assert(conflict.earlier == first_index);
             }
             return Some(conflict);
         }

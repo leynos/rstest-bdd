@@ -643,8 +643,10 @@ verus-negative: ## Reject every seeded negative control and locate its failure
 			rm -f "$$log"; \
 			exit 1; \
 		fi; \
-		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region"; \
+		status=0; \
+		$(PROVER_TOOLS) verus analyse-log --log "$$log" --repo-root . --expect-failure "$$region" || status=$$?; \
 		rm -f "$$log"; \
+		if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
 	done
 
 verus-trust-audit: ## Fail when the proof tree contains a trusted item

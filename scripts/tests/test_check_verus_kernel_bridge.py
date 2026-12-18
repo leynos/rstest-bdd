@@ -1,6 +1,5 @@
 """Failure-driven coverage for the Verus kernel bridge check."""
 
-import os
 from pathlib import Path
 
 import pytest
@@ -70,7 +69,7 @@ def write_tree(
     kernel_path.write_text(types + "\n" + content)
     proof_root = root / "verus/harness_borrow/main.rs"
     proof_root.parent.mkdir(parents=True)
-    relative = os.path.relpath(kernel_path, proof_root.parent)
+    relative = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
     proof_root.write_text(
         f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
         encoding="utf-8",
@@ -102,7 +101,7 @@ def test_renamed_path_is_refused(tmp_path: Path) -> None:
     copy.parent.mkdir()
     copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
     proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    relative = os.path.relpath(copy, proof_root.parent)
+    relative = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
     proof_root.write_text(
         f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
         encoding="utf-8",
@@ -145,8 +144,8 @@ def test_commented_import_does_not_shadow_the_active_copy(tmp_path: Path) -> Non
     copy.parent.mkdir()
     copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
     proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    production = os.path.relpath(kernel_path, proof_root.parent)
-    copied = os.path.relpath(copy, proof_root.parent)
+    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
     proof_root.write_text(
         f'/* #[path = "{production}"]\nmod kernel; */\n'
         f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
@@ -166,6 +165,82 @@ def test_commented_contract_is_refused(tmp_path: Path) -> None:
     )
     body = KERNEL_BODY.replace(function, "// kernel_contract\n")
     write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified kernel contract"):
+        check_bridge(tmp_path)
+
+
+def test_unrelated_gated_declaration_does_not_join_the_pair(tmp_path: Path) -> None:
+    """A top-level declaration of another type is not compared with these two."""
+    gated = GATED_TYPES.replace(
+        "verus! {\n\n", "verus! {\n\npub enum Unrelated {\n    Value,\n}\n\n"
+    )
+    write_tree(tmp_path, preamble=gated + "\n" + SHIPPED_TYPES)
+
+    check_bridge(tmp_path)
+
+
+def test_nested_namesake_does_not_shadow_the_top_level_declaration(
+    tmp_path: Path,
+) -> None:
+    """A nested declaration of the same name is a different item."""
+    gated = GATED_TYPES.replace(
+        "verus! {\n\n",
+        "verus! {\n\nmod nested {\n"
+        "    pub enum HarnessAccess {\n"
+        "        Wrong,\n"
+        "    }\n"
+        "}\n\n",
+    )
+    write_tree(tmp_path, preamble=gated + "\n" + SHIPPED_TYPES)
+
+    check_bridge(tmp_path)
+
+
+def test_shipped_drift_is_detected_beside_an_unrelated_gated_declaration(
+    tmp_path: Path,
+) -> None:
+    """Separate branches still compare the shipped type against the gated twin."""
+    gated = GATED_TYPES.replace(
+        "verus! {\n\n", "verus! {\n\npub enum Unrelated {\n    Value,\n}\n\n"
+    )
+    shipped = SHIPPED_TYPES.replace("Shared,", "SharedBorrow,")
+    write_tree(tmp_path, preamble=gated + "\n" + shipped)
+
+    with pytest.raises(BridgeError, match="HarnessAccess declarations disagree"):
+        check_bridge(tmp_path)
+
+
+def test_disabled_contract_predicate_is_refused(tmp_path: Path) -> None:
+    """A contract behind a predicate that never enables it is not verified."""
+    body = KERNEL_BODY.replace(
+        "cfg_attr(verus_keep_ghost, verus_spec(",
+        "cfg_attr(any(), verus_spec(",
+    )
+    write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified kernel contract"):
+        check_bridge(tmp_path)
+
+
+def test_contract_on_an_intervening_function_is_refused(tmp_path: Path) -> None:
+    """An attribute attached to another function does not cover this one."""
+    attribute = (
+        "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+        "    result => ensures crate::spec::kernel_contract(requests@, result),\n"
+        "))]\n"
+    )
+    kernel = (
+        attribute
+        + "pub fn other() {}\n\n"
+        + "pub fn first_harness_conflict(\n"
+        + "    requests: &[Option<HarnessAccess>],\n"
+        + ") -> Option<BorrowConflict> {\n"
+        + "    let _ = requests;\n"
+        + "    None\n"
+        + "}\n"
+    )
+    write_tree(tmp_path, kernel=kernel)
 
     with pytest.raises(BridgeError, match="verified kernel contract"):
         check_bridge(tmp_path)

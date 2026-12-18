@@ -3,6 +3,7 @@
 import dataclasses as dc
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - integration test invokes the trusted local Makefile.
@@ -157,7 +158,7 @@ def run_make(
             "--no-print-directory",
             target,
             "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={_shell_path(fake)}",
+            f"PROVER_TOOLS={shlex.quote(_shell_path(fake))}",
         ],
         cwd=REPO_ROOT,
         env=environment,
@@ -263,7 +264,7 @@ def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
             "--no-print-directory",
             "verus-negative",
             "PROVER_TOOLS_CONTRACT_TEST=1",
-            f"PROVER_TOOLS={_shell_path(fake)}",
+            f"PROVER_TOOLS={shlex.quote(_shell_path(fake))}",
         ],
         cwd=REPO_ROOT,
         env=environment,

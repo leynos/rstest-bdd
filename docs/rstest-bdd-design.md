@@ -4403,7 +4403,7 @@ records the three-layer contract:
   network request mid-test. One `make test` invocation validates that cache
   once and hands its four Nextest runs an invocation-scoped receipt, so the
   nine offline checks do not repeat in each run
-  ([ADR-0038](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)).
+  ([ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md)).
 - **Evidence at every repository-owned spawn.** Each command is built by a
   pure function whose argument list and environment a test asserts, so
   `--offline` (with `--locked` where the invocation compiles) and

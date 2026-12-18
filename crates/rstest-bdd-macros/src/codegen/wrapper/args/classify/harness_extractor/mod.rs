@@ -56,7 +56,7 @@ const WITH_RESERVED_FROM_ERROR: &str = concat!(
 
 /// Diagnostic for an extractor written behind a reference.
 const BEHIND_REFERENCE_ERROR: &str = concat!(
-    "a harness extractor is taken by value; write `Harness<T>` ",
+    "a harness extractor is taken by reference; write `Harness<T>` ",
     "rather than `&Harness<T>` (`Harness` is `Copy`) or ",
     "`HarnessMut<T>` rather than `&mut HarnessMut<T>`",
 );

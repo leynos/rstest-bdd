@@ -55,7 +55,8 @@ fn token_substitution_keeps_the_snapshot_separators(
 ) {
     assert_eq!(
         apply_snapshot_target_root(original, r"C:\outside\target"),
-        expected
+        expected,
+        "`{original}` should be rewritten to `{expected}`"
     );
 }
 
@@ -75,7 +76,11 @@ fn coverage_root_is_written_in_full(#[case] original: &str, #[case] suffix: &str
         expected.push_str(suffix);
     }
 
-    assert_eq!(apply_snapshot_target_root(original, target_root), expected);
+    assert_eq!(
+        apply_snapshot_target_root(original, target_root),
+        expected,
+        "`{original}` should carry the full coverage root `{expected}`"
+    );
 }
 
 #[test]

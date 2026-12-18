@@ -63,10 +63,11 @@ name matches one, and is an ordinary fixture otherwise, as `#[from]` means
 everywhere else. `#[harness_context]`, `#[step_args]`, `#[datatable]`,
 `#[from(rstest_bdd_harness_context)]`, an extractor behind a reference, a
 placeholder binding, the reserved parameter names `datatable` and `docstring`,
-an explicit `'static` outer lifetime, a named lifetime in the context type, and
-an unsized context are targeted compile errors. The macro inserts `'_` when the
-outer lifetime is elided, and rewrites nothing else in the author's signature;
-the wrapper always uses `'_` because it cannot name the author's lifetimes.
+an explicit `'static` outer lifetime, any non-`'static` lifetime (named or
+`'_`) in the context type, and an unsized context are targeted compile errors.
+The macro inserts `'_` when the outer lifetime is elided, and rewrites nothing
+else in the author's signature; the wrapper always uses `'_` because it cannot
+name the author's lifetimes.
 
 For classification precedence, the extractor stage runs before `#[step_args]`
 and before the placeholder short-circuit, gated on the extractor shape and the

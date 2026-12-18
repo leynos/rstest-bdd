@@ -16,7 +16,7 @@ error: invalid step function signature: `#[from(rstest_bdd_harness_context)]` ca
 17 | fn legacy_on_extractor(#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>) { let _ = cx; }
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: invalid step function signature: a harness extractor is taken by value; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
+error: invalid step function signature: a harness extractor is taken by reference; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
 
          = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
 
@@ -25,7 +25,7 @@ error: invalid step function signature: a harness extractor is taken by value; w
 20 | fn behind_shared_reference(cx: &Harness<Ctx>) { let _ = cx; }
    |                                ^^^^^^^^^^^^^
 
-error: invalid step function signature: a harness extractor is taken by value; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
+error: invalid step function signature: a harness extractor is taken by reference; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
 
          = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
 
