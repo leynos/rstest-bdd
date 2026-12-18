@@ -17,9 +17,9 @@
   case parameters by name in Rust signature order and rejects a parameter whose
   column is missing from any block that emits a case; `scenarios!` synthesizes
   no header-derived parameters. Tableless and header-only blocks contribute no
-  cases without hiding populated siblings, and an outline with no cases is
-  rejected by name. A data row whose width disagrees with its own block's
-  header remains a compile-time error.
+  cases without hiding populated siblings; an outline whose blocks produce no
+  cases at all keeps the regular single-test shape. A data row whose width
+  disagrees with its own block's header remains a compile-time error.
 
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`

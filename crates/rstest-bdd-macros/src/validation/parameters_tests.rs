@@ -25,11 +25,34 @@ fn block(ordinal: usize, headers: &[&str], rows: &[&[&str]]) -> ExampleBlock {
 
 fn table(blocks: Vec<ExampleBlock>) -> ExampleTable { ExampleTable { blocks } }
 
+/// Two blocks that declare the shared columns in opposite orders, with the
+/// second block adding a column only it uses.
+///
+/// This is the shape that a table-wide header model could not represent, so
+/// the cases built on it exercise reordering and block-specific columns at
+/// once.
+fn reordered_blocks() -> ExampleTable {
+    table(vec![
+        block(0, &["item", "count"], &[&["apples", "2"]]),
+        block(1, &["count", "item", "note"], &[&["3", "pears", "bulk"]]),
+    ])
+}
+
 fn error_message(sig: &mut syn::Signature, examples: &ExampleTable) -> String {
     match process_scenario_outline_examples(sig, Some(examples)) {
         Ok(()) => panic!("expected parameter validation to fail"),
         Err(err) => err.to_string(),
     }
+}
+
+/// Validate `sig` against `examples`, asserting the rejection names the
+/// offending binding.
+fn assert_rejected(mut sig: syn::Signature, examples: &ExampleTable, expected: &str) {
+    let message = error_message(&mut sig, examples);
+    assert!(
+        message.contains(expected),
+        "diagnostic should contain {expected:?}: {message}"
+    );
 }
 
 fn case_count(sig: &syn::Signature) -> usize {
@@ -64,10 +87,7 @@ fn an_empty_table_requires_no_parameters() {
 #[test]
 fn binds_reordered_and_block_specific_columns_by_name() {
     let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String, item: String) };
-    let examples = table(vec![
-        block(0, &["item", "count"], &[&["apples", "2"]]),
-        block(1, &["count", "item", "note"], &[&["3", "pears", "bulk"]]),
-    ]);
+    let examples = reordered_blocks();
 
     process_scenario_outline_examples(&mut sig, Some(&examples))
         .expect("block-local columns should bind by name");
@@ -78,10 +98,7 @@ fn binds_reordered_and_block_specific_columns_by_name() {
 #[test]
 fn ignores_block_specific_columns_without_a_parameter() {
     let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String, item: String) };
-    let examples = table(vec![
-        block(0, &["item", "count"], &[&["apples", "2"]]),
-        block(1, &["count", "item", "note"], &[&["3", "pears", "bulk"]]),
-    ]);
+    let examples = reordered_blocks();
 
     process_scenario_outline_examples(&mut sig, Some(&examples))
         .expect("an unused block-specific column must not fail validation");
@@ -91,10 +108,7 @@ fn ignores_block_specific_columns_without_a_parameter() {
 fn rejects_parameter_for_a_block_specific_column() {
     let mut sig: syn::Signature =
         syn::parse_quote! { fn receive(count: String, item: String, note: String) };
-    let examples = table(vec![
-        block(0, &["item", "count"], &[&["apples", "2"]]),
-        block(1, &["count", "item", "note"], &[&["3", "pears", "bulk"]]),
-    ]);
+    let examples = reordered_blocks();
 
     let message = error_message(&mut sig, &examples);
     assert!(
@@ -128,14 +142,14 @@ fn rejects_missing_parameter_for_a_common_column() {
 
 #[test]
 fn rejects_an_explicit_case_parameter_without_a_column() {
-    let mut sig: syn::Signature =
+    let sig: syn::Signature =
         syn::parse_quote! { fn receive(count: String, #[case] extra: String) };
     let examples = table(vec![block(0, &["count"], &[&["2"]])]);
 
-    let message = error_message(&mut sig, &examples);
-    assert!(
-        message.contains("`extra` is marked with #[case] but matches no Examples column"),
-        "diagnostic should explain the explicit case marker: {message}"
+    assert_rejected(
+        sig,
+        &examples,
+        "`extra` is marked with #[case] but matches no Examples column",
     );
 }
 
@@ -153,14 +167,10 @@ fn rejects_ambiguous_duplicate_headers() {
 
 #[test]
 fn rejects_two_parameters_for_one_column() {
-    let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String, _count: String) };
+    let sig: syn::Signature = syn::parse_quote! { fn receive(count: String, _count: String) };
     let examples = table(vec![block(0, &["count"], &[&["2"]])]);
 
-    let message = error_message(&mut sig, &examples);
-    assert!(
-        message.contains("is bound by more than one parameter"),
-        "diagnostic should name the duplicated binding: {message}"
-    );
+    assert_rejected(sig, &examples, "is bound by more than one parameter");
 }
 
 #[rstest]

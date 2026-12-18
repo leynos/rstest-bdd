@@ -22,29 +22,32 @@ struct TagFixture<'a> {
 }
 
 /// Parse a feature and return each generated case's row and effective tags.
-fn outline_cases(fixture: TagFixture<'_>) -> Vec<OutlineCase> {
+///
+/// This is a shared fixture helper rather than a test body, so it reports a
+/// malformed fixture as an error instead of panicking.
+fn outline_cases(fixture: TagFixture<'_>) -> Result<Vec<OutlineCase>, String> {
     let TagFixture {
         feature_text,
         base_tags,
     } = fixture;
     let feature = gherkin::Feature::parse(feature_text, gherkin::GherkinEnv::default())
-        .expect("fixture feature should parse");
+        .map_err(|error| format!("fixture feature should parse: {error}"))?;
     let scenario = feature
         .scenarios
         .first()
-        .expect("fixture feature should contain a scenario");
+        .ok_or_else(|| "fixture feature should contain a scenario".to_owned())?;
     let base_tags: Vec<String> = base_tags.iter().map(|tag| (*tag).to_owned()).collect();
     let table = extract_examples(scenario, &base_tags)
-        .expect("examples extraction should succeed")
-        .expect("scenario outline should have an examples table");
-    table
+        .map_err(|error| format!("examples extraction should succeed: {error}"))?
+        .ok_or_else(|| "scenario outline should have an examples table".to_owned())?;
+    Ok(table
         .cases()
         .map(|(row, tags)| (row.to_vec(), tags.to_vec()))
-        .collect()
+        .collect())
 }
 
 #[test]
-fn cases_pair_each_row_with_its_own_examples_tags() {
+fn cases_pair_each_row_with_its_own_examples_tags() -> Result<(), String> {
     let cases = outline_cases(TagFixture {
         feature_text: concat!(
             "Feature: tags\n",
@@ -60,7 +63,7 @@ fn cases_pair_each_row_with_its_own_examples_tags() {
             "      | stable   |\n",
         ),
         base_tags: &["@feature_scope", "@scenario_scope"],
-    });
+    })?;
 
     assert_eq!(
         cases,
@@ -85,10 +88,11 @@ fn cases_pair_each_row_with_its_own_examples_tags() {
         ],
         "each case must carry its own block's tags without leaking to a sibling",
     );
+    Ok(())
 }
 
 #[test]
-fn cases_skip_all_empty_rows_without_shifting_indices() {
+fn cases_skip_all_empty_rows_without_shifting_indices() -> Result<(), String> {
     let cases = outline_cases(TagFixture {
         feature_text: concat!(
             "Feature: blank rows\n",
@@ -102,7 +106,7 @@ fn cases_skip_all_empty_rows_without_shifting_indices() {
             "      | stable   |\n",
         ),
         base_tags: &[],
-    });
+    })?;
 
     assert_eq!(
         cases,
@@ -112,6 +116,7 @@ fn cases_skip_all_empty_rows_without_shifting_indices() {
         ],
         "an all-empty row generates no case and must not create an index gap",
     );
+    Ok(())
 }
 
 /// Build a scenario with every field empty.

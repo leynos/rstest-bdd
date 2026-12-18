@@ -67,10 +67,52 @@ pub(crate) fn process_scenario_outline_examples(
     }
 
     let params = collect_case_params(sig)?;
+    let (bound, case_indices) = bind_columns_to_params(&params, &blocks)?;
+
+    ensure_common_headers_bound(sig, &blocks, &bound)?;
+    mark_case_args(sig, &case_indices);
+    Ok(())
+}
+
+/// Reject a column that every emitting block declares but no parameter binds.
+///
+/// Preserves the diagnostic uniform tables always had for a missing parameter.
+fn ensure_common_headers_bound(
+    sig: &syn::Signature,
+    blocks: &[&ExampleBlock],
+    bound: &HashMap<String, syn::Ident>,
+) -> Result<(), TokenStream> {
+    for header in common_headers(blocks) {
+        if !bound.contains_key(&header) {
+            return Err(create_parameter_mismatch_error(sig, &header));
+        }
+    }
+    Ok(())
+}
+
+/// Add `#[case]` to each signature argument that binds an Examples column.
+fn mark_case_args(sig: &mut syn::Signature, case_indices: &[usize]) {
+    for &index in case_indices {
+        if let Some(arg) = sig.inputs.iter_mut().nth(index) {
+            add_case_attribute_if_missing(arg);
+        }
+    }
+}
+
+/// Resolve which column each candidate parameter binds, rejecting conflicts.
+///
+/// A parameter joins the case set when it is explicitly marked or when its
+/// name matches a column somewhere. Resolution then requires that column to
+/// exist exactly once in every emitting block, so no row can be left without a
+/// value or with two.
+fn bind_columns_to_params(
+    params: &[CaseParam],
+    blocks: &[&ExampleBlock],
+) -> Result<(HashMap<String, syn::Ident>, Vec<usize>), TokenStream> {
     let mut bound = HashMap::new();
     let mut case_indices = Vec::new();
 
-    for param in &params {
+    for param in params {
         let matches_by_block = blocks
             .iter()
             .map(|block| matching_headers(&param.ident, block))
@@ -80,25 +122,14 @@ pub(crate) fn process_scenario_outline_examples(
             continue;
         }
 
-        let header = resolve_bound_header(&param.ident, &matches_by_block, &blocks)?;
+        let header = resolve_bound_header(&param.ident, &matches_by_block, blocks)?;
         if let Some(previous) = bound.insert(header.clone(), param.ident.clone()) {
             return Err(duplicate_binding_error(&header, &previous, &param.ident));
         }
         case_indices.push(param.index);
     }
 
-    for header in common_headers(&blocks) {
-        if !bound.contains_key(&header) {
-            return Err(create_parameter_mismatch_error(sig, &header));
-        }
-    }
-
-    for index in case_indices {
-        if let Some(arg) = sig.inputs.iter_mut().nth(index) {
-            add_case_attribute_if_missing(arg);
-        }
-    }
-    Ok(())
+    Ok((bound, case_indices))
 }
 
 /// Collect the typed arguments that could receive a case value.
@@ -189,8 +220,11 @@ fn create_parameter_mismatch_error(sig: &syn::Signature, header: &str) -> TokenS
 /// Builds the diagnostic for a block missing a requested column.
 fn missing_column_in_block_error(ident: &syn::Ident, block: &ExampleBlock) -> TokenStream {
     let msg = format!(
-        "parameter `{ident}` matches an Examples column that is missing from {}. Every case \
-         parameter must resolve in every Examples block. Available columns there: [{}]",
+        concat!(
+            "parameter `{}` matches an Examples column that is missing from {}. Every case ",
+            "parameter must resolve in every Examples block. Available columns there: [{}]",
+        ),
+        ident,
         block.describe(),
         block.headers.join(", "),
     );
@@ -209,9 +243,13 @@ fn ambiguous_column_error(
         .collect::<Vec<_>>()
         .join(", ");
     let msg = format!(
-        "parameter `{ident}` matches multiple Examples columns in {}: {matches}. Rename the \
-         parameter or the columns so the binding is unambiguous",
+        concat!(
+            "parameter `{}` matches multiple Examples columns in {}: {}. ",
+            "Rename the parameter or the columns so the binding is unambiguous",
+        ),
+        ident,
         block.describe(),
+        matches,
     );
     error_to_tokens(&syn::Error::new_spanned(ident, msg))
 }
@@ -224,8 +262,11 @@ fn unmatched_explicit_case_error(ident: &syn::Ident, blocks: &[&ExampleBlock]) -
         .collect::<Vec<_>>()
         .join("; ");
     let msg = format!(
-        "parameter `{ident}` is marked with #[case] but matches no Examples column. Block \
-         headers: {available}"
+        concat!(
+            "parameter `{}` is marked with #[case] but matches no Examples column. ",
+            "Block headers: {}",
+        ),
+        ident, available,
     );
     error_to_tokens(&syn::Error::new_spanned(ident, msg))
 }
@@ -237,8 +278,11 @@ fn duplicate_binding_error(
     current: &syn::Ident,
 ) -> TokenStream {
     let msg = format!(
-        "Examples column `{header}` is bound by more than one parameter: `{previous}` and \
-         `{current}`"
+        concat!(
+            "Examples column `{}` is bound by more than one parameter: ",
+            "`{}` and `{}`",
+        ),
+        header, previous, current,
     );
     error_to_tokens(&syn::Error::new_spanned(current, msg))
 }
