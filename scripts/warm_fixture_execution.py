@@ -17,7 +17,7 @@ import threading
 import time
 import typing as typ
 
-from plumbum import local
+from plumbum import CommandNotFound, local
 from warm_fixture_errors import OUTPUT_TAIL_LIMIT, WarmupError, fail_command
 from warm_fixture_stats import format_report, stats_delta
 
@@ -211,6 +211,8 @@ def run_command(spec: CommandSpec) -> ProcessOutput:
     """
     try:
         capture = _launch(spec)
+    except CommandNotFound as error:
+        fail_command(f"command not found: {error.program}", spec.argv, str(spec.cwd))
     except OSError as error:
         fail_command(f"failed to start command: {error}", spec.argv, str(spec.cwd))
     return _await_capture(capture, spec)
@@ -251,14 +253,24 @@ def _call_cleanup(recipe: Recipe) -> None:
         )
 
 
+def _cleanup_after_failure(recipe: Recipe, error: BaseException) -> None:
+    """Run cleanup without replacing an in-flight recipe failure."""
+    try:
+        _call_cleanup(recipe)
+    except WarmupError as cleanup_error:
+        error.add_note(f"recipe cleanup also failed: {cleanup_error}")
+
+
 def _run_prepared(recipe: Recipe) -> None:
     """Run a recipe's commands and always attempt its cleanup hook."""
     try:
         _call_prepare(recipe)
         for command in recipe.commands:
             run_command(command)
-    finally:
-        _call_cleanup(recipe)
+    except BaseException as error:
+        _cleanup_after_failure(recipe, error)
+        raise
+    _call_cleanup(recipe)
 
 
 def execute_recipes(recipes: cabc.Sequence[Recipe], effects: ExecutionEffects) -> None:

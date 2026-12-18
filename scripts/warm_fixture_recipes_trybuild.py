@@ -5,9 +5,10 @@ Each trybuild family gets one build-mode recipe and one check-mode recipe over
 a generated dependency project staged from the real source manifest. The
 trybuild commands mirror ``build_dependencies``: no ``--message-format=json``,
 whose rustc error-format arguments would change sccache's key, and no per-test
-diagnostic width. The Tokio test-mode recipe writes the documented positive generated
-source, runs a single check and removes the source again; it never writes the
-negative source or compares diagnostics.
+diagnostic width. The Tokio test-mode recipe writes the documented positive
+generated source, refreshes the staged lockfile with ``cargo metadata``, runs a
+single locked check and removes the source again; it never writes the negative
+source or compares diagnostics.
 """
 
 import dataclasses
@@ -16,7 +17,7 @@ import typing as typ
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-from warm_fixture_environment import env_for_directory
+from warm_fixture_environment import ProfileRedirect, env_for_directory
 from warm_fixture_manifest import TrybuildInput
 from warm_fixture_manifest_validation import source_has_lib_target
 from warm_fixture_recipe_model import CommandSpec, Recipe
@@ -162,7 +163,11 @@ def build_tokio_test_mode_recipe(
         target_root=target_root, crate_name="rstest-bdd-harness-tokio"
     )
     check_target = target_root / "tests" / "generated-check"
-    env = env_for_directory(tokio_test_env, check_target)
+    env = env_for_directory(
+        tokio_test_env,
+        check_target,
+        ProfileRedirect("child_scratch", profile_directory, 0),
+    )
     env["CARGO_TARGET_DIR"] = str(check_target)
     env["CARGO_NET_OFFLINE"] = "true"
     inputs = trybuild_inputs(root, "tokio")
@@ -179,6 +184,12 @@ def build_tokio_test_mode_recipe(
             remove_file(source)
         source_holder.clear()
 
+    metadata = CommandSpec(
+        argv=("cargo", "metadata", "--offline", "--format-version", "1"),
+        cwd=paths.crate_dir,
+        env=dict(env),
+        timeout=timeout,
+    )
     command = CommandSpec(
         argv=(
             "cargo",
@@ -194,7 +205,7 @@ def build_tokio_test_mode_recipe(
     )
     return Recipe(
         name="tokio-generated-check-instrumented",
-        commands=(command,),
+        commands=(metadata, command),
         prepare=stage,
         cleanup=cleanup,
     )

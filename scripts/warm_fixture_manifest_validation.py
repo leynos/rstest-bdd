@@ -14,17 +14,17 @@ from pathlib import Path
 from warm_fixture_errors import fail
 from warm_fixture_manifest import (
     TrybuildInput,
-    _feature_map,
-    _fix_dependency_map,
-    _source_directory,
+    feature_map,
+    fix_dependency_map,
     load_manifest,
+    source_directory,
 )
 
 
 def _source_features(inputs: TrybuildInput) -> set[str]:
     """Return the source manifest's feature names."""
     manifest = load_manifest(inputs.source_manifest)
-    return set(_feature_map(manifest.get("features")))
+    return set(feature_map(manifest.get("features")))
 
 
 def _as_dict(value: object) -> dict[str, object]:
@@ -65,7 +65,7 @@ def _validate_self_dependency(
         return
     package = _as_dict(load_manifest(inputs.source_manifest).get("package"))
     self_dep = _as_dict(generated_deps.get(package.get("name")))
-    if self_dep.get("path") != _source_directory(inputs.source_dir):
+    if self_dep.get("path") != source_directory(inputs.source_dir):
         fail("generated trybuild manifest lacks the self library dependency")
     if self_dep.get("default-features") is not False:
         fail("generated trybuild self dependency must disable default features")
@@ -115,21 +115,19 @@ def _validate_target_paths(targets: dict[str, object]) -> None:
 def _source_dependency_map(inputs: TrybuildInput) -> dict[str, dict[str, object]]:
     """Return every source dependency fixed for path comparison."""
     source = load_manifest(inputs.source_manifest)
-    dependencies = _fix_dependency_map(source.get("dependencies"), inputs.source_dir)
+    dependencies = fix_dependency_map(source.get("dependencies"), inputs.source_dir)
     dependencies.update(
-        _fix_dependency_map(source.get("dev-dependencies"), inputs.source_dir)
+        fix_dependency_map(source.get("dev-dependencies"), inputs.source_dir)
     )
     target_map = source.get("target")
     if isinstance(target_map, dict):
         for table in target_map.values():
             if isinstance(table, dict):
                 dependencies.update(
-                    _fix_dependency_map(table.get("dependencies"), inputs.source_dir)
+                    fix_dependency_map(table.get("dependencies"), inputs.source_dir)
                 )
                 dependencies.update(
-                    _fix_dependency_map(
-                        table.get("dev-dependencies"), inputs.source_dir
-                    )
+                    fix_dependency_map(table.get("dev-dependencies"), inputs.source_dir)
                 )
     return dependencies
 
@@ -161,7 +159,20 @@ def _validate_workspace_dependencies(
 
 
 def source_has_lib_target(source_dir: Path, manifest_path: Path) -> bool:
-    """Return whether the source package has a library target."""
+    """Return whether the source package has a library target.
+
+    Parameters
+    ----------
+    source_dir : Path
+        Source package directory.
+    manifest_path : Path
+        Source package manifest path.
+
+    Returns
+    -------
+    bool
+        Whether the package declares a library target.
+    """
     return _has_lib_target(source_dir, load_manifest(manifest_path))
 
 

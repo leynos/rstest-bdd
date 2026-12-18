@@ -47,8 +47,21 @@ def _dependency(raw: object) -> dict[str, object]:
     return dict(raw)
 
 
-def _fix_dependency_map(raw: object, base_dir: Path) -> dict[str, dict[str, object]]:
-    """Fix a dependency map the way trybuild's ``get_manifest`` does."""
+def fix_dependency_map(raw: object, base_dir: Path) -> dict[str, dict[str, object]]:
+    """Fix a dependency map the way trybuild's ``get_manifest`` does.
+
+    Parameters
+    ----------
+    raw : object
+        Raw TOML dependency table value.
+    base_dir : Path
+        Directory used to resolve relative path dependencies.
+
+    Returns
+    -------
+    dict[str, dict[str, object]]
+        Dependency entries with path values made absolute and trybuild removed.
+    """
     if not isinstance(raw, dict):
         return {}
     fixed: dict[str, dict[str, object]] = {}
@@ -71,8 +84,19 @@ def _directory_path(base_dir: Path, relative: str) -> str:
     return text if text.endswith("/") else f"{text}/"
 
 
-def _source_directory(source_dir: Path) -> str:
-    """Return the source manifest directory as a trybuild ``Directory``."""
+def source_directory(source_dir: Path) -> str:
+    """Return the source manifest directory as a trybuild ``Directory``.
+
+    Parameters
+    ----------
+    source_dir : Path
+        Source package directory.
+
+    Returns
+    -------
+    str
+        The directory text with a trailing slash.
+    """
     text = str(source_dir)
     return text if text.endswith("/") else f"{text}/"
 
@@ -121,16 +145,16 @@ def _source_manifest_data(
     package = manifest.get("package")
     if not isinstance(package, dict):
         fail(f"source manifest {source_dir} has no [package] table")
-    dependencies = _fix_dependency_map(manifest.get("dependencies"), source_dir)
-    dev_dependencies = _fix_dependency_map(manifest.get("dev-dependencies"), source_dir)
+    dependencies = fix_dependency_map(manifest.get("dependencies"), source_dir)
+    dev_dependencies = fix_dependency_map(manifest.get("dev-dependencies"), source_dir)
     targets: dict[str, object] = {}
     raw_target = manifest.get("target")
     if isinstance(raw_target, dict):
         for key, table in raw_target.items():
             if not isinstance(table, dict):
                 continue
-            deps = _fix_dependency_map(table.get("dependencies"), source_dir)
-            dev_deps = _fix_dependency_map(table.get("dev-dependencies"), source_dir)
+            deps = fix_dependency_map(table.get("dependencies"), source_dir)
+            dev_deps = fix_dependency_map(table.get("dev-dependencies"), source_dir)
             deps.update(dev_deps)
             targets[str(key)] = deps
     return {
@@ -174,7 +198,7 @@ def _merged_dependencies(
     dependencies.update(_dependency_map(source["dev_dependencies"]))
     if inputs.has_lib:
         dependencies[crate_name] = {
-            "path": _source_directory(inputs.source_dir),
+            "path": source_directory(inputs.source_dir),
             "default-features": False,
         }
     return dependencies
@@ -196,7 +220,7 @@ def _resolved_features(
 ) -> dict[str, list[str]]:
     """Apply trybuild's feature-enable filtering and self prefix."""
     crate_name = str(_package_table(source)["name"])
-    features = _feature_map(source["features"])
+    features = feature_map(source["features"])
     for feature, enables in features.items():
         retained = [
             item
@@ -216,7 +240,7 @@ def _workspace_dependencies(
     targets: dict[str, dict[str, dict[str, object]]],
 ) -> dict[str, dict[str, object]]:
     """Filter workspace dependencies to those referenced with inheritance."""
-    raw = _fix_dependency_map(section.get("dependencies"), workspace_dir)
+    raw = fix_dependency_map(section.get("dependencies"), workspace_dir)
     return {
         name: dependency
         for name, dependency in raw.items()
@@ -273,8 +297,19 @@ def _targets_map(raw: object) -> dict[str, dict[str, dict[str, object]]]:
     return {str(key): _dependency_map(value) for key, value in raw.items()}
 
 
-def _feature_map(raw: object) -> dict[str, list[str]]:
-    """Cast a feature table into lists of strings."""
+def feature_map(raw: object) -> dict[str, list[str]]:
+    """Cast a feature table into lists of strings.
+
+    Parameters
+    ----------
+    raw : object
+        Raw TOML feature table value.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        Feature names mapped to their string values.
+    """
     if not isinstance(raw, dict):
         return {}
     return {

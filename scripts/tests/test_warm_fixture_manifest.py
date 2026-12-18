@@ -176,7 +176,7 @@ def test_real_family_manifest_matches_source_shape(family: str) -> None:
         "the self dependency must disable default features"
     )
     path = str(self_dep["path"])
-    assert path.startswith("/"), "path dependencies must be absolute"
+    assert Path(path).is_absolute(), "path dependencies must be absolute"
     assert path.endswith("/"), "path dependencies must end with a trailing slash"
     assert "trybuild" not in dependencies, "the generated project never uses trybuild"
     assert set(_dict(generated.get("features") or {})) == set(

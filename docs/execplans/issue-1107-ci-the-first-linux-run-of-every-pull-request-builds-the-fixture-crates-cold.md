@@ -127,6 +127,15 @@ linker invocations rather than cacheable library compilations.
   `make markdownlint`, `make lint`, `make test-workflow-contracts` (530 passed)
   and `make test` (preparation 7, main nextest 3453 passed, no-default nextest
   1184 passed, pytest 800 passed).
+- [x] (2026-12-18) Addressed all ten CodeRabbit round-one findings: scoped
+  `unittest.mock` patches, `pathlib` absolute-path check, public NumPy
+  docstrings, keyword request construction, public manifest helpers, preserved
+  cleanup diagnostics, Tokio profile redirection and lockfile refresh, sccache
+  key generation bump to `v3`, and `CommandNotFound` handling. Re-ran
+  `make check-fmt`, `make markdownlint`, `make lint`,
+  `make test-workflow-contracts` (530 passed) and the Python suite (802
+  passed). A full `make test` retry hit the nested-Cargo 1500 s bound under
+  heavy host compile-admission saturation; it will be repeated before delivery.
 - [ ] Clear CodeRabbit review.
 - [ ] Publish and merge the draft pull request; verify the main rollout and
   first pull-request measurement.
@@ -286,6 +295,12 @@ diagnostics.
   Cargo without JSON output. Those recipe keys could not hit the dependency
   graph that dominates a cold pull request. The recipes now match
   `build_dependencies`, and the helper no longer accepts per-test extra flags.
+- Trybuild copies the workspace `Cargo.lock` into the generated project and
+  lets the probe's un-locked `cargo build` refresh it. A fresh warm-up staging
+  for the Tokio generated check has no such build, so its locked check failed
+  until the recipe ran `cargo metadata --offline --format-version 1` first.
+  Probing a freshly staged project confirmed that metadata adds the generated
+  package record and a locked metadata run then succeeds.
 
 ## Decision log
 
@@ -326,6 +341,13 @@ diagnostics.
   through Cargo, and sccache hashes `CARGO_HOME`, so the model must carry it.
   The cargo-bdd CLI child additionally receives an explicit home because its
   own test harness constructs that environment.
+- Redirect the Tokio generated-check profiles into the scratch profile
+  directory like the sibling nested recipes. Sccache does not hash
+  `LLVM_PROFILE_FILE`, so the redirection does not alter the warmed key.
+- Bump the sccache key generation from `v2` to `v3` across `ci.yml` and
+  `coverage-main.yml`. The exact key hashes `Cargo.lock` and the toolchain, so
+  without the bump a main push would restore the existing archive, skip the
+  save on an exact hit, and discard the newly warmed fixture entries.
 
 ## Verification plan
 

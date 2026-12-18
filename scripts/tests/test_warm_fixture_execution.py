@@ -118,6 +118,19 @@ def test_run_command_reports_missing_executable(tmp_path: Path) -> None:
     assert "cwd:" in str(raised.value), "the startup error must include its cwd"
 
 
+def test_run_command_reports_missing_bare_executable(tmp_path: Path) -> None:
+    """An unresolvable command name is a named failure, not a traceback."""
+    argv = ("warm-fixture-missing-command", "arg")
+    spec = _spec(argv, tmp_path, _env(PATH=str(tmp_path)))
+    with pytest.raises(WarmupError, match="command not found") as raised:
+        run_command(spec)
+    assert raised.value.command == argv, "the failure must carry the requested argv"
+    assert argv[0] in str(raised.value), "the failure must name the missing program"
+    assert f"cwd: {tmp_path}" in str(raised.value), (
+        "the failure must include the working directory"
+    )
+
+
 def test_run_command_bounds_large_output(tmp_path: Path) -> None:
     """Only the trailing bounded output tail is retained."""
     script = "print('x' * 70000)"
@@ -226,6 +239,32 @@ def test_execute_recipes_cleans_up_after_command_failure(
     assert "warm-fail" in str(raised.value), "the failure must name the command"
     assert events == ["cleanup"], "cleanup must run after a failed command"
     assert not lines, "a failed recipe must not print a success report"
+
+
+def test_failing_cleanup_does_not_mask_command_failure(
+    cmd_mox: CmdMox, tmp_path: Path
+) -> None:
+    """A cleanup failure is noted without replacing the command diagnostic."""
+    cmd_mox.mock("warm-fail-cleanup").times(1).returns(stderr="explode", exit_code=7)
+
+    def bad_cleanup() -> None:
+        """Raise a cleanup failure."""
+        raise OSError(_CLEANUP_MESSAGE)
+
+    recipe = Recipe(
+        name="both-fail",
+        commands=(_spec(("warm-fail-cleanup",), tmp_path, _env()),),
+        cleanup=bad_cleanup,
+    )
+    with pytest.raises(WarmupError) as raised:
+        execute_recipes([recipe], _effects([{"n": 0}], [0.0], []))
+    message = str(raised.value)
+    assert "command exited with status 7" in message, (
+        "the original command failure must remain the raised error"
+    )
+    assert any(_CLEANUP_MESSAGE in note for note in raised.value.__notes__), (
+        "the cleanup failure must be recorded as a note"
+    )
 
 
 def test_execute_recipes_names_prepare_and_cleanup_failures(tmp_path: Path) -> None:

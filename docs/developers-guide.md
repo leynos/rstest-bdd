@@ -670,9 +670,11 @@ XDG discovery roots, carried Cargo and Rustup homes, forced
 `CARGO_NET_OFFLINE`, the canonical workspace target and the two fixture test
 targets (`diagnostics_fixture` and `unsupported_dump_steps`). The
 feature-addition recipe runs its `cargo metadata` preflight before the
-build-only compile, and the Tokio recipe writes only the exact positive
-`TEST_MODE_POSITIVE` source for `cargo check --test generated_harness_blocks`,
-then removes it.
+build-only compile. The Tokio generated-check recipe writes only the exact
+positive `TEST_MODE_POSITIVE` source, refreshes the copied lockfile with
+`cargo metadata` as the real trybuild probe build does before a locked check,
+redirects coverage profiles into scratch, runs
+`cargo check --test generated_harness_blocks`, then removes the source.
 
 The deliberate differences from the timed test commands are:
 

@@ -3,6 +3,7 @@
 import json
 import os
 import typing as typ
+from unittest import mock
 
 import pytest
 import warm_fixture_cache
@@ -93,7 +94,7 @@ def test_stats_reader_queries_configured_sccache(
 
 
 def test_run_warmup_executes_recipe_and_prints_report(
-    cmd_mox: CmdMox, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cmd_mox: CmdMox, tmp_path: Path
 ) -> None:
     """A successful warm-up reports per-recipe timing and stats delta."""
     ambient = _ambient(RUSTC_WRAPPER="sccache")
@@ -128,14 +129,14 @@ def test_run_warmup_executes_recipe_and_prints_report(
             ),
         )
 
-    monkeypatch.setattr(warm_fixture_cache, "build_recipes", build)
     lines: list[str] = []
-    status = run_warmup(
-        tmp_path,
-        ambient=ambient,
-        show_env_text=_SHOW_ENV,
-        print_line=lines.append,
-    )
+    with mock.patch.object(warm_fixture_cache, "build_recipes", build):
+        status = run_warmup(
+            tmp_path,
+            ambient=ambient,
+            show_env_text=_SHOW_ENV,
+            print_line=lines.append,
+        )
     assert status == 0, "a successful warm-up must return zero"
     assert seen_context[0].root == tmp_path.resolve(), (
         "the context root must be resolved"
@@ -156,7 +157,6 @@ def test_run_warmup_executes_recipe_and_prints_report(
 def test_run_warmup_returns_one_and_names_failing_recipe(
     cmd_mox: CmdMox,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A failing recipe exits one with its command named on stderr."""
@@ -183,14 +183,14 @@ def test_run_warmup_returns_one_and_names_failing_recipe(
             ),
         )
 
-    monkeypatch.setattr(warm_fixture_cache, "build_recipes", build)
     lines: list[str] = []
-    status = run_warmup(
-        tmp_path,
-        ambient=ambient,
-        show_env_text=_SHOW_ENV,
-        print_line=lines.append,
-    )
+    with mock.patch.object(warm_fixture_cache, "build_recipes", build):
+        status = run_warmup(
+            tmp_path,
+            ambient=ambient,
+            show_env_text=_SHOW_ENV,
+            print_line=lines.append,
+        )
     assert status == 1, "a failed warm-up must return one"
     captured = capsys.readouterr()
     fragments = (
@@ -207,7 +207,6 @@ def test_run_warmup_returns_one_and_names_failing_recipe(
 
 def test_run_warmup_reports_recipe_build_and_show_env_errors(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Recipe construction or show-env failures return one with stderr detail."""
@@ -216,15 +215,15 @@ def test_run_warmup_reports_recipe_build_and_show_env_errors(
         """Raise a named recipe-construction failure."""
         fail("cannot build recipes")
 
-    monkeypatch.setattr(warm_fixture_cache, "build_recipes", broken)
-    status = run_warmup(tmp_path, ambient=_ambient(), show_env_text=_SHOW_ENV)
+    with mock.patch.object(warm_fixture_cache, "build_recipes", broken):
+        status = run_warmup(tmp_path, ambient=_ambient(), show_env_text=_SHOW_ENV)
     assert status == 1, "a recipe build failure must return one"
     assert "warm-fixture-cache: cannot build recipes" in capsys.readouterr().err, (
         "stderr must include the wrapped error"
     )
 
-    monkeypatch.setattr(warm_fixture_cache, "build_recipes", lambda _ctx: ())
-    status = run_warmup(tmp_path, ambient=_ambient(), show_env_text="bad line")
+    with mock.patch.object(warm_fixture_cache, "build_recipes", return_value=()):
+        status = run_warmup(tmp_path, ambient=_ambient(), show_env_text="bad line")
     assert status == 0, "explicit show-env text is not re-parsed by the runner"
     assert not capsys.readouterr().err, "a successful empty run writes no stderr"
 
@@ -240,17 +239,20 @@ def test_main_uses_cyclopts_default_and_exits_on_failure(
         seen.append(root)
         return 0
 
-    monkeypatch.setattr(warm_fixture_cache, "run_warmup", fake_run)
     assert warm_fixture_cache.app.name == ("warm-fixture-cache",), (
         "the Cyclopts app name must match the CLI"
     )
-    main(repository_root=tmp_path)
+    with mock.patch.object(warm_fixture_cache, "run_warmup", fake_run):
+        main(repository_root=tmp_path)
     assert seen == [tmp_path], "an explicit root reaches run_warmup"
     monkeypatch.chdir(tmp_path)
-    main()
+    with mock.patch.object(warm_fixture_cache, "run_warmup", fake_run):
+        main()
     assert seen[-1] == tmp_path, "the default root is the current directory"
 
-    monkeypatch.setattr(warm_fixture_cache, "run_warmup", lambda _root: 1)
-    with pytest.raises(SystemExit) as exited:
+    with (
+        mock.patch.object(warm_fixture_cache, "run_warmup", return_value=1),
+        pytest.raises(SystemExit) as exited,
+    ):
         main(repository_root=tmp_path)
     assert exited.value.code == 1, "failure must exit with status one"

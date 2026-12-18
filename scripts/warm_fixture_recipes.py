@@ -9,6 +9,7 @@ process; nothing is discovered dynamically.
 """
 
 import dataclasses
+import typing as typ
 from pathlib import Path
 
 from warm_fixture_environment import (
@@ -31,6 +32,9 @@ from warm_fixture_recipes_setup import (
 )
 from warm_fixture_recipes_trybuild import build_tokio_test_mode_recipe
 from warm_fixture_staging import stage_addition_fixture, stage_rebuild_fixture
+
+if typ.TYPE_CHECKING:
+    from warm_fixture_workspace import PackageFacts
 
 _PRELUDE_FIXTURES = ("prelude_only", "macros_direct", "renamed_rstest")
 _UI_CLIPPY_BIN = "step_return_dispatch_lint_clean"
@@ -248,7 +252,7 @@ def _nested_recipes(request: NestedRecipeRequest) -> tuple[Recipe, ...]:
 
 
 def _tokio_test_mode_recipe(
-    setup: RecipeSetup, base: InstrumentedBase, facts: dict
+    setup: RecipeSetup, base: InstrumentedBase, facts: dict[str, PackageFacts]
 ) -> Recipe:
     """Build the Tokio positive test-mode check recipe."""
     env = instrumented_test_environment(base, facts["tokio"])
@@ -281,20 +285,20 @@ def build_recipes(context: WarmupContext) -> tuple[Recipe, ...]:
     )
     inst = instrumented_test_environment(base, facts["rstest-bdd"])
     no_default_lane = NestedRecipeRequest(
-        setup.root,
-        plain,
-        setup.shared_target,
-        setup.profiles,
-        "no-default",
-        setup.timeout,
+        root=setup.root,
+        test_env=plain,
+        shared_target=setup.shared_target,
+        profile_directory=setup.profiles,
+        lane="no-default",
+        timeout=setup.timeout,
     )
     instrumented_lane = NestedRecipeRequest(
-        setup.root,
-        inst,
-        setup.shared_target,
-        setup.profiles,
-        "instrumented",
-        setup.timeout,
+        root=setup.root,
+        test_env=inst,
+        shared_target=setup.shared_target,
+        profile_directory=setup.profiles,
+        lane="instrumented",
+        timeout=setup.timeout,
     )
     return (
         *_ambient_recipes(setup.root, setup.ambient, setup.timeout),
@@ -304,11 +308,11 @@ def build_recipes(context: WarmupContext) -> tuple[Recipe, ...]:
         *_nested_recipes(instrumented_lane),
         *build_cargo_bdd_recipes(
             CargoBddRecipeRequest(
-                setup.root,
-                facts["cargo-bdd"],
-                instrumented_test_environment(base, facts["cargo-bdd"]),
-                setup.scratch_root,
-                setup.timeout,
+                root=setup.root,
+                facts=facts["cargo-bdd"],
+                test_env=instrumented_test_environment(base, facts["cargo-bdd"]),
+                scratch_root=setup.scratch_root,
+                timeout=setup.timeout,
             )
         ),
         *instrumented_trybuild_recipes(setup, base, facts, "rstest-bdd"),

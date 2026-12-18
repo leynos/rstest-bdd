@@ -6,6 +6,7 @@ import pytest
 from test_warm_fixture_recipes import (
     CI_FLAGS,
     REPO_ROOT,
+    SCRATCH,
     TARGET,
     _build,
     _by_name,
@@ -137,7 +138,18 @@ def test_ui_clippy_and_tokio_check_recipes_use_dedicated_targets() -> None:
     tokio = indexed["tokio-generated-check-instrumented"]
     assert tokio.prepare is not None, "Tokio warming must stage its generated source"
     assert tokio.cleanup is not None, "Tokio warming must clean up its staged source"
-    command = tokio.commands[0]
+    metadata, command = tokio.commands
+    generated_crate = TARGET / "tests" / "trybuild" / "rstest-bdd-harness-tokio"
+    assert metadata.argv == (
+        "cargo",
+        "metadata",
+        "--offline",
+        "--format-version",
+        "1",
+    ), "Tokio warming must refresh the staged lockfile before the locked check"
+    assert metadata.cwd == generated_crate, (
+        "the lockfile refresh must run in the generated Tokio crate"
+    )
     assert command.argv == (
         "cargo",
         "check",
@@ -146,13 +158,19 @@ def test_ui_clippy_and_tokio_check_recipes_use_dedicated_targets() -> None:
         "--test",
         "generated_harness_blocks",
     ), "Tokio test-mode warming only type-checks the positive generated source"
-    assert command.cwd == TARGET / "tests" / "trybuild" / "rstest-bdd-harness-tokio", (
+    assert command.cwd == generated_crate, (
         "Tokio warming must run in the generated Tokio crate"
     )
-    assert command.env["CARGO_TARGET_DIR"] == str(
-        TARGET / "tests" / "generated-check"
-    ), "Tokio warming must use the generated-check target"
-    assert command.env["CARGO_NET_OFFLINE"] == "true", "Tokio warming must stay offline"
+    for item in (metadata, command):
+        assert item.env["CARGO_TARGET_DIR"] == str(
+            TARGET / "tests" / "generated-check"
+        ), "Tokio warming must use the generated-check target"
+        assert item.env["CARGO_NET_OFFLINE"] == "true", (
+            "Tokio warming must stay offline"
+        )
+        assert item.env["LLVM_PROFILE_FILE"] == str(
+            SCRATCH / "profiles" / "nested-0-%p.profraw"
+        ), "Tokio warming must redirect coverage profiles into scratch"
 
 
 def test_target_triple_override_reaches_trybuild_commands() -> None:

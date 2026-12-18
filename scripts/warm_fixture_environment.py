@@ -207,7 +207,19 @@ def instrumented_test_environment(
 
 
 def strip_outer_build_vars(env: dict[str, str]) -> dict[str, str]:
-    """Mirror Rust's ``strip_outer_build_vars`` filtering rule."""
+    """Mirror Rust's ``strip_outer_build_vars`` filtering rule.
+
+    Parameters
+    ----------
+    env : dict[str, str]
+        Environment inherited from an outer test process.
+
+    Returns
+    -------
+    dict[str, str]
+        The environment without the jobserver, package or coverage variables
+        the Rust helper removes.
+    """
     return {
         key: value
         for key, value in env.items()
@@ -223,6 +235,13 @@ def resolve_target_directory(target: str, cwd: Path) -> str:
     An absolute value keeps its exact lexical spelling, including ``..``
     segments, because sccache hashes that spelling. A relative value is joined
     to *cwd* without collapsing segments.
+
+    Parameters
+    ----------
+    target : str
+        Target directory inherited from the test environment or fallback.
+    cwd : Path
+        Working directory used to resolve a relative target.
 
     Returns
     -------
@@ -292,6 +311,15 @@ def env_for_directory(
 
     The inherited ``CARGO_TARGET_DIR`` is deliberately dropped before filtering
     so *directory* becomes the target, as the Rust helper does.
+
+    Parameters
+    ----------
+    test_env : dict[str, str]
+        Modelled test process environment.
+    directory : Path
+        Target directory forced for the child process.
+    redirect : ProfileRedirect
+        Profile-path policy for the child process.
 
     Returns
     -------

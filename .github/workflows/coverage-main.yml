@@ -239,9 +239,9 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
+            printf 'SCCACHE_CACHE_KEY=sccache-v3-%s-%s-debug-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v3-%s-%s-debug-\n' \
               "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
@@ -565,9 +565,9 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
+            printf 'SCCACHE_CACHE_KEY=sccache-v3-%s-%s-debug-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v3-%s-%s-debug-\n' \
               "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
@@ -894,9 +894,9 @@ jobs:
             printf 'CI_TOOLS_CACHE_KEY=ci-tools-v2-%s-%s\n' "$scope" "$tool_pins"
             printf 'WHITAKER_CACHE_KEY=whitaker-v1-%s-%s-%s\n' \
               "$scope" "$WHITAKER_INSTALLER_VERSION" "$DYLINT_HASH"
-            printf 'SCCACHE_CACHE_KEY=sccache-v2-%s-%s-debug-%s\n' \
+            printf 'SCCACHE_CACHE_KEY=sccache-v3-%s-%s-debug-%s\n' \
               "$scope" "$TOOLCHAIN" "$LOCKFILE_HASH"
-            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v2-%s-%s-debug-\n' \
+            printf 'SCCACHE_CACHE_RESTORE_PREFIX=sccache-v3-%s-%s-debug-\n' \
               "$scope" "$TOOLCHAIN"
           } >> "$GITHUB_ENV"
 
