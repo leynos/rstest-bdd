@@ -1,8 +1,10 @@
 //! Target-directory spellings the fixture-path normalizer must fold.
 
+use std::ffi::OsString;
+
 use rstest::rstest;
 
-use crate::wrappers::normalize_dir_spelling;
+use crate::wrappers::{NormalizerInput, normalize_dir_spelling, normalize_target_dir};
 
 /// The workspace root the normalizer derives spellings from.
 fn workspace_root() -> String {
@@ -33,6 +35,16 @@ fn workspace_root() -> String {
     "D:/a/rstest-bdd/rstest-bdd/target/llvm-cov-target",
     "$WORKSPACE/D:/a/rstest-bdd/rstest-bdd/target/llvm-cov-target/tests/trybuild/rstest-bdd/x.feature",
     "$WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature"
+)]
+#[case::single_component_workspace_relative(
+    "build",
+    "$WORKSPACE/build/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
+)]
+#[case::single_component_bare_relative(
+    "build",
+    "build/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
 )]
 fn a_target_directory_folds_to_one_token(
     #[case] target_dir: &str,
@@ -86,8 +98,10 @@ fn folding_is_idempotent() {
 /// The exact CI rendering: trybuild's staging tree under `$WORKSPACE`.
 #[test]
 fn the_ci_rendering_folds_to_one_token() {
-    let seen = "$WORKSPACE/target/llvm-cov-target/tests/trybuild/rstest-bdd/\
-                unclosed_docstring.feature";
+    let seen = concat!(
+        "$WORKSPACE/target/llvm-cov-target/tests/trybuild/rstest-bdd/",
+        "unclosed_docstring.feature"
+    );
     assert_eq!(
         normalize_dir_spelling(seen, "D:/a/rstest-bdd/rstest-bdd/target/llvm-cov-target"),
         "$WORKSPACE/target/tests/trybuild/rstest-bdd/unclosed_docstring.feature",
@@ -121,5 +135,48 @@ fn a_bare_target_spelling_does_not_double_the_prefix(#[case] target_dir: &str) {
         normalize_dir_spelling(seen, target_dir),
         seen,
         "the `{target_dir}` spelling must leave the token uncorrupted",
+    );
+}
+
+#[test]
+fn an_absent_target_directory_leaves_input_unchanged() {
+    let seen = "$WORKSPACE/build/tests/trybuild";
+    assert_eq!(
+        normalize_target_dir(NormalizerInput::from(seen), None),
+        seen,
+        "an unset target directory must leave the input unchanged"
+    );
+}
+
+#[test]
+fn a_configured_target_directory_is_folded_at_the_boundary() {
+    let seen = "$WORKSPACE/build/tests/trybuild";
+    assert_eq!(
+        normalize_target_dir(NormalizerInput::from(seen), Some(OsString::from("build"))),
+        "$WORKSPACE/target/tests/trybuild",
+        "a configured target directory must fold through the boundary"
+    );
+}
+
+#[cfg(unix)]
+fn non_unicode_target_dir() -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    OsString::from_vec(vec![b'/', 0xff])
+}
+
+#[cfg(windows)]
+fn non_unicode_target_dir() -> OsString {
+    use std::os::windows::ffi::OsStringExt;
+    OsString::from_wide(&[0xd800])
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_non_unicode_target_directory_is_ignored_at_the_boundary() {
+    let seen = "$WORKSPACE/build/tests/trybuild";
+    assert_eq!(
+        normalize_target_dir(NormalizerInput::from(seen), Some(non_unicode_target_dir())),
+        seen,
+        "a non-Unicode target directory must leave the input unchanged"
     );
 }

@@ -181,11 +181,11 @@ pub(super) fn extract_error(source: &str, placeholders: &[&str]) -> syn::Error {
 }
 
 #[rstest]
-#[case::shared_reference("fn s(cx: &Harness<Ctx>) {}", &[], "taken by value")]
+#[case::shared_reference("fn s(cx: &Harness<Ctx>) {}", &[], "taken by reference")]
 #[case::mutable_reference(
     "fn s(cx: &mut HarnessMut<Ctx>) {}",
     &[],
-    "taken by value"
+    "taken by reference"
 )]
 #[case::placeholder_bound("fn s(cx: Harness<Ctx>) {}", &["cx"], "placeholder")]
 #[case::placeholder_claimed_before_extractor(

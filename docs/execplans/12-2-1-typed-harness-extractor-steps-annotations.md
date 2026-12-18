@@ -800,6 +800,24 @@ Budgets, with the survey that justifies them in `Context and orientation`
     branch's `uv.lock` declaration for `cyclopts` remains valid and adds no new
     locked package; `uv lock --check` succeeds. The new main changes do not
     alter this branch's implementation or tests. Gates rerun next.
+  - [x] (2026-12-18) Applied the unresolved CodeRabbit review repairs on the
+    rebased head. `scripts/check_verus_kernel_bridge.py` now splits top-level
+    gated and shipped declarations into separate sets
+    (`verus_kernel_bridge_declarations.py`) and requires a directly attached
+    `cfg_attr(verus_keep_ghost, verus_spec(..))` on
+    `first_harness_conflict`, with regressions for unrelated and nested
+    declarations, disabled predicates, and intervening functions; its tests
+    use portable `Path.relative_to` paths. The trybuild `CARGO_TARGET_DIR`
+    lookup takes the value at the composition boundary, single-component
+    relative target roots fold, the duplicate failing-UI list is gone, assert
+    diagnostics are complete, and `harness_borrow_conflicts.rs` carries the
+    CodeScene directive and item-scoped `dead_code` expectations. The Makefile
+    negative-control recipe cleans its log without masking the analyser
+    status, N4 asserts on the returned witness, the behind-reference
+    diagnostic reads "taken by reference" (compiler, tests, snapshot, and
+    migration guide), and the docs/ADR/CHANGELOG/ExecPlan lifetime, marker
+    exception, diagnostic-distinction, ADR-0034 label, and lint-runner
+    descriptions match the implementation.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -818,16 +836,17 @@ Budgets, with the survey that justifies them in `Context and orientation`
   itself, which accepts *any* historical normalization variation, so its saved
   `.stderr` may keep an older spelling — `harness_extractor_sealed.stderr`
   legitimately holds `$RSTEST_BDD/src/...`. A fixture queued through
-  `compile_fail_with_normalized_output` is re-checked by our own harness, which
-  compares only the supplied normalizers and does not fold arrow paths unless
-  `normalize_fixture_paths` is in the list. `harness_extractor_foreign_type`
-  registers `normalize_conditional_trait_help` alone, so its snapshot had to
-  equal trybuild's preferred output byte-for-byte, and its `$RSTEST_BDD` arrow
-  could never match. Evidence: run `49250385641` printed the preferred text
-  identically on Linux and both Windows legs; writing it verbatim restored the
-  match. Lesson: choose the snapshot spelling from the comparison path the
-  fixture actually uses, and prefer `normalize_fixture_paths` when a fixture
-  quotes a path that is not a literal in the fixture itself.
+  `compile_fail_with_normalized_output` is re-checked by the repository
+  harness, which compares only the supplied normalizers and does not fold arrow
+  paths unless `normalize_fixture_paths` is in the list.
+  `harness_extractor_foreign_type` registers `normalize_conditional_trait_help`
+  alone, so its snapshot had to equal trybuild's preferred output
+  byte-for-byte, and its `$RSTEST_BDD` arrow could never match. Evidence: run
+  `49250385641` printed the preferred text identically on Linux and both
+  Windows legs; writing it verbatim restored the match. Lesson: choose the
+  snapshot spelling from the comparison path the fixture actually uses, and
+  prefer `normalize_fixture_paths` when a fixture quotes a path that is not a
+  literal in the fixture itself.
 
 - Observation (2026-12-14): a compile-pass fixture that nothing registers
   proves nothing. The `fixtures_macros/harness_extractors_pass.rs` fixture
@@ -1280,7 +1299,11 @@ supersedes one, a dated annotation follows it.
   `#[from(rstest_bdd_harness_context)]`, or a parameter named
   `rstest_bdd_harness_context` over a referent whose final segment is `Harness`
   or `HarnessMut` keeps its legacy context meaning; a bare `&Harness<T>`
-  reference is still rejected at stage 4.
+  reference is still rejected at stage 4. Annotation (2026-12-18): the marker
+  exception is explicit: `#[harness_context] cx: &app::Harness<Ctx>` opts out
+  at stage 3 and is accepted by the marker classifier, so stage 4 does not
+  reject that reference; and D20's inner-lifetime restriction covers any
+  non-`'static` lifetime, including `'_`.
 - D16. Decision: the ADR for this item is ADR-0039,
   `docs/adrs/adr-0039-typed-harness-context-extractors.md`. ADR-0029 is now
   `adr-0029-evidence-based-harness-and-policy-diagnostics.md` (11.2.3, PR #887)
@@ -1359,7 +1382,12 @@ supersedes one, a dated annotation follows it.
   wrote. Date/Author: 2026-12-06, planner. Requires approval, because the macro
   inserts `'_` into the user's written signature. Accepted (2026-12-06): the
   user accepted the recommended choice: the macro inserts `'_` for an elided
-  outer lifetime and rewrites nothing else.
+  outer lifetime and rewrites nothing else. Annotation (2026-12-18): the claim
+  that `'_` inside the inner type passes through to the `Any` bound is
+  incorrect. `validate_context` rejects every non-`'static` lifetime in the
+  inner type, named or `'_`, with the targeted diagnostic; only `'static` is
+  accepted there. Evidence: the `Harness<Ctx<'_>>` row of
+  `invalid_context_types_are_rejected`.
 - D21. Decision (supersedes D9): prove the borrow-compatibility kernel in
   Verus, for arbitrary finite parameter sequences, and keep every test the
   previous revision planned. The proof establishes, without trusted
@@ -2368,7 +2396,15 @@ comparisons of tokens and `StepError` values use `pretty_assertions`.
   `#[from]`, which the marker already rejects), so it is not added. Method:
   `rstest` rows in the precedence table and the unchanged marker test module.
   Non-vacuity: a mutation that skips stage 4 for parameters carrying
-  `#[harness_context]` must fail the marker rows.
+  `#[harness_context]` must fail the marker rows. Annotation (2026-12-18): D35
+  narrows the behind-a-reference clause. A reserved-key spelling on a reference
+  type — `#[harness_context] cx: &app::Harness<Ctx>`,
+  `#[from(rstest_bdd_harness_context)] cx: &app::Harness<Ctx>`, or the
+  parameter named `rstest_bdd_harness_context` — opts out before stage 4 and is
+  accepted as an ordinary fixture borrow; stage 4 rejects only the bare
+  `&Harness<Ctx>` form and owned extractor-shaped parameters carrying the
+  marker. The mutation row's non-vacuity statement therefore applies to the
+  bare reference and owned forms.
 - O11 (patterns and re-emission). Obligation: `mut cx: HarnessMut<T>`,
   `_cx: Harness<T>`, `ref cx: Harness<T>`, and one or more `_: Harness<T>`
   parameters are accepted; the re-emitted user function keeps every pattern
@@ -2478,7 +2514,7 @@ drift.
 ### EP-M1 — permanent strict-lint feasibility lane
 
 Add an expected-failure form to the Clippy lane: `run_lint_ui_case_expecting`
-in a new `crates/rstest-bdd/tests/trybuild_macros/lint_lane.rs` (to keep
+in a new `crates/rstest-bdd/tests/trybuild_macros/lint.rs` (to keep
 `trybuild_macros.rs` under the cap), which runs the same
 `preparation::ui_clippy_command` and passes only when Clippy fails *and*
 standard error names the expected lint. Then add two binaries under

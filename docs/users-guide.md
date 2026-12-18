@@ -1772,13 +1772,13 @@ the `#[from(..)]` opt-out.
 
 The macro inserts `'_` when the outer lifetime is elided and rewrites nothing
 else in the signature. An explicit `'static` outer lifetime is rejected, as is
-a named lifetime inside the context type, because the stored context is
-`'static`. Step macros support only sized `T: Any` contexts, so `Harness<str>`,
-`Harness<[u8]>`, and trait-object contexts are rejected too. The parameter names
-`datatable` and `docstring` stay reserved for those arguments, and an
-extractor whose normalized name matches a step-pattern placeholder is rejected
-too, so rename it. An unused extractor may be written `_`, and several may
-appear in one step.
+any non-`'static` lifetime (named or `'_`) inside the context type, because the
+stored context is `'static`. Step macros support only sized `T: Any` contexts,
+so `Harness<str>`, `Harness<[u8]>`, and trait-object contexts are rejected too.
+The parameter names `datatable` and `docstring` stay reserved for those
+arguments, and an extractor whose normalized name matches a step-pattern
+placeholder is rejected too, so rename it. An unused extractor may be written
+`_`, and several may appear in one step.
 
 A step may hold at most one exclusive harness borrow and no shared borrow
 alongside it. A signature that asks for more can never run successfully,
@@ -2411,29 +2411,33 @@ the contract.
 
 ### Troubleshooting a missing harness context
 
-A step that requests the harness context fails when its scenario did not run
-through a harness that supplies the requested context type and calls
+A step that requests the harness context fails when the scenario does not
+provide an owned `rstest_bdd_harness_context` fixture — for example, because it
+did not run through a harness that supplies the requested context type and calls
 `request.run(context)`. The generated wrapper reports:
 
 > Missing fixture 'rstest_bdd_harness_context' of type
 > 'Harness<'_, CountingContext>' for step function '…'
 
-The pre-validation requirement reports the same missing key in its list, with
-the same suggestion:
+Pre-validation reports the missing key and, under
+`Requested fixture information`, the same typed requirement:
 
 > Step '…' (defined at …) requires fixtures rstest_bdd_harness_context, but
-> the following are missing: rstest_bdd_harness_context. … Select a
-> harness-backed scenario so rstest_bdd_harness_context is inserted.
+> the following are missing: rstest_bdd_harness_context. Requested fixture
+> information: rstest_bdd_harness_context: Harness<'_, CountingContext>. …
+> Select a harness-backed scenario so rstest_bdd_harness_context is inserted.
 
 Both messages still name the reserved key, even when the step asked through
 `Harness<T>`, and both report the extractor type recorded for the parameter
-(`Harness<'_, T>`), so the message points back to the step's own signature. The
-usual fix is to bind the scenario to a harness that provides a context of the
-requested type and runs the scenario through `request.run(context)`. A scenario
-can instead bind an owned fixture of the requested type under the reserved key:
-the scenario inserts it under `rstest_bdd_harness_context`, and the generated
-wrapper borrows it. Using a harness adapter remains the recommended route.
-`docs/known-issues.md` tracks the wording as a residual.
+(`Harness<'_, T>`): the wrapper names it inline, and pre-validation pairs the
+key with it as `name: type`, so the message points back to the step's own
+signature. The usual fix is to bind the scenario to a harness that provides a
+context of the requested type and runs the scenario through
+`request.run(context)`. A scenario can instead bind an owned fixture of the
+requested type under the reserved key: the scenario inserts it under
+`rstest_bdd_harness_context`, and the generated wrapper borrows it. Using a
+harness adapter remains the recommended route. `docs/known-issues.md` tracks
+the wording as a residual.
 
 ### Where to read more
 

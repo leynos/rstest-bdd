@@ -126,7 +126,7 @@ truth for requirements, design rationale, process notes, and planning.
   `scripts/fixture_cache_inputs.py`, its JSON boundary in
   `scripts/fixture_cache_receipt_io.py`, and the failure/interrupt cleanup
   watcher in `scripts/receipt_cleanup.py`; see
-  [ADR-0038](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md).
+  [ADR-0034](adrs/adr-0034-invocation-scoped-fixture-cache-validation.md).
   Tests for these scripts live in [scripts/tests](../scripts/tests/).
 - [.markdownlint-cli2.jsonc](../.markdownlint-cli2.jsonc) configures Markdown
   linting.
@@ -144,8 +144,11 @@ truth for requirements, design rationale, process notes, and planning.
 The proofs sit outside the Cargo workspace: `make test`, `make lint`, and
 `make all` never compile them, and the Verus toolchain never replaces the
 workspace's stable channel. The [Makefile](../Makefile)'s `make lint` target
-does run the bridge script, so a divergence between the proof and the shipped
-kernel still fails a normal gate.
+runs the bridge check described below; it checks imports, the contract
+attribute, and the gated/shipped declaration pairs but does not run Verus, so a
+kernel-body change can invalidate the proof while the check still passes. Run
+`make verus` to validate the proofs, and `make verus-negative` for the seeded
+controls.
 
 - [verus/harness_borrow/](../verus/harness_borrow/) is the Verus proof tree for
   the harness-borrow compatibility kernel. `main.rs` is the proof root and

@@ -5,15 +5,25 @@
 //! absolute `--target-dir`. This module folds every spelling of the target
 //! directory that either can appear in a diagnostic to one token.
 
-use std::env;
+use std::ffi::OsString;
 
 use camino::Utf8Path;
 
 use super::NormalizerInput;
 
-pub(crate) fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
+/// Fold the injected target-directory value into `input`'s fixture paths.
+///
+/// `target_dir` is the environment value the test composition boundary read
+/// from `CARGO_TARGET_DIR`; pass `None` when it is unset or not Unicode. The
+/// value is a parameter rather than an ambient read so tests can exercise an
+/// absent value, a configured value, and a non-Unicode value through one
+/// boundary.
+pub(crate) fn normalize_target_dir(
+    input: NormalizerInput<'_>,
+    target_dir: Option<OsString>,
+) -> String {
     let text = input.as_ref();
-    env::var_os("CARGO_TARGET_DIR")
+    target_dir
         .and_then(|value| value.into_string().ok())
         .map_or_else(
             || text.to_owned(),
@@ -137,7 +147,7 @@ fn directory_spellings(target_dir: &str) -> Vec<String> {
                 spellings.push(format!("$WORKSPACE/{rest}"));
             }
         }
-        if !normalized.starts_with('/') && normalized.contains('/') {
+        if !normalized.starts_with('/') {
             spellings.push(format!("$WORKSPACE/{normalized}"));
         }
     }

@@ -14,10 +14,10 @@ It verifies that:
 * the proof root's `#[path]` names the production kernel under the repository
   root;
 * the kernel declares `first_harness_conflict` and carries the verified
-  contract attribute;
-* the `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))` declarations of
-  `HarnessAccess` and `BorrowConflict` agree on their derives, variants, and
-  fields.
+  contract attribute attached directly to it;
+* the top-level `cfg(verus_keep_ghost)` and `cfg(not(verus_keep_ghost))`
+  declarations of `HarnessAccess` and `BorrowConflict` agree on their derives,
+  variants, and fields.
 
 Usage
 -----
@@ -31,75 +31,24 @@ Exit codes
     A check failed; each failure is reported on standard error.
 """
 
-import dataclasses as dc
 import re
 import sys
 import typing as typ
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from verus_kernel_bridge_declarations import (
+    BridgeError,
+    DeclarationSet,
+    check_declaration_pair,
+    parse_declarations,
+    strip_comments,
+)
 
 PROOF_ROOT = Path("verus/harness_borrow/main.rs")
 KERNEL_PATH = Path(
     "crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/kernel.rs"
 )
-GATED = "cfg(verus_keep_ghost)"
-SHIPPED = "cfg(not(verus_keep_ghost))"
-
-
-class BridgeError(Exception):
-    """A single bridge or declaration mismatch."""
-
-
-@dc.dataclass(frozen=True, slots=True)
-class Declaration:
-    """One parsed type declaration: its derives, body, and kind."""
-
-    kind: str
-    name: str
-    derives: tuple[str, ...]
-    body: str
-
-
-def _skip_line_comment(text: str, index: int) -> int:
-    """Return the offset of the newline ending the line comment at `index`."""
-    newline = text.find("\n", index)
-    return len(text) if newline < 0 else newline
-
-
-def _comment_step(text: str, index: int, depth: int) -> tuple[int, int, bool]:
-    """
-    Classify one step of a comment-aware scan.
-
-    Returns
-    -------
-    tuple[int, int, bool]
-        Characters consumed, the new block depth, and whether the character is
-        source text to keep.
-    """
-    pair = text[index : index + 2]
-    if depth == 0 and pair == "//":
-        return _skip_line_comment(text, index) - index, 0, False
-    if pair == "/*":
-        return 2, depth + 1, False
-    if pair == "*/" and depth > 0:
-        return 2, depth - 1, False
-    if depth == 0:
-        return 1, depth, True
-    return 1, depth, False
-
-
-def _strip_comments(text: str) -> str:
-    """Remove line and nested block comments from Rust source."""
-    result: list[str] = []
-    depth = 0
-    index = 0
-    while index < len(text):
-        consumed, depth, keep = _comment_step(text, index, depth)
-        if keep:
-            result.append(text[index])
-        index += consumed
-    return "".join(result)
 
 
 def proof_module_path(root: Path) -> Path:
@@ -125,129 +74,13 @@ def proof_module_path(root: Path) -> Path:
     if not proof_root.is_file():
         msg = f"proof root does not exist: {PROOF_ROOT}"
         raise BridgeError(msg)
-    text = _strip_comments(proof_root.read_text(encoding="utf-8"))
+    text = strip_comments(proof_root.read_text(encoding="utf-8"))
     pattern = re.compile(r'#\[path\s*=\s*"([^"]+)"\]\s*\n\s*mod\s+kernel\s*;')
     match = pattern.search(text)
     if match is None:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
     return (proof_root.parent / match.group(1)).resolve()
-
-
-def _gated_block(text: str) -> str:
-    """Return the body of the kernel's `verus! { .. }` block."""
-    start = text.find("verus! {")
-    if start < 0:
-        msg = "kernel file has no verus! block"
-        raise BridgeError(msg)
-    depth = 0
-    for index in range(start, len(text)):
-        match text[index]:
-            case "{":
-                depth += 1
-            case "}":
-                depth -= 1
-                if depth == 0:
-                    return text[start + len("verus! {") : index]
-    msg = "kernel file's verus! block is not closed"
-    raise BridgeError(msg)
-
-
-def _items(text: str, *, gated: bool) -> list[Declaration]:
-    """Parse enum and struct declarations from one configuration branch."""
-    if gated:
-        target = _gated_block(text)
-        pattern = re.compile(
-            r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{(?P<body>[^}]*)\}",
-            flags=re.DOTALL,
-        )
-        matches = list(pattern.finditer(target))
-    else:
-        pattern = re.compile(
-            r"#\[cfg\(not\(verus_keep_ghost\)\)\]\s*"
-            r"(?P<derives>(?:#\[derive\([^)]*\)\]\s*)*)"
-            r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{(?P<body>[^}]*)\}",
-            flags=re.DOTALL,
-        )
-        matches = list(pattern.finditer(text))
-    declarations = []
-    for match in matches:
-        derives = tuple(
-            sorted(
-                part.strip()
-                for group in re.findall(
-                    r"#\[derive\(([^)]*)\)\]", match.group("derives")
-                )
-                for part in group.split(",")
-            )
-        )
-        body = " ".join(match.group("body").split())
-        declarations.append(
-            Declaration(match.group("kind"), match.group("name"), derives, body)
-        )
-    return declarations
-
-
-def parse_declarations(text: str) -> list[Declaration]:
-    """
-    Parse the type declarations selected by each configuration branch.
-
-    Parameters
-    ----------
-    text : str
-        Contents of the kernel file.
-
-    Returns
-    -------
-    list[Declaration]
-        The gated declarations followed by the shipped declarations.
-    """
-    active = _strip_comments(text)
-    return _items(active, gated=True) + _items(active, gated=False)
-
-
-def _declaration(declarations: list[Declaration], start: int, name: str) -> Declaration:
-    """Return the named declaration in one half of the parsed list."""
-    for declaration in declarations[start:]:
-        if declaration.name == name:
-            return declaration
-    msg = f"missing {name} declaration"
-    raise BridgeError(msg)
-
-
-def check_declaration_pair(declarations: list[Declaration], name: str) -> None:
-    """
-    Compare the gated and shipped declarations of one type.
-
-    Parameters
-    ----------
-    declarations : list[Declaration]
-        Parsed declarations from the kernel file.
-    name : str
-        Type name to compare.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the two branches disagree.
-    """
-    half = len(declarations) // 2
-    gated = _declaration(declarations[:half], 0, name)
-    shipped = _declaration(declarations[half:], 0, name)
-    gated_body = gated.body
-    shipped_body = shipped.body
-    if (gated.kind, gated.derives, gated_body) != (
-        shipped.kind,
-        shipped.derives,
-        shipped_body,
-    ):
-        msg = (
-            f"{name} declarations disagree between {GATED} and {SHIPPED}\n"
-            f"  gated:   {gated.kind} derives={gated.derives} body={gated_body}\n"
-            f"  shipped: {shipped.kind} derives={shipped.derives} body={shipped_body}"
-        )
-        raise BridgeError(msg)
 
 
 def _require_imported_kernel(root: Path) -> Path:
@@ -280,12 +113,89 @@ def _require_imported_kernel(root: Path) -> Path:
     return imported
 
 
+def _matching_open_bracket(text: str, close_index: int) -> int | None:
+    """Return the index of the `[` matching the `]` at `close_index`."""
+    depth = 0
+    for index in range(close_index, -1, -1):
+        match text[index]:
+            case "]":
+                depth += 1
+            case "[":
+                depth -= 1
+                if depth == 0:
+                    return index
+    return None
+
+
+def _attached_attributes(prefix: str) -> list[str]:
+    """
+    Return attribute blocks separated from the following item by whitespace.
+
+    Scanning backwards from `prefix` stops at the first non-whitespace token
+    that is not the closing bracket of another attached attribute, so an
+    attribute on an earlier item is never mistaken for one on the item.
+
+    Returns
+    -------
+    list[str]
+        The attached attribute blocks, nearest the item first.
+    """
+    attributes: list[str] = []
+    cursor = len(prefix)
+    while True:
+        while cursor > 0 and prefix[cursor - 1].isspace():
+            cursor -= 1
+        if cursor == 0 or prefix[cursor - 1] != "]":
+            break
+        open_bracket = _matching_open_bracket(prefix, cursor - 1)
+        if open_bracket is None or open_bracket == 0:
+            break
+        if prefix[open_bracket - 1] != "#":
+            break
+        attributes.append(prefix[open_bracket - 1 : cursor])
+        cursor = open_bracket - 1
+    return attributes
+
+
+def _split_first_argument(arguments: str) -> tuple[str, str] | None:
+    """Split `arguments` at the first top-level comma."""
+    depth = 0
+    for index, char in enumerate(arguments):
+        match char:
+            case "(" | "[" | "{":
+                depth += 1
+            case ")" | "]" | "}":
+                depth -= 1
+            case "," if depth == 0:
+                return arguments[:index].strip(), arguments[index + 1 :]
+    return None
+
+
+def _is_contract_attribute(attribute: str) -> bool:
+    """Return whether `attribute` applies `verus_spec` under `verus_keep_ghost`."""
+    compact = " ".join(attribute.split())
+    match = re.fullmatch(r"#\[\s*cfg_attr\s*\((.*)\)\s*\]", compact)
+    if match is None:
+        return False
+    split = _split_first_argument(match.group(1))
+    if split is None:
+        return False
+    predicate, applied = split
+    return (
+        predicate == "verus_keep_ghost"
+        and "verus_spec(" in applied
+        and "kernel_contract" in applied
+    )
+
+
 def _require_kernel_contract(text: str) -> None:
     """
     Check that the imported file declares the kernel and its contract.
 
-    The contract must be the `verus_spec` attribute attached to the function;
-    an occurrence in a comment elsewhere is not evidence that Verus checks the
+    The contract must be a `cfg_attr(verus_keep_ghost, verus_spec(..))`
+    attribute attached directly to `first_harness_conflict`. An occurrence in a
+    comment, on an intervening item, or behind a predicate such as `any()`
+    that never enables it is not evidence that Verus checks the
     postcondition.
 
     Parameters
@@ -298,15 +208,13 @@ def _require_kernel_contract(text: str) -> None:
     BridgeError
         Raised when the function or its attached contract attribute is absent.
     """
-    active = _strip_comments(text)
-    match = re.search(r"pub\s+fn\s+first_harness_conflict\b", active)
+    active = strip_comments(text)
+    match = re.search(r"\bpub\s+fn\s+first_harness_conflict\b", active)
     if match is None:
         msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
         raise BridgeError(msg)
-    window_start = max(0, match.start() - 512)
-    attribute = active.rfind("#[cfg_attr(", window_start, match.start())
-    attached = active[attribute : match.start()] if attribute >= 0 else ""
-    if "verus_spec(" not in attached or "kernel_contract" not in attached:
+    attached = _attached_attributes(active[: match.start()])
+    if not any(_is_contract_attribute(attribute) for attribute in attached):
         msg = (
             f"{KERNEL_PATH} does not attach the verified kernel contract "
             "(verus_spec) to first_harness_conflict"
@@ -329,7 +237,7 @@ def check_bridge(root: Path) -> None:
     imported = _require_imported_kernel(root)
     text = imported.read_text(encoding="utf-8")
     _require_kernel_contract(text)
-    declarations = parse_declarations(text)
+    declarations: DeclarationSet = parse_declarations(text)
     for name in ("HarnessAccess", "BorrowConflict"):
         check_declaration_pair(declarations, name)
 

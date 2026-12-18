@@ -29,9 +29,12 @@ fn classify_step_or_fixture_reports_pattern_in_error() {
         panic!("non-identifier patterns must error");
     };
     let msg = err.to_string();
-    assert!(msg.contains("unsupported parameter pattern"));
-    assert!(msg.contains("value"));
-    assert!(msg.contains("other"));
+    assert!(
+        msg.contains("unsupported parameter pattern"),
+        "unexpected diagnostic: {msg}"
+    );
+    assert!(msg.contains("value"), "unexpected diagnostic: {msg}");
+    assert!(msg.contains("other"), "unexpected diagnostic: {msg}");
 }
 
 #[test]
@@ -53,8 +56,16 @@ fn next_typed_argument_reports_pattern_in_error() {
     let Some(expected_start) = src.find("(a, b)") else {
         panic!("test input should contain tuple pattern");
     };
-    assert_eq!(err.span().start().line, 1);
-    assert_eq!(err.span().start().column, expected_start);
+    assert_eq!(
+        err.span().start().line,
+        1,
+        "the tuple pattern error should start on line 1: {msg}"
+    );
+    assert_eq!(
+        err.span().start().column,
+        expected_start,
+        "the tuple pattern error should start at the tuple pattern"
+    );
 }
 
 /// Helper to assert that `span_for_pattern` covers the expected region in source.
@@ -69,9 +80,21 @@ fn assert_span_covers_pattern(src: &str, expected_pattern: &str, pattern_descrip
     let Some(expected_start) = src.find(expected_pattern) else {
         panic!("test input should contain {pattern_description}");
     };
-    assert_eq!(span.start().line, 1);
-    assert_eq!(span.end().line, 1);
-    assert_eq!(span.start().column, expected_start);
+    assert_eq!(
+        span.start().line,
+        1,
+        "the span should start on line 1 for {pattern_description}"
+    );
+    assert_eq!(
+        span.end().line,
+        1,
+        "the span should end on line 1 for {pattern_description}"
+    );
+    assert_eq!(
+        span.start().column,
+        expected_start,
+        "the span should start at {expected_pattern:?}"
+    );
     assert!(
         span.end().column > span.start().column,
         "unexpected span end: {:?}",
@@ -101,8 +124,16 @@ fn span_for_pattern_points_to_full_destructuring_pattern() {
     let Some(pattern_start) = src.find("{ name }") else {
         panic!("test input should contain struct destructuring group");
     };
-    assert_eq!(err.span().start().line, 1);
-    assert_eq!(err.span().start().column, pattern_start);
+    assert_eq!(
+        err.span().start().line,
+        1,
+        "the struct pattern error should start on line 1"
+    );
+    assert_eq!(
+        err.span().start().column,
+        pattern_start,
+        "the struct pattern error should start at the pattern"
+    );
     assert!(
         err.span().end().column >= pattern_start + "{ name }".len(),
         "expected span to cover the destructuring group, got {:?}",

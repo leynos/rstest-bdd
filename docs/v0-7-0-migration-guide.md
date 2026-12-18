@@ -782,8 +782,8 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 - **Error:** `#[from(rstest_bdd_harness_context)]` cannot be combined with a
   harness extractor parameter.
   - **Fix:** keep one spelling. The extractor already binds the reserved key.
-- **Error:** a harness extractor is taken by value; write `Harness<T>` rather
-  than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than
+- **Error:** a harness extractor is taken by reference; write `Harness<T>`
+  rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than
   `&mut HarnessMut<T>`.
   - **Fix:** remove the reference from the parameter type.
 - **Error:** a harness extractor parameter cannot bind a step-argument
@@ -798,7 +798,7 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   - **Fix:** write `Harness<Ctx>` or `Harness<'_, Ctx>`; the wrapper borrows the
     context for the step's own scope.
 - **Error:** a harness extractor's context type must be `'static`; remove the
-  named lifetime `'a`.
+  lifetime `'a` or `'_`.
   - **Fix:** make the context type own its data, or remove the extractor and
     use a fixture that can borrow.
 - **Error:** a harness extractor's context type must be sized and `'static`;

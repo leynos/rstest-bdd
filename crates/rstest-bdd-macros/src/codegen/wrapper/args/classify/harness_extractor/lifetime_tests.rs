@@ -22,6 +22,7 @@ use super::{
 #[case("Harness<'a, Ctx<'a>>", "remove the lifetime")]
 #[case("Harness<Ctx<'a>>", "remove the lifetime")]
 #[case("Harness<Ctx<'_>>", "remove the lifetime")]
+#[case("Harness<(Ctx<'a>)>", "remove the lifetime")]
 #[case("Harness<(Ctx<'a>,)>", "remove the lifetime")]
 #[case("Harness<str>", "unsized")]
 #[case("Harness<[u8]>", "unsized")]
