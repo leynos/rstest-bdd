@@ -8,6 +8,7 @@ use std::io;
 use super::{
     UiFixtureCase,
     compile_fail_with_normalized_output,
+    function_normalizer,
     normalize_conditional_trait_help,
     ui_fixture,
 };
@@ -50,13 +51,15 @@ pub(super) fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
         "step_return_alias_error_not_display.rs",
         "step_return_direct_error_not_display.rs",
     ] {
+        let normalizers = [function_normalizer(normalize_conditional_trait_help)];
         compile_fail_with_normalized_output(
             ui_fixture(UiFixtureCase::from(fixture)),
-            &[normalize_conditional_trait_help],
+            &normalizers,
         )?;
     }
+    let normalizers = [function_normalizer(normalize_conditional_trait_help)];
     compile_fail_with_normalized_output(
         ui_fixture(UiFixtureCase::from("harness_extractor_foreign_type.rs")),
-        &[normalize_conditional_trait_help],
+        &normalizers,
     )
 }

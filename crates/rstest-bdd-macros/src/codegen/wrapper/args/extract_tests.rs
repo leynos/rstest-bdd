@@ -31,10 +31,16 @@ fn classify_step_or_fixture_reports_pattern_in_error() {
     let msg = err.to_string();
     assert!(
         msg.contains("unsupported parameter pattern"),
-        "unexpected diagnostic: {msg}"
+        "expected the unsupported-pattern diagnostic, got: {msg}"
     );
-    assert!(msg.contains("value"), "unexpected diagnostic: {msg}");
-    assert!(msg.contains("other"), "unexpected diagnostic: {msg}");
+    assert!(
+        msg.contains("value"),
+        "expected the tuple binding `value` in the diagnostic, got: {msg}"
+    );
+    assert!(
+        msg.contains("other"),
+        "expected the tuple binding `other` in the diagnostic, got: {msg}"
+    );
 }
 
 #[test]
@@ -48,10 +54,16 @@ fn next_typed_argument_reports_pattern_in_error() {
     let msg = err.to_string();
     assert!(
         msg.contains("unsupported parameter pattern"),
-        "unexpected: {msg}"
+        "expected the unsupported-pattern diagnostic, got: {msg}"
     );
-    assert!(msg.contains('a'), "unexpected: {msg}");
-    assert!(msg.contains('b'), "unexpected: {msg}");
+    assert!(
+        msg.contains('a'),
+        "expected the tuple binding `a` in the diagnostic, got: {msg}"
+    );
+    assert!(
+        msg.contains('b'),
+        "expected the tuple binding `b` in the diagnostic, got: {msg}"
+    );
 
     let Some(expected_start) = src.find("(a, b)") else {
         panic!("test input should contain tuple pattern");
@@ -170,6 +182,20 @@ fn only_param(source: &str) -> syn::PatType {
     false
 )]
 #[case("fn step(rstest_bdd_harness_context: &app::Harness<u32>) {}", false)]
+#[case("fn step(_rstest_bdd_harness_context: &app::Harness<u32>) {}", false)]
+#[case(
+    "fn step(_rstest_bdd_harness_context: &mut app::Harness<u32>) {}",
+    false
+)]
+#[case(
+    "fn step(_rstest_bdd_harness_context: &app::HarnessMut<u32>) {}",
+    false
+)]
+#[case(
+    "fn step(_rstest_bdd_harness_context: &mut app::HarnessMut<u32>) {}",
+    false
+)]
+#[case("fn step(__rstest_bdd_harness_context: &app::Harness<u32>) {}", true)]
 #[case("fn step(#[harness_context] cx: Harness<Ctx>) {}", true)]
 #[case(
     "fn step(#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>) {}",

@@ -11,6 +11,9 @@ use camino::Utf8Path;
 
 use super::NormalizerInput;
 
+/// The shared token every run-specific target-directory spelling folds to.
+const TARGET_TOKEN: &str = "$WORKSPACE/target";
+
 /// Fold the injected target-directory value into `input`'s fixture paths.
 ///
 /// `target_dir` is the environment value the test composition boundary read
@@ -22,12 +25,11 @@ pub(crate) fn normalize_target_dir(
     input: NormalizerInput<'_>,
     target_dir: Option<OsString>,
 ) -> String {
-    let text = input.as_ref();
     target_dir
         .and_then(|value| value.into_string().ok())
         .map_or_else(
-            || text.to_owned(),
-            |target_dir| normalize_dir_spelling(text, &target_dir),
+            || input.as_ref().to_owned(),
+            |target_dir| normalize_dir_spelling(input, &target_dir),
         )
 }
 
@@ -39,8 +41,9 @@ pub(crate) fn normalize_target_dir(
 /// `$WORKSPACE/target/llvm-cov-target/tests/trybuild/x` becomes
 /// `$WORKSPACE/target/tests/trybuild/x`. A run with no such boundary is left
 /// alone, so ordinary `$WORKSPACE/...` paths keep their spelling.
-fn collapse_workspace_targets(text: &str, token: &str) -> String {
+fn collapse_workspace_targets(text: NormalizerInput<'_>) -> String {
     const PREFIX: &str = "$WORKSPACE/";
+    let text = text.as_ref();
     let mut folded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(PREFIX) {
@@ -66,7 +69,7 @@ fn collapse_workspace_targets(text: &str, token: &str) -> String {
         });
         match (target, tests) {
             (Some(_), Some(tests)) if tests > 0 => {
-                folded.push_str(token);
+                folded.push_str(TARGET_TOKEN);
                 let tail: Vec<&str> = run.split('/').skip(tests).collect();
                 folded.push('/');
                 folded.push_str(&tail.join("/"));
@@ -97,13 +100,12 @@ fn collapse_workspace_targets(text: &str, token: &str) -> String {
 /// The staging tree is folded by shape first. The derived spellings are then
 /// replaced longest-first through a sentinel, so no candidate can match text
 /// another produced and a second pass is a no-op.
-pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
-    const TOKEN: &str = "$WORKSPACE/target";
+pub(crate) fn normalize_dir_spelling(input: NormalizerInput<'_>, target_dir: &str) -> String {
     const SENTINEL: char = '\u{0}';
-    let text = collapse_workspace_targets(text, TOKEN);
     let mut candidates = directory_spellings(target_dir);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
-    let mut rewritten = text.clone();
+    let mut rewritten = collapse_workspace_targets(input);
+    let mask = SENTINEL.to_string();
     // Fold every multi-segment spelling first. A bare `target` spelling (from
     // `CARGO_TARGET_DIR=./target`) would otherwise match the `target` inside
     // the shared `$WORKSPACE/target` token and double its `$WORKSPACE` prefix,
@@ -115,13 +117,94 @@ pub(crate) fn normalize_dir_spelling(text: &str, target_dir: &str) -> String {
         .unwrap_or(candidates.len());
     let (multi_segment, single_segment) = candidates.split_at(split);
     for candidate in multi_segment {
-        rewritten = rewritten.replace(candidate, &SENTINEL.to_string());
+        rewritten = replace_path_components(
+            NormalizerInput::from(rewritten.as_str()),
+            NormalizerInput::from(candidate.as_str()),
+            &mask,
+        );
     }
-    rewritten = rewritten.replace(TOKEN, &SENTINEL.to_string());
+    rewritten = replace_path_components(
+        NormalizerInput::from(rewritten.as_str()),
+        NormalizerInput::from(TARGET_TOKEN),
+        &mask,
+    );
     for candidate in single_segment {
-        rewritten = rewritten.replace(candidate, &SENTINEL.to_string());
+        rewritten = replace_path_components(
+            NormalizerInput::from(rewritten.as_str()),
+            NormalizerInput::from(candidate.as_str()),
+            &mask,
+        );
     }
-    rewritten.replace(SENTINEL, TOKEN)
+    rewritten.replace(SENTINEL, TARGET_TOKEN)
+}
+
+/// Replace `candidate` only where it occupies complete path components.
+///
+/// A raw replacement would let `target/t` match the start of `target/tests`
+/// and rewrite it to `targetests`. Checking the characters on either side
+/// keeps substitutions aligned to component boundaries.
+fn replace_path_components(
+    text: NormalizerInput<'_>,
+    candidate: NormalizerInput<'_>,
+    replacement: &str,
+) -> String {
+    let text = text.as_ref();
+    let candidate = candidate.as_ref();
+    if candidate.is_empty() {
+        return text.to_owned();
+    }
+    let mut rewritten = String::with_capacity(text.len());
+    let mut copied_until = 0;
+    let mut search_from = 0;
+    while let Some(rest) = text.get(search_from..) {
+        let Some(relative) = rest.find(candidate) else {
+            break;
+        };
+        let start = search_from + relative;
+        let end = start + candidate.len();
+        let before = text
+            .get(..start)
+            .and_then(|prefix| prefix.chars().next_back());
+        let after = text.get(end..).and_then(|suffix| suffix.chars().next());
+        if before.is_none_or(is_component_boundary_before)
+            && after.is_none_or(is_component_boundary_after)
+        {
+            if let Some(before_match) = text.get(copied_until..start) {
+                rewritten.push_str(before_match);
+            }
+            rewritten.push_str(replacement);
+            copied_until = end;
+            search_from = end;
+        } else {
+            search_from = start
+                + text
+                    .get(start..)
+                    .and_then(|rest| rest.chars().next())
+                    .map_or(1, char::len_utf8);
+        }
+    }
+    if let Some(tail) = text.get(copied_until..) {
+        rewritten.push_str(tail);
+    }
+    rewritten
+}
+
+/// Whether `character` may precede a complete path-component match.
+fn is_component_boundary_before(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '"' | '\'' | '`' | '(' | '[' | '{' | '<' | ':' | '=' | ',' | ';' | '/' | '\\'
+        )
+}
+
+/// Whether `character` may follow a complete path-component match.
+fn is_component_boundary_after(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ':' | ',' | ';' | '/' | '\\'
+        )
 }
 
 /// Every spelling of `target_dir` the renderer may produce.

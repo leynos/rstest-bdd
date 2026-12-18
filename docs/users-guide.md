@@ -2412,8 +2412,8 @@ the contract.
 ### Troubleshooting a missing harness context
 
 A step that requests the harness context fails when the scenario does not
-provide an owned `rstest_bdd_harness_context` fixture — for example, because it
-did not run through a harness that supplies the requested context type and calls
+provide an `rstest_bdd_harness_context` fixture — for example, because it did
+not run through a harness that supplies the requested context type and calls
 `request.run(context)`. The generated wrapper reports:
 
 > Missing fixture 'rstest_bdd_harness_context' of type

@@ -24,6 +24,7 @@ use super::{
         harness_extractor::{self, ParamLabel},
     },
     harness_borrow,
+    normalize_param_name,
 };
 
 /// Compute a best-effort span for a parameter pattern.
@@ -227,7 +228,9 @@ fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
         });
     let named_reserved = matches!(
         &*arg.pat,
-        syn::Pat::Ident(pattern) if pattern.ident == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE
+        syn::Pat::Ident(pattern)
+            if normalize_param_name(&pattern.ident.to_string())
+                == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE
     );
     has_marker || has_reserved_from || named_reserved
 }

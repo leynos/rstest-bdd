@@ -211,6 +211,27 @@ def test_shipped_drift_is_detected_beside_an_unrelated_gated_declaration(
         check_bridge(tmp_path)
 
 
+def test_shipped_drift_is_detected_beside_a_nested_namesake(
+    tmp_path: Path,
+) -> None:
+    """A nested namesake does not hide drift in the shipped top-level type."""
+    nested = (
+        "mod nested {\n"
+        "    #[derive(Clone, Copy, PartialEq, Eq)]\n"
+        "    pub struct BorrowConflict {\n"
+        "        pub request: usize,\n"
+        "        pub earlier: usize,\n"
+        "    }\n"
+        "}\n\n"
+    )
+    gated = GATED_TYPES.replace("verus! {\n\n", "verus! {\n\n" + nested)
+    shipped = SHIPPED_TYPES.replace("pub earlier: usize,", "pub earliest: usize,")
+    write_tree(tmp_path, preamble=gated + "\n" + shipped)
+
+    with pytest.raises(BridgeError, match="BorrowConflict declarations disagree"):
+        check_bridge(tmp_path)
+
+
 def test_disabled_contract_predicate_is_refused(tmp_path: Path) -> None:
     """A contract behind a predicate that never enables it is not verified."""
     body = KERNEL_BODY.replace(
