@@ -5,20 +5,24 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: COMPLETE — implementation finished on 2026-12-09 and the local gates
-passed on the rebased candidate on 2026-12-10; `make test` is delegated to
-hosted CI under the recorded queue deviation. Hosted verification and the merge
-are tracked on pull request #886. The user approved this plan for
-implementation on 2026-12-07. The decisions that required approval (D1, D6, D7,
-D11, D20, D23, and D25) were accepted as recommended on 2026-12-06; each
-carries an "Accepted" note in the Decision log.
+Status: COMPLETE — implementation finished on 2026-12-09; the fifth rebased
+candidate passed the local format, typecheck, lint, proof, bridge, and
+CodeScene gates on 2026-12-18, while `make test` was stopped at the tool's
+two-hour background limit after the first three of seven nested-preparation
+tests passed. Hosted CI, which runs the full suite without the local
+compile-admission queue, remains the recorded verification for `make test`.
+Hosted verification and the merge are tracked on pull request #886. The user
+approved this plan for implementation on 2026-12-07. The decisions that
+required approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as
+recommended on 2026-12-06; each carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
 `d170154dbfb81804b3832fd1f18bd2640bd32ae2` on 2026-12-07, to
 `05b913f5367b13d1a723e79ea4aa56e48094c33b` on 2026-12-09, to
-`21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10, and to
-`eec8a919c9884576f2dd1a0c3cbd8e24e8975335` on 2026-12-10 after four further
+`21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10, to
+`eec8a919c9884576f2dd1a0c3cbd8e24e8975335` on 2026-12-10, and to
+`9eceb8d0eab2f3eeec61e883a313c6a0597858f1` on 2026-12-18 after five further
 main pull requests (see Progress). The estate prover infrastructure was
 surveyed at `leynos/rust-prover-tools` `4d0c6d45`, `leynos/whitaker` `c0336f10`,
 `leynos/ortho-config` `fb7620d4`, `leynos/netsuke` `95267a9a`, and
@@ -827,8 +831,27 @@ Budgets, with the survey that justifies them in `Context and orientation`
     scenario emission, this item's ADR is renumbered from ADR-0039 to
     ADR-0040 and all paths, labels, links, and `docs/contents.md` entries are
     updated; ADR-0007's amendment and this ExecPlan follow the new number.
-    Review-repair changes were replayed with the new base; the rebased tree
-    awaits full gates.
+    Review-repair changes were replayed with the new base. `d061a654a` moved
+    `StepError` into `step_failure.rs` with a crate-root re-export, restoring
+    `crates/rstest-bdd/src/lib.rs` from 401 to 274 lines after `main`'s
+    `CallableScenarioExample` addition; `6f4f6b7f7` rewrote the bridge
+    declaration brace scan as a `match` to clear the df12 lint. On
+    `6f4f6b7f7` (tree unchanged at the end of each run), `make check-fmt`,
+    `make lint`, `make verus` (43 verified, 0 errors), `make verus-negative`
+    (N0–N5 each matched), `make verus-trust-audit` (0 trusted items),
+    `make test-workflow-contracts` (527 passed with `FORCE_COLOR` unset; the
+    ambient value inserted ANSI escapes into pylint's expected diagnostic),
+    and `cs delta 9eceb8d0e HEAD` (no findings, exit 0) passed. On the parent
+    `d061a654a`, `make typecheck` passed; that revision differs from
+    `6f4f6b7f7` only in the Python bridge declaration scan Cargo does not
+    compile. `make test DEEP_QUEUE_PREPARE=1` was stopped by the two-hour
+    background tool limit after the local build and nextest compilation
+    finished and three of seven nested-preparation tests passed
+    (`cargo-bdd::cli`, `rstest-bdd::feature_rebuild_invalidation`, and
+    `rstest-bdd::prelude_fixture`); the trybuild preparation had been waiting
+    485 seconds under compile admission when the limit terminated it. Hosted
+    CI runs the full suite on unqueued runners and is the recorded
+    verification for `make test`.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1708,9 +1731,11 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   `make verus-negative` matches the registered region for N0-N5; and
   `make verus-trust-audit` reports zero trusted items.
 - O19 (production bridge): `scripts/check_verus_kernel_bridge.py` exits 0 on
-  the tree. Its six pytest cases cover a renamed `#[path]`, a missing symbol, a
-  missing contract attribute, and a one-token divergence; the bridge and
-  Makefile contract files together pass 15 tests.
+  the tree. Its 13 pytest cases cover a missing or renamed `#[path]`, a missing
+  symbol, a missing, commented, disabled-predicate, or intervening-function
+  contract attribute, a one-token divergence, and unrelated or nested
+  declarations; the bridge and Makefile contract files together pass 24 tests
+  (13 + 11).
 - O20 (kernel against real cells): E1's 3,280-sequence real-`RefCell`
   differential and P2's generated sequences.
 - Gates and delivery: on 2026-12-10, after the rebase onto `21657c46`,
@@ -1751,6 +1776,26 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   hosted CI under the queue deviation recorded above. This run followed the
   CodeScene repairs and the `extract.rs` test split; the only post-gate change
   is this record, and the Markdown gates were re-run over it.
+- Gates after the fifth rebase: on 2026-12-18, on the rebased candidate at
+  revision `6f4f6b7f7f115f2da8d4da590e48b5fdc95250d2` (tree unchanged at the
+  end of each run), `make check-fmt`, `make lint` (Clippy, rustdoc, the
+  Whitaker suite, the Python linters, and the eight repository script checks),
+  `make verus` (43 verified, 0 errors), `make verus-negative` (N0–N5 each
+  matched), `make verus-trust-audit` (0 trusted items),
+  `make test-workflow-contracts` (527 passed with `FORCE_COLOR` unset; the
+  ambient value inserted ANSI escapes into pylint's expected diagnostic), and
+  `cs delta 9eceb8d0e HEAD` (no findings) passed. On the parent `d061a654a`,
+  `make typecheck` passed; that revision differs from `6f4f6b7f7` only in the
+  Python bridge declaration scan Cargo does not compile.
+  `make test DEEP_QUEUE_PREPARE=1` was stopped by the two-hour background tool
+  limit after the local build and nextest compilation finished and three of
+  seven nested-preparation tests passed (`cargo-bdd::cli`,
+  `rstest-bdd::feature_rebuild_invalidation`, and
+  `rstest-bdd::prelude_fixture`); the trybuild preparation had been waiting 485
+  seconds under compile admission when the limit terminated it. Hosted CI runs
+  the full suite on unqueued runners and is the recorded verification for
+  `make test`; this Outcomes record and the Markdown gates follow as the only
+  post-gate change.
 
 ### Mutation evidence
 
@@ -4066,3 +4111,9 @@ Scripts: `scripts/check_verus_kernel_bridge.py` (under `make lint`),
   is identical throughout and the overlapping documentation guides carry both
   sides' changes. The branch has no dependency or code interaction with the new
   gated harness test-support modules; `uv lock --check` passes.
+- 2026-12-18: fifth rebase onto `main` `9eceb8d0e` (#1089 callable scenario
+  emission with ADR-0039, #1113 dependabot schedule). Renumbered this branch's
+  ADR to ADR-0040, resolved the contents and trybuild catalogue conflicts, and
+  applied the unresolved review repairs. Local gates passed on `6f4f6b7f7`; the
+  two-hour background limit stopped `make test` after three of seven
+  nested-preparation tests passed, leaving the full suite to hosted CI.
