@@ -217,7 +217,7 @@ def test_shipped_drift_is_detected_beside_a_nested_namesake(
     """A nested namesake does not hide drift in the shipped top-level type."""
     nested = (
         "mod nested {\n"
-        "    #[derive(Clone, Copy, PartialEq, Eq)]\n"
+        "    #[derive(Clone, Copy)]\n"
         "    pub struct BorrowConflict {\n"
         "        pub request: usize,\n"
         "        pub earlier: usize,\n"
