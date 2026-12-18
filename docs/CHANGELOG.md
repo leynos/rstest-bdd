@@ -94,7 +94,7 @@
   `TestAttribute`, and their canonical values are unchanged: adapters still
   describe `rstest::rstest`, and the macro substitutes the consumer's resolved
   root when it emits the attribute. See ADR-0031.
-- Added typed harness-context extractors (roadmap 12.2.1, ADR-0039).
+- Added typed harness-context extractors (roadmap 12.2.1, ADR-0040).
   `Harness<'a, T>` and `HarnessMut<'a, T>` are shared and exclusive views over
   the scenario harness context, re-exported from the crate root and from
   `rstest_bdd::prelude`. A step parameter typed `Harness<T>` or `HarnessMut<T>`

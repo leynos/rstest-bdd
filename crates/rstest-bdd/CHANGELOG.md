@@ -15,7 +15,7 @@
   back into ordinary fixture injection. The `#[harness_context]` marker, the
   parameter-named spelling, and `#[from(rstest_bdd_harness_context)]` keep
   compiling unchanged. See
-  [ADR-0039](../../docs/adrs/adr-0039-typed-harness-context-extractors.md).
+  [ADR-0040](../../docs/adrs/adr-0040-typed-harness-context-extractors.md).
 - The step macros now classify typed harness-context extractors before
   `#[step_args]` and before the placeholder short-circuit, admit `_` only for
   an extractor parameter, and insert `'_` when the outer extractor lifetime is

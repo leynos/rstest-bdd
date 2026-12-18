@@ -241,7 +241,7 @@
 [adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
 [adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
 [adr-0039]: adrs/adr-0039-callable-scenario-emission.md
-[adr-0040]: adrs/adr-0039-typed-harness-context-extractors.md
+[adr-0040]: adrs/adr-0040-typed-harness-context-extractors.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

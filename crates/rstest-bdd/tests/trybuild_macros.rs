@@ -76,6 +76,7 @@ fn ui_fixture(case: impl Into<UiFixtureCase>) -> Utf8PathBuf {
     let case_str: &str = case.as_ref();
     staging::ui_fixture(case_str)
 }
+
 /// Queue the tracking fixture last so its dep-info remains available for the
 /// post-trybuild assertion.
 fn run_feature_tracking_test(t: &trybuild::TestCases) {
