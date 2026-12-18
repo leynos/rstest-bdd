@@ -5,10 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS — implementation complete, hosted CI green on `75ea64c64`,
-and CodeRabbit pre-merge findings addressed; final commit gates, push, and
-merge remain. The latest repair addresses the Compile-Time / UI warning from the
-`dab5fdcd3` walkthrough.
+Status: IN PROGRESS — implementation complete, CodeRabbit pre-merge findings
+addressed, and hosted CodeScene, Gecko, MSRV, and `changes` green on candidate
+`457ba2ade`; the compile-pass trybuild fixture is pending its final push, the
+remaining hosted lanes, and merge.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -123,6 +123,14 @@ documentation budget carries proportional contingency.
   enforced `documentation_examples` regions.
 
 ## Progress
+
+- [x] (2026-12-18 04:28Z) Added the compile-pass trybuild fixture
+  `scenario_callable_emission.rs` (a `#[scenario(..., attributes = [])]` that
+  `main` calls), as the CodeRabbit Compile-Time / Ui detail suggested. It is
+  registered in `run_passing_macro_tests` and `runner::step_macros_compile`
+  passed all queued fixtures including this one (1 passed, 61 filtered out,
+  792.95s; log `/tmp/trybuild-step-macros-r2.out`). Next: rerun the local
+  gates, push, and watch the hosted lanes.
 
 - [x] (2026-12-18 03:45Z) Addressed the `dab5fdcd3` CodeRabbit pre-merge rows
   and the CodeScene findings. The duplicate `attributes` error now anchors on
@@ -538,11 +546,13 @@ generated callable once and passes, and the fallible integration test
 reaches the caller unchanged. Focused macro, server, trybuild, and codegen
 suites pass.
 
-Hosted CI is green on head `390aa2dfd` across the required lanes:
+Earlier hosted CI was green on head `390aa2dfd` across the required lanes:
 `build-test (linux, default features)`, both Windows `build-test` lanes,
 `published-gpui`, `lint`, both MSRV lanes, `changes`, CodeScene, and Gecko. The
 earlier Windows blocker was the upstream `cargo-quickinstall` `sccache` 404,
-fixed on `main` by `6fa88ea1d` and picked up by the rebase.
+fixed on `main` by `6fa88ea1d` and picked up by the rebase. On candidate
+`457ba2ade`, CodeScene, Gecko, both MSRV lanes, and `changes` pass; the
+remaining hosted lanes await the final push.
 
 Locally on the same code, `make check-fmt`, `make lint`, and `make typecheck`
 exit 0 (logs `/tmp/check-fmt-978-r9.out`, `/tmp/lint-978-r8.out`, and
