@@ -1083,16 +1083,17 @@ The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
 `PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and
 repeated in CI; the toolchain is the same nightly the repository installs for
 rustfmt. The gate refuses to run when the installed tool's version differs from
-the pin, so a tool upgrade cannot silently rewrite the surface. The published
-comparison needs registry access; the Python gate sets
-`CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only. Its
-published comparison writes to a selection-keyed target directory outside the
-workspace: an absolute `XDG_CACHE_HOME` whose complete published target leaf
-resolves outside the workspace is used when present, otherwise the user's home
-cache is used, and a relative, in-workspace, or symlinked-into-workspace
-candidate is ignored or refused. If neither yields a cache target outside the
-workspace, the gate reports an actionable error and exits `2` rather than
-handing Cargo an in-workspace build root.
+the pin, so a tool upgrade cannot silently rewrite the surface. The
+working-tree listing builds rustdoc JSON in Cargo's target and cache
+directories; the published comparison needs registry access and writes its
+selection-keyed target directory outside the workspace. The Python gate sets
+`CARGO_NET_OFFLINE=false` for all of its `cargo public-api` children only. An
+absolute `XDG_CACHE_HOME` whose complete published target leaf resolves outside
+the workspace is used when present, otherwise the user's home cache is used,
+and a relative, in-workspace, or symlinked-into-workspace candidate is ignored
+or refused. If neither yields a cache target outside the workspace, the gate
+reports an actionable error and exits `2` rather than handing Cargo an
+in-workspace build root.
 
 Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
 seconds by default, overridden by `--timeout`, which must be a positive finite
@@ -1147,20 +1148,24 @@ home directory explicitly; `check_public_api` captures them at the CLI edge.
 `public_api_invocation` builds each fixed `cargo public-api` argv and resolves
 the published target directory through the injected cache environment.
 `public_api_commands` owns the command boundary, including the pinned
-tool-version check and the `CARGO_NET_OFFLINE=false` override for its own
-children. `public_api_inputs` obtains the generated listing and the published
-comparison; `fetch_published_comparison` is the explicit registry-and-cache
-step, returning a structured comparison or failure. `public_api_configuration`
-validates each TOML document, including explicit SemVer 2.0.0 with ASCII digits.
-`public_api_gate` separates `record_surface`, the command that rewrites a
-recording, from `check_surface`, the query that writes no repository file, and
-combines per-surface outcomes. `public_api_outcome` holds the exit codes,
-`GateOutcome`, and the structured reports the decisions return.
-`public_api_report` renders those reports into operator messages.
-`public_api_surface` compares listings and parses the published-release diff.
-`public_api_write` performs the atomic recording write. `cyclopts` is a
-`python-tools` dependency loaded only when `check_public_api` runs as a script,
-so the in-process tests do not instrument it in the coverage measurement.
+tool-version check and the `CARGO_NET_OFFLINE=false` override for every gate
+child; the listing builds rustdoc JSON in Cargo's target and cache directories,
+and the published diff may reach the registry and write its cache.
+`public_api_inputs` obtains the generated listing and the published comparison;
+`generate_listing` and `fetch_published_comparison` are the explicit effectful
+steps, with `fetch_published_comparison` returning a structured comparison or
+failure. `public_api_configuration` validates each TOML document, including
+explicit SemVer 2.0.0 with ASCII digits. `public_api_gate` separates
+`record_surface`, the command that rewrites a recording, from `check_surface`,
+which acquires the effectful inputs, and from `decide_surface`, the read-only
+decision over those inputs and the recording; it also combines per-surface
+outcomes. `public_api_outcome` holds the exit codes, `GateOutcome`, and the
+structured reports the decisions return. `public_api_report` renders those
+reports into operator messages. `public_api_surface` compares listings and
+parses the published-release diff. `public_api_write` performs the atomic
+recording write. `cyclopts` is a `python-tools` dependency loaded only when
+`check_public_api` runs as a script, so the in-process tests do not instrument
+it in the coverage measurement.
 
 The gate's tests split by what they need.
 `scripts/tests/test_check_public_api.py` drives the script through `main` in
@@ -1174,31 +1179,33 @@ a stalled child and the descendant holding its captured pipes are ended within
 a bounded time and reported, on both POSIX and Windows. Its stand-in is a
 Python program behind a `.cmd` or `sh` launcher, so it runs on every platform.
 `scripts/tests/test_public_api_gate.py` drives recording, checking, and
-combination over replaced input seams, and calls the check path twice over an
-unchanged recording to assert that every file under the temporary directory is
-untouched; `public_api_gate_seams.py` supplies those shared seam helpers.
-`scripts/tests/test_public_api_inputs.py` and `test_public_api_report.py` cover
-the structured input failures and their rendering, while
-`test_check_public_api_main.py` covers option resolution and stream selection.
-`scripts/tests/test_public_api_bounded_logic.py` states the POSIX termination
-rules against a recorded operating system and an injected clock on every
-platform, `scripts/tests/test_public_api_bounded_windows.py` covers the Windows
-platform dispatch, injected-clock deadline, reader wait, and abandonment rules,
-and `scripts/tests/test_public_api_win32.py`, `test_public_api_windows.py`, and
-`test_public_api_windows_start.py` drive the kernel32 bindings and Job Object
-lifecycle against stand-ins and an injected clock on every platform.
-`scripts/tests/test_public_api_cache.py` passes the cache environment and home
-directory directly to check the published build directory stays outside the
-workspace, and `scripts/tests/test_public_api_cargo_stand_in.py` pins both
-launcher formats and runs the stand-in from a directory holding shell-expansion
-characters. `scripts/tests/test_public_api_bounded.py` proves the POSIX rules
-against real process groups: a timed-out or interrupted run ends the whole
-tree, including a descendant holding the captured pipes open, and a tree that
-cannot be confirmed gone is reported rather than waited for. That module is
-listed in `POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left
-uncollected rather than skipped where process groups do not exist; a skipped
-module's lines still count as uncovered, which would pull a platform's coverage
-figure down by the size of the module.
+combination over replaced input seams, checks that the effectful orchestration
+passes acquired inputs to `decide_surface`, and calls `decide_surface` twice
+with pre-acquired inputs and an unchanged recording to assert that every file
+under the temporary directory is untouched; `public_api_gate_seams.py` supplies
+those shared seam helpers. `scripts/tests/test_public_api_inputs.py` and
+`test_public_api_report.py` cover the structured input failures and their
+rendering, while `test_check_public_api_main.py` covers option resolution and
+stream selection. `scripts/tests/test_public_api_bounded_logic.py` states the
+POSIX termination rules against a recorded operating system and an injected
+clock on every platform, `scripts/tests/test_public_api_bounded_windows.py`
+covers the Windows platform dispatch, injected-clock deadline, reader wait, and
+abandonment rules, and `scripts/tests/test_public_api_win32.py`,
+`test_public_api_windows.py`, and `test_public_api_windows_start.py` drive the
+kernel32 bindings and Job Object lifecycle against stand-ins and an injected
+clock on every platform. `scripts/tests/test_public_api_cache.py` passes the
+cache environment and home directory directly to check the published build
+directory stays outside the workspace, and
+`scripts/tests/test_public_api_cargo_stand_in.py` pins both launcher formats
+and runs the stand-in from a directory holding shell-expansion characters.
+`scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
+process groups: a timed-out or interrupted run ends the whole tree, including a
+descendant holding the captured pipes open, and a tree that cannot be confirmed
+gone is reported rather than waited for. That module is listed in
+`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
+rather than skipped where process groups do not exist; a skipped module's lines
+still count as uncovered, which would pull a platform's coverage figure down by
+the size of the module.
 
 ## Staging fixtures for trybuild tests
 

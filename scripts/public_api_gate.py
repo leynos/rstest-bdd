@@ -1,34 +1,14 @@
 #!/usr/bin/env python3
-"""
-Orchestrate the recorded `rstest-bdd` public-API gate.
+"""Orchestrate the recorded `rstest-bdd` public-API gate.
 
-The gate has three inputs: the generated surface, the reviewed recording, and
-the diff against the last published release. This module turns them into
-structured outcomes and exit statuses; :mod:`public_api_report` renders those
-outcomes into messages for the operator. The recording write is the only
-operation allowed to change repository files, and it lives in
-:func:`record_surface`.
-
-The subprocess boundary lives in :mod:`public_api_commands`, the comparison in
-:mod:`public_api_surface`, input acquisition in :mod:`public_api_inputs`, and
-the command-line entry point in :mod:`check_public_api`. The published
-comparison is fetched through the explicit
-:func:`public_api_inputs.fetch_published_comparison` step, which is the one
-place a check may reach the registry and write the published cache.
-
-Exit statuses
--------------
-0
-    The surface matches the recording and the published comparison ran.
-1
-    The surface differs from the recording and every published comparison
-    succeeded: an unrecorded API decision.
-2
-    The gate could not run: bad configuration, a wrong tool version, a
-    missing recording, an empty listing, a failed listing, or a failed
-    published comparison. A surface difference together with a failed
-    published comparison also exits 2, so a registry or tool failure is never
-    reported as an unrecorded decision.
+The gate turns a generated surface, a reviewed recording, and a published
+comparison into structured outcomes; :mod:`public_api_report` renders them for
+the operator. `record_surface` is the only recording command, `check_surface`
+acquires the effectful Cargo inputs, and `decide_surface` decides from
+pre-acquired inputs without writing a file. Exit statuses are 0 on a matching
+surface with a successful published comparison, 1 on an unrecorded difference,
+and 2 on a gate error (including a difference when the published comparison
+also fails).
 """
 
 import functools
@@ -225,6 +205,40 @@ def _with_filesystem_guard(
         )
 
 
+def decide_surface(
+    subject: GateSubject,
+    generated: str,
+    published: PublishedComparison,
+) -> GateOutcome:
+    """
+    Decide one surface outcome from pre-acquired inputs and its recording.
+
+    This is the read-only decision step: it reads *subject.recorded_path* when
+    present and writes no file. The effectful Cargo operations happen earlier
+    in [`check_surface`].
+
+    Parameters
+    ----------
+    subject : GateSubject
+        The configuration and recorded path to decide against.
+    generated : str
+        The working-tree listing already produced by `generate_listing`.
+    published : PublishedComparison
+        The already fetched published delta or its structured failure.
+
+    Returns
+    -------
+    GateOutcome
+        The structured outcome for this surface.
+    """
+    if empty_listing(generated):
+        return GateOutcome(EXIT_GATE_ERROR, (EmptyListing(),))
+    return _with_filesystem_guard(
+        subject,
+        lambda: _check(subject, generated, published),
+    )
+
+
 def record_surface(
     invocation: PublicApiInvocation,
     recorded_path: Path,
@@ -265,9 +279,11 @@ def check_surface(
     """
     Check one generated surface against its recording and published delta.
 
-    The published comparison is fetched through `fetch_published_comparison`,
-    the gate's network and cache step; this function writes no repository
-    file.
+    This is the effectful orchestration step: it checks the tool version,
+    generates the working-tree listing, and fetches the published comparison
+    before passing the acquired inputs to [`decide_surface`], the read-only
+    decision. Both Cargo commands may write build or cache state; the
+    published comparison is the registry and published-cache step.
 
     Parameters
     ----------
@@ -290,10 +306,7 @@ def check_surface(
         return generated
     subject = GateSubject(invocation.configuration, recorded_path)
     published = fetch_published_comparison(invocation, cache)
-    return _with_filesystem_guard(
-        subject,
-        lambda: _check(subject, generated, published),
-    )
+    return decide_surface(subject, generated, published)
 
 
 def _combine(outcomes: list[GateOutcome]) -> GateOutcome:

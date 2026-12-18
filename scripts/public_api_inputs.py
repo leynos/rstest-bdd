@@ -1,9 +1,10 @@
 """Produce the working-tree and published inputs the public-API gate compares.
 
-The generated listing is produced by the pinned tool in the working tree. The
-published comparison is the gate's one step that may reach the registry and
-write the published cache: :func:`fetch_published_comparison` runs the tool's
-``diff`` subcommand with ``CARGO_NET_OFFLINE=false`` and returns a structured
+The generated listing is produced by the pinned tool in the working tree, which
+builds rustdoc JSON under Cargo's target and cache directories. The published
+comparison is the gate's one step that may reach the registry and write the
+published cache: :func:`fetch_published_comparison` runs the tool's ``diff``
+subcommand with ``CARGO_NET_OFFLINE=false`` and returns a structured
 :class:`public_api_outcome.PublishedComparison` carrying either the parsed delta
 or its failure. Neither function decides a gate status or writes a recording.
 """

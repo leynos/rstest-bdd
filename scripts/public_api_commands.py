@@ -11,9 +11,10 @@ lives in :mod:`public_api_surface`, bounded execution in
 :mod:`public_api_bounded`, and the entry point in :mod:`check_public_api`.
 
 The repository's Cargo configuration sets `CARGO_NET_OFFLINE` for every process
-a test starts. The published-release diff is the one check that must download a
-crate from the registry, so this boundary sets `CARGO_NET_OFFLINE=false` for its
-own children only; no other gate inherits the override.
+a test starts. The published-release diff may need to download a crate from the
+registry, so this boundary sets `CARGO_NET_OFFLINE=false` for all of the gate's
+children; the listing also builds rustdoc JSON in Cargo's target and cache
+directories. No process outside the gate's children inherits the override.
 """
 
 import dataclasses

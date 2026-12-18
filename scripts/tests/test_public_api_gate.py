@@ -2,9 +2,9 @@
 
 The process-level tests drive the whole script as a child, so coverage never
 sees the orchestration lines. These tests call `record_surface`, `check_surface`,
-`record_gates`, and `check_gates` in this process with the subprocess seams
-replaced, so the recorded, unrecorded, gate-error, and multi-surface paths are
-exercised without running Cargo.
+`decide_surface`, `record_gates`, and `check_gates` in this process with the
+subprocess seams replaced, so the recorded, unrecorded, gate-error, and
+multi-surface paths are exercised without running Cargo.
 """
 
 import typing as typ
@@ -12,10 +12,10 @@ from unittest import mock
 
 import public_api_gate as gate
 import public_api_inputs as inputs
-from public_api_cache import CacheEnvironment
 from public_api_commands import CommandError, ToolVersionError
 from public_api_gate_seams import (
     CACHE,
+    DIFF_CLEAN,
     LISTING,
     check,
     invocation,
@@ -30,14 +30,17 @@ from public_api_outcome import (
     EmptyListing,
     FilesystemFailure,
     GateOutcome,
+    GateSubject,
     MatchingSurface,
     MissingRecording,
     PublishedCommandFailure,
+    PublishedComparison,
     PublishedComparisonFailed,
     RecordedSurface,
     ReplacedRecording,
     ToolVersionFailure,
 )
+from public_api_surface import parse_published_diff
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -290,25 +293,59 @@ def _tree_snapshot(root: Path) -> dict[Path, tuple[str, bytes, int]]:
     return snapshot
 
 
-def test_checking_twice_writes_nothing(tmp_path: Path) -> None:
-    """Repeated checks with an unchanged recording leave every file untouched."""
+def test_read_only_decision_twice_writes_nothing(tmp_path: Path) -> None:
+    """Repeated read-only decisions with unchanged recording write no file."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     recorded = record(workspace, LISTING)
+    subject = GateSubject(invocation(workspace).configuration, recorded)
+    published = PublishedComparison(diff=parse_published_diff(DIFF_CLEAN))
     snapshot = _tree_snapshot(tmp_path)
-    cache = CacheEnvironment(
-        environment={"XDG_CACHE_HOME": str(tmp_path / "cache")},
-        home=None,
-    )
-    with stub():
-        for _ in range(2):
-            outcome = gate.check_surface(
-                invocation(workspace),
-                recorded,
-                tool_version="0",
-                cache=cache,
-            )
-            assert outcome.exit_code == EXIT_OK, "the unchanged check must pass"
+    for _ in range(2):
+        outcome = gate.decide_surface(subject, LISTING, published)
+        assert outcome.exit_code == EXIT_OK, "the unchanged decision must pass"
+        assert isinstance(outcome.reports[0], MatchingSurface), (
+            "the decision must report a matching surface"
+        )
     assert _tree_snapshot(tmp_path) == snapshot, (
-        "the query must write no file outside the recording"
+        "the read-only decision must write no file"
+    )
+
+
+def test_check_surface_passes_acquired_inputs_to_the_decision(
+    tmp_path: Path,
+) -> None:
+    """The effectful check path hands pre-acquired inputs to the decision."""
+    recorded = record(tmp_path, LISTING)
+    expected = GateOutcome(EXIT_OK, ())
+    seen: list[tuple[GateSubject, str, PublishedComparison]] = []
+
+    def decide(
+        subject: GateSubject,
+        generated: str,
+        published: PublishedComparison,
+    ) -> GateOutcome:
+        """Record the inputs the decision receives."""
+        seen.append((subject, generated, published))
+        return expected
+
+    with stub(), mock.patch.object(gate, "decide_surface", decide):
+        outcome = gate.check_surface(
+            invocation(tmp_path),
+            recorded,
+            tool_version="0",
+            cache=CACHE,
+        )
+    assert outcome is expected, "check_surface must return the decision outcome"
+    assert len(seen) == 1, "the decision must run once"
+    subject, generated, published = seen[0]
+    assert subject.configuration == invocation(tmp_path).configuration, (
+        "the decision must receive the configured subject"
+    )
+    assert subject.recorded_path == recorded, (
+        "the decision must receive the recorded path"
+    )
+    assert generated == LISTING, "the decision must receive the generated listing"
+    assert published.diff is not None, (
+        "the decision must receive the parsed published comparison"
     )

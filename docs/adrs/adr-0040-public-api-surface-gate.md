@@ -107,19 +107,23 @@ gate error. It takes the repository's established fixed argv lists, as
 `scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
 dependency for the gate.
 
-The decision path separates `record_surface`, the command that rewrites a
-recording, from `check_surface`, the query. `check_surface` writes no
-repository file; its one external effect is the explicit
-`fetch_published_comparison` step, whose result carries either the parsed delta
-or a structured command or parse failure. That step is the reviewed network and
-cache exception for a check: it may reach the registry and write the published
-cache. `PublicApiInvocation` builds `diff_argv` as a pure argv builder, with
-the target directory resolved first through `public_api_cache.cache_base` and a
-`CacheEnvironment` captured only at the CLI edge. `ReapBounds` in
-`public_api_timeout` carries the monotonic clock and sleep used by
-`public_api_bounded` and `public_api_windows`, so expiry and polling are
-deterministic in tests. Structured outcomes are rendered by `public_api_report`
-at the CLI edge rather than inside the decisions that produce them.
+The gate separates commands, effectful input acquisition, and the read-only
+decision. `record_surface` is the command that rewrites a recording.
+`check_surface` acquires its inputs through named steps: `generate_listing`
+checks the tool version and produces the working-tree listing, which builds
+rustdoc JSON under Cargo's target and cache directories, and
+`fetch_published_comparison` runs the published-release diff, which may reach
+the registry and write the injected published cache; all of these gate children
+run with `CARGO_NET_OFFLINE=false`. `decide_surface` receives those
+pre-acquired inputs and only reads the recording to return a structured
+outcome; it writes no file. `PublicApiInvocation` builds `diff_argv` as a pure
+argv builder, with the target directory resolved first through
+`public_api_cache.cache_base` and a `CacheEnvironment` captured only at the CLI
+edge. `ReapBounds` in `public_api_timeout` carries the monotonic clock and
+sleep used by `public_api_bounded` and `public_api_windows`, so expiry and
+polling are deterministic in tests. Structured outcomes are rendered by
+`public_api_report` at the CLI edge rather than inside the decisions that
+produce them.
 
 ### Option D: record only the diff against the published release
 
@@ -179,11 +183,13 @@ version check prevents an unpinned upgrade from rewriting the surface.
 
 The `cargo-public-api` version is a Makefile variable repeated in CI and
 protected by the existing tool-version contract test. The toolchain is the same
-nightly the repository already installs for rustfmt. The published comparison
-is the only part that needs the registry; the gate sets
-`CARGO_NET_OFFLINE=false` for its own children, leaving the repository's
-offline default intact for every other process. CI runs the gate in the hosted
-`lint` job beside `make lint`, outside `make lint` itself.
+nightly the repository already installs for rustfmt. The working-tree listing
+builds rustdoc JSON under Cargo's target and cache directories; the published
+comparison is the only part that needs the registry and writes its cache
+outside the workspace. The gate sets `CARGO_NET_OFFLINE=false` for all its own
+children, leaving the repository's offline default intact for every other
+process. CI runs the gate in the hosted `lint` job beside `make lint`, outside
+`make lint` itself.
 
 `cargo-public-api` publishes no prebuilt release binaries, so CI installs the
 pinned crate with `cargo install --locked`. The workflow contract that
