@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+import public_api_bounded_supervisor as supervisor
 from public_api_bounded_supervisor import SupervisedRun, run_supervised
 from public_api_cargo_stand_in import kill_leftover, wait_until_gone
 from test_prepared_fixture_abandon import Interrupter
@@ -91,7 +92,7 @@ def _run_script(tmp_path: Path, script: str) -> subprocess.CompletedProcess[str]
     )
 
 
-def _reap_survivors(survivors: list[subprocess.Popen[str]]) -> None:
+def _reap_survivors(survivors: cabc.Sequence[subprocess.Popen[typ.Any]]) -> None:
     """Kill and reap any process a failed termination left behind."""
     for survivor in survivors:
         with contextlib.suppress(ProcessLookupError):
@@ -174,18 +175,28 @@ def _tree_program(pid_file: Path) -> str:
     )
 
 
-def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
-    tmp_path: Path,
-) -> None:
-    """A tree holding the captured pipes ends before the supervised deadline."""
+def _supervised_run(
+    tmp_path: Path, *, runner_timeout: float, deadline: float
+) -> tuple[SupervisedRun, Path]:
+    """Return a supervised run and the file its tree records its pid in."""
     pid_file = tmp_path / "pid"
     run = SupervisedRun(
         program=_tree_program(pid_file),
         cwd=tmp_path,
         report=tmp_path / "supervisor.json",
         descendant_pid_file=pid_file,
-        runner_timeout=1.0,
-        deadline=PROMPT_SECONDS,
+        runner_timeout=runner_timeout,
+        deadline=deadline,
+    )
+    return run, pid_file
+
+
+def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
+    tmp_path: Path,
+) -> None:
+    """A tree holding the captured pipes ends before the supervised deadline."""
+    run, pid_file = _supervised_run(
+        tmp_path, runner_timeout=1.0, deadline=PROMPT_SECONDS
     )
     try:
         outcome = run_supervised(run)
@@ -204,15 +215,7 @@ def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
 
 def test_a_stalled_runner_is_failed_by_the_supervisor(tmp_path: Path) -> None:
     """A runner stuck past its deadline is ended with its descendants."""
-    pid_file = tmp_path / "pid"
-    run = SupervisedRun(
-        program=_tree_program(pid_file),
-        cwd=tmp_path,
-        report=tmp_path / "supervisor.json",
-        descendant_pid_file=pid_file,
-        runner_timeout=120.0,
-        deadline=3.0,
-    )
+    run, pid_file = _supervised_run(tmp_path, runner_timeout=120.0, deadline=3.0)
     started = time.monotonic()
     try:
         outcome = run_supervised(run)
@@ -226,6 +229,52 @@ def test_a_stalled_runner_is_failed_by_the_supervisor(tmp_path: Path) -> None:
         group = int(pid_file.read_text(encoding="utf-8"))
         assert group_is_empty(group), "the stalled runner's descendant must be gone"
     finally:
+        kill_leftover(run.runner_pid_file, pid_file)
+
+
+def test_a_pid_publication_failure_after_spawning_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure writing the runner's pid still ends and reaps its tree."""
+    run, pid_file = _supervised_run(
+        tmp_path, runner_timeout=120.0, deadline=PROMPT_SECONDS
+    )
+    started: list[subprocess.Popen[bytes]] = []
+    start = typ.cast(
+        "cabc.Callable[..., subprocess.Popen[bytes]]", supervisor.subprocess.Popen
+    )
+
+    def start_runner(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        """Start the real runner and keep it for the cleanup checks."""
+        # The supervisor helper itself owns the runner; this wrapper only records it.
+        runner = start(*args, **kwargs)  # pylint: disable=consider-using-with
+        started.append(runner)
+        return runner
+
+    def fail_publish(_pid_file: object, _pid: int) -> None:
+        """Wait until the child is recorded, then fail the publication."""
+        deadline = time.monotonic() + PROMPT_SECONDS
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        message = "forced pid publication failure"
+        raise OSError(message)
+
+    monkeypatch.setattr(supervisor.subprocess, "Popen", start_runner)
+    monkeypatch.setattr(supervisor, "_publish_runner_pid", fail_publish)
+    monkeypatch.setattr(supervisor, "CLEANUP_SECONDS", 2.0)
+    started_at = time.monotonic()
+    try:
+        with pytest.raises(OSError, match="forced pid publication failure"):
+            supervisor._start_runner(run)
+        elapsed = time.monotonic() - started_at
+        assert elapsed < 10.0, f"startup cleanup waited {elapsed:.1f} s"
+        (runner,) = started
+        assert runner.poll() is not None, "the runner must be reaped"
+        assert wait_until_gone(runner.pid), "the runner's group must be gone"
+        group = int(pid_file.read_text(encoding="utf-8"))
+        assert group_is_empty(group), "the descendant's group must be gone"
+    finally:
+        _reap_survivors(started)
         kill_leftover(run.runner_pid_file, pid_file)
 
 

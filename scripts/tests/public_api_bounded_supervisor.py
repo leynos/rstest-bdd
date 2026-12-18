@@ -1,13 +1,7 @@
 """Supervise a bounded-runner case from an outer process.
 
-The direct timeout test must fail within a deadline even if the runner it
-starts is itself stuck, for example while cleanup waits on a child. A signal
-delivered inside the test process cannot enforce that: interrupting the runner
-can unwind through an unbounded process wait before the test regains control.
-This module therefore runs the case as a child process and enforces the
-deadline from a separate supervisor process. On expiry the supervisor kills the
-runner's process group and the recorded descendant's process group, and writes
-a small JSON report the test can assert against.
+Interrupting a runner can unwind through an unbounded wait, so this module
+enforces the deadline separately and kills the runner and descendant groups.
 """
 
 import contextlib
@@ -42,18 +36,8 @@ SUPERVISOR_GRACE_SECONDS = 5.0
 class SupervisorOutcome:
     """What the supervisor recorded about one supervised run.
 
-    Attributes
-    ----------
-    outcome : str
-        ``"completed"`` when the runner finished before the deadline, or
-        ``"deadline-exceeded"`` when the supervisor ended it.
-    runner_outcome : str | None
-        What the runner reported from ``run_bounded``, when it reported before
-        finishing.
-    runner_returncode : int | None
-        The runner's exit status, or ``None`` when it had not been reaped.
-    elapsed : float
-        Seconds from starting the runner until the report was written.
+    ``outcome`` is ``"completed"`` or ``"deadline-exceeded"``; the remaining
+    fields describe the runner and elapsed cleanup time.
     """
 
     outcome: str
@@ -64,23 +48,12 @@ class SupervisorOutcome:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SupervisedRun:
-    """The inputs and file locations for one supervised bounded-runner case.
+    """Inputs and file locations for one supervised bounded-runner case.
 
-    Attributes
-    ----------
-    program : str
-        The Python program the runner passes to ``run_bounded``.
-    cwd : pathlib.Path
-        Working directory for both the runner and the program.
-    report : pathlib.Path
-        Where the supervisor writes its report; the runner's pid file and own
-        report are placed beside it.
-    descendant_pid_file : pathlib.Path
-        The file the program writes its own process id to.
-    runner_timeout : float
-        The wall-clock bound passed to ``run_bounded``.
-    deadline : float
-        The outer deadline the supervisor enforces on the runner.
+    ``report`` holds the supervisor's report with the runner's pid and report
+    files beside it; ``descendant_pid_file`` is where the program records its
+    own pid; ``runner_timeout`` and ``deadline`` are the inner and outer
+    bounds.
     """
 
     program: str
@@ -155,9 +128,7 @@ def _read_runner_outcome(path: Path) -> str | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError, json.JSONDecodeError:
         return None
-    if not isinstance(data, dict):
-        return None
-    outcome = data.get("outcome")
+    outcome = data.get("outcome") if isinstance(data, dict) else None
     return outcome if isinstance(outcome, str) else None
 
 
@@ -185,18 +156,28 @@ def _await_group_gone(group: int, deadline: float) -> None:
         time.sleep(POLL_SECONDS)
 
 
+def _wait_for_pid(path: Path, deadline: float) -> int | None:
+    """Wait until *deadline* for *path* to name a process id."""
+    while time.monotonic() < deadline:
+        pid = _read_pid(path)
+        if pid is not None:
+            return pid
+        time.sleep(POLL_SECONDS)
+    return _read_pid(path)
+
+
 def _end_groups(runner: subprocess.Popen[bytes], descendant_pid_file: Path) -> None:
     """Kill *runner* and the recorded descendant group, and reap the runner."""
     _kill_group(runner.pid)
-    descendant = _read_pid(descendant_pid_file)
+    descendant = _wait_for_pid(descendant_pid_file, time.monotonic() + CLEANUP_SECONDS)
     if descendant is not None:
         _kill_group(descendant)
     with contextlib.suppress(subprocess.TimeoutExpired):
         runner.wait(timeout=CLEANUP_SECONDS)
-    deadline = time.monotonic() + CLEANUP_SECONDS
-    _await_group_gone(runner.pid, deadline)
-    if descendant is not None:
-        _await_group_gone(descendant, deadline)
+    gone_by = time.monotonic() + CLEANUP_SECONDS
+    for group in (runner.pid, descendant):
+        if group is not None:
+            _await_group_gone(group, gone_by)
 
 
 def _run_case(argv: cabc.Sequence[str]) -> int:
@@ -251,18 +232,48 @@ def _runner_argv(run: SupervisedRun) -> list[str]:
     ]
 
 
+def _publish_runner_pid(pid_file: typ.TextIO, pid: int) -> None:
+    """Write *pid* to the open runner pid file and flush it."""
+    pid_file.write(f"{pid}\n")
+    pid_file.flush()
+
+
 def _start_runner(run: SupervisedRun) -> subprocess.Popen[bytes]:
-    """Start the runner in its own session and record its process id."""
-    # The caller's scope owns the runner; this helper only starts it.
-    # pylint: disable-next=consider-using-with
-    runner = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
-        _runner_argv(run),
-        cwd=run.cwd,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    run.runner_pid_file.write_text(str(runner.pid), encoding="utf-8")
+    """Start the runner in its own session and record its process id.
+
+    The pid file is opened before the runner starts, so a path or permission
+    failure cannot leave an unidentified runner behind. If writing or closing
+    the open file fails, the runner's group is killed and reaped before the
+    error propagates.
+
+    Returns
+    -------
+    subprocess.Popen[bytes]
+        The started runner.
+
+    Raises
+    ------
+    OSError
+        When the pid file cannot be opened or written; the runner is cleaned
+        up when it has already started.
+    """
+    runner: subprocess.Popen[bytes] | None = None
+    try:
+        with run.runner_pid_file.open("w", encoding="utf-8") as pid_file:
+            # The caller's scope owns the runner; this helper only starts it.
+            # pylint: disable-next=consider-using-with
+            runner = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
+                _runner_argv(run),
+                cwd=run.cwd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            _publish_runner_pid(pid_file, runner.pid)
+    except OSError:
+        if runner is not None:
+            _end_groups(runner, run.descendant_pid_file)
+        raise
     return runner
 
 
@@ -299,10 +310,7 @@ def _supervise(argv: cabc.Sequence[str]) -> int:
 
 def _supervisor_argv(run: SupervisedRun) -> list[str]:
     """Return the argv that starts the supervisor child for *run*."""
-    return [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "supervise",
+    run_arguments = [
         str(run.report),
         str(run.deadline),
         str(run.descendant_pid_file),
@@ -310,6 +318,7 @@ def _supervisor_argv(run: SupervisedRun) -> list[str]:
         str(run.cwd),
         run.program,
     ]
+    return [sys.executable, str(Path(__file__).resolve()), "supervise", *run_arguments]
 
 
 def _cleanup_recorded(run: SupervisedRun) -> None:
@@ -333,11 +342,6 @@ def _abandon_supervisor(
 def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
     """Run a bounded-runner case through a separate supervisor process.
 
-    Parameters
-    ----------
-    run : SupervisedRun
-        The program, file locations, and bounds for the case.
-
     Returns
     -------
     SupervisorOutcome
@@ -346,11 +350,10 @@ def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
     Raises
     ------
     RuntimeError
-        When the supervisor outlives its own grace period or writes no valid
-        report. Any recorded process groups are killed first.
+        When the supervisor outlives its grace period or writes no valid
+        report.
     TypeError
-        When the supervisor report is not an object or has malformed fields.
-        Any recorded process groups are killed first.
+        When the supervisor report is not an object or is malformed.
     """
     run.report.unlink(missing_ok=True)
     run.runner_report.unlink(missing_ok=True)
