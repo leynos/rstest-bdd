@@ -31,3 +31,9 @@ execution-error-missing-fixtures = स्टेप « { $step_pattern } » ({ $s
    *[no] {""}
 } (फ़ीचर: { $feature_path }, सिनेरियो: { $scenario_name })
 execution-error-handler-failed = इंडेक्स { $index } पर स्टेप विफल: { $keyword } { $text } - { $error } (फ़ीचर: { $feature_path }, सिनेरियो: { $scenario_name })
+
+failure-context-at = पर { $location }
+failure-context-rule = नियम: { $rule }
+failure-context-scenario = सिनेरियो: { $scenario }
+failure-context-example = उदाहरण: { $example }
+failure-context-step = स्टेप: { $keyword } { $step }

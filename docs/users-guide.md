@@ -165,10 +165,40 @@ in the owning rule runs that rule's background again.
 
 If a step in either background fails or requests a skip, the remaining steps do
 not run. A failure reported by the generated step loop (an unresolved step, a
-missing fixture, or a handler that returns an error) and the `fail_on_skipped`
-panic append `at <feature path>:<line>` naming the failing or skipping step's
-own source line, including when that step belongs to a background. A permitted
-skip records the skipping step's line in the scenario record and JSON report.
+missing fixture, or a handler that returns an error or panics) keeps the
+`ExecutionError` message as its prefix and appends a localized context block.
+The block names the failing step with `at <feature path>:<line>`, followed by
+`rule:` when the scenario belongs to a `Rule:`, `scenario:`, `example:` for a
+`Scenario Outline` row, and `step:` with the keyword as written and the
+executed text. For example, an outline row that panics in its `When` step
+prints:
+
+```text
+Step failed at index 0: When the fee for "basic" is 1 - ... (feature: tests/features/outline.feature, scenario: Fees)
+  at tests/features/outline.feature:3
+  scenario: Fees
+  example: plan = "basic", fee = "1"
+  step: When the fee for "basic" is 1
+```
+
+The `rule:` line appears only for a rule-owned scenario and `example:` only for
+an outline row. `And` and `*` keep their authored spelling in the `step:` line,
+whilst the `ExecutionError` prefix continues to use the resolved keyword. A
+step failure in a feature or rule background reports that background step's own
+line.
+
+The `fail_on_skipped` panic appends only `at <feature path>:<line>` naming the
+skipping step, including when it belongs to a background. A permitted skip
+records the skipping step's line in the scenario record and JSON report without
+a panic.
+
+Missing-step reporting depends on the validation feature. Without
+`compile-time-validation` or `strict-compile-time-validation`, an unresolved
+step is found at runtime and panics with `Step not found at index ...` followed
+by the same source-context block. With `compile-time-validation`, missing steps
+are reported as compile-time warnings and are still checked at runtime. With
+`strict-compile-time-validation`, a missing step is a `compile_error!` and the
+scenario is not built.
 
 ### Example feature file
 

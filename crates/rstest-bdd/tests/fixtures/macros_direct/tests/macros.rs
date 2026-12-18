@@ -50,3 +50,43 @@ fn counter_reads(counter: &Counter, expected: u32) {
     name = "Counting up from zero"
 )]
 fn counting_up_from_zero(#[from(counter)] _counter: Counter) {}
+
+#[given("a defined step runs")]
+fn defined_step_runs() {}
+
+#[scenario(
+    path = "tests/features/missing_step.feature",
+    name = "Missing step reports context"
+)]
+#[ignore = "exercised by missing_step_reports_lookup_and_source_context"]
+fn missing_step_reports_context() {}
+
+#[test]
+fn missing_step_reports_lookup_and_source_context() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let Err(payload) = catch_unwind(AssertUnwindSafe(missing_step_reports_context)) else {
+        panic!("a scenario with an undefined step must panic when validation is disabled");
+    };
+    let message = rstest_bdd::localization::strip_directional_isolates(
+        &rstest_bdd::panic_message(payload.as_ref()),
+    );
+    let expected_prefix = concat!(
+        "Step not found at index 1: Given a step that has no definition ",
+        "(feature: tests/features/missing_step.feature, ",
+        "scenario: Missing step reports context)",
+    );
+    let expected_context = concat!(
+        "\n  at tests/features/missing_step.feature:4",
+        "\n  scenario: Missing step reports context",
+        "\n  step: And a step that has no definition",
+    );
+    assert!(
+        message.starts_with(expected_prefix),
+        "the panic must retain the step-not-found lookup error: {message:?}",
+    );
+    assert!(
+        message.ends_with(expected_context),
+        "the panic must append the authored keyword and source line: {message:?}",
+    );
+}

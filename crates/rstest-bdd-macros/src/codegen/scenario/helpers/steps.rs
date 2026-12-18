@@ -18,15 +18,25 @@ use crate::codegen::scenario::domain::{Docstring, ExampleHeaders, ExampleRow, St
 type SubstitutedStepContent = (String, Option<String>, Option<Vec<Vec<String>>>);
 
 /// Tokens for one step's value, docstring, and data table, in that order.
-type StepTokens = (TokenStream2, TokenStream2, TokenStream2);
+type StepContentTokens = (TokenStream2, TokenStream2, TokenStream2);
 
-/// Result type for processed step tokens: (keywords, values, docstrings, tables).
-pub(crate) type ProcessedStepTokens = (
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-);
+/// Tokens for one step: its executor content and its diagnostic source pair.
+type StepTokens = (StepContentTokens, TokenStream2);
+
+/// Processed tokens for every step of a scenario or outline row.
+#[derive(Debug)]
+pub(crate) struct ProcessedStepTokens {
+    /// Semantic keyword tokens sent to the executor.
+    pub(crate) keyword_tokens: Vec<TokenStream2>,
+    /// Executed text tokens sent to the executor.
+    pub(crate) values: Vec<TokenStream2>,
+    /// Optional docstring tokens sent to the executor.
+    pub(crate) docstrings: Vec<TokenStream2>,
+    /// Optional data-table tokens sent to the executor.
+    pub(crate) tables: Vec<TokenStream2>,
+    /// One `(authored keyword, executed text)` tuple literal per step.
+    pub(crate) step_sources: Vec<TokenStream2>,
+}
 
 /// Context for placeholder substitution containing headers and row values.
 pub(crate) struct SubstitutionContext<'a> {
@@ -101,6 +111,7 @@ pub(crate) fn generate_table_tokens(table: Option<&[Vec<String>]>) -> TokenStrea
 /// ```rust,ignore
 /// let step = ParsedStep {
 ///     keyword: StepKeyword::Given,
+///     source: crate::parsing::feature::StepSource::default(),
 ///     text: "I have 5 apples".into(),
 ///     docstring: None,
 ///     table: None,
@@ -115,7 +126,7 @@ fn step_content_to_tokens(
     text: &str,
     docstring: Option<&str>,
     table: Option<&[Vec<String>]>,
-) -> StepTokens {
+) -> StepContentTokens {
     let value_lit = cell_to_lit(text);
     let docstring_tokens = docstring.map_or_else(
         || quote! { None },
@@ -131,21 +142,41 @@ fn step_content_to_tokens(
     )
 }
 
-/// Convert one parsed step into tokens, optionally substituting placeholders.
+/// Return the authored keyword for diagnostics, falling back to the semantic
+/// keyword for synthetic fixtures built without parser source data.
+fn authored_keyword(step: &crate::parsing::feature::ParsedStep) -> String {
+    if step.source.keyword.is_empty() {
+        step.keyword.as_str().to_owned()
+    } else {
+        step.source.keyword.clone()
+    }
+}
+
+/// Build the `(authored keyword, executed text)` literal pair for failure
+/// diagnostics.
+fn step_source_tokens(step: &crate::parsing::feature::ParsedStep, text: &str) -> TokenStream2 {
+    let keyword = authored_keyword(step);
+    let keyword_lit = cell_to_lit(&keyword);
+    let text_lit = cell_to_lit(text);
+    quote! { (#keyword_lit, #text_lit) }
+}
+
+/// Convert one parsed step into executor and diagnostic source tokens,
+/// optionally substituting placeholders.
 ///
 /// `context` is `None` for a regular scenario, where the step is used as
 /// parsed, and `Some` for a scenario outline, where the Examples row's values
 /// replace `<placeholder>` tokens in the step text, docstring, and table cells.
+/// The substituted text used for the executor is also captured in the returned
+/// source pair, so diagnostics cannot disagree with what ran.
 fn step_to_tokens(
     step: &crate::parsing::feature::ParsedStep,
     context: Option<&SubstitutionContext<'_>>,
 ) -> StepTokens {
     let Some(context) = context else {
-        return step_content_to_tokens(
-            &step.text,
-            step.docstring.as_deref(),
-            step.table.as_deref(),
-        );
+        let body_tokens =
+            step_content_to_tokens(&step.text, step.docstring.as_deref(), step.table.as_deref());
+        return (body_tokens, step_source_tokens(step, &step.text));
     };
 
     let step_text = StepText::new(step.text.clone());
@@ -160,10 +191,12 @@ fn step_to_tokens(
         context,
     );
 
-    step_content_to_tokens(&text, docstring.as_deref(), table.as_deref())
+    let body_tokens = step_content_to_tokens(&text, docstring.as_deref(), table.as_deref());
+    (body_tokens, step_source_tokens(step, &text))
 }
 
-/// Process every step into the four parallel token vectors.
+/// Process every step into parallel executor token vectors and diagnostic
+/// source pairs.
 ///
 /// Resolving keywords is a cross-step pass: `And` and `But` inherit the
 /// previous primary keyword, so it cannot be folded into the per-step loop.
@@ -177,17 +210,26 @@ fn process_steps_with_context(
     let mut values = Vec::with_capacity(steps.len());
     let mut docstrings = Vec::with_capacity(steps.len());
     let mut tables = Vec::with_capacity(steps.len());
+    let mut step_sources = Vec::with_capacity(steps.len());
     for step in steps {
-        let (value, docstring, table) = step_to_tokens(step, context);
+        let ((value, docstring, table), source) = step_to_tokens(step, context);
         values.push(value);
         docstrings.push(docstring);
         tables.push(table);
+        step_sources.push(source);
     }
 
-    (keyword_tokens, values, docstrings, tables)
+    ProcessedStepTokens {
+        keyword_tokens,
+        values,
+        docstrings,
+        tables,
+        step_sources,
+    }
 }
 
-/// Process parsed steps into tokens for keywords, values, and tables.
+/// Process parsed steps into tokens for keywords, values, tables, and
+/// diagnostic source pairs.
 ///
 /// # Examples
 /// ```rust,ignore
@@ -196,22 +238,16 @@ fn process_steps_with_context(
 /// // Note: `span` is available only with the `compile-time-validation` feature.
 /// let steps = vec![ParsedStep {
 ///     keyword: StepKeyword::Given,
+///     source: crate::parsing::feature::StepSource::default(),
 ///     text: "x".into(),
 ///     docstring: None,
 ///     table: None,
 ///     span: proc_macro2::Span::call_site(),
 /// }];
-/// let (k, v, t) = process_steps(&steps);
-/// assert_eq!(v.len(), 1);
+/// let processed = process_steps(&steps);
+/// assert_eq!(processed.values.len(), 1);
 /// ```
-pub(crate) fn process_steps(
-    steps: &[crate::parsing::feature::ParsedStep],
-) -> (
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-    Vec<TokenStream2>,
-) {
+pub(crate) fn process_steps(steps: &[crate::parsing::feature::ParsedStep]) -> ProcessedStepTokens {
     process_steps_with_context(steps, None)
 }
 
@@ -318,8 +354,8 @@ fn substitute_step_content(
 ///
 /// # Returns
 ///
-/// A tuple of token stream vectors for keywords, values, docstrings, and tables
-/// with all declared references substituted.
+/// The processed executor tokens and diagnostic source pairs with all declared
+/// references substituted.
 pub(crate) fn process_steps_substituted(
     steps: &[crate::parsing::feature::ParsedStep],
     headers: &ExampleHeaders,

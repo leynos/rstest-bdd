@@ -81,6 +81,7 @@ extend-ignore-re = [
     "`var\\.iamge_id` instead of `var\\.image_id`",
     "actions/upload-artifact",
     "currentColor",
+    "exemple : value",
     "expected current_thread flavor in output",
     "flavor = \"current_thread\"",
     "flavor = \\\\\"current_thread\\\\\"",

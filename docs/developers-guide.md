@@ -3749,6 +3749,27 @@ check runs once in `generate_scenario_code`, before the shape dispatch, so an
 `async fn` combined with `harness` is rejected for regular scenarios and
 scenario outlines alike.
 
+#### Failure-context rendering
+
+`codegen/scenario/runtime/generators/failure_context.rs` owns the private
+`__rstest_bdd_failure_context` helper emitted inside every generated deferred
+step-failure panic. The generator receives the optional rule name, the per-case
+example pairs, and whether the outline case index exists; the regular and
+outline loop generators pass their step-source pairs to it only inside the
+failure branch. The helper resolves the five `failure-context-*` Fluent ids
+through the resolved `rstest_bdd` crate path and the active localization
+loader. Keep the `at` location as one argument so Fluent's direction markers
+wrap the clickable `path:line` pair together, and keep the helper out of the
+skip and `fail_on_skipped` paths, which retain their existing `at` suffix.
+
+When roadmap 13.2.1 moves generated scenarios to the shared runner, the runner's
+`ScenarioOutcome::terminal_source()` and failed invocation index can supply
+the location for the `at` line and the failing step selection, so the macro
+frontend will not need to carry `step_lines` forever. The authored keyword and
+the Examples values still belong to the Gherkin frontend: they are not present
+in the parser-neutral runtime error, and a frontend must keep supplying them,
+together with the scenario and rule names, when rendering this block.
+
 ### Row-tag child matrix
 
 The per-row tag tests run their generated cases in child processes so the

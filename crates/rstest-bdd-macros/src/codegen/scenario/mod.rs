@@ -91,6 +91,8 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) feature_path: FeaturePath,
     /// Name of the scenario.
     pub(crate) scenario_name: ScenarioName,
+    /// Name of the owning `Rule:`, when the scenario is rule-owned.
+    pub(crate) rule_name: Option<&'a str>,
     /// Steps in the scenario.
     pub(crate) steps: Vec<crate::parsing::feature::ParsedStep>,
     /// One-based source line for each entry in `steps`, in the same order.
@@ -302,8 +304,8 @@ where
     I: Iterator<Item = TokenStream2>,
     Q: Iterator<Item = TokenStream2>,
 {
-    let (keyword_tokens, values, docstrings, tables) = process_steps(&config.steps);
-    debug_assert_eq!(keyword_tokens.len(), config.steps.len());
+    let processed_steps = process_steps(&config.steps);
+    debug_assert_eq!(processed_steps.keyword_tokens.len(), config.steps.len());
     let step_lines = helpers::process_step_lines(&config.step_lines);
     debug_assert_eq!(
         step_lines.len(),
@@ -311,13 +313,7 @@ where
         "every generated step must carry exactly one source line",
     );
     let test_config = TestTokensConfig {
-        processed_steps: ProcessedSteps {
-            keyword_tokens,
-            values,
-            docstrings,
-            tables,
-            step_lines,
-        },
+        processed_steps: ProcessedSteps::from_tokens(processed_steps, step_lines),
         metadata,
     };
     // Only a scenario with no Examples reaches this path, and one whose table

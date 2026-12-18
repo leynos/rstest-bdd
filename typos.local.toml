@@ -67,6 +67,8 @@ ignore = [
   'syntaxe de paramètre invalide',
   "Erreur lors de l'exécution de l'étape « p » via la fonction « f » : boom",
   "Panique dans l'étape « p », fonction « f » : boom",
+  # The localized failure-context block's French example label.
+  'exemple : value',
 ]
 
 [files]

@@ -397,3 +397,4 @@ fn reports_extra_column_with_source_row_number() {
 mod properties;
 
 mod display_names;
+mod example_pairs;

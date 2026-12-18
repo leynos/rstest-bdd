@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Krok „{ $step_pattern }“ (definován v { 
    *[no] {""}
 } (feature: { $feature_path }, scénář: { $scenario_name })
 execution-error-handler-failed = Krok selhal na indexu { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scénář: { $scenario_name })
+
+failure-context-at = v { $location }
+failure-context-rule = pravidlo: { $rule }
+failure-context-scenario = scénář: { $scenario }
+failure-context-example = příklad: { $example }
+failure-context-step = krok: { $keyword } { $step }
