@@ -4,8 +4,9 @@ The published diff writes a standalone downloader manifest under its target
 directory. That directory must be absolute and outside the workspace: a relative
 root makes the manifest location depend on the caller's working directory, and
 one inside the workspace is rejected by Cargo as an unlisted package member.
-This module owns that choice so every source of a cache path is validated in
-one place.
+The complete target path, with symlinks resolved, is checked so a symlinked
+published leaf cannot place the manifest inside the workspace. This module owns
+that choice so every source of a cache path is validated in one place.
 """
 
 import os

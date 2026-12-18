@@ -156,6 +156,17 @@ def test_an_approved_install_split_across_a_continuation_stays_exempt() -> None:
     )
 
 
+def test_an_approved_install_with_an_argument_continuation_stays_exempt() -> None:
+    """A continuation between arguments still leaves the reviewed command exempt."""
+    split = APPROVED.replace(" cargo-public-api", "\\\n    cargo-public-api", 1)
+    assert executable_lines(split) == [split.replace("\\\n", "")], (
+        "the shell splices the continuation between arguments"
+    )
+    assert not source_build_violations(split), (
+        "the command joined across an argument continuation is still reviewed"
+    )
+
+
 def test_a_folded_run_scalar_is_detected() -> None:
     """A folded `run:` that YAML joins into one line is still a source build."""
     text = (

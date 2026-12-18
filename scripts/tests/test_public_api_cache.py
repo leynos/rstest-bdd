@@ -158,6 +158,27 @@ def test_home_cache_target_inside_workspace_is_rejected(
         _invocation(root).published_target_dir()
 
 
+def test_a_cache_leaf_symlink_into_the_workspace_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A symlinked published leaf resolving into the workspace is refused."""
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    _set_home(monkeypatch, home)
+    cache = home / ".cache"
+    cache.mkdir()
+    try:
+        (cache / "rstest-bdd-public-api").symlink_to(
+            workspace, target_is_directory=True
+        )
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"this platform cannot create directory symlinks: {error}")
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
+        _invocation(workspace).published_target_dir()
+
+
 def test_unavailable_home_reports_a_cache_directory_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

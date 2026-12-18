@@ -44,6 +44,11 @@ def _patch_run_bounded(fake: object) -> mock._patch:
     return mock.patch.object(public_api_commands, "run_bounded", fake)
 
 
+def _raise_interrupt() -> typ.NoReturn:
+    """Raise the interrupt the cleanup fake simulates."""
+    raise KeyboardInterrupt
+
+
 def test_run_sets_the_registry_and_colour_environment(tmp_path: Path) -> None:
     """The child sees CARGO_NET_OFFLINE=false and CARGO_TERM_COLOR=never."""
     seen: dict[str, object] = {}
@@ -120,7 +125,52 @@ def test_run_maps_a_survived_tree_to_the_gate_error(tmp_path: Path) -> None:
     with _patch_run_bounded(stuck), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a survived tree has no exit status"
-    assert raised.value.outcome == "timed out and left a surviving process tree", (
-        "the outcome must name the surviving tree rather than a bare timeout"
+    assert raised.value.outcome == "cleanup could not be confirmed", (
+        "the outcome must name unconfirmed cleanup rather than a timeout"
     )
-    assert "could not be confirmed gone" in raised.value.stderr, "the message says so"
+    assert "cleanup could not be confirmed" in raised.value.stderr, (
+        "the message must say cleanup was not confirmed"
+    )
+    assert "process group 42" in raised.value.stderr, "the cleanup detail is preserved"
+
+
+def test_run_reports_unconfirmed_cleanup_after_an_interrupt(tmp_path: Path) -> None:
+    """A cleanup failure after an interrupt must not claim a timeout."""
+
+    def interrupted(*_: object, **__: object) -> object:
+        """Simulate cleanup failing while handling a KeyboardInterrupt."""
+        try:
+            _raise_interrupt()
+        except KeyboardInterrupt as interrupt:
+            message = "process group 42 still has a member after SIGKILL"
+            raise TreeSurvivedError(message) from interrupt
+
+    with _patch_run_bounded(interrupted), pytest.raises(CommandError) as raised:
+        current_listing(_invocation(tmp_path))
+    assert raised.value.outcome == "cleanup could not be confirmed", (
+        "interrupted cleanup must be reported as unconfirmed cleanup"
+    )
+    assert "timed out" not in raised.value.stderr, (
+        "an interrupted cleanup failure is not a timeout"
+    )
+
+
+def test_run_reports_unconfirmed_cleanup_for_a_stalled_reader(
+    tmp_path: Path,
+) -> None:
+    """A Windows pipe reader outliving the tree is a cleanup failure."""
+
+    def stalled(*_: object, **__: object) -> object:
+        """Simulate a pipe reader still draining after the tree ended."""
+        message = "the stderr_thread did not finish after the process tree ended"
+        raise TreeSurvivedError(message)
+
+    with _patch_run_bounded(stalled), pytest.raises(CommandError) as raised:
+        current_listing(_invocation(tmp_path))
+    assert raised.value.outcome == "cleanup could not be confirmed", (
+        "a stalled reader must be reported as unconfirmed cleanup"
+    )
+    assert "stderr_thread" in raised.value.stderr, "the reader must be named"
+    assert "timed out" not in raised.value.stderr, (
+        "a stalled pipe reader is not a timeout"
+    )

@@ -94,7 +94,7 @@ class PublishedComparison:
 
         Only a command that failed with a non-zero exit may be a registry or
         toolchain problem, so only that cause mentions the offline override.
-        A timeout, a start failure, a surviving process tree, or an unusable
+        A timeout, a start failure, an unconfirmed cleanup, or an unusable
         cache directory names its own outcome; a parse failure names the
         comparison it could not read.
 

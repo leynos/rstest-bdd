@@ -250,26 +250,7 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
             stderr=f"could not start the command: {error}",
         ) from error
     except (subprocess.TimeoutExpired, TreeSurvivedError) as error:
-        # A timeout is a gate error, not an indefinite wait. When the tree
-        # could not be confirmed gone, its own message says so; otherwise the
-        # bound that fired is named.
-        detail = (
-            f"the process tree could not be confirmed gone: {error}"
-            if isinstance(error, TreeSurvivedError)
-            else f"timed out after {invocation.timeout:g}s;"
-            " the command's process tree was terminated"
-        )
-        outcome = (
-            "timed out and left a surviving process tree"
-            if isinstance(error, TreeSurvivedError)
-            else "timed out"
-        )
-        raise CommandError.with_outcome(
-            mode=mode,
-            argv=argv,
-            stderr=detail,
-            outcome=outcome,
-        ) from error
+        raise _bounded_failure(invocation, argv, mode, error) from error
     if completed.returncode != 0:
         raise CommandError(
             mode=mode,
@@ -278,6 +259,51 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
             stderr=_stderr_tail(completed.stderr),
         )
     return completed.stdout
+
+
+def _bounded_failure(
+    invocation: PublicApiInvocation,
+    argv: tuple[str, ...],
+    mode: str,
+    error: subprocess.TimeoutExpired | TreeSurvivedError,
+) -> CommandError:
+    """Return the gate error for a timeout or unconfirmed cleanup.
+
+    A timeout is a gate error, not an indefinite wait. Cleanup can also fail
+    after an interrupt or a stalled Windows pipe reader, so an unconfirmed
+    cleanup is reported without asserting its cause or that the tree survived.
+
+    Parameters
+    ----------
+    invocation : PublicApiInvocation
+        The invocation whose timeout bound is named for a timeout.
+    argv : tuple[str, ...]
+        The command that failed.
+    mode : str
+        The gate operation name.
+    error : subprocess.TimeoutExpired | TreeSurvivedError
+        The bounded-run failure to translate.
+
+    Returns
+    -------
+    CommandError
+        The gate error carrying the failure detail and outcome.
+    """
+    if isinstance(error, TreeSurvivedError):
+        detail = f"cleanup could not be confirmed: {error}"
+        outcome = "cleanup could not be confirmed"
+    else:
+        detail = (
+            f"timed out after {invocation.timeout:g}s;"
+            " the command's process tree was terminated"
+        )
+        outcome = "timed out"
+    return CommandError.with_outcome(
+        mode=mode,
+        argv=argv,
+        stderr=detail,
+        outcome=outcome,
+    )
 
 
 def _reported_version(output: str) -> str:

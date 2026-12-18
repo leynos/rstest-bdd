@@ -45,11 +45,12 @@ POLL_SECONDS = 0.05
 
 
 class TreeSurvivedError(RuntimeError):
-    """A timed-out child's process tree could not be confirmed gone.
+    """A child's process tree or pipe cleanup could not be confirmed.
 
-    Raised in place of the timeout so the caller does not mistake a child that
-    may still be writing for one that has stopped. It changes what may happen
-    next, which a bare timeout does not.
+    Raised in place of the timeout or interrupt so the caller does not mistake
+    a child that may still be writing, or a pipe reader that may still be
+    draining, for a stopped child. It changes what may happen next, which a
+    bare timeout does not.
     """
 
 
@@ -95,7 +96,8 @@ def terminate_tree(
     TreeSurvivedError
         When the group still has a member after `SIGKILL`, the child cannot be
         reaped within the grace period, an already-reaped leader's group still
-        has a member, or the Windows job cannot be confirmed gone.
+        has a member, or the Windows job or its captured pipe readers cannot
+        be confirmed ended.
     """
     if not _is_posix():
         failure = _end_windows_tree(process, job)

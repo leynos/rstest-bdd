@@ -1087,11 +1087,12 @@ the pin, so a tool upgrade cannot silently rewrite the surface. The published
 comparison needs registry access; the Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only. Its
 published comparison writes to a selection-keyed target directory outside the
-workspace: an absolute `XDG_CACHE_HOME` outside the workspace is used when
-present, otherwise the user's home cache is used, and a relative or
-in-workspace candidate is ignored. If neither yields an absolute cache root
-outside the workspace, the gate reports an actionable error and exits `2`
-rather than handing Cargo an in-workspace build root.
+workspace: an absolute `XDG_CACHE_HOME` whose complete published target leaf
+resolves outside the workspace is used when present, otherwise the user's home
+cache is used, and a relative, in-workspace, or symlinked-into-workspace
+candidate is ignored or refused. If neither yields a cache target outside the
+workspace, the gate reports an actionable error and exits `2` rather than
+handing Cargo an in-workspace build root.
 
 Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
 seconds by default, overridden by `--timeout`, which must be a positive finite
@@ -1137,19 +1138,20 @@ runs one fixed child under a finite, positive wall-clock bound and ends its
 process tree on timeout or interruption. On Windows that tree is owned through
 a Job Object by `public_api_windows`, whose closing and drain rules run against
 the kernel32 bindings in `public_api_win32` and the Win32 constants and ctypes
-layouts in `public_api_win32_types`. `public_api_cache` validates the XDG and
-home cache roots for the published comparison and names the failure when
-neither is usable. `public_api_commands` builds the argv and owns the command
-boundary, including the pinned tool-version check and the
-`CARGO_NET_OFFLINE=false` override for its own children.
-`public_api_configuration` validates each TOML document, including explicit
-SemVer 2.0.0 with ASCII digits. `public_api_gate` orchestrates the checks,
-reports differences, and records deliberate changes. `public_api_outcome` holds
-the exit codes, `GateOutcome`, and the result types the gate combines.
-`public_api_surface` compares listings and parses the published-release diff.
-`public_api_write` performs the atomic recording write. `cyclopts` is a
-`python-tools` dependency loaded only when `check_public_api` runs as a script,
-so the in-process tests do not instrument it in the coverage measurement.
+layouts in `public_api_win32_types`. `public_api_cache` validates each XDG and
+home cache root and its resolved published target leaf for the published
+comparison, and names the failure when neither is usable. `public_api_commands`
+builds the argv and owns the command boundary, including the pinned
+tool-version check and the `CARGO_NET_OFFLINE=false` override for its own
+children. `public_api_configuration` validates each TOML document, including
+explicit SemVer 2.0.0 with ASCII digits. `public_api_gate` orchestrates the
+checks, reports differences, and records deliberate changes.
+`public_api_outcome` holds the exit codes, `GateOutcome`, and the result types
+the gate combines. `public_api_surface` compares listings and parses the
+published-release diff. `public_api_write` performs the atomic recording write.
+`cyclopts` is a `python-tools` dependency loaded only when `check_public_api`
+runs as a script, so the in-process tests do not instrument it in the coverage
+measurement.
 
 The gate's tests split by what they need.
 `scripts/tests/test_check_public_api.py` drives the script through `main` in
