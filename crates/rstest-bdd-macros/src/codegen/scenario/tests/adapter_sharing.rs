@@ -72,6 +72,7 @@ fn scenario_output_with_shared_resolutions(
         harness,
         attributes: None,
         skip_unless: None,
+        is_callable: false,
         resolutions: Some(resolutions),
         fallback_diagnostics: None,
         scope: quote::quote!(::rstest_bdd::StepScope::global()),

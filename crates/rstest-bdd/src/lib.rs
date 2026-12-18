@@ -4,6 +4,15 @@
 
 extern crate self as rstest_bdd;
 
+/// Loads the canonical callable scenario example during doctest collection.
+///
+/// The Markdown file is included only for doctests, so its fence is compiled
+/// and executed by `cargo test --doc` without appearing in normal
+/// documentation. The item name lets the doctest be filtered by name.
+#[cfg(doctest)]
+#[doc = include_str!("docs/callable_scenario_example.md")]
+pub struct CallableScenarioExample;
+
 pub mod config;
 pub mod execution;
 mod macros;

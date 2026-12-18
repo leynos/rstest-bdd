@@ -1,0 +1,5 @@
+error: `#[scenario(..., attributes = [])]` emits a plain callable function and cannot take function parameters because no test harness supplies them. Remove the parameters, or restore a test attribute policy.
+ --> tests/fixtures_macros/scenario_callable_fixture_parameter.rs:7:46
+  |
+7 | fn callable_fixture_parameter(#[from(world)] world: World) {}
+  |                                              ^^^^^

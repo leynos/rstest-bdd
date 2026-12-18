@@ -1,9 +1,10 @@
 //! Unit tests for `#[scenario]` attribute argument parsing.
 
+use proptest::prelude::*;
 use quote::quote;
 use syn::parse_quote;
 
-use super::ScenarioArgs;
+use super::{AttributeSelection, ScenarioArgs};
 
 fn parse_scenario_args(tokens: proc_macro2::TokenStream) -> syn::Result<ScenarioArgs> {
     syn::parse2(tokens)
@@ -45,12 +46,38 @@ fn parses_attributes_argument() {
         attributes = rstest_bdd_harness::DefaultAttributePolicy
     ))
     .expect("scenario args should parse");
-    let attr_policy = args.attributes.expect("attributes should be set");
+    let attr_policy = args
+        .attributes
+        .policy_path()
+        .expect("attributes policy should be set");
     let attr_str = quote!(#attr_policy).to_string();
     assert!(
         attr_str.contains("DefaultAttributePolicy"),
         "should contain DefaultAttributePolicy: {attr_str}"
     );
+}
+
+#[test]
+fn parses_callable_empty_attribute_list() {
+    let args = parse_scenario_args(quote!(path = "test.feature", attributes = []))
+        .expect("scenario args should parse");
+    assert!(
+        args.attributes.is_callable(),
+        "an empty attribute list must select callable emission"
+    );
+    assert!(
+        args.attributes.policy_path().is_none(),
+        "callable emission selects no attribute policy"
+    );
+}
+
+#[test]
+fn rejects_non_empty_attribute_list() {
+    let result = parse_scenario_args(quote!(
+        path = "test.feature",
+        attributes = [rstest_bdd_harness::DefaultAttributePolicy]
+    ));
+    assert_parse_error_contains(result, "only an empty attribute list");
 }
 
 #[test]
@@ -61,8 +88,14 @@ fn parses_harness_and_attributes_together() {
         attributes = my::Policy
     ))
     .expect("scenario args should parse");
-    assert!(args.harness.is_some());
-    assert!(args.attributes.is_some());
+    assert!(
+        args.harness.is_some(),
+        "the harness argument must be present"
+    );
+    assert!(
+        args.attributes.policy_path().is_some(),
+        "the explicit attribute policy must be present"
+    );
 }
 
 #[test]
@@ -78,16 +111,25 @@ fn parses_harness_with_all_other_arguments() {
     assert_eq!(args.path.value(), "test.feature");
     assert!(args.selector.is_some());
     assert!(args.tag_filter.is_some());
-    assert!(args.harness.is_some());
-    assert!(args.attributes.is_some());
+    assert!(
+        args.harness.is_some(),
+        "the harness argument must be present"
+    );
+    assert!(
+        args.attributes.policy_path().is_some(),
+        "the explicit attribute policy must be present"
+    );
 }
 
 #[test]
-fn defaults_harness_and_attributes_to_none() {
+fn defaults_harness_and_attributes_to_absent() {
     let args =
         parse_scenario_args(quote!(path = "test.feature")).expect("scenario args should parse");
     assert!(args.harness.is_none());
-    assert!(args.attributes.is_none());
+    assert!(
+        matches!(args.attributes, AttributeSelection::Omitted),
+        "an omitted argument must produce `AttributeSelection::Omitted`"
+    );
     assert!(
         args.skip_unless.is_none(),
         "skip_unless must default to None when the argument is absent",
@@ -143,10 +185,6 @@ fn assert_duplicate_argument_error(result: syn::Result<ScenarioArgs>, label: &st
     quote!(path = "a.feature", harness = a::H, harness = b::H),
     "harness"
 )]
-#[case::attributes(
-    quote!(path = "a.feature", attributes = a::P, attributes = b::P),
-    "attributes"
-)]
 #[case::libraries(
     quote!(path = "a.feature", libraries = [a], libraries = [b]),
     "libraries"
@@ -160,6 +198,25 @@ fn rejects_duplicate_arguments_with_exact_messages(
     #[case] label: &str,
 ) {
     assert_duplicate_argument_error(parse_scenario_args(tokens), label);
+}
+
+#[test]
+fn rejects_duplicate_attributes_on_the_repeated_keyword() {
+    // `attributes` carries its own keyword span, so its duplicate diagnostic
+    // does not inherit `ParseStream::error`'s end-of-input prefix.
+    let result = parse_scenario_args(quote!(
+        path = "a.feature",
+        attributes = a::P,
+        attributes = b::P
+    ));
+    match result {
+        Ok(_) => panic!("duplicate `attributes` must fail"),
+        Err(err) => assert_eq!(
+            err.to_string(),
+            "duplicate `attributes` argument",
+            "duplicate attributes must name only the repeated argument"
+        ),
+    }
 }
 
 #[test]
@@ -234,4 +291,39 @@ fn reports_selector_conflicts_with_new_selector_first(
         primary_at < combined_at,
         "primary diagnostic should precede the combined one: {rendered}"
     );
+}
+
+proptest! {
+    #[test]
+    fn attribute_list_contract_holds_for_generated_paths(
+        paths in prop::collection::vec(
+            "[a-z][a-z0-9_]{0,8}(::[A-Z][A-Za-z0-9_]{0,8}){0,2}",
+            0..4,
+        ),
+    ) {
+        let source = format!(
+            "path = \"test.feature\", attributes = [{}]",
+            paths.join(", ")
+        );
+        let parsed = syn::parse_str::<ScenarioArgs>(&source);
+        if paths.is_empty() {
+            let args = parsed.expect("the empty attribute list should select callable emission");
+            prop_assert!(
+                args.attributes.is_callable(),
+                "an empty attribute list must select callable emission: {source}"
+            );
+            prop_assert!(
+                args.attributes.policy_path().is_none(),
+                "callable emission must not select a policy path: {source}"
+            );
+        } else {
+            let Err(error) = parsed else {
+                panic!("a non-empty attribute list must be rejected: {source}");
+            };
+            prop_assert!(
+                error.to_string().contains("only an empty attribute list"),
+                "the error must name the empty-list rule for {source}: {error}"
+            );
+        }
+    }
 }

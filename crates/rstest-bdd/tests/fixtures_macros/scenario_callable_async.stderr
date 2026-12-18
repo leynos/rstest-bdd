@@ -1,0 +1,5 @@
+error: `#[scenario(..., attributes = [])]` emits a plain callable function; an async callable scenario would require the caller to supply an executor. Remove `async`, or restore a test attribute policy.
+ --> tests/fixtures_macros/scenario_callable_async.rs:8:1
+  |
+8 | async fn callable_async() {}
+  | ^^^^^

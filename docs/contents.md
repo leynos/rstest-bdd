@@ -196,6 +196,9 @@
 - [ADR 0038: match declared Examples headers in outlines][adr-0038] records
   substituting only declared Examples headers, preserving other angle-bracket
   text, and retiring the default missing-column diagnostic.
+- [ADR 0039: callable scenario emission for doctests][adr-0039] records
+  the `attributes = []` opt-in, its synchronous parameterless row-free
+  contract, and the diagnostic suppression that keeps the claim honest.
 
 ## Execution plans
 
@@ -234,6 +237,7 @@
 [adr-0036]: adrs/adr-0036-non-unwinding-skip-routes.md
 [adr-0037]: adrs/adr-0037-cache-the-cli-fixture-graph-for-timed-tests.md
 [adr-0038]: adrs/adr-0038-match-declared-examples-headers-in-outlines.md
+[adr-0039]: adrs/adr-0039-callable-scenario-emission.md
 [complexity-guide]: complexity-antipatterns-and-refactoring-strategies.md
 [cucumber-async]: cucumber-rs-migration-and-async-patterns.md
 [dependency-injection]: reliable-testing-in-rust-via-dependency-injection.md

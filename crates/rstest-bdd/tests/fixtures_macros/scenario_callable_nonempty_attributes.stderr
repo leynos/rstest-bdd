@@ -1,0 +1,5 @@
+error: only an empty attribute list (`attributes = []`) is supported; supply an attribute policy path such as `attributes = rstest_bdd_harness::DefaultAttributePolicy`
+ --> tests/fixtures_macros/scenario_callable_nonempty_attributes.rs:9:5
+  |
+9 |     attributes = [rstest_bdd_harness::DefaultAttributePolicy],
+  |     ^^^^^^^^^^

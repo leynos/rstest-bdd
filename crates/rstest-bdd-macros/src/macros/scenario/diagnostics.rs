@@ -20,6 +20,21 @@ pub(super) fn build_scenario_diagnostics(
     args: &ScenarioArgs,
     item_fn: &syn::ItemFn,
 ) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream2> {
+    let request = scenario_request(args, item_fn)?;
+    finish_scenario_diagnostics(
+        args,
+        crate::codegen::SharedPolicyDiagnostics::for_scenario(request),
+    )
+}
+
+/// Collect the facts a `#[scenario]` boundary contributes to diagnostics.
+///
+/// The async-plus-harness rejection predates the diagnostics and is an error,
+/// so it must be decided before either channel speaks (decision D9).
+fn scenario_request<'args>(
+    args: &'args ScenarioArgs,
+    item_fn: &syn::ItemFn,
+) -> std::result::Result<crate::codegen::ScenarioRequest<'args>, TokenStream2> {
     let facts = crate::codegen::ScenarioFacts {
         is_async: item_fn.sig.asyncness.is_some(),
         attributes: crate::codegen::UserAttributes {
@@ -28,17 +43,29 @@ pub(super) fn build_scenario_diagnostics(
             has_gpui_test: has_gpui_test_attr(&item_fn.attrs),
         },
     };
-    // This rejection predates the diagnostics and is an error, so it must be
-    // decided before either channel speaks (decision D9).
     if facts.is_async && args.harness.is_some() {
         return Err(crate::codegen::scenario::reject_async_harness_error());
     }
-    let resolutions =
-        crate::codegen::SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
-            harness: args.harness.as_ref(),
-            attributes: args.attributes.as_ref(),
-            facts,
-        });
+    Ok(crate::codegen::ScenarioRequest {
+        harness: args.harness.as_ref(),
+        attributes: args.attributes.policy_path(),
+        facts,
+    })
+}
+
+/// Apply callable suppression and render the boundary's warnings.
+fn finish_scenario_diagnostics(
+    args: &ScenarioArgs,
+    resolutions: crate::codegen::SharedPolicyDiagnostics,
+) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream2> {
+    // Callable emission deliberately emits no test attribute, so findings that
+    // reason about an inferred or required attribute cannot describe it.
+    // Manifest failures and harness-path warnings remain meaningful.
+    let resolutions = if args.attributes.is_callable() {
+        resolutions.without_attribute_inference()
+    } else {
+        resolutions
+    };
     if let Some(errors) = resolutions.errors() {
         return Err(errors);
     }
@@ -111,11 +138,18 @@ pub(super) fn has_gpui_test_attr(attrs: &[syn::Attribute]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    //! Table tests for the `rstest` executor-attribute rule.
+    //! Tests for the `rstest` executor-attribute rule and callable
+    //! diagnostic suppression.
 
+    use proc_macro2::{Ident, Span};
     use rstest::rstest;
+    use syn::parse_quote;
 
-    use super::{has_executor_attr, has_gpui_test_attr};
+    use super::{build_scenario_diagnostics, has_executor_attr, has_gpui_test_attr};
+    use crate::{
+        codegen::{CrateResolver, ResolveError},
+        macros::scenario::args::ScenarioArgs,
+    };
 
     fn attrs(attribute: &str) -> Vec<syn::Attribute> {
         let source = format!("{attribute} fn example() {{}}");
@@ -163,6 +197,183 @@ mod tests {
         assert!(
             !has_executor_attr(&[]),
             "no attributes means no executor attribute"
+        );
+    }
+
+    /// A resolver whose Cargo state is stubbed to one scenario.
+    struct StubResolver {
+        unreadable: bool,
+        missing_rstest: bool,
+    }
+
+    impl CrateResolver for StubResolver {
+        fn resolved_root(&self, package: &str) -> Result<Option<Ident>, ResolveError> {
+            if self.unreadable {
+                return Err(ResolveError::new(package, "the manifest could not be read"));
+            }
+            if self.missing_rstest && package == crate::codegen::rstest::RSTEST_PACKAGE {
+                return Ok(None);
+            }
+            Ok(Some(Ident::new(
+                &package.replace('-', "_"),
+                Span::call_site(),
+            )))
+        }
+
+        fn is_direct_dependency(&self, package: &str) -> Result<bool, ResolveError> {
+            if self.unreadable {
+                return Err(ResolveError::new(package, "the manifest could not be read"));
+            }
+            Ok(true)
+        }
+    }
+
+    static UNREADABLE_MANIFEST: StubResolver = StubResolver {
+        unreadable: true,
+        missing_rstest: false,
+    };
+    static MISSING_RSTEST: StubResolver = StubResolver {
+        unreadable: false,
+        missing_rstest: true,
+    };
+
+    /// Build diagnostics for a test through an injected resolver.
+    fn build_with_resolver(
+        args: &ScenarioArgs,
+        item_fn: &syn::ItemFn,
+        resolver: &'static dyn CrateResolver,
+    ) -> std::result::Result<
+        (
+            crate::codegen::SharedPolicyDiagnostics,
+            proc_macro2::TokenStream,
+        ),
+        proc_macro2::TokenStream,
+    > {
+        let request = super::scenario_request(args, item_fn)?;
+        let resolutions =
+            crate::codegen::SharedPolicyDiagnostics::for_scenario_with(request, resolver);
+        super::finish_scenario_diagnostics(args, resolutions)
+    }
+
+    /// Parse scenario arguments for diagnostics tests.
+    fn scenario_args(source: proc_macro2::TokenStream) -> ScenarioArgs {
+        syn::parse2(source).expect("scenario arguments should parse")
+    }
+
+    #[test]
+    fn callable_diagnostics_drop_inferred_policy_but_keep_harness_path_finding() {
+        let item: syn::ItemFn = parse_quote!(
+            fn example() {}
+        );
+        let callable = scenario_args(quote::quote!(
+            path = "tests/features/demo.feature",
+            harness = alias::rstest_bdd_harness_gpui::GpuiHarness,
+            attributes = []
+        ));
+        let (resolutions, warnings) = build_scenario_diagnostics(&callable, &item)
+            .expect("callable diagnostics should build");
+
+        assert!(
+            !resolutions.findings().missing_attribute_policy,
+            "callable emission must drop the inferred-attribute-policy finding"
+        );
+        assert!(
+            resolutions.findings().slots.harness,
+            "callable emission must keep the harness-path finding"
+        );
+        #[cfg(not(rstest_bdd_nightly))]
+        {
+            let rendered = warnings.to_string();
+            assert!(
+                rendered.contains("UnrecognizedAdapterPath"),
+                "the harness-path warning must remain: {rendered}"
+            );
+            assert!(
+                !rendered.contains("MissingAttributePolicy"),
+                "the attribute-inference warning must be dropped: {rendered}"
+            );
+        }
+        #[cfg(rstest_bdd_nightly)]
+        assert!(
+            warnings.is_empty(),
+            "nightly carries no stable marker tokens"
+        );
+
+        let ordinary = scenario_args(quote::quote!(
+            path = "tests/features/demo.feature",
+            harness = alias::rstest_bdd_harness_gpui::GpuiHarness
+        ));
+        let (ordinary_resolutions, _) = build_scenario_diagnostics(&ordinary, &item)
+            .expect("ordinary diagnostics should build");
+        assert!(
+            ordinary_resolutions.findings().missing_attribute_policy,
+            "ordinary emission must keep the inferred-attribute-policy finding"
+        );
+    }
+
+    #[test]
+    fn callable_diagnostics_keep_manifest_failures() {
+        let args = scenario_args(quote::quote!(
+            path = "tests/features/demo.feature",
+            attributes = []
+        ));
+        let item: syn::ItemFn = parse_quote!(
+            fn example() {}
+        );
+        let error = build_with_resolver(&args, &item, &UNREADABLE_MANIFEST)
+            .err()
+            .expect("a manifest failure must survive callable suppression");
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("cannot read the Cargo manifest"),
+            "the manifest cause must remain: {rendered}"
+        );
+    }
+
+    #[test]
+    fn callable_diagnostics_suppress_the_missing_rstest_error_only_for_callable_emission() {
+        let item: syn::ItemFn = parse_quote!(
+            fn example() {}
+        );
+        let callable = scenario_args(quote::quote!(
+            path = "tests/features/demo.feature",
+            attributes = []
+        ));
+        let (callable_resolutions, _) = build_with_resolver(&callable, &item, &MISSING_RSTEST)
+            .expect("callable emission emits no rstest attribute, so E003 must not fire");
+        assert!(
+            callable_resolutions.errors().is_none(),
+            "a missing rstest dependency must not fail a callable expansion"
+        );
+
+        let ordinary = scenario_args(quote::quote!(path = "tests/features/demo.feature"));
+        let error = build_with_resolver(&ordinary, &item, &MISSING_RSTEST)
+            .err()
+            .expect("ordinary emission still needs rstest");
+        assert!(
+            error.to_string().contains("rstest-bdd[E003]"),
+            "ordinary emission must report the missing dependency: {error}"
+        );
+    }
+
+    #[test]
+    fn callable_diagnostics_keep_ordinary_items() {
+        let args = scenario_args(quote::quote!(
+            path = "tests/features/demo.feature",
+            attributes = []
+        ));
+        let item: syn::ItemFn = parse_quote!(
+            fn example() {}
+        );
+        let (resolutions, _) =
+            build_scenario_diagnostics(&args, &item).expect("callable diagnostics should build");
+        assert!(
+            resolutions.errors().is_none(),
+            "a plain callable scenario must not produce diagnostics errors"
+        );
+        assert!(
+            !resolutions.findings().missing_attribute_policy,
+            "a callable scenario without harness evidence has no policy finding"
         );
     }
 }

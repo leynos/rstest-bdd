@@ -18,7 +18,10 @@
 //! `renamed_rstest` proves both macro entry points address the name the
 //! consuming manifest gave the dependency. `missing_rstest` is its compile-fail
 //! counterpart: the test must fail with the actionable `rstest-bdd[E003]`
-//! diagnostic, and the bare `unresolved import rstest` must be absent.
+//! diagnostic, and the bare `unresolved import rstest` must be absent. Its
+//! `callable` target is the compile-pass counterpart in the same manifest: a
+//! callable `#[scenario(..., attributes = [])]` must build and run without
+//! `rstest` because callable emission generates no test attribute.
 //!
 //! Every fixture is driven with the shared nested-Cargo helpers. The runnable
 //! fixtures' cold dependency graph is compiled by the `nested_fixture_preparation`
@@ -172,6 +175,32 @@ const RENAMED_DEPENDENCIES: &[&str] = &["my_rstest", "rstest-bdd"];
 
 /// The dependencies the compile-fail fixture must declare, and no others.
 const MISSING_DEPENDENCIES: &[&str] = &["rstest-bdd"];
+
+/// Compile and run the callable target in the manifest that omits `rstest`.
+///
+/// The ordinary target's compile failure is asserted separately; this one
+/// proves the callable path does not need `rstest`, not merely that the unit
+/// resolver suppresses the finding.
+#[test]
+fn missing_rstest_fixture_compiles_and_runs_a_callable_scenario() -> io::Result<()> {
+    preparation::ensure()?;
+    let environment = support::child_environment()?;
+    let mut command =
+        support::fixture_command(&environment, MISSING_RSTEST, &["--test", "callable"]);
+    let output = nested_cargo::run_bounded_with_timeout(&mut command, support::RUN_TIMEOUT)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let normalized = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        !normalized.contains("rstest-bdd[E003]"),
+        "callable emission must not report the missing-`rstest` diagnostic:\n{stderr}"
+    );
+    assert!(
+        output.status.success(),
+        "the callable scenario in the missing-rstest fixture must build and run:\nstdout:\n{}\nstderr:\n{stderr}",
+        String::from_utf8_lossy(&output.stdout),
+    );
+    Ok(())
+}
 
 /// Each fixture declares exactly the dependencies its claim requires.
 ///

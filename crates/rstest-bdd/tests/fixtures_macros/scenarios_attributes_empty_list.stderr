@@ -1,0 +1,5 @@
+error: `scenarios!` does not accept an attribute list; callable emission (`attributes = []`) is only available on `#[scenario]`
+ --> tests/fixtures_macros/scenarios_attributes_empty_list.rs:7:35
+  |
+7 | scenarios!("tests/features/auto", attributes = []);
+  |                                   ^^^^^^^^^^

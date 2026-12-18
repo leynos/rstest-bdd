@@ -30,6 +30,7 @@ Read this guide when you upgrade from `v0.7.0` to `v0.8.0`.
 | Required if matched exhaustively                                    | `rstest-bdd-server` feature-index errors | Add a wildcard arm for `FeatureIndexError::SourceTooLarge { len, max }`.                                                                                                    |
 | Required if constructed                                             | `rstest-bdd-server` feature indices      | Build `FeatureFileIndex` through `indexing::index_feature_source`, not struct-literal syntax.                                                                               |
 | Optional                                                            | New index helpers                        | Use `handlers::util::span_to_lsp_range`, `handlers::util::position_to_byte_offset`, `util::MAX_LINE_INDEX_SOURCE_LEN`, or `ServerState::remove_feature_index` where useful. |
+| Optional                                                            | `#[scenario]` callable emission          | Add `attributes = []` only to a `#[scenario]` you want exported as a plain callable function for doctests.                                                                  |
 
 _Table 1: Obligations when moving from v0.7.0 to v0.8.0._
 
@@ -300,6 +301,43 @@ operator, so existing filters keep their meaning; a tag such as `@not:ready`
 remains a tag rather than a keyword. This is additive: a filter that compiled
 before still compiles.
 
+## 7. Optionally adopt callable `#[scenario]` emission
+
+`v0.8.0` adds an opt-in form for publishing a `#[scenario]` as an example that
+rustdoc doctests can call. `#[scenario(path = "...", attributes = [])]` emits a
+plain synchronous function with no generated test attribute, so a doctest can
+invoke it by name. Existing declarations that omit `attributes` or name a
+policy path are unchanged.
+
+### Before: a scenario emitted as a test
+
+```rust,no_run
+use rstest_bdd_macros::scenario;
+
+#[scenario(path = "tests/features/account.feature")]
+fn account() {}
+```
+
+### After: a callable scenario for a doctest
+
+```rust,no_run
+use rstest_bdd_macros::scenario;
+
+#[scenario(path = "tests/features/account.feature", attributes = [])]
+fn account() {}
+```
+
+Callable emission is deliberately narrow: the function must be synchronous,
+take no parameters (so fixtures and harness-supplied parameters are
+unavailable), not select an outline with `Examples` rows, and carry no
+test-wrapper attribute such as `#[test]`, `#[tokio::test]`, `#[gpui::test]`,
+`#[rstest]`, `#[test_case]`, `#[case]`, `#[should_panic]`, or `#[ignore]`.
+Ordinary attributes such as `#[cfg]` and `#[doc]` are preserved. The macro
+rejects each unsupported shape with a source-spanned diagnostic. Callable
+emission still runs through the normal step executor, reporting guard, and
+harness adapter; only the test wrapper is omitted. `scenarios!` continues to
+reject `attributes = []`.
+
 ## What does not need to change
 
 - The `rstest-bdd-lsp` command-line flags, help text, precedence, and
@@ -338,6 +376,9 @@ before still compiles.
 - [ ] Re-run the command or embedding that previously used the removed API.
 - [ ] Move skip sites that run under `panic = "abort"` or Cranelift to
       `skip_unless` or a returned `StepResult`.
+- [ ] Optional: add `attributes = []` to a `#[scenario]` only when you want a
+      plain callable function that a doctest can invoke; remove any test-wrapper
+      attribute from that function.
 
 ## Common errors and fixes
 
@@ -370,3 +411,5 @@ before still compiles.
   the `WorkspaceLifecycle` composition rules.
 - [Design document](rstest-bdd-design.md#36a-cargo-bdd-configuration-boundary-adr-0026)
   for the `cargo-bdd` configuration boundary rationale.
+- [Users' guide](users-guide.md#callable-scenarios-for-doctests) for the
+  callable `#[scenario]` contract and the canonical doctest example.

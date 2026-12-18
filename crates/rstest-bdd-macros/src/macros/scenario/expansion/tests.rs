@@ -19,7 +19,7 @@ use crate::{
 use crate::{
     codegen::scenario::ScenarioReturnKind,
     macros::scenario::{
-        args::{ScenarioArgs, ScenarioSelector},
+        args::{AttributeSelection, ScenarioArgs, ScenarioSelector},
         paths::manifest_relative_feature_path,
     },
 };
@@ -54,7 +54,7 @@ fn scenario_args(path: &Utf8Path, selector: Option<ScenarioSelector>) -> Scenari
         selector,
         tag_filter: None,
         harness: None,
-        attributes: None,
+        attributes: AttributeSelection::Omitted,
         libraries: None,
         skip_unless: None,
     }

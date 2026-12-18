@@ -3876,13 +3876,18 @@ new selector before the existing selector.
 - **Ownership:** `set_once_arg` lives in
   `crates/rstest-bdd-macros/src/macros/args.rs` and is the single source of
   truth for set-once argument parsing. `combined_conflict_error` is private to
-  `crates/rstest-bdd-macros/src/macros/scenario/args.rs`.
+  `crates/rstest-bdd-macros/src/macros/scenario/args/selector.rs`.
 - **Permitted call-sites:**
   `crates/rstest-bdd-macros/src/macros/scenario/args.rs` and
   `crates/rstest-bdd-macros/src/macros/scenarios/macro_args/mod.rs` call
-  `set_once_arg`; only `selector_conflict_error` calls
-  `combined_conflict_error`. New callers must delegate rather than reimplement,
-  and must not add wrapper aliases that reintroduce duplication.
+  `set_once_arg`; only `selector_conflict_error` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args/selector.rs` calls
+  `combined_conflict_error`. `#[scenario]`'s `attributes` argument instead
+  carries its `attributes` keyword span into `set_attribute_selection` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args.rs`, so a duplicate is
+  reported on the repeated keyword rather than the end of the input. New
+  callers must delegate rather than reimplement, and must not add wrapper
+  aliases that reintroduce duplication.
 - **Composition rules:** `set_once_arg` derives its span from the `ParseStream`
   cursor and emits ``"duplicate `{label}` argument"``. Call
   `combined_conflict_error` once per branch with the selector kinds swapped:
@@ -3976,20 +3981,40 @@ each concern lives in a named stage in
   data holder. The holder is populated by direct assignment and is not a
   builder. Selection and diagnostic rules stay in `selection.rs`,
   `diagnostics.rs`, and `return_kind.rs`; the stages call those helpers rather
-  than restating them.
+  than restating them. `callable.rs` owns the callable-mode checks: the async
+  signature, parameter, and test-wrapper attribute rejections in
+  `validate_callable`, and the outline rejection in `reject_callable_outline`.
+  `scenario_allows_skip` lives in `codegen/scenario/skip.rs`; the `#[scenario]`
+  and `scenarios!` expansion boundaries, `codegen/scenario/emit.rs`, and the
+  codegen tests call it for `@allow_skipped` eligibility.
+- **Attribute selection:** `AttributeSelection` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args/attributes.rs` replaces
+  the former `Option<syn::Path>` representation and has three states: `Omitted`,
+  `Policy(syn::Path)` for `attributes = path`, and `Callable { span }` for
+  `attributes = []`. `ScenarioArgs::attributes` uses this type, and the
+  `policy_path()`, `is_callable()`, and `span()` accessors expose the policy
+  path, the callable opt-in, and the diagnostic span.
+  `parse_attribute_selection` consumes the `attributes` keyword span so the
+  non-empty-list diagnostic and the callable state share the same
+  cross-platform anchor.
 - **Permitted call sites:** `try_scenario` is the only *production* caller of
-  the stages. It calls them in the order return kind and runtime, selection,
-  validation, adapter diagnostics, fixture setup, warning emission, codegen,
-  and tracking. Stage unit tests call them directly to exercise one stage in
-  isolation. `generate_scenario` and `tracking_item` are the module's
-  code-generation entry points; no other module reimplements their work.
+  the stages. It calls them in the order return kind and runtime,
+  `validate_callable` (before selection), selection, `reject_callable_outline`
+  (after selection, before `validate_selected_scenario`), validation, adapter
+  diagnostics, fixture setup, warning emission, codegen, and tracking. Stage
+  unit tests call them directly to exercise one stage in isolation.
+  `generate_scenario` and `tracking_item` are the module's code-generation
+  entry points; no other module reimplements their work.
 - **Composition rules:** stages return `proc_macro2::TokenStream` errors so
   unit tests can exercise them outside an active expansion. Staged *errors*
   cross back to `proc_macro::TokenStream` through `into_macro_tokens`; a stage
   must not add its own conversion. The successful `quote!` output is converted
   once with `proc_macro::TokenStream::from`. The `ScenarioConfig`,
   `generate_scenario_code`, and `feature_tracking_item` signatures are shared
-  contracts and must not change for staging.
+  contracts. `ScenarioConfig` carries an `is_callable: bool` field so the code
+  generator can suppress every generated test attribute and the GPUI return
+  adaptation for callable emission while keeping the shared runner; ordinary
+  emission sets it to `false`.
 - **Error fidelity:** stages must keep the existing helper calls, messages, and
   spans. A stage that rewraps or respans a diagnostic breaks the exact-match
   `scenario_*.stderr` snapshots.
@@ -4467,7 +4492,9 @@ the evidence rule, code set, and fix-convergence lemma are recorded in
 
 `codegen::policy_diagnostics` is the only emitter of harness and
 attribute-policy diagnostics. It owns path classification, the finding model
-and its messages, and both channels. Two further pieces have a single owner
+and its messages, and both channels. Its `requests` submodule owns the request
+shapes the constructors accept: `ScenarioRequest`, `ScenariosRequest`,
+`ScenarioFacts`, and `UserAttributes`. Two further pieces have a single owner
 each. `selected_hint`, re-exported from the module, is the only implementation
 of ADR-0008 precedence; code generation calls it too, so a diagnostic can never
 describe a precedence different from the one the generated test used. The
@@ -4552,6 +4579,19 @@ how the failure-path tests reach `ResolveError` without a broken manifest.
 and threads it through `ScenarioConfig`, so a feature directory holding many
 scenarios still reports one diagnostic per supplied path rather than one per
 generated test.
+
+`SharedPolicyDiagnostics::without_attribute_inference` is the callable-emission
+suppression. `#[scenario(..., attributes = [])]` emits no test attribute, so
+the builder clears `needs_rstest` and removes the attribute-inference findings:
+W002 (`missing_attribute_policy`), W003 (`conflicting_frameworks`), and E001
+(`missing_executor`). Manifest failures and harness-path findings (W001 and the
+harness-path evidence behind W002) remain: an unreadable Cargo manifest still
+suppresses every channel, and a non-canonical `harness` path still changes the
+API types generated against. `policy_errors()` renders the missing-`rstest`
+error only when `needs_rstest` is set, so clearing that flag in callable mode
+keeps a crate without a direct `rstest` dependency building. The callable
+branch lives in `macros/scenario/diagnostics.rs`; a test there proves the
+branch is wired and that ordinary emission keeps the inference finding.
 
 ##### Errors and warnings
 
@@ -6048,18 +6088,22 @@ source context and missing-value policy.
 Rust indexing returns the public step index plus internal scenario-binding
 metadata. `scenario_bindings.rs` records each `#[scenario]` or `scenarios!`
 feature target and its closed library list, resolving `crate::`, `self::`, and
-`super::` library paths from the enclosing module. Malformed bindings or
-bindings without a feature target are ignored with structured warnings that
-identify the operation, source location, failure category, and fallback state.
-`ScenarioScopeRegistry` resolves valid targets against the Rust source path,
-normalizes order-equivalent library lists, and returns `ScenarioScopeConflict`
-when distinct closed scopes target one feature. Handlers then use no candidates
-rather than merging scopes. Feature handlers obtain candidates through
-`ServerState::steps_for_feature_keyword`, and Rust-to-feature checks use
-`ServerState::feature_selects_library`. This keeps language-server completion,
-navigation, and diagnostics aligned with runtime vocabulary: omitted libraries
-select only `rstest_bdd::global`, while an explicit list does not add global
-definitions or precedence by list order.
+`super::` library paths from the enclosing module. The binding parser also
+reads the `attributes` argument syntactically: a policy path is accepted for
+both binding kinds, `attributes = []` (callable emission) is accepted for
+`#[scenario]` only, and `scenarios!` rejects list forms. A non-empty list and a
+duplicate `attributes` argument produce a malformed-binding diagnostic and no
+binding. Malformed bindings or bindings without a feature target are ignored
+with structured warnings that identify the operation, source location, failure
+category, and fallback state. `ScenarioScopeRegistry` resolves valid targets
+against the Rust source path, normalizes order-equivalent library lists, and
+returns `ScenarioScopeConflict` when distinct closed scopes target one feature.
+Handlers then use no candidates rather than merging scopes. Feature handlers
+obtain candidates through `ServerState::steps_for_feature_keyword`, and
+Rust-to-feature checks use `ServerState::feature_selects_library`. This keeps
+language-server completion, navigation, and diagnostics aligned with runtime
+vocabulary: omitted libraries select only `rstest_bdd::global`, while an
+explicit list does not add global definitions or precedence by list order.
 
 Scope resolution is a pure query, so `ScenarioScopeConflict` is data and no
 read path logs it: `textDocument/definition`, `textDocument/implementation`,

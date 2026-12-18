@@ -220,6 +220,24 @@ fn scenarios_args_rejects_unknown_argument() {
 }
 
 #[test]
+fn scenarios_args_rejects_callable_attribute_list() {
+    // Only `#[scenario]` accepts `attributes = []`; `scenarios!` parses the
+    // argument as a policy path and rejects the list at its keyword.
+    let result = try_parse_scenarios_args(quote!("tests/features", attributes = []));
+    match result {
+        Ok(_) => panic!("`scenarios!` must reject `attributes = []`"),
+        Err(err) => assert_eq!(
+            err.to_string(),
+            concat!(
+                "`scenarios!` does not accept an attribute list; ",
+                "callable emission (`attributes = []`) is only available on `#[scenario]`"
+            ),
+            "the diagnostic must name the rejected list and the macro that supports it"
+        ),
+    }
+}
+
+#[test]
 fn scenarios_args_parses_empty_fixtures() {
     let args: ScenariosArgs = parse_scenarios_args!(parse_quote!("tests/features", fixtures = []));
     assert!(args.fixtures.is_empty());

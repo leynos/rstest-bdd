@@ -11,7 +11,11 @@ use super::{
     MacroFixtureCase,
     compile_fail_with_normalized_output,
     macros_fixture,
-    wrappers::{normalize_fixture_paths, normalize_gherkin_expected_tokens},
+    wrappers::{
+        normalize_caret_underline,
+        normalize_fixture_paths,
+        normalize_gherkin_expected_tokens,
+    },
 };
 
 /// Run the feature-loader diagnostics whose output needs normalization.
@@ -25,7 +29,11 @@ pub(super) fn run_macro_diagnostics() -> io::Result<()> {
     for case in ["scenario_parse_error.rs", "scenario_invalid_utf8.rs"] {
         compile_fail_with_normalized_output(
             macros_fixture(MacroFixtureCase::from(case)),
-            &[normalize_gherkin_expected_tokens, normalize_fixture_paths],
+            &[
+                normalize_gherkin_expected_tokens,
+                normalize_fixture_paths,
+                normalize_caret_underline,
+            ],
         )?;
     }
     Ok(())

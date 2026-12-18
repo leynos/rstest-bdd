@@ -40,6 +40,10 @@ mod outline;
 
 mod runtime;
 
+mod skip;
+
+pub(crate) use self::skip::scenario_allows_skip;
+
 pub(crate) mod test_attrs;
 
 use adapters::resolve_scenario_adapters;
@@ -119,6 +123,10 @@ pub(crate) struct ScenarioConfig<'a> {
     pub(crate) attributes: Option<&'a syn::Path>,
     /// Optional `fn() -> Result<(), E>` precondition evaluated before any step.
     pub(crate) skip_unless: Option<&'a syn::Path>,
+    /// Whether this expansion emits a plain callable function instead of a
+    /// test. Callable emission skips every generated test attribute and the
+    /// GPUI return adaptation while keeping the shared runner.
+    pub(crate) is_callable: bool,
     /// Boundary resolution; direct code-generation tests may use the pure local resolver.
     pub(crate) resolutions: Option<&'a crate::codegen::SharedPolicyDiagnostics>,
     /// Boundary tokens for `#[scenario]`; `scenarios!` emits around its module.
@@ -135,15 +143,6 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) inserts: I,
     /// Tokens emitted after the generated scenario body.
     pub(crate) postlude: Q,
-}
-
-/// Determine whether a tag set permits skipping the scenario.
-///
-/// For a scenario outline row, callers pass that row's effective tags rather
-/// than the feature/scenario union, so an `@allow_skipped` tag on an Examples
-/// block applies only to that block's rows.
-pub(crate) fn scenario_allows_skip(tags: &[String]) -> bool {
-    tags.iter().any(|tag| tag == "@allow_skipped")
 }
 
 /// Returns whether `text` references a declared Examples header.

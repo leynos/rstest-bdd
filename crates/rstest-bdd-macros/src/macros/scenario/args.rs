@@ -9,10 +9,41 @@ use syn::{
     LitStr,
     parse::{Parse, ParseStream},
     punctuated::Punctuated,
+    spanned::Spanned,
     token::Comma,
 };
 
 use crate::macros::args::set_once_arg;
+
+mod attributes;
+mod selector;
+
+pub(super) use attributes::AttributeSelection;
+use attributes::parse_attribute_selection;
+pub(super) use selector::ScenarioSelector;
+use selector::{SelectorArg, set_selector};
+
+impl AttributeSelection {
+    /// The explicit attribute-policy path, when one was supplied.
+    pub(super) fn policy_path(&self) -> Option<&syn::Path> {
+        match self {
+            Self::Policy(path) => Some(path),
+            Self::Omitted | Self::Callable { .. } => None,
+        }
+    }
+
+    /// Whether the empty list selected callable emission.
+    pub(super) fn is_callable(&self) -> bool { matches!(self, Self::Callable { .. }) }
+
+    /// The source span used for diagnostics about this selection.
+    pub(super) fn span(&self) -> Span {
+        match self {
+            Self::Omitted => Span::call_site(),
+            Self::Policy(path) => path.span(),
+            Self::Callable { span } => *span,
+        }
+    }
+}
 
 /// Internal data used by the macros implementation.
 pub(super) struct ScenarioArgs {
@@ -24,30 +55,12 @@ pub(super) struct ScenarioArgs {
     pub(super) tag_filter: Option<LitStr>,
     /// Stores the internal `harness` value.
     pub(super) harness: Option<syn::Path>,
-    /// Stores the internal `attributes` value.
-    pub(super) attributes: Option<syn::Path>,
+    /// How the explicit `attributes` argument selects emission.
+    pub(super) attributes: AttributeSelection,
     /// Explicitly selected step libraries.
     pub(super) libraries: Option<Vec<syn::Path>>,
     /// Optional `fn() -> Result<(), E>` guard evaluated before the first step.
     pub(super) skip_unless: Option<syn::Path>,
-}
-
-/// Documents the internal `ScenarioSelector` item.
-pub(super) enum ScenarioSelector {
-    /// Represents the internal validation outcome.
-    Index {
-        /// Zero-based scenario index.
-        value: usize,
-        /// Source span of the index argument.
-        span: Span,
-    },
-    /// Represents the internal validation outcome.
-    Name {
-        /// Scenario name selected by the argument.
-        value: String,
-        /// Source span of the name argument.
-        span: Span,
-    },
 }
 
 /// Documents the internal `ScenarioArg` item.
@@ -62,8 +75,9 @@ enum ScenarioArg {
     Tags(LitStr),
     /// Represents the internal validation outcome.
     Harness(syn::Path),
-    /// Represents the internal validation outcome.
-    Attributes(syn::Path),
+    /// How the explicit `attributes` argument selects emission, with the
+    /// keyword span so a repeat can point at its own token.
+    Attributes(AttributeSelection, Span),
     /// Closed list of selected step libraries.
     Libraries(Vec<syn::Path>),
     /// Precondition evaluated before the first step.
@@ -83,13 +97,15 @@ impl ScenarioArg {
     fn parse_named(input: ParseStream<'_>) -> syn::Result<Self> {
         let ident: syn::Ident = input.parse()?;
         input.parse::<syn::token::Eq>()?;
-        match ident.to_string().as_str() {
+        let name = ident.to_string();
+        let keyword_span = ident.span();
+        match name.as_str() {
             "path" => Ok(Self::Path(input.parse()?)),
             "index" => Ok(Self::Index(input.parse()?)),
             "name" => Ok(Self::Name(input.parse()?)),
             "tags" => Ok(Self::Tags(input.parse()?)),
             "harness" => Ok(Self::Harness(input.parse()?)),
-            "attributes" => Ok(Self::Attributes(input.parse()?)),
+            "attributes" => Self::attributes(input, keyword_span),
             "libraries" => Ok(Self::Libraries(parse_libraries(input)?)),
             "skip_unless" => Ok(Self::SkipUnless(input.parse()?)),
             _ => Err(input.error(concat!(
@@ -97,6 +113,12 @@ impl ScenarioArg {
                 "`libraries`, or `skip_unless`",
             ))),
         }
+    }
+
+    /// Parse the `attributes` value, anchored on the keyword's span.
+    fn attributes(input: ParseStream<'_>, keyword_span: Span) -> syn::Result<Self> {
+        let selection = parse_attribute_selection(input, keyword_span)?;
+        Ok(Self::Attributes(selection, keyword_span))
     }
 }
 /// Parse the closed list supplied to `libraries = [path, ...]`.
@@ -107,6 +129,7 @@ fn parse_libraries(input: ParseStream<'_>) -> syn::Result<Vec<syn::Path>> {
         .into_iter()
         .collect())
 }
+
 impl Parse for ScenarioArgs {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let args = Punctuated::<ScenarioArg, Comma>::parse_terminated(input)?;
@@ -114,21 +137,21 @@ impl Parse for ScenarioArgs {
         let mut selector = None;
         let mut tag_filter = None;
         let mut harness = None;
-        let mut attributes = None;
+        let mut attributes = AttributeSelection::Omitted;
         let mut libraries = None;
         let mut skip_unless = None;
 
         for arg in args {
             match arg {
                 ScenarioArg::Path(lit) => set_once_arg(&mut path, lit, "path", input)?,
-                ScenarioArg::Index(i) => set_selector_index(&mut selector, &i)?,
-                ScenarioArg::Name(lit) => set_selector_name(&mut selector, &lit)?,
+                ScenarioArg::Index(i) => set_selector(&mut selector, SelectorArg::Index(&i))?,
+                ScenarioArg::Name(lit) => set_selector(&mut selector, SelectorArg::Name(&lit))?,
                 ScenarioArg::Tags(lit) => set_once_arg(&mut tag_filter, lit, "tags", input)?,
                 ScenarioArg::Harness(p) => {
                     set_once_arg(&mut harness, p, "harness", input)?;
                 }
-                ScenarioArg::Attributes(p) => {
-                    set_once_arg(&mut attributes, p, "attributes", input)?;
+                ScenarioArg::Attributes(selection, keyword_span) => {
+                    set_attribute_selection(&mut attributes, selection, keyword_span)?;
                 }
                 ScenarioArg::Libraries(paths) => {
                     validate_unique_libraries(&paths)?;
@@ -152,6 +175,28 @@ impl Parse for ScenarioArgs {
             skip_unless,
         })
     }
+}
+
+/// Store the first `attributes` selection, rejecting a repeat.
+///
+/// `AttributeSelection` is not an `Option`, so the shared `set_once_arg`
+/// helper cannot express the absent state. The repeat is reported on the
+/// repeated keyword's own span: `ParseStream::error` would describe the end of
+/// the argument list and underline the whole invocation, which is misleading
+/// for a duplicate that appears before the end.
+fn set_attribute_selection(
+    slot: &mut AttributeSelection,
+    selection: AttributeSelection,
+    keyword_span: Span,
+) -> syn::Result<()> {
+    if !matches!(slot, AttributeSelection::Omitted) {
+        return Err(syn::Error::new(
+            keyword_span,
+            "duplicate `attributes` argument",
+        ));
+    }
+    *slot = selection;
+    Ok(())
 }
 
 /// Reject a repeated library path before it can create duplicate candidates.
@@ -234,100 +279,6 @@ fn is_builtin_global_library(path: &syn::Path) -> bool {
             .segments
             .last()
             .is_some_and(|segment| segment.ident == "global")
-}
-/// Generic helper to set a selector after checking for conflicts.
-fn set_selector<F>(
-    selector: &mut Option<ScenarioSelector>,
-    kind: SelectorKind,
-    span: Span,
-    build: F,
-) -> syn::Result<()>
-where
-    F: FnOnce() -> syn::Result<ScenarioSelector>,
-{
-    if let Some(existing) = selector {
-        return Err(selector_conflict_error(existing, kind, span));
-    }
-    *selector = Some(build()?);
-    Ok(())
-}
-/// Set the scenario selector to an index, rejecting conflicts with an existing selector.
-fn set_selector_index(selector: &mut Option<ScenarioSelector>, i: &LitInt) -> syn::Result<()> {
-    set_selector(selector, SelectorKind::Index, i.span(), || {
-        Ok(ScenarioSelector::Index {
-            value: i.base10_parse()?,
-            span: i.span(),
-        })
-    })
-}
-/// Set the scenario selector to a name, rejecting conflicts with an existing selector.
-fn set_selector_name(selector: &mut Option<ScenarioSelector>, lit: &LitStr) -> syn::Result<()> {
-    set_selector(selector, SelectorKind::Name, lit.span(), || {
-        Ok(ScenarioSelector::Name {
-            value: lit.value(),
-            span: lit.span(),
-        })
-    })
-}
-/// Documents the internal `SelectorKind` item.
-enum SelectorKind {
-    /// Represents the internal validation outcome.
-    Index,
-    /// Represents the internal validation outcome.
-    Name,
-}
-/// Data needed to report one side of a selector conflict.
-#[derive(Clone, Copy)]
-struct SelectorConflict {
-    /// Source span of this selector argument.
-    span: Span,
-    /// User-facing label for this selector argument.
-    label: &'static str,
-}
-impl SelectorConflict {
-    /// Create a selector conflict side from its source span and label.
-    fn new(span: Span, label: &'static str) -> Self { Self { span, label } }
-    /// Build this side's selector-conflict diagnostic message.
-    fn message(self, other: Self) -> String {
-        let guidance = if self.label == "name" {
-            "; choose one selector"
-        } else {
-            ""
-        };
-        format!(
-            "`{}` cannot be combined with `{}`{guidance}",
-            self.label, other.label
-        )
-    }
-}
-/// Combine selector-conflict diagnostics for the new and existing arguments.
-fn combined_conflict_error(new: SelectorConflict, existing: SelectorConflict) -> syn::Error {
-    let mut error = syn::Error::new(new.span, new.message(existing));
-    error.combine(syn::Error::new(existing.span, existing.message(new)));
-    error
-}
-/// Provides the internal `selector_conflict_error` operation.
-fn selector_conflict_error(
-    existing: &ScenarioSelector,
-    new_kind: SelectorKind,
-    new_span: Span,
-) -> syn::Error {
-    match (existing, new_kind) {
-        (ScenarioSelector::Index { .. }, SelectorKind::Index) => {
-            syn::Error::new(new_span, "duplicate `index` argument")
-        }
-        (ScenarioSelector::Name { .. }, SelectorKind::Name) => {
-            syn::Error::new(new_span, "duplicate `name` argument")
-        }
-        (ScenarioSelector::Index { span, .. }, SelectorKind::Name) => combined_conflict_error(
-            SelectorConflict::new(new_span, "name"),
-            SelectorConflict::new(*span, "index"),
-        ),
-        (ScenarioSelector::Name { span, .. }, SelectorKind::Index) => combined_conflict_error(
-            SelectorConflict::new(new_span, "index"),
-            SelectorConflict::new(*span, "name"),
-        ),
-    }
 }
 #[cfg(test)]
 mod tests;

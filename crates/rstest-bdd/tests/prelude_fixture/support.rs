@@ -32,11 +32,12 @@ impl Fixture {
     /// The fixture's directory name beneath `tests/fixtures/`.
     pub(crate) fn as_str(self) -> &'static str { self.0 }
 
-    /// Whether the fixture is expected to fail compilation.
+    /// Whether the fixture has a target expected to fail compilation.
     ///
     /// Preparation skips it: its dependency graph is a subset of the renamed
-    /// fixture's, and its integration test is the failure the timed assertion
-    /// inspects.
+    /// fixture's, and its ordinary test target is the failure the timed
+    /// assertion inspects. Its callable target is compiled by its own timed
+    /// assertion.
     pub(crate) fn is_compile_fail(self) -> bool { self.0 == MISSING_RSTEST.0 }
 }
 
@@ -49,7 +50,8 @@ pub(crate) const PRELUDE_ONLY: Fixture = Fixture("prelude_only");
 pub(crate) const MACROS_DIRECT: Fixture = Fixture("macros_direct");
 /// A consumer that renames its `rstest` dependency to `my_rstest`.
 pub(crate) const RENAMED_RSTEST: Fixture = Fixture("renamed_rstest");
-/// A consumer that omits `rstest`; its test must fail with `rstest-bdd[E003]`.
+/// A consumer that omits `rstest`: its ordinary test fails with `rstest-bdd[E003]`,
+/// while its callable test builds and runs.
 pub(crate) const MISSING_RSTEST: Fixture = Fixture("missing_rstest");
 
 /// The crate the `rstest-bdd` facade re-exports, and which a consumer writing

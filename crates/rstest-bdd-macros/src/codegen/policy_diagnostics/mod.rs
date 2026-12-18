@@ -25,6 +25,7 @@ mod inputs;
 mod message;
 mod model;
 mod render;
+mod requests;
 mod resolution;
 
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub(crate) use self::model::Framework;
 use self::{
     classify::CanonicalRoots,
     model::{PolicyInputs, diagnose},
+    requests::BoundaryRequest,
 };
 pub(crate) use self::{
     classify::{
@@ -49,6 +51,7 @@ pub(crate) use self::{
         default_resolver,
     },
     model::{PolicyFindings, SlotClass},
+    requests::{ScenarioFacts, ScenarioRequest, ScenariosRequest, UserAttributes},
     resolution::selected_hint,
 };
 use crate::codegen::{HarnessApiResolution, RstestResolution, resolve_harness_api_with};
@@ -69,6 +72,10 @@ pub(crate) struct SharedPolicyDiagnostics {
     pub(crate) attributes: Option<HarnessApiResolution>,
     /// Cargo's answer about the consumer's `rstest` dependency.
     rstest: RstestResolution,
+    /// Whether generated code references `rstest`, so a missing dependency is
+    /// an error. Callable emission emits no `rstest` attribute, so it clears
+    /// this to avoid rejecting a buildable callable scenario.
+    needs_rstest: bool,
     /// Classified slots, spans, and findings; absent for an API-only value.
     state: Option<DiagnosticState>,
 }
@@ -95,108 +102,6 @@ struct SlotIdents {
     harness: Option<Ident>,
     /// Terminal identifier of the explicit `attributes` path.
     attributes: Option<Ident>,
-}
-
-/// The paths one `#[scenario]` expansion supplies.
-#[derive(Clone, Copy)]
-pub(crate) struct ScenarioRequest<'a> {
-    /// The explicit `harness = ...` argument.
-    pub(crate) harness: Option<&'a syn::Path>,
-    /// The explicit `attributes = ...` argument.
-    pub(crate) attributes: Option<&'a syn::Path>,
-    /// The facts about the annotated function.
-    pub(crate) facts: ScenarioFacts,
-}
-
-/// The paths one `scenarios!` expansion supplies.
-#[derive(Clone, Copy)]
-pub(crate) struct ScenariosRequest<'a> {
-    /// The explicit `harness = ...` argument.
-    pub(crate) harness: Option<&'a syn::Path>,
-    /// The path generated code runs against, after any alias.
-    pub(crate) effective_harness: Option<&'a syn::Path>,
-    /// The explicit `attributes = ...` argument.
-    pub(crate) attributes: Option<&'a syn::Path>,
-    /// Whether the deprecated `runtime` alias was supplied.
-    pub(crate) runtime_alias: bool,
-}
-
-/// Either shape one boundary diagnoses.
-#[derive(Clone, Copy)]
-enum BoundaryRequest<'a> {
-    /// A `#[scenario]` expansion.
-    Scenario(ScenarioRequest<'a>),
-    /// A `scenarios!` expansion.
-    Scenarios(ScenariosRequest<'a>),
-}
-
-impl<'a> BoundaryRequest<'a> {
-    /// The explicit harness argument, if any.
-    fn explicit_harness(self) -> Option<&'a syn::Path> {
-        match self {
-            Self::Scenario(request) => request.harness,
-            Self::Scenarios(request) => request.harness,
-        }
-    }
-
-    /// The path generated code runs against, if any.
-    fn effective_harness(self) -> Option<&'a syn::Path> {
-        match self {
-            Self::Scenario(request) => request.harness,
-            Self::Scenarios(request) => request.effective_harness,
-        }
-    }
-
-    /// The explicit attributes argument, if any.
-    fn attributes(self) -> Option<&'a syn::Path> {
-        match self {
-            Self::Scenario(request) => request.attributes,
-            Self::Scenarios(request) => request.attributes,
-        }
-    }
-
-    /// The classified inputs, with the supplied classes.
-    fn inputs(self, harness: SlotClass, attributes: SlotClass) -> PolicyInputs {
-        match self {
-            Self::Scenario(request) => PolicyInputs::Scenario {
-                harness,
-                attributes,
-                is_async: request.facts.is_async,
-                has_executor_attr: request.facts.attributes.has_executor,
-                has_tokio_test_attr: request.facts.attributes.has_tokio_test,
-                has_gpui_test_attr: request.facts.attributes.has_gpui_test,
-            },
-            Self::Scenarios(request) => PolicyInputs::Scenarios {
-                harness,
-                attributes,
-                runtime_alias: request.runtime_alias,
-            },
-        }
-    }
-}
-
-/// The facts the `#[scenario]` boundary knows about its function.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ScenarioFacts {
-    /// Whether the annotated function is `async`.
-    pub(crate) is_async: bool,
-    /// The attributes the author already wrote.
-    pub(crate) attributes: UserAttributes,
-}
-
-/// The user-written attributes one expansion can see.
-///
-/// Three separate facts: `rstest` accepts an `async` test when any attribute's
-/// last segment is `test`, while the generator deduplicates only against the
-/// exact `#[tokio::test]` and `#[gpui::test]` spellings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct UserAttributes {
-    /// Whether any attribute satisfies `rstest`'s asynchronous-test rule.
-    pub(crate) has_executor: bool,
-    /// Whether the function already carries `#[tokio::test]`.
-    pub(crate) has_tokio_test: bool,
-    /// Whether the function already carries `#[gpui::test]`.
-    pub(crate) has_gpui_test: bool,
 }
 
 impl SharedPolicyDiagnostics {
@@ -253,6 +158,7 @@ impl SharedPolicyDiagnostics {
             harness: harness.map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
             rstest: RstestResolution::read(resolver),
+            needs_rstest: true,
             state: None,
         }
     }
@@ -296,6 +202,7 @@ impl SharedPolicyDiagnostics {
                 .map(|path| resolve_harness_api_with(path, resolver)),
             attributes: attributes.map(|path| resolve_harness_api_with(path, resolver)),
             rstest,
+            needs_rstest: true,
             state: Some(DiagnosticState {
                 inputs,
                 manifest_error,
@@ -319,6 +226,24 @@ impl SharedPolicyDiagnostics {
         self.state
             .as_ref()
             .map_or_else(PolicyFindings::default, |state| state.findings)
+    }
+
+    /// Drop findings that reason about an inferred or required test attribute.
+    ///
+    /// Callable `#[scenario(..., attributes = [])]` expansions deliberately
+    /// emit no test attribute, so W002, W003, and E001 cannot describe them.
+    /// Manifest failures and path warnings are unaffected: an unreadable Cargo
+    /// state still suppresses every channel, and a non-canonical harness path
+    /// still changes which API types are generated against.
+    #[must_use]
+    pub(crate) fn without_attribute_inference(mut self) -> Self {
+        self.needs_rstest = false;
+        if let Some(state) = self.state.as_mut() {
+            state.findings.missing_attribute_policy = false;
+            state.findings.conflicting_frameworks = None;
+            state.findings.missing_executor = false;
+        }
+        self
     }
 
     /// The errors this boundary would report, without emitting anything.
@@ -354,7 +279,11 @@ impl SharedPolicyDiagnostics {
     /// owns no user-facing error even when Cargo could not name `rstest`.
     pub(crate) fn policy_errors(&self) -> Option<TokenStream2> {
         self.state.as_ref()?;
-        render::rstest_error(&self.rstest).or_else(|| self.state.as_ref().and_then(render::errors))
+        let rstest = self
+            .needs_rstest
+            .then(|| render::rstest_error(&self.rstest))
+            .flatten();
+        rstest.or_else(|| self.state.as_ref().and_then(render::errors))
     }
 
     /// The warning tokens this boundary owns. Pure.

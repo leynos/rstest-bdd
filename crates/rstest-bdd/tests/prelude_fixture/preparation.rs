@@ -172,8 +172,8 @@ fn registry_packages() -> io::Result<Vec<String>> {
 /// Each uses the same command line the timed run uses, stopped before
 /// execution, so a preparation cannot warm a graph the assertion does not
 /// need. The compile-fail fixture is skipped: its dependency graph is a subset
-/// of the renamed fixture's, and its own test crate is compiled by the timed
-/// assertion that expects the failure.
+/// of the renamed fixture's, and its own test targets are compiled by the timed
+/// assertions that expect the failure and the callable pass.
 ///
 /// # Errors
 ///

@@ -1,0 +1,5 @@
+error: duplicate `attributes` argument
+ --> tests/fixtures_macros/scenario_callable_duplicate_attributes.rs:7:5
+  |
+7 |     attributes = rstest_bdd_harness::DefaultAttributePolicy,
+  |     ^^^^^^^^^^

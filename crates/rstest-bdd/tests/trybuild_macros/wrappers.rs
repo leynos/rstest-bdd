@@ -241,6 +241,32 @@ pub(crate) fn strip_nightly_macro_backtrace_hint(input: NormalizerInput<'_>) -> 
     )
 }
 
+/// Collapses a caret underline to a single marker.
+///
+/// Compiler output underlines an error span with one `^` per column. The
+/// number of columns a span covers is a rendering detail: a proc-macro span
+/// derived from a parsed token or a call site reports a different extent under
+/// Windows than under Linux, and a change to the annotated tokens moves it
+/// too. The diagnostic contract is the message and the location, not the
+/// width of its underline, so every run of carets becomes one `^`.
+pub(crate) fn normalize_caret_underline(input: NormalizerInput<'_>) -> String {
+    let text = input.as_ref();
+    let mut output = String::with_capacity(text.len());
+    let mut in_carets = false;
+    for character in text.chars() {
+        if character == '^' {
+            if !in_carets {
+                output.push('^');
+                in_carets = true;
+            }
+        } else {
+            in_carets = false;
+            output.push(character);
+        }
+    }
+    output
+}
+
 /// Normalizes stable compiler wording for conditional trait implementations.
 pub(crate) fn normalize_conditional_trait_help(input: NormalizerInput<'_>) -> String {
     let text = input.as_ref();
