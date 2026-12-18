@@ -55,6 +55,7 @@ impl Case<'_> {
             block: &block,
             feature_path: FeaturePath::new("tests/features/callable.feature".to_owned()),
             scenario_name: ScenarioName::new("callable scenario".to_owned()),
+            rule_name: None,
             steps: vec![blank()],
             step_lines: vec![Some(1)],
             examples: None,
