@@ -125,8 +125,9 @@ impl ExampleTable {
     /// Iterate the case-generating rows with their cells and effective tags.
     ///
     /// The tags travel with the row so tag filtering cannot separate a row from
-    /// its metadata; callers that substitute steps use [`cases_with_headers`]
-    /// to reach the owning block's headers as well.
+    /// its metadata; callers that substitute steps use
+    /// [`Self::cases_with_headers`] to reach the owning block's headers as
+    /// well.
     pub(crate) fn cases(&self) -> impl Iterator<Item = (&[String], &[String])> + '_ {
         self.blocks.iter().flat_map(|block| {
             block
@@ -276,6 +277,21 @@ fn render_display_name(scenario_name: &str, headers: &[String], row: &[String]) 
     rendered
 }
 
+/// State shared by every `Examples:` block of one outline.
+///
+/// The label namer and the running row number must survive across blocks, so
+/// they travel together through a borrow rather than as separate parameters.
+struct OutlineLowering<'a> {
+    /// Base tags every block inherits from the feature and scenario.
+    base_tags: &'a [String],
+    /// Scenario title used to render each row's display name.
+    scenario_name: &'a str,
+    /// Allocates a stable case label per non-empty row.
+    namer: &'a mut CaseNamer,
+    /// Next one-based, header-inclusive source row number.
+    row_number: &'a mut usize,
+}
+
 /// Lower one Gherkin `Examples:` block without discarding its identity.
 ///
 /// Each row's width is checked against this block's own header before the row
@@ -284,12 +300,15 @@ fn render_display_name(scenario_name: &str, headers: &[String], row: &[String]) 
 /// source order so a row keeps its suffix even after filtering.
 fn build_block(
     examples: &gherkin::Examples,
-    base_tags: &[String],
-    scenario_name: &str,
     ordinal: usize,
-    namer: &mut CaseNamer,
-    row_number: &mut usize,
+    lowering: &mut OutlineLowering<'_>,
 ) -> Result<ExampleBlock, TokenStream> {
+    let OutlineLowering {
+        base_tags,
+        scenario_name,
+        namer,
+        row_number,
+    } = lowering;
     let tags = crate::parsing::tags::merge_tag_sets(base_tags, &examples.tags);
     let (headers, rows) = match examples.table.as_ref() {
         Some(table) => {
@@ -297,8 +316,8 @@ fn build_block(
             let headers = source_rows.next().cloned().unwrap_or_default();
             let mut rows = Vec::new();
             for cells in source_rows {
-                validate_row_width(cells, *row_number, headers.len())?;
-                *row_number += 1;
+                validate_row_width(cells, **row_number, headers.len())?;
+                **row_number += 1;
                 let display_name = render_display_name(scenario_name, &headers, cells);
                 let case_name = cells
                     .iter()
@@ -344,20 +363,17 @@ pub(crate) fn extract_examples(
     // is row 1 and its first data row is row 2. Later blocks continue the count
     // so a diagnostic names the source row the reader sees.
     let mut row_number = 2usize;
+    let mut lowering = OutlineLowering {
+        base_tags,
+        scenario_name: &scenario.name,
+        namer: &mut namer,
+        row_number: &mut row_number,
+    };
     let blocks = scenario
         .examples
         .iter()
         .enumerate()
-        .map(|(ordinal, examples)| {
-            build_block(
-                examples,
-                base_tags,
-                &scenario.name,
-                ordinal,
-                &mut namer,
-                &mut row_number,
-            )
-        })
+        .map(|(ordinal, examples)| build_block(examples, ordinal, &mut lowering))
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Some(ExampleTable { blocks }))

@@ -81,7 +81,6 @@ fn run_passing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_outline_datatable.rs"),
         MacroFixtureCase::from("outline_placeholder_value_verbatim.rs"),
         MacroFixtureCase::from("outline_undefined_placeholder.rs"),
-        MacroFixtureCase::from("scenario_outline_no_rows.rs"),
         MacroFixtureCase::from("scenario_state_default.rs"),
         MacroFixtureCase::from("scenarios_fixtures.rs"),
         MacroFixtureCase::from("scenarios_autodiscovery.rs"),

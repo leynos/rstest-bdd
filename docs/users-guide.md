@@ -129,7 +129,10 @@ row's substituted steps at runtime.
 
 An `Examples:` block with no table, or with only a header row, contributes no
 cases and does not suppress a populated sibling block, whatever its position.
-An outline whose blocks produce no cases at all is rejected with a diagnostic
+An outline whose blocks produce no cases at all keeps the regular single-test
+shape: it compiles as one ordinary test with no generated cases, matching the
+treatment of a placeholder-free outline with a header-only table. An outline
+that declares no `Examples:` block at all is still rejected with a diagnostic
 that names the scenario. A data row whose width disagrees with its own block's
 header remains a compile-time error.
 

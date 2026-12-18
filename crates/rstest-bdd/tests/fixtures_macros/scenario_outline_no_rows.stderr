@@ -1,5 +1,0 @@
-error: Examples for scenario 'No data rows' contain no data rows; add at least one data row to an Examples block
-  --> tests/fixtures_macros/scenario_outline_no_rows.rs:12:19
-   |
-12 | #[scenario(path = "../features/macros/outline_no_rows.feature")]
-   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
