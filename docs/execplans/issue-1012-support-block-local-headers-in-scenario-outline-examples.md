@@ -4,12 +4,12 @@
 
 IN PROGRESS. The implementation is on
 `issue-1012-support-block-local-headers-in-scenario-outline-examples`; the
-draft PR is <https://github.com/leynos/rstest-bdd/pull/1110>. A follow-up
-assessment asked for repairs to zero-case bulk discovery, raw width validation,
-duplicate headers, explicit row identity, and behavioural coverage; those
-repairs are implemented and the local formatting, lint, typecheck, test,
-Markdown, and Mermaid gates pass. Commit, push, follow-up assessment, review,
-and merge remain.
+draft PR is <https://github.com/leynos/rstest-bdd/pull/1110>. The second
+assessment's diagnostics and raw-validation repairs are implemented, and the
+CodeScene advisory findings in the changed Rust files are cleared. Local
+formatting, lint, typecheck, Markdown, Mermaid, macro-library, and block-header
+behavioural gates pass; the new Tokio compile-fail snapshot and the final
+commit, push, follow-up assessment, review, and merge remain.
 
 ## Date
 
@@ -113,8 +113,9 @@ Relevant code paths:
 - The pinned parser truncates overlong rows, so only raw span validation can
   detect them.
 - A tag filter that removes every block must keep its specific no-match
-  diagnostic; an unfiltered empty directory must report the directory literal,
-  but an existing error or adapter warning suppresses that extra diagnostic.
+  diagnostic; an unfiltered empty directory must report the directory literal
+  even beside adapter warnings, while another generated error suppresses that
+  extra diagnostic and the boundary's warnings.
 - `scenarios!` reservations must skip zero-case outlines so a phantom outline
   cannot displace a sibling test name.
 - Stop and record if a required gate cannot run because of host admission or
@@ -148,7 +149,8 @@ Relevant code paths:
 - [x] (2026-12-18) Explicit `BlockRow` ordinal preserving source identity
       through filtering.
 - [x] (2026-12-18) Bulk zero-case outline skip and unfiltered no-scenarios
-      diagnostic with tag-filter and warning precedence.
+      diagnostic with tag-filter and existing-error precedence; adapter
+      warnings are suppressed once the boundary records an error.
 - [x] (2026-12-18) Exact pair/case-count coverage, filtered later-block
       reordered headers, all empty-block positions, malformed later-block
       fixtures, and compile-fail fixtures for no-cases, duplicate headers, and
@@ -161,7 +163,43 @@ Relevant code paths:
       skipped), `rstest-bdd` no-default-features 3 passed, the all-features
       suite 1196 passed, fixture lockfiles and doctests pass, and pytest reports
       724 passed. The updated Tokio E002 compile-fail snapshot is verified.
-- [ ] Commit and push, follow-up assessment, review, merge.
+- [x] (2026-12-18) Follow-up assessment repair: an empty unfiltered result
+      now reports the no-scenarios error beside adapter warnings, and the
+      parse-failure fallback ignores closed DocStrings, comments, and
+      Examples-like text outside a scenario while retaining rows separated by
+      blank or comment lines. Added the warning-suppression compile-fail
+      fixture and the handwritten common-header documentation sentence.
+- [x] (2026-12-18) Second assessment repair on `4d7c07209`: the unfiltered
+      empty-result error is no longer suppressed by adapter warnings and the
+      boundary suppresses warnings on both channels once it records an error;
+      the parse-failure fallback ignores closed DocStrings, comments, and
+      Examples-like text outside a scenario while keeping blank and comment
+      lines inside a table; the handwritten common-header rule is documented.
+- [x] (2026-12-18) Repair-round local gates: `make check-fmt`, `make lint` (all
+      nine steps), `make markdownlint`, `make nixie`, `make typecheck`, and
+      `cargo test --locked -p rstest-bdd-macros --lib --all-features` (858
+      passed) pass. A full `make test` run reached the nested-fixture
+      preparation but the shared-host compile queue exhausted the two-hour
+      background limit; the preceding head's full `make test` passed.
+- [x] (2026-12-18) CodeScene repair on the same working tree: `raw.rs` was
+      split into a table-scanning parent and a `raw/source.rs` line-classifier
+      child that keeps closed-`DocString` visibility and heading classification
+      apart from table collection; `outline_block_headers.rs` passes the
+      recorded pair to its delivery assertion; `validate_row_width` takes a
+      `RowLocation`; and the Examples tests use parameterized tables and shared
+      assertion helpers. `cs delta 9eceb8d0e` and `cs review` on every changed
+      Rust file report a 10.0 score and no findings.
+- [x] (2026-12-19) Verified the new Tokio alias-fallback compile-fail snapshot:
+      after an unfiltered `nested_fixture_preparation` refreshed the prepared
+      tree, a filtered `tokio_macro_fixtures_compile` run with
+      `trybuild=scenarios_empty_outline_alias_fallback` passed with the
+      handwritten `.stderr` snapshot. The CodeScene repair and repair-round
+      gates also pass: `make check-fmt`, `make lint` (all nine steps),
+      `make markdownlint`, `make nixie`, `make typecheck`,
+      `cargo test --locked -p rstest-bdd-macros --lib --all-features` (858
+      passed), and `cargo test --locked -p rstest-bdd --test` for
+      `outline_block_headers` (12 passed).
+- [ ] Commit, push, follow-up assessment, review, merge.
 
 ## Surprises and discoveries
 
@@ -169,12 +207,20 @@ Relevant code paths:
   while short rows fail parsing. Evidence: the raw span test asserts the parsed
   width is 2 for a three-cell row before the raw validator rejects it. Impact:
   both parsed-span validation and parse-failure fallback are needed.
-- Observation: empty `scenarios!` expansions were previously accepted silently
-  when unfiltered, but adapter diagnostics rely on keeping warnings visible.
-  Evidence:
-  `codegen::policy_diagnostics::tests::resolver_failures::empty_expansion`.
-  Impact: the generic empty diagnostic is suppressed by adapter warnings, while
-  a tag filter's specific no-match diagnostic is always kept.
+- Observation: the first repair let adapter warnings suppress the unfiltered
+  no-scenarios error, leaving an empty generated module with only a non-fatal
+  warning. Evidence: the second assessment's diagnostics finding. Impact: the
+  error is now always emitted for an unfiltered empty result, and
+  `generated_module_diagnostics` suppresses warnings once that error exists.
+  The compile-fail fixture `scenarios_empty_outline_alias_fallback.rs` pins
+  both channels.
+- Observation: the parse-failure fallback scanned DocString content as
+  Examples syntax and stopped an Examples table at a blank or comment line.
+  Evidence: the second assessment's raw-validation finding. Impact: closed
+  DocStrings, comments, and Examples-like text outside a scenario are ignored,
+  blank and comment lines remain inside a table, and an unclosed DocString
+  delimiter stays visible so the existing malformed-docstring precedence
+  fixture still reaches its later table.
 - Observation: the previous handwritten empty-outline compatibility rule was
   broader than the `#1026` fixture. Evidence: that fixture contains one
   placeholder-free header-only block. Impact: the compatibility rule now admits
@@ -186,6 +232,15 @@ Relevant code paths:
   test gate failed only on that fixture with `no scenarios found`. Impact: the
   fixture is now a compile-fail snapshot whose sole error is the no-scenarios
   diagnostic, which still proves E002 does not fire.
+- Observation: CodeScene's string-heavy-argument advisory counts `&str` and
+  `String` parameters but not newtype wrappers, and its complexity threshold is
+  nine. Evidence: `cs review` reported `raw.rs`, `tests.rs`,
+  `outline_block_headers.rs`, and `mod.rs` below 10.0 before the refactor and
+  10.0 with no findings after it. Impact: the raw fallback separates line
+  classification behind `SourceText`/`LineText` newtypes into `raw/source.rs`,
+  the delivery assertion takes the recorded pair, `validate_row_width` takes a
+  `RowLocation`, and the Examples tests use parameterized tables with shared
+  assertion helpers.
 
 ## Decision log
 
@@ -196,11 +251,20 @@ Relevant code paths:
   header-only block keeps the `#1026` regular single-test shape. Any other
   handwritten outline with no eligible rows reports a named no-cases error;
   `scenarios!` skips zero-case outlines and reports the bulk empty result at
-  its boundary, unless a tag diagnostic, another error, or adapter warnings
-  already apply.
+  its boundary, unless a tag filter or another generated error already applies;
+  adapter warnings are suppressed by that error.
 - **Raw widths:** parsed rows remain checked against their own header, and
   parsed table spans are checked against the rewritten source before caching.
-  Failed parses use a text fallback only when it substantiates a width mismatch.
+  Failed parses use a text fallback only when it substantiates a width
+  mismatch, ignoring closed DocStrings and Examples-like text outside a
+  scenario while keeping blank and comment lines inside a table.
+- **Raw validation structure:** `raw.rs` owns table collection and width
+  checking; its private `source` child owns line classification and
+  closed-`DocString` visibility. Both share one `validate_table_rows` routine
+  and one `count_row_columns` routine. `validate_row_width` receives a
+  `RowLocation`, and the Examples tests are parameterized tables, so every
+  changed Rust file stays under the 400-line limit and clears the advisory
+  complexity, argument, duplication, and string-heavy rules. Date: 2026-12-18.
 - **Missing placeholders:** undeclared angle-bracket text stays literal per
   ADR-0038; no missing-placeholder diagnostic is added.
 - **Empty bulk invocation versus E002:** an unfiltered `scenarios!` expansion
@@ -251,10 +315,11 @@ Relevant code paths:
   original source positions after tag filtering and cloning. Method: property
   test over generated rows and the block/row ordinal tag-filter test.
 - **V6 — bulk empty diagnosis.** Invariant: unfiltered no-match reports the
-  directory literal unless another error or adapter warning applies; a tag
-  filter keeps its own diagnostic even beside adapter warnings. Method:
-  expansion unit tests, `rstest_dependency` tests, and the compile-fail
-  snapshot for `scenarios_empty_outline`.
+  directory literal unless another generated error applies; adapter warnings
+  are suppressed by the boundary error; a tag filter keeps its own diagnostic.
+  Method: expansion unit tests, `rstest_dependency` tests, the compile-fail
+  snapshot for `scenarios_empty_outline`, and the warning-suppression fixture
+  `scenarios_empty_outline_alias_fallback`.
 - **Axioms and residual gaps:** third-party `gherkin` and `rstest` internals
   are not re-proved; their observable boundaries are exercised by the fixtures.
   No formal proof obligation is introduced by this presentation and
@@ -280,3 +345,26 @@ decision log, and outcomes sections; recorded the full gate evidence, the
 narrow single-block compatibility rule, and the E002 compile-fail fixture
 update. Rebased onto `main` at `9eceb8d0e`. Remaining work is commit and push,
 follow-up assessment, review, and merge.
+
+2026-12-18: second assessment repair on `4d7c07209` addressed the three
+findings from reply `7838074235`
+(`Assessment-ID issue-1012-4d7c07209-7be2a4d9`): adapter warnings no longer
+suppress the unfiltered no-scenarios error and are suppressed by it, the
+parse-failure fallback no longer treats closed DocStrings, comments, or
+outside-scenario Examples-like text as tables and keeps blank/comment-separated
+rows in one table, and the handwritten common-header rule is documented. Local
+gates after the repair: `make check-fmt`, `make lint`, `make markdownlint`,
+`make nixie`, `make typecheck`, and the macro library suite pass; the full
+`make test` timed out in nested-fixture preparation under host contention.
+Pending: verify the new `scenarios_empty_outline_alias_fallback` compile-fail
+snapshot, commit, push, and re-request assessment.
+
+2026-12-19: cleared the hosted CodeScene advisory findings on the same working
+tree (`raw.rs` split into `raw.rs` plus `raw/source.rs`, `RowLocation` for
+`validate_row_width`, parameterized Examples tests, and pair-based delivery
+assertions) and verified the new `scenarios_empty_outline_alias_fallback`
+compile-fail snapshot by a filtered trybuild run over the prepared tree. Local
+gates after the repair: `make check-fmt`, `make lint`, `make markdownlint`,
+`make nixie`, `make typecheck`, the macro library suite (858 passed), and the
+`outline_block_headers` behavioural suite (12 passed). Pending: commit, push,
+follow-up assessment, review, merge.

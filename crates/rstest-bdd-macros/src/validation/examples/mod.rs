@@ -25,19 +25,39 @@ pub(crate) use raw::{validate_example_table_spans, validate_examples_in_feature_
 
 use crate::utils::errors::error_to_tokens;
 
-/// Validate one parsed Examples data row's width against its block header.
+/// Where one parsed Examples data row sits in its source feature.
 ///
 /// `local_row` is the one-based, header-inclusive position within the block's
 /// table, so the first data row is row 2. `block_ordinal` is zero-based and
 /// `examples_line` is the line of the `Examples:` keyword, which together
 /// locate the block when the parsed table's standalone header line is not
 /// available.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowLocation {
+    /// One-based row position within the table, including its header.
+    pub(crate) local_row: usize,
+    /// Zero-based ordinal of the Examples block within its scenario.
+    pub(crate) block_ordinal: usize,
+    /// One-based line of the `Examples:` keyword.
+    pub(crate) examples_line: usize,
+}
+
+impl RowLocation {
+    /// Create the location of one data row in its Examples block.
+    pub(crate) fn new(local_row: usize, block_ordinal: usize, examples_line: usize) -> Self {
+        Self {
+            local_row,
+            block_ordinal,
+            examples_line,
+        }
+    }
+}
+
+/// Validate one parsed Examples data row's width against its block header.
 pub(crate) fn validate_row_width(
     row: &[String],
-    local_row: usize,
     expected_width: usize,
-    block_ordinal: usize,
-    examples_line: usize,
+    location: RowLocation,
 ) -> Result<(), TokenStream> {
     if row.len() == expected_width {
         return Ok(());
@@ -47,9 +67,9 @@ pub(crate) fn validate_row_width(
             "Malformed Examples table in Examples block {} (line {}): ",
             "row {} has {} columns, expected {}",
         ),
-        block_ordinal + 1,
-        examples_line,
-        local_row,
+        location.block_ordinal + 1,
+        location.examples_line,
+        location.local_row,
         row.len(),
         expected_width,
     );

@@ -173,7 +173,7 @@ fn expand_rejects_duplicate_headers_in_bulk_outlines() -> Result<(), String> {
 }
 
 #[test]
-fn empty_result_check_is_silent_when_other_output_exists() {
+fn empty_result_check_reports_only_when_other_output_is_absent() {
     let dir = LitStr::new("features", Span::call_site());
     let one_test = vec![quote!(
         fn generated() {}
@@ -181,7 +181,7 @@ fn empty_result_check_is_silent_when_other_output_exists() {
     let one_error = vec![quote!(compile_error!("specific"))];
 
     let mut errors = vec![quote!(compile_error!("specific"))];
-    check_empty_results(&one_test, &mut errors, None, &dir, false);
+    check_empty_results(&one_test, &mut errors, None, &dir);
     assert_eq!(
         errors.len(),
         1,
@@ -189,7 +189,7 @@ fn empty_result_check_is_silent_when_other_output_exists() {
     );
 
     let mut errors = one_error;
-    check_empty_results(&[], &mut errors, None, &dir, false);
+    check_empty_results(&[], &mut errors, None, &dir);
     assert_eq!(
         errors.len(),
         1,
@@ -197,10 +197,11 @@ fn empty_result_check_is_silent_when_other_output_exists() {
     );
 
     let mut errors = Vec::new();
-    check_empty_results(&[], &mut errors, None, &dir, true);
+    check_empty_results(&[], &mut errors, None, &dir);
+    let message = errors.first().map(ToString::to_string).unwrap_or_default();
     assert!(
-        errors.is_empty(),
-        "adapter warnings should suppress the misleading no-scenarios error",
+        message.contains("no scenarios found in `features`"),
+        "an unfiltered empty result must report the directory: {message}",
     );
 
     let filter = TagFilter {
@@ -208,20 +209,12 @@ fn empty_result_check_is_silent_when_other_output_exists() {
         span: Span::call_site(),
         raw: "@none".to_owned(),
     };
-    for has_fallback_diagnostics in [false, true] {
-        let mut errors = Vec::new();
-        check_empty_results(
-            &[],
-            &mut errors,
-            Some(&filter),
-            &dir,
-            has_fallback_diagnostics,
-        );
-        let message = errors.first().map(ToString::to_string).unwrap_or_default();
-        assert!(
-            message.contains("no scenarios matched tag expression `@none`")
-                && !message.contains("no scenarios found"),
-            "tag filter diagnostic should win even with adapter warnings: {message}",
-        );
-    }
+    let mut errors = Vec::new();
+    check_empty_results(&[], &mut errors, Some(&filter), &dir);
+    let message = errors.first().map(ToString::to_string).unwrap_or_default();
+    assert!(
+        message.contains("no scenarios matched tag expression `@none`")
+            && !message.contains("no scenarios found"),
+        "tag filter diagnostic should take precedence: {message}",
+    );
 }

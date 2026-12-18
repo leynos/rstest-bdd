@@ -4,6 +4,7 @@ use gherkin::{Feature, GherkinEnv};
 use rstest::rstest;
 
 use super::{
+    RowLocation,
     raw::count_row_columns,
     validate_example_table_spans,
     validate_examples_in_feature_text,
@@ -26,6 +27,18 @@ fn span_error(source: &str) -> String {
     }
 }
 
+fn assert_contains(message: &str, expected_error: &str) {
+    assert!(
+        message.contains(expected_error),
+        "expected `{expected_error}` in diagnostic, got: {message}",
+    );
+}
+
+fn assert_span_error(source: &str, expected_error: &str) {
+    let message = span_error(source);
+    assert_contains(&message, expected_error);
+}
+
 #[rstest]
 #[case("| a | b |", Some(2))]
 #[case("| value |", Some(1))]
@@ -44,71 +57,84 @@ fn counts_cells_with_gherkin_escape_rules(#[case] row: &str, #[case] expected: O
     );
 }
 
-#[test]
-fn accepts_matching_columns() {
-    let source = concat!("Examples:\n", "| a | b |\n", "| 1 | 2 |\n", "| 3 | 4 |\n");
-
+#[rstest]
+#[case::matching_columns(concat!(
+    "Feature: f\n",
+    "  Scenario Outline: s\n",
+    "    Examples:\n",
+    "      | a | b |\n",
+    "      | 1 | 2 |\n",
+    "      | 3 | 4 |\n",
+))]
+#[case::escaped_pipes(concat!(
+    "Feature: f\n",
+    "  Scenario Outline: s\n",
+    "    Examples:\n",
+    "      | value | other |\n",
+    "      | a \\| b | c |\n",
+    "      | \\\\ | d |\n",
+))]
+#[case::crlf_and_missing_final_newline(concat!(
+    "Feature: f\r\n",
+    "Scenario Outline: s\r\n",
+    "Examples:\r\n",
+    "| a | b |\r\n",
+    "| 1 | 2 |",
+))]
+#[case::examples_like_docstring(concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"\n",
+    "      Examples:\n",
+    "      | a | b |\n",
+    "      | 1 |\n",
+    "      \"\"\"\n",
+))]
+#[case::examples_like_feature_description(concat!(
+    "Feature: f\n",
+    "  Examples:\n",
+    "    | a | b |\n",
+    "    | 1 |\n",
+))]
+#[case::tableless_block(concat!(
+    "Feature: f\n",
+    "  Scenario Outline: s\n",
+    "    Given a step <a>\n",
+    "    Examples:\n",
+))]
+fn accepts_sources_without_a_width_mismatch(#[case] source: &str) {
     assert!(
         validate_examples_in_feature_text(source).is_ok(),
-        "matching raw rows should validate",
-    );
-}
-
-#[test]
-fn accepts_escaped_pipes_without_counting_them() {
-    let source = concat!(
-        "Examples:\n",
-        "| value | other |\n",
-        "| a \\| b | c |\n",
-        "| \\\\ | d |\n",
-    );
-
-    assert!(
-        validate_examples_in_feature_text(source).is_ok(),
-        "escaped pipes must not count as delimiters",
-    );
-}
-
-#[test]
-fn accepts_crlf_and_a_missing_final_newline() {
-    let source = "Examples:\r\n| a | b |\r\n| 1 | 2 |";
-
-    assert!(
-        validate_examples_in_feature_text(source).is_ok(),
-        "CRLF endings and a final row without a newline should validate",
+        "source should validate without a width mismatch: {source:?}",
     );
 }
 
 #[rstest]
-#[case(
+#[case::surplus_cell(
     concat!(
-        "Examples:\n",
-        "| a | b |\n",
-        "| 1 | 2 |\n",
-        "| 3 | 4 | 5 |\n"
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "      | 1 | 2 |\n",
+        "      | 3 | 4 | 5 |\n"
     ),
-    "Malformed Examples table at line 2: row 3 has 3 columns, expected 2"
+    "Malformed Examples table at line 4: row 3 has 3 columns, expected 2"
 )]
-#[case(
+#[case::short_cell(
     concat!(
-        "Examples:\n",
-        "| a | b | c |\n",
-        "| 1 | 2 | 3 |\n",
-        "| 4 | 5 |\n"
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples:\n",
+        "      | a | b | c |\n",
+        "      | 1 | 2 | 3 |\n",
+        "      | 4 | 5 |\n"
     ),
-    "Malformed Examples table at line 2: row 3 has 2 columns, expected 3"
+    "Malformed Examples table at line 4: row 3 has 2 columns, expected 3"
 )]
-fn reports_column_mismatch(#[case] source: &str, #[case] expected_error: &str) {
-    let message = text_error(source);
-    assert!(
-        message.contains(expected_error),
-        "expected `{expected_error}` in diagnostic, got: {message}",
-    );
-}
-
-#[test]
-fn reports_mismatch_in_a_later_block() {
-    let source = concat!(
+#[case::later_block(
+    concat!(
         "Feature: f\n",
         "  Scenario Outline: s\n",
         "    Given a step <a>\n",
@@ -118,28 +144,59 @@ fn reports_mismatch_in_a_later_block() {
         "    Examples: second\n",
         "      | a | b |\n",
         "      | 1 | 2 |\n",
-        "      | 3 | 4 | 5 |\n",
-    );
-    let message = text_error(source);
-    assert!(
-        message.contains("Malformed Examples table at line 8: row 3 has 3 columns, expected 2"),
-        "later block mismatch should name its table line and local row: {message}",
-    );
-}
-
-#[test]
-fn tableless_examples_do_not_produce_a_structure_error() {
-    let source = concat!(
+        "      | 3 | 4 | 5 |\n"
+    ),
+    "Malformed Examples table at line 8: row 3 has 3 columns, expected 2"
+)]
+#[case::blank_after_header(
+    concat!(
         "Feature: f\n",
         "  Scenario Outline: s\n",
-        "    Given a step <a>\n",
         "    Examples:\n",
-    );
-
-    assert!(
-        validate_examples_in_feature_text(source).is_ok(),
-        "a declared Examples block without a table has no width to validate",
-    );
+        "      | a | b |\n",
+        "\n",
+        "      | 1 |\n"
+    ),
+    "Malformed Examples table at line 4: row 2 has 1 columns, expected 2"
+)]
+#[case::comment_after_header(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "      # comment\n",
+        "      | 1 |\n"
+    ),
+    "Malformed Examples table at line 4: row 2 has 1 columns, expected 2"
+)]
+#[case::blank_after_data_row(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "      | 1 | 2 |\n",
+        "\n",
+        "      | 3 |\n"
+    ),
+    "Malformed Examples table at line 4: row 3 has 1 columns, expected 2"
+)]
+#[case::comment_after_data_row(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "      | 1 | 2 |\n",
+        "      # comment\n",
+        "      | 3 |\n"
+    ),
+    "Malformed Examples table at line 4: row 3 has 1 columns, expected 2"
+)]
+fn reports_raw_table_width_mismatch(#[case] source: &str, #[case] expected_error: &str) {
+    let message = text_error(source);
+    assert_contains(&message, expected_error);
 }
 
 #[test]
@@ -165,10 +222,9 @@ fn span_validation_catches_a_row_the_parser_truncated() {
         parsed_width, 2,
         "the parser should have truncated the row before validation sees it",
     );
-    let message = span_error(source);
-    assert!(
-        message.contains("Malformed Examples table at line 5: row 2 has 3 columns, expected 2"),
-        "raw span validation should name the table line, local row, and widths: {message}",
+    assert_span_error(
+        source,
+        "Malformed Examples table at line 5: row 2 has 3 columns, expected 2",
     );
 }
 
@@ -187,10 +243,9 @@ fn span_validation_handles_later_blocks_and_rules() {
         "        | 2 | 3 |\n",
         "        | 4 | 5 | 6 |\n",
     );
-    let message = span_error(source);
-    assert!(
-        message.contains("Malformed Examples table at line 9: row 3 has 3 columns, expected 2"),
-        "rule-owned later block should be validated with its own line and local row: {message}",
+    assert_span_error(
+        source,
+        "Malformed Examples table at line 9: row 3 has 3 columns, expected 2",
     );
 }
 
@@ -216,12 +271,12 @@ fn span_validation_accepts_escaped_pipes_and_no_final_newline() {
 #[test]
 fn parsed_row_width_error_names_block_and_local_row() {
     let row = vec!["1".to_owned(), "2".to_owned()];
-    let Err(tokens) = validate_row_width(&row, 2, 1, 0, 7) else {
+    let Err(tokens) = validate_row_width(&row, 1, RowLocation::new(2, 0, 7)) else {
         panic!("expected a width mismatch");
     };
     let message = tokens.to_string();
-    assert!(
-        message.contains("Examples block 1 (line 7): row 2 has 2 columns, expected 1"),
-        "parsed width diagnostic should name block, line, local row, and widths: {message}",
+    assert_contains(
+        &message,
+        "Examples block 1 (line 7): row 2 has 2 columns, expected 1",
     );
 }
