@@ -6,15 +6,16 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE — implementation finished on 2026-12-09; the fifth rebased
-candidate passed the local format, typecheck, lint, proof, bridge, and
-CodeScene gates on 2026-12-18, while `make test` was stopped at the tool's
-two-hour background limit after the first three of seven nested-preparation
-tests passed. Hosted CI, which runs the full suite without the local
-compile-admission queue, remains the recorded verification for `make test`.
-Hosted verification and the merge are tracked on pull request #886. The user
-approved this plan for implementation on 2026-12-07. The decisions that
-required approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as
-recommended on 2026-12-06; each carries an "Accepted" note in the Decision log.
+candidate and its follow-up review-repair candidate at `9dd4bc200` passed the
+local format, typecheck, lint, proof, bridge, and CodeScene gates on
+2026-12-18, while `make test` was stopped at the tool's two-hour background
+limit after the first three of seven nested-preparation tests passed. Hosted
+CI, which runs the full suite without the local compile-admission queue,
+remains the recorded verification for `make test`. Hosted verification and the
+merge are tracked on pull request #886. The user approved this plan for
+implementation on 2026-12-07. The decisions that required approval (D1, D6, D7,
+D11, D20, D23, and D25) were accepted as recommended on 2026-12-06; each
+carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
@@ -852,6 +853,25 @@ Budgets, with the survey that justifies them in `Context and orientation`
     485 seconds under compile admission when the limit terminated it. Hosted
     CI runs the full suite on unqueued runners and is the recorded
     verification for `make test`.
+  - [x] (2026-12-18) Applied the follow-up CodeRabbit review repairs on the
+    fifth rebase. `CARGO_TARGET_DIR` is now read once at the trybuild runner's
+    composition boundary and injected through `fixture_path_normalizer` into
+    every normalized comparison; `normalize_fixture_paths` no longer reads the
+    ambient environment. Target-directory folding uses
+    `replace_path_components`, matching only complete path components, so
+    `target/t` cannot rewrite `target/tests` and the Windows hosted failure
+    where single-segment `build` matched inside `trybuild` is fixed; unit
+    regressions cover both cases and the injected normalizer surface.
+    `reserved_key_on_reference` normalizes one leading underscore, so
+    `_rstest_bdd_harness_context: &app::Harness` defers to the legacy context
+    classifier; table tests and compile-pass fixtures cover shared, mutable,
+    and `HarnessMut` forms plus the double-underscore extractor case. Assertion
+    diagnostics were completed, the users' guide wording matches the shared
+    fixture contract, and the bridge suite gained a nested-namesake shipped
+    drift regression. The N4 fault-free baseline experiment verified
+    `22 verified, 0 errors` after the two seeded witness substitutions, while
+    the seeded tree still reports failure at `n4_kernel.rs:85:24`. Local
+    targeted test and gate results follow in the Outcomes section.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1674,8 +1694,12 @@ supersedes one, a dated annotation follows it.
   reserved-key spelling keeps the D5 diagnostic, and the owned forms
   `#[harness_context] cx: Harness<Ctx>` and
   `#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>` stay extractor
-  misuses. This refines D5 and D15 for reference types. Evidence: the `rstest`
-  table `reserved_key_spelling_decides_whether_a_reference_defers` and the
+  misuses. The implicit spelling matches the reserved key through
+  `normalize_param_name`, which strips one leading underscore, so
+  `_rstest_bdd_harness_context: &app::Harness<u32>` also defers, consistent
+  with implicit fixture lookup. This refines D5 and D15 for reference types.
+  Evidence: the `rstest` table
+  `reserved_key_spelling_decides_whether_a_reference_defers` and the
   compile-pass steps in `harness_extractors_pass.rs`. Date/Author: 2026-12-17,
   implementer, from the CodeRabbit completeness assessment finding 1.
 - D36. Decision: the Makefile clears `VERUS_BIN` and `INPUT_VERUS_BIN` with
@@ -1697,6 +1721,17 @@ supersedes one, a dated annotation follows it.
   script's actual import instead of relying on a transitive edge. Date/Author:
   2026-12-17, implementer, reconciling the completeness assessment's wording
   query.
+- D38. Decision: retain the D18 syntactic rejection of the literal inner
+  spelling `str` even though an import alias (`use app::Context as str;`) can
+  give that spelling a sized, `'static` type. Rationale: O17 requires an
+  expansion-time diagnostic for `Harness<str>`, and a procedural macro sees
+  only the spelled tokens; deferring to the generated `Sized` check would drop
+  the approved diagnostic for the documented unsupported form. Evidence:
+  CodeRabbit review thread 4913110541
+  (<https://github.com/leynos/rstest-bdd/pull/886#discussion_r4913110541>) on
+  2026-12-18 confirmed the proposed remedy conflicts with the approved plan and
+  recommended retaining the restriction as an accepted trade-off. Date/Author:
+  2026-12-18, implementer.
 
 ## Outcomes & retrospective
 
@@ -1729,13 +1764,20 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   trait-object unit test.
 - O18 (kernel theorems): `make verus` reports `43 verified, 0 errors`;
   `make verus-negative` matches the registered region for N0-N5; and
-  `make verus-trust-audit` reports zero trusted items.
+  `make verus-trust-audit` reports zero trusted items. The N4 witness fault was
+  additionally isolated by a fault-free baseline experiment: replacing the two
+  seeded `earlier: latest_index` witnesses in `n4_kernel.rs` (lines 52 and 66)
+  with `earlier: first_index` and running
+  `make verus VERUS_PROOF_FILE=verus/harness_borrow/negative/main_n4.rs` reports
+  `22 verified, 0 errors`. Restoring the seeded witness returns the single
+  failure `verus/harness_borrow/negative/n4_kernel.rs:85:24: assertion failed`,
+  which matches the registered `82-88` region.
 - O19 (production bridge): `scripts/check_verus_kernel_bridge.py` exits 0 on
-  the tree. Its 13 pytest cases cover a missing or renamed `#[path]`, a missing
+  the tree. Its 14 pytest cases cover a missing or renamed `#[path]`, a missing
   symbol, a missing, commented, disabled-predicate, or intervening-function
-  contract attribute, a one-token divergence, and unrelated or nested
-  declarations; the bridge and Makefile contract files together pass 24 tests
-  (13 + 11).
+  contract attribute, a one-token divergence, and unrelated, nested, or
+  nested-namesake declarations with shipped drift; the bridge and Makefile
+  contract files together pass 25 tests (14 + 11).
 - O20 (kernel against real cells): E1's 3,280-sequence real-`RefCell`
   differential and P2's generated sequences.
 - Gates and delivery: on 2026-12-10, after the rebase onto `21657c46`,
@@ -1796,6 +1838,37 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   the full suite on unqueued runners and is the recorded verification for
   `make test`; this Outcomes record and the Markdown gates follow as the only
   post-gate change.
+- Gates after the follow-up review repairs: on 2026-12-18, on the repaired
+  candidate at revision `9dd4bc200071467d60000453f39d0ec6620049c3` (tree
+  unchanged at the end of each run), `make check-fmt`, `make typecheck`,
+  `make lint` (Clippy, rustdoc, the Whitaker suite, the Python linters, and the
+  eight repository script checks), `make verus` (43 verified, 0 errors),
+  `make verus-negative` (N0–N5 each matched), `make verus-trust-audit` (0
+  trusted items), `make test-workflow-contracts` (527 passed with `FORCE_COLOR`
+  unset), `make markdownlint` (0 errors), and `make nixie` (all diagrams
+  validated) passed. Targeted cargo tests passed for the extractor table (18
+  passed) and the trybuild helper suite (53 passed), including the new
+  boundary-aware target-directory cases and the injected-normalizer cases. The
+  bridge and Makefile contract pytest files pass 25 tests and
+  `scripts/check_verus_kernel_bridge.py` exits 0. The N4 fault-free baseline
+  experiment reports `22 verified, 0 errors`; restoring the seeded witness
+  reports the single failure at `n4_kernel.rs:85:24` inside the registered
+  `82-88` region. Two CodeScene findings raised by the review repairs were
+  resolved before this gate run: the target-directory normalizer takes
+  `NormalizerInput` newtypes instead of raw string arguments, and the
+  conditional missing-step warning helper has one definition whose fixture name
+  is selected by `rustversion`; `cs delta 9eceb8d0e HEAD` then reports no
+  issues. `make test DEEP_QUEUE_PREPARE=1` was not restarted after the earlier
+  two-hour background limit; hosted CI is the recorded verification for that
+  suite. The only post-gate change is this record and the D35/D38 notes, and
+  the Markdown gates were re-run over them.
+- Observation (2026-12-18): the Windows hosted failure that turned the
+  target-directory normalizer's single-segment replacement into a partial
+  component match (single `build` matching inside `trybuild`) has the same root
+  cause as the `target/t` finding: raw substring replacement without component
+  boundaries. The single fix, `replace_path_components`, is now covered by both
+  the `target/t` and single-component `build` regressions under the helper
+  tests.
 
 ### Mutation evidence
 
