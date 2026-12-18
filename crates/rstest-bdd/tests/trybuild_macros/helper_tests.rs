@@ -122,22 +122,22 @@ fn apply_normalizers_returns_borrowed_when_empty() {
 
 #[test]
 fn apply_normalizers_respects_normalizer_order() {
-    let add_prefix: Normalizer = |input| format!("prefix-{}", input.as_ref());
-    let add_suffix: Normalizer = |input| format!("{}-suffix", input.as_ref());
+    let add_prefix: Normalizer = Box::new(|input| format!("prefix-{}", input.as_ref()));
+    let add_suffix: Normalizer = Box::new(|input| format!("{}-suffix", input.as_ref()));
     let result = apply_normalizers(NormalizerInput::from("value"), &[add_prefix, add_suffix]);
     assert_eq!(result, "prefix-value-suffix");
 }
 
 #[test]
 fn apply_normalizers_handles_empty_string() {
-    let trim_whitespace: Normalizer = |input| input.as_ref().trim().to_owned();
+    let trim_whitespace: Normalizer = Box::new(|input| input.as_ref().trim().to_owned());
     let result = apply_normalizers(NormalizerInput::from(""), &[trim_whitespace]);
     assert_eq!(result, "");
 }
 
 #[test]
 fn apply_normalizers_handles_whitespace_only_string() {
-    let trim_whitespace: Normalizer = |input| input.as_ref().trim().to_owned();
+    let trim_whitespace: Normalizer = Box::new(|input| input.as_ref().trim().to_owned());
     let mut whitespace = String::from("   ");
     whitespace.push('\n');
     let result = apply_normalizers(
@@ -201,7 +201,7 @@ fn normalize_fixture_paths_rewrites_relative_fixture_paths() {
     let input = "Warning:  --> tests/fixtures_macros/example.rs:3:1";
     let expected = format!("Warning:  --> {dollar}DIR/example.rs:3:1");
     assert_eq!(
-        normalize_fixture_paths(NormalizerInput::from(input)),
+        normalize_fixture_paths(NormalizerInput::from(input), None),
         expected
     );
 }
@@ -215,7 +215,7 @@ fn normalize_fixture_paths_rewrites_absolute_fixture_paths() {
     );
     let expected = format!(" --> {dollar}DIR/example.rs:4:2{newline}");
     assert_eq!(
-        normalize_fixture_paths(NormalizerInput::from(input.as_ref())),
+        normalize_fixture_paths(NormalizerInput::from(input.as_ref()), None),
         expected
     );
 }
@@ -225,7 +225,7 @@ fn normalize_fixture_paths_is_idempotent_for_normalized_input() {
     let dollar = '$';
     let input = format!(" --> {dollar}DIR/example.rs:4:2");
     assert_eq!(
-        normalize_fixture_paths(NormalizerInput::from(input.as_ref())),
+        normalize_fixture_paths(NormalizerInput::from(input.as_ref()), None),
         input
     );
 }
@@ -246,8 +246,8 @@ fn run_compile_fail_with_normalized_output_handles_multiple_normalizers() {
         FixtureStderr(expected.as_ref()),
         FixtureStderr(actual.as_ref()),
     );
-    let strip_hint_one: Normalizer = |input| input.as_ref().replace(" (hint-one)", "");
-    let strip_hint_two: Normalizer = |input| input.as_ref().replace(" (hint-two)", "");
+    let strip_hint_one: Normalizer = Box::new(|input| input.as_ref().replace(" (hint-one)", ""));
+    let strip_hint_two: Normalizer = Box::new(|input| input.as_ref().replace(" (hint-two)", ""));
     let result = panic::catch_unwind(|| {
         run_compile_fail_with_normalized_output(
             || panic!("expected failure"),
@@ -296,7 +296,7 @@ fn run_compile_fail_with_normalized_output_detects_mismatch() {
         FixtureStderr("expected output"),
         FixtureStderr("actual output"),
     );
-    let trim_trailing: Normalizer = |input| input.as_ref().trim_end().to_owned();
+    let trim_trailing: Normalizer = Box::new(|input| input.as_ref().trim_end().to_owned());
     let result = panic::catch_unwind(|| {
         run_compile_fail_with_normalized_output(
             || panic!("expected failure"),
@@ -350,7 +350,7 @@ fn run_compile_fail_with_normalized_output_test_cases(
         FixtureStderr(expected.as_ref()),
         FixtureStderr(actual.as_ref()),
     );
-    let trim_trailing: Normalizer = |input| input.as_ref().trim_end().to_owned();
+    let trim_trailing: Normalizer = Box::new(|input| input.as_ref().trim_end().to_owned());
     let result = panic::catch_unwind(|| {
         run_compile_fail_with_normalized_output(
             || panic!("expected failure"),

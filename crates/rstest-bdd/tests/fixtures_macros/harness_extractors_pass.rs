@@ -59,6 +59,9 @@ pub mod foreign {
     /// Not an `rstest_bdd` view.
     #[derive(Clone)]
     pub struct Harness<T>(pub T);
+
+    /// Not an `rstest_bdd` mutable view.
+    pub struct HarnessMut<T>(pub T);
 }
 
 #[given("a precondition")]
@@ -94,9 +97,7 @@ fn named_lifetime<'a>(cx: Harness<'a, World>, ui: &'a UiWorld) {
 }
 
 #[when("the marker spelling still works")]
-fn marker(#[harness_context] world: &World) {
-    let _ = world.steps_run();
-}
+fn marker(#[harness_context] world: &World) { let _ = world.steps_run(); }
 
 #[when("an asynchronous extractor step runs")]
 async fn asynchronous(cx: Harness<'_, World>) {
@@ -120,9 +121,7 @@ fn opted_out_named(#[from(harness)] harness: foreign::Harness<u8>) { let _ = har
 fn opted_out_bare(#[from] harness: foreign::Harness<u8>) { let _ = harness.0; }
 
 #[when("a foreign harness type is the marked context behind a reference")]
-fn foreign_marker_reference(#[harness_context] cx: &foreign::Harness<u32>) {
-    let _ = cx.0;
-}
+fn foreign_marker_reference(#[harness_context] cx: &foreign::Harness<u32>) { let _ = cx.0; }
 
 #[when("a foreign harness type is the legacy context behind a reference")]
 fn foreign_legacy_reference(#[from(rstest_bdd_harness_context)] cx: &foreign::Harness<u32>) {
@@ -132,6 +131,23 @@ fn foreign_legacy_reference(#[from(rstest_bdd_harness_context)] cx: &foreign::Ha
 #[when("a foreign harness type is the named context behind a reference")]
 fn foreign_named_reference(rstest_bdd_harness_context: &foreign::Harness<u32>) {
     let _ = rstest_bdd_harness_context.0;
+}
+
+#[when("a foreign harness type is the underscore-named context behind a reference")]
+fn foreign_underscored_named_reference(_rstest_bdd_harness_context: &foreign::Harness<u32>) {
+    let _ = _rstest_bdd_harness_context.0;
+}
+
+#[when("a foreign harness type is the underscore-named context behind a mutable reference")]
+fn foreign_underscored_mutable_reference(_rstest_bdd_harness_context: &mut foreign::Harness<u32>) {
+    let _ = _rstest_bdd_harness_context.0;
+}
+
+#[when("a foreign mutable harness type is the underscore-named context behind a reference")]
+fn foreign_underscored_harness_mut_reference(
+    _rstest_bdd_harness_context: &foreign::HarnessMut<u32>,
+) {
+    let _ = _rstest_bdd_harness_context.0;
 }
 
 #[scenario(path = "basic.feature", harness = LocalHarness)]

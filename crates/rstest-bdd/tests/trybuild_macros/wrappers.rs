@@ -1,7 +1,7 @@
 //! Wrapper newtypes used by the trybuild macro fixtures and normalizer helpers.
 //! They centralize UTF-8 conversions so tests can work with camino paths and
 //! expose standard-path views when talking to trybuild.
-use std::{borrow::Cow, env, path::Path as StdPath};
+use std::{borrow::Cow, ffi::OsString, path::Path as StdPath};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use the_newtype::Newtype;
@@ -93,8 +93,15 @@ fn map_normalized_lines(text: NormalizerInput<'_>, map: impl Fn(&str) -> Cow<'_,
 
 /// Normalizes fixture paths in trybuild error output by stripping directory
 /// prefixes, making assertions platform-independent.
-pub(crate) fn normalize_fixture_paths(input: NormalizerInput<'_>) -> String {
-    let text = normalize_target_dir(input, env::var_os("CARGO_TARGET_DIR"));
+///
+/// `target_dir` is the injected `CARGO_TARGET_DIR` value; pass `None` when it
+/// is unset or not Unicode. The trybuild runner supplies it at its
+/// composition boundary so this function never reads the environment itself.
+pub(crate) fn normalize_fixture_paths(
+    input: NormalizerInput<'_>,
+    target_dir: Option<OsString>,
+) -> String {
+    let text = normalize_target_dir(input, target_dir);
     map_normalized_lines(NormalizerInput::from(text.as_str()), |line| {
         Cow::Owned(normalize_fixture_path_line(FixturePathLine::from(line)))
     })

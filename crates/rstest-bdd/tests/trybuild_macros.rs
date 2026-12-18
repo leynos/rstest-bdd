@@ -8,9 +8,9 @@
 //! assertions remain stable across platforms.
 use std::{
     borrow::Cow,
-    env,
+    ffi::OsString,
     io,
-    panic::{self, AssertUnwindSafe},
+    panic::{self, AssertUnwindSafe, UnwindSafe},
     path::Path as StdPath,
 };
 
@@ -153,7 +153,10 @@ fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
     unexpected_cfgs,
     reason = "integration test inspects dependency feature flags"
 )]
-fn run_conditional_ordering_tests(t: &trybuild::TestCases) -> io::Result<()> {
+fn run_conditional_ordering_tests(
+    t: &trybuild::TestCases,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
     let ordering_cases = [
         MacroFixtureCase::from("scenario_missing_step.rs"),
         MacroFixtureCase::from("scenario_out_of_order.rs"),
@@ -167,7 +170,7 @@ fn run_conditional_ordering_tests(t: &trybuild::TestCases) -> io::Result<()> {
         for case in ordering_cases.iter().cloned() {
             t.pass(macros_fixture(case).as_std_path());
         }
-        compile_fail_missing_step_warning(t)?;
+        compile_fail_missing_step_warning(t, target_dir)?;
     }
 
     Ok(())
@@ -185,21 +188,34 @@ fn run_conditional_ambiguous_step_test(t: &trybuild::TestCases) {
     }
 }
 
-type Normalizer = for<'a> fn(NormalizerInput<'a>) -> String;
+type Normalizer = Box<dyn for<'a> Fn(NormalizerInput<'a>) -> String + UnwindSafe>;
 
-#[rustversion::not(nightly)]
-fn compile_fail_missing_step_warning(_t: &trybuild::TestCases) -> io::Result<()> {
-    compile_fail_with_normalized_output(
-        macros_fixture(MacroFixtureCase::from("scenario_missing_step_warning.rs")),
-        &[strip_nightly_macro_backtrace_hint, normalize_fixture_paths],
-    )
+fn function_normalizer(function: for<'a> fn(NormalizerInput<'a>) -> String) -> Normalizer {
+    Box::new(function)
 }
 
+fn fixture_path_normalizer(target_dir: Option<&OsString>) -> Normalizer {
+    let target_dir = target_dir.cloned();
+    Box::new(move |input| normalize_fixture_paths(input, target_dir.clone()))
+}
+
+#[rustversion::not(nightly)]
+const MISSING_STEP_WARNING_FIXTURE: &str = "scenario_missing_step_warning.rs";
+
 #[rustversion::nightly]
-fn compile_fail_missing_step_warning(_t: &trybuild::TestCases) -> io::Result<()> {
+const MISSING_STEP_WARNING_FIXTURE: &str = "nightly_registry_warning.rs";
+
+fn compile_fail_missing_step_warning(
+    _t: &trybuild::TestCases,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
+    let normalizers = [
+        function_normalizer(strip_nightly_macro_backtrace_hint),
+        fixture_path_normalizer(target_dir),
+    ];
     compile_fail_with_normalized_output(
-        macros_fixture(MacroFixtureCase::from("nightly_registry_warning.rs")),
-        &[strip_nightly_macro_backtrace_hint, normalize_fixture_paths],
+        macros_fixture(MacroFixtureCase::from(MISSING_STEP_WARNING_FIXTURE)),
+        &normalizers,
     )
 }
 
