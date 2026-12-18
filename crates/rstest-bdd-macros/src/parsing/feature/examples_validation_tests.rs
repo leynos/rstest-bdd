@@ -68,3 +68,58 @@ fn accepts_escaped_pipes_and_no_final_newline() -> Result<(), String> {
     parse_and_load_feature(file.path()).map_err(|error| error.to_string())?;
     Ok(())
 }
+
+#[rstest::rstest]
+#[case(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <a>\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "\n",
+        "      | 1 |\n",
+    )
+)]
+#[case(
+    concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <a>\n",
+        "    Examples:\n",
+        "      | a | b |\n",
+        "      # comment\n",
+        "      | 1 |\n",
+    )
+)]
+fn reports_a_short_row_after_a_blank_or_comment_line(#[case] source: &str) -> Result<(), String> {
+    let message = load_error(source)?;
+    assert!(
+        message.contains("Malformed Examples table at line 5: row 2 has 1 columns, expected 2"),
+        "the fallback should substantiate the row after a blank or comment line: {message}",
+    );
+    Ok(())
+}
+
+#[test]
+fn parse_failure_after_an_examples_like_docstring_keeps_the_parser_error() -> Result<(), String> {
+    let message = load_error(concat!(
+        "Feature: f\n",
+        "  Scenario: s\n",
+        "    Given a step\n",
+        "      \"\"\"\n",
+        "      Examples:\n",
+        "      | a | b |\n",
+        "      | 1 |\n",
+        "      \"\"\"\n",
+        "    And another step\n",
+        "      \"\"\"\n",
+        "      unclosed\n",
+    ))?;
+    assert!(
+        message.contains("failed to parse feature file")
+            && !message.contains("Malformed Examples table"),
+        "DocString content must not substantiate an Examples width error: {message}",
+    );
+    Ok(())
+}

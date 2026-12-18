@@ -85,7 +85,8 @@ fn assert_declared_pair(pair: &(u32, String)) {
 }
 
 /// Check the substituted `When` steps against the pair.
-fn assert_delivery_details(stock_state: &StockState, count: u32, item: &str) {
+fn assert_delivery_details(stock_state: &StockState, pair: &(u32, String)) {
+    let (count, item) = pair;
     let Some(note) = stock_state.note.get() else {
         panic!("the note step should record a doc string");
     };
@@ -113,20 +114,19 @@ fn assert_delivery_details(stock_state: &StockState, count: u32, item: &str) {
 fn delivery_accepted(stock_state: &StockState) {
     let pair = recorded_pair(stock_state);
     assert_declared_pair(&pair);
-    let (count, item) = pair;
-    assert_delivery_details(stock_state, count, &item);
+    assert_delivery_details(stock_state, &pair);
 }
 
 /// The filtered scenario must run only the retained later block's row.
 #[then("the filtered delivery is accepted")]
 fn filtered_delivery_accepted(stock_state: &StockState) {
-    let (count, item) = recorded_pair(stock_state);
+    let pair = recorded_pair(stock_state);
     assert_eq!(
-        (count, item.as_str()),
+        (pair.0, pair.1.as_str()),
         (3, "pears"),
         "only the @keep later block's reordered row may execute",
     );
-    assert_delivery_details(stock_state, count, &item);
+    assert_delivery_details(stock_state, &pair);
 }
 
 /// Only the populated sibling may produce a case, and without extras.

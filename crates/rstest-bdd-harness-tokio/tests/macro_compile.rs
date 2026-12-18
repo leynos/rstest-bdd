@@ -61,6 +61,7 @@ fn tokio_macro_fixtures_compile() -> Result<(), Box<dyn std::error::Error>> {
         "tests/fixtures_macros/scenarios_policy_e002_runtime_alias_with_harness.rs",
         "tests/fixtures_macros/rstest_async_requires_test_attr_canary.rs",
         "tests/fixtures_macros/policy_e002_empty_expansion.rs",
+        "tests/fixtures_macros/scenarios_empty_outline_alias_fallback.rs",
     ] {
         tests.compile_fail(case);
     }
@@ -152,22 +153,18 @@ fn tokio_snapshots_encode_attribute_boundaries() {
 fn stage_trybuild_support_files() -> Result<(), Box<dyn std::error::Error>> {
     let crate_root = crate_root();
     let trybuild_root = tokio_trybuild_crate_root()?;
-    copy_file(
-        &crate_root.join("tests/fixtures_macros/basic.feature"),
-        &trybuild_root.join("basic.feature"),
-    )?;
-    copy_file(
-        &crate_root.join("tests/fixtures_macros/scenarios_harness_tokio_default.feature"),
-        &trybuild_root.join("scenarios_harness_tokio_default.feature"),
-    )?;
-    copy_file(
-        &crate_root.join("tests/fixtures_macros/scenarios_multi_fallback.feature"),
-        &trybuild_root.join("scenarios_multi_fallback.feature"),
-    )?;
-    copy_file(
-        &crate_root.join("tests/fixtures_macros/empty_policy_e002.feature"),
-        &trybuild_root.join("empty_policy_e002.feature"),
-    )?;
+    for file in [
+        "basic.feature",
+        "scenarios_harness_tokio_default.feature",
+        "scenarios_multi_fallback.feature",
+        "empty_policy_e002.feature",
+        "empty_outline_alias_fallback.feature",
+    ] {
+        copy_file(
+            &crate_root.join("tests/fixtures_macros").join(file),
+            &trybuild_root.join(file),
+        )?;
+    }
     Ok(())
 }
 

@@ -199,12 +199,13 @@ case generation retain the source identity of every surviving row. A row
 substitutes placeholders by header name within its own block, so reordered
 columns and columns no step uses behave as they do in Cucumber. Case attributes
 for a handwritten `#[scenario]` follow the Rust signature's declaration order,
-resolved by parameter name; a parameter that requests a column must find it in
-every block that emits a case. Duplicate headers in an emitting block are
-rejected for both macros, naming the block and its columns; the standalone
-matcher still resolves equal-length duplicates to the earliest header for
-callers outside macro expansion. A tableless or header-only block emits no
-cases but does not suppress populated siblings.
+resolved by parameter name; every column common to all emitting blocks must
+have a matching handwritten parameter, and a parameter that requests a column
+must find it in every block that emits a case. Duplicate headers in an emitting
+block are rejected for both macros, naming the block and its columns; the
+standalone matcher still resolves equal-length duplicates to the earliest
+header for callers outside macro expansion. A tableless or header-only block
+emits no cases but does not suppress populated siblings.
 
 Parsed rows are validated against their own header before filtering, and raw
 Examples table spans are validated before a parsed feature enters the cache.
@@ -212,15 +213,19 @@ The raw pass covers feature-level and rule-owned Examples tables, counts only
 unescaped delimiters under Gherkin's escape rules, handles CRLF and a missing
 final newline, and reports the block or table line, local row, and width
 mismatch. A failed parse falls back to raw text only when it substantiates a
-width mismatch; otherwise the parser diagnostic remains. Structural validation
-runs in both `compile-time-validation` feature configurations.
+width mismatch; the fallback ignores closed DocStrings, comments, and
+Examples-like text outside a scenario, and keeps rows separated by blank or
+comment lines in the same table. Otherwise the parser diagnostic remains.
+Structural validation runs in both `compile-time-validation` feature
+configurations.
 
 For `scenarios!`, zero-case outlines are skipped during discovery and name
 reservation, so only actual emitted tests count. An unfiltered invocation with
 no tests reports a no-scenarios diagnostic naming the directory through the
 expansion boundary; a tag filter keeps its specific no-match diagnostic, and
-existing errors or adapter warnings suppress the extra empty diagnostic.
-Handwritten `#[scenario]` preserves the narrow `#1026` compatibility case of a
+another generated error suppresses the extra empty diagnostic. Adapter warnings
+at that boundary are suppressed whenever an error is reported. Handwritten
+`#[scenario]` preserves the narrow `#1026` compatibility case of a
 placeholder-free outline with a single header-only block taking the regular
 single-test shape, but rejects other selected empty outlines with a named
 no-cases error. Bulk tests synthesize no header-derived parameters, and both

@@ -272,8 +272,7 @@ fn generate_and_diagnose(
     if let Some(manifest) = ctx.resolutions.manifest_error() {
         return Err(manifest);
     }
-    let has_fallback = ctx.resolutions.has_warnings();
-    check_empty_results(&tests, &mut errors, tag_filter, dir_lit, has_fallback);
+    check_empty_results(&tests, &mut errors, tag_filter, dir_lit);
     if tests.is_empty() {
         return Ok((tests, errors));
     }
