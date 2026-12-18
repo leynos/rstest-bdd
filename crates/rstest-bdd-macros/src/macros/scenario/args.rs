@@ -21,7 +21,7 @@ mod selector;
 pub(super) use attributes::AttributeSelection;
 use attributes::parse_attribute_selection;
 pub(super) use selector::ScenarioSelector;
-use selector::{set_selector_index, set_selector_name};
+use selector::{SelectorArg, set_selector};
 
 impl AttributeSelection {
     /// The explicit attribute-policy path, when one was supplied.
@@ -144,8 +144,8 @@ impl Parse for ScenarioArgs {
         for arg in args {
             match arg {
                 ScenarioArg::Path(lit) => set_once_arg(&mut path, lit, "path", input)?,
-                ScenarioArg::Index(i) => set_selector_index(&mut selector, &i)?,
-                ScenarioArg::Name(lit) => set_selector_name(&mut selector, &lit)?,
+                ScenarioArg::Index(i) => set_selector(&mut selector, SelectorArg::Index(&i))?,
+                ScenarioArg::Name(lit) => set_selector(&mut selector, SelectorArg::Name(&lit))?,
                 ScenarioArg::Tags(lit) => set_once_arg(&mut tag_filter, lit, "tags", input)?,
                 ScenarioArg::Harness(p) => {
                     set_once_arg(&mut harness, p, "harness", input)?;

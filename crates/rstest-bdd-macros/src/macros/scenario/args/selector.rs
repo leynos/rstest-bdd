@@ -25,46 +25,55 @@ pub(in crate::macros::scenario) enum ScenarioSelector {
     },
 }
 
-/// Set the scenario selector to an index, rejecting conflicts with an existing selector.
-pub(super) fn set_selector_index(
-    selector: &mut Option<ScenarioSelector>,
-    i: &LitInt,
-) -> syn::Result<()> {
-    set_selector(selector, SelectorKind::Index, i.span(), || {
-        Ok(ScenarioSelector::Index {
-            value: i.base10_parse()?,
-            span: i.span(),
-        })
-    })
+/// One parsed selector argument, before conflict checking.
+pub(super) enum SelectorArg<'a> {
+    /// A parsed `index` argument.
+    Index(&'a LitInt),
+    /// A parsed `name` argument.
+    Name(&'a LitStr),
 }
 
-/// Set the scenario selector to a name, rejecting conflicts with an existing selector.
-pub(super) fn set_selector_name(
-    selector: &mut Option<ScenarioSelector>,
-    lit: &LitStr,
-) -> syn::Result<()> {
-    set_selector(selector, SelectorKind::Name, lit.span(), || {
-        Ok(ScenarioSelector::Name {
-            value: lit.value(),
-            span: lit.span(),
-        })
-    })
-}
-
-/// Generic helper to set a selector after checking for conflicts.
-fn set_selector<F>(
-    selector: &mut Option<ScenarioSelector>,
-    kind: SelectorKind,
-    span: Span,
-    build: F,
-) -> syn::Result<()>
-where
-    F: FnOnce() -> syn::Result<ScenarioSelector>,
-{
-    if let Some(existing) = selector {
-        return Err(selector_conflict_error(existing, kind, span));
+impl SelectorArg<'_> {
+    /// The selector spelling this argument used.
+    fn kind(&self) -> SelectorKind {
+        match self {
+            Self::Index(_) => SelectorKind::Index,
+            Self::Name(_) => SelectorKind::Name,
+        }
     }
-    *selector = Some(build()?);
+
+    /// The source span of this argument's literal.
+    fn span(&self) -> Span {
+        match self {
+            Self::Index(i) => i.span(),
+            Self::Name(lit) => lit.span(),
+        }
+    }
+
+    /// Convert the argument into its parsed selector.
+    fn into_selector(self) -> syn::Result<ScenarioSelector> {
+        match self {
+            Self::Index(i) => Ok(ScenarioSelector::Index {
+                value: i.base10_parse()?,
+                span: i.span(),
+            }),
+            Self::Name(lit) => Ok(ScenarioSelector::Name {
+                value: lit.value(),
+                span: lit.span(),
+            }),
+        }
+    }
+}
+
+/// Set the scenario selector, rejecting a repeat or a conflicting spelling.
+pub(super) fn set_selector(
+    selector: &mut Option<ScenarioSelector>,
+    arg: SelectorArg<'_>,
+) -> syn::Result<()> {
+    if let Some(existing) = selector {
+        return Err(selector_conflict_error(existing, arg.kind(), arg.span()));
+    }
+    *selector = Some(arg.into_selector()?);
     Ok(())
 }
 
