@@ -150,17 +150,6 @@ def test_terminate_reports_a_process_list_past_its_bound() -> None:
     assert spy.terminated_jobs == [55], "the job must be terminated as a backstop"
 
 
-def test_terminate_reports_an_unexpected_process_list_failure() -> None:
-    """A process-list query failure other than ``ERROR_MORE_DATA`` is reported."""
-    spy = KernelSpy()
-    spy.pid_lists = [windows.Win32Error("QueryInformationJobObject", 5)]
-    job = windows.WindowsJob(55, typ.cast("windows.Kernel32", spy), make_bounds())
-    failure = job.terminate(time.monotonic() + 10.0)
-    assert failure is not None, "an unexpected query failure must be reported"
-    assert "error 5" in failure, "the kernel32 error must be reported"
-    assert spy.terminated_jobs == [55], "the job backstop must run"
-
-
 def test_live_members_skips_departed_members() -> None:
     """A member that exited before it could be opened is omitted."""
     spy = KernelSpy()
@@ -170,25 +159,26 @@ def test_live_members_skips_departed_members() -> None:
     assert not job._live_members(55), "a departed member must not be returned"
 
 
-def test_terminate_reports_a_failed_limit_update_with_the_backstop() -> None:
-    """A limits query failure is reported and the job is terminated outright."""
+@pytest.mark.parametrize(
+    "failing_query",
+    ["process-list", "limits", "accounting"],
+)
+def test_terminate_reports_a_query_failure_with_the_backstop(
+    failing_query: str,
+) -> None:
+    """A failed kernel32 query is reported and the job is terminated outright."""
     spy = KernelSpy()
-    spy.query_limits_error = windows.Win32Error("QueryInformationJobObject", 5)
+    match failing_query:
+        case "process-list":
+            spy.pid_lists = [windows.Win32Error("QueryInformationJobObject", 5)]
+        case "limits":
+            spy.query_limits_error = windows.Win32Error("QueryInformationJobObject", 5)
+        case _:
+            spy.pid_lists = [[]]
+            spy.active_counts = [windows.Win32Error("QueryInformationJobObject", 5)]
     job = windows.WindowsJob(55, typ.cast("windows.Kernel32", spy), make_bounds())
     failure = job.terminate(time.monotonic() + 10.0)
-    assert failure is not None, "a failed limit update must be reported"
-    assert "error 5" in failure, "the kernel32 error must be reported"
-    assert spy.terminated_jobs == [55], "the job backstop must run"
-
-
-def test_terminate_reports_an_accounting_failure_with_the_backstop() -> None:
-    """An accounting query failure is reported and the job is terminated."""
-    spy = KernelSpy()
-    spy.pid_lists = [[]]
-    spy.active_counts = [windows.Win32Error("QueryInformationJobObject", 5)]
-    job = windows.WindowsJob(55, typ.cast("windows.Kernel32", spy), make_bounds())
-    failure = job.terminate(time.monotonic() + 10.0)
-    assert failure is not None, "a failed accounting query must be reported"
+    assert failure is not None, "a failed query must be reported"
     assert "error 5" in failure, "the kernel32 error must be reported"
     assert spy.terminated_jobs == [55], "the job backstop must run"
 

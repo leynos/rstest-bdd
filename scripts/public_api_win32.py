@@ -285,18 +285,32 @@ class Kernel32:
         entry.dwSize = ctypes.sizeof(ThreadEntry32)
         if not self._dll.Thread32First(snapshot, entry):
             raise Win32Error("Thread32First", self.last_error)
+        if self._walk_threads(pid, snapshot, entry) == 0:
+            raise Win32Error.for_missing_thread(pid)
+
+    def _walk_threads(self, pid: int, snapshot: int, entry: ThreadEntry32) -> int:
+        """Resume matching snapshot entries until the walk ends."""
         resumed = 0
         while True:
-            if entry.th32OwnerProcessID == pid:
-                self._resume_thread(entry.th32ThreadID)
-                resumed += 1
-            if not self._dll.Thread32Next(snapshot, entry):
-                error = self.last_error
-                if error != ERROR_NO_MORE_FILES:
-                    raise Win32Error("Thread32Next", error)
-                break
-        if resumed == 0:
-            raise Win32Error.for_missing_thread(pid)
+            resumed += self._resume_owned_thread(pid, entry)
+            if not self._next_thread(snapshot, entry):
+                return resumed
+
+    def _resume_owned_thread(self, pid: int, entry: ThreadEntry32) -> int:
+        """Resume *entry* when its owner is *pid*, reporting what was resumed."""
+        if entry.th32OwnerProcessID != pid:
+            return 0
+        self._resume_thread(entry.th32ThreadID)
+        return 1
+
+    def _next_thread(self, snapshot: int, entry: ThreadEntry32) -> bool:
+        """Advance *entry* to the next snapshot thread, or report the end."""
+        if self._dll.Thread32Next(snapshot, entry):
+            return True
+        error = self.last_error
+        if error != ERROR_NO_MORE_FILES:
+            raise Win32Error("Thread32Next", error)
+        return False
 
     def _resume_thread(self, thread_id: int) -> None:
         """Open *thread_id* and resume it, raising on failure."""
