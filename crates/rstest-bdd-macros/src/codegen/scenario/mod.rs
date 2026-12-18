@@ -22,7 +22,6 @@
 use std::borrow::Cow;
 
 use proc_macro2::TokenStream as TokenStream2;
-use rstest_bdd_patterns::find_outline_placeholders;
 
 mod adapters;
 
@@ -61,10 +60,7 @@ use runtime::{
 };
 
 pub(crate) use crate::macros::scenarios::ScenariosRuntimeMode as RuntimeMode;
-use crate::{
-    macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint,
-    parsing::examples::ExampleTable,
-};
+use crate::macros::scenarios::ScenariosTestAttributeHint as TestAttributeHint;
 
 /// Return kinds supported by scenario bodies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,39 +142,6 @@ pub(crate) struct ContextConfig<P, I, Q> {
     pub(crate) inserts: I,
     /// Tokens emitted after the generated scenario body.
     pub(crate) postlude: Q,
-}
-
-/// Returns whether `text` references a declared Examples header.
-fn text_references_headers(text: &str, headers: &[String]) -> bool {
-    !find_outline_placeholders(text, headers).is_empty()
-}
-
-/// Checks if any step content references a declared Examples header.
-///
-/// Undeclared angle-bracket text is literal, so it does not select the
-/// substitution path. An outline whose content has no references keeps the
-/// regular step-processing path and still emits one case per Examples row.
-/// Because each block owns its headers, the check covers the union of all
-/// blocks' headers, and substitution later resolves each row against its own.
-fn steps_reference_any_headers(
-    steps: &[crate::parsing::feature::ParsedStep],
-    examples: &ExampleTable,
-) -> bool {
-    examples.blocks.iter().any(|block| {
-        steps.iter().any(|step| {
-            text_references_headers(&step.text, &block.headers)
-                || step
-                    .docstring
-                    .as_deref()
-                    .is_some_and(|docstring| text_references_headers(docstring, &block.headers))
-                || step.table.as_ref().is_some_and(|table| {
-                    table.iter().any(|row| {
-                        row.iter()
-                            .any(|cell| text_references_headers(cell, &block.headers))
-                    })
-                })
-        })
-    })
 }
 
 /// The shape-specific materials for one generated scenario item.

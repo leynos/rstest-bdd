@@ -1,0 +1,5 @@
+error: Examples for scenario 'Header only with placeholders' contain no data rows; add at least one data row to an Examples block
+ --> tests/fixtures_macros/scenario_outline_no_rows.rs:7:19
+  |
+7 | #[scenario(path = "../features/macros/outline_no_rows.feature")]
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

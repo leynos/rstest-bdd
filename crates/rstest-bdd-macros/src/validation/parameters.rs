@@ -26,6 +26,7 @@ use crate::{
         errors::error_to_tokens,
         pattern::{has_case_attribute, ident_matches_normalized},
     },
+    validation::examples::validate_emitting_block_headers,
 };
 
 /// A typed, identifier-bound argument that may receive an Examples cell.
@@ -57,6 +58,7 @@ pub(crate) fn process_scenario_outline_examples(
     let Some(examples) = examples.filter(|examples| examples.has_cases()) else {
         return Ok(());
     };
+    validate_emitting_block_headers(examples, syn::spanned::Spanned::span(sig))?;
     let blocks: Vec<&ExampleBlock> = examples
         .blocks
         .iter()

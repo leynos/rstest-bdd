@@ -15,14 +15,7 @@ use std::borrow::Cow;
 
 use proc_macro2::TokenStream as TokenStream2;
 
-use super::{
-    ContextConfig,
-    ExampleHeaders,
-    ExampleRow,
-    ScenarioConfig,
-    ScenarioItem,
-    steps_reference_any_headers,
-};
+use super::{ContextConfig, ExampleHeaders, ExampleRow, ScenarioConfig, ScenarioItem};
 use crate::{
     codegen::scenario::{
         helpers,
@@ -41,7 +34,7 @@ use crate::{
             generate_test_tokens,
         },
     },
-    parsing::examples::ExampleTable,
+    parsing::{examples::ExampleTable, feature::steps_reference_any_headers},
 };
 
 /// Substitute each surviving Examples row's placeholders into the steps.

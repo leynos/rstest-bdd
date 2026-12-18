@@ -377,7 +377,8 @@ fn an_empty_expansion_still_reports_an_unreadable_manifest() {
         resolutions: &resolutions,
     };
 
-    let error = generate_and_diagnose(&[], &ctx, None)
+    let dir_lit = LitStr::new("empty", Span::call_site());
+    let error = generate_and_diagnose(&[], &ctx, None, &dir_lit)
         .err()
         .map(|tokens| tokens.to_string())
         .unwrap_or_default();
@@ -390,3 +391,6 @@ fn an_empty_expansion_still_reports_an_unreadable_manifest() {
 
 #[path = "tests/rstest_dependency.rs"]
 mod rstest_dependency;
+
+#[path = "tests/outline_results.rs"]
+mod outline_results;

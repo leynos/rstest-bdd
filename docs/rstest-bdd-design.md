@@ -192,15 +192,39 @@ parameterized test using multiple `#[case]` attributes.[^9]
 Each `Examples:` block is an independent source of cases, mirroring the
 Cucumber Pickle compiler: the block's own header row names its variable cells,
 and a scenario may declare several blocks whose headers differ. Lowering
-therefore keeps the blocks intact, each with its own headers, tags, and rows,
-rather than merging them into one header vector. A row substitutes placeholders
-by header name within its own block, so reordered columns and columns no step
-uses behave as they do in Cucumber. Case attributes for a handwritten
-`#[scenario]` follow the Rust signature's declaration order, resolved by
-parameter name; a parameter that requests a column must find it in every block
-that emits a case. A tableless or header-only block emits no cases but does not
-suppress populated siblings. Autodiscovered `scenarios!` tests synthesize no
-header-derived parameters and still emit one test per data row.
+therefore keeps the blocks intact, each with its own headers, tags, source
+ordinal, and rows, rather than merging them into one header vector. Each
+`BlockRow` also keeps its original ordinal within its block, so filtering and
+case generation retain the source identity of every surviving row. A row
+substitutes placeholders by header name within its own block, so reordered
+columns and columns no step uses behave as they do in Cucumber. Case attributes
+for a handwritten `#[scenario]` follow the Rust signature's declaration order,
+resolved by parameter name; a parameter that requests a column must find it in
+every block that emits a case. Duplicate headers in an emitting block are
+rejected for both macros, naming the block and its columns; the standalone
+matcher still resolves equal-length duplicates to the earliest header for
+callers outside macro expansion. A tableless or header-only block emits no
+cases but does not suppress populated siblings.
+
+Parsed rows are validated against their own header before filtering, and raw
+Examples table spans are validated before a parsed feature enters the cache.
+The raw pass covers feature-level and rule-owned Examples tables, counts only
+unescaped delimiters under Gherkin's escape rules, handles CRLF and a missing
+final newline, and reports the block or table line, local row, and width
+mismatch. A failed parse falls back to raw text only when it substantiates a
+width mismatch; otherwise the parser diagnostic remains. Structural validation
+runs in both `compile-time-validation` feature configurations.
+
+For `scenarios!`, zero-case outlines are skipped during discovery and name
+reservation, so only actual emitted tests count. An unfiltered invocation with
+no tests reports a no-scenarios diagnostic naming the directory through the
+expansion boundary; a tag filter keeps its specific no-match diagnostic, and
+existing errors or adapter warnings suppress the extra empty diagnostic.
+Handwritten `#[scenario]` preserves the narrow `#1026` compatibility case of a
+placeholder-free outline with a single header-only block taking the regular
+single-test shape, but rejects other selected empty outlines with a named
+no-cases error. Bulk tests synthesize no header-derived parameters, and both
+macros emit one indexed test per surviving data row.
 
 Each retained Examples row is emitted in rstest's named case form, so the
 generated test name identifies the row: the label is the sanitized first cell,
@@ -2033,8 +2057,9 @@ searchable code:
 - `rstest-bdd[E003]`: the consuming manifest does not declare `rstest` as a
   direct dependency, so no path can be resolved for the attribute every
   generated test carries. The message names the missing dependency and shows
-  the manifest fix. An unreadable manifest is reported as its own cause, and an
-  empty `scenarios!` expansion is not rejected.
+  the manifest fix. An unreadable manifest is reported as its own cause. An
+  empty `scenarios!` expansion reports its no-scenarios diagnostic instead of
+  this missing-dependency error.
 
 Evidence is three conditions together: the terminal path segment is a
 first-party adapter type name, the adapter crate's identifier appears anywhere
@@ -2087,9 +2112,10 @@ canonical root, matching the existing crate-path convention. A consumer that
 omits the dependency receives one actionable `rstest-bdd[E003]` error instead
 of a bare `unresolved import rstest` in generated code. An unreadable manifest
 retains its own error, and an empty `scenarios!` expansion does not report the
-missing dependency because it emits no attribute; an unreadable manifest is
-still reported even when no test is generated. The explicit callable opt-in in
-§2.7.7 is the one exception: it emits no generated test attribute at all.
+missing dependency because it emits no attribute, reporting its own
+no-scenarios diagnostic instead; an unreadable manifest is still reported even
+when no test is generated. The explicit callable opt-in in §2.7.7 is the one
+exception: it emits no generated test attribute at all.
 
 **Dependency addition.** The macro crate (`rstest-bdd-macros`) gains a
 compile-time dependency on `rstest-bdd-harness` so it can emit fully-qualified

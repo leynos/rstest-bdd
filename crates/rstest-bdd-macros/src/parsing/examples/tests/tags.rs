@@ -5,7 +5,7 @@
 //! filtering retains or drops whole blocks without renaming a survivor.
 
 use super::{Block, block, extract, labels, row_tags, scenario_with};
-use crate::parsing::tags::TagExpression;
+use crate::parsing::{examples::BlockRow, tags::TagExpression};
 
 #[test]
 fn rule_tags_merge_into_examples_row_tags() {
@@ -119,5 +119,52 @@ fn tag_filter_preserves_the_table_when_nothing_matches() {
         labels(&table),
         [Some("only_same")],
         "a no-match filter must leave the table untouched for diagnostics",
+    );
+}
+
+#[test]
+fn tag_filter_preserves_original_block_and_row_ordinals() {
+    let scenario = scenario_with(vec![
+        block(&Block {
+            name: Some("Dropped"),
+            tags: &["@slow"],
+            rows: &[&["label"], &["slow-row"]],
+        }),
+        block(&Block {
+            name: Some("Kept"),
+            tags: &["@fast"],
+            rows: &[&["label"], &["first"], &[""], &["third"]],
+        }),
+    ]);
+    let mut table = extract(&scenario);
+    let filter = TagExpression::parse("@fast").expect("tag expression should parse");
+
+    assert!(
+        table.retain_rows_by_tags(|tags| filter.evaluate(tags.iter().map(String::as_str))),
+        "the @fast block should survive filtering",
+    );
+    let block = table
+        .blocks
+        .first()
+        .expect("the surviving block should remain in the table");
+    assert_eq!(
+        block.ordinal, 1,
+        "a surviving block must keep its original source ordinal",
+    );
+    assert_eq!(
+        block.tags,
+        vec!["@fast".to_owned()],
+        "a surviving block must keep only its own tags after filtering",
+    );
+    let ordinals: Vec<usize> = block.rows.iter().map(BlockRow::ordinal).collect();
+    assert_eq!(
+        ordinals,
+        vec![0, 1, 2],
+        "rows must keep their ordinals within the original block, including empty rows",
+    );
+    assert_eq!(
+        labels(&table),
+        [Some("kept_first"), None, Some("kept_third")],
+        "original row identity must travel with the surviving labels",
     );
 }

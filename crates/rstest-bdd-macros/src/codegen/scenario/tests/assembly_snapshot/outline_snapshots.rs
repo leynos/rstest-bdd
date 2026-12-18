@@ -22,6 +22,7 @@ fn two_tagged_rows() -> ExampleTable {
             vec![cell.to_owned()],
             Some(cell.to_owned()),
             "outline without placeholders".to_owned(),
+            0,
         )],
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         ordinal,
