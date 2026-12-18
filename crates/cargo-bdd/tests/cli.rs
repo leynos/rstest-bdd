@@ -1,4 +1,11 @@
 //! Basic smoke tests for the cargo-bdd subcommand.
+//!
+//! Before the timed suite, `make prepare-cargo-fixtures` selects the ignored
+//! `prepare_nested_fixture` test to compile the `tests/fixtures/minimal` test
+//! targets without running them. Both paths use `fixture_env` and
+//! `rstest_bdd_harness::nested_cargo`. Preparation sends incidental profiles
+//! to `ProfileDestination::ChildScratch`, while the CLI uses
+//! `ProfileDestination::Caller` so coverage includes its execution.
 
 use std::{env, path::PathBuf, process::ExitStatus, str};
 
@@ -44,6 +51,7 @@ fn fixture_env(destination: nested_cargo::ProfileDestination) -> nested_cargo::N
 
 /// Compile both targets discovered by the CLI without executing either one.
 #[test]
+#[serial]
 #[ignore = "run by make prepare-cargo-fixtures before the timed suite"]
 fn prepare_nested_fixture() -> Result<()> {
     let env = fixture_env(nested_cargo::ProfileDestination::ChildScratch);

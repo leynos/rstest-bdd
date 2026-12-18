@@ -439,14 +439,12 @@ the script's working directory and names both the report and the reader
 absolutely, so a step that resolved either relative to its working directory
 fails the contract here rather than on the runner.
 
-`make publish-check` depends on `stage-published-gpui-e2e`, which extracts
-packaged crates from `target/package/`. That path, and five others in the
-Makefile including the `target/%/$(APP)` build rules, name the target directory
-literally, so none of them work under a `CARGO_TARGET_DIR` that points outside
-the tree. Run these targets without such an override. Making them read the
-directory from `cargo metadata` would be a Makefile-wide change rather than a
-fix to one recipe, and is worth doing only if the shared-cache layout is wanted
-here.
+`make publish-check` depends on `stage-published-gpui-e2e`. Staging passes
+`--target-dir target/published-gpui-e2e` to `cargo package` and extracts the
+archives from `target/published-gpui-e2e/package/`. This keeps packaging and
+extraction together even when coverage sets `CARGO_TARGET_DIR`. The binary
+build rules, including `target/%/$(APP)`, still expect Cargo's default target
+directory. Run `make build` and `make release` without an override.
 
 lading is pinned four times: in `ci.yml`, in the Makefile's `LADING_REF`, in
 `pyproject.toml`'s `python-tools` dependency group for a bare `uv run lading`,
@@ -824,11 +822,13 @@ edits under the original deadlines. Both rebuild fixtures contain only
 integration tests. An empty library would add library builds and doctests to
 each timed rebuild.
 
-CI uses the same prerequisite and runs the setup tests through
-`cargo llvm-cov --no-report` with the lane's features. Both steps use
-`target/llvm-cov-target` for the instrumented workspace and its `nested`
-subdirectory for child Cargo commands. This keeps llvm-cov's workspace clean
-from deleting the prepared path dependencies. The coverage step owns the report.
+Locally, `FIXTURE_DRIVER` defaults to `test` and `FIXTURE_FEATURES` to
+`--all-features`. CI uses the same prerequisite with
+`FIXTURE_DRIVER='llvm-cov --no-report'` and sets `FIXTURE_FEATURES` to the
+lane's features. Both steps use `target/llvm-cov-target` for the instrumented
+workspace and its `nested` subdirectory for child Cargo commands. This keeps
+llvm-cov's workspace clean from deleting the prepared path dependencies. The
+coverage step owns the report.
 
 The trybuild binaries' 20-minute period mostly pays for compiling their
 fixtures' dependency graph into `target/tests/trybuild`. On a development host

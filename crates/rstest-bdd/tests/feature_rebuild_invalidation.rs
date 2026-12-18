@@ -32,6 +32,7 @@ mod harness;
 
 /// Build dependencies with plain Cargo before nextest starts its clock.
 #[test]
+#[serial]
 #[ignore = "run by make prepare-cargo-fixtures before the timed suite"]
 fn prepare_nested_fixture() -> eyre::Result<()> { harness::prepare_fixtures() }
 
