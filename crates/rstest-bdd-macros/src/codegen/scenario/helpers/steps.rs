@@ -245,7 +245,7 @@ fn process_steps_with_context(
 ///     span: proc_macro2::Span::call_site(),
 /// }];
 /// let processed = process_steps(&steps);
-/// assert_eq!(processed.values.len(), 1);
+/// assert_eq!(processed.values.len(), 1, "one step yields one value");
 /// ```
 pub(crate) fn process_steps(steps: &[crate::parsing::feature::ParsedStep]) -> ProcessedStepTokens {
     process_steps_with_context(steps, None)

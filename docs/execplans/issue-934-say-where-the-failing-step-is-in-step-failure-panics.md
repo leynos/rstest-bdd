@@ -152,8 +152,7 @@ cargo test -p rstest-bdd --test failure_context --test execution_error
 cargo test -p rstest-bdd --test step_execution_error
 cargo test -p rstest-bdd --test async_semantic_behaviour --test step_libraries
   all passed; failure_context: 4 passed
-cargo test --locked --manifest-path
-  crates/rstest-bdd/tests/fixtures/macros_direct/Cargo.toml --test macros
+cargo test --locked --manifest-path crates/rstest-bdd/tests/fixtures/macros_direct/Cargo.toml --test macros
   2 passed, 1 ignored
 cargo test -p rstest-bdd --test rule_background
 cargo test -p rstest-bdd --test outline_display_name_failure --test outline_case_names
@@ -164,8 +163,7 @@ The strict trybuild command also passed all 60 cases before the documentation
 and formatting pass:
 
 ```text
-cargo test -p rstest-bdd --test trybuild_macros --features
-  rstest-bdd-macros/strict-compile-time-validation
+cargo test -p rstest-bdd --test trybuild_macros --features rstest-bdd-macros/strict-compile-time-validation
   60 passed; finished in 1322.93s
 ```
 
@@ -194,10 +192,8 @@ cargo test -p rstest-bdd-macros
 cargo test -p rstest-bdd --test failure_context --test execution_error
 cargo test -p rstest-bdd --test step_execution_error
 cargo test -p rstest-bdd --test async_semantic_behaviour --test step_libraries
-cargo test --locked --manifest-path
-  crates/rstest-bdd/tests/fixtures/macros_direct/Cargo.toml --test macros
-cargo test -p rstest-bdd --test trybuild_macros --features
-  rstest-bdd-macros/strict-compile-time-validation
+cargo test --locked --manifest-path crates/rstest-bdd/tests/fixtures/macros_direct/Cargo.toml --test macros
+cargo test -p rstest-bdd --test trybuild_macros --features rstest-bdd-macros/strict-compile-time-validation
 make check-fmt
 make lint
 make test

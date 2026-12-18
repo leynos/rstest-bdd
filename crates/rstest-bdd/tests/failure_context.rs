@@ -9,7 +9,11 @@
 #[path = "common/failure_context_support.rs"]
 mod failure_context_support;
 
-use failure_context_support::{FailureContextHarness, FrenchFailureContextHarness};
+use failure_context_support::{
+    FailureContextHarness,
+    FrenchFailureContextHarness,
+    note_trailing_step_run,
+};
 use rstest_bdd_macros::{given, scenario, then};
 
 #[given("the failure-context fixture is ready")]
@@ -32,6 +36,7 @@ fn failure_context_value_rejected(value: String) {
 
 #[then("a trailing failure-context step must not run")]
 fn failure_context_trailing_step_must_not_run() {
+    note_trailing_step_run();
     panic!("a trailing failure-context step ran after the failure");
 }
 

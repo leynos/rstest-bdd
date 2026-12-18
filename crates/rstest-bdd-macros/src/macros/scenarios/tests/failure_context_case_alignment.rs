@@ -5,6 +5,7 @@
 //! filter removes a sibling Examples block and all-empty rows are skipped.
 
 use proc_macro2::Span;
+use quote::quote;
 use syn::LitStr;
 
 use super::{scenarios_args, write_feature};
@@ -57,21 +58,42 @@ fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Re
         tokens.contains("# [case :: kept_next (1usize , \"next\" , \"7\")]"),
         "the second surviving row must carry compact case index one: {tokens}",
     );
+    let path = crate::codegen::rstest_bdd_path();
+    let expected_steps = quote! {
+        const __RSTEST_BDD_ALL_STEPS: &[&[(
+            #path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>
+        )]] = &[
+            &[
+                (#path::StepKeyword::Given, "the row says show", None, None),
+                (#path::StepKeyword::When, "the row value is 42", None, None)
+            ],
+            &[
+                (#path::StepKeyword::Given, "the row says next", None, None),
+                (#path::StepKeyword::When, "the row value is 7", None, None)
+            ]
+        ];
+    }
+    .to_string();
     assert!(
-        tokens.contains("\"the row says show\""),
-        "the first substituted step must use the surviving row's label: {tokens}",
+        tokens.contains(&expected_steps),
+        "each case index must select a complete substituted step sequence in retained-row order; expected {expected_steps:?}; generated tokens: {tokens}",
     );
+    let expected_sources = quote! {
+        const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[
+            &[
+                ("Given", "the row says show"),
+                ("When", "the row value is 42")
+            ],
+            &[
+                ("Given", "the row says next"),
+                ("When", "the row value is 7")
+            ]
+        ];
+    }
+    .to_string();
     assert!(
-        tokens.contains("\"the row value is 42\""),
-        "the first substituted step must use the surviving row's value: {tokens}",
-    );
-    assert!(
-        tokens.contains("\"the row says next\""),
-        "the second substituted step must use the surviving row's label: {tokens}",
-    );
-    assert!(
-        tokens.contains("\"the row value is 7\""),
-        "the second substituted step must use the surviving row's value: {tokens}",
+        tokens.contains(&expected_sources),
+        "diagnostic sources must follow each row's complete step sequence; expected {expected_sources:?}; generated tokens: {tokens}",
     );
     assert!(
         tokens.contains(r#"Some (& ["label = \"show\", value = \"42\"" , "label = \"next\", value = \"7\""] as & [& str])"#),

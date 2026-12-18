@@ -4,7 +4,10 @@
 //! `ExecutionError` prefix together with the appended source block, and then
 //! panic with a marker so each generated test can use `#[should_panic]`.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    cell::Cell,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
 
 use rstest_bdd::{
     localization::{ScopedLocalization, strip_directional_isolates},
@@ -17,6 +20,26 @@ use unic_langid::langid;
 pub(crate) const VERIFIED: &str = "failure context verified";
 /// Marker panic used after localized assertions pass.
 pub(crate) const LOCALIZED_VERIFIED: &str = "localized failure context verified";
+
+thread_local! {
+    static TRAILING_STEP_RAN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Record that the trailing step ran, so a harness can detect continuation
+/// after a failing step even if the runner retains only the first error.
+pub(crate) fn note_trailing_step_run() { TRAILING_STEP_RAN.with(|ran| ran.set(true)); }
+
+/// Clear the trailing-step record before a scenario request starts.
+fn reset_trailing_step_state() { TRAILING_STEP_RAN.with(|ran| ran.set(false)); }
+
+/// Assert that execution stopped at the failing step.
+fn assert_trailing_step_did_not_run(scenario: &str) {
+    let ran = TRAILING_STEP_RAN.with(Cell::get);
+    assert!(
+        !ran,
+        "execution must stop after `{scenario}` fails, but the trailing step ran",
+    );
+}
 
 /// Return the full expected English panic for a failure-context scenario.
 fn expected_english_message(scenario: &str) -> &'static str {
@@ -90,11 +113,13 @@ impl HarnessAdapter for FailureContextHarness {
     type Context = ();
 
     fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
+        reset_trailing_step_state();
         let _locale = scope_locale(langid!("en-US"));
         let scenario = request.metadata().scenario_name().to_owned();
         let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
             panic!("scenario `{scenario}` should fail with a step panic");
         };
+        assert_trailing_step_did_not_run(&scenario);
         let message = normalized(&panic_message(payload.as_ref()));
         let expected = expected_english_message(&scenario);
         assert_eq!(
@@ -113,11 +138,13 @@ impl HarnessAdapter for FrenchFailureContextHarness {
     type Context = ();
 
     fn run<T>(&self, request: StdScenarioRunRequest<'_, T>) -> Result<T, HarnessError> {
+        reset_trailing_step_state();
         let _locale = scope_locale(langid!("fr"));
         let scenario = request.metadata().scenario_name().to_owned();
         let Err(payload) = catch_unwind(AssertUnwindSafe(|| request.run_without_context())) else {
             panic!("scenario `{scenario}` should fail with a step panic");
         };
+        assert_trailing_step_did_not_run(&scenario);
         let message = normalized(&panic_message(payload.as_ref()));
         assert!(
             message.starts_with("Étape échouée à l'index 1 :"),
