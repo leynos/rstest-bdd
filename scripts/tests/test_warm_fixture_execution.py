@@ -265,6 +265,12 @@ def test_failing_cleanup_does_not_mask_command_failure(
     assert any(_CLEANUP_MESSAGE in note for note in raised.value.__notes__), (
         "the cleanup failure must be recorded as a note"
     )
+    assert "note: recipe cleanup also failed" in message, (
+        "the cleanup note must be rendered in the error text printed by the CLI"
+    )
+    assert f"recipe both-fail cleanup failed: {_CLEANUP_MESSAGE}" in message, (
+        "the rendered error must carry the cleanup failure detail"
+    )
 
 
 def test_execute_recipes_names_prepare_and_cleanup_failures(tmp_path: Path) -> None:

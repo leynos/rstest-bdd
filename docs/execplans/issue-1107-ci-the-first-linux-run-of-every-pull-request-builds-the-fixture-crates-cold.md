@@ -136,6 +136,10 @@ linker invocations rather than cacheable library compilations.
   `make test-workflow-contracts` (530 passed) and the Python suite (802
   passed). A full `make test` retry hit the nested-Cargo 1500 s bound under
   heavy host compile-admission saturation; it will be repeated before delivery.
+- [x] (2026-12-18) Addressed the CodeRabbit round-two finding by rendering
+  `WarmupError` notes in `__str__`, so a cleanup failure stays visible in the
+  CLI diagnostic without replacing the command failure. Added a regression
+  assertion for the rendered note text.
 - [ ] Clear CodeRabbit review.
 - [ ] Publish and merge the draft pull request; verify the main rollout and
   first pull-request measurement.
@@ -348,6 +352,10 @@ diagnostics.
   `coverage-main.yml`. The exact key hashes `Cargo.lock` and the toolchain, so
   without the bump a main push would restore the existing archive, skip the
   save on an exact hit, and discard the newly warmed fixture entries.
+- Render `WarmupError` notes from `__str__` rather than relying on Python's
+  default traceback note display. The CLI prints `str(error)`, so without this
+  a cleanup failure noted during unwinding would still be hidden from the
+  operator while the command failure remains the raised error.
 
 ## Verification plan
 

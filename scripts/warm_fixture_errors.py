@@ -37,7 +37,7 @@ class WarmupError(RuntimeError):
     output: str | None = None
 
     def __str__(self) -> str:
-        """Return the failure with its named command and output tail."""
+        """Return the failure with its named command, output tail and notes."""
         parts = [self.message]
         if self.command:
             parts.append(f"command: {shlex.join(self.command)}")
@@ -45,6 +45,7 @@ class WarmupError(RuntimeError):
             parts.append(f"cwd: {self.cwd}")
         if self.output:
             parts.append(f"output:\n{self.output[-OUTPUT_TAIL_LIMIT:]}")
+        parts.extend(f"note: {note}" for note in getattr(self, "__notes__", ()))
         return "\n".join(parts)
 
 
