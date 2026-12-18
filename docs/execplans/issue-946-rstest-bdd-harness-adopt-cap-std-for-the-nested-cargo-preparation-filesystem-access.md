@@ -452,6 +452,22 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
       separator. The same assessment's macOS execute-only-parent finding is
       reconciled in ADR 0039 and the developers' guide as a recorded platform
       limitation, with a Linux `O_PATH` test pinning the preserved behaviour.
+- [x] 2026-12-18: rebased onto `9eceb8d0e` (`origin/main` after #1089's
+      callable-scenario emission and #1113's toolchain schedule move). Only
+      `docs/contents.md` conflicted: both ADRs' lines are kept, and main's new
+      ADR 0039 for callable emission forced our capability ADR to 0040. A
+      follow-up commit renames the file to
+      `docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md`
+      and updates the contents index, the developers' guide, the code doc
+      comments and this plan's current references. On `c5d5055e0`,
+      `make check-fmt`, `make markdownlint` (spelling included), `make
+      typecheck`, `make lint` (Clippy, rustdoc, Whitaker, Python and script
+      checks) and the harness library suite (408 passed) pass. `make test
+      DEEP_QUEUE_PREPARE=1` reached `prepare-nested-fixtures` and failed only
+      in the `trybuild_macros` preparation, where the nested build hit the
+      harness's 1500 s `PREPARATION_COMMAND_TIMEOUT` with roughly 300 compile
+      requests queued (the host-bound failure main's issue-1020 plan records);
+      the three preparations before it passed.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
