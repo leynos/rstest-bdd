@@ -101,7 +101,9 @@ panics, bypass reporting, fixture setup, harness cleanup, and the direct
 - [x] Verify the regression fails on the baseline and passes after the change.
 - [x] Update user, developer, design, changelog and migration documentation.
 - [x] Run focused tests and the repository gates; record evidence.
-- [ ] Push, open the draft PR, run CodeRabbit review, and babysit to merge.
+- [x] Push, open the draft PR, and clear the initial CodeRabbit findings.
+
+Delivery note: hosted CI, hosted assessments, and merge are pending.
 
 ## Decision log
 
@@ -173,6 +175,17 @@ locale. The macro suite verifies compact indices, substituted step text, and
 example pairs agree after tag filtering across Examples blocks, and the
 assembly snapshots were refreshed for the additive source and failure-context
 tokens. Repository gates and baseline confirmation passed.
+
+CodeScene review initially reported three advisory findings introduced by the
+branch: `Large Method` in
+`placeholder_free_steps_share_tokens_across_both_processors` and
+`filtered_examples_keep_case_index_step_text_and_example_pairs_aligned`, and
+`Excess Number of Function Arguments` in `generate_step_executor_loop_outline`.
+The repair extracted token-comparison and alignment assertions into helpers and
+grouped the outline step arrays and source lines in `OutlineStepData`.
+`cs delta origin/main` then reported no introduced findings, and `cs review`
+scored each of the three files 10.0 with no review findings. The full gates
+were rerun after the refactor and passed.
 
 ## Conformance basis
 

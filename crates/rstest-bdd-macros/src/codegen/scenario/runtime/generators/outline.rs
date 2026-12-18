@@ -16,6 +16,19 @@ use super::{
 };
 use crate::codegen::scenario::helpers::ProcessedStepTokens;
 
+/// Parameter object grouping outline step data for code generation.
+///
+/// The outline loop needs both the per-row processed steps and the optional
+/// source lines shared by those rows. Bundling them keeps the generator's
+/// signature within the repository's argument limit.
+#[derive(Clone, Copy)]
+pub(in crate::codegen::scenario::runtime) struct OutlineStepData<'a> {
+    /// Processed steps for each Examples row.
+    pub(in crate::codegen::scenario::runtime) all_rows_steps: &'a [ProcessedStepTokens],
+    /// One optional source line per step, rendered for the panic.
+    pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
+}
+
 /// Generates the per-row step arrays shared by the loop and declaration forms.
 fn generate_row_arrays(all_rows_steps: &[ProcessedStepTokens]) -> Vec<TokenStream2> {
     all_rows_steps
@@ -75,9 +88,9 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// # Arguments
 ///
 /// * `step_call` - The executor call the scenario shape makes for each step.
-/// * `all_rows_steps` - The processed steps for each Examples row, including diagnostic source
-///   pairs.
-/// * `step_lines` - One optional source line per step, rendered for the panic.
+/// * `step_data` - The processed steps for each Examples row, including diagnostic source pairs,
+///   and their shared source lines.
+/// * `guard_with_skip` - Whether the loop is guarded by a scenario precondition.
 /// * `failure_spec` - Rule and example context for the failure-context block.
 ///
 /// # Generated code
@@ -106,12 +119,15 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// ```
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     step_call: &StepCall,
-    all_rows_steps: &[ProcessedStepTokens],
-    step_lines: &[TokenStream2],
+    step_data: OutlineStepData<'_>,
     guard_with_skip: bool,
     failure_spec: FailureContextSpec<'_>,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
+    let OutlineStepData {
+        all_rows_steps,
+        step_lines,
+    } = step_data;
 
     let row_arrays = generate_row_arrays(all_rows_steps);
     let row_sources = generate_row_source_arrays(all_rows_steps);

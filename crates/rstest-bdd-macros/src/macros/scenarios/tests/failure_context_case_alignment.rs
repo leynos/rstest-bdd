@@ -16,40 +16,25 @@ use crate::{
     validation::steps::{clear_registered_steps_for_tests, register_step},
 };
 
-#[test]
-#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
-fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Result<(), String> {
-    #[cfg(feature = "compile-time-validation")]
-    let _guard = {
-        clear_registered_steps_for_tests();
-        let given = LitStr::new("the row says {label}", Span::call_site());
-        register_step(StepKeyword::Given, &given);
-        let when = LitStr::new("the row value is {value}", Span::call_site());
-        register_step(StepKeyword::When, &when);
-        RegistryGuard
-    };
-    let feature_text = concat!(
-        "Feature: aligned diagnostic rows\n",
-        "  Scenario Outline: filtered row\n",
-        "    Given the row says <label>\n",
-        "    When the row value is <value>\n",
-        "    @drop\n",
-        "    Examples: dropped\n",
-        "      | label | value |\n",
-        "      | drop  | 1     |\n",
-        "    @keep\n",
-        "    Examples: kept\n",
-        "      | label | value |\n",
-        "      |       |       |\n",
-        "      | show  | 42    |\n",
-        "      | next  | 7     |\n",
-    );
-    let (temp, _feature_path) = write_feature(feature_text).map_err(|error| error.to_string())?;
-    let mut args = scenarios_args(temp.path());
-    args.tag_filter = Some(LitStr::new("@keep", Span::call_site()));
+const ALIGNMENT_FEATURE: &str = concat!(
+    "Feature: aligned diagnostic rows\n",
+    "  Scenario Outline: filtered row\n",
+    "    Given the row says <label>\n",
+    "    When the row value is <value>\n",
+    "    @drop\n",
+    "    Examples: dropped\n",
+    "      | label | value |\n",
+    "      | drop  | 1     |\n",
+    "    @keep\n",
+    "    Examples: kept\n",
+    "      | label | value |\n",
+    "      |       |       |\n",
+    "      | show  | 42    |\n",
+    "      | next  | 7     |\n",
+);
 
-    let tokens = expand_scenarios_tokens(args).to_string();
-
+/// Assert retained rows carry compact case indices in filter order.
+fn assert_case_indices(tokens: &str) {
     assert!(
         tokens.contains("# [case :: kept_show (0usize , \"show\" , \"42\")]"),
         "the first surviving row must carry compact case index zero: {tokens}",
@@ -58,6 +43,10 @@ fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Re
         tokens.contains("# [case :: kept_next (1usize , \"next\" , \"7\")]"),
         "the second surviving row must carry compact case index one: {tokens}",
     );
+}
+
+/// Assert each case index selects the complete step and diagnostic-source row.
+fn assert_row_sequences(tokens: &str) {
     let path = crate::codegen::rstest_bdd_path();
     let expected_steps = quote! {
         const __RSTEST_BDD_ALL_STEPS: &[&[(
@@ -95,6 +84,10 @@ fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Re
         tokens.contains(&expected_sources),
         "diagnostic sources must follow each row's complete step sequence; expected {expected_sources:?}; generated tokens: {tokens}",
     );
+}
+
+/// Assert example pairs and omitted rows match the retained sequence.
+fn assert_example_pairs_and_filtered_text(tokens: &str) {
     assert!(
         tokens.contains(r#"Some (& ["label = \"show\", value = \"42\"" , "label = \"next\", value = \"7\""] as & [& str])"#),
         "diagnostic example pairs must follow the same retained row order: {tokens}",
@@ -103,6 +96,30 @@ fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Re
         !tokens.contains("the row says drop") && !tokens.contains("the row value is 1"),
         "the dropped Examples block must not reach any generated token: {tokens}",
     );
+}
+
+#[test]
+#[cfg_attr(feature = "compile-time-validation", serial_test::serial)]
+fn filtered_examples_keep_case_index_step_text_and_example_pairs_aligned() -> Result<(), String> {
+    #[cfg(feature = "compile-time-validation")]
+    let _guard = {
+        clear_registered_steps_for_tests();
+        let given = LitStr::new("the row says {label}", Span::call_site());
+        register_step(StepKeyword::Given, &given);
+        let when = LitStr::new("the row value is {value}", Span::call_site());
+        register_step(StepKeyword::When, &when);
+        RegistryGuard
+    };
+    let (temp, _feature_path) =
+        write_feature(ALIGNMENT_FEATURE).map_err(|error| error.to_string())?;
+    let mut args = scenarios_args(temp.path());
+    args.tag_filter = Some(LitStr::new("@keep", Span::call_site()));
+
+    let tokens = expand_scenarios_tokens(args).to_string();
+
+    assert_case_indices(&tokens);
+    assert_row_sequences(&tokens);
+    assert_example_pairs_and_filtered_text(&tokens);
     Ok(())
 }
 

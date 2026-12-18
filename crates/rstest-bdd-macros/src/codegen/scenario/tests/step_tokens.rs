@@ -37,6 +37,21 @@ fn assert_tokens(actual: &TokenStream2, expected: &TokenStream2, context: &str) 
     );
 }
 
+/// Assert two token slices render to the same sequence.
+fn assert_same_tokens(actual: &[TokenStream2], expected: &[TokenStream2], context: &str) {
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "unexpected token count: {context}"
+    );
+    let actual_rendered: Vec<String> = actual.iter().map(TokenStream2::to_string).collect();
+    let expected_rendered: Vec<String> = expected.iter().map(TokenStream2::to_string).collect();
+    assert_eq!(
+        actual_rendered, expected_rendered,
+        "unexpected token sequence: {context}"
+    );
+}
+
 #[test]
 fn substituted_step_populates_value_docstring_and_table_tokens() {
     let step = step_with_content(
@@ -95,67 +110,31 @@ fn placeholder_free_steps_share_tokens_across_both_processors() {
 
     let plain = process_steps(std::slice::from_ref(&step));
     let substituted = process_steps_substituted(&[step], &headers, &row);
-    let (plain_keywords, plain_values, plain_docstrings, plain_tables) = (
-        &plain.keyword_tokens,
-        &plain.values,
-        &plain.docstrings,
-        &plain.tables,
-    );
-    let (sub_keywords, sub_values, sub_docstrings, sub_tables) = (
-        &substituted.keyword_tokens,
-        &substituted.values,
-        &substituted.docstrings,
-        &substituted.tables,
-    );
 
     assert_eq!(
-        plain_keywords.len(),
-        sub_keywords.len(),
-        "both paths emit one keyword per step"
+        plain.keyword_tokens.len(),
+        1,
+        "a placeholder-free step yields one keyword token"
     );
-    assert_eq!(
-        plain_keywords
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_keywords
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its keyword through substitution"
+    assert_same_tokens(
+        &plain.keyword_tokens,
+        &substituted.keyword_tokens,
+        "a placeholder-free step keeps its keyword through substitution",
     );
-    assert_eq!(
-        plain_values
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_values
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its value tokens through substitution"
+    assert_same_tokens(
+        &plain.values,
+        &substituted.values,
+        "a placeholder-free step keeps its value tokens through substitution",
     );
-    assert_eq!(
-        plain_docstrings
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_docstrings
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its docstring tokens through substitution"
+    assert_same_tokens(
+        &plain.docstrings,
+        &substituted.docstrings,
+        "a placeholder-free step keeps its docstring tokens through substitution",
     );
-    assert_eq!(
-        plain_tables
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_tables
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its table tokens through substitution"
+    assert_same_tokens(
+        &plain.tables,
+        &substituted.tables,
+        "a placeholder-free step keeps its table tokens through substitution",
     );
 }
 

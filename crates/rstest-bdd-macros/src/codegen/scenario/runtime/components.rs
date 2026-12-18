@@ -12,6 +12,7 @@ use super::{
     driver::StepDriver,
     generators::{
         FailureContextSpec,
+        OutlineStepData,
         StepDataSlices,
         generate_outline_steps_declaration,
         generate_scenario_guard,
@@ -177,8 +178,10 @@ pub(super) fn generate_code_components_outline(
     let guard_with_skip = config.skip_unless.is_some();
     let step_executor_loop = generate_step_executor_loop_outline(
         &config.driver.step_call(),
-        all_rows_steps,
-        step_lines,
+        OutlineStepData {
+            all_rows_steps,
+            step_lines,
+        },
         guard_with_skip,
         config.failure,
     );
