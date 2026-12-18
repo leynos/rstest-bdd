@@ -5,7 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN PROGRESS — implementation complete, hosted CI green on `75ea64c64`,
+and CodeRabbit pre-merge findings addressed; final commit gates, push, and
+merge remain.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -121,6 +123,29 @@ documentation budget carries proportional contingency.
 
 ## Progress
 
+- [x] (2026-12-18 03:40Z) Addressed the CodeRabbit pre-merge findings on head
+  `75ea64c64`. Added six compile-fail trybuild fixtures with `.stderr`
+  snapshots under `crates/rstest-bdd/tests/fixtures_macros/`
+  (`scenario_callable_nonempty_attributes`, `_duplicate_attributes`, `_async`,
+  `_parameter`, `_fixture_parameter`, `_test_attribute`), registered in
+  `trybuild_macros.rs`, and verified each snapshot against a scratch-crate
+  compilation of the fixture (`cargo check --bin ...` reproduced every
+  diagnostic byte for byte after path rewriting). Added the `validate_callable`
+  gate unit test in `callable/tests.rs`, the `build_scenario_diagnostics`
+  callable-branch tests (inference dropped, manifest failure kept, missing
+  `rstest` suppressed only for callable emission) with an injected
+  `CrateResolver`, and `scenarios_args_rejects_callable_attribute_list` in
+  `scenarios/macro_args/tests/mod.rs`. Anchored the non-empty attribute-list
+  error and the test-wrapper attribute error on single identifier tokens, and
+  parameter errors on the parameter name, so every new snapshot's caret span is
+  one token wide and platform-stable without a normalizer. Documented callable
+  emission in `docs/developers-guide.md`, `docs/users-guide.md`, and the v0.8.0
+  migration guide. Focused unit tests passed: `scenario::diagnostics` 20 passed,
+  `scenario::callable` 25 passed, `scenarios_args` 30 passed. A
+  `make check-fmt` on the candidate exited 0. Next: run `make lint`,
+  `make typecheck`, and `make test`, commit, push, reconcile the pre-merge
+  checks, and merge.
+
 - [x] (2026-12-16 02:45Z) Linux CI passes on the review-fix commit
   `8f2d0b73` (all required Linux gates green). The two Windows `build-test`
   lanes fail at tool setup: `cargo-binstall` cannot fetch the pinned
@@ -180,7 +205,6 @@ documentation budget carries proportional contingency.
   rebase was clean; `git range-diff` reports all five commits unchanged, and
   `git diff --check d9511505..7548b9cf` is clean. Recovery refs remain under
   `refs/recovery/issue-978/`.
-- [ ] `EP-M2` Run the full repository gates against the rebased candidate.
 
 ## Gate ledger
 

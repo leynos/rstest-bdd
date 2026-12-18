@@ -1,0 +1,11 @@
+error: unexpected end of input, duplicate `attributes` argument
+ --> tests/fixtures_macros/scenario_callable_duplicate_attributes.rs:4:1
+  |
+4 | / #[scenario(
+5 | |     path = "basic.feature",
+6 | |     attributes = [],
+7 | |     attributes = rstest_bdd_harness::DefaultAttributePolicy,
+8 | | )]
+  | |__^
+  |
+  = note: this error originates in the attribute macro `scenario` (in Nightly builds, run with -Z macro-backtrace for more info)

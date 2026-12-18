@@ -3,8 +3,8 @@
 use rstest::rstest;
 use syn::parse_quote;
 
-use super::{reject_outline, validate_attributes, validate_signature};
-use crate::macros::scenario::args::AttributeSelection;
+use super::{reject_outline, validate_attributes, validate_callable, validate_signature};
+use crate::macros::scenario::args::{AttributeSelection, ScenarioArgs};
 
 /// Parse a function signature for one validation case.
 fn signature(source: &str) -> syn::Result<syn::Signature> {
@@ -95,4 +95,52 @@ fn an_omitted_attribute_selection_keeps_ordinary_outlines() {
         .expect("omission must preserve ordinary outline emission");
     reject_outline(&AttributeSelection::Policy(policy), true)
         .expect("an explicit policy must preserve ordinary outline emission");
+}
+
+/// Parse scenario arguments for a callable-gate case.
+fn scenario_args(source: proc_macro2::TokenStream) -> ScenarioArgs {
+    syn::parse2(source).expect("scenario arguments should parse")
+}
+
+/// Parse an annotated function for a callable-gate case.
+fn item(source: &str) -> syn::ItemFn {
+    syn::parse_str(source).expect("the annotated function should parse")
+}
+
+#[test]
+fn validate_callable_accepts_async_and_parameterized_functions_without_the_opt_in() {
+    let async_item = item("async fn example() {}");
+    let parameterized = item("fn example(value: u32) {}");
+    for parsing in [
+        scenario_args(quote::quote!(path = "test.feature")),
+        scenario_args(quote::quote!(
+            path = "test.feature",
+            attributes = rstest_bdd_harness::DefaultAttributePolicy
+        )),
+    ] {
+        validate_callable(&parsing, &async_item)
+            .expect("ordinary emission must accept an async signature");
+        validate_callable(&parsing, &parameterized)
+            .expect("ordinary emission must accept parameters");
+    }
+}
+
+#[rstest]
+#[case("async fn example() {}", "async")]
+#[case("fn example(value: u32) {}", "parameters")]
+#[case("fn example(#[from(world)] world: World) {}", "parameters")]
+#[case("#[rstest]\nfn example() {}", "turns it into a test")]
+#[case("#[tokio::test]\nasync fn example() {}", "async")]
+#[case("#[should_panic]\nfn example() {}", "turns it into a test")]
+fn validate_callable_rejects_unsupported_items_with_the_opt_in(
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let parsing = scenario_args(quote::quote!(path = "test.feature", attributes = []));
+    let error = validate_callable(&parsing, &item(source))
+        .expect_err("callable emission must reject the unsupported construct");
+    assert!(
+        error.to_string().contains(expected),
+        "the diagnostic must mention `{expected}`: {error}"
+    );
 }

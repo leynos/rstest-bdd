@@ -29,7 +29,7 @@ pub(super) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
 
     if let Some(parameter) = sig.inputs.first() {
         return Err(syn::Error::new(
-            parameter.span(),
+            parameter_span(parameter),
             concat!(
                 "`#[scenario(..., attributes = [])]` emits a plain callable function and cannot ",
                 "take function parameters because no test harness supplies them. Remove the ",
@@ -39,6 +39,19 @@ pub(super) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
     }
 
     Ok(())
+}
+
+/// The span of the first token naming one function parameter.
+///
+/// Anchoring on the parameter's name keeps the diagnostic on one identifier
+/// token. A fixture parameter carrying `#[from(...)]` would otherwise start
+/// its span at an attribute group, whose underlined width rustc renders
+/// differently on Windows.
+fn parameter_span(parameter: &syn::FnArg) -> proc_macro2::Span {
+    match parameter {
+        syn::FnArg::Receiver(receiver) => receiver.self_token.span,
+        syn::FnArg::Typed(typed) => typed.pat.span(),
+    }
 }
 
 /// Reject attributes that would make the emitted function a test item.
@@ -55,7 +68,7 @@ pub(super) fn validate_attributes(attrs: &[syn::Attribute]) -> syn::Result<()> {
         }
         let written = render_path(attr);
         return Err(syn::Error::new(
-            attr.span(),
+            attr.path().span(),
             format!(
                 concat!(
                     "`#[scenario(..., attributes = [])]` emits a plain callable function, but ",

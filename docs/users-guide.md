@@ -1584,7 +1584,9 @@ Callable emission still runs the selected scenario through the normal step
 executor, reporting guard, and harness adapter. The canonical
 [`callable_scenario_example.md`](https://github.com/leynos/rstest-bdd/blob/main/crates/rstest-bdd/src/docs/callable_scenario_example.md)
 is included in the `rstest-bdd` crate's documentation under `cfg(doctest)` and
-executed by `cargo test --doc`, so the published fence itself is the test.
+executed by `cargo test --doc`, so the published fence itself is the test. The
+[v0.8.0 migration guide][callable-scenario-migration] shows the before and
+after forms.
 
 #### Third-party harness adapter cookbook
 
@@ -4875,6 +4877,7 @@ three amigos in the specification process.
 [migration-async-patterns]: https://github.com/leynos/rstest-bdd/blob/main/docs/cucumber-rs-migration-and-async-patterns.md
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md
 [docstring-media-types-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#5-stop-stripping-doc-string-media-types-by-hand
+[callable-scenario-migration]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-8-0-migration-guide.md#7-optionally-adopt-callable-scenario-emission
 [rstest-bdd-design]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md
 [design-runner-parallelism]: https://github.com/leynos/rstest-bdd/blob/main/docs/rstest-bdd-design.md#2767-test-runner-parallelism-and-scenario-state
 [developers-guide-policy-diagnostics]: https://github.com/leynos/rstest-bdd/blob/main/docs/developers-guide.md#policy-diagnostics

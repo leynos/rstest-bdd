@@ -220,6 +220,14 @@ fn scenarios_args_rejects_unknown_argument() {
 }
 
 #[test]
+fn scenarios_args_rejects_callable_attribute_list() {
+    // Only `#[scenario]` accepts `attributes = []`; `scenarios!` parses the
+    // argument as a policy path and rejects the list.
+    let result = try_parse_scenarios_args(quote!("tests/features", attributes = []));
+    assert_parse_error_contains(result, "expected");
+}
+
+#[test]
 fn scenarios_args_parses_empty_fixtures() {
     let args: ScenariosArgs = parse_scenarios_args!(parse_quote!("tests/features", fixtures = []));
     assert!(args.fixtures.is_empty());

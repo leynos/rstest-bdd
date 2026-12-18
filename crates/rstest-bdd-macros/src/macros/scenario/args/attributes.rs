@@ -23,9 +23,9 @@ pub(crate) enum AttributeSelection {
 
 /// Parse `attributes = path` or the callable opt-in `attributes = []`.
 ///
-/// `keyword_span` is the `attributes` identifier's span. The callable
-/// selection records it as the diagnostic anchor: a parse-stream span at a
-/// bracketed group is a zero-width group-open span whose underlined width
+/// `keyword_span` is the `attributes` identifier's span. Both the callable
+/// selection and the non-empty list error anchor on it: a parse-stream span at
+/// a bracketed group is a zero-width group-open span whose underlined width
 /// differs between platforms, so a snapshot taken on Linux would not match
 /// Windows. A single identifier token renders the same span everywhere.
 pub(super) fn parse_attribute_selection(
@@ -41,10 +41,13 @@ pub(super) fn parse_attribute_selection(
     if content.is_empty() {
         Ok(AttributeSelection::Callable { span: keyword_span })
     } else {
-        Err(content.error(concat!(
-            "only an empty attribute list (`attributes = []`) is supported; ",
-            "supply an attribute policy path such as ",
-            "`attributes = rstest_bdd_harness::DefaultAttributePolicy`",
-        )))
+        Err(syn::Error::new(
+            keyword_span,
+            concat!(
+                "only an empty attribute list (`attributes = []`) is supported; ",
+                "supply an attribute policy path such as ",
+                "`attributes = rstest_bdd_harness::DefaultAttributePolicy`",
+            ),
+        ))
     }
 }

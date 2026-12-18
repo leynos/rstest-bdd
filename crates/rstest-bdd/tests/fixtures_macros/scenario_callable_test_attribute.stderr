@@ -1,0 +1,5 @@
+error: `#[scenario(..., attributes = [])]` emits a plain callable function, but `#[test]` turns it into a test. Remove the attribute, or restore a test attribute policy.
+ --> tests/fixtures_macros/scenario_callable_test_attribute.rs:5:3
+  |
+5 | #[test]
+  |   ^^^^
