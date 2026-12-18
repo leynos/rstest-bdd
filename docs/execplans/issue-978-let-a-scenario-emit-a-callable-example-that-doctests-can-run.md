@@ -7,7 +7,8 @@ be kept up to date as work proceeds.
 
 Status: IN PROGRESS — implementation complete, hosted CI green on `75ea64c64`,
 and CodeRabbit pre-merge findings addressed; final commit gates, push, and
-merge remain.
+merge remain. The latest repair addresses the Compile-Time / UI warning from the
+`dab5fdcd3` walkthrough.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -122,6 +123,34 @@ documentation budget carries proportional contingency.
   enforced `documentation_examples` regions.
 
 ## Progress
+
+- [x] (2026-12-18 03:45Z) Addressed the `dab5fdcd3` CodeRabbit pre-merge rows
+  and the CodeScene findings. The duplicate `attributes` error now anchors on
+  the repeated keyword's span and reads ``duplicate `attributes` argument``;
+  its snapshot was regenerated from a scratch `cargo check` for
+  `scenario_callable_duplicate_attributes.rs`. `scenarios!` rejects any
+  `attributes` bracket list on the keyword with a message naming `#[scenario]`
+  as the macro that supports callable emission; a new compile-fail fixture
+  `scenarios_attributes_empty_list.rs` pins it and
+  `scenarios_args_rejects_callable_attribute_list` asserts the exact text. The
+  `missing_rstest` consumer fixture gained a `tests/callable.rs` target that
+  compiles and runs a callable scenario without `rstest`, asserted by
+  `missing_rstest_fixture_compiles_and_runs_a_callable_scenario`; the target
+  was run directly with `cargo test --locked --offline --test callable` (1
+  passed). The users' guide now states that `scenarios!` rejects the list form.
+  `diagnostics.rs` was reduced to one production construction path with the
+  injected-resolver helper in the test module, clearing the CodeScene
+  duplication and string-heavy-argument findings (`cs review` 10.0). The
+  selector parsing moved into `args/selector.rs` and the `parse` match arms
+  were flattened to clear Whitaker's module-line limit and
+  `bumpy_road_function`; the developers' guide names the new ownership. Focused
+  tests passed: `scenario::diagnostics` 20, `scenario::args` and
+  `scenarios_args` 50, and
+  `missing_rstest_fixture_compiles_and_runs_a_callable_scenario` plus the
+  existing `missing_rstest_fixture_reports_the_actionable_diagnostic`.
+  `make check-fmt`, `make typecheck`, `make lint` and `make markdownlint`
+  exited 0. Next: commit, push, watch hosted CI, reconcile the remaining
+  pre-merge rows, and merge.
 
 - [x] (2026-12-18 03:40Z) Addressed the CodeRabbit pre-merge findings on head
   `75ea64c64`. Added six compile-fail trybuild fixtures with `.stderr`

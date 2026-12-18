@@ -3876,13 +3876,18 @@ new selector before the existing selector.
 - **Ownership:** `set_once_arg` lives in
   `crates/rstest-bdd-macros/src/macros/args.rs` and is the single source of
   truth for set-once argument parsing. `combined_conflict_error` is private to
-  `crates/rstest-bdd-macros/src/macros/scenario/args.rs`.
+  `crates/rstest-bdd-macros/src/macros/scenario/args/selector.rs`.
 - **Permitted call-sites:**
   `crates/rstest-bdd-macros/src/macros/scenario/args.rs` and
   `crates/rstest-bdd-macros/src/macros/scenarios/macro_args/mod.rs` call
-  `set_once_arg`; only `selector_conflict_error` calls
-  `combined_conflict_error`. New callers must delegate rather than reimplement,
-  and must not add wrapper aliases that reintroduce duplication.
+  `set_once_arg`; only `selector_conflict_error` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args/selector.rs` calls
+  `combined_conflict_error`. `#[scenario]`'s `attributes` argument instead
+  carries its `attributes` keyword span into `set_attribute_selection` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args.rs`, so a duplicate is
+  reported on the repeated keyword rather than the end of the input. New
+  callers must delegate rather than reimplement, and must not add wrapper
+  aliases that reintroduce duplication.
 - **Composition rules:** `set_once_arg` derives its span from the `ParseStream`
   cursor and emits ``"duplicate `{label}` argument"``. Call
   `combined_conflict_error` once per branch with the selector kinds swapped:

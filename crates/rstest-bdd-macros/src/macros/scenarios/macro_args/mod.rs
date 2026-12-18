@@ -115,13 +115,32 @@ fn parse_named_arg(ident: &syn::Ident, input: ParseStream<'_>) -> syn::Result<Sc
         "fixtures" => parse_fixtures_arg(input),
         "runtime" => parse_runtime_arg(input),
         "harness" => Ok(ScenariosArg::Harness(input.parse()?)),
-        "attributes" => Ok(ScenariosArg::Attributes(input.parse()?)),
+        "attributes" => parse_attributes_arg(ident, input),
         "libraries" => parse_libraries_arg(input),
         _ => Err(input.error(concat!(
             "expected `dir`, `path`, `tags`, `fixtures`, `runtime`, `harness`, `attributes`, or ",
             "`libraries`",
         ))),
     }
+}
+
+/// Parse the `attributes` policy path for `scenarios!`.
+///
+/// `scenarios!` accepts a policy path only. The bracket list that opts
+/// `#[scenario]` into callable emission is rejected on the keyword, so the
+/// diagnostic names the macro that actually supports it rather than letting
+/// `syn::Path` report a bare parse error at the bracket.
+fn parse_attributes_arg(ident: &syn::Ident, input: ParseStream<'_>) -> syn::Result<ScenariosArg> {
+    if input.peek(syn::token::Bracket) {
+        return Err(syn::Error::new(
+            ident.span(),
+            concat!(
+                "`scenarios!` does not accept an attribute list; ",
+                "callable emission (`attributes = []`) is only available on `#[scenario]`"
+            ),
+        ));
+    }
+    Ok(ScenariosArg::Attributes(input.parse()?))
 }
 
 /// Parse the closed `libraries = [path, ...]` selection argument.

@@ -184,10 +184,6 @@ fn assert_duplicate_argument_error(result: syn::Result<ScenarioArgs>, label: &st
     quote!(path = "a.feature", harness = a::H, harness = b::H),
     "harness"
 )]
-#[case::attributes(
-    quote!(path = "a.feature", attributes = a::P, attributes = b::P),
-    "attributes"
-)]
 #[case::libraries(
     quote!(path = "a.feature", libraries = [a], libraries = [b]),
     "libraries"
@@ -201,6 +197,25 @@ fn rejects_duplicate_arguments_with_exact_messages(
     #[case] label: &str,
 ) {
     assert_duplicate_argument_error(parse_scenario_args(tokens), label);
+}
+
+#[test]
+fn rejects_duplicate_attributes_on_the_repeated_keyword() {
+    // `attributes` carries its own keyword span, so its duplicate diagnostic
+    // does not inherit `ParseStream::error`'s end-of-input prefix.
+    let result = parse_scenario_args(quote!(
+        path = "a.feature",
+        attributes = a::P,
+        attributes = b::P
+    ));
+    match result {
+        Ok(_) => panic!("duplicate `attributes` must fail"),
+        Err(err) => assert_eq!(
+            err.to_string(),
+            "duplicate `attributes` argument",
+            "duplicate attributes must name only the repeated argument"
+        ),
+    }
 }
 
 #[test]

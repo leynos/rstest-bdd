@@ -153,6 +153,7 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_callable_test_attribute.rs"),
         MacroFixtureCase::from("scenarios_harness_invalid.rs"),
         MacroFixtureCase::from("scenarios_attributes_invalid.rs"),
+        MacroFixtureCase::from("scenarios_attributes_empty_list.rs"),
         MacroFixtureCase::from("scenario_harness_not_default.rs"),
         MacroFixtureCase::from("scenario_harness_async_rejected.rs"),
         MacroFixtureCase::from("scenario_outline_harness_async_rejected.rs"),

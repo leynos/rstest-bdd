@@ -1580,6 +1580,10 @@ Ordinary attributes such as `#[cfg]` and `#[doc]` are preserved. Conditional
 attributes that expand to a test attribute cannot be evaluated during macro
 expansion, so avoid them on a callable scenario.
 
+Callable emission is available only on `#[scenario]`. The `scenarios!` macro
+accepts an attribute policy path but rejects any attribute list, including
+`attributes = []`.
+
 Callable emission still runs the selected scenario through the normal step
 executor, reporting guard, and harness adapter. The canonical
 [`callable_scenario_example.md`](https://github.com/leynos/rstest-bdd/blob/main/crates/rstest-bdd/src/docs/callable_scenario_example.md)
