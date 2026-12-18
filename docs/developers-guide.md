@@ -1202,16 +1202,19 @@ directory stays outside the workspace, and
 `scripts/tests/test_public_api_cargo_stand_in.py` pins both launcher formats
 and runs the stand-in from a directory holding shell-expansion characters.
 `scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
-process groups: a timed-out or interrupted run ends the whole tree, including a
-descendant holding the captured pipes open, and a tree that cannot be confirmed
-gone is reported rather than waited for. The direct timeout case enforces its
-deadline from a separate supervisor process, and a stalled-runner regression
-verifies that expiry kills the whole tree promptly; a finished run returns its
-captured output for both zero and non-zero statuses. That module is listed in
-`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
-rather than skipped where process groups do not exist; a skipped module's lines
-still count as uncovered, which would pull a platform's coverage figure down by
-the size of the module.
+process groups: an interrupted run ends the whole tree, including a descendant
+holding the captured pipes open, and a tree that cannot be confirmed gone is
+reported rather than waited for; a finished run returns its captured output for
+both zero and non-zero statuses.
+`scripts/tests/test_public_api_bounded_supervisor.py` enforces a deadline from
+a separate supervisor process, kills a stalled runner, and cleans up a runner
+whose PID publication fails. A harness wrapper records the bounded child's
+process-group id before the program runs, so a failed child PID publication
+still leaves the child group reclaimable. Both modules are listed in
+`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
+uncollected rather than skipped where process groups do not exist; a skipped
+module's lines still count as uncovered, which would pull a platform's coverage
+figure down by the size of the module.
 
 ## Staging fixtures for trybuild tests
 

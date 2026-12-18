@@ -2,6 +2,8 @@
 
 Interrupting a runner can unwind through an unbounded wait, so this module
 enforces the deadline separately and kills the runner and descendant groups.
+The harness wrapper records the bounded child's process-group id before the
+program starts, so cleanup does not depend on the program's own PID write.
 """
 
 import contextlib
@@ -18,6 +20,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+from public_api_supervisor_report import (
+    SupervisorOutcome,
+    read_report,
+    read_runner_outcome,
+    write_report,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -33,27 +41,14 @@ SUPERVISOR_GRACE_SECONDS = 5.0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class SupervisorOutcome:
-    """What the supervisor recorded about one supervised run.
-
-    ``outcome`` is ``"completed"`` or ``"deadline-exceeded"``; the remaining
-    fields describe the runner and elapsed cleanup time.
-    """
-
-    outcome: str
-    runner_outcome: str | None
-    runner_returncode: int | None
-    elapsed: float
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
 class SupervisedRun:
     """Inputs and file locations for one supervised bounded-runner case.
 
     ``report`` holds the supervisor's report with the runner's pid and report
     files beside it; ``descendant_pid_file`` is where the program records its
-    own pid; ``runner_timeout`` and ``deadline`` are the inner and outer
-    bounds.
+    own pid; the harness records the bounded child's group id beside the
+    report before running the program; ``runner_timeout`` and ``deadline`` are
+    the inner and outer bounds.
     """
 
     program: str
@@ -73,63 +68,10 @@ class SupervisedRun:
         """The runner's own report file beside the report."""
         return self.report.with_name(f"{self.report.name}.runner.json")
 
-
-def _write_report(path: Path, report: SupervisorOutcome) -> None:
-    """Write *report* as JSON to *path*."""
-    payload: dict[str, object] = dataclasses.asdict(report)
-    path.write_text(json.dumps(payload), encoding="utf-8")
-
-
-def _report_object(path: Path) -> dict[str, typ.Any]:
-    """Read *path* and return its JSON object, rejecting other shapes."""
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError as error:
-        message = "the supervisor wrote no report"
-        raise RuntimeError(message) from error
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as error:
-        message = "the supervisor report is unreadable"
-        raise RuntimeError(message) from error
-    if not isinstance(data, dict):
-        message = "the supervisor report is not an object"
-        raise TypeError(message)
-    return data
-
-
-def _read_report(path: Path) -> SupervisorOutcome:
-    """Read and validate the supervisor report at *path*."""
-    data = _report_object(path)
-    outcome = data.get("outcome")
-    elapsed = data.get("elapsed")
-    runner_outcome = data.get("runner_outcome")
-    runner_returncode = data.get("runner_returncode")
-    malformed = (
-        not isinstance(outcome, str)
-        or not isinstance(elapsed, int | float)
-        or (runner_outcome is not None and not isinstance(runner_outcome, str))
-        or (runner_returncode is not None and not isinstance(runner_returncode, int))
-    )
-    if malformed:
-        message = "the supervisor report is malformed"
-        raise TypeError(message)
-    return SupervisorOutcome(
-        outcome=outcome,
-        runner_outcome=runner_outcome,
-        runner_returncode=runner_returncode,
-        elapsed=float(elapsed),
-    )
-
-
-def _read_runner_outcome(path: Path) -> str | None:
-    """Return what the runner reported, or ``None`` when it wrote nothing."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
-        return None
-    outcome = data.get("outcome") if isinstance(data, dict) else None
-    return outcome if isinstance(outcome, str) else None
+    @property
+    def child_pid_file(self) -> Path:
+        """The file the bounded child records its process-group id in."""
+        return self.report.with_name(f"{self.report.name}.child.pid")
 
 
 def _read_pid(path: Path) -> int | None:
@@ -166,10 +108,10 @@ def _wait_for_pid(path: Path, deadline: float) -> int | None:
     return _read_pid(path)
 
 
-def _end_groups(runner: subprocess.Popen[bytes], descendant_pid_file: Path) -> None:
-    """Kill *runner* and the recorded descendant group, and reap the runner."""
+def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> None:
+    """Kill *runner* and its recorded child group, and reap the runner."""
     _kill_group(runner.pid)
-    descendant = _wait_for_pid(descendant_pid_file, time.monotonic() + CLEANUP_SECONDS)
+    descendant = _wait_for_pid(child_pid_file, time.monotonic() + CLEANUP_SECONDS)
     if descendant is not None:
         _kill_group(descendant)
     with contextlib.suppress(subprocess.TimeoutExpired):
@@ -219,6 +161,16 @@ def _parse_supervise(argv: cabc.Sequence[str]) -> SupervisedRun:
     )
 
 
+def _wrapped_program(program: str, child_pid_file: Path) -> str:
+    """Return *program* prefixed to record its process-group id."""
+    return (
+        "import os, pathlib\n"
+        f"pathlib.Path({str(child_pid_file)!r}).write_text("
+        "str(os.getpid()), encoding='utf-8')\n"
+        f"{program}"
+    )
+
+
 def _runner_argv(run: SupervisedRun) -> list[str]:
     """Return the argv that starts the runner child for *run*."""
     return [
@@ -228,7 +180,7 @@ def _runner_argv(run: SupervisedRun) -> list[str]:
         str(run.runner_report),
         str(run.runner_timeout),
         str(run.cwd),
-        run.program,
+        _wrapped_program(run.program, run.child_pid_file),
     ]
 
 
@@ -272,7 +224,7 @@ def _start_runner(run: SupervisedRun) -> subprocess.Popen[bytes]:
             _publish_runner_pid(pid_file, runner.pid)
     except OSError:
         if runner is not None:
-            _end_groups(runner, run.descendant_pid_file)
+            _end_groups(runner, run.child_pid_file)
         raise
     return runner
 
@@ -285,8 +237,8 @@ def _supervise(argv: cabc.Sequence[str]) -> int:
     try:
         returncode = runner.wait(timeout=run.deadline)
     except subprocess.TimeoutExpired:
-        _end_groups(runner, run.descendant_pid_file)
-        _write_report(
+        _end_groups(runner, run.child_pid_file)
+        write_report(
             run.report,
             SupervisorOutcome(
                 outcome="deadline-exceeded",
@@ -296,11 +248,11 @@ def _supervise(argv: cabc.Sequence[str]) -> int:
             ),
         )
         return 1
-    _write_report(
+    write_report(
         run.report,
         SupervisorOutcome(
             outcome="completed",
-            runner_outcome=_read_runner_outcome(run.runner_report),
+            runner_outcome=read_runner_outcome(run.runner_report),
             runner_returncode=returncode,
             elapsed=time.monotonic() - started,
         ),
@@ -323,7 +275,7 @@ def _supervisor_argv(run: SupervisedRun) -> list[str]:
 
 def _cleanup_recorded(run: SupervisedRun) -> None:
     """Kill any process groups recorded for a run whose report failed."""
-    for pid_file in (run.runner_pid_file, run.descendant_pid_file):
+    for pid_file in (run.runner_pid_file, run.child_pid_file):
         pid = _read_pid(pid_file)
         if pid is not None:
             _kill_group(pid)
@@ -358,6 +310,7 @@ def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
     run.report.unlink(missing_ok=True)
     run.runner_report.unlink(missing_ok=True)
     run.runner_pid_file.unlink(missing_ok=True)
+    run.child_pid_file.unlink(missing_ok=True)
     with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
         _supervisor_argv(run),
         cwd=run.cwd,
@@ -372,7 +325,7 @@ def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
             message = "the supervisor outlived its grace period"
             raise RuntimeError(message) from None
     try:
-        return _read_report(run.report)
+        return read_report(run.report)
     except RuntimeError, TypeError:
         _cleanup_recorded(run)
         raise
