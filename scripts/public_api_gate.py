@@ -282,8 +282,10 @@ def check_surface(
     This is the effectful orchestration step: it checks the tool version,
     generates the working-tree listing, and fetches the published comparison
     before passing the acquired inputs to [`decide_surface`], the read-only
-    decision. Both Cargo commands may write build or cache state; the
-    published comparison is the registry and published-cache step.
+    decision. Both Cargo commands may write build or cache state and access
+    the network: the listing builds under Cargo's target and cache
+    directories, while the published comparison uses the separate
+    published-comparison cache.
 
     Parameters
     ----------

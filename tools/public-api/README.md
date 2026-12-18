@@ -90,12 +90,14 @@ the pin, so a tool upgrade cannot silently rewrite the surface. Two runs with
 the same pinned tool, toolchain, and feature selection produce byte-identical
 output.
 
-The published comparison needs registry access. The Python gate sets
+The working-tree listing builds rustdoc JSON under Cargo's target and cache
+directories and can access the network when Cargo needs missing dependencies.
+The published comparison is a separate effectful operation: it may reach the
+registry and runs with its own `--target-dir` under the user cache directory,
+keyed by the feature selection, so two local runs with different settings do
+not overwrite each other's published-crate manifest. The Python gate sets
 `CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only; every
-other gate keeps the repository's offline default. That comparison runs with
-its own `--target-dir` under the user cache directory, keyed by the feature
-selection, so two local runs with different settings do not overwrite each
-other's published-crate manifest.
+other gate keeps the repository's offline default.
 
 ## Releasing
 

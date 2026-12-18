@@ -1,11 +1,11 @@
 """Bounded execution of the gate's `cargo public-api` children.
 
-`cargo public-api` builds rustdoc JSON and, for the published comparison, can
-download a crate from the registry. Either can stall on something outside this
-repository's control. Without a deadline the gate would wait forever and never
-reach its documented gate-error status, so this module gives one fixed child a
-wall-clock bound and, when it expires or the gate is interrupted, ends the
-child's whole process tree.
+`cargo public-api` builds rustdoc JSON, which can access the network, and for
+the published comparison can download a crate from the registry. Either can
+stall on something outside this repository's control. Without a deadline the
+gate would wait forever and never reach its documented gate-error status, so
+this module gives one fixed child a wall-clock bound and, when it expires or
+the gate is interrupted, ends the child's whole process tree.
 
 The termination rules are the ones :mod:`prepared_fixture_tree` already uses for
 a nested build: the child starts in a group of its own, `SIGTERM` goes to the

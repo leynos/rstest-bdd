@@ -80,6 +80,35 @@ def _run_sleeper(program: str, tmp_path: Path, *, timeout: float) -> None:
     )
 
 
+def _run_script(tmp_path: Path, script: str) -> subprocess.CompletedProcess[str]:
+    """Run *script* under the gate's bounded runner and return its result."""
+    return bounded.run_bounded(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=os.environ.copy(),
+        timeout=30.0,
+    )
+
+
+@contextlib.contextmanager
+def _outer_deadline(seconds: float) -> cabc.Generator[None]:
+    """Raise if the wrapped operation outlives *seconds*."""
+
+    def expired(signum: int, frame: object) -> typ.NoReturn:
+        """Interrupt the blocked operation when the outer deadline expires."""
+        del signum, frame
+        message = f"operation exceeded its {seconds:g}s outer deadline"
+        raise TimeoutError(message)
+
+    previous_handler = signal.signal(signal.SIGALRM, expired)
+    previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+        signal.signal(signal.SIGALRM, previous_handler)
+
+
 def _reap_survivors(survivors: list[subprocess.Popen[str]]) -> None:
     """Kill and reap any process a failed termination left behind."""
     for survivor in survivors:
@@ -165,7 +194,7 @@ def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
         "time.sleep(120)\n"
     )
     try:
-        with pytest.raises(subprocess.TimeoutExpired):
+        with _outer_deadline(PROMPT_SECONDS), pytest.raises(subprocess.TimeoutExpired):
             _run_sleeper(program, tmp_path, timeout=1.0)
         group = int(pid_file.read_text(encoding="utf-8"))
         assert group_is_empty(group), "the child and descendant must be gone"
@@ -273,17 +302,22 @@ def test_a_surviving_tree_is_abandoned_with_its_pipes_closed(
         _reap_survivors(survivors)
 
 
+def test_a_successful_run_returns_its_captured_output(tmp_path: Path) -> None:
+    """A zero-status run returns both captured streams."""
+    result = _run_script(
+        tmp_path,
+        "import sys; print('out'); print('err', file=sys.stderr)",
+    )
+    assert result.returncode == 0, "the child's success status must be returned"
+    assert result.stdout == "out\n", "standard output must be captured"
+    assert result.stderr == "err\n", "standard error must be captured"
+
+
 def test_a_finished_run_returns_its_completed_process(tmp_path: Path) -> None:
     """A non-zero status is returned with both captured streams, not raised."""
-    result = bounded.run_bounded(
-        [
-            sys.executable,
-            "-c",
-            "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)",
-        ],
-        cwd=tmp_path,
-        env=os.environ.copy(),
-        timeout=30.0,
+    result = _run_script(
+        tmp_path,
+        "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)",
     )
     assert result.returncode == 3, "the child's status must be returned"
     assert result.stdout == "out\n", "standard output must be captured"

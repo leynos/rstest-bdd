@@ -1085,15 +1085,17 @@ repeated in CI; the toolchain is the same nightly the repository installs for
 rustfmt. The gate refuses to run when the installed tool's version differs from
 the pin, so a tool upgrade cannot silently rewrite the surface. The
 working-tree listing builds rustdoc JSON in Cargo's target and cache
-directories; the published comparison needs registry access and writes its
-selection-keyed target directory outside the workspace. The Python gate sets
-`CARGO_NET_OFFLINE=false` for all of its `cargo public-api` children only. An
-absolute `XDG_CACHE_HOME` whose complete published target leaf resolves outside
-the workspace is used when present, otherwise the user's home cache is used,
-and a relative, in-workspace, or symlinked-into-workspace candidate is ignored
-or refused. If neither yields a cache target outside the workspace, the gate
-reports an actionable error and exits `2` rather than handing Cargo an
-in-workspace build root.
+directories and can access the network when Cargo needs missing dependencies.
+The published comparison is a separate effectful operation: it may reach the
+registry and writes its own selection-keyed published-comparison cache
+directory outside the workspace. The Python gate sets `CARGO_NET_OFFLINE=false`
+for all of its `cargo public-api` children only. An absolute `XDG_CACHE_HOME`
+whose complete published target leaf resolves outside the workspace is used
+when present, otherwise the user's home cache is used, and a relative,
+in-workspace, or symlinked-into-workspace candidate is ignored or refused. If
+neither yields a cache target outside the workspace, the gate reports an
+actionable error and exits `2` rather than handing Cargo an in-workspace build
+root.
 
 Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
 seconds by default, overridden by `--timeout`, which must be a positive finite
@@ -1116,7 +1118,7 @@ A difference from the recording makes the script exit `1` and prints a unified
 diff when every published comparison succeeded; the reported delta against the
 published release does not itself make the script fail. A failed published
 comparison raises the exit to `2` even when the recording also differs, so a
-registry, timeout, or cache failure is never reported as an unrecorded API
+network, timeout, or cache failure is never reported as an unrecorded API
 decision. A deliberate change is recorded in the same pull request with
 `make update-public-api`; the recording diff is the decision. An addition to
 `rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
@@ -1128,7 +1130,7 @@ preserve a recipe's status, `make public-api` exits `2` for either a `1` or a
 apart.
 
 The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
-build, the pinned tool binary, and registry access. CI runs it in the hosted
+build, the pinned tool binary, and network access. CI runs it in the hosted
 `lint` job, which also runs `make lint` and the type check. The recording
 contract, exit statuses, and release-time baseline bump are documented in
 [`tools/public-api/README.md`](../tools/public-api/README.md).
@@ -1149,8 +1151,9 @@ home directory explicitly; `check_public_api` captures them at the CLI edge.
 the published target directory through the injected cache environment.
 `public_api_commands` owns the command boundary, including the pinned
 tool-version check and the `CARGO_NET_OFFLINE=false` override for every gate
-child; the listing builds rustdoc JSON in Cargo's target and cache directories,
-and the published diff may reach the registry and write its cache.
+child; the listing builds rustdoc JSON in Cargo's target and cache directories
+and can access the network when Cargo needs missing dependencies, while the
+published diff may reach the registry and write its separate published cache.
 `public_api_inputs` obtains the generated listing and the published comparison;
 `generate_listing` and `fetch_published_comparison` are the explicit effectful
 steps, with `fetch_published_comparison` returning a structured comparison or
@@ -1201,11 +1204,13 @@ and runs the stand-in from a directory holding shell-expansion characters.
 `scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
 process groups: a timed-out or interrupted run ends the whole tree, including a
 descendant holding the captured pipes open, and a tree that cannot be confirmed
-gone is reported rather than waited for. That module is listed in
-`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
-rather than skipped where process groups do not exist; a skipped module's lines
-still count as uncovered, which would pull a platform's coverage figure down by
-the size of the module.
+gone is reported rather than waited for. The direct timeout case carries an
+enforceable outer deadline, and a finished run returns its captured output for
+both zero and non-zero statuses. That module is listed in `POSIX_ONLY_MODULES`
+in `scripts/tests/conftest.py`, so it is left uncollected rather than skipped
+where process groups do not exist; a skipped module's lines still count as
+uncovered, which would pull a platform's coverage figure down by the size of
+the module.
 
 ## Staging fixtures for trybuild tests
 
@@ -2734,11 +2739,11 @@ section above. The install step checks the installed version and runs
 --locked`
 only when it differs from the pin; the tool binary installs on stable and the
 invocation selects `PUBLIC_API_TOOLCHAIN`. The "Public API surface" step is the
-one gate in this lane allowed to reach the registry, because it diffs the
-working tree against the last published release; the install step may also
-fetch on a cache miss. It uses no compiler cache: the work is a check-mode
-build that a hosted runner compiles cold, and a hosted run needs no Ubicloud
-quota.
+one gate in this lane allowed to reach the registry, because it builds the
+working-tree listing and diffs it against the last published release; both
+Cargo invocations can access the network, and the install step may also fetch
+on a cache miss. It uses no compiler cache: the work is a check-mode build that
+a hosted runner compiles cold, and a hosted run needs no Ubicloud quota.
 
 `make typecheck` runs `cargo check` and `ty check` over the Python targets. It
 stays in this job, after the lint, so that its Cargo half can reuse the
