@@ -39,13 +39,14 @@ use self::{
         library_validation_names,
         runtime_compatibility_alias,
     },
-    module_emission::generate_scenarios_module,
+    module_emission::{GeneratedScenariosModule, generate_scenarios_module},
     naming::{feature_stem, manifest_relative_path, reserve_feature_level_names},
     step_validation::validate_steps_compile_time,
     test_generation::{ScenarioTestContext, generate_scenario_test, resolve_harness_path},
 };
 use crate::{
     parsing::{
+        examples::ExampleTable,
         feature::{extract_scenario_steps, parse_and_load_feature, scenario_view::scenario_count},
         tags::TagExpression,
     },
@@ -118,12 +119,19 @@ impl ScenarioProcessor<'_, '_> {
     /// Process one scenario while preserving generation and validation order.
     fn process(&mut self, index: usize) -> Result<Option<TokenStream2>, TokenStream2> {
         let mut data = extract_scenario_steps(self.feature, Some(index))?;
-        if !self
+        let matches = self
             .ctx
             .tag_filter
             .is_none_or(|filter| data.filter_by_tags(filter))
-        {
+            && data.examples.as_ref().is_none_or(ExampleTable::has_cases);
+        if !matches {
             return Ok(None);
+        }
+        if let Some(examples) = data.examples.as_ref() {
+            crate::validation::examples::validate_emitting_block_headers(
+                examples,
+                Span::call_site(),
+            )?;
         }
         validate_steps_compile_time(&data.steps, self.ctx.library_validation_names)
             .map_err(|error| error_to_tokens(&error))?;
@@ -248,21 +256,23 @@ fn parse_tag_filter(tag_lit: Option<syn::LitStr>) -> Result<Option<TagFilter>, T
 
 /// Generate every scenario, then decide whether an error replaces the module.
 ///
-/// `E002` is decided after generation: an invocation that produces no test
-/// could not fail per scenario before this diagnostic existed, so it keeps
-/// compiling (decision `D46`).
+/// `E002` is decided only after generation produced at least one test: an
+/// invocation that produces no test has nothing for a per-scenario rejection
+/// to apply to (decision `D46`). Such an invocation is instead governed by
+/// `check_empty_results`, which reports a no-scenarios or tag no-match error.
 fn generate_and_diagnose(
     feature_paths: &[PathBuf],
     ctx: &FeatureProcessingContext<'_>,
     tag_filter: Option<&TagFilter>,
+    dir_lit: &syn::LitStr,
 ) -> Result<(Vec<TokenStream2>, Vec<TokenStream2>), TokenStream2> {
     let (tests, mut errors) = generate_tests_from_features(feature_paths, ctx);
-    check_empty_results(&tests, &mut errors, tag_filter);
     // An unreadable manifest is never excused by an empty result: no path
     // could be classified, so the invocation cannot be trusted to compile.
     if let Some(manifest) = ctx.resolutions.manifest_error() {
         return Err(manifest);
     }
+    check_empty_results(&tests, &mut errors, tag_filter, dir_lit);
     if tests.is_empty() {
         return Ok((tests, errors));
     }
@@ -281,21 +291,6 @@ pub(crate) fn scenarios(input: TokenStream) -> TokenStream {
 /// Expand parsed `scenarios!` arguments into the generated feature module.
 fn expand_scenarios(args: ScenariosArgs) -> TokenStream { expand_scenarios_tokens(args).into() }
 
-/// Owns the values emitted in a generated scenarios module.
-struct GeneratedScenariosModule {
-    /// Source feature directory used to derive the module identifier.
-    dir: PathBuf,
-    /// Literal source directory used in the module documentation.
-    dir_lit: syn::LitStr,
-    /// Every discovered feature file, including files excluded by a tag filter.
-    feature_paths: Vec<PathBuf>,
-    /// Adapter diagnostics emitted inside the generated module.
-    fallback_diagnostics: TokenStream2,
-    /// Generated scenario test functions in source order.
-    tests: Vec<TokenStream2>,
-    /// Generation errors emitted after scenario test functions.
-    errors: Vec<TokenStream2>,
-}
 /// Expand parsed arguments into testable proc-macro tokens.
 fn expand_scenarios_tokens(args: ScenariosArgs) -> TokenStream2 {
     let ScenariosArgs {
@@ -358,10 +353,11 @@ fn expand_scenarios_tokens(args: ScenariosArgs) -> TokenStream2 {
         library_validation_names: library_validation_names.as_deref(),
         resolutions: &resolutions,
     };
-    let (tests, errors) = match generate_and_diagnose(&feature_paths, &ctx, tag_filter.as_ref()) {
-        Ok(generated) => generated,
-        Err(error_tokens) => return error_tokens,
-    };
+    let (tests, errors) =
+        match generate_and_diagnose(&feature_paths, &ctx, tag_filter.as_ref(), &dir_lit) {
+            Ok(generated) => generated,
+            Err(error_tokens) => return error_tokens,
+        };
     let fallback_diagnostics = generated_module_diagnostics(&resolutions, &errors, runtime);
 
     generate_scenarios_module(GeneratedScenariosModule {

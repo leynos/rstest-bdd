@@ -6,7 +6,7 @@
 //! and a blank separator row reach the rendered item.
 
 use super::*;
-use crate::parsing::examples::{ExampleTable, OutlineRow};
+use crate::parsing::examples::{BlockRow, ExampleBlock, ExampleTable};
 
 /// Build the shared strings and syntax needed by the focused outline tests.
 struct OutlineFixture {
@@ -73,26 +73,55 @@ struct OutlineCase {
     line: u32,
 }
 
-fn record(values: &[&str], display_name: &str) -> OutlineRow {
+/// One row: its cells, its display name, and an allocated label.
+///
+/// A row of only empty cells generates no case, so its label is `None`. The
+/// display name carries no test assertion here beyond the rendered item.
+fn record(values: &[&str], display_name: &str) -> (Vec<String>, Option<&'static str>, String) {
     let cells: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
-    let case_name = cells
+    let label = cells.iter().any(|cell| !cell.is_empty()).then_some("row");
+    (cells, label, display_name.to_owned())
+}
+
+/// Build a one-block table from the headers and `record` rows.
+///
+/// Display names are preserved because the title-interpolation assertions read
+/// them from the emitted item.
+fn table(headers: &[&str], records: &[(&[&str], &str)]) -> ExampleTable {
+    let rows = records
         .iter()
-        .any(|cell| !cell.is_empty())
-        .then(|| "row".to_owned());
-    OutlineRow::new(cells, Vec::new(), case_name, display_name.to_owned())
+        .enumerate()
+        .map(|(ordinal, (values, display_name))| {
+            let (cells, label, _) = record(values, display_name);
+            // A distinct label per row avoids rstest's duplicate-case-name
+            // rejection when a row substitutes to the same name.
+            let label = label.map(|_| format!("r{ordinal}"));
+            BlockRow::new(cells, label, (*display_name).to_owned(), ordinal)
+        })
+        .collect();
+    ExampleTable {
+        blocks: vec![ExampleBlock {
+            headers: headers.iter().map(|header| (*header).to_owned()).collect(),
+            rows,
+            tags: Vec::new(),
+            ordinal: 0,
+            line: 0,
+            name: None,
+        }],
+    }
 }
 
 #[test]
 fn title_only_placeholder_renders_per_row_names() {
-    let fixture = OutlineFixture::new("fn title_only(plan: &'static str)");
+    let fixture = OutlineFixture::new("fn title_only(#[case] plan: &'static str)");
     let steps = vec![step(crate::StepKeyword::Given, "a supported plan")];
-    let examples = ExampleTable {
-        headers: vec!["plan".to_owned()],
-        rows: vec![
-            record(&["basic"], "Accept the basic plan"),
-            record(&["pro"], "Accept the pro plan"),
+    let examples = table(
+        &["plan"],
+        &[
+            (&["basic"], "Accept the basic plan"),
+            (&["pro"], "Accept the pro plan"),
         ],
-    };
+    );
     let config = fixture.config(OutlineCase {
         feature_path: FeaturePath::new("tests/features/title_only.feature".to_owned()),
         scenario_name: ScenarioName::new("Accept the <plan> plan".to_owned()),
@@ -127,15 +156,12 @@ fn title_only_placeholder_renders_per_row_names() {
 
 #[test]
 fn placeholder_free_outline_binds_the_declaration_name() {
-    let fixture = OutlineFixture::new("fn plain_outline(num: &'static str)");
+    let fixture = OutlineFixture::new("fn plain_outline(#[case] num: &'static str)");
     let steps = vec![step(crate::StepKeyword::Given, "a precondition")];
-    let examples = ExampleTable {
-        headers: vec!["num".to_owned()],
-        rows: vec![
-            record(&["1"], "Plain outline"),
-            record(&["2"], "Plain outline"),
-        ],
-    };
+    let examples = table(
+        &["num"],
+        &[(&["1"], "Plain outline"), (&["2"], "Plain outline")],
+    );
     let config = fixture.config(OutlineCase {
         feature_path: FeaturePath::new("tests/features/plain_outline.feature".to_owned()),
         scenario_name: ScenarioName::new("Plain outline".to_owned()),
@@ -158,16 +184,16 @@ fn placeholder_free_outline_binds_the_declaration_name() {
 
 #[test]
 fn blank_rows_do_not_shift_indexed_cases() {
-    let fixture = OutlineFixture::new("fn shifted(count: &'static str)");
+    let fixture = OutlineFixture::new("fn shifted(#[case] count: &'static str)");
     let steps = vec![step(crate::StepKeyword::Given, "I have <count> items")];
-    let examples = ExampleTable {
-        headers: vec!["count".to_owned()],
-        rows: vec![
-            record(&["1"], "I have 1 items"),
-            record(&[""], "I have  items"),
-            record(&["2"], "I have 2 items"),
+    let examples = table(
+        &["count"],
+        &[
+            (&["1"], "I have 1 items"),
+            (&[""], "I have  items"),
+            (&["2"], "I have 2 items"),
         ],
-    };
+    );
     let config = fixture.config(OutlineCase {
         feature_path: FeaturePath::new("tests/features/shifted.feature".to_owned()),
         scenario_name: ScenarioName::new("I have <count> items".to_owned()),

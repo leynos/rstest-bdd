@@ -1,57 +1,106 @@
 //! Case-attribute generation for Examples rows.
 //!
 //! Every retained row emits rstest's named form `#[case::<label>(...)]`, using
-//! the label allocated during examples extraction. Scenario outlines prepend
-//! the row's position among retained rows so the generated test can select the
-//! matching substituted step array at runtime. Both forms share the same
-//! cell-literal construction and skip all-empty rows.
+//! the label allocated during examples extraction. The first cell is the row's
+//! position among retained rows, so the generated body can select the matching
+//! substituted step array at runtime. Any remaining cells are the row's values
+//! for the columns the test signature binds, in signature order.
+//!
+//! Cells are resolved by header name within the row's own block, because a
+//! block may reorder columns or add a column the steps never use. An empty
+//! binding list (as `scenarios!` synthesizes) produces index-only cases.
 
-use proc_macro2::TokenStream as TokenStream2;
+use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote};
 
 use super::cell_to_lit;
-use crate::parsing::examples::{ExampleTable, OutlineRow};
+use crate::{
+    parsing::examples::BlockRow,
+    utils::pattern::{has_case_attribute, normalize_param_name},
+};
 
-/// Generate named case attributes with a prepended case index for outlines.
+/// Header keys the generated test's case parameters bind, in signature order.
 ///
-/// The index is the row's position after all-empty rows are excluded, which is
-/// also its position in the substituted step array. Enumerating after the
-/// exclusion keeps those two sequences aligned.
-fn generate_case_attrs_internal(examples: &ExampleTable, prepend_index: bool) -> Vec<TokenStream2> {
-    examples
-        .rows
-        .iter()
-        .filter_map(OutlineRow::as_case)
-        .enumerate()
-        .map(|(idx, (case_name, cells))| {
-            let case_ident = format_ident!("{}", case_name);
-            let cells = cells.iter().map(String::as_str).map(cell_to_lit);
-            if prepend_index {
-                let idx_lit =
-                    syn::LitInt::new(&format!("{idx}usize"), proc_macro2::Span::call_site());
-                quote! { #[case::#case_ident( #idx_lit, #(#cells),* )] }
-            } else {
-                quote! { #[case::#case_ident( #(#cells),* )] }
-            }
-        })
-        .collect()
+/// A parameter without a `#[case]` marker is a fixture, so it contributes no
+/// cell. `scenarios!` synthesizes no example parameters at all, so its
+/// generated tests have an index-only case.
+pub(crate) fn case_binding_columns(sig: &syn::Signature) -> Result<Vec<String>, TokenStream2> {
+    let mut columns = Vec::new();
+    for arg in &sig.inputs {
+        let syn::FnArg::Typed(pat_ty) = arg else {
+            continue;
+        };
+        if !has_case_attribute(pat_ty) {
+            continue;
+        }
+        let syn::Pat::Ident(ident) = &*pat_ty.pat else {
+            let err = syn::Error::new_spanned(
+                pat_ty,
+                "Examples case parameters must bind to an identifier so the column can be \
+                 matched by name",
+            );
+            return Err(err.into_compile_error());
+        };
+        columns.push(normalize_param_name(&ident.ident.to_string()).to_owned());
+    }
+    Ok(columns)
 }
 
-/// Generate case attributes with a prepended case index for scenario outlines.
+/// Generate named case attributes for the retained rows.
 ///
-/// Each `#[case::<label>(...)]` attribute includes the retained-row index as
-/// its first argument, enabling the generated test to select the correct
-/// substituted step array.
+/// Each attribute carries the row's dense index first, then one literal per
+/// bound column, so the generated body can select the matching substituted
+/// step array at runtime.
 ///
 /// # Examples
 ///
-/// For an Examples table with rows `["5", "apples"]` and `["10", "oranges"]`:
+/// For a header block `count | item` with rows `["5", "apples"]` and
+/// `["10", "oranges"]`, bound to parameters `count` and `item`:
 /// ```text
 /// #[case::v_5(0usize, "5", "apples")]
 /// #[case::v_10(1usize, "10", "oranges")]
 /// ```
-pub(crate) fn generate_indexed_case_attrs(examples: &ExampleTable) -> Vec<TokenStream2> {
-    generate_case_attrs_internal(examples, true)
+pub(crate) fn generate_indexed_case_attrs(
+    examples: &crate::parsing::examples::ExampleTable,
+    columns: &[String],
+) -> Result<Vec<TokenStream2>, TokenStream2> {
+    examples
+        .cases_with_headers()
+        .filter_map(|(block, row)| row.as_case().map(|(label, _)| (block, row, label)))
+        .enumerate()
+        .map(|(idx, (block, row, label))| {
+            let case_ident = format_ident!("{}", label);
+            let cells = columns
+                .iter()
+                .map(|column| bound_cell(block.headers.as_slice(), row, column))
+                .collect::<Result<Vec<_>, _>>()?;
+            let idx_lit = syn::LitInt::new(&format!("{idx}usize"), Span::call_site());
+            Ok(quote! { #[case::#case_ident( #idx_lit #(, #cells)* )] })
+        })
+        .collect()
+}
+
+/// Build one case cell from the row's value for `column`.
+fn bound_cell(
+    headers: &[String],
+    row: &BlockRow,
+    column: &str,
+) -> Result<syn::LitStr, TokenStream2> {
+    let position = headers
+        .iter()
+        .position(|header| header == column)
+        .ok_or_else(|| {
+            let msg = format!("parameter `{column}` has no matching Examples column for this row");
+            syn::Error::new(Span::call_site(), msg).into_compile_error()
+        })?;
+    let value = row.cells().get(position).ok_or_else(|| {
+        let msg = format!(
+            "Examples row {} has no value for column `{column}`",
+            row.ordinal() + 1,
+        );
+        syn::Error::new(Span::call_site(), msg).into_compile_error()
+    })?;
+    Ok(cell_to_lit(value))
 }
 
 #[cfg(test)]
@@ -59,25 +108,15 @@ mod tests {
     //! Unit tests for named case-attribute generation.
 
     use super::*;
-    use crate::parsing::examples::{ExampleTable, OutlineRow};
+    use crate::parsing::examples::{BlockRow, ExampleBlock, ExampleTable, single_block_table};
 
     /// Build a one-column table from cells and their pre-allocated labels.
     fn table(rows: &[(&str, Option<&str>)]) -> ExampleTable {
-        ExampleTable {
-            headers: vec!["value".to_owned()],
-            rows: rows
-                .iter()
-                .copied()
-                .map(|(cell, name)| {
-                    OutlineRow::new(
-                        vec![cell.to_owned()],
-                        Vec::new(),
-                        name.map(str::to_owned),
-                        cell.to_owned(),
-                    )
-                })
-                .collect(),
-        }
+        let rows: Vec<(Vec<String>, Option<&str>)> = rows
+            .iter()
+            .map(|(cell, name)| (vec![(*cell).to_owned()], *name))
+            .collect();
+        single_block_table(&["value"], &rows)
     }
 
     /// Render attributes to strings for exact token-shape assertions.
@@ -90,7 +129,10 @@ mod tests {
         let examples = table(&[("a", Some("a")), ("", None), ("b", Some("b"))]);
 
         assert_eq!(
-            rendered(&generate_indexed_case_attrs(&examples)),
+            rendered(
+                &generate_indexed_case_attrs(&examples, &["value".to_owned()])
+                    .expect("case attributes should generate")
+            ),
             [
                 "# [case :: a (0usize , \"a\")]",
                 "# [case :: b (1usize , \"b\")]",
@@ -100,13 +142,51 @@ mod tests {
     }
 
     #[test]
-    fn indexed_cases_are_named_with_their_position() {
-        let examples = table(&[("Alice", Some("alice"))]);
+    fn index_only_cases_bind_no_headers() {
+        let examples = table(&[("a", Some("a")), ("b", Some("b"))]);
 
         assert_eq!(
-            rendered(&generate_indexed_case_attrs(&examples)),
-            ["# [case :: alice (0usize , \"Alice\")]"],
-            "an outline case should pair its label with its compact row index",
+            rendered(
+                &generate_indexed_case_attrs(&examples, &[])
+                    .expect("index-only case attributes should generate")
+            ),
+            ["# [case :: a (0usize)]", "# [case :: b (1usize)]"],
+            "with no bound columns, each case carries only its index",
+        );
+    }
+
+    #[test]
+    fn cells_follow_signature_order_not_block_order() {
+        let block = |headers: &[&str], cells: &[&str], label: &str, ordinal: usize| ExampleBlock {
+            headers: headers.iter().map(|header| (*header).to_owned()).collect(),
+            rows: vec![BlockRow::new(
+                cells.iter().map(|cell| (*cell).to_owned()).collect(),
+                Some(label.to_owned()),
+                String::new(),
+                0,
+            )],
+            tags: Vec::new(),
+            ordinal,
+            line: 0,
+            name: None,
+        };
+        let examples = ExampleTable {
+            blocks: vec![
+                block(&["item", "count"], &["apples", "2"], "a", 0),
+                block(&["count", "item", "note"], &["3", "pears", "bulk"], "b", 1),
+            ],
+        };
+
+        assert_eq!(
+            rendered(
+                &generate_indexed_case_attrs(&examples, &["count".to_owned(), "item".to_owned()])
+                    .expect("case attributes should generate")
+            ),
+            [
+                "# [case :: a (0usize , \"2\" , \"apples\")]",
+                "# [case :: b (1usize , \"3\" , \"pears\")]",
+            ],
+            "cells must resolve by header name within each block, in signature order",
         );
     }
 }

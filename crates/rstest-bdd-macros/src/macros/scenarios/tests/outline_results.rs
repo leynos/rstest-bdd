@@ -1,0 +1,220 @@
+//! Unit tests for zero-case outlines and empty `scenarios!` results.
+
+use std::collections::HashSet;
+
+use proc_macro2::{Span, TokenStream};
+use quote::quote;
+use syn::LitStr;
+
+use super::{
+    super::{ScenarioProcessor, TagFilter, diagnostics::check_empty_results},
+    TestContextArgs,
+    scenario_facts,
+    scenarios_args,
+    test_context,
+    write_feature,
+};
+use crate::{
+    codegen::SharedPolicyDiagnostics,
+    macros::scenarios::expand_scenarios_tokens,
+    parsing::{feature::parse_and_load_feature, tags::TagExpression},
+};
+
+/// Build a resolved policy context for a synthetic scenario test.
+fn test_resolutions() -> SharedPolicyDiagnostics {
+    SharedPolicyDiagnostics::for_scenario(crate::codegen::ScenarioRequest {
+        harness: None,
+        attributes: None,
+        facts: scenario_facts(),
+    })
+}
+
+/// Expand one temporary feature directory and return its generated tokens.
+fn expand_contents(contents: &str) -> Result<String, String> {
+    let (temp, _) = write_feature(contents).map_err(|error| error.to_string())?;
+    Ok(expand_scenarios_tokens(scenarios_args(temp.path())).to_string())
+}
+
+/// Process a flattened scenario index with no tag filter.
+fn process_index(
+    feature: &gherkin::Feature,
+    ctx: &super::super::test_generation::ScenarioTestContext<'_>,
+    index: usize,
+) -> Result<Option<TokenStream>, TokenStream> {
+    let mut used = HashSet::new();
+    ScenarioProcessor {
+        feature,
+        ctx,
+        used_names: &mut used,
+        reserved_names: &[],
+    }
+    .process(index)
+}
+
+#[test]
+fn bulk_skips_a_zero_case_outline_without_a_filter() -> Result<(), String> {
+    let (_temp, feature_path) = write_feature(concat!(
+        "Feature: Empty outline\n",
+        "  Scenario Outline: Header only\n",
+        "    Examples:\n",
+        "      | num |\n",
+    ))
+    .map_err(|error| error.to_string())?;
+    let feature =
+        parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
+    let resolutions = test_resolutions();
+    let context = test_context(TestContextArgs {
+        feature_path: feature_path.as_path(),
+        tag_filter: None,
+        library_validation_names: None,
+        resolutions: &resolutions,
+    });
+
+    let result = process_index(&feature, &context, 0).map_err(|error| error.to_string())?;
+    assert!(
+        result.is_none(),
+        "a zero-case outline must not produce a phantom bulk test",
+    );
+    Ok(())
+}
+
+#[test]
+fn bulk_keeps_populated_sibling_when_zero_case_outline_is_skipped() -> Result<(), String> {
+    let (_temp, feature_path) = write_feature(concat!(
+        "Feature: Mixed outlines\n",
+        "  Scenario Outline: Header only\n",
+        "    Examples:\n",
+        "      | num |\n",
+        "  Scenario Outline: Populated\n",
+        "    Examples:\n",
+        "      | num |\n",
+        "      | 7   |\n",
+    ))
+    .map_err(|error| error.to_string())?;
+    let feature =
+        parse_and_load_feature(feature_path.as_path()).map_err(|error| error.to_string())?;
+    let resolutions = test_resolutions();
+    let context = test_context(TestContextArgs {
+        feature_path: feature_path.as_path(),
+        tag_filter: None,
+        library_validation_names: None,
+        resolutions: &resolutions,
+    });
+
+    let first = process_index(&feature, &context, 0).map_err(|error| error.to_string())?;
+    let second = process_index(&feature, &context, 1).map_err(|error| error.to_string())?;
+    assert!(first.is_none(), "the header-only outline should be skipped");
+    let second = second.ok_or_else(|| "the populated outline should generate".to_owned())?;
+    let rendered = second.to_string();
+    assert!(
+        rendered.contains("fn example_populated") && rendered.contains("v_7"),
+        "the populated sibling should emit its generated case: {rendered}",
+    );
+    Ok(())
+}
+
+#[test]
+fn expand_reports_no_scenarios_for_an_unfiltered_empty_directory() -> Result<(), String> {
+    let tokens = expand_contents(concat!(
+        "Feature: Empty outline\n",
+        "  Scenario Outline: Header only\n",
+        "    Examples:\n",
+        "      | num |\n",
+    ))?;
+
+    assert!(
+        tokens.contains("compile_error") && tokens.contains("no scenarios found in"),
+        "an empty unfiltered expansion should report the directory: {tokens}",
+    );
+    Ok(())
+}
+
+#[test]
+fn expand_prefers_the_tag_filter_diagnostic() -> Result<(), String> {
+    let (temp, _) = write_feature(concat!(
+        "Feature: Empty outline\n",
+        "  Scenario Outline: Header only\n",
+        "    Examples:\n",
+        "      | num |\n",
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut args = scenarios_args(temp.path());
+    args.tag_filter = Some(LitStr::new("@none", Span::call_site()));
+    let tokens = expand_scenarios_tokens(args).to_string();
+
+    assert!(
+        tokens.contains("no scenarios matched tag expression `@none`"),
+        "a filtered empty result should keep its tag diagnostic: {tokens}",
+    );
+    assert!(
+        !tokens.contains("no scenarios found in"),
+        "the generic empty diagnostic must not replace the tag diagnostic: {tokens}",
+    );
+    Ok(())
+}
+
+#[test]
+fn expand_rejects_duplicate_headers_in_bulk_outlines() -> Result<(), String> {
+    let tokens = expand_contents(concat!(
+        "Feature: Duplicate headers\n",
+        "  Scenario Outline: Duplicate\n",
+        "    Examples:\n",
+        "      | num | num |\n",
+        "      | 1   | 2   |\n",
+    ))?;
+
+    assert!(
+        tokens.contains("Duplicate Examples header `num`")
+            && tokens.contains("Examples block 1")
+            && tokens.contains("Columns: [num, num]"),
+        "scenarios! should reject duplicate emitting headers with block context: {tokens}",
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_result_check_reports_only_when_other_output_is_absent() {
+    let dir = LitStr::new("features", Span::call_site());
+    let one_test = vec![quote!(
+        fn generated() {}
+    )];
+    let one_error = vec![quote!(compile_error!("specific"))];
+
+    let mut errors = vec![quote!(compile_error!("specific"))];
+    check_empty_results(&one_test, &mut errors, None, &dir);
+    assert_eq!(
+        errors.len(),
+        1,
+        "a generated test should suppress the no-scenarios error",
+    );
+
+    let mut errors = one_error;
+    check_empty_results(&[], &mut errors, None, &dir);
+    assert_eq!(
+        errors.len(),
+        1,
+        "an existing error should suppress the no-scenarios error",
+    );
+
+    let mut errors = Vec::new();
+    check_empty_results(&[], &mut errors, None, &dir);
+    let message = errors.first().map(ToString::to_string).unwrap_or_default();
+    assert!(
+        message.contains("no scenarios found in `features`"),
+        "an unfiltered empty result must report the directory: {message}",
+    );
+
+    let filter = TagFilter {
+        expr: TagExpression::parse("@none").expect("fixture tag expression should parse"),
+        span: Span::call_site(),
+        raw: "@none".to_owned(),
+    };
+    let mut errors = Vec::new();
+    check_empty_results(&[], &mut errors, Some(&filter), &dir);
+    let message = errors.first().map(ToString::to_string).unwrap_or_default();
+    assert!(
+        message.contains("no scenarios matched tag expression `@none`")
+            && !message.contains("no scenarios found"),
+        "tag filter diagnostic should take precedence: {message}",
+    );
+}

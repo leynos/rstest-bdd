@@ -1,0 +1,5 @@
+error: no scenarios found in `empty_policy_e002.feature`
+  --> tests/fixtures_macros/policy_e002_empty_expansion.rs:20:5
+   |
+20 |     "empty_policy_e002.feature",
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,4 +1,4 @@
-error: Malformed Examples table: row 2 has 2 columns, expected 3
+error: Malformed Examples table at line 8: row 2 has 1 columns, expected 2
  --> tests/fixtures_macros/scenario_malformed_examples_docstring.rs:8:1
   |
 8 | #[scenario(path = "malformed_examples.feature")]

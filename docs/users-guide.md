@@ -112,6 +112,51 @@ and data table cells is replaced by the value in the matching `Examples`
 column. Values are inserted once and never rescanned, so a value that itself
 looks like a placeholder, such as `<none>`, reaches the step verbatim.
 
+Each `Examples:` block is its own table, with its own header row. A block may
+reorder columns, or add a column that no step uses, without affecting a sibling
+block: a placeholder resolves by header name within the block that produced the
+row. An unused column therefore does not change step substitution.
+
+For a handwritten `#[scenario]`, case values reach the Rust test by parameter
+name. The generated `#[case(...)]` cells follow the signature's declaration
+order, not the block's column order, so a block listing `count` after `item`
+still binds a signature that declares `count` first. Every column common to all
+emitting blocks must have a matching handwritten parameter. A parameter that
+matches a column requests it, so every emitting block must declare that column;
+a column declared by only some blocks must not have a matching parameter.
+Underscore-prefixed parameter names bind after stripping one underscore.
+`scenarios!` synthesizes no header-derived parameters: it emits one test per
+data row, and the row's index selects that row's substituted steps at runtime.
+
+Each emitting block must also have distinct headers. A duplicate header in a
+block that produces at least one case is rejected for both macros with a
+diagnostic naming the block and its columns; a non-emitting block with
+duplicate headers is ignored.
+
+An `Examples:` block with no table, or with only a header row, contributes no
+cases and does not suppress a populated sibling block, whatever its position. In
+`scenarios!`, a zero-case outline is skipped and generates no test. If an
+entire `scenarios!` invocation produces no tests, it reports
+`no scenarios found in ...` for the directory literal; a tag filter keeps its
+specific no-match diagnostic, and another generated error suppresses this extra
+diagnostic. Adapter warnings are suppressed whenever the boundary reports an
+error. For a handwritten `#[scenario]`, a placeholder-free outline with a
+single header-only block preserves the `#1026` regular single-test shape. Any
+other selected outline with no eligible data rows reports a named no-cases
+error before a signature or body is generated. An outline that declares no
+`Examples:` block at all is still rejected with a diagnostic that names the
+scenario.
+
+A data row whose width disagrees with its own block's header remains a
+compile-time error. Raw Examples table spans are validated before a parsed
+feature is cached, so an overlong row the pinned parser would truncate is still
+rejected; escaped pipes do not count as delimiters, and CRLF and a missing
+final newline are supported. When parsing fails, raw examples-like text inside
+a closed DocString, a comment, or outside a scenario does not count as a table,
+and blank or comment lines within a table do not hide a later short row. A
+diagnostic names the block or table line, the local row, and the expected and
+actual widths.
+
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a
 bullet after `Then` resolves to the same step definition as a `Then` step.
@@ -1501,8 +1546,11 @@ under `[dev-dependencies]`. Renaming the dependency is supported; the generated
 attribute uses the alias.
 
 An empty `scenarios!` expansion generates no attribute, so it does not report
-this error. An unreadable manifest is reported separately, with the Cargo
-cause, rather than being described as a missing dependency.
+this error; a truly empty expansion instead reports the no-scenarios
+diagnostic, unless a tag filter or another generated error already applies.
+Adapter warnings are suppressed whenever the boundary reports an error. An
+unreadable manifest is reported separately, with the Cargo cause, rather than
+being described as a missing dependency.
 
 ##### Opting out and known limitations
 

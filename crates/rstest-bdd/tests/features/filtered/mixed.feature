@@ -3,7 +3,7 @@ Feature: Macro outline filtering
     Given a precondition
     When an action occurs with <num>
     Then events are recorded
-    And only fast examples run
+    And only fast examples run with <num>
 
     @fast
     Examples: fast
