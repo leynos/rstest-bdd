@@ -1,5 +1,6 @@
 //! Unit tests for `#[scenario]` attribute argument parsing.
 
+use proptest::prelude::*;
 use quote::quote;
 use syn::parse_quote;
 
@@ -290,4 +291,39 @@ fn reports_selector_conflicts_with_new_selector_first(
         primary_at < combined_at,
         "primary diagnostic should precede the combined one: {rendered}"
     );
+}
+
+proptest! {
+    #[test]
+    fn attribute_list_contract_holds_for_generated_paths(
+        paths in prop::collection::vec(
+            "[a-z][a-z0-9_]{0,8}(::[A-Z][A-Za-z0-9_]{0,8}){0,2}",
+            0..4,
+        ),
+    ) {
+        let source = format!(
+            "path = \"test.feature\", attributes = [{}]",
+            paths.join(", ")
+        );
+        let parsed = syn::parse_str::<ScenarioArgs>(&source);
+        if paths.is_empty() {
+            let args = parsed.expect("the empty attribute list should select callable emission");
+            prop_assert!(
+                args.attributes.is_callable(),
+                "an empty attribute list must select callable emission: {source}"
+            );
+            prop_assert!(
+                args.attributes.policy_path().is_none(),
+                "callable emission must not select a policy path: {source}"
+            );
+        } else {
+            let Err(error) = parsed else {
+                panic!("a non-empty attribute list must be rejected: {source}");
+            };
+            prop_assert!(
+                error.to_string().contains("only an empty attribute list"),
+                "the error must name the empty-list rule for {source}: {error}"
+            );
+        }
+    }
 }

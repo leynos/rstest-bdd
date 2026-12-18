@@ -1,4 +1,6 @@
-//! Tests for the Gherkin expected-token normalizer.
+//! Tests and property checks for the Gherkin expected-token and caret normalizers.
+
+use proptest::prelude::*;
 
 use crate::{
     NormalizerInput,
@@ -59,4 +61,41 @@ fn keeps_a_lone_caret_and_non_caret_text() {
         expected,
         "a run collapses wherever it appears; lone carets are unchanged"
     );
+}
+
+proptest! {
+    #[test]
+    fn never_leaves_adjacent_carets(input in any::<String>()) {
+        let normalized = normalize_caret_underline(NormalizerInput::from(input.as_str()));
+        prop_assert!(
+            !normalized.contains("^^"),
+            "a collapsed underline must not retain adjacent carets: {normalized:?}"
+        );
+    }
+
+    #[test]
+    fn preserves_non_caret_text(input in any::<String>()) {
+        let normalized = normalize_caret_underline(NormalizerInput::from(input.as_str()));
+        let expected: String = input.chars().filter(|character| *character != '^').collect();
+        let actual: String = normalized
+            .chars()
+            .filter(|character| *character != '^')
+            .collect();
+        prop_assert_eq!(
+            actual,
+            expected,
+            "normalization must preserve every non-caret character"
+        );
+    }
+
+    #[test]
+    fn is_idempotent(input in any::<String>()) {
+        let once = normalize_caret_underline(NormalizerInput::from(input.as_str()));
+        let twice = normalize_caret_underline(NormalizerInput::from(once.as_str()));
+        prop_assert_eq!(
+            twice,
+            once,
+            "applying the normalizer twice must equal applying it once"
+        );
+    }
 }

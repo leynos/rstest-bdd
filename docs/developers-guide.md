@@ -3987,6 +3987,16 @@ each concern lives in a named stage in
   `scenario_allows_skip` lives in `codegen/scenario/skip.rs`; the `#[scenario]`
   and `scenarios!` expansion boundaries, `codegen/scenario/emit.rs`, and the
   codegen tests call it for `@allow_skipped` eligibility.
+- **Attribute selection:** `AttributeSelection` in
+  `crates/rstest-bdd-macros/src/macros/scenario/args/attributes.rs` replaces
+  the former `Option<syn::Path>` representation and has three states: `Omitted`,
+  `Policy(syn::Path)` for `attributes = path`, and `Callable { span }` for
+  `attributes = []`. `ScenarioArgs::attributes` uses this type, and the
+  `policy_path()`, `is_callable()`, and `span()` accessors expose the policy
+  path, the callable opt-in, and the diagnostic span.
+  `parse_attribute_selection` consumes the `attributes` keyword span so the
+  non-empty-list diagnostic and the callable state share the same
+  cross-platform anchor.
 - **Permitted call sites:** `try_scenario` is the only *production* caller of
   the stages. It calls them in the order return kind and runtime,
   `validate_callable` (before selection), selection, `reject_callable_outline`

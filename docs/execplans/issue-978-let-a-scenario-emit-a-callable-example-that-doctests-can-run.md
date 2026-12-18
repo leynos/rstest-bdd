@@ -5,10 +5,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS — implementation complete, CodeRabbit pre-merge findings
-addressed, and hosted CodeScene, Gecko, MSRV, and `changes` green on candidate
-`457ba2ade`; the compile-pass trybuild fixture is pending its final push, the
-remaining hosted lanes, and merge.
+Status: IN PROGRESS — implementation and review repairs complete; the
+compile-pass trybuild fixture is committed in `0806e9037`, the final
+remediation adds the `AttributeSelection` developer-guide entry and property
+tests for the normalizers, and the hosted lanes for the latest candidate and
+merge remain.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -123,6 +124,18 @@ documentation budget carries proportional contingency.
   enforced `documentation_examples` regions.
 
 ## Progress
+
+- [x] (2026-12-18 04:58Z) Reconciled the CodeRabbit follow-up: corrected the
+  `scenario_allows_skip` description (shared by ordinary and callable
+  `#[scenario]` expansion; moved only for the 400-line cap), documented
+  `AttributeSelection` and its accessors in the developers' guide, added
+  proptest properties for `normalize_caret_underline` and the `attributes` list
+  state, and reconciled the ExecPlan status and outcomes with the committed
+  fixture (`0806e9037`) and historical CI head IDs. Focused `scenario::args`
+  tests passed (21 passed, including the new property test) and the
+  `gherkin_tokens` tests passed (8 passed, including three property tests).
+  `make check-fmt`, `make typecheck`, `make lint`, and `make markdownlint`
+  exited 0.
 
 - [x] (2026-12-18 04:28Z) Added the compile-pass trybuild fixture
   `scenario_callable_emission.rs` (a `#[scenario(..., attributes = [])]` that
@@ -520,11 +533,12 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 ## Delivery state
 
 The implementation, documentation, ADR-0039, and all review findings are
-complete. The branch was rebased onto `af6715013` (which includes the upstream
-Windows sccache fix `6fa88ea1d`, the shared lint/type-check job, and the
-`test-support` feature gate) to pick up the CI changes landed since the prior
-rebase. The rebase replayed 48 commits and resolved two conflicts from
-upstream's outline/skip refactors: `generate_scenario_test` keeps the hoisted
+complete, including the compile-pass fixture and the final remediation. The
+branch was rebased onto `af6715013` (which includes the upstream Windows
+sccache fix `6fa88ea1d`, the shared lint/type-check job, and the `test-support`
+feature gate) to pick up the CI changes landed since the prior rebase. The
+rebase replayed 48 commits and resolved two conflicts from upstream's
+outline/skip refactors: `generate_scenario_test` keeps the hoisted
 `allow_skipped` computation while setting `is_callable: false`, and the
 snapshot tests take upstream's builder-based configuration while threading
 `is_callable` through every `ScenarioConfig` literal.
@@ -535,7 +549,8 @@ both Windows `build-test` lanes, CodeScene, and Gecko passed on head
 resolved; the `users-guide.md` example link stays inline because
 `scripts/check_users_guide_links.py` only accepts canonical `docs/` URLs in
 reference definitions, and the inline link passes `mdtablefix --check`, the
-link checker, and markdownlint.
+link checker, and markdownlint. Hosted verification of the latest candidate's
+lanes is tracked in the pull-request checks.
 
 ## Outcomes & retrospective
 
@@ -546,26 +561,26 @@ generated callable once and passes, and the fallible integration test
 reaches the caller unchanged. Focused macro, server, trybuild, and codegen
 suites pass.
 
-Earlier hosted CI was green on head `390aa2dfd` across the required lanes:
+Hosted CI was green on head `390aa2dfd` across the required lanes:
 `build-test (linux, default features)`, both Windows `build-test` lanes,
 `published-gpui`, `lint`, both MSRV lanes, `changes`, CodeScene, and Gecko. The
 earlier Windows blocker was the upstream `cargo-quickinstall` `sccache` 404,
-fixed on `main` by `6fa88ea1d` and picked up by the rebase. On candidate
-`457ba2ade`, CodeScene, Gecko, both MSRV lanes, and `changes` pass; the
-remaining hosted lanes await the final push.
+fixed on `main` by `6fa88ea1d` and picked up by the rebase. Later candidates
+addressed review findings and the compile-pass trybuild fixture; their hosted
+lanes are tracked in the pull-request checks and rerun on each pushed head.
 
-Locally on the same code, `make check-fmt`, `make lint`, and `make typecheck`
-exit 0 (logs `/tmp/check-fmt-978-r9.out`, `/tmp/lint-978-r8.out`, and
-`/tmp/typecheck-978-r9.out`). Local `make test` reached
-`prepare-nested-fixtures`, where `cargo bdd steps` hit its fixed 1500-second
-wall-clock bound while queued behind shared compile admission on this contended
-host; that is the documented environmental bound, not an assertion failure, and
-the hosted `build-test` lanes execute the same suite. On retry,
-`nested_fixture_preparation` passed in 909.693s. The trybuild outline fixture
-is an ordinary `compile_fail` case whose diagnostic anchors on the single
-`attributes` identifier, giving a stable underline width on Linux and Windows;
-the two Gherkin diagnostic fixtures use the `normalize_caret_underline`
-normalizer.
+Locally, `make check-fmt`, `make typecheck`, `make lint`, and
+`make markdownlint` exit 0 on the final candidate, and the targeted
+`scenario::args` and `gherkin_tokens` suites pass with their new property
+tests. Local `make test` reached `prepare-nested-fixtures`, where
+`cargo bdd steps` hit its fixed 1500-second wall-clock bound while queued
+behind shared compile admission on this contended host; that is the documented
+environmental bound, not an assertion failure, and the hosted `build-test`
+lanes execute the same suite. On retry, `nested_fixture_preparation` passed in
+909.693s. The trybuild outline fixture is an ordinary `compile_fail` case whose
+diagnostic anchors on the single `attributes` identifier, giving a stable
+underline width on Linux and Windows; the two Gherkin diagnostic fixtures use
+the `normalize_caret_underline` normalizer.
 
 ## Context and orientation
 
