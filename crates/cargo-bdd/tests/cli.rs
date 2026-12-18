@@ -1,4 +1,11 @@
 //! Basic smoke tests for the cargo-bdd subcommand.
+//!
+//! Before the timed suite, `make prepare-cargo-fixtures` selects the ignored
+//! `prepare_nested_fixture` test to compile the `tests/fixtures/minimal` test
+//! targets without running them. Both paths use `fixture_env` and
+//! `rstest_bdd_harness::nested_cargo`. Preparation sends incidental profiles
+//! to `ProfileDestination::ChildScratch`, while the CLI uses
+//! `ProfileDestination::Caller` so coverage includes its execution.
 
 use std::{env, path::PathBuf, process::ExitStatus, str};
 
@@ -31,30 +38,50 @@ struct SkipReport {
     step: Option<SkippedDefinition>,
 }
 
+/// Both preparation and the CLI must build in the same fixture workspace.
+fn fixture_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal")
+}
+
+/// Keep the caller's coverage target when present and the CLI fallback otherwise.
+fn fixture_env(destination: nested_cargo::ProfileDestination) -> nested_cargo::NestedCargoEnv {
+    let fallback = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/cargo-bdd-cli");
+    nested_cargo::build_child_env(&fallback, destination)
+}
+
+/// Compile both targets discovered by the CLI without executing either one.
+#[test]
+#[serial]
+#[ignore = "run by make prepare-cargo-fixtures before the timed suite"]
+fn prepare_nested_fixture() -> Result<()> {
+    let env = fixture_env(nested_cargo::ProfileDestination::ChildScratch);
+    let status = nested_cargo::cargo_command(&env, &fixture_dir())
+        .args([
+            "test",
+            "--locked",
+            "--offline",
+            "--no-run",
+            "--all-features",
+            "--tests",
+        ])
+        .status()?;
+    eyre::ensure!(
+        status.success(),
+        "CLI fixture preparation failed with {status}"
+    );
+    Ok(())
+}
+
 /// Execute cargo-bdd with the given arguments and return the raw output.
 fn run_cargo_bdd_raw(args: &[&str]) -> Result<std::process::Output> {
-    let fixture_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal");
-    // Preserve the caller's target directory (cargo llvm-cov's
-    // `target/llvm-cov-target` when coverage is running) so the fixture build
-    // stays warm; the filtered environment stops `cargo-bdd` and its nested
-    // `cargo` children from inheriting stale jobserver or coverage control
-    // variables that hang or corrupt a coverage run.
-    //
-    // `cargo-bdd` is the process under test, so it keeps the inherited
-    // `LLVM_PROFILE_FILE`: `cargo llvm-cov` only merges the `.profraw` files
-    // named by the pattern it exported, and redirecting this one would report
-    // its exercised lines as never executed.
-    let fallback_target_dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/cargo-bdd-cli");
-    let child_env = nested_cargo::build_child_env(
-        &fallback_target_dir,
-        nested_cargo::ProfileDestination::Caller,
-    );
+    // Keep the CLI itself in the coverage report. Its nested Cargo process
+    // redirects incidental profiles to ChildScratch, just as preparation does.
+    let child_env = fixture_env(nested_cargo::ProfileDestination::Caller);
     let program = locate_or_build_cargo_bdd_command()?;
     let mut cmd = nested_cargo::filtered_command(
         std::path::Path::new(program.get_program()),
         &child_env,
-        &fixture_dir,
+        &fixture_dir(),
     );
     cmd.args(args);
     Ok(cmd.output()?)

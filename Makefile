@@ -10,7 +10,7 @@ VALE ?= vale
 .PHONY: update-feature-rebuild-fixtures-lock
 .PHONY: check-fixture-lockfiles update-fixture-lockfiles prefetch-fixture-deps
 .PHONY: test-workflow-contracts
-.PHONY: prepare-nested-fixtures
+.PHONY: prepare-nested-fixtures prepare-cargo-fixtures
 
 SHELL := bash
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(HOME)/.local/bin:$(PATH)
@@ -101,27 +101,28 @@ clean: ## Remove build artefacts
 # timed suite spends only the per-fixture checks. `PREPARE_FILTER` must name
 # the same binaries as the trybuild override in `.config/nextest.toml`.
 #
-# By default this pass uses nextest's `local` profile, exactly as the timed
-# suite does, and `make test` does not run it. `DEEP_QUEUE_PREPARE=1` (that
-# exact value) changes both: this pass selects `profile.local-deep-queue`,
-# whose ceilings suit a host where nested builds queue behind hundreds of
-# other compile requests, and `make test` runs this pass first. The opt-in
-# never reaches the timed suite, so no timed assertion inherits a preparation
-# ceiling. Without cargo-nextest the same binaries run under `cargo test`,
-# which has no profiles, so the opt-in changes only the ordering there.
+# The two ignored setup functions share the real test environments and scratch
+# staging. Their plain Cargo builds run before either nextest pass. Coverage
+# supplies the same llvm-cov driver and feature selection as its timed lane.
+FIXTURE_DRIVER ?= test
+FIXTURE_FEATURES ?= --all-features
+prepare-cargo-fixtures: prefetch-fixture-deps ## Compile CLI and rebuild fixtures outside test deadlines
+	RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) $(FIXTURE_DRIVER) --locked --workspace $(FIXTURE_FEATURES) \
+		--test cli --test feature_rebuild_invalidation $(BUILD_JOBS) \
+		-- --ignored --exact prepare_nested_fixture --nocapture
+
+# Only trybuild preparation may opt into deeper queues.
 PREPARE_FLAGS ?= $(CARGO_FLAGS)
 PREPARE_FILTER := binary_id(rstest-bdd-harness-tokio::macro_compile) | binary_id(rstest-bdd-harness-gpui::macro_compile) | binary_id(rstest-bdd::trybuild_macros) | binary_id(rstest-bdd-server::workspace_discovery_compile)
 PREPARE_TEST_TARGETS := macro_compile trybuild_macros workspace_discovery_compile
 DEEP_QUEUE_PREPARE ?= 0
 ifeq ($(DEEP_QUEUE_PREPARE),1)
 PREPARE_PROFILE_FLAG := --profile local-deep-queue
-TEST_PREPARATION := prepare-nested-fixtures
 else
 PREPARE_PROFILE_FLAG := --profile local
-TEST_PREPARATION :=
 endif
 
-prepare-nested-fixtures: ## Warm the trybuild fixture build trees before a test pass
+prepare-nested-fixtures: prepare-cargo-fixtures ## Warm nested Cargo and trybuild fixtures
 	if command -v cargo-nextest >/dev/null 2>&1; then \
 		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(PREPARE_PROFILE_FLAG) $(PREPARE_FLAGS) $(BUILD_JOBS) \
 			-E '$(PREPARE_FILTER)'; \
@@ -130,7 +131,7 @@ prepare-nested-fixtures: ## Warm the trybuild fixture build trees before a test 
 			$(foreach target,$(PREPARE_TEST_TARGETS),--test $(target)); \
 	fi
 
-test: build-python $(TEST_PREPARATION) ## Run tests with warnings treated as errors
+test: build-python prepare-nested-fixtures ## Run tests with warnings treated as errors
 	RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) build --bin $(APP) --bin todo-cli $(BUILD_JOBS)
 	if command -v cargo-nextest >/dev/null 2>&1; then \
 		RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run --profile local $(CARGO_FLAGS) $(BUILD_JOBS); \
@@ -205,13 +206,16 @@ stage-published-gpui-e2e: ## Package first-party crates for the published GPUI E
 	# available to the standalone fixture without changing the root workspace.
 	# Temporary patches let Cargo package dependencies not yet on crates.io;
 	# they do not appear in the normalized package manifests being extracted.
+	# Coverage sets CARGO_TARGET_DIR for nested builds. Stage fresh archives
+	# beside the extracted crates so tar always reads this invocation's output.
 	rm -rf $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	mkdir -p $(PUBLISHED_GPUI_E2E_STAGE_DIR)
 	set -e; \
 	for package in $(PUBLISHED_GPUI_E2E_PACKAGES); do \
 		$(CARGO) package --allow-dirty --no-verify --package "$$package" \
+			--target-dir $(PUBLISHED_GPUI_E2E_STAGE_DIR) \
 			$(PUBLISHED_GPUI_E2E_PACKAGE_PATCHES); \
-		tar -xzf "target/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
+		tar -xzf "$(PUBLISHED_GPUI_E2E_STAGE_DIR)/package/$$package-$(PUBLISHED_GPUI_E2E_VERSION).crate" \
 			-C $(PUBLISHED_GPUI_E2E_STAGE_DIR); \
 	done
 	@sed -n '/^\[dependencies\.gpui\]/,/^\[/p' \
@@ -324,12 +328,9 @@ check-fixture-lockfiles: check-published-gpui-e2e-lock ## Validate every fixture
 update-fixture-lockfiles: update-published-gpui-e2e-lock ## Regenerate every fixture lockfile via cargo generate-lockfile
 	$(PROJECT_PYTHON) scripts/check_fixture_lockfiles.py --refresh
 
-# Warm ~/.cargo/registry from every committed fixture lockfile. The nested
-# cargo-spawning harnesses build their fixtures with `--locked --offline`, and
-# the mutation lane, unlike the ordinary CI lane, runs no outer online
-# workspace build that would have resolved those lockfiles already, so this
-# prefetch has to finish before cargo-mutants starts.
-prefetch-fixture-deps: ## Warm the Cargo cache for the mutation lane's offline fixture builds
+# Fixture locks can pin versions absent from the outer workspace graph.
+# Fetch those before the offline builds in local, coverage and mutation runs.
+prefetch-fixture-deps: ## Seed the Cargo cache from the committed fixture locks
 	$(PROJECT_PYTHON) scripts/check_fixture_lockfiles.py --fetch
 
 help: ## Show available targets

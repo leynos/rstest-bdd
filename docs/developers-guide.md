@@ -439,14 +439,12 @@ the script's working directory and names both the report and the reader
 absolutely, so a step that resolved either relative to its working directory
 fails the contract here rather than on the runner.
 
-`make publish-check` depends on `stage-published-gpui-e2e`, which extracts
-packaged crates from `target/package/`. That path, and five others in the
-Makefile including the `target/%/$(APP)` build rules, name the target directory
-literally, so none of them work under a `CARGO_TARGET_DIR` that points outside
-the tree. Run these targets without such an override. Making them read the
-directory from `cargo metadata` would be a Makefile-wide change rather than a
-fix to one recipe, and is worth doing only if the shared-cache layout is wanted
-here.
+`make publish-check` depends on `stage-published-gpui-e2e`. Staging passes
+`--target-dir target/published-gpui-e2e` to `cargo package` and extracts the
+archives from `target/published-gpui-e2e/package/`. This keeps packaging and
+extraction together even when coverage sets `CARGO_TARGET_DIR`. The binary
+build rules, including `target/%/$(APP)`, still expect Cargo's default target
+directory. Run `make build` and `make release` without an override.
 
 lading is pinned four times: in `ci.yml`, in the Makefile's `LADING_REF`, in
 `pyproject.toml`'s `python-tools` dependency group for a bare `uv run lading`,
@@ -799,16 +797,38 @@ Windows; use a TOML serializer for any broader configuration-writing need.
   `slow-timeout`, 30 m `global-timeout`) for deliberately slow local runs.
 - A `local` profile, which `make test` selects for its nextest pass and CI
   does not, raises the four trybuild binaries' period to 120 m and the run
-  ceiling to 360 m. A development host shares its cores with other builds, so
-  a healthy compile test can outlast the default period while it waits for a
-  compile slot. The profile inherits every other override from the default
-  one, and `local_profile_outlasts_the_default_budgets` keeps its ceilings
-  above the defaults.
+  ceiling to 360 m. A development host shares its cores with other builds, so a
+  healthy compile test can outlast the default period while it waits for a
+  compile slot. The profile inherits every other override from the default one,
+  and `local_profile_outlasts_the_default_budgets` keeps its ceilings above the
+  defaults.
 - A `local-deep-queue` profile raises the four trybuild binaries' period to
   480 m and the run ceiling to 1,440 m. Only the fixture preparation described
   below selects it, and only on request.
 
-### Preparing the trybuild fixture trees (`make prepare-nested-fixtures`)
+### Preparing nested fixtures (`make prepare-nested-fixtures`)
+
+`make test` always runs `make prepare-nested-fixtures` before the timed
+workspace pass. The `make prepare-cargo-fixtures` prerequisite runs
+`make prefetch-fixture-deps` first because fixture locks can pin versions
+absent from the workspace lock. It then runs only the two ignored
+`prepare_nested_fixture` entry points with Cargo. They share their test
+binaries' child environments and target directories. The CLI builds the minimal
+fixture with all features. The rebuild harness restores the scratch copies and
+stages the documented build script for feature addition. Each runs
+`cargo test --locked --offline --no-run` outside nextest and the nested command
+timeout. The timed experiments still clean the fixture package and exercise the
+edits under the original deadlines. Both rebuild fixtures contain only
+integration tests. An empty library would add library builds and doctests to
+each timed rebuild.
+
+Locally, `FIXTURE_DRIVER` defaults to `test` and `FIXTURE_FEATURES` to
+`--all-features`. CI uses the same prerequisite with
+`FIXTURE_DRIVER='llvm-cov --no-report'` and sets `FIXTURE_FEATURES` to the
+lane's features. Both steps use `target/llvm-cov-target` for the instrumented
+workspace and its `nested` subdirectory for child Cargo commands. This keeps
+llvm-cov's workspace clean from deleting the prepared path dependencies. The
+coverage step owns the report.
 
 The trybuild binaries' 20-minute period mostly pays for compiling their
 fixtures' dependency graph into `target/tests/trybuild`. On a development host
@@ -816,23 +836,23 @@ whose shared compile-admission queue is hundreds of requests deep, each nested
 `rustc` waits for a slot, the wait counts against nextest's clock, and a cold
 tree can outlast the period while the build is healthy.
 
-`make prepare-nested-fixtures` runs those four binaries on their own, which
-leaves the tree warm for a later timed pass. Its routing is deliberately narrow:
+`make prepare-nested-fixtures` then runs those four binaries, which leaves the
+tree warm for a later timed pass. Its routing is deliberately narrow:
 
 - By default the target uses nextest's `local` profile, as the timed pass of
-  `make test` does, and `make test` does not run it.
+  `make test` does.
 - `DEEP_QUEUE_PREPARE=1` selects `--profile local-deep-queue` for the
-  preparation pass and makes `make test` run that pass first. Only the exact
-  value `1` opts in, whether assigned on the command line or exported.
+  trybuild preparation pass. Only the exact value `1` opts in, whether assigned
+  on the command line or exported.
 - The opt-in never reaches the timed suite. The workspace pass that follows
-  the preparation keeps the `local` profile, so no timed test inherits a
-  deep queue ceiling, and the assertions inside the tests are unchanged.
+  the preparation keeps the `local` profile, so no timed test inherits a deep
+  queue ceiling, and the assertions inside the tests are unchanged.
 - The deep queue ceilings still count admission wait, and `trybuild` spawns its
   own nested `cargo`, so the period is the only bound on that child. A failed
-  preparation fails the gate; the longer ceilings delay that report rather
-  than suppressing it.
+  preparation fails the gate; the longer ceilings delay that report rather than
+  suppressing it.
 - Without `cargo-nextest` the preparation runs the same binaries through
-  `cargo test`, which has no profiles; the opt-in then changes ordering only.
+  `cargo test`, which has no profiles; the opt-in has no effect there.
 
 `crates/rstest-bdd/tests/nextest_config/deep_queue_profile.rs` holds the
 profile to the binaries of the default trybuild override and to ceilings above

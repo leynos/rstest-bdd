@@ -11,6 +11,7 @@ Run with:
 
 import re
 
+import pytest
 import yaml
 from workflow_queries import coverage_calling_jobs as _coverage_calling_jobs
 from workflow_queries import direct_workspace_test_steps as _direct_workspace_test_steps
@@ -67,6 +68,12 @@ EXPECTED_BUILD_MATRIX = [
 ]
 
 
+@pytest.fixture(scope="module")
+def build_test_steps(build_test_job: dict[str, object]) -> list[dict[str, object]]:
+    """Share the step sequence from the module's build-test job snapshot."""
+    return _steps(build_test_job)
+
+
 def test_comment_job_stays_on_github_hosted_linux() -> None:
     """Keep API-bound delay work off paid Linux compute."""
     job = _job("delayed-pr-comment.yml", "delay_and_comment")
@@ -78,13 +85,14 @@ def test_comment_job_stays_on_github_hosted_linux() -> None:
     )
 
 
-def test_build_matrix_uses_exact_runner_labels() -> None:
+def test_build_matrix_uses_exact_runner_labels(
+    build_test_job: dict[str, object],
+) -> None:
     """Keep Linux lanes on Ubicloud and Windows lanes on GitHub-hosted."""
-    build_test = _job("ci.yml", "build-test")
-    assert build_test.get("runs-on") == "${{ matrix.os }}", (
+    assert build_test_job.get("runs-on") == "${{ matrix.os }}", (
         "ci.yml:build-test must resolve its runner from matrix.os"
     )
-    strategy = build_test.get("strategy")
+    strategy = build_test_job.get("strategy")
     assert isinstance(strategy, dict), "ci.yml:build-test must declare strategy"
     matrix = strategy.get("matrix")
     assert isinstance(matrix, dict), "ci.yml:build-test must declare a matrix"
@@ -113,10 +121,50 @@ def test_one_job_executes_the_workspace_suite() -> None:
     )
 
 
-def test_linux_coverage_is_the_only_linux_test_execution() -> None:
+def test_nested_fixtures_share_the_coverage_environment(
+    build_test_steps: list[dict[str, object]],
+) -> None:
+    """All lanes must preserve the prepared graph through llvm-cov cleanup."""
+    prepare = _step_index(
+        build_test_steps, "Prepare nested Cargo fixtures for coverage"
+    )
+    installer = _step_index(
+        build_test_steps, "Install cargo-llvm-cov for fixture preparation"
+    )
+    assert installer < prepare, "install the coverage driver before fixture preparation"
+    warm = build_test_steps[prepare]
+    assert "if" not in warm, "all lanes must prepare fixtures"
+    assert "make prepare-cargo-fixtures" in str(warm["run"]), (
+        "run the shared preparation target"
+    )
+    assert "llvm-cov --no-report" in str(warm["run"]), (
+        "prepare under coverage without reporting"
+    )
+    environment = warm["env"]
+    assert isinstance(environment, dict), "setup needs a coverage environment"
+    outer = environment["CARGO_LLVM_COV_TARGET_DIR"]
+    assert environment["CARGO_TARGET_DIR"] == f"{outer}/nested", (
+        "isolate child builds from workspace cleanup"
+    )
+    for index, step in enumerate(build_test_steps):
+        if not str(step.get("name")).startswith("Test and Measure Coverage"):
+            continue
+        assert prepare < index, "prepare before every coverage run"
+        timed = step["env"]
+        assert isinstance(timed, dict), "coverage must share the setup environment"
+        for key in ("CARGO_TARGET_DIR", "CARGO_LLVM_COV_TARGET_DIR", "RUST_BACKTRACE"):
+            assert timed[key] == environment[key], (
+                "the timed run must reuse the prepared target and settings"
+            )
+
+
+def test_linux_coverage_is_the_only_linux_test_execution(
+    build_test_steps: list[dict[str, object]],
+) -> None:
     """One instrumented run covers the whole workspace and every feature."""
-    steps = _steps(_job("ci.yml", "build-test"))
-    generator = steps[_step_index(steps, "Test and Measure Coverage (Linux)")]
+    generator = build_test_steps[
+        _step_index(build_test_steps, "Test and Measure Coverage (Linux)")
+    ]
     assert generator.get("if") == "${{ runner.os == 'Linux' }}", (
         "the Linux coverage step must own every Linux lane"
     )
@@ -176,23 +224,27 @@ def test_registered_self_hosted_labels_match_the_matrix() -> None:
     )
 
 
-def test_build_matrix_keeps_least_privilege_and_no_retired_provider() -> None:
+def test_build_matrix_keeps_least_privilege_and_no_retired_provider(
+    build_test_job: dict[str, object], build_test_steps: list[dict[str, object]]
+) -> None:
     """Keep the matrix read-only and free of the retired Namespace wiring."""
-    build_test = _job("ci.yml", "build-test")
-    assert build_test.get("permissions") == {"contents": "read"}, (
+    assert build_test_job.get("permissions") == {"contents": "read"}, (
         "ci.yml:build-test must retain contents: read as its only token permission"
     )
-    action_uses = [str(step.get("uses", "")) for step in _steps(build_test)]
+    action_uses = [str(step.get("uses", "")) for step in build_test_steps]
     for retired_prefix in ("namespacelabs/nscloud-setup@", "namespacelabs/"):
         assert not any(uses.startswith(retired_prefix) for uses in action_uses), (
             f"ci.yml:build-test must not reference {retired_prefix}"
         )
 
 
-def test_build_matrix_installs_merman_without_a_source_build() -> None:
+def test_build_matrix_installs_merman_without_a_source_build(
+    build_test_steps: list[dict[str, object]],
+) -> None:
     """Require the pinned prebuilt Merman installation path."""
-    steps = _steps(_job("ci.yml", "build-test"))
-    merman_step = steps[_step_index(steps, "Install prebuilt Merman CLI")]
+    merman_step = build_test_steps[
+        _step_index(build_test_steps, "Install prebuilt Merman CLI")
+    ]
     install_command = str(merman_step.get("run"))
     required_fragments = {
         "dfdc2a978a884aa5a2ad5b85285fb5175cb435e82cf96efa860a550749e09d99",
@@ -211,11 +263,11 @@ def test_build_matrix_installs_merman_without_a_source_build() -> None:
     )
 
 
-def test_whitaker_uses_shared_pinned_installer_action() -> None:
+def test_whitaker_uses_shared_pinned_installer_action(
+    build_test_steps: list[dict[str, object]],
+) -> None:
     """Require the shared action, with the caller owning its cached paths."""
-    build_test = _job("ci.yml", "build-test")
-    steps = _steps(build_test)
-    install_step = steps[_step_index(steps, "Install Whitaker")]
+    install_step = build_test_steps[_step_index(build_test_steps, "Install Whitaker")]
     assert install_step.get("if") == "${{ matrix.tools }}", (
         "ci.yml:Install Whitaker must remain limited to Linux tools lanes"
     )
@@ -230,16 +282,17 @@ def test_whitaker_uses_shared_pinned_installer_action() -> None:
     assert "run" not in install_step, (
         "ci.yml:Install Whitaker must not duplicate the shared installer action"
     )
-    assert not any(step.get("name") == "Expose user-local tools" for step in steps), (
-        "ci.yml must not shadow Cargo-installed tools with an XDG PATH override"
-    )
+    assert not any(
+        step.get("name") == "Expose user-local tools" for step in build_test_steps
+    ), "ci.yml must not shadow Cargo-installed tools with an XDG PATH override"
 
 
-def test_windows_lane_installs_only_the_missing_prerequisite() -> None:
+def test_windows_lane_installs_only_the_missing_prerequisite(
+    build_test_steps: list[dict[str, object]],
+) -> None:
     """GitHub-hosted Windows ships Git, Bash, and Chocolatey, but not Make."""
-    steps = _steps(_job("ci.yml", "build-test"))
-    setup_index = _step_index(steps, "Install GNU Make")
-    setup = steps[setup_index]
+    setup_index = _step_index(build_test_steps, "Install GNU Make")
+    setup = build_test_steps[setup_index]
     assert setup.get("if") == "${{ runner.os == 'Windows' }}", (
         "the GNU Make prerequisite must not run on Linux"
     )
@@ -252,7 +305,7 @@ def test_windows_lane_installs_only_the_missing_prerequisite() -> None:
         assert redundant_probe not in script, (
             f"the GitHub-hosted Windows image already provides {redundant_probe!r}"
         )
-    assert setup_index < _step_index(steps, "Checkout"), (
+    assert setup_index < _step_index(build_test_steps, "Checkout"), (
         "GNU Make must be ready before repository code runs"
     )
 

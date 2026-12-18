@@ -496,13 +496,35 @@ jobs:
           rustup toolchain install nightly-2026-08-07 --profile minimal
           make e2e-published-gpui
 
-      # The nested fixture builds run `--locked --offline`, so every package
-      # their lockfiles pin has to be in the cache before the suite starts.
-      # This is the one step in the test route allowed to reach the network.
-      # It runs on every lane, Windows included: without it a lane fails
-      # `feature_rebuild_invalidation` on a package only a fixture resolves.
-      - name: Prefetch fixture dependencies
-        run: make prefetch-fixture-deps
+      # Match the shared coverage action's driver. Its initial cargo clean
+      # removes workspace packages, including the path dependencies used by
+      # fixtures. Keep nested Cargo output under a separate child directory.
+      - name: Install cargo-llvm-cov for fixture preparation
+        uses: leynos/shared-actions/.github/actions/install-tool@6b5cdc2d4c0bb72cafd5a66d24d248ac25827db9
+        with:
+          tool: cargo-llvm-cov
+          version: "0.9.0"
+
+      # Make fetches the fixture locks before starting offline child builds.
+      - name: Prepare nested Cargo fixtures for coverage
+        shell: bash
+        env:
+          CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target/nested
+          RUST_BACKTRACE: '0'
+          VALIDATION_FEATURE: ${{ matrix.features }}
+        run: |
+          set -euo pipefail
+          features=--all-features
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            common="rstest-bdd/diagnostics rstest-bdd-server/test-support"
+            if [[ -n "$VALIDATION_FEATURE" ]]; then
+              features="--no-default-features --features '$common $VALIDATION_FEATURE'"
+            else
+              features="--features '$common rstest-bdd-macros/compile-time-validation'"
+            fi
+          fi
+          make prepare-cargo-fixtures FIXTURE_DRIVER='llvm-cov --no-report' FIXTURE_FEATURES="$features"
 
       # The single Linux execution. `--all-features` subsumes the former
       # strict-validation lane, because `strict-compile-time-validation`
@@ -529,6 +551,8 @@ jobs:
           # debuginfo, so a backtrace would otherwise appear here and not on
           # the Windows lanes.
           RUST_BACKTRACE: '0'
+          CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target/nested
         with:
           cache-provider: external
           output-path: coverage.xml
@@ -564,6 +588,8 @@ jobs:
           RUN_RUST_CARGO_WAIT_TIMEOUT: '6600'
           # Match the Linux lane so stderr snapshots stay deterministic.
           RUST_BACKTRACE: '0'
+          CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target/nested
         with:
           cache-provider: external
           output-path: coverage.xml
@@ -587,6 +613,8 @@ jobs:
           RUN_RUST_CARGO_WAIT_TIMEOUT: '6600'
           # Match the Linux lane so stderr snapshots stay deterministic.
           RUST_BACKTRACE: '0'
+          CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/llvm-cov-target/nested
         with:
           cache-provider: external
           output-path: coverage.xml

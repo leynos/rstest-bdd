@@ -15,6 +15,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use cap_std::{ambient_authority, fs::Dir};
+
 use super::{fixtures, process};
 use crate::documentation_examples::documented_example;
 
@@ -47,10 +49,17 @@ const ADDED_FILE_NAME: &str = "zzz_added.feature";
 /// `zzz_added` plus the sanitized scenario title).
 const ADDED_TEST_NAME: &str = "zzz_added_the_added_scenario";
 
-fn run_addition_experiment() -> AdditionOutcome {
+/// Restore the same documented baseline for preparation and the timed test.
+pub(super) fn stage_addition() -> Result<(), String> {
     fixtures::ensure_addition_fixture_copied();
     reset_added_file();
-    if let Err(err) = write_build_script_from_docs() {
+    let scratch = Dir::open_ambient_dir(fixtures::scratch_addition_dir(), ambient_authority())
+        .map_err(|err| format!("cannot open the addition fixture: {err}"))?;
+    write_build_script_from_docs(&scratch)
+}
+
+fn run_addition_experiment() -> AdditionOutcome {
+    if let Err(err) = stage_addition() {
         return AdditionOutcome {
             baseline_error: Some(err),
             baseline_output: String::new(),
@@ -131,7 +140,7 @@ fn run_cargo(env: &process::ChildEnv, args: &[&str]) -> Result<process::Captured
 /// The example is the single source of truth: if the recipe in
 /// `docs/users-guide.md` stops working, this extraction fails (or the
 /// executed recipe fails the behavioural test).
-fn write_build_script_from_docs() -> Result<(), String> {
+fn write_build_script_from_docs(scratch: &Dir) -> Result<(), String> {
     let example = documented_example("scenarios-build-script")
         .map_err(|err| format!("cannot load the documented build-script recipe: {err}"))?;
     if example.language.as_str() != "rust" {
@@ -140,9 +149,16 @@ fn write_build_script_from_docs() -> Result<(), String> {
             example.language.as_str()
         ));
     }
-    let build_rs = fixtures::scratch_addition_dir().join("build.rs");
-    std::fs::write(&build_rs, example.body)
-        .map_err(|err| format!("cannot write {}: {err}", build_rs.display()))
+    // A write invalidates Cargo's prepared build script even if the bytes match.
+    if scratch
+        .read_to_string("build.rs")
+        .is_ok_and(|body| body == example.body)
+    {
+        return Ok(());
+    }
+    scratch
+        .write("build.rs", example.body)
+        .map_err(|err| format!("cannot write the addition fixture build.rs: {err}"))
 }
 
 /// Verify that the copied manifest and lockfile are consistent before its
@@ -198,3 +214,46 @@ fn add_new_feature_file() -> Result<(), String> {
     file.set_modified(future)
         .map_err(|err| format!("cannot set future mtime on {}: {err}", path.display()))
 } // `file` is dropped here, before the next `cargo test` reads the marker.
+
+#[cfg(test)]
+mod tests {
+    //! Check the staged recipe without disturbing a running rebuild experiment.
+
+    use std::time::{Duration, SystemTime};
+
+    use cap_std::{ambient_authority, fs::Dir};
+    use rstest::rstest;
+
+    use super::{documented_example, write_build_script_from_docs};
+
+    #[rstest]
+    #[case::unchanged(true)]
+    #[case::stale(false)]
+    fn stage_documented_script(#[case] matches_recipe: bool) -> eyre::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let scratch = Dir::open_ambient_dir(temp.path(), ambient_authority())?;
+        let recipe = documented_example("scenarios-build-script")?.body;
+        let initial = if matches_recipe {
+            recipe.as_str()
+        } else {
+            "stale"
+        };
+        scratch.write("build.rs", initial)?;
+        // Backdate the file so even a coarse filesystem detects an unnecessary write.
+        let file = scratch
+            .open_with("build.rs", cap_std::fs::OpenOptions::new().write(true))?
+            .into_std();
+        file.set_modified(SystemTime::now() - Duration::from_secs(3600))?;
+        drop(file);
+        let before = scratch.metadata("build.rs")?.modified()?;
+
+        write_build_script_from_docs(&scratch).map_err(eyre::Report::msg)?;
+
+        assert_eq!(scratch.read_to_string("build.rs")?, recipe);
+        assert_eq!(
+            scratch.metadata("build.rs")?.modified()? == before,
+            matches_recipe
+        );
+        Ok(())
+    }
+}
