@@ -6,10 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: IN PROGRESS — implementation and review repairs complete; the
-compile-pass trybuild fixture is committed in `0806e9037`, the final
-remediation adds the `AttributeSelection` developer-guide entry and property
-tests for the normalizers, and the hosted lanes for the latest candidate and
-merge remain.
+compile-pass trybuild fixture is committed in `0806e9037`, the follow-up
+remediation adds the `AttributeSelection` developer-guide entry, normalizer
+property tests, and the revised D8 scope accounting, and hosted lanes for the
+latest candidate and merge remain.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -124,6 +124,18 @@ documentation budget carries proportional contingency.
   enforced `documentation_examples` regions.
 
 ## Progress
+
+- [x] (2026-12-18 05:20Z) Reconciled D8 with the current candidate: recomputed
+  the diff from `af6715013` at head `5af178328` (72 non-ExecPlan files, 1,660
+  net Rust/test lines, 405 net Markdown lines, 8 `.stderr` fixtures, 3
+  `.feature` fixtures, and one comment-only `Cargo.toml` edit), kept the
+  45-file/1,065-line figures as the historical `75ea64c` measurement, and
+  recorded the coverage that accounts for the increase plus the explicit
+  escalation disposition. CodeRabbit's reassessment resolved the Developer
+  Documentation, Testing (Property / Proof), and Out of Scope Changes rows and
+  identified this D8 reconciliation as the remaining approval item.
+  `make check-fmt` and `make markdownlint` passed on this edit; next, commit
+  and push, then confirm the hosted CI result on the new head.
 
 - [x] (2026-12-18 04:58Z) Reconciled the CodeRabbit follow-up: corrected the
   `scenario_allows_skip` description (shared by ordinary and callable
@@ -520,15 +532,30 @@ confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
   call fails if callable emission regresses; the token tests make the attribute
   property explicit even if a future rustdoc makes test items callable.
   Date/Author: 2026-12-08, agent.
-- D8. Decision: accept the measured overrun of two size tolerances and continue.
-  Rationale: the final diff changes 45 non-ExecPlan files (limit 40) and adds
-  1,065 net lines of Rust and test code (limit 900), while documentation adds
-  210 net lines (limit 500) and configuration and dependencies are unchanged.
-  The overrun is driven by the repository's required unit, compile-fail,
-  server, doctest, and ADR coverage for the approved issue plan; the ExecPlan
-  file itself is excluded from these counts. Date/Author: 2026-12-17, agent,
-  recorded after the CodeRabbit ExecPlan assessment asked for the escalation
-  decision to be visible.
+- D8. Decision: accept the measured overrun of two size tolerances and continue,
+  recorded in two parts so the historical and current diffs stay distinct.
+  Historical measurement at head `75ea64c`: the diff from `af6715013` changed
+  45 non-ExecPlan files (limit 40) and added 1,065 net lines of Rust and test
+  code (limit 900), while Markdown under `docs/` (excluding this ExecPlan)
+  added 210 net lines (limit 500) and configuration and dependencies were
+  unchanged. Current measurement at head `5af178328`, over the same base and
+  excluding this ExecPlan: 72 non-ExecPlan files, 52 `.rs` files with 1,962
+  lines added and 302 deleted (1,660 net; limit 900), and 405 net Markdown
+  lines across 8 files (304 in `docs/` across 7 files plus 101 in
+  `crates/rstest-bdd/src/docs/callable_scenario_example.md`; limit 500), with 8
+  `.stderr` fixture files (40 net), 3 `.feature` files (20 net), and one
+  comment-only `Cargo.toml` edit (1 net); configuration behaviour and
+  dependencies are unchanged. The increase since `75ea64c` is review-requested
+  coverage, not new scope: the compile-pass fixture and its registration,
+  additional compile-fail cases and the `missing_rstest` callable consumer
+  test, selector parsing extraction to keep `args.rs` under the 400-line module
+  cap, diagnostic anchoring, property tests, and the v0.8.0 migration guide.
+  Date/Author: 2026-12-17, agent, recorded after the CodeRabbit ExecPlan
+  assessment asked for the escalation decision to be visible; updated
+  2026-12-18, agent, after the reconciliation reassessment asked for the
+  current scope and disposition to be recorded. Disposition: accept the revised
+  overrun and continue, as an explicit escalation item for the maintainer's
+  review and merge decision rather than an inference from passing checks.
 
 ## Delivery state
 
