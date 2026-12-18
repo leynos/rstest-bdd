@@ -130,8 +130,10 @@ def _scripts(document: dict[object, object] | None, text: str) -> list[str]:
     return [text]
 
 
-def _step_env_violations(document: dict[object, object]) -> list[str]:
+def _step_env_violations(document: dict[object, object] | None) -> list[str]:
     """Return step-level `env` assignments to the public-API version pin."""
+    if document is None:
+        return []
     jobs = document.get("jobs")
     if not isinstance(jobs, dict):
         return []
@@ -239,6 +241,24 @@ def _line_violation(line: str) -> str | None:
     return _normalize(line)
 
 
+def _script_violations(
+    document: dict[object, object] | None,
+    text: str,
+) -> list[str]:
+    """Return line violations from every script the workflow could run."""
+    return [
+        rendered
+        for script in _scripts(document, text)
+        for line in executable_lines(script)
+        if (rendered := _line_violation(line)) is not None
+    ]
+
+
+def _unique_violations(candidates: list[str]) -> list[str]:
+    """Return *candidates* in order without duplicates."""
+    return list(dict.fromkeys(candidates))
+
+
 def source_build_violations(text: str) -> list[str]:
     """
     Return source-build commands and version overrides not exempted here.
@@ -257,14 +277,7 @@ def source_build_violations(text: str) -> list[str]:
         collapsed.
     """
     document = _decoded_workflow(text)
-    violations: list[str] = []
-    for script in _scripts(document, text):
-        for line in executable_lines(script):
-            rendered = _line_violation(line)
-            if rendered is not None and rendered not in violations:
-                violations.append(rendered)
-    if document is not None:
-        for rendered in _step_env_violations(document):
-            if rendered not in violations:
-                violations.append(rendered)
-    return violations
+    return _unique_violations([
+        *_script_violations(document, text),
+        *_step_env_violations(document),
+    ])

@@ -49,6 +49,25 @@ def _set_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
     monkeypatch.setenv("USERPROFILE", str(home))
 
 
+def _assert_unusable_cache(
+    invocation: PublicApiInvocation,
+    cache: CacheEnvironment,
+    *,
+    match: str,
+) -> None:
+    """Assert target selection and the diff both report the unusable cache."""
+    with pytest.raises(PublishedTargetDirectoryError, match=match):
+        invocation.published_target_dir(cache)
+    with pytest.raises(CommandError) as raised:
+        published_diff(invocation, cache)
+    assert raised.value.outcome == "could not choose a published build directory", (
+        "the command error must name the cache-directory problem"
+    )
+    assert "XDG_CACHE_HOME" in raised.value.stderr, (
+        "the error must name the environment variable that can fix it"
+    )
+
+
 def test_published_diff_separates_feature_selections(tmp_path: Path) -> None:
     """Different feature selections get different directories outside *root*."""
     root = tmp_path / "repository"
@@ -108,17 +127,10 @@ def test_home_cache_inside_workspace_is_rejected(tmp_path: Path) -> None:
     """A home cache inside the workspace is not silently accepted."""
     root = tmp_path / "repository"
     root.mkdir()
-    cache = _cache(home=root / "home")
-    invocation = _invocation(root)
-    with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
-        invocation.published_target_dir(cache)
-    with pytest.raises(CommandError) as raised:
-        published_diff(invocation, cache)
-    assert raised.value.outcome == "could not choose a published build directory", (
-        "the command error must name the cache-directory problem"
-    )
-    assert "XDG_CACHE_HOME" in raised.value.stderr, (
-        "the error must name the environment variable that can fix it"
+    _assert_unusable_cache(
+        _invocation(root),
+        _cache(home=root / "home"),
+        match="outside the workspace",
     )
 
 
@@ -178,17 +190,10 @@ def test_unavailable_home_reports_a_cache_directory_failure(
     """An unavailable home directory becomes a named gate failure, not a crash."""
     root = tmp_path / "repository"
     root.mkdir()
-    cache = _cache(home=None)
-    invocation = _invocation(root)
-    with pytest.raises(PublishedTargetDirectoryError, match="home directory is"):
-        invocation.published_target_dir(cache)
-    with pytest.raises(CommandError) as raised:
-        published_diff(invocation, cache)
-    assert raised.value.outcome == "could not choose a published build directory", (
-        "an unavailable home must map to the cache-directory outcome"
-    )
-    assert "XDG_CACHE_HOME" in raised.value.stderr, (
-        "the failure must tell the operator to set XDG_CACHE_HOME"
+    _assert_unusable_cache(
+        _invocation(root),
+        _cache(home=None),
+        match="home directory is",
     )
 
 

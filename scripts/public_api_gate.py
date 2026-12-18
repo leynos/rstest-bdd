@@ -31,6 +31,7 @@ Exit statuses
     reported as an unrecorded decision.
 """
 
+import functools
 import typing as typ
 
 from public_api_inputs import fetch_published_comparison, generate_listing
@@ -302,6 +303,17 @@ def _combine(outcomes: list[GateOutcome]) -> GateOutcome:
     return GateOutcome(exit_code, reports)
 
 
+def _for_each_surface(
+    invocations: tuple[PublicApiInvocation, ...],
+    run_one: cabc.Callable[[PublicApiInvocation, Path], GateOutcome],
+) -> GateOutcome:
+    """Run *run_one* for every configured surface and combine the outcomes."""
+    return _combine([
+        run_one(invocation, invocation.configuration.recorded_path(invocation.root))
+        for invocation in invocations
+    ])
+
+
 def record_gates(
     invocations: tuple[PublicApiInvocation, ...],
     *,
@@ -322,14 +334,10 @@ def record_gates(
     GateOutcome
         The combined exit status and reports.
     """
-    return _combine([
-        record_surface(
-            invocation,
-            invocation.configuration.recorded_path(invocation.root),
-            tool_version=tool_version,
-        )
-        for invocation in invocations
-    ])
+    return _for_each_surface(
+        invocations,
+        functools.partial(record_surface, tool_version=tool_version),
+    )
 
 
 def check_gates(
@@ -355,12 +363,15 @@ def check_gates(
     GateOutcome
         The combined exit status and reports.
     """
-    return _combine([
-        check_surface(
-            invocation,
-            invocation.configuration.recorded_path(invocation.root),
-            tool_version=tool_version,
-            cache=cache,
+    outcomes: list[GateOutcome] = []
+    for invocation in invocations:
+        recorded_path = invocation.configuration.recorded_path(invocation.root)
+        outcomes.append(
+            check_surface(
+                invocation,
+                recorded_path,
+                tool_version=tool_version,
+                cache=cache,
+            )
         )
-        for invocation in invocations
-    ])
+    return _combine(outcomes)
