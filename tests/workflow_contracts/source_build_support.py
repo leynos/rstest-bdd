@@ -142,10 +142,13 @@ def executable_lines(script: str) -> list[str]:
     for raw in script.splitlines():
         if not pending and raw.lstrip().startswith("#"):
             continue
-        text = raw if not pending else f"{pending} {raw.strip()}"
+        # A backslash-newline is removed by the shell before tokenization:
+        # joining must not insert a space or discard the next line's leading
+        # whitespace, or a token split across a continuation changes shape.
+        text = raw if not pending else f"{pending}{raw}"
         pending = ""
-        if text.rstrip().endswith("\\"):
-            pending = text.rstrip()[:-1]
+        if text.endswith("\\"):
+            pending = text[:-1]
             continue
         if text.strip():
             lines.append(text)

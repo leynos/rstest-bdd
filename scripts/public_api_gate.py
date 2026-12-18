@@ -17,11 +17,14 @@ Exit statuses
 0
     The surface matches the recording and the published comparison ran.
 1
-    The surface differs from the recording: an unrecorded API decision.
+    The surface differs from the recording and every published comparison
+    succeeded: an unrecorded API decision.
 2
-    The gate could not run: bad configuration, wrong tool version, a missing
-    recording, an empty listing, or a failed listing or registry-backed
-    published diff.
+    The gate could not run: bad configuration, a wrong tool version, a
+    missing recording, an empty listing, a failed listing, or a failed
+    published comparison. A surface difference together with a failed
+    published comparison also exits 2, so a registry or tool failure is never
+    reported as an unrecorded decision.
 """
 
 import typing as typ
@@ -259,8 +262,13 @@ def _generate(
             ),
         )) from error
     except CommandError as error:
+        headline = (
+            "could not run cargo-public-api; is the pinned tool installed?"
+            if error.outcome == "could not be started"
+            else f"could not run cargo-public-api: {error.outcome}"
+        )
         raise GenerationError((
-            "could not run cargo-public-api; is the pinned tool installed?",
+            headline,
             error.command,
             error.stderr or "(no standard error)",
         )) from error

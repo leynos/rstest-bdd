@@ -67,21 +67,28 @@ class PublishedComparison:
     def failure_headline(self, package: str, baseline: str) -> str:
         """Name the failure without implying the wrong cause.
 
-        Only a failed command may be a registry or toolchain problem, so only
-        that cause mentions the offline override. A parse failure names the
+        Only a command that failed with a non-zero exit may be a registry or
+        toolchain problem, so only that cause mentions the offline override.
+        A timeout, a start failure, a surviving process tree, or an unusable
+        cache directory names its own outcome; a parse failure names the
         comparison it could not read.
 
         Returns
         -------
         str
-            The headline naming the failure and, for a command failure, the
-            offline override.
+            The headline naming the failure and, for a non-zero command exit,
+            the offline override.
         """
-        if self.error is not None:
+        if self.error is not None and self.error.outcome.startswith("failed with exit"):
             return (
                 f"could not diff {package} against published {baseline};"
                 " the gate needs registry access and sets"
                 " CARGO_NET_OFFLINE=false for this command:"
+            )
+        if self.error is not None:
+            return (
+                f"could not diff {package} against published {baseline}:"
+                f" {self.error.outcome}:"
             )
         return (
             f"could not read the published comparison for"

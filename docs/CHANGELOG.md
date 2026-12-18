@@ -19,9 +19,9 @@
   `tools/public-api/*.api` recording, and reports the delta against the last
   published release. This guards the prelude's additive re-exports, which
   `cargo-semver-checks` treats as minor even though they can break glob
-  importers; the definitions the facade re-exports with `#[doc(inline)]`,
-  which its own recording would otherwise hide; and the re-exported
-  `StepKeyword` variants. See ADR-0040.
+  importers; the definitions the facade re-exports with `#[doc(inline)]`, which
+  its own recording would otherwise hide; and the re-exported `StepKeyword`
+  variants. See ADR-0040.
 
 - The recorded `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was
   refreshed after the typed data table set entered the prelude. The recording

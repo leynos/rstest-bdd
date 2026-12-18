@@ -9,8 +9,19 @@ from pathlib import Path
 
 import pytest
 from public_api_cargo_stand_in import write_cargo_stand_in
-from public_api_commands import PublicApiInvocation
-from public_api_configuration import ConfigurationError, GateConfiguration
+from public_api_commands import (
+    CommandError,
+    PublicApiInvocation,
+    ToolVersionError,
+    check_tool_version,
+    current_listing,
+    published_diff,
+)
+from public_api_configuration import (
+    ConfigurationError,
+    GateConfiguration,
+    read_configuration,
+)
 
 
 def _invocation(
@@ -64,8 +75,6 @@ def test_no_features_emits_no_feature_flag() -> None:
 )
 def test_invalid_version_is_rejected(tmp_path: Path, version: str) -> None:
     """Malformed or non-ASCII-digit SemVer is refused before Cargo sees it."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "gate.toml"
     config.write_text(
         f'package = "rstest-bdd"\npublished-version = "{version}"\n', encoding="utf-8"
@@ -74,81 +83,43 @@ def test_invalid_version_is_rejected(tmp_path: Path, version: str) -> None:
         read_configuration(config)
 
 
-def test_nul_in_package_or_feature_is_rejected(tmp_path: Path) -> None:
-    """A NUL byte is a configuration error, not a ValueError from Popen."""
-    from public_api_configuration import read_configuration
-
-    for body in (
+@pytest.mark.parametrize(
+    "body",
+    [
         'package = "rstest-bdd\\u0000"\npublished-version = "0.6.0"\n',
         (
             'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
             'features = ["a\\u0000b"]\n'
         ),
-    ):
-        config = tmp_path / "gate.toml"
-        config.write_text(body, encoding="utf-8")
-        with pytest.raises(ConfigurationError, match="NUL"):
-            read_configuration(config)
+    ],
+    ids=["package", "feature"],
+)
+def test_nul_in_package_or_feature_is_rejected(tmp_path: Path, body: str) -> None:
+    """A NUL byte is a configuration error, not a ValueError from Popen."""
+    config = tmp_path / "gate.toml"
+    config.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="NUL"):
+        read_configuration(config)
 
 
-def test_joined_feature_entries_are_rejected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "entry",
+    ['"diagnostics,test-support"', '"diagnostics test-support"'],
+    ids=["comma", "space"],
+)
+def test_joined_feature_entries_are_rejected(tmp_path: Path, entry: str) -> None:
     """One feature per entry: a joined comma or space is refused."""
-    from public_api_configuration import read_configuration
-
-    for entry in ('"diagnostics,test-support"', '"diagnostics test-support"'):
-        config = tmp_path / "gate.toml"
-        config.write_text(
-            'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
-            f"features = [{entry}]\n",
-            encoding="utf-8",
-        )
-        with pytest.raises(ConfigurationError, match="one feature"):
-            read_configuration(config)
-
-
-def test_published_diff_isolates_its_build_directory_by_selection(
-    tmp_path: Path,
-) -> None:
-    """Different feature selections get different published build directories."""
-    root = tmp_path / "repository"
-    plain = PublicApiInvocation(
-        root=root,
-        cargo="cargo",
-        toolchain="nightly-test",
-        configuration=GateConfiguration(
-            package="rstest-bdd", published_version="0.6.0"
-        ),
+    config = tmp_path / "gate.toml"
+    config.write_text(
+        f'package = "rstest-bdd"\npublished-version = "0.6.0"\nfeatures = [{entry}]\n',
+        encoding="utf-8",
     )
-    selected = PublicApiInvocation(
-        root=root,
-        cargo="cargo",
-        toolchain="nightly-test",
-        configuration=GateConfiguration(
-            package="rstest-bdd",
-            published_version="0.6.0",
-            all_features=False,
-            features=("diagnostics",),
-        ),
-    )
-    first = plain.diff_argv()
-    second = selected.diff_argv()
-    index = first.index("--target-dir")
-    first_dir = Path(first[index + 1])
-    assert first_dir != Path(second[second.index("--target-dir") + 1]), (
-        "a different feature selection must not share a published build directory"
-    )
-    assert not first_dir.is_relative_to(root), (
-        "the published build root must stay outside the workspace"
-    )
-    assert first.index("--target-dir") < first.index("diff"), (
-        "the target directory is a global option of the tool"
-    )
+    with pytest.raises(ConfigurationError, match="one feature"):
+        read_configuration(config)
 
 
 def test_valid_prerelease_version_is_accepted(tmp_path: Path) -> None:
     """A dotted pre-release and build metadata are accepted."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "gate.toml"
     config.write_text(
         'package = "rstest-bdd"\npublished-version = "0.6.0-rc.1+build.5"\n',
@@ -225,8 +196,6 @@ def test_configuration_validation_errors(
     tmp_path: Path, body: str, needle: str
 ) -> None:
     """Every invalid configuration shape raises with a naming message."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "gate.toml"
     config.write_text(body, encoding="utf-8")
     with pytest.raises(ConfigurationError, match=needle):
@@ -235,8 +204,6 @@ def test_configuration_validation_errors(
 
 def test_missing_configuration_reports_the_path(tmp_path: Path) -> None:
     """A missing file names the path and the remedy."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "absent.toml"
     with pytest.raises(ConfigurationError, match="gate configuration is missing"):
         read_configuration(config)
@@ -244,8 +211,6 @@ def test_missing_configuration_reports_the_path(tmp_path: Path) -> None:
 
 def test_invalid_toml_reports_a_parse_error(tmp_path: Path) -> None:
     """Malformed TOML reports a parse error, not a crash."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "gate.toml"
     config.write_text("not = [valid\n", encoding="utf-8")
     with pytest.raises(ConfigurationError, match="invalid TOML"):
@@ -266,8 +231,6 @@ def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
 
 def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
     """A matching version passes; a different one raises ToolVersionError."""
-    from public_api_commands import ToolVersionError, check_tool_version
-
     cargo = write_cargo_stand_in(tmp_path, 'print("cargo-public-api 0.53.0")\n')
     invocation = _invocation_for(cargo, tmp_path)
     check_tool_version(invocation, "0.53.0")
@@ -277,8 +240,6 @@ def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
 
 def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> None:
     """The listing and diff wrappers return the tool's standard output."""
-    from public_api_commands import current_listing, published_diff
-
     cargo = write_cargo_stand_in(
         tmp_path, "import sys\nprint(' '.join(sys.argv[1:]))\n"
     )
@@ -289,8 +250,6 @@ def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> Non
 
 def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None:
     """A non-zero exit raises CommandError carrying the status and stderr."""
-    from public_api_commands import CommandError, current_listing
-
     cargo = write_cargo_stand_in(
         tmp_path,
         "import sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n",
@@ -307,8 +266,6 @@ def test_an_unstartable_command_raises_command_error_without_status(
     tmp_path: Path,
 ) -> None:
     """A missing executable raises CommandError with no status."""
-    from public_api_commands import CommandError, current_listing
-
     invocation = _invocation_for(tmp_path / "no-such-cargo", tmp_path)
     with pytest.raises(CommandError) as raised:
         current_listing(invocation)
@@ -320,8 +277,6 @@ def test_an_unstartable_command_raises_command_error_without_status(
 
 def test_non_utf8_configuration_is_rejected(tmp_path: Path) -> None:
     """A configuration file that is not UTF-8 is a named configuration error."""
-    from public_api_configuration import read_configuration
-
     config = tmp_path / "gate.toml"
     config.write_bytes(b'package = "p"\npublished-version = "\xff\xfe"\n')
     with pytest.raises(ConfigurationError, match="not UTF-8"):
@@ -330,8 +285,6 @@ def test_non_utf8_configuration_is_rejected(tmp_path: Path) -> None:
 
 def test_a_directory_as_configuration_is_rejected(tmp_path: Path) -> None:
     """A path that is a directory, not a file, is a named configuration error."""
-    from public_api_configuration import read_configuration
-
     directory = tmp_path / "gate.toml"
     directory.mkdir()
     with pytest.raises(ConfigurationError, match="could not be read"):

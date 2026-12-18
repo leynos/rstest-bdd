@@ -71,6 +71,9 @@ def test_run_raises_on_a_non_zero_exit(tmp_path: Path) -> None:
     with _patch_run_bounded(fake), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode == 7, "the exit status is preserved"
+    assert raised.value.outcome == "failed with exit 7", (
+        "the outcome must name the exit status"
+    )
     assert "bad" in raised.value.stderr, "the stderr is preserved"
 
 
@@ -85,6 +88,9 @@ def test_run_raises_on_a_start_failure(tmp_path: Path) -> None:
     with _patch_run_bounded(boom), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a start failure has no status"
+    assert raised.value.outcome == "could not be started", (
+        "the outcome must name the start failure"
+    )
     assert "could not be started" in str(raised.value), "the message says so"
 
 
@@ -98,6 +104,7 @@ def test_run_maps_a_timeout_to_the_gate_error(tmp_path: Path) -> None:
     with _patch_run_bounded(slow), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a timeout has no exit status"
+    assert raised.value.outcome == "timed out", "the outcome names the timeout"
     assert "timed out" in raised.value.stderr, "the message names the timeout"
     assert "terminated" in raised.value.stderr, "it says the tree was ended"
 
@@ -113,4 +120,7 @@ def test_run_maps_a_survived_tree_to_the_gate_error(tmp_path: Path) -> None:
     with _patch_run_bounded(stuck), pytest.raises(CommandError) as raised:
         current_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a survived tree has no exit status"
+    assert raised.value.outcome == "timed out and left a surviving process tree", (
+        "the outcome must name the surviving tree rather than a bare timeout"
+    )
     assert "could not be confirmed gone" in raised.value.stderr, "the message says so"

@@ -142,14 +142,15 @@ the recording; that refresh is itself a reviewed change.
 `rstest-bdd-patterns` in `patterns.toml`. All are checked, and any difference
 fails the run. The script, `scripts/check_public_api.py`, exits `0` when every
 recording matches and each published comparison ran, `1` when any surface
-differs from its recording, and `2` when the gate could not run: bad
-configuration, a mismatched tool version, an empty listing, or a failed listing
-or registry-backed published diff. GNU Make does not preserve a recipe's
-status, so `make public-api` itself exits `2` for either a `1` or a `2` from
-the script; a caller that needs the distinction runs the script directly. A
-difference prints a unified diff and names `make update-public-api`; prelude
-additions carry the glob-import warning and the changelog requirement from the
-admission bar.
+differs from its recording and every published comparison succeeded, and `2`
+when the gate could not run: bad configuration, a mismatched tool version, an
+empty listing, a failed listing, or a failed published comparison. A surface
+difference together with a failed published comparison therefore exits `2`,
+never `1`. GNU Make does not preserve a recipe's status, so `make public-api`
+itself exits `2` for either a `1` or a `2` from the script; a caller that needs
+the distinction runs the script directly. A difference prints a unified diff
+and names `make update-public-api`; prelude additions carry the glob-import
+warning and the changelog requirement from the admission bar.
 
 ### Recording a decision
 

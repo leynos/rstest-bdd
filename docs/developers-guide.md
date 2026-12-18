@@ -1085,25 +1085,37 @@ repeated in CI; the toolchain is the same nightly the repository installs for
 rustfmt. The gate refuses to run when the installed tool's version differs from
 the pin, so a tool upgrade cannot silently rewrite the surface. The published
 comparison needs registry access; the Python gate sets
-`CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only.
+`CARGO_NET_OFFLINE=false` for its own `cargo public-api` children only. Its
+published comparison writes to a selection-keyed target directory outside the
+workspace: an absolute `XDG_CACHE_HOME` outside the workspace is used when
+present, otherwise the user's home cache is used, and a relative or
+in-workspace candidate is ignored. If neither yields an absolute cache root
+outside the workspace, the gate reports an actionable error and exits `2`
+rather than handing Cargo an in-workspace build root.
 
 Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
 seconds by default, overridden by `--timeout`, which must be a positive finite
-number). When the bound expires or the gate is interrupted, the child's whole
-process tree is ended before the error or interrupt is reported. On POSIX the
-child starts in a process group of its own and that group is signalled. On
-Windows the child starts suspended inside a Job Object created with
-`KILL_ON_JOB_CLOSE`, joins the job before it can run, and is resumed only after
-the assignment succeeds; termination clears breakaway rights, sets a zero
-active-process limit, terminates every member, and waits boundedly for each
-member and each captured pipe reader. A tree, member, or reader that cannot be
-confirmed gone within the deadline is reported as a gate error rather than
-waited for, and closing a captured pipe from the Windows side is avoided while
-a reader thread may still be blocked on it.
+number no greater than `MAX_CHILD_TIMEOUT_SECONDS` (86,400 seconds, one day)).
+A larger finite value would overflow the platform wait before any deadline
+could be established, so it is rejected before a child starts. When the bound
+expires or the gate is interrupted, the child's whole process tree is ended
+before the error or interrupt is reported. On POSIX the child starts in a
+process group of its own and that group is signalled. On Windows the child
+starts suspended inside a Job Object created with `KILL_ON_JOB_CLOSE`, joins
+the job before it can run, and is resumed only after the assignment succeeds;
+termination clears breakaway rights, sets a zero active-process limit,
+terminates every member, and waits boundedly for each member and each captured
+pipe reader. A tree, member, or reader that cannot be confirmed gone within the
+deadline is reported as a gate error rather than waited for, and closing a
+captured pipe from the Windows side is avoided while a reader thread may still
+be blocked on it.
 
 A difference from the recording makes the script exit `1` and prints a unified
-diff; the reported delta against the published release does not itself make the
-script fail. A deliberate change is recorded in the same pull request with
+diff when every published comparison succeeded; the reported delta against the
+published release does not itself make the script fail. A failed published
+comparison raises the exit to `2` even when the recording also differs, so a
+registry, timeout, or cache failure is never reported as an unrecorded API
+decision. A deliberate change is recorded in the same pull request with
 `make update-public-api`; the recording diff is the decision. An addition to
 `rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
 disambiguation for glob importers. The script exits `2` when it cannot run: bad
@@ -1119,11 +1131,12 @@ build, the pinned tool binary, and registry access. CI runs it in the hosted
 contract, exit statuses, and release-time baseline bump are documented in
 [`tools/public-api/README.md`](../tools/public-api/README.md).
 
-The gate's Python modules split by responsibility. `public_api_bounded` runs
-one fixed child under a finite, positive wall-clock bound and ends its process
-tree on timeout or interruption. On Windows that tree is owned through a Job
-Object by `public_api_windows`, whose closing and drain rules run against the
-kernel32 bindings in `public_api_win32` and the Win32 constants and ctypes
+The gate's Python modules split by responsibility. `public_api_timeout` owns
+the child's wall-clock bound constants and validation. `public_api_bounded`
+runs one fixed child under a finite, positive wall-clock bound and ends its
+process tree on timeout or interruption. On Windows that tree is owned through
+a Job Object by `public_api_windows`, whose closing and drain rules run against
+the kernel32 bindings in `public_api_win32` and the Win32 constants and ctypes
 layouts in `public_api_win32_types`. `public_api_commands` builds the argv and
 owns the command boundary, including the pinned tool-version check and the
 `CARGO_NET_OFFLINE=false` override for its own children.
@@ -1154,6 +1167,10 @@ dispatch, job deadline, reader wait, and abandonment rules, and
 `scripts/tests/test_public_api_win32.py`, `test_public_api_windows.py`, and
 `test_public_api_windows_start.py` drive the kernel32 bindings and Job Object
 lifecycle against stand-ins on every platform.
+`scripts/tests/test_public_api_cache.py` controls the cache environment to
+check the published build directory stays outside the workspace, and
+`scripts/tests/test_public_api_cargo_stand_in.py` pins both launcher formats
+and runs the stand-in from a directory holding shell-expansion characters.
 `scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
 process groups: a timed-out or interrupted run ends the whole tree, including a
 descendant holding the captured pipes open, and a tree that cannot be confirmed
@@ -3116,7 +3133,7 @@ Any other `cargo install` line in any workflow fails
 `source_build_support_test` pins that the approved line is exempt while a
 changed version, extra arguments, a different toolchain, a wrapper, or an
 environment prefix cannot hide an install. The decision is recorded in
-[ADR-0039](adrs/adr-0039-public-api-surface-gate.md).
+[ADR-0040](adrs/adr-0040-public-api-surface-gate.md).
 
 ## Mutation-testing workflow contract tests
 

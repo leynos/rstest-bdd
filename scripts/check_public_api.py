@@ -22,12 +22,10 @@ the entry point without instrumenting Cyclopts in the coverage measurement.
 """
 
 import dataclasses
-import math
 import sys
 import typing as typ
 from pathlib import Path
 
-from public_api_bounded import CHILD_TIMEOUT_SECONDS
 from public_api_commands import (
     CONFIGURATION_PATH,
     CONFIGURATION_PATHS,
@@ -36,6 +34,11 @@ from public_api_commands import (
 from public_api_configuration import ConfigurationError, read_configuration
 from public_api_gate import run_gates
 from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
+from public_api_timeout import (
+    CHILD_TIMEOUT_SECONDS,
+    MAX_CHILD_TIMEOUT_SECONDS,
+    timeout_error,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -86,25 +89,6 @@ class GateOptions:
 DEFAULT_OPTIONS = GateOptions()
 
 
-def _timeout_error(timeout: float) -> str | None:
-    """Return why *timeout* cannot bound a child, or ``None`` when it can.
-
-    ``float("inf")`` and NaN are accepted by the option parser, but a selector
-    cannot wait for them: the wait raises ``OverflowError`` or ``ValueError``
-    instead of ``TimeoutExpired``, leaving a live child with no deadline.
-    Every bound the gate runs under must be a finite, positive number of
-    seconds.
-
-    Returns
-    -------
-    str | None
-        A diagnostic naming the unusable bound, or ``None`` when it is usable.
-    """
-    if not math.isfinite(timeout) or timeout <= 0:
-        return f"timeout must be a positive finite number of seconds, not {timeout!r}"
-    return None
-
-
 def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     """
     Check or record the `rstest-bdd` public API.
@@ -119,7 +103,7 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     int
         The gate's exit status.
     """
-    invalid_timeout = _timeout_error(options.timeout)
+    invalid_timeout = timeout_error(options.timeout)
     if invalid_timeout is not None:
         print(invalid_timeout, file=sys.stderr)
         return EXIT_GATE_ERROR
@@ -166,8 +150,11 @@ _HELP = {
     "cargo": "Cargo executable used to dispatch the tool.",
     "toolchain": "Rust toolchain that supplies rustdoc JSON.",
     "update": "Record the generated surface instead of checking it.",
-    "timeout": "Wall-clock bound in seconds for each cargo-public-api child;"
-    " a positive finite number.",
+    "timeout": (
+        "Wall-clock bound in seconds for each cargo-public-api child;"
+        " a positive finite number no greater than"
+        f" {MAX_CHILD_TIMEOUT_SECONDS:g}."
+    ),
 }
 
 

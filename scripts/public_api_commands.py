@@ -7,9 +7,8 @@ of the working tree, and a diff against the last published release. This module
 owns that process boundary, including the one environment override the gate
 needs and the wall-clock bound each child runs under, and turns a non-zero exit
 or a timeout into an error carrying the tail of standard error. The comparison
-itself lives in :mod:`public_api_surface`, the bounded execution in
-:mod:`public_api_bounded`, and the command-line entry point in
-:mod:`check_public_api`.
+lives in :mod:`public_api_surface`, bounded execution in
+:mod:`public_api_bounded`, and the entry point in :mod:`check_public_api`.
 
 The repository's Cargo configuration sets `CARGO_NET_OFFLINE` for every process
 a test starts. The published-release diff is the one check that must download a
@@ -25,7 +24,8 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed arg
 import typing as typ
 from pathlib import Path
 
-from public_api_bounded import CHILD_TIMEOUT_SECONDS, TreeSurvivedError, run_bounded
+from public_api_bounded import TreeSurvivedError, run_bounded
+from public_api_timeout import CHILD_TIMEOUT_SECONDS
 
 if typ.TYPE_CHECKING:
     from public_api_configuration import GateConfiguration
@@ -96,6 +96,46 @@ class PublicApiInvocation:
         """Return the argv that reports the installed tool version."""
         return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
 
+    def _cache_base(self) -> Path:
+        """Return a cache root guaranteed to be outside this workspace.
+
+        An XDG root is used only when absolute and outside the workspace; a
+        relative or in-workspace value would make the downloader manifest
+        unpredictable or an unlisted member. The home cache is the validated
+        fallback because home can sit inside the workspace.
+
+        Returns
+        -------
+        Path
+            An absolute cache root outside the workspace.
+
+        Raises
+        ------
+        PublishedTargetDirectoryError
+            If no cache root outside the workspace can be determined.
+        """
+        workspace = self.root.resolve()
+        xdg = os.environ.get("XDG_CACHE_HOME")
+        if xdg:
+            candidate = Path(xdg)
+            if candidate.is_absolute() and not _is_within_workspace(
+                candidate, workspace
+            ):
+                return candidate
+        try:
+            home = Path.home()
+        except RuntimeError as error:
+            detail = f"the home directory is unavailable ({error})"
+            raise PublishedTargetDirectoryError(workspace, detail) from error
+        cache = home / ".cache"
+        if not cache.is_absolute() or _is_within_workspace(cache, workspace):
+            detail = (
+                f"the default cache directory {cache} is not an absolute path"
+                " outside the workspace"
+            )
+            raise PublishedTargetDirectoryError(workspace, detail)
+        return cache
+
     def published_target_dir(self) -> Path:
         """Return this selection's build root for the published comparison.
 
@@ -122,19 +162,50 @@ class PublicApiInvocation:
             *configuration.features,
         ))
         digest = hashlib.sha256(selection.encode("utf-8")).hexdigest()[:16]
-        cache_base = os.environ.get("XDG_CACHE_HOME")
-        cache = Path(cache_base) if cache_base else Path.home() / ".cache"
-        return cache / "rstest-bdd-public-api" / digest
+        return self._cache_base() / "rstest-bdd-public-api" / digest
 
     def diff_argv(self) -> tuple[str, ...]:
-        """Return the argv that diffs against the published release."""
+        """Return the argv that diffs against the published release.
+
+        Returns
+        -------
+        tuple[str, ...]
+            The fixed `cargo public-api diff` argv for this selection.
+        """
+        base_argv = self.base_argv()
+        try:
+            target = self.published_target_dir()
+        except PublishedTargetDirectoryError as error:
+            failure = CommandError.with_outcome(
+                mode="diff",
+                argv=(*base_argv, "diff", self.configuration.published_version),
+                stderr=str(error),
+                outcome="could not choose a published build directory",
+            )
+            raise failure from error
         return (
-            *self.base_argv(),
+            *base_argv,
             "--target-dir",
-            str(self.published_target_dir()),
+            str(target),
             "diff",
             self.configuration.published_version,
         )
+
+
+class PublishedTargetDirectoryError(RuntimeError):
+    """No cache root outside the workspace could be chosen for the diff."""
+
+    def __init__(self, workspace: Path, detail: str) -> None:
+        """Name the workspace and the reason its cache root is unusable."""
+        super().__init__(
+            f"could not choose a cache directory outside {workspace}: {detail};"
+            " set XDG_CACHE_HOME to an absolute directory outside the workspace"
+        )
+
+
+def _is_within_workspace(candidate: Path, workspace: Path) -> bool:
+    """Return whether *candidate* resolves to *workspace* or below it."""
+    return candidate.resolve().is_relative_to(workspace)
 
 
 class CommandError(Exception):
@@ -164,6 +235,22 @@ class CommandError(Exception):
         self.argv = argv
         self.returncode = returncode
         self.stderr = stderr
+        self.outcome = outcome
+
+    @classmethod
+    def with_outcome(
+        cls,
+        *,
+        mode: str,
+        argv: tuple[str, ...],
+        stderr: str,
+        outcome: str,
+    ) -> typ.Self:
+        """Build a status-less failure whose outcome is stated explicitly."""
+        error = cls(mode=mode, argv=argv, returncode=None, stderr=stderr)
+        error.outcome = outcome
+        error.args = (f"{mode} command {outcome}: {' '.join(argv)}",)
+        return error
 
     @property
     def command(self) -> str:
@@ -222,8 +309,16 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
             else f"timed out after {invocation.timeout:g}s;"
             " the command's process tree was terminated"
         )
-        raise CommandError(
-            mode=mode, argv=argv, returncode=None, stderr=detail
+        outcome = (
+            "timed out and left a surviving process tree"
+            if isinstance(error, TreeSurvivedError)
+            else "timed out"
+        )
+        raise CommandError.with_outcome(
+            mode=mode,
+            argv=argv,
+            stderr=detail,
+            outcome=outcome,
         ) from error
     if completed.returncode != 0:
         raise CommandError(

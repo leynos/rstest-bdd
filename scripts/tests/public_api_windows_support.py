@@ -110,20 +110,19 @@ class KernelSpy:
             raise item
         return item
 
-    def terminate_process(self, handle: int) -> None:
-        """Record the process handle asked to terminate, once."""
-        if handle not in self.terminated:
-            self.terminated.append(handle)
+    def terminate_process(self, handle: int) -> bool:
+        """Record every terminate call for *handle* and report success."""
+        self.terminated.append(handle)
+        return True
 
-    def terminate_job(self, job: int) -> None:
-        """Record the job asked to terminate as a backstop, once."""
-        if job not in self.terminated_jobs:
-            self.terminated_jobs.append(job)
+    def terminate_job(self, job: int) -> bool:
+        """Record every job-backstop call for *job* and report success."""
+        self.terminated_jobs.append(job)
+        return True
 
     def close_handle(self, handle: int) -> bool:
-        """Record the handle closed and report success."""
-        if handle not in self.closed:
-            self.closed.append(handle)
+        """Record every close call for *handle* and report success."""
+        self.closed.append(handle)
         return True
 
     def query_accounting(

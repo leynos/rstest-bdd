@@ -16,6 +16,7 @@ repository's 400-line limit.
 
 import contextlib
 import os
+import shlex
 import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the trusted gate script.
 import sys
@@ -102,6 +103,43 @@ sys.exit(int(os.environ.get("FAKE_LISTING_STATUS", "0")))
 """
 
 
+def posix_launcher(executable: str, program_path: Path) -> str:
+    """Return an `sh` launcher that runs *program_path* without re-parsing it.
+
+    Both paths are single-quoted, so a directory or interpreter whose name
+    contains a space, ``$``, a backtick, or a quote reaches the program and
+    the interpreter literally rather than being expanded by the shell.
+
+    Returns
+    -------
+    str
+        The complete `sh` launcher script.
+    """
+    return (
+        "#!/bin/sh\n"
+        f'exec {shlex.quote(executable)} {shlex.quote(str(program_path))} "$@"\n'
+    )
+
+
+def windows_launcher(executable: str, program_path: Path) -> str:
+    """Return a `.cmd` launcher that runs *program_path* literally.
+
+    `%` is expanded by `cmd.exe` even inside double quotes, so each literal
+    percent sign is doubled. Quotes cannot occur in a Windows path, and the
+    remaining literal path is enclosed in double quotes so spaces and
+    metacharacters stay part of the argument. ``%*`` still forwards the
+    caller's arguments unchanged.
+
+    Returns
+    -------
+    str
+        The complete `.cmd` batch file text.
+    """
+    escaped_executable = executable.replace("%", "%%")
+    escaped_program = str(program_path).replace("%", "%%")
+    return f'@echo off\r\n"{escaped_executable}" "{escaped_program}" %*\r\n'
+
+
 def write_cargo_stand_in(directory: Path, program: str) -> Path:
     """
     Write a portable `cargo` stand-in that runs *program*.
@@ -128,13 +166,13 @@ def write_cargo_stand_in(directory: Path, program: str) -> Path:
     if os.name == "nt":
         launcher = directory / "cargo.cmd"
         launcher.write_text(
-            f'@echo off\r\n"{sys.executable}" "{program_path}" %*\r\n',
+            windows_launcher(sys.executable, program_path),
             encoding="utf-8",
         )
         return launcher
     launcher = directory / "cargo"
     launcher.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" "{program_path}" "$@"\n',
+        posix_launcher(sys.executable, program_path),
         encoding="utf-8",
     )
     launcher.chmod(0o755)

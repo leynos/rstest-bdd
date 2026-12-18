@@ -126,6 +126,36 @@ def test_a_literal_hash_inside_a_word_is_not_a_comment() -> None:
     )
 
 
+def test_a_continuation_inside_an_install_token_still_names_the_install() -> None:
+    """A token split across lines joins without a space, as the shell sees it."""
+    script = "cargo ins\\\ntall some-other-tool\n"
+    assert executable_lines(script) == ["cargo install some-other-tool"], (
+        "a continuation must not insert whitespace inside the joined token"
+    )
+    assert source_build_violations(script) == ["cargo install some-other-tool"], (
+        "the split install command must still be reported"
+    )
+
+
+def test_a_continuation_preserves_the_next_lines_leading_whitespace() -> None:
+    """Joining keeps the space a continuation line starts with."""
+    script = "cargo\\\n install some-other-tool\n"
+    assert executable_lines(script) == ["cargo install some-other-tool"], (
+        "leading whitespace on the continuation line must be preserved"
+    )
+    assert source_build_violations(script), (
+        "a whitespace-separated install on the next line must be reported"
+    )
+
+
+def test_an_approved_install_split_across_a_continuation_stays_exempt() -> None:
+    """Splitting the reviewed install token across a continuation does not evade it."""
+    split = APPROVED.replace("install", "ins\\\ntall", 1)
+    assert not source_build_violations(split), (
+        "the joined continuation is still the reviewed command"
+    )
+
+
 def test_a_folded_run_scalar_is_detected() -> None:
     """A folded `run:` that YAML joins into one line is still a source build."""
     text = (

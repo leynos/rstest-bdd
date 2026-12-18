@@ -157,8 +157,16 @@ def test_the_cli_help_succeeds(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.parametrize(
     "timeout",
-    [float("inf"), float("-inf"), float("nan"), 0.0, -1.0],
-    ids=["infinity", "negative-infinity", "nan", "zero", "negative"],
+    [float("inf"), float("-inf"), float("nan"), 0.0, -1.0, 86_401.0, 1e9],
+    ids=[
+        "infinity",
+        "negative-infinity",
+        "nan",
+        "zero",
+        "negative",
+        "above-maximum",
+        "huge-finite",
+    ],
 )
 def test_main_rejects_a_timeout_that_cannot_bound_a_child(
     tmp_path: Path,
@@ -178,12 +186,12 @@ def test_main_rejects_a_timeout_that_cannot_bound_a_child(
     )
     assert status == EXIT_GATE_ERROR, "an unusable timeout must be a gate error"
     assert not ran, "no gate may run under a timeout that cannot bound it"
-    assert "positive finite" in capsys.readouterr().err, (
-        "the rejected bound must be reported as such"
-    )
+    message = capsys.readouterr().err
+    assert "positive finite" in message, "the rejected bound must be reported as such"
+    assert "86400" in message, "the message must state the supported maximum"
 
 
-@pytest.mark.parametrize("timeout", ["inf", "nan", "0", "-1"])
+@pytest.mark.parametrize("timeout", ["inf", "nan", "0", "-1", "86401", "1e9"])
 def test_the_cli_rejects_an_unusable_timeout(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -195,9 +203,11 @@ def test_the_cli_rejects_an_unusable_timeout(
     assert raised.value.code == EXIT_GATE_ERROR, (
         "an unusable timeout must exit with the gate-error status"
     )
-    assert "positive finite" in capsys.readouterr().err, (
+    message = capsys.readouterr().err
+    assert "positive finite" in message, (
         "the CLI must report why the timeout was rejected"
     )
+    assert "86400" in message, "the CLI must state the supported maximum"
 
 
 @pytest.mark.parametrize("arguments", [(), ("--update",)], ids=["check", "update"])

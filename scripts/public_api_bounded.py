@@ -31,18 +31,11 @@ import time
 import typing as typ
 
 import public_api_windows
+from public_api_timeout import CHILD_TIMEOUT_SECONDS, timeout_error
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
-
-#: How long one `cargo public-api` child may run before its tree is ended.
-#:
-#: A cold listing builds the whole crate's rustdoc JSON; the published diff can
-#: additionally fetch a crate. Both finish well inside this bound on a hosted
-#: runner, and the hosted `lint` job's own timeout is larger still. This exists
-#: to turn a stall into a named gate error, not to pace a healthy build.
-CHILD_TIMEOUT_SECONDS = 900.0
 
 #: How long a terminated tree is given to exit before it is killed outright.
 REAP_SECONDS = 10.0
@@ -343,6 +336,9 @@ def run_bounded(
 
     Raises
     ------
+    ValueError
+        When *timeout* is not a positive finite value within the supported
+        maximum. Validation happens before any child starts.
     subprocess.TimeoutExpired
         When the child outlives *timeout*. Its tree has been terminated first.
     KeyboardInterrupt
@@ -355,6 +351,9 @@ def run_bounded(
     confirmed gone, [`_settle`] raises `TreeSurvivedError` in their place,
     because the child must then be abandoned rather than waited for.
     """
+    invalid_timeout = timeout_error(timeout)
+    if invalid_timeout is not None:
+        raise ValueError(invalid_timeout)
     with contextlib.ExitStack() as stack:
         process, job = _start_process(stack, argv, cwd=cwd, env=env)
         try:

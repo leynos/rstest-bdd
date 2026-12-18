@@ -10,14 +10,13 @@ import collections.abc as cabc
 import typing as typ
 
 import public_api_gate as gate
-from public_api_commands import CommandError, PublicApiInvocation
+import pytest
+from public_api_commands import CommandError, PublicApiInvocation, ToolVersionError
 from public_api_configuration import GateConfiguration
 from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, EXIT_UNRECORDED, GateOutcome
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
 DIFF_CLEAN = """\
@@ -270,7 +269,6 @@ def test_run_gate_reports_a_wrong_tool_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mismatched tool version is a gate error naming the install remedy."""
-    from public_api_commands import ToolVersionError
 
     def wrong(*_: object) -> str:
         """Raise the version error the gate must translate."""
@@ -306,4 +304,74 @@ def test_run_gate_update_writes_through_a_filesystem_guard(
     assert outcome.exit_code == EXIT_GATE_ERROR, "a write failure is a gate error"
     assert any("could not read or write" in m for m in outcome.messages), (
         "the filesystem failure must be named"
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (
+            "could not be started",
+            "could not run cargo-public-api; is the pinned tool installed?",
+            "is the pinned tool installed?",
+        ),
+        ("timed out", "could not run cargo-public-api: timed out", ""),
+    ],
+    ids=["start-failure", "timeout"],
+)
+def test_generation_failure_headline_uses_the_command_outcome(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: tuple[str, str, str],
+) -> None:
+    """Only a start failure suggests installing the pinned tool."""
+    outcome, headline, expected_hint = case
+    monkeypatch.setattr(gate, "check_tool_version", lambda *_: None)
+
+    def fail(*_: object) -> str:
+        """Raise a failure carrying *outcome* from the listing command."""
+        raise CommandError.with_outcome(
+            mode="listing",
+            argv=("cargo", "public-api"),
+            stderr="failure detail",
+            outcome=outcome,
+        )
+
+    monkeypatch.setattr(gate, "current_listing", fail)
+    result = gate.run_gate(
+        _invocation(tmp_path), tmp_path / "surface.api", update=True, tool_version="0"
+    )
+    assert result.exit_code == EXIT_GATE_ERROR, "a failed listing is a gate error"
+    assert headline in result.messages, "the headline must name how the command failed"
+    joined = " ".join(result.messages)
+    if expected_hint:
+        assert expected_hint in joined, "the start-failure hint must be shown"
+    else:
+        assert "is the pinned tool installed?" not in joined, (
+            "no install hint may be shown for a command that did start"
+        )
+
+
+def test_a_timed_out_published_diff_does_not_blame_the_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timeout names itself rather than registry access and the offline override."""
+
+    def slow(*_: object) -> str:
+        """Raise the timeout the gate must report as its own cause."""
+        raise CommandError.with_outcome(
+            mode="diff",
+            argv=("cargo", "public-api", "diff", "0.6.0"),
+            stderr="timed out after 1s; the command's process tree was terminated",
+            outcome="timed out",
+        )
+
+    outcome = _check(_record(tmp_path, LISTING), monkeypatch, published=slow)
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a timeout is a gate error"
+    assert any(
+        "could not diff rstest-bdd against published 0.6.0: timed out:" in message
+        for message in outcome.messages
+    ), "the headline must name the timeout"
+    assert not any("CARGO_NET_OFFLINE" in message for message in outcome.messages), (
+        "a timeout must not be blamed on registry access"
     )

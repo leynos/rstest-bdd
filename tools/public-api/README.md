@@ -58,11 +58,11 @@ against a recording that differs.
 These are the statuses of `scripts/check_public_api.py`, which
 `make public-api` runs:
 
-| Status | Meaning                                                                                                               |
-| ------ | --------------------------------------------------------------------------------------------------------------------- |
-| `0`    | The surface matches the recording and the published comparison ran.                                                   |
-| `1`    | The surface differs from the recording: an unrecorded API decision.                                                   |
-| `2`    | The gate could not run: bad configuration, wrong tool version, or a failed listing or registry-backed published diff. |
+| Status | Meaning                                                                                                                                            |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`    | The surface matches the recording and the published comparison ran.                                                                                |
+| `1`    | The surface differs from the recording and every published comparison succeeded: an unrecorded API decision.                                       |
+| `2`    | The gate could not run: bad configuration, wrong tool version, a missing recording, an empty listing, or a failed listing or published comparison. |
 
 GNU Make does not preserve a recipe's status, so `make public-api` exits `2`
 for either a `1` or a `2` from the script. Run the script directly when the

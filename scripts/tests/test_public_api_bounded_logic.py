@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+import public_api_timeout as timeout_rules
 from test_prepared_fixture_tree_logic import (
     GROUP,
     KILL,
@@ -152,3 +153,49 @@ def test_abandoning_a_process_without_pipes_is_harmless() -> None:
     leader.stderr = typ.cast("typ.Any", None)
     bounded._abandon_pipes(as_process(leader))
     assert leader.stdout is None, "there was nothing to close"
+
+
+@pytest.mark.parametrize(
+    "timeout",
+    [float("inf"), float("-inf"), float("nan"), 0.0, -1.0, 86_401.0, 1e9],
+    ids=[
+        "infinity",
+        "negative-infinity",
+        "nan",
+        "zero",
+        "negative",
+        "above-maximum",
+        "huge-finite",
+    ],
+)
+def test_timeout_outside_the_supported_range_is_rejected(timeout: float) -> None:
+    """The shared validator rejects non-finite, non-positive, and huge bounds."""
+    message = timeout_rules.timeout_error(timeout)
+    assert message is not None, f"the unusable bound {timeout!r} must be rejected"
+    assert "positive finite" in message, "the diagnostic must name the contract"
+    assert "86400" in message, "the diagnostic must name the supported maximum"
+
+
+@pytest.mark.parametrize("timeout", [0.5, 1.0, 86_400.0])
+def test_timeout_within_the_supported_range_is_accepted(timeout: float) -> None:
+    """A positive finite bound at or below the maximum is accepted."""
+    assert timeout_rules.timeout_error(timeout) is None, (
+        f"the supported bound {timeout!r} must be accepted"
+    )
+
+
+def test_run_bounded_rejects_an_unusable_timeout_before_spawning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An overflowing bound is a ValueError, not a child left without a deadline."""
+    spawned: list[object] = []
+
+    def record_spawn(*_args: object, **_kwargs: object) -> object:
+        """Fail if a child reaches the spawn step despite the invalid bound."""
+        spawned.append(True)
+        raise AssertionError("spawned")
+
+    monkeypatch.setattr(bounded, "_start_process", record_spawn)
+    with pytest.raises(ValueError, match="86400"):
+        bounded.run_bounded(["cargo"], cwd=tmp_path, env={}, timeout=1e9)
+    assert not spawned, "validation must run before any child is started"
