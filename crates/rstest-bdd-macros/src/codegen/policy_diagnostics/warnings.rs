@@ -20,19 +20,13 @@ impl SharedPolicyDiagnostics {
         (!warnings.is_empty()).then_some(warnings)
     }
 
-    /// Whether this boundary has user-facing warnings to emit.
-    ///
-    /// Pure and channel-independent, so an empty `scenarios!` expansion can
-    /// leave adapter warnings room without suppressing them behind an extra
-    /// no-scenarios error. A manifest failure suppresses warnings entirely.
-    pub(crate) fn has_warnings(&self) -> bool { self.rendered_warnings().is_some() }
-
     /// The warning tokens this boundary owns. Pure.
     ///
     /// Policy errors suppress warnings structurally: the boundary returns
-    /// before reaching either channel. Only a manifest failure is suppressed
-    /// defensively here, so an accepted empty `scenarios!` expansion keeps its
-    /// warnings even when `rstest` is missing and no E003 was reported.
+    /// before reaching either channel. `scenarios!` also suppresses this
+    /// boundary's warnings when its own generated error list is non-empty, so
+    /// an empty expansion reports only the no-scenarios error. A manifest
+    /// failure is suppressed defensively here.
     pub(crate) fn warning_tokens(&self) -> TokenStream2 {
         self.rendered_warnings()
             .map_or_else(TokenStream2::new, |warnings| {

@@ -17,15 +17,14 @@ use crate::{
 ///
 /// A tag filter always keeps its specific no-match diagnostic. Without a
 /// filter the directory produced nothing, usually because every discovered
-/// outline had no eligible rows; adapter warnings suppress that generic
-/// diagnostic so the user receives the configuration guidance instead of a
-/// misleading empty result.
+/// outline had no eligible rows, so the boundary reports the no-scenarios
+/// diagnostic. An error takes precedence over the boundary's adapter warnings,
+/// which `generated_module_diagnostics` suppresses once this error is pushed.
 pub(super) fn check_empty_results(
     tests: &[TokenStream2],
     errors: &mut Vec<TokenStream2>,
     tag_filter: Option<&TagFilter>,
     dir_lit: &syn::LitStr,
-    has_fallback_diagnostics: bool,
 ) {
     if !tests.is_empty() || !errors.is_empty() {
         return;
@@ -36,9 +35,6 @@ pub(super) fn check_empty_results(
             format!("no scenarios matched tag expression `{}`", filter.raw),
         );
         errors.push(error_to_tokens(&err));
-        return;
-    }
-    if has_fallback_diagnostics {
         return;
     }
     let err = syn::Error::new(

@@ -5,7 +5,8 @@
 - Scenario Outlines now honour each `Examples:` block's own header row. Blocks
   may reorder columns or add a column no step uses, and placeholders resolve by
   header name within the row's own block. A handwritten `#[scenario]` binds
-  case parameters by name in Rust signature order and rejects a parameter whose
+  case parameters by name in Rust signature order, requires a parameter for
+  every column common to all emitting blocks, and rejects a parameter whose
   column is missing from any block that emits a case; `scenarios!` synthesizes
   no header-derived parameters. Tableless and header-only blocks contribute no
   cases without hiding populated siblings. `scenarios!` skips zero-case
@@ -16,7 +17,9 @@
   are rejected for both macros. Raw Examples table spans are validated before a
   parsed feature is cached: overlong rows and malformed later blocks report
   table-line and local-row diagnostics, while escaped pipes, CRLF, and a
-  missing final newline are handled correctly.
+  missing final newline are handled correctly. On parse failure, raw validation
+  ignores closed DocStrings, comments, and Examples-like text outside a
+  scenario, and still finds a short row after a blank or comment line.
 
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`

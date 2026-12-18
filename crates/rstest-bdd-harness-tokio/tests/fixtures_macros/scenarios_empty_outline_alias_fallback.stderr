@@ -1,0 +1,5 @@
+error: no scenarios found in `empty_outline_alias_fallback.feature`
+  --> tests/fixtures_macros/scenarios_empty_outline_alias_fallback.rs:22:5
+   |
+22 |     "empty_outline_alias_fallback.feature",
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -28,7 +28,7 @@ pub(crate) use model::{single_block_table, tagged_block_table};
 use crate::{
     parsing::case_names::CaseNamer,
     utils::errors::error_to_tokens,
-    validation::examples::validate_row_width,
+    validation::examples::{RowLocation, validate_row_width},
 };
 
 /// Return whether the scenario's `Examples:` blocks should be lowered.
@@ -115,10 +115,8 @@ fn build_block(
             for (row_index, cells) in source_rows.enumerate() {
                 validate_row_width(
                     cells,
-                    row_index + 2,
                     headers.len(),
-                    ordinal,
-                    examples.position.line,
+                    RowLocation::new(row_index + 2, ordinal, examples.position.line),
                 )?;
                 let display_name = render_display_name(scenario_name, &headers, cells);
                 let case_name = cells
