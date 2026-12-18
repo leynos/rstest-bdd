@@ -113,8 +113,17 @@ def _require_imported_kernel(root: Path) -> Path:
     return imported
 
 
-def _matching_open_bracket(text: str, close_index: int) -> int | None:
-    """Return the index of the `[` matching the `]` at `close_index`."""
+# A `cfg_attr(verus_keep_ghost, verus_spec(..))` attribute. The greedy body
+# accepts nested parentheses such as `kernel_contract(..)`.
+_CONTRACT_ATTRIBUTE = re.compile(
+    r"#\[\s*cfg_attr\s*\(\s*verus_keep_ghost\s*,\s*"
+    r"verus_spec\s*\((?P<body>.*)\)\s*\)\s*\]",
+    flags=re.DOTALL,
+)
+
+
+def _matching_open_bracket(text: str, close_index: int) -> int:
+    """Return the index of the `[` matching the `]` at `close_index`, or -1."""
     depth = 0
     for index in range(close_index, -1, -1):
         match text[index]:
@@ -124,68 +133,37 @@ def _matching_open_bracket(text: str, close_index: int) -> int | None:
                 depth -= 1
                 if depth == 0:
                     return index
-    return None
+    return -1
 
 
-def _attached_attributes(prefix: str) -> list[str]:
+def _attached_attribute(prefix: str) -> str:
     """
-    Return attribute blocks separated from the following item by whitespace.
+    Return the attribute block separated from the following item by whitespace.
 
     Scanning backwards from `prefix` stops at the first non-whitespace token
-    that is not the closing bracket of another attached attribute, so an
-    attribute on an earlier item is never mistaken for one on the item.
+    that is not the closing bracket of an attribute, so an attribute on an
+    earlier item is never mistaken for one on the item.
 
     Returns
     -------
-    list[str]
-        The attached attribute blocks, nearest the item first.
+    str
+        The attribute block, or an empty string when none is directly attached.
     """
-    attributes: list[str] = []
-    cursor = len(prefix)
-    while True:
-        while cursor > 0 and prefix[cursor - 1].isspace():
-            cursor -= 1
-        if cursor == 0 or prefix[cursor - 1] != "]":
-            break
-        open_bracket = _matching_open_bracket(prefix, cursor - 1)
-        if open_bracket is None or open_bracket == 0:
-            break
-        if prefix[open_bracket - 1] != "#":
-            break
-        attributes.append(prefix[open_bracket - 1 : cursor])
-        cursor = open_bracket - 1
-    return attributes
-
-
-def _split_first_argument(arguments: str) -> tuple[str, str] | None:
-    """Split `arguments` at the first top-level comma."""
-    depth = 0
-    for index, char in enumerate(arguments):
-        match char:
-            case "(" | "[" | "{":
-                depth += 1
-            case ")" | "]" | "}":
-                depth -= 1
-            case "," if depth == 0:
-                return arguments[:index].strip(), arguments[index + 1 :]
-    return None
+    end = len(prefix.rstrip())
+    if end == 0 or prefix[end - 1] != "]":
+        return ""
+    open_bracket = _matching_open_bracket(prefix, end - 1)
+    if open_bracket <= 0:
+        return ""
+    if prefix[open_bracket - 1] != "#":
+        return ""
+    return prefix[open_bracket - 1 : end]
 
 
 def _is_contract_attribute(attribute: str) -> bool:
     """Return whether `attribute` applies `verus_spec` under `verus_keep_ghost`."""
-    compact = " ".join(attribute.split())
-    match = re.fullmatch(r"#\[\s*cfg_attr\s*\((.*)\)\s*\]", compact)
-    if match is None:
-        return False
-    split = _split_first_argument(match.group(1))
-    if split is None:
-        return False
-    predicate, applied = split
-    return (
-        predicate == "verus_keep_ghost"
-        and "verus_spec(" in applied
-        and "kernel_contract" in applied
-    )
+    match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
+    return match is not None and "kernel_contract" in match.group("body")
 
 
 def _require_kernel_contract(text: str) -> None:
@@ -213,8 +191,8 @@ def _require_kernel_contract(text: str) -> None:
     if match is None:
         msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
         raise BridgeError(msg)
-    attached = _attached_attributes(active[: match.start()])
-    if not any(_is_contract_attribute(attribute) for attribute in attached):
+    attribute = _attached_attribute(active[: match.start()])
+    if not _is_contract_attribute(attribute):
         msg = (
             f"{KERNEL_PATH} does not attach the verified kernel contract "
             "(verus_spec) to first_harness_conflict"
