@@ -292,7 +292,10 @@ pub(crate) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').
 /// let syn::FnArg::Typed(pat_ty) = sig.inputs.first_mut().expect("one argument") else {
 ///     unreachable!("typed argument expected");
 /// };
-/// assert!(has_case_attribute(pat_ty));
+/// assert!(
+///     has_case_attribute(pat_ty),
+///     "an argument marked #[case] must keep an explicit case marker",
+/// );
 /// ```
 pub(crate) fn has_case_attribute(pat_ty: &syn::PatType) -> bool {
     pat_ty.attrs.iter().any(|attr| {
