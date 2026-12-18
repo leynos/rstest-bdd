@@ -19,12 +19,14 @@
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs,
     io,
     path::{Path, PathBuf},
 };
 
-use super::super::super::input_hash::{effective_cargo_configs_from_with, resolve_cargo_home};
+use super::super::super::{
+    authority,
+    input_hash::{effective_cargo_configs_from_with, resolve_cargo_home},
+};
 use crate::nested_cargo::NestedCargoEnv;
 
 mod environment;
@@ -126,7 +128,7 @@ struct ConfigEntry {
 /// Returns the read error, the parse error, or [`io::ErrorKind::InvalidData`]
 /// when a value has the wrong shape. Each names the file and key.
 fn config_entry_in(config: &Path) -> io::Result<ConfigEntry> {
-    let text = fs::read_to_string(config).map_err(|error| {
+    let text = authority::read_to_string(config).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!(

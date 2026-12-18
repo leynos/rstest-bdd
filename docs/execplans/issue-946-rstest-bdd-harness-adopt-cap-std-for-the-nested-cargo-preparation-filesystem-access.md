@@ -1,0 +1,659 @@
+# Adopt `cap_std` for the nested-Cargo preparation filesystem access
+
+This ExecPlan is a living document. The sections `Constraints`, `Tolerances`,
+`Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Tracking issue: <https://github.com/leynos/rstest-bdd/issues/946>
+
+Lody session:
+<https://lody.ai/leynos/sessions/b61d821b-bdc2-41e8-a6de-8ffdca974390>
+
+## Purpose / big picture
+
+`crates/rstest-bdd-harness/src/nested_cargo/preparation/` reaches the
+filesystem through `std::fs` on ambient `std::path` values. `AGENTS.md` asks for
+`cap_std` / `cap_std::fs_utf8` / `camino` "in place of `std::fs` and
+`std::path` for enhanced cross-platform support and capabilities oriented
+filesystem access". After this change every filesystem operation in the
+preparation module goes through a `cap_std::fs::Dir` capability opened at a
+named root (the stamp directory, an artefact profile, an input root), and the
+module has exactly one place that deliberately re-anchors ambient authority: a
+private helper module that opens those roots and resolves symbolic links the
+way the operating system does. Public APIs, the stamp version and grammar, the
+gate's decisions and the eviction outcomes stay byte-for-byte the same, except
+for the single relative-outward-record-link case recorded under **Recorded
+compatibility exception (AC-4)** below and the macOS execute-only-parent
+limitation recorded under **Recorded macOS execute-only-parent limitation**.
+
+## Requirements traced from the issue
+
+- `AC-1`: `crates/rstest-bdd-harness` depends on `cap-std` (workspace
+  dependency) as a normal dependency, not only a dev-dependency.
+- `AC-2`: `nested_cargo::preparation` no longer calls `std::fs` outside
+  `#[cfg(test)]`.
+- `AC-3`: `cargo nextest run -p rstest-bdd-harness --lib --all-features` passes
+  unchanged.
+- `AC-4`: no stamp-format, digest or eviction-outcome change for equivalent
+  inputs, with one recorded exception forced by `AC-2` (see **Recorded
+  compatibility exception** below) and one recorded platform limitation forced
+  by cap-std's macOS implementation (see **Recorded macOS execute-only-parent
+  limitation**). The regressions in `preparation/tests/` and the module-level
+  tests stay as they are.
+
+### Recorded compatibility exception (AC-4)
+
+A fingerprint record directory reached through a **relative** outward symbolic
+link is no longer followed; it contributes no records. Every other case keeps
+the baseline outcome: an absolute outward link is still read, and a missing
+target, a regular file, an unreadable link or a symlink loop is still skipped as
+`Path::is_dir` skipped it.
+
+The base followed a relative target through `Path::is_dir`, which resolves it
+against wherever the store currently sits. Reproducing that inside the
+capability model would require reopening the store's logical path after its
+identity was checked, which is the check-then-reopen race, or reading an open
+directory's path through `std::fs` or `/proc` — both barred by `AC-2`, the
+latter being Linux-only. The exception is therefore deliberate and scoped.
+
+Stamp impact: for a tree whose record store links a unit directory by a
+relative path, an existing stamp can report that record missing, and a newly
+written stamp can omit it, so removing such a record is no longer detected
+through the stamp. This can let `ensure_prepared_building_reported` report
+`Reused` where the base rebuilt, so a later Cargo invocation may be the first
+to observe the missing record: the gate can no longer *guarantee* that
+eviction, and the change is a lost early-rebuild signal rather than a
+proven-safe one. Trees with absolute outward links, no links, or links within
+the same directory are unaffected.
+`docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md` records
+the decision and its rationale.
+
+### Recorded macOS execute-only-parent limitation
+
+cap-primitives 4.0.3 opens ambient and child directories with `O_PATH` only
+where the platform provides it (Linux, FreeBSD and others). On macOS it opens
+them for reading (`O_RDONLY | O_DIRECTORY`), so opening a named root's parent
+needs read permission on that parent, where the `std::fs` baseline needed only
+search permission. A searchable but unreadable parent (`--x`) therefore fails
+with `PermissionDenied` on macOS even when the named file is readable. Linux
+preserves the baseline behaviour through `O_PATH`, pinned by
+`input_hash::link_tests::a_named_file_in_an_execute_only_parent_still_hashes`,
+and Windows opens directories through handles with
+`FILE_FLAG_BACKUP_SEMANTICS`. Preserving the macOS behaviour would need a
+macOS-only raw `open` with `O_SEARCH`/`O_EXEC` outside cap-std, which needs
+unsafe platform flags this Linux host cannot compile or test. The requirement
+is therefore reconciled by accepting and documenting the macOS narrowing rather
+than shipping unverified platform code; macOS is not a CI lane here and the
+case has not been verified on a macOS host. ADR 0040 records the limitation.
+
+## Constraints
+
+- Public APIs in `nested_cargo::preparation` do not change: `Preparation`, its
+  constructors, `input_hash`, `invalidate`, `invalidate_reported`, the
+  lifecycle entry points and `cargo_config_inputs*`.
+- `std::path` stays where a path is a domain value. The instruction is to stop
+  using `std::fs`; `cap_std::fs::Dir` takes native `Path` components, so
+  `camino` is not needed in the library and remains a dev-dependency.
+- Do not refactor sibling `nested_cargo` modules or trybuild staging.
+- Every file stays within the repository's 400-line budget.
+- Assertion messages stay diagnostic and state the failed expectation.
+- en-GB-oxendict spelling in comments and docs.
+
+## Tolerances
+
+- A capability handle may be opened once per operation; the walk itself
+  descends through `Dir::open_dir` rather than re-opening ambient paths.
+- `Dir::canonicalize` refuses to resolve an absolute symbolic-link target or to
+  climb above its root, so the one helper that resolves a rooted or absolute
+  link target does so component by component. That helper is the only place
+  allowed to re-anchor authority mid-path; relative target resolution stays
+  inside the listing capability and climbs only with `Dir::open_parent_dir`.
+- Windows is a supported CI platform. The identity/discovery code must compile
+  and behave without Unix-only assumptions.
+
+## Risks
+
+- Cycle detection in `input_hash` depends on stable directory identity. The
+  cycle identity is taken from the open directory handle (device/inode on Unix,
+  volume/file index on Windows) and only falls back to a canonical path where
+  no handle identity exists. A weaker identity would either hang on a cyclic
+  fixture tree or change the digest. Rooted and absolute link targets still
+  reproduce `fs::canonicalize`'s answer, including `..` collapse; relative
+  targets are resolved from the listing handle so a replaced path cannot
+  substitute another tree.
+- `write_stamp` creates the stamp's parent directory. `Dir` cannot create the
+  directory it is opened on, so creation needs an explicit ambient
+  `create_ambient_dir_all` before the capability is opened.
+- `layout.rs` sits exactly on the 400-line budget. The discovery walk will move
+  into `layout/walk.rs` if the conversion grows the file.
+- Permission, wrong-type and symlink-loop distinctions are asserted by existing
+  cases (`artefacts/state/tests.rs`, `stamp/tests.rs`). Mapping capability
+  errors must preserve `NotFound`, `NotADirectory` and loop behaviour.
+
+## Progress
+
+- [x] 2026-12-08: branch renamed, Lody session titled, issue comment posted.
+- [x] 2026-12-08: ExecPlan written and committed.
+- [x] 2026-12-08: `preparation/authority.rs` and its tests written; stamp read,
+      stamp write and invalidation converted; `cap-std` moved to a normal
+      dependency. Pending compile and gates.
+- [x] 2026-12-08: discovery converted to a capability walk in
+      `layout/walk.rs`; `artefacts::state::inspect` opens the profile as a
+      capability.
+- [x] 2026-12-08: `input_hash` walk converted; `input_hash/config.rs` and
+      `profiles.rs` use `authority::canonical_path`. No `std::fs` remains
+      outside `#[cfg(test)]`.
+- [x] 2026-12-08: the walk outgrew the 400-line budget, so the excluded names
+      and fixed markers moved to `input_hash/markers.rs`. A regression test
+      now pins that `write_stamp` creates a missing stamp directory.
+- [x] 2026-12-08: `cargo check -p rstest-bdd-harness --all-features
+      --all-targets` passes (exit 0) after fixing the unstable
+      `FilesystemLoop` kind, the `Dir::rename` arity and the re-export
+      visibility.
+- [x] 2026-12-08: ADR-0039 records the capability boundary, its risks and the
+      remaining `std::path` predicates.
+- [x] 2026-12-08: `make check-fmt` and `make markdownlint` pass.
+- [x] 2026-12-08: every standalone fixture lockfile gained the `cap-std` edge
+      on `rstest-bdd-harness`; the nextest setup scripts' `cargo fetch
+      --locked` is the validation.
+- [x] 2026-12-09: `cargo nextest run -p rstest-bdd-harness --lib --all-features
+      --no-fail-fast` passes: 301 of 301 tests. The acceptance command is
+      unchanged apart from `--no-fail-fast`, which only changes how many
+      failures a run reports.
+- [x] 2026-12-09: the first `make lint` run stopped at two Clippy findings in
+      the new code — `or_fun_call` on `unwrap_or(Path::new("."))` and
+      `needless_pass_by_value` on the walk's logical path. Both are fixed, and
+      the re-run's Clippy pass compiles `rstest-bdd-harness` without error.
+- [x] 2026-12-09: the full workspace Clippy pass finished cleanly in 84m38s
+      (`Finished dev profile`), the scoped rustdoc pass in 19m28s with
+      `--cfg docsrs -D warnings`, and the scoped Whitaker suite in 38m34s.
+      The full `make lint` recipe was stopped during its workspace-wide
+      `cargo doc` phase because the host's background limit could not cover
+      it; every step that reads the changed crate has a verdict.
+- [x] 2026-12-09: first CodeRabbit review raised three findings, all valid and
+      fixed: the discovery walk now holds one directory handle per level
+      instead of one per listed entry, `canonical_path` preserves a trailing
+      separator as a directory requirement, and the plan's verification grep
+      pattern uses single backslashes.
+- [x] 2026-12-09: the second review raised two more, also valid and fixed: a
+      final `.` component (as in `file/.`) requires a directory just as a
+      trailing separator does, and a named symlink root now records the same
+      path provenance as a named file (reverted after the hosted assessment,
+      which showed the change altered the digest; see the 2026-12-10 entry).
+      Clippy then required `Option::is_none_or` in place of the new match.
+      Re-requested gates: Clippy 6m21s, rustdoc 27m00s, Whitaker 37m31s, all
+      clean.
+- [x] 2026-12-09: the third review raised three more, all valid and fixed: the
+      provenance test's setup now uses the two directories' `Dir` handles (with
+      the Unix-only `symlink_contents`, because `Dir::symlink` refuses an
+      absolute target and the test needs both links to keep one); `hash_symlink`
+      reads the link through the capability that listed it and joins a relative
+      target to that same directory's logical path; and `hash_names` is visible
+      to the test module, which now drives an unsorted `Vec<OsString>` through
+      it so removing the sort changes the digest.
+- [x] Milestone 4: the final harness suite passes 304 of 304 on the re-worked
+      resolver, `coderabbit review --agent` reports no findings at
+      `101b2e87`, and the local `make test` blocker (#1020) is recorded in the
+      outcomes below.
+- [x] 2026-12-09: rebased onto `3d6f7f80` after #951 and #959 landed. Main's
+      ADR 0031 took the number this branch used, so the capability ADR is now
+      ADR 0032; main's new `renamed_rstest` and `missing_rstest` fixture
+      lockfiles gained the same `cap-std` edge as the seven older fixtures. The
+      rebased harness suite runs 294 tests rather than 304, because main's #951
+      removed the `replacement` module's cases; all 294 pass. The `cs delta`
+      review of the rebased candidate raised three issues in the new code — two
+      five-argument walk functions, `canonical_path`'s complexity and nesting,
+      and a duplicated absence assertion — repaired by grouping the walk's
+      digest state, splitting the resolver into one method per step, and sharing
+      the test assertion.
+- [x] 2026-12-10: the hosted ExecPlan assessment raised five findings, all
+      valid and repaired. The named-symlink provenance added in the second
+      review round changed the digest and was reverted: only ordinary named
+      files record path provenance, so existing stamps stay valid.
+      `canonical_path` now reproduces `std::fs::canonicalize`'s Windows verbatim
+      spelling, keeping configuration roots that reach the digest byte-for-byte
+      compatible. A root spelled `file/` or `file/.` is resolved as a whole, so
+      the operating system's refusal is preserved. The stamp read falls back to
+      the authority boundary when the capability refuses an outward link, and
+      `authority::metadata` answers for a filesystem root. The same commit gates
+      the Unix-only test imports that the two required Windows lanes rejected,
+      and splits the component resolver into `authority/resolver.rs` after
+      Whitaker's module-length gate rejected the enlarged boundary file; the
+      boundary re-exports `canonical_path` and `requires_directory`, so callers
+      are unchanged. CodeRabbit's pre-merge property-test warning is answered by
+      `authority/prop_tests.rs`, which compares the resolver with
+      `std::fs::canonicalize` over generated spellings — pinning the Windows
+      spelling too — and checks idempotence; a Windows-only child module
+      additionally pins the drive and UNC verbatim spellings directly; the
+      absent-directory invalidation path gained its missing case, and the
+      contradictory provenance test doc was corrected. On the final round the
+      shared Whitaker installer served a cached experimental suite
+      (`whitaker-suite-880939d`) instead of the installed released suite and
+      reported `bumpy_road_function` in
+      `artefacts.rs`, which this branch does not modify; the released-suite
+      Lint lane is the authority and passed on the hosted Linux run.
+- [x] 2026-12-10: the original-issue assessment raised three more findings,
+      all valid and repaired. Recording now carries the profile capability into
+      the unit and fingerprint listings, reopening every discovered directory
+      relative to the same handle, so a replaced profile cannot mix trees.
+      Stamp-directory creation walks the path's components beneath the volume
+      capability, creating each missing component in order, instead of calling
+      an ambient `create_dir_all`. On Windows the resolver asks
+      `GetFinalPathNameByHandleW` for the open handle's normalized final path,
+      reproducing the on-disk case and 8.3 long names the component walk cannot;
+      `windows-sys` is a Windows-only dependency, and the unsafe calls are
+      scoped by one item-level `expect` and SAFETY comments. The property
+      strategy now generates paths through the fixture symlink.
+- [x] 2026-12-11: the follow-up issue assessment found the first repair round
+      introduced three regressions, all valid and repaired. An outward
+      fingerprint-record link is read through the authority boundary when the
+      store capability refuses it; a unit record in the profile root is listed
+      through the profile handle itself instead of an empty relative name; and
+      stamp-directory creation now walks components in order, so a missing
+      component before `..` is created as `std::fs::create_dir_all` did. The
+      record-directory symlink probe asks the listing capability first, falling
+      back to the boundary only for an outward target. Each case has a
+      regression test.
+- [x] 2026-12-11: the next assessment round confirmed the earlier repairs and
+      found two deeper defects, both fixed. Creation follows a symlinked
+      component to the directory it names and steps `..` from that target, with
+      regressions for an absolute link component and `link/../stamp`; outward
+      record links are read with `Dir::read_link_contents` through the listing
+      capability, and a regression moves the profile after its handle is opened
+      and checks the listed tree's link is the one read.
+- [x] 2026-12-11: the next round found the relative-target base wrong (the link
+      path rather than the store) and the probe unresolved against a moved
+      profile. Relative targets now resolve through the profile handle from the
+      store's position, so a link and target inside the profile stay bound to
+      the listed tree; a relative target that escapes the profile is refused
+      rather than resolved from the logical path. Regressions cover a stable
+      relative link, a relative link after profile replacement, and the
+      fail-safe escape.
+- [x] 2026-12-13: rebased onto `a9b9ae45`, which carries the merged #1043
+      fixture-graph cache and six further `main` commits. The replay was clean:
+      all 13 branch commits reapply unchanged (`range-diff` reports every pair
+      `=`), the only overlapping paths are `Cargo.lock`, `docs/contents.md` and
+      `docs/developers-guide.md`, and both documentation files compose without
+      loss. Our capability ADR is 0039 on the current base (it was 0038 here,
+      above the range `main` had then claimed, 0033--0037). `main` touched
+      `rstest-bdd-harness/src/localization.rs` only, a different harness
+      module. The root lockfile keeps main's resolution plus this branch's one
+      `windows-sys` edge; every standalone fixture lockfile still validates
+      with `cargo metadata --locked`.
+- [x] 2026-12-13: the rebased head passes `make check-fmt`, `make lint` (Clippy,
+      rustdoc, Whitaker and the Python and script steps) and `make typecheck`
+      in full. `make test` reached the `prepare-nested-fixtures` pre-pass and
+      prepared six of the seven families, including `trybuild_macros` (4,590 s)
+      and the GPUI `macro_compile` (1,467 s), before
+      `rstest-bdd-harness-tokio::macro_compile` expired. The cause is not this
+      change: the `nested cargo exceeded its 1500 s wall-clock bound` failure
+      comes from `PREPARATION_COMMAND_TIMEOUT`, which is byte-identical on
+      `main` and this branch, and the shared admission queue held over a hundred
+      requests at a host load average near 40 on six cores throughout — the
+      exact condition its own documentation is sized for. The hosted lanes run
+      the preparation on their own runners, where the same test took 31 s. The
+      local run is recorded here as an environment bound, not as a candidate
+      defect.
+- [x] 2026-12-13: the seventh assessment round found two real defects, both
+      repaired by anchoring record-link resolution at the listing store handle
+      rather than a logical path. The first was a behaviour change: the
+      previous head refused any relative target above the profile with
+      `PermissionDenied`, while the baseline followed a stable outward link. The
+      second was that resolution reconstructed the store position from the
+      caller's logical spelling, so a store moved within the profile with a
+      replacement left behind could read the wrong tree. `authority::handle_path`
+      now reports the absolute path of an open directory (the `/proc` descriptor
+      path on Unix; the existing Windows handle query, which the branch already
+      used for 8.3 names). `records::open_link_target` resolves a link target
+      from that path, so an outward or climbing target stays bound to the tree
+      that was listed and a stable one is read as the baseline read it. The
+      refusal test, whose premise was wrong, is replaced by
+      `an_outward_record_link_above_the_profile_is_read`; a new
+      `a_moved_store_resolves_its_relative_link_from_the_handle` pins the store
+      identity. The head passes the harness suite (328 of 328), Clippy,
+      `make check-fmt`, a per-file CodeScene 10.0, and `cs delta a9b9ae45` clear.
+- [x] 2026-12-13: the eighth round rejected that fix on three counts, all valid,
+      and the design changed to satisfy AC-2 rather than work around it. (1)
+      Reading an open directory's path from `/proc/self/fd` called `std::fs` in
+      production code; (2) `/proc` is Linux-only, so every other Unix target
+      would have failed even for absolute links; (3) a link to a missing path or
+      a regular file propagated an error instead of being skipped as
+      `Path::is_dir` skipped it. The `handle_path` idea is removed. Record links
+      are now resolved through `authority::resolve_outward`, which reuses the
+      capability-only `canonical_path` resolver and the module's existing
+      `std::path::absolute`, never `std::fs`. An absolute target is resolved
+      from itself; a relative target is resolved from the store's logical path,
+      but only after `same_directory` confirms that path still denotes the
+      opened handle (device and inode on Unix, volume serial and file index on
+      Windows), so a replaced store is refused rather than read. A relative
+      target under a replaced profile, which no portable check can tie to the
+      moved tree, now fails safe: its link is omitted and the replacement is
+      never read. `outward_record_links_that_are_not_directories_are_skipped`,
+      `an_outward_record_link_above_the_profile_is_read`,
+      `a_moved_store_resolves_its_relative_link_from_the_handle` and
+      `a_relative_record_link_after_replacement_never_reads_the_replacement`
+      cover the cases. The head passes the harness suite (329 of 329), Clippy,
+      `make check-fmt`, and per-file CodeScene 10.0.
+- [x] 2026-12-14: the ninth round found that the fix still used ambient access:
+      `Path::is_dir` on the probe, which reopens a path, and a check-then-reopen
+      race in the store binding. With AC-2 barring `std::fs` and `/proc`, no
+      portable capability-only method can bind a *relative* outward target to an
+      opened handle, so the design stops trying. An absolute outward target is
+      opened and probed at the authority boundary, whose metadata is
+      capability-based (`authority::metadata`); a relative outward target is
+      skipped. That is the assessment's sanctioned fail-safe (omit rather than
+      read a replacement), and it matches `Path::is_dir`'s answer for every
+      non-directory outcome. Every `is_dir` left in the changed code is on
+      `cap_std` metadata or `FileType`, never a path. Tests:
+      `an_absolute_outward_record_link_above_the_profile_is_read`,
+      `a_relative_outward_record_link_is_skipped`,
+      `a_moved_store_never_reads_the_replacement`,
+      `a_relative_record_link_after_replacement_never_reads_the_replacement`
+      and `outward_record_links_that_are_not_directories_are_skipped`. The head
+      passes the harness suite (329 of 329), Clippy, `make check-fmt`, and
+      per-file CodeScene 10.0.
+- [x] 2026-12-14: the tenth round found the two remaining ambient probes
+      (`toolchain::probe_directory` and `lifecycle/staged.rs`) and asked for the
+      stable in-profile relative link to be restored. `authority::is_dir` now
+      backs both probes with capability metadata. Relative outward targets are
+      resolved through the *profile handle* the discovery walk holds, not the
+      store's logical path, so a stable `.fingerprint/unit -> ../shared-records`
+      link records as the baseline did without reopening a path a replacement
+      could occupy. Only a relative target that escapes the profile is skipped;
+      that single divergence from `Path::is_dir` is recorded in ADR 0039 and in
+      the `resolve_link` documentation. Tests read the stable in-profile link,
+      skip the escaping one, and assert the replacement profile never
+      contributes. The head passes the harness suite (329 of 329), Clippy,
+      `make check-fmt`, and per-file CodeScene 10.0.
+- [x] 2026-12-14: the eleventh round asked for the remaining ambient file
+      probe, a race-free store binding, and a real-directory test for the
+      recorded exception. `authority::is_file` now backs the `beside_cargo`
+      check (capability metadata, `false` on error). A race-free, capability-only
+      binding of a *relative* outward target does not exist on a portable target
+      without reopening a path, which AC-2 forbids and `/proc` cannot supply off
+      Linux, so every relative outward target is skipped and the exception is
+      recorded in ADR 0039 as the one departure from `Path::is_dir`. The
+      exception test now uses a real directory holding a record, not a file.
+      The head passes the harness suite (328 of 328), Clippy, `make check-fmt`,
+      and per-file CodeScene 10.0.
+- [x] 2026-12-14: the hosted Windows lanes caught a defect the Linux gates
+      cannot:
+      `use std::path::Path` in `per_unit_records.rs` is used only by `#[cfg(unix)]`
+      helpers, so it was an unused import on Windows, where the strict profile's
+      `-D warnings` fails the build. The import is now `#[cfg(unix)]`. The
+      Windows-target cross-check of the crate (`cargo check --target
+      x86_64-pc-windows-msvc --all-features --all-targets`) reports no unused
+      imports, and the strict `RUSTFLAGS=-D warnings` cross-check is clean.
+- [x] 2026-12-14: the next hosted Windows run, past the unused-import fix,
+      failed one behavioural test: `input_hash::tests::a_root_spelled_as_a_
+      directory_refuses_a_file` asserted the Unix refusal (`NotADirectory` for
+      `file/` and `file/.`) on every platform. Hosted Windows reports
+      `NotADirectory` (code 267) for `file/`, so that spelling is refused on
+      both platforms; only `file/.` differs, because Win32 cancels a final `.`
+      lexically and hashes the file, as the base's `symlink_metadata` on the raw
+      spelling did. The test now asserts the `file/` refusal on both platforms
+      and, for `file/.`, the refusal on Unix and a successful hash on Windows.
+      Verified with the Linux `input_hash` tests (22 of 22) and the hosted
+      Windows lanes. A later hosted Windows run showed `file/.` hashes to a
+      *different* digest than plain `file`, because a named root records its full
+      spelling as provenance; the test now asserts only that the hash succeeds
+      there, which is what the base did.
+- [x] 2026-12-17: rebased onto `e2ccaa57b` (main after #961, the Mermaid
+      and sccache CI fixes, and #1082). Conflicts were confined to
+      `preparation/input_hash.rs` and `docs/developers-guide.md` while replaying
+      the capability adoption, and to `toolchain.rs` while replaying the final
+      repair. The resolution kept #961's module exports and compiler selection,
+      and routed its new ambient probes (`toolchain/selection.rs` sibling
+      compiler check and `toolchain/selection/config.rs` configuration read)
+      through `authority::is_file` and `authority::read_to_string`. All
+      lockfiles keep main's resolution plus this branch's `cap-std` and
+      `windows-sys` edges, and validate offline with `cargo metadata --locked`
+      except `published-gpui-e2e`, whose patch root is staged by its test
+      script. Documentation updated for the `selection.rs` split and the
+      authority predicates; the capability ADR is ADR 0039 on this base.
+- [x] 2026-12-17: rebased again onto `af6715013` (main's #1088, which gates
+      harness test support and `cargo_metadata` behind the `test-support`
+      feature). Conflicts were confined to the capability adoption's first
+      commit (`crates/rstest-bdd-harness/Cargo.toml`,
+      `preparation/input_hash.rs`, `docs/developers-guide.md`), the commit
+      adding the `cap-std` edge to the new fixture lockfiles, and all ten
+      fixture lockfiles. The resolution kept main's feature gating and pruned
+      lockfiles, adding this branch's `cap-std` and `windows-sys` edges;
+      `input_hash.rs` keeps `cargo_config_inputs_from_with` behind
+      `test-support` and `effective_cargo_configs_from_with` unconditional. The
+      capability developers'-guide section now follows main's new "Harness
+      test-support modules" section. The previous local `make test` run at
+      `5672dccde` (preparation 4 of 7 families passed) was stopped when main
+      advanced and the candidate was rebased; gates on the new head are run
+      below.
+- [x] 2026-12-17: at `b3fc11566`, `make check-fmt`, `make markdownlint`
+      (spelling included), `make typecheck`, `make lint` (Clippy, rustdoc,
+      Whitaker, Python and script checks), and `cargo check -p
+      rstest-bdd-harness --no-default-features` pass. The root lockfile and the
+      nine fixture lockfiles whose patch root is not staged by a test script
+      pass `cargo metadata --offline --locked`. `make test` and hosted CI are
+      pending on this head.
+- [x] 2026-12-17: a hosted assessment found that a relative input link's target
+      was resolved from the listing directory's logical path, so a directory
+      renamed and replaced after its handle was opened could hash the
+      replacement's target, and asked for target resolution inside the listing
+      capability with a replacement regression. `authority::directory_identity`
+      now takes the cycle identity from the open handle (Unix device/inode,
+      Windows volume/file index via `GetFileInformationByHandle`), and
+      `input_hash::walk::target` resolves a relative link target through
+      handles from the listing capability, climbing with
+      `authority::open_parent_dir`; rooted and absolute targets still go
+      through the authority boundary. `input_hash/link_tests.rs` covers
+      replacement after the handle is opened (relative, climbing, chain and
+      cycle), a dangling relative link, a relative loop and a trailing
+      separator. The same assessment's macOS execute-only-parent finding is
+      reconciled in ADR 0039 and the developers' guide as a recorded platform
+      limitation, with a Linux `O_PATH` test pinning the preserved behaviour.
+- [x] 2026-12-18: rebased onto `9eceb8d0e` (`origin/main` after #1089's
+      callable-scenario emission and #1113's toolchain schedule move). Only
+      `docs/contents.md` conflicted: both ADRs' lines are kept, and main's new
+      ADR 0039 for callable emission forced our capability ADR to 0040. A
+      follow-up commit renames the file to
+      `docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md`
+      and updates the contents index, the developers' guide, the code doc
+      comments and this plan's current references. On `c5d5055e0`,
+      `make check-fmt`, `make markdownlint` (spelling included), `make
+      typecheck`, `make lint` (Clippy, rustdoc, Whitaker, Python and script
+      checks) and the harness library suite (408 passed) pass. `make test
+      DEEP_QUEUE_PREPARE=1` reached `prepare-nested-fixtures` and failed only
+      in the `trybuild_macros` preparation, where the nested build hit the
+      harness's 1500 s `PREPARATION_COMMAND_TIMEOUT` with roughly 300 compile
+      requests queued (the host-bound failure main's issue-1020 plan records);
+      the three preparations before it passed.
+- [ ] Milestone 5: draft PR, review to equilibrium, merge.
+
+## Surprises & discoveries
+
+- `cap_std::fs::Dir::canonicalize` is sandboxed: an absolute symlink target and
+  any `..` above the capability root are `escape_attempt` errors. It therefore
+  cannot replace `fs::canonicalize` directly.
+- `cap_std::fs::MetadataExt` exposes no file identity on stable Windows
+  (`volume_serial_number` / `file_index` are nightly-gated), so cycle detection
+  cannot key on it portably. The earlier entries here and in the design that
+  treated a canonical path as the cycle identity were superseded on 2026-12-17:
+  `GetFileInformationByHandle` on the `Dir`'s raw handle returns the same
+  volume serial and file index on stable Windows, and Linux/Unix capabilities
+  expose `dev`/`ino` through `dir_metadata`, so the identity is taken from the
+  handle everywhere it exists. Only platforms with neither fall back to the
+  canonical path.
+- cap-primitives 4.0.3 opens ambient and child directories with `O_PATH` only
+  where `target_o_path` is set; on macOS it opens them for reading, so an
+  execute-only parent fails there. Linux preserves the baseline search-only
+  access. macOS is not a CI lane here, so the limitation is documented rather
+  than patched with untestable platform code.
+- `Dir::open_ambient_dir` enforces a directory on both Unix (`O_DIRECTORY`) and
+  Windows (`ERROR_DIRECTORY`), so it maps a regular file to
+  `ErrorKind::NotADirectory`, which `artefacts::state::inspect` needs.
+- `crates/rstest-bdd-harness/Cargo.toml` already carried `cap-std` and `camino`,
+  but only as dev-dependencies.
+- `Dir::entries` and `DirEntry::file_type` do not follow symbolic links, which
+  is exactly what `std::fs::read_dir` and `DirEntry::file_type` gave the
+  discovery walk. `record_directories` needs the opposite (`Path::is_dir`
+  followed), so it stats the name through the capability instead.
+- `toolchain.rs` and `lifecycle/staged.rs` were first left asking
+  `Path::is_file` / `Path::is_dir` about the compiler and the working directory
+  as discovery outside the prepared tree; later rounds routed those probes
+  through `authority::is_dir` and `authority::is_file`. After #961, the
+  beside-Cargo probe lives in `toolchain/selection.rs`, and its configuration
+  read in `toolchain/selection/config.rs` goes through the authority boundary
+  too.
+- A `cap_std::fs::Dir` refuses to follow a symbolic link whose target escapes
+  the capability, so `hash_symlink` cannot ask the linking directory for the
+  target's metadata or contents. It resolves the link with
+  `authority::canonical_path` and opens the resolved target's parent (for a
+  file) or the target itself (for a directory). The first draft used the
+  linking capability and would have turned a fixture tree's outward link into
+  an escape error.
+- `io::ErrorKind::FilesystemLoop` is still unstable (`io_error_more`) on the
+  pinned stable toolchain, so the traversal bound reports `io::Error::other`
+  with the ELOOP message. `NotADirectory` and `NotFound` are stable and are
+  what the callers distinguish.
+- `cap_std::fs::Dir::rename` takes `(from, to_dir, to)`; the first draft passed
+  two arguments and the compiler caught it.
+- `cap_std::fs::Dir::read_link` refuses a target with a root, returning the
+  same "outside of the filesystem" error as `canonicalize`. The canonical
+  resolver uses `read_link_contents`, which returns the raw target, and decides
+  whether to re-anchor at another volume root itself. The absolute-target tests
+  caught this.
+- The depth-first walk changed `discover_within`'s parameters from owned to
+  borrowed, because it no longer moves them into a worklist. Clippy's
+  `needless_pass_by_value` caught the stale signatures after the review fix.
+- `Dir::metadata` follows a link only while it stays inside the capability, so
+  the Cargo-config presence probe and the record-directory scan misread a link
+  to an absolute target. `authority::metadata` resolves the path first and
+  stats the target's parent; the symlinked-configuration cases caught this.
+- `Dir::symlink` refuses an absolute target as an escape attempt, while the
+  Unix-only `Dir::symlink_contents` performs the same call without that check.
+  The provenance test needs both links to carry the same absolute target, so
+  its setup uses the latter through each directory's handle.
+- The existing sort cases drive `hash_sorted`, which sorts the paths a test
+  hands it before opening anything; removing `hash_names`'s own sort left them
+  green. The walk's sort is now tested by handing `hash_names` an unsorted
+  `Vec<OsString>` and one directory handle, which fails if the sort disappears.
+- The walk now reads a link's contents through the capability that listed it
+  and resolves a relative target from that same handle
+  (`input_hash/walk/target.rs`), so a renamed-and-replaced directory cannot mix
+  trees; rooted or absolute targets keep using `authority::canonical_path`,
+  because their position is their own. The cycle identity is likewise
+  handle-based (`authority::directory_identity`), replacing the earlier
+  canonical-path identity recorded above.
+- Main's #951 rewrote the `artefacts` module while this branch converted
+  `artefacts/state.rs`; the two changes met at the module boundary but not in
+  the same lines, so the rebase kept both. Main's #959 added the
+  `renamed_rstest` fixture after the seven lockfiles this branch updated, so
+  its lockfile needed the same `cap-std` edge before `cargo fetch --locked`
+  accepted it.
+- Both main and this branch claimed ADR number 0031. The rebase renumbered
+  this branch's record to ADR 0032 and updated the contents index and the
+  plan's reference; main's attribute-path ADR keeps 0031.
+- Main's #1088 made `cargo_metadata` optional and gated the hidden
+  test-support modules and `cargo_config_inputs_from_with` behind the
+  `test-support` feature, pruning `cargo_metadata`, `cargo-platform` and their
+  lockfile chain from the fixture lockfiles. The rebase kept that pruned
+  baseline and re-added this branch's `cap-std` and `windows-sys` edges, and
+  kept `cargo_config_inputs_from_with` gated while
+  `effective_cargo_configs_from_with` stays unconditional for toolchain
+  selection.
+
+## Decision log
+
+- The capability root for the stamp is `Preparation::directory`. Reading,
+  writing and removal open one `Dir` on it (or on its parent, for creation) and
+  operate on the stamp's file name below it.
+- The capability root for discovery is each caller-named artefact profile.
+  The walk descends with `Dir::open_dir` on entries; `Layout` keeps logical
+  (absolute) paths so the recorded names and the existing tests are unchanged.
+- `input_hash` keeps a capability per directory it walks. A symbolic link's
+  relative target is resolved from that listing capability
+  (`input_hash::walk::target`), climbing through `authority::open_parent_dir`;
+  a rooted or absolute target is opened through the OS at the authority
+  boundary (its position is its own), which is the single deliberate authority
+  expansion.
+- Directory identity for cycle detection is the operating system's identity
+  for the open directory handle, from `authority::directory_identity`: device
+  and inode on Unix, volume serial number and file index on Windows, and a
+  canonical path only where neither exists. The ancestor stack is a
+  `Vec<DirectoryIdentity>`. The earlier decision used
+  `authority::canonical_path` against the logical path; the 2026-12-17
+  assessment showed that a directory renamed and replaced after its handle was
+  opened could be misidentified, so the handle identity replaced it.
+- `cargo_config_inputs`' existence probe opens the containing directory as a
+  capability and stats the name through it; `profiles::resolved_stem` uses
+  `authority::canonical_path`.
+
+## Outcomes & retrospective
+
+The preparation module now reaches prepared trees only through
+`cap_std::fs::Dir` handles. The stamp is read, written and removed relative to
+`Preparation::directory`; discovery descends from one capability per profile;
+the input hash keeps one capability per directory. The `preparation/authority`
+module (the boundary file and its `resolver` child) is the only ambient
+boundary, and it re-anchors deliberately for the two operations the operating
+system defines: canonical resolution and following a link out of its directory.
+Public APIs, the stamp grammar and the fingerprint digest are unchanged. The
+admission and eviction decisions are unchanged except for the recorded
+relative-outward-record-link exception.
+
+Evidence at revision `101b2e87`:
+
+- `cargo nextest run -p rstest-bdd-harness --lib --all-features --no-fail-fast`:
+  304 of 304 tests passed.
+- Clippy: the full workspace pass finished cleanly in 84m38s at `a3a17a10`,
+  and the crate-scoped pass with warnings denied succeeded on the final
+  revision.
+- Rustdoc: the harness crate passed on the final revision with
+  `RUSTDOCFLAGS="--cfg docsrs -D warnings"`, after the earlier pass at
+  `a3a17a10`.
+- Whitaker: the scoped suite for `rstest-bdd-harness` passed on the final
+  revision.
+- `make check-fmt` and `make markdownlint` (spelling included): passed on the
+  final revision. `make lint-python` and the repository's script checks passed
+  earlier, and no Python or script input changed afterwards.
+- `coderabbit review --agent`: no findings at `101b2e87`.
+- The standalone fixture lockfiles pass the nextest setup scripts'
+  `cargo fetch --locked` and `fixture_lockfile_alignment.check_alignment`.
+
+The 2026-12-10 hosted assessment repairs reran the gates on the repaired
+revision: the harness suite passes 299 of 299, and the scoped Clippy, Whitaker,
+rustdoc, format and Markdown gates pass. The five findings and their repairs
+are recorded in the progress section above.
+
+The full `make lint` recipe was stopped during its workspace-wide `cargo doc`
+phase, and the workspace-wide `make test` was not run, because a loaded host
+makes both impractical: the known blocker is issue #1020, where the trybuild
+preparation exceeds the local profile's 240-minute period. The required CI
+lanes run both on their own runners.
+
+Three discoveries shaped the implementation and are recorded above: the
+`read_link` refusal of absolute targets, the `Dir::metadata` follow
+restriction, and the unstable `FilesystemLoop` kind. Each was caught by a test
+or the compiler rather than by a later reviewer, which is the outcome the
+plan's risk list asked for.
+
+## Conformance basis
+
+- `AGENTS.md`, "Rust specific guidance": `cap_std` in place of `std::fs`.
+- `AGENTS.md`, "Code style and structure": 400-line files, module comments,
+  diagnostic assertion messages, en-GB-oxendict spelling.
+- `docs/developers-guide.md` describes the nested-Cargo harness; the new
+  capability boundary is documented there.
+
+## Verification plan
+
+1. `cargo nextest run -p rstest-bdd-harness --lib --all-features` after each
+   milestone.
+2. `make check-fmt`, `make lint`, `make test` before each commit that claims a
+   completed milestone; logs under `/tmp` named by action and branch.
+3. `coderabbit review --agent` after each major milestone; clear all concerns.
+4. Confirm no `std::fs` remains in `preparation/` outside `#[cfg(test)]`
+   (`grep -rn 'std::fs\|\bfs::'`).
+5. Confirm `git diff` leaves the stamp grammar and recorded-name ordering
+   untouched.

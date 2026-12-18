@@ -3273,6 +3273,47 @@ whose tests use either module enables the feature on its dev-dependency; the
 harness's own self dev-dependency does the same. Neither module is part of the
 supported public surface.
 
+### Capability-scoped filesystem access in the nested-Cargo preparation
+
+`nested_cargo::preparation` opens and traverses prepared trees only through
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module:
+
+- `canonical_path` resolves `.`, `..` and symbolic links component by
+  component. `Dir::canonicalize` cannot answer this: it refuses an absolute
+  link target and any `..` above its own root, both of which occur in fixture
+  trees. The input walk uses it for the target of a link that is rooted or
+  absolute, whose position is its own and may lie outside the directory holding
+  the link — which a capability deliberately refuses to follow. A relative link
+  target is resolved from the capability that listed the link by the
+  `input_hash::walk::target` child module, climbing with `Dir::open_parent_dir`
+  through this same boundary, so it stays bound to the listed tree if the
+  directory's path is renamed or replaced; a target that cannot be bound fails
+  rather than falling back to the logical path.
+- `directory_identity` answers the input walk's cycle check from the open
+  directory handle — device and inode on Unix, volume serial number and file
+  index through `GetFileInformationByHandle` on Windows, and a canonical path
+  only on platforms with neither — so the identity belongs to the tree that was
+  read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
+  with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
+  `PermissionDenied` where the baseline succeeded; ADR 0040 records this as an
+  accepted compatibility limitation, since macOS is not a CI lane here. Linux
+  keeps the baseline behaviour through `O_PATH`, pinned by a test.
+
+Every other module names its work below a capability: the stamp is read,
+written and removed relative to `Preparation::directory`, the discovery walk
+descends with `Dir::open_dir` from the profile it was given, and the input hash
+holds one capability per directory it walks. New filesystem work in this module
+follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a

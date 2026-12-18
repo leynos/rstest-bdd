@@ -5,9 +5,12 @@
 //! testable: `stamp` composes a fingerprint from a preparation, and this
 //! module publishes one atomically and reads it back.
 
-use std::{fmt::Write as _, fs, io, path::Path};
+use std::{fmt::Write as _, io, path::Path};
 
-use super::stamp::{Fingerprint, OUTPUTS_SEPARATOR, StampText};
+use super::{
+    authority,
+    stamp::{Fingerprint, OUTPUTS_SEPARATOR, StampText},
+};
 
 /// Render a stamp file from its fingerprint and recorded artefact names.
 pub(super) fn render(fingerprint: &Fingerprint, recorded: &[Vec<String>]) -> StampText {
@@ -31,6 +34,10 @@ pub(super) fn render(fingerprint: &Fingerprint, recorded: &[Vec<String>]) -> Sta
 }
 
 /// Write the stamp atomically, so a killed preparation never looks complete.
+///
+/// The capability is opened on the stamp's directory, which is created first:
+/// a `Dir` cannot create the directory it is opened on, so creation reaches
+/// through the parent's authority in the module's one place that does.
 pub(super) fn write_stamp(stamp: &Path, stamp_text: &StampText) -> io::Result<()> {
     let Some(parent) = stamp.parent() else {
         return Err(io::Error::new(
@@ -38,12 +45,15 @@ pub(super) fn write_stamp(stamp: &Path, stamp_text: &StampText) -> io::Result<()
             format!("stamp path {} has no parent directory", stamp.display()),
         ));
     };
-    fs::create_dir_all(parent)?;
-    let stamp_name = stamp.file_name().map_or_else(
-        || String::from("prepared"),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let temporary = parent.join(format!(".{stamp_name}.{}.tmp", std::process::id()));
-    fs::write(&temporary, stamp_text.as_str())?;
-    fs::rename(&temporary, stamp)
+    let Some(stamp_name) = stamp.file_name() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("stamp path {} has no file name", stamp.display()),
+        ));
+    };
+    let directory = authority::create_dir_all(parent)?;
+    let stamp_name = stamp_name.to_string_lossy();
+    let temporary = format!(".{stamp_name}.{}.tmp", std::process::id());
+    directory.write(&temporary, stamp_text.as_str())?;
+    directory.rename(&temporary, &directory, &*stamp_name)
 }

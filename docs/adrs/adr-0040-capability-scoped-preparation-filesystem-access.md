@@ -1,0 +1,229 @@
+# Architectural decision record (ADR) 0040: Capability-scoped filesystem access in the nested-Cargo preparation
+
+## Status
+
+Accepted (2026-12-08): every filesystem operation on a prepared tree in
+`nested_cargo::preparation` goes through a `cap_std::fs::Dir` rooted at a
+caller-named directory, and one private module is the only place that opens
+such a capability from an ambient path or resolves a path with the operating
+system's rules.
+
+## Date
+
+2026-12-08.
+
+## Context and problem statement
+
+`AGENTS.md` asks for `cap_std` / `cap_std::fs_utf8` / `camino` "in place of
+`std::fs` and `std::path` for enhanced cross-platform support and capabilities
+oriented filesystem access". The preparation module reached the filesystem
+through `std::fs` on ambient paths in six places: the stamp read and write, the
+stamp removal, the discovery walk, the input hash, and the structural artefact
+checks. A review finding on an earlier change observed that converting the
+stamp read alone would leave the write, the removal and the three walks on
+ambient paths, which is the second ambient-access path the finding warned
+against.
+
+The question is where the capability is established, how a walk descends
+without re-naming ambient paths, and how the two operations the operating
+system defines — canonical identity and following a link out of its directory —
+are kept without giving every caller ambient access.
+
+## Decision drivers
+
+- A prepared tree is accessed below one caller-named root, not by arbitrary
+  absolute paths threaded through the module.
+- Public APIs, the stamp version and grammar, the fingerprint digest, and the
+  admission and eviction outcomes stay unchanged.
+- Cycle detection in the input walk and outward symbolic links keep working.
+- Windows is a supported CI platform, so the solution must not rely on Unix-only
+  file identity.
+- There must be one auditable place where ambient authority is used.
+
+## Decision outcome
+
+- The capability root for the stamp is `Preparation::directory`. Reading,
+  writing and removal open one `Dir` on it and name the stamp below it. The
+  write walks the path's components beneath the volume capability, opening each
+  directory that exists and creating each one that does not. `.` and `..` are
+  applied in order, so `missing/../stamp` creates `missing` before it steps to
+  the parent, exactly as `std::fs::create_dir_all` does. A symlinked component
+  is followed to the directory it names with the operating system's rules, and
+  a following `..` steps from that target rather than from the link's lexical
+  spelling. No ambient `create_dir_all` names the full path, and a file in the
+  way is `NotADirectory`.
+- Discovery opens one capability per artefact profile and descends with
+  `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
+  so the recorded names and the existing tests are unchanged. The profile
+  capability travels with the layout into recording: the listings that compute
+  the recorded names reopen each discovered directory relative to that same
+  handle, so a replaced profile is seen either fully old or fully new.
+- The input hash keeps one capability per directory it walks. The entry's name
+  and the logical path travel together; reads and listings use the capability.
+- Cycle identity is the operating system's identity for the open directory
+  handle, read by `authority::directory_identity`: device and inode from
+  `Dir::dir_metadata` on Unix, volume serial number and file index from
+  `GetFileInformationByHandle` on Windows (the handle cap-std already holds,
+  queried through `windows-sys` under the same item-level `expect` and SAFETY
+  discipline as the normalized-path query), and a canonical path only on
+  platforms with neither. The identity is compared, never hashed, so the digest
+  still depends only on the checkout, and it belongs to the tree the handle
+  reaches rather than to a logical path a replacement could occupy.
+- A symbolic link's contents are read through the capability that listed it. A
+  **relative** target is resolved from that same capability by the
+  `input_hash::walk::target` child module: `.` is skipped, `..` ascends with
+  `Dir::open_parent_dir` through the capability boundary, a normal component is
+  examined and entered below the handle reached so far, and a link component is
+  followed within the same traversal bound as `canonical_path`. The target
+  therefore stays bound to the listed tree when the directory's path is renamed
+  or replaced, and a target that cannot be bound fails rather than falling back
+  to the logical path. A **rooted or absolute** target has a position of its
+  own and is resolved with `authority::canonical_path` and opened at the
+  resolved target (a directory) or through its parent (a file), as the baseline
+  resolved it.
+- The `preparation/authority` module is the only one that opens a capability
+  from an ambient path. Everything else names work below a handle it was given.
+  The component resolver lives in its `resolver` child and the handle-identity
+  query in its `identity` child, split out when the boundary file outgrew the
+  line budget; the files remain one auditable boundary, and `authority.rs`
+  exposes `open_parent_dir` alongside the re-exported `canonical_path`,
+  `requires_directory`, `directory_identity` and `loop_error` for callers.
+
+## Known risks and limitations
+
+- `canonical_path` is a small realpath implementation. It is specified by the
+  authority module's tests: relative and absolute link targets, chains below
+  the traversal bound, loops, missing paths and empty paths.
+- `Dir::read_link` refuses a target with a root, so the resolver reads the raw
+  contents with `Dir::read_link_contents` and re-anchors deliberately. Both
+  `read_link` and `canonicalize` are safe by refusal; the resolver is the one
+  place that chooses to follow instead.
+- The input walk reads a symbolic link through the capability that listed it
+  and resolves a relative target from that same handle, so enumeration, link
+  contents and relative targets all belong to the listed tree even if the
+  directory's path is renamed or replaced mid-walk. A relative target that
+  climbs uses `Dir::open_parent_dir`, which leaves the directory's subtree at
+  the capability boundary: Linux opens the parent relative to the handle, while
+  Windows has no handle-relative parent open so cap-std derives the parent from
+  the open handle's path (its directory handles withhold delete sharing, so the
+  directory cannot be renamed underneath the query). A target that climbs above
+  the volume root stops there, as the operating system does. A rooted or
+  absolute target is resolved at the authority boundary and can name another
+  tree, exactly as an absolute link always could. Platforms with neither
+  device/inode nor volume/file-index identity fall back to the canonical path
+  for the cycle check and retain the old replacement exposure in their identity
+  comparison only.
+- **macOS execute-only parent limitation.** cap-primitives 4.0.3 opens ambient
+  and child directories with `O_PATH` only on platforms whose `target_o_path`
+  is set (Linux, FreeBSD and others); on macOS it opens them for reading
+  (`O_RDONLY | O_DIRECTORY`), because rustix exposes no `O_SEARCH` flag for
+  Apple targets. Opening a named root's parent therefore needs read permission
+  on that parent on macOS, where the `std::fs` baseline needed only search
+  permission (`--x`). A searchable but unreadable parent thus fails with
+  `PermissionDenied` on macOS even when the named file itself is readable.
+  Linux preserves the baseline behaviour through `O_PATH`, pinned by
+  `input_hash::link_tests`'s
+  `a_named_file_in_an_execute_only_parent_still_hashes`, and Windows opens
+  directories through handles with `FILE_FLAG_BACKUP_SEMANTICS`. Preserving the
+  macOS behaviour would require a macOS-only raw `open` with
+  `O_SEARCH`/`O_EXEC` outside cap-std, which needs unsafe platform flags this
+  Linux host cannot compile or test. This record reconciles the compatibility
+  requirement by accepting and documenting the macOS narrowing instead of
+  shipping unverified platform code. macOS is not a CI lane for this repository
+  and the case has not been verified on a macOS host; it should be verified
+  under an unprivileged account if macOS support is added to CI.
+- `Dir::symlink` refuses an absolute target, while the Unix-only
+  `Dir::symlink_contents` permits one. The provenance test uses the latter so
+  its two links keep the same absolute target and differ only in the directory
+  holding them, as the behaviour under test requires.
+- `Dir::metadata` follows a link only while it stays inside the capability.
+  `authority::metadata` resolves the path first, so the Cargo-configuration
+  presence probe and the record-directory scan still read a link to another
+  tree, as `std::fs::metadata` and `Path::is_dir` did.
+- The discovery walk holds one open directory handle per level, bounded by its
+  depth limit, rather than one per listed entry. A profile whose `build/` tree
+  is thousands of directories wide therefore cannot exhaust the process's
+  descriptors.
+- `canonical_path` records a trailing separator or a final `.` on the path or
+  on a link's target and requires the final component to be a directory, because
+  `Path::components` normalizes both away and Unix does not. Windows cancels a
+  final `.` lexically before the filesystem sees it, so there the resolver does
+  not impose the requirement; both answers are pinned against
+  `std::fs::canonicalize`.
+- A named symlink root does *not* record the directory holding it. Only an
+  ordinary named file contributes path provenance, exactly as before the
+  conversion: adding it to links changed the digest for the same tree, and the
+  fingerprint is required to stay byte-for-byte compatible. Relocating a link
+  to one file therefore hashes the same as before; the safeguard applies to
+  plain files only.
+- On Windows `canonical_path` asks the operating system for the resolved
+  handle's normalized final path (`GetFinalPathNameByHandleW`), which reports
+  the on-disk case and the long form of an 8.3 name that component arithmetic
+  cannot reproduce. The handle is the capability the resolver already holds on
+  the target's parent, so no path is reopened ambiently, and the call adds no
+  authority. `windows-sys` is a Windows-only dependency; the unsafe calls are
+  scoped by one item-level `expect` with its reason and SAFETY comments. If the
+  API declines, the component spelling is prefixed with the verbatim marker so
+  a readable tree is still hashed. The Windows-only cases compare the handle's
+  answer with `std::fs::canonicalize` for a real directory and pin the drive
+  and UNC forms of the fallback.
+- A root spelled `file/` keeps the operating system's refusal on both Unix and
+  Windows, and so does `file/.` on Unix: the walk resolves such a root as a
+  whole instead of splitting off a final name, which would have hashed the
+  file. On Windows a final `.` is cancelled lexically before the filesystem
+  sees it, so `file/.` is accepted and hashed as the baseline's
+  `std::fs::symlink_metadata` hashed it. A directory spelled either way hashes
+  the same as its plain spelling.
+- The stamp read falls back to resolving the link at the authority boundary
+  when the stamp directory's capability refuses an outward target. The previous
+  `std::fs::read_to_string` followed such a link, and admission has to keep the
+  same answer; a genuine permission fault fails again at the fallback rather
+  than becoming a missing stamp.
+- `authority::metadata` answers for a filesystem root, which has no final
+  component, by opening the root and asking it for `.`. The record-directory
+  scan previously accepted such a path through `Path::is_dir`.
+- A record directory that is a symbolic link is probed through the store
+  capability that listed it, so the answer belongs to the tree that was listed;
+  only a target outside the store falls back to the boundary. An outward link's
+  target text is read with `Dir::read_link_contents` through the same
+  capability before it is resolved, so a replaced profile cannot substitute a
+  different link. An **absolute** target is opened at the authority boundary:
+  its position is its own, so it stays bound to the listed tree and its records
+  are recorded as the baseline recorded them. A **relative** target is skipped.
+  Its position depends on where the store handle is now, and no portable,
+  capability-only check can bind that position to the opened handle without
+  reopening a path that a replacement could occupy (AC-2 forbids `std::fs`, and
+  `/proc` is Linux-only). This is the one recorded divergence from
+  `Path::is_dir`, which followed a relative target wherever it pointed. Every
+  other probe outcome — a missing target, a regular file, an unreadable link, a
+  symlink loop — answers "not a directory", exactly as `Path::is_dir` answered.
+  A record directory at the profile root is listed through the profile handle
+  itself. The compiler-probe checks in `toolchain.rs` and its `selection.rs`
+  child, and the staged working-directory check in `lifecycle/staged.rs`, ask
+  `authority::is_dir` and `authority::is_file`, which use capability metadata
+  and answer `false` for any error, exactly as `Path::is_dir`/`Path::is_file`
+  did. Cargo configuration files are read through `authority::read_to_string`,
+  which resolves a link to another tree before reading it.
+- `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
+  path past the traversal bound reports `io::Error::other` with the ELOOP
+  message; the stable kinds callers distinguish are `NotFound` and
+  `NotADirectory`.
+
+## Architectural rationale
+
+A capability separates the policy — which directories a preparation vouches
+for, what a stamp records, when a tree is evicted — from the path resolution
+that reaches them. The policy stays in its modules; resolution and the two
+operating-system-defined operations sit behind one boundary. That makes the
+remaining ambient authority countable, and it lets the walk keep the exact
+digest and the exact refusal that the previous implementation produced.
+
+## References
+
+- [Issue 946](https://github.com/leynos/rstest-bdd/issues/946).
+- [ADR 0025](adr-0025-nested-cargo-preparation-gate-query-boundary.md), the
+  gate's query and build boundaries.
+- [Developers' guide: nested Cargo in tests](../developers-guide.md).
+- [Execution plan: adopt `cap_std` for the preparation][plan].
+
+[plan]: ../execplans/issue-946-rstest-bdd-harness-adopt-cap-std-for-the-nested-cargo-preparation-filesystem-access.md

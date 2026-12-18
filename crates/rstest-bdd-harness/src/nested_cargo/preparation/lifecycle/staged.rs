@@ -77,7 +77,7 @@ where
 {
     if !under_nextest {
         stage_locked(stage)?;
-    } else if !preparation.working_directory.is_dir() {
+    } else if !super::super::authority::is_dir(&preparation.working_directory) {
         let unstaged = format!("{} (absent)", preparation.working_directory.display());
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
