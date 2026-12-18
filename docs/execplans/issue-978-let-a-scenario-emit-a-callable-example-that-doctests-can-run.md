@@ -5,11 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS — implementation and review repairs complete; the
-compile-pass trybuild fixture is committed in `0806e9037`, the follow-up
-remediation adds the `AttributeSelection` developer-guide entry, normalizer
-property tests, and the revised D8 scope accounting, and hosted lanes for the
-latest candidate and merge remain.
+Status: IN PROGRESS — implementation, review repairs, the D8 scope
+reconciliation, full local `make test` on `252a1ad6d`, and hosted CI run
+`50231025543` are complete; final approval and merge remain.
 
 Branch: `issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run`
 
@@ -124,6 +122,19 @@ documentation budget carries proportional contingency.
   enforced `documentation_examples` regions.
 
 ## Progress
+
+- [x] (2026-12-18 06:49Z) Confirmed the remaining CodeRabbit approval items on
+  `252a1ad6d`: hosted CI run `50231025543` is green, and the Linux and both
+  Windows `build-test` logs show `scenario_callable_emission.rs` passing with
+  the normalized `scenario_parse_error.rs` and `scenario_invalid_utf8.rs`
+  fixtures exercised. The full local `make test` gate also exited 0 on
+  `252a1ad6d`: preparation passed 7/7, the workspace nextest pass ran 3,506
+  tests with 3,506 passed and 22 skipped, doctests passed, the
+  no-default-features pass ran 1,191 tests with 1,191 passed and 11 skipped,
+  fixture lockfiles checked, and `pytest scripts/tests` passed 724 tests. Log:
+  `/tmp/test-make-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r12.out`.
+  Next: push this gate record, confirm hosted CI on the updated head, and
+  request approval.
 
 - [x] (2026-12-18 05:20Z) Reconciled D8 with the current candidate: recomputed
   the diff from `af6715013` at head `5af178328` (72 non-ExecPlan files, 1,660
@@ -418,6 +429,24 @@ the newly added fields; a second pass filled them in and the suite is green at
 confirm the server suite, then run `make check-fmt`, `make lint`, `make test`,
 `make markdownlint`, and `make nixie` on the rebased candidate before pushing.
 
+### Gate results on the approval candidate (252a1ad6d)
+
+- `make test` on `252a1ad6d`: exit 0. Preparation passed 7/7; the workspace
+  nextest pass ran 3,506 tests with 3,506 passed and 22 skipped; workspace
+  doctests passed; the no-default-features nextest pass ran 1,191 tests with
+  1,191 passed and 11 skipped; fixture lockfiles checked;
+  `pytest scripts/tests` passed 724 tests. Log:
+  `/tmp/test-make-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r12.out`.
+- `make check-fmt` and `make markdownlint` on `252a1ad6d`: exit 0. Logs:
+  `/tmp/check-fmt-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r29.out`
+  and
+  `/tmp/markdownlint-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r11.out`.
+- `make typecheck` and `make lint` on `5af178328`: exit 0. Logs:
+  `/tmp/typecheck-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r16.out`
+  and
+  `/tmp/lint-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r16.out`.
+  `252a1ad6d` changes only this ExecPlan relative to `5af178328`.
+
 ## Surprises & discoveries
 
 - Observation: caret underline width in compile-fail snapshots is
@@ -576,8 +605,8 @@ both Windows `build-test` lanes, CodeScene, and Gecko passed on head
 resolved; the `users-guide.md` example link stays inline because
 `scripts/check_users_guide_links.py` only accepts canonical `docs/` URLs in
 reference definitions, and the inline link passes `mdtablefix --check`, the
-link checker, and markdownlint. Hosted verification of the latest candidate's
-lanes is tracked in the pull-request checks.
+link checker, and markdownlint. Hosted verification of `252a1ad6d` is green in
+run `50231025543`, and D8 records the current scope and escalation disposition.
 
 ## Outcomes & retrospective
 
@@ -596,15 +625,20 @@ fixed on `main` by `6fa88ea1d` and picked up by the rebase. Later candidates
 addressed review findings and the compile-pass trybuild fixture; their hosted
 lanes are tracked in the pull-request checks and rerun on each pushed head.
 
-Locally, `make check-fmt`, `make typecheck`, `make lint`, and
-`make markdownlint` exit 0 on the final candidate, and the targeted
-`scenario::args` and `gherkin_tokens` suites pass with their new property
-tests. Local `make test` reached `prepare-nested-fixtures`, where
-`cargo bdd steps` hit its fixed 1500-second wall-clock bound while queued
-behind shared compile admission on this contended host; that is the documented
-environmental bound, not an assertion failure, and the hosted `build-test`
-lanes execute the same suite. On retry, `nested_fixture_preparation` passed in
-909.693s. The trybuild outline fixture is an ordinary `compile_fail` case whose
+Locally on `252a1ad6d`, `make check-fmt`, `make typecheck`, `make lint`,
+`make markdownlint`, and the full `make test` gate exit 0; the targeted
+`scenario::args` and `gherkin_tokens` suites include their new property tests.
+The complete `make test` run prepared 7/7 nested families, passed 3,506
+workspace tests with 22 skipped, passed workspace doctests, passed 1,191
+no-default-features tests with 11 skipped, checked fixture lockfiles, and
+passed 724 `pytest scripts/tests` tests (log
+`/tmp/test-make-issue-978-let-a-scenario-emit-a-callable-example-that-doctests-can-run-r12.out`).
+An earlier attempt on the contended host reached `prepare-nested-fixtures` and
+hit the documented environment wall-clock bound; the complete run above
+followed those retries. Hosted CI run `50231025543` is green on `252a1ad6d`,
+and the Linux and both Windows `build-test` logs include the compile-pass
+fixture `scenario_callable_emission.rs` and the two normalized Gherkin
+fixtures. The trybuild outline fixture is an ordinary `compile_fail` case whose
 diagnostic anchors on the single `attributes` identifier, giving a stable
 underline width on Linux and Windows; the two Gherkin diagnostic fixtures use
 the `normalize_caret_underline` normalizer.
