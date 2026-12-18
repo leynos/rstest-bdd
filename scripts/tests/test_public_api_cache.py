@@ -10,11 +10,8 @@ failure path when no valid cache root exists.
 from pathlib import Path
 
 import pytest
-from public_api_commands import (
-    CommandError,
-    PublicApiInvocation,
-    PublishedTargetDirectoryError,
-)
+from public_api_cache import PublishedTargetDirectoryError
+from public_api_commands import CommandError, PublicApiInvocation
 from public_api_configuration import GateConfiguration
 from public_api_gate_support import build_gate
 

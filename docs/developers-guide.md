@@ -1137,8 +1137,10 @@ runs one fixed child under a finite, positive wall-clock bound and ends its
 process tree on timeout or interruption. On Windows that tree is owned through
 a Job Object by `public_api_windows`, whose closing and drain rules run against
 the kernel32 bindings in `public_api_win32` and the Win32 constants and ctypes
-layouts in `public_api_win32_types`. `public_api_commands` builds the argv and
-owns the command boundary, including the pinned tool-version check and the
+layouts in `public_api_win32_types`. `public_api_cache` validates the XDG and
+home cache roots for the published comparison and names the failure when
+neither is usable. `public_api_commands` builds the argv and owns the command
+boundary, including the pinned tool-version check and the
 `CARGO_NET_OFFLINE=false` override for its own children.
 `public_api_configuration` validates each TOML document, including explicit
 SemVer 2.0.0 with ASCII digits. `public_api_gate` orchestrates the checks,

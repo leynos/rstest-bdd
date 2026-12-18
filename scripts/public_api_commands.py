@@ -25,6 +25,7 @@ import typing as typ
 from pathlib import Path
 
 from public_api_bounded import TreeSurvivedError, run_bounded
+from public_api_cache import PublishedTargetDirectoryError, cache_base
 from public_api_timeout import CHILD_TIMEOUT_SECONDS
 
 if typ.TYPE_CHECKING:
@@ -97,44 +98,8 @@ class PublicApiInvocation:
         return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
 
     def _cache_base(self) -> Path:
-        """Return a cache root guaranteed to be outside this workspace.
-
-        An XDG root is used only when absolute and outside the workspace; a
-        relative or in-workspace value would make the downloader manifest
-        unpredictable or an unlisted member. The home cache is the validated
-        fallback because home can sit inside the workspace.
-
-        Returns
-        -------
-        Path
-            An absolute cache root outside the workspace.
-
-        Raises
-        ------
-        PublishedTargetDirectoryError
-            If no cache root outside the workspace can be determined.
-        """
-        workspace = self.root.resolve()
-        xdg = os.environ.get("XDG_CACHE_HOME")
-        if xdg:
-            candidate = Path(xdg)
-            if candidate.is_absolute() and not _is_within_workspace(
-                candidate, workspace
-            ):
-                return candidate
-        try:
-            home = Path.home()
-        except RuntimeError as error:
-            detail = f"the home directory is unavailable ({error})"
-            raise PublishedTargetDirectoryError(workspace, detail) from error
-        cache = home / ".cache"
-        if not cache.is_absolute() or _is_within_workspace(cache, workspace):
-            detail = (
-                f"the default cache directory {cache} is not an absolute path"
-                " outside the workspace"
-            )
-            raise PublishedTargetDirectoryError(workspace, detail)
-        return cache
+        """Return a cache root guaranteed to be outside this workspace."""
+        return cache_base(self.root.resolve())
 
     def published_target_dir(self) -> Path:
         """Return this selection's build root for the published comparison.
@@ -190,22 +155,6 @@ class PublicApiInvocation:
             "diff",
             self.configuration.published_version,
         )
-
-
-class PublishedTargetDirectoryError(RuntimeError):
-    """No cache root outside the workspace could be chosen for the diff."""
-
-    def __init__(self, workspace: Path, detail: str) -> None:
-        """Name the workspace and the reason its cache root is unusable."""
-        super().__init__(
-            f"could not choose a cache directory outside {workspace}: {detail};"
-            " set XDG_CACHE_HOME to an absolute directory outside the workspace"
-        )
-
-
-def _is_within_workspace(candidate: Path, workspace: Path) -> bool:
-    """Return whether *candidate* resolves to *workspace* or below it."""
-    return candidate.resolve().is_relative_to(workspace)
 
 
 class CommandError(Exception):
