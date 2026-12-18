@@ -1089,9 +1089,17 @@ comparison needs registry access; the Python gate sets
 
 Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
 seconds by default, overridden by `--timeout`, which must be a positive finite
-number). When the bound expires or the gate is interrupted, the child's process
-group on POSIX is ended before the error or interrupt is reported; a tree that
-cannot be confirmed gone is reported as a gate error rather than waited for.
+number). When the bound expires or the gate is interrupted, the child's whole
+process tree is ended before the error or interrupt is reported. On POSIX the
+child starts in a process group of its own and that group is signalled. On
+Windows the child starts suspended inside a Job Object created with
+`KILL_ON_JOB_CLOSE`, joins the job before it can run, and is resumed only after
+the assignment succeeds; termination clears breakaway rights, sets a zero
+active-process limit, terminates every member, and waits boundedly for each
+member and each captured pipe reader. A tree, member, or reader that cannot be
+confirmed gone within the deadline is reported as a gate error rather than
+waited for, and closing a captured pipe from the Windows side is avoided while
+a reader thread may still be blocked on it.
 
 A difference from the recording makes the script exit `1` and prints a unified
 diff; the reported delta against the published release does not itself make the
@@ -1113,8 +1121,11 @@ contract, exit statuses, and release-time baseline bump are documented in
 
 The gate's Python modules split by responsibility. `public_api_bounded` runs
 one fixed child under a finite, positive wall-clock bound and ends its process
-tree on timeout or interruption. `public_api_commands` builds the argv and owns
-the command boundary, including the pinned tool-version check and the
+tree on timeout or interruption. On Windows that tree is owned through a Job
+Object by `public_api_windows`, whose closing and drain rules run against the
+kernel32 bindings in `public_api_win32` and the Win32 constants and ctypes
+layouts in `public_api_win32_types`. `public_api_commands` builds the argv and
+owns the command boundary, including the pinned tool-version check and the
 `CARGO_NET_OFFLINE=false` override for its own children.
 `public_api_configuration` validates each TOML document, including explicit
 SemVer 2.0.0 with ASCII digits. `public_api_gate` orchestrates the checks,
@@ -1133,14 +1144,20 @@ message, and written recording is checked on every platform.
 `scripts/tests/test_check_public_api_process.py` keeps the promises that need a
 real child: that the script parses its own command line, that a spawned process
 inherits the environment the gate set, and, against the real gate script, that
-a stalled child is ended and reported. Its stand-in is a Python program behind a
-`.cmd` or `sh` launcher, so it runs on Windows too.
-`scripts/tests/test_public_api_bounded_logic.py` states the termination rules
-against a recorded operating system on every platform, and
-`scripts/tests/test_public_api_bounded.py` proves them against real process
-groups on POSIX: a timed-out or interrupted run ends the whole tree, including
-a descendant holding the captured pipes open, and a tree that cannot be
-confirmed gone is reported rather than waited for. That module is listed in
+a stalled child and the descendant holding its captured pipes are ended within
+a bounded time and reported, on both POSIX and Windows. Its stand-in is a
+Python program behind a `.cmd` or `sh` launcher, so it runs on every platform.
+`scripts/tests/test_public_api_bounded_logic.py` states the POSIX termination
+rules against a recorded operating system on every platform,
+`scripts/tests/test_public_api_bounded_windows.py` covers the Windows platform
+dispatch, job deadline, reader wait, and abandonment rules, and
+`scripts/tests/test_public_api_win32.py`, `test_public_api_windows.py`, and
+`test_public_api_windows_start.py` drive the kernel32 bindings and Job Object
+lifecycle against stand-ins on every platform.
+`scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
+process groups: a timed-out or interrupted run ends the whole tree, including a
+descendant holding the captured pipes open, and a tree that cannot be confirmed
+gone is reported rather than waited for. That module is listed in
 `POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
 rather than skipped where process groups do not exist; a skipped module's lines
 still count as uncovered, which would pull a platform's coverage figure down by

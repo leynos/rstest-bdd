@@ -14,10 +14,13 @@ is about a workflow's fixture target directory; this one is about one gate
 check, so the shared rules live here rather than being borrowed through a name
 that would misdescribe the caller.
 
-On Windows there is no POSIX process group to signal, so the timeout path kills
-the direct child only. `cargo` is the direct child there too, and the gate runs
-on Windows for its own tests rather than as a release gate, so that weaker
-guarantee is acceptable and is stated rather than implied.
+On Windows there is no POSIX process group to signal. A child start can be
+resolved through an intermediate shell that owns the real launcher, and
+descendants inherit the captured pipes, so ending only the direct child can
+leave a writer alive while ``Popen`` cleanup waits on its pipe. The Windows
+path therefore owns the child in a Job Object through :mod:`public_api_windows`
+and ends every member of that job, waiting boundedly for each one and for the
+captured pipes to reach end of file.
 """
 
 import contextlib
@@ -26,6 +29,8 @@ import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs and signals a fixed-argv child; spawns no shell.
 import time
 import typing as typ
+
+import public_api_windows
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -55,8 +60,16 @@ class TreeSurvivedError(RuntimeError):
     """
 
 
-def terminate_tree(process: subprocess.Popen[str]) -> None:
-    """Kill *process* and, on POSIX, every descendant before returning.
+def _is_posix() -> bool:
+    """Return whether this process can signal POSIX process groups."""
+    return typ.cast("str", os.name) == "posix"
+
+
+def terminate_tree(
+    process: subprocess.Popen[str],
+    job: public_api_windows.WindowsJob | None = None,
+) -> None:
+    """Kill *process* and its descendants before returning.
 
     The direct child on POSIX is `cargo`, whose `rustc` descendants are
     separate processes in the same group. Killing only `cargo` leaves those
@@ -69,26 +82,30 @@ def terminate_tree(process: subprocess.Popen[str]) -> None:
     only asked whether it still exists. A descendant left behind is reported
     as a surviving tree rather than signalled through a possibly reused id.
 
-    Windows has no POSIX group to signal, so only the direct child is killed.
-    That is a weaker guarantee, stated in the module documentation; the gate's
-    release lane is Linux.
+    On Windows the child is owned by *job*. The job's members are terminated
+    and waited for, the direct child is reaped within the grace period, and the
+    captured pipe readers are given the remaining grace period to finish. A
+    tree or reader that cannot be confirmed gone is reported instead of being
+    waited for.
 
     Parameters
     ----------
     process : subprocess.Popen[str]
-        The direct child whose group is ended. On POSIX it must have been
+        The direct child whose tree is ended. On POSIX it must have been
         started with a session of its own so that its process group id is its
         process id.
+    job : public_api_windows.WindowsJob | None, default=None
+        The Job Object owning the Windows tree, or ``None`` on POSIX.
 
     Raises
     ------
     TreeSurvivedError
         When the group still has a member after `SIGKILL`, the child cannot be
-        reaped within the grace period, or an already-reaped leader's group
-        still has a member.
+        reaped within the grace period, an already-reaped leader's group still
+        has a member, or the Windows job cannot be confirmed gone.
     """
-    if os.name != "posix":
-        failure = _kill_direct_child(process)
+    if not _is_posix():
+        failure = _end_windows_tree(process, job)
     elif process.returncode is not None:
         failure = _reaped_leader_failure(process.pid)
     else:
@@ -97,12 +114,41 @@ def terminate_tree(process: subprocess.Popen[str]) -> None:
         raise TreeSurvivedError(failure)
 
 
-def _kill_direct_child(process: subprocess.Popen[str]) -> str | None:
-    """Kill and reap the direct child, reporting a reap failure."""
-    if process.returncode is not None:
-        return None
-    process.kill()
-    return _reap(process)
+def _end_windows_tree(
+    process: subprocess.Popen[str], job: public_api_windows.WindowsJob | None
+) -> str | None:
+    """End the Windows job's tree and wait boundedly for its pipes to close."""
+    if job is None:
+        return (
+            f"process {process.pid} is not owned by a Windows job; "
+            "its process tree cannot be confirmed gone"
+        )
+    deadlined = time.monotonic() + REAP_SECONDS
+    failure = job.terminate(deadlined)
+    if failure is not None:
+        return failure
+    if process.returncode is None:
+        remaining = max(0.0, deadlined - time.monotonic())
+        try:
+            process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            return f"process {process.pid} did not exit after job termination"
+    return _await_reader_threads(process, deadlined)
+
+
+def _await_reader_threads(
+    process: subprocess.Popen[str], deadline: float
+) -> str | None:
+    """Wait until *deadline* for Windows pipe readers to finish."""
+    for name in ("stdout_thread", "stderr_thread"):
+        thread = getattr(process, name, None)
+        if thread is None:
+            continue
+        remaining = max(0.0, deadline - time.monotonic())
+        thread.join(remaining)
+        if thread.is_alive():
+            return f"the {name} did not finish after the process tree ended"
+    return None
 
 
 def _reaped_leader_failure(group: int) -> str | None:
@@ -164,13 +210,28 @@ def _group_exited(group: int) -> bool:
     return False
 
 
-def _settle(stack: contextlib.ExitStack, process: subprocess.Popen[str]) -> None:
+def _settle(
+    stack: contextlib.ExitStack,
+    process: subprocess.Popen[str],
+    job: public_api_windows.WindowsJob | None = None,
+) -> None:
     """Terminate a timed-out or interrupted tree, abandoning it if it will not go.
 
     *stack* owns *process*, and leaving it waits for the process with no bound,
     which a process that survived `SIGKILL` will not allow. So when the tree
     cannot be confirmed gone the process is taken out of the stack and its
-    pipes are closed before the error reaches the caller.
+    pipes are released as the platform allows before the error reaches the
+    caller: closed on POSIX, or left to interpreter exit on Windows where a
+    reader thread may still be blocked in them.
+
+    Parameters
+    ----------
+    stack : contextlib.ExitStack
+        The stack that owns *process* and its Windows job, when there is one.
+    process : subprocess.Popen[str]
+        The timed-out or interrupted child.
+    job : public_api_windows.WindowsJob | None, default=None
+        The Job Object owning the Windows tree, or ``None`` on POSIX.
 
     Raises
     ------
@@ -179,18 +240,78 @@ def _settle(stack: contextlib.ExitStack, process: subprocess.Popen[str]) -> None
         has been abandoned, not reaped, when this is raised.
     """
     try:
-        terminate_tree(process)
+        if job is None:
+            terminate_tree(process)
+        else:
+            terminate_tree(process, job)
     except TreeSurvivedError:
         stack.pop_all()
         _abandon_pipes(process)
+        if job is not None:
+            job.close()
         raise
 
 
 def _abandon_pipes(process: subprocess.Popen[str]) -> None:
-    """Close this side of *process*'s pipes without waiting for it."""
+    """Release this side of *process*'s pipes without waiting for it.
+
+    On POSIX the pipes are read on the calling thread, so closing them here
+    cannot block. On Windows ``communicate`` reads the captured pipes on daemon
+    threads, and closing a pipe while a reader is blocked in it can wait for
+    that reader, so the pipes are left to interpreter exit instead.
+    """
+    if not _is_posix():
+        return
     for pipe in (process.stdout, process.stderr):
         if pipe is not None:
             pipe.close()
+
+
+def _start_process(
+    stack: contextlib.ExitStack,
+    argv: cabc.Sequence[str],
+    *,
+    cwd: Path,
+    env: cabc.Mapping[str, str],
+) -> tuple[subprocess.Popen[str], public_api_windows.WindowsJob | None]:
+    """Start *argv* owned by *stack*.
+
+    On Windows the child starts suspended inside a Job Object, so the job
+    callback is registered before the process's ``Popen`` cleanup runs. That
+    way an unexpected unwind closes the job first and terminates the tree
+    before ``Popen`` waits for it.
+
+    Returns
+    -------
+    tuple[subprocess.Popen[str], public_api_windows.WindowsJob | None]
+        The started child, and the Job Object owning its tree on Windows or
+        ``None`` on POSIX.
+    """
+    if not _is_posix():
+        bounds = public_api_windows.ReapBounds(REAP_SECONDS, POLL_SECONDS)
+        process, job = public_api_windows.start_process(
+            argv, cwd=cwd, env=env, bounds=bounds
+        )
+        stack.enter_context(process)
+        stack.callback(job.close)
+        return process, job
+    # The caller's stack owns the child, not this function's scope.
+    # pylint: disable-next=consider-using-with
+    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
+        tuple(argv),
+        cwd=cwd,
+        env=dict(env),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        # POSIX gives the child a group of its own so a timeout can signal
+        # the tree.
+        start_new_session=True,
+    )
+    stack.enter_context(process)
+    return process, None
 
 
 def run_bounded(
@@ -235,25 +356,11 @@ def run_bounded(
     because the child must then be abandoned rather than waited for.
     """
     with contextlib.ExitStack() as stack:
-        process = stack.enter_context(
-            subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
-                tuple(argv),
-                cwd=cwd,
-                env=dict(env),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                # POSIX gives the child a group of its own so a timeout can
-                # signal the tree. Windows has no such group and rejects it.
-                start_new_session=os.name == "posix",
-            )
-        )
+        process, job = _start_process(stack, argv, cwd=cwd, env=env)
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired, KeyboardInterrupt:
-            _settle(stack, process)
+            _settle(stack, process, job)
             raise
         return subprocess.CompletedProcess(
             args=tuple(argv),

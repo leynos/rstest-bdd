@@ -176,6 +176,7 @@ def run_gate_process(
     root: Path,
     *arguments: str,
     environment: cabc.Mapping[str, str] | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """
     Run the real gate script against *root* as a child process.
@@ -188,6 +189,9 @@ def run_gate_process(
         Further arguments for the gate's own command line.
     environment : collections.abc.Mapping[str, str] | None
         Settings to add to the inherited environment.
+    timeout : float | None, default=None
+        Optional wall-clock bound for the gate process itself, so a gate
+        that hangs fails the test instead of waiting indefinitely.
 
     Returns
     -------
@@ -205,6 +209,7 @@ def run_gate_process(
         text=True,
         capture_output=True,
         check=False,
+        timeout=timeout,
     )
 
 
@@ -260,3 +265,24 @@ def kill_leftover(*leader_files: Path) -> None:
         elif process_alive(pid):
             with contextlib.suppress(OSError):
                 os.kill(pid, signal.SIGTERM)
+
+
+def kill_process(pid_file: Path) -> None:
+    """
+    Kill the single process recorded in *pid_file*, without its group.
+
+    This is safe for a descendant that is not a session leader, on any
+    platform. Missing or empty files are ignored.
+
+    Parameters
+    ----------
+    pid_file : Path
+        File a process wrote its process id into.
+    """
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return
+    if process_alive(pid):
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)

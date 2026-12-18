@@ -103,40 +103,6 @@ def test_a_reaped_leaders_group_is_probed_and_never_signalled(
     assert system.sent, "the group must still be asked whether it exists"
 
 
-class _KillRecorder(Leader):
-    """A stand-in leader that records whether `kill` was called."""
-
-    def __init__(self, *, returncode: int | None = None) -> None:
-        """Record an unkilled leader that may already have exited."""
-        super().__init__(returncode=returncode)
-        self.killed = False
-
-    def kill(self) -> None:
-        """Record that the direct child was killed."""
-        self.killed = True
-
-
-def test_windows_kills_and_reaps_the_direct_child(
-    monkeypatch: pytest.MonkeyPatch, system: System
-) -> None:
-    """Windows has no group to signal, so only the direct child is ended."""
-    monkeypatch.setattr(os, "name", "nt")
-    system.leader = leader = _KillRecorder()
-    bounded.terminate_tree(as_process(leader))
-    assert leader.killed, "the direct child must be killed on Windows"
-    assert leader.returncode is not None, "the direct child must be reaped"
-
-
-def test_windows_leaves_an_already_exited_child_alone(
-    monkeypatch: pytest.MonkeyPatch, system: System
-) -> None:
-    """A child that already exited is not killed again."""
-    monkeypatch.setattr(os, "name", "nt")
-    system.leader = leader = _KillRecorder(returncode=0)
-    bounded.terminate_tree(as_process(leader))
-    assert not leader.killed, "an exited child must not be killed again"
-
-
 def test_waiting_for_the_leader_stops_at_the_grace_period(
     monkeypatch: pytest.MonkeyPatch, system: System
 ) -> None:

@@ -24,15 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
-from public_api_cargo_stand_in import (
-    FAKE_CARGO_PROGRAM,
-    kill_leftover,
-    run_gate_process,
-    stand_in_settings,
-    wait_until_gone,
-    write_cargo_stand_in,
-)
-from public_api_gate_support import build_gate
+from public_api_cargo_stand_in import kill_leftover, wait_until_gone
 from test_prepared_fixture_abandon import Interrupter
 from test_prepared_fixture_tree import (
     POLITE_CHILD,
@@ -290,40 +282,3 @@ def test_a_finished_run_returns_its_completed_process(tmp_path: Path) -> None:
     assert result.returncode == 3, "the child's status must be returned"
     assert result.stdout == "out\n", "standard output must be captured"
     assert result.stderr == "err\n", "standard error must be captured"
-
-
-def test_the_gate_ends_a_stalled_child_and_its_descendant(tmp_path: Path) -> None:
-    """A real gate timeout kills the stand-in and the descendant holding its pipes."""
-    staged = build_gate(tmp_path)
-    stand_in = write_cargo_stand_in(tmp_path, FAKE_CARGO_PROGRAM)
-    child_file = tmp_path / "child.pid"
-    descendant_file = tmp_path / "descendant.pid"
-    environment = stand_in_settings(
-        staged,
-        environment={
-            "FAKE_SLEEP": "30",
-            "FAKE_PID_FILE": str(child_file),
-            "FAKE_DESCENDANT_PID_FILE": str(descendant_file),
-        },
-    )
-    try:
-        result = run_gate_process(
-            staged.root,
-            "--cargo",
-            str(stand_in),
-            "--toolchain",
-            "nightly-test",
-            "--tool-version",
-            "0.53.0",
-            "--timeout",
-            "2",
-            environment=environment,
-        )
-        assert result.returncode == 2, "a stalled child is a gate error"
-        assert "timed out" in result.stderr, "the timeout must be named"
-        child = int(child_file.read_text(encoding="utf-8"))
-        descendant = int(descendant_file.read_text(encoding="utf-8"))
-        assert wait_until_gone(child), f"the timed-out child {child} still runs"
-        assert wait_until_gone(descendant), f"the descendant {descendant} still runs"
-    finally:
-        kill_leftover(child_file)
