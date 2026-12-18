@@ -211,7 +211,7 @@ fn a_relative_target_with_a_trailing_separator_refuses_a_file() -> io::Result<()
 /// cap-std opens an ambient directory with `O_PATH` on Linux, which needs only
 /// search permission on the parent, so the baseline's `std::fs` access is
 /// preserved. On platforms where cap-std opens the parent for reading the same
-/// case fails; ADR 0039 records that limitation.
+/// case fails; ADR 0040 records that limitation.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_named_file_in_an_execute_only_parent_still_hashes() -> io::Result<()> {

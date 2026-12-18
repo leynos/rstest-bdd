@@ -134,7 +134,7 @@ fn handle_information(
 /// See the Unix definition.
 ///
 /// Platforms without a handle identity resolve the logical path instead; the
-/// exposure this leaves on such a platform is recorded in ADR 0039.
+/// exposure this leaves on such a platform is recorded in ADR 0040.
 ///
 /// # Errors
 ///

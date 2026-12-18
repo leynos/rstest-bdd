@@ -68,7 +68,7 @@ to observe the missing record: the gate can no longer *guarantee* that
 eviction, and the change is a lost early-rebuild signal rather than a
 proven-safe one. Trees with absolute outward links, no links, or links within
 the same directory are unaffected.
-`docs/adrs/adr-0039-capability-scoped-preparation-filesystem-access.md` records
+`docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md` records
 the decision and its rationale.
 
 ### Recorded macOS execute-only-parent limitation
@@ -87,7 +87,7 @@ macOS-only raw `open` with `O_SEARCH`/`O_EXEC` outside cap-std, which needs
 unsafe platform flags this Linux host cannot compile or test. The requirement
 is therefore reconciled by accepting and documenting the macOS narrowing rather
 than shipping unverified platform code; macOS is not a CI lane here and the
-case has not been verified on a macOS host. ADR 0039 records the limitation.
+case has not been verified on a macOS host. ADR 0040 records the limitation.
 
 ## Constraints
 

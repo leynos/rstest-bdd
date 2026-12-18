@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0039: Capability-scoped filesystem access in the nested-Cargo preparation
+# Architectural decision record (ADR) 0040: Capability-scoped filesystem access in the nested-Cargo preparation
 
 ## Status
 

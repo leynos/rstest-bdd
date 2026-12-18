@@ -3299,7 +3299,7 @@ child module:
   only on platforms with neither — so the identity belongs to the tree that was
   read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
   with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
-  `PermissionDenied` where the baseline succeeded; ADR 0039 records this as an
+  `PermissionDenied` where the baseline succeeded; ADR 0040 records this as an
   accepted compatibility limitation, since macOS is not a CI lane here. Linux
   keeps the baseline behaviour through `O_PATH`, pinned by a test.
 
