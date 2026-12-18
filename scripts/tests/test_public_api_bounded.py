@@ -219,7 +219,7 @@ def test_a_group_that_cannot_be_confirmed_gone_is_reported(
 ) -> None:
     """An unconfirmed cleanup replaces the timeout with its own error."""
     pid_file = tmp_path / "pid"
-    monkeypatch.setattr(bounded, "_group_exited", lambda _group: False)
+    monkeypatch.setattr(bounded, "_group_exited", lambda _group, _timing: False)
     program = (
         "import os, time\n"
         f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
@@ -240,8 +240,14 @@ def test_a_surviving_tree_is_abandoned_with_its_pipes_closed(
     """A tree that cannot be confirmed gone is not waited for or left attached."""
     survivors: list[subprocess.Popen[str]] = []
 
-    def terminate_tree(process: subprocess.Popen[str]) -> None:
+    def terminate_tree(
+        process: subprocess.Popen[str],
+        _job: object = None,
+        *,
+        timing: object = None,
+    ) -> None:
         """Fail the cleanup without touching the process."""
+        del timing
         survivors.append(process)
         message = f"process group {process.pid} still has a member"
         raise bounded.TreeSurvivedError(message)

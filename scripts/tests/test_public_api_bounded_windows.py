@@ -19,11 +19,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
-import public_api_windows as windows
+from public_api_timeout import ReapBounds
+from public_api_windows_support import FakeClock
 from test_prepared_fixture_tree_logic import GROUP, Leader, Owned, as_process
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    import public_api_windows as windows
 
 _WORK_DIR = Path("work")
 
@@ -164,6 +167,33 @@ def test_a_windows_reap_timeout_is_reported() -> None:
     )
 
 
+def test_a_windows_tree_uses_the_injected_clock() -> None:
+    """The job deadline and remaining waits come from the injected clock."""
+    clock = FakeClock()
+    job = _FakeJob()
+    stdout = _ReaderThread(alive=False)
+    stderr = _ReaderThread(alive=False)
+    process = _WindowsProcess()
+    process.stdout_thread = stdout
+    process.stderr_thread = stderr
+    timing = ReapBounds(
+        1.0,
+        0.01,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    bounded.terminate_tree(_as_popen(process), _as_job(job), timing=timing)
+    assert job.deadline == pytest.approx(1.0), (
+        "the job deadline must use the injected clock"
+    )
+    assert process.waited == [pytest.approx(1.0)], (
+        "the remaining reap wait must be measured on the injected clock"
+    )
+    assert stdout.timeouts == [pytest.approx(1.0)], (
+        "the reader join must share the injected deadline"
+    )
+
+
 def test_a_windows_tree_finishes_when_the_child_and_readers_exit() -> None:
     """A confirmed job waits for its child and both captured pipe readers."""
     job = _FakeJob()
@@ -243,7 +273,7 @@ def test_start_process_on_windows_closes_the_job_before_the_child(
         *,
         cwd: Path,
         env: cabc.Mapping[str, str],
-        bounds: windows.ReapBounds,
+        bounds: ReapBounds,
     ) -> tuple[subprocess.Popen[str], windows.WindowsJob]:
         """Record the start request and return the stand-ins."""
         captured.update(argv=argv, cwd=cwd, env=env, bounds=bounds)
@@ -268,6 +298,6 @@ def test_start_process_on_windows_closes_the_job_before_the_child(
     assert captured["argv"] == ["cargo", "--version"], "the argv must be forwarded"
     assert captured["cwd"] == _WORK_DIR, "the working directory must be forwarded"
     assert captured["env"] == {"A": "B"}, "the environment must be forwarded"
-    assert captured["bounds"] == windows.ReapBounds(0.05, 0.01), (
+    assert captured["bounds"] == ReapBounds(0.05, 0.01), (
         "the configured bounds must reach the Windows starter"
     )

@@ -12,9 +12,29 @@ from unittest import mock
 import check_public_api
 import pytest
 from public_api_gate_support import CONFIGURATION, LISTING, RECORDED, build_gate
-from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, GateOutcome
+from public_api_outcome import (
+    EXIT_GATE_ERROR,
+    EXIT_OK,
+    EmptyListing,
+    GateOutcome,
+    MatchingSurface,
+    PublishedComparison,
+)
+from public_api_surface import PublishedDiff
 
 CONFIG_BODY = 'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
+MATCHES = GateOutcome(
+    EXIT_OK,
+    (
+        MatchingSurface(
+            package="rstest-bdd",
+            recorded_path=Path("surface.api"),
+            item_count=1,
+            baseline="0.6.0",
+            published=PublishedComparison(diff=PublishedDiff((), (), ())),
+        ),
+    ),
+)
 
 
 def _write_configs(root: Path) -> None:
@@ -30,8 +50,8 @@ def test_main_passes_when_the_gate_passes(tmp_path: Path) -> None:
     _write_configs(tmp_path)
     with mock.patch.object(
         check_public_api,
-        "run_gates",
-        return_value=GateOutcome(EXIT_OK, ("public API matches",)),
+        "check_gates",
+        return_value=MATCHES,
     ):
         status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     assert status == EXIT_OK, "a passing gate must return success"
@@ -58,15 +78,23 @@ def test_main_with_an_explicit_config_uses_one_surface(tmp_path: Path) -> None:
     def fake_run(invocations: tuple[object, ...], **_: object) -> GateOutcome:
         """Record the invocations and report success."""
         captured.append(tuple(invocations))
-        return GateOutcome(EXIT_OK, ("ok",))
+        return GateOutcome(EXIT_OK, ())
 
     options = check_public_api.GateOptions(
         root=tmp_path, config=Path("tools/public-api/gate.toml")
     )
-    with mock.patch.object(check_public_api, "run_gates", fake_run):
-        status = check_public_api.main(options)
+    with mock.patch.object(check_public_api, "record_gates", fake_run):
+        status = check_public_api.main(
+            check_public_api.GateOptions(
+                root=options.root, config=options.config, update=True
+            )
+        )
     assert status == EXIT_OK, "an explicit config must run"
     assert len(captured[0]) == 1, "one explicit config means one surface"
+    with mock.patch.object(check_public_api, "check_gates", fake_run):
+        status = check_public_api.main(options)
+    assert status == EXIT_OK, "the check path must run the same explicit config"
+    assert len(captured[1]) == 1, "the check path must run one surface"
 
 
 def test_main_emits_messages_to_the_right_stream(
@@ -77,13 +105,13 @@ def test_main_emits_messages_to_the_right_stream(
     _write_configs(tmp_path)
     with mock.patch.object(
         check_public_api,
-        "run_gates",
-        return_value=GateOutcome(1, ("drift",)),
+        "check_gates",
+        return_value=GateOutcome(1, (EmptyListing(),)),
     ):
         status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     captured = capsys.readouterr()
     assert status == 1, "the outcome status is returned"
-    assert "drift" in captured.err, "a non-zero outcome prints to stderr"
+    assert "no public items" in captured.err, "a non-zero outcome prints to stderr"
     assert not captured.out, "nothing prints to stdout for a failure"
 
 
@@ -178,7 +206,7 @@ def test_main_rejects_a_timeout_that_cannot_bound_a_child(
 
     with mock.patch.object(
         check_public_api,
-        "run_gates",
+        "check_gates",
         side_effect=record_run,
     ):
         status = check_public_api.main(

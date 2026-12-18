@@ -13,8 +13,9 @@ from unittest import mock
 import public_api_commands
 import pytest
 from public_api_bounded import TreeSurvivedError
-from public_api_commands import CommandError, PublicApiInvocation, current_listing
+from public_api_commands import CommandError, current_listing
 from public_api_configuration import GateConfiguration
+from public_api_invocation import PublicApiInvocation
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

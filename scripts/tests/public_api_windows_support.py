@@ -10,9 +10,10 @@ import io
 import typing as typ
 
 import public_api_win32_types as win32_types
-import public_api_windows as windows
+from public_api_timeout import ReapBounds
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     import subprocess
 
 BREAKAWAY_FLAGS = (
@@ -193,9 +194,35 @@ class ScriptedProcess:
         return 1
 
 
-def make_bounds(grace: float = 10.0, poll: float = 0.01) -> windows.ReapBounds:
-    """Return job bounds with short values suitable for tests."""
-    return windows.ReapBounds(grace, poll)
+class FakeClock:
+    """A deterministic clock and sleep pair for reap-bound tests."""
+
+    def __init__(self, start: float = 0.0) -> None:
+        """Start the clock at *start* with no recorded sleeps."""
+        self.now = start
+        self.sleeps: list[float] = []
+
+    @property
+    def monotonic(self) -> cabc.Callable[[], float]:
+        """Zero-argument clock function reading the fake time."""
+        return lambda: self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Record *seconds* and advance the fake clock by it."""
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def make_bounds(
+    grace: float = 10.0,
+    poll: float = 0.01,
+    *,
+    clock: FakeClock | None = None,
+) -> ReapBounds:
+    """Return job bounds with short values and an optional fake clock."""
+    if clock is None:
+        return ReapBounds(grace, poll)
+    return ReapBounds(grace, poll, monotonic=clock.monotonic, sleep=clock.sleep)
 
 
 def as_process(scripted: ScriptedProcess) -> subprocess.Popen[str]:

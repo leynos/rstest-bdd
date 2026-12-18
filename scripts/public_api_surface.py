@@ -109,26 +109,6 @@ class PublishedDiff:
         changed = (new for _, new in self.changed)
         return tuple(item for item in (*self.added, *changed) if PRELUDE_PATH in item)
 
-    def summary(self, baseline: str) -> str:
-        """
-        Render one line describing the change against *baseline*.
-
-        Parameters
-        ----------
-        baseline : str
-            The published version the diff was taken against.
-
-        Returns
-        -------
-        str
-            A one-line count of added, removed, and changed items.
-        """
-        return (
-            f"compared with published {baseline}: "
-            f"{len(self.added)} added, {len(self.removed)} removed, "
-            f"{len(self.changed)} changed"
-        )
-
 
 def listing_lines(text: str) -> tuple[str, ...]:
     """

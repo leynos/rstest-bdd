@@ -20,7 +20,6 @@ reported, not waited for. The Win32 calls themselves live in
 import contextlib
 import dataclasses
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - starts a fixed argv child; no shell.
-import time
 import typing as typ
 
 from public_api_win32 import Kernel32, Win32Error
@@ -42,6 +41,8 @@ from public_api_win32_types import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
+
+    from public_api_timeout import ReapBounds
 
 #: Initial number of process ids a drain asks the job to list.
 _INITIAL_PID_CAPACITY = 64
@@ -68,22 +69,6 @@ class WindowsJobError(OSError):
     def cleanup_failed_message(error: BaseException, failure: str) -> str:
         """Return a message combining *error* with cleanup *failure*."""
         return f"{error}; cleanup failed: {failure}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ReapBounds:
-    """The grace period and polling interval for ending a Windows job.
-
-    Attributes
-    ----------
-    grace_seconds : float
-        How long termination waits for every member to exit.
-    poll_seconds : float
-        How long a drain pass sleeps while the job reports active processes.
-    """
-
-    grace_seconds: float
-    poll_seconds: float
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -131,6 +116,10 @@ class WindowsJob:
         if handle is not None:
             self._kernel.close_handle(handle)
 
+    def deadline(self, seconds: float) -> float:
+        """Return the injected clock instant *seconds* from now."""
+        return self._bounds.monotonic() + seconds
+
     def assign_and_resume(self, pid: int) -> None:
         """Assign suspended process *pid* to the job and resume its threads.
 
@@ -152,7 +141,7 @@ class WindowsJob:
         Parameters
         ----------
         deadline : float
-            The ``time.monotonic`` instant by which every member must be
+            The injected monotonic-clock instant by which every member must be
             confirmed gone.
 
         Returns
@@ -191,25 +180,26 @@ class WindowsJob:
 
     def _drain(self, handle: int, deadline: float) -> str | None:
         """End every live member and wait for the job to report itself empty."""
+        bounds = self._bounds
         while True:
             live = self._live_members(handle)
             if live:
                 failure = self._stop_live_members(live, deadline)
                 if failure is not None:
                     return failure
-                if time.monotonic() >= deadline:
+                if bounds.monotonic() >= deadline:
                     return "the Windows job still had live processes at the deadline"
                 continue
             active = self._active_process_count(handle)
             if active == 0:
                 return None
-            remaining = deadline - time.monotonic()
+            remaining = deadline - bounds.monotonic()
             if remaining <= 0:
                 return (
                     "the Windows job still reported "
                     f"{active} active process(es) at the deadline"
                 )
-            time.sleep(min(self._bounds.poll_seconds, remaining))
+            bounds.sleep(min(bounds.poll_seconds, remaining))
 
     def _active_process_count(self, handle: int) -> int:
         """Return how many processes the job still accounts for as active."""
@@ -270,7 +260,7 @@ class WindowsJob:
         signalled = True
         try:
             for member in live:
-                remaining = max(0.0, deadline - time.monotonic())
+                remaining = max(0.0, deadline - self._bounds.monotonic())
                 wait_ms = int(remaining * 1000)
                 result = self._kernel.wait_for_single_object(member, wait_ms)
                 if result != WAIT_OBJECT_0:
@@ -371,7 +361,7 @@ def _discard_suspended(
     process: subprocess.Popen[str], job: WindowsJob, grace_seconds: float
 ) -> str | None:
     """End a suspended child whose job assignment could not be completed."""
-    job_failure = job.terminate(time.monotonic() + grace_seconds)
+    job_failure = job.terminate(job.deadline(grace_seconds))
     job.close()
     if process.poll() is None:
         with contextlib.suppress(OSError):

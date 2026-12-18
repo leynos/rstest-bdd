@@ -1,4 +1,4 @@
-"""The wall-clock bound and validation shared by the public-API gate.
+"""The wall-clock bound, validation, and reap timing shared by the gate.
 
 Each `cargo public-api` child runs under a positive finite deadline so a stall
 becomes a named gate error rather than an indefinite wait. A finite value far
@@ -7,7 +7,13 @@ primitive before a deadline can be established, leaving a live child with no
 bound, so the validator rejects it before any process starts.
 """
 
+import dataclasses
 import math
+import time
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 #: How long one `cargo public-api` child may run before its tree is ended.
 #:
@@ -19,6 +25,32 @@ CHILD_TIMEOUT_SECONDS = 900.0
 
 #: The largest bound a caller may request for one child.
 MAX_CHILD_TIMEOUT_SECONDS = 86_400.0
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReapBounds:
+    """The grace period, poll interval, clock, and sleep for ending a tree.
+
+    Attributes
+    ----------
+    grace_seconds : float
+        How long a terminated tree is given to exit before it is killed.
+    poll_seconds : float
+        How long a poll loop sleeps between checks.
+    monotonic : collections.abc.Callable[[], float]
+        Clock supplying deadline instants; defaults to ``time.monotonic``.
+    sleep : collections.abc.Callable[[float], None]
+        Wait function between polls; defaults to ``time.sleep``.
+    """
+
+    grace_seconds: float
+    poll_seconds: float
+    monotonic: cabc.Callable[[], float] = time.monotonic
+    sleep: cabc.Callable[[float], None] = time.sleep
+
+    def deadline(self) -> float:
+        """Return the clock instant *grace_seconds* from now."""
+        return self.monotonic() + self.grace_seconds
 
 
 def timeout_error(timeout: float) -> str | None:

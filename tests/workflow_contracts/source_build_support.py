@@ -18,9 +18,10 @@ direction.
 An install assembled at shell run time from another variable (an `env:` key
 used as `$TOOL` in `run`) is out of scope: the decoded text names `$TOOL`, not
 the command, and resolving it would mean executing or interpolating arbitrary
-YAML. Workflows here write the install literally, which this check covers. A
-run-level assignment to `CARGO_PUBLIC_API_VERSION`, which would unpin the
-approved command, is itself reported.
+YAML. Workflows here write the install literally, which this check covers. An
+assignment to `CARGO_PUBLIC_API_VERSION` in a `run` script (including `+=`) or
+a step-level `env:` entry, which would unpin the approved command, is itself
+reported.
 """
 
 import re
@@ -36,9 +37,11 @@ import yaml
 # as `cargo binstall install-tool`, is deliberately over-matched rather than
 # exempted by a narrower pattern.
 _CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b.*?(?<![\w-])install\b")
-# A run-level assignment to the published-API tool pin would let the approved
-# install command resolve a different version than the job-level pin.
-_VERSION_OVERRIDE = re.compile(r"\bCARGO_PUBLIC_API_VERSION\b\s*(?::?=)")
+_VERSION_VARIABLE = "CARGO_PUBLIC_API_VERSION"
+# A run-level assignment or append assignment to the published-API tool pin
+# would let the approved install command resolve a different version than the
+# job-level pin.
+_VERSION_OVERRIDE = re.compile(rf"\b{_VERSION_VARIABLE}\b\s*(?:\+?=|:=)")
 # A leading `NAME=value` assignment is throw-away noise only when the value is
 # a single plain word followed by whitespace. The value excludes shell control
 # operators: in `VAR=0.54.0; cargo install ...` the `;` ends the assignment and
@@ -117,15 +120,44 @@ def _run_values(node: object) -> list[str]:
             return []
 
 
-def _scripts(text: str) -> list[str]:
-    """Return the shell scripts a workflow text could execute."""
-    document = _decoded_workflow(text)
+def _scripts(document: dict[object, object] | None, text: str) -> list[str]:
+    """Return the shell scripts a decoded workflow or raw text could execute."""
     if document is not None:
         # A decoded workflow contributes its `run` values, even when it has
         # none; its YAML metadata is not shell text.
         return _run_values(document)
     # A bare snippet or unparsable text is scanned as raw shell text.
     return [text]
+
+
+def _step_env_violations(document: dict[object, object]) -> list[str]:
+    """Return step-level `env` assignments to the public-API version pin."""
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict):
+        return []
+    violations: list[str] = []
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        violations.extend(_job_step_env_violations(job))
+    return violations
+
+
+def _job_step_env_violations(job: dict[object, object]) -> list[str]:
+    """Return step `env` pin overrides for one decoded job mapping."""
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return []
+    violations: list[str] = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        environment = step.get("env")
+        if isinstance(environment, dict) and _VERSION_VARIABLE in environment:
+            value = environment[_VERSION_VARIABLE]
+            rendered = " ".join(f"step env {_VERSION_VARIABLE}={value}".split())
+            violations.append(rendered)
+    return violations
 
 
 def executable_lines(script: str) -> list[str]:
@@ -209,7 +241,7 @@ def _line_violation(line: str) -> str | None:
 
 def source_build_violations(text: str) -> list[str]:
     """
-    Return source-build commands that the repository has not exempted.
+    Return source-build commands and version overrides not exempted here.
 
     Parameters
     ----------
@@ -220,13 +252,19 @@ def source_build_violations(text: str) -> list[str]:
     -------
     list[str]
         One entry per executable line that names ``cargo install`` outside the
-        reviewed exception or assigns ``CARGO_PUBLIC_API_VERSION``, with
-        whitespace collapsed.
+        reviewed exception or assigns ``CARGO_PUBLIC_API_VERSION``, and one per
+        step-level ``env`` entry assigning that variable, with whitespace
+        collapsed.
     """
+    document = _decoded_workflow(text)
     violations: list[str] = []
-    for script in _scripts(text):
+    for script in _scripts(document, text):
         for line in executable_lines(script):
             rendered = _line_violation(line)
             if rendered is not None and rendered not in violations:
+                violations.append(rendered)
+    if document is not None:
+        for rendered in _step_env_violations(document):
+            if rendered not in violations:
                 violations.append(rendered)
     return violations

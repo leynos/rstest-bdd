@@ -3,9 +3,9 @@
 The value types one public-API gate run passes between its stages.
 
 The gate combines a generated surface, a recording, a published diff, and a
-possible failure into one outcome with an exit status. These small immutable
-types keep that data explicit so the orchestration in :mod:`public_api_gate`
-only decides what to do with them.
+possible failure into a structured outcome with an exit status. Decision code
+in :mod:`public_api_gate` returns these data records; :mod:`public_api_report`
+renders them into human-readable messages for :mod:`check_public_api`.
 """
 
 import dataclasses
@@ -16,27 +16,11 @@ if typ.TYPE_CHECKING:
 
     from public_api_commands import CommandError
     from public_api_configuration import GateConfiguration
-    from public_api_surface import PublishedDiff
+    from public_api_surface import PublishedDiff, PublishedDiffError
 
 EXIT_OK = 0
 EXIT_UNRECORDED = 1
 EXIT_GATE_ERROR = 2
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class GateOutcome:
-    """The exit status and messages one gate run produced.
-
-    Attributes
-    ----------
-    exit_code : int
-        The process status the gate returns.
-    messages : tuple[str, ...]
-        The report lines for that status.
-    """
-
-    exit_code: int
-    messages: tuple[str, ...]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -56,94 +40,171 @@ class GateSubject:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ToolVersionFailure:
+    """The installed `cargo-public-api` is not the pinned version."""
+
+    expected: str
+    found: str
+    pinned: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ListingFailure:
+    """The listing command could not produce a surface."""
+
+    outcome: str
+    command: str
+    stderr: str
+
+
+type GenerationFailure = ToolVersionFailure | ListingFailure
+
+
+class GenerationError(Exception):
+    """The generated listing could not be produced; carries a structured failure."""
+
+    def __init__(self, failure: GenerationFailure) -> None:
+        """Record the failure the gate should report."""
+        super().__init__(failure)
+        self.failure = failure
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublishedCommandFailure:
+    """The published diff command failed before producing output."""
+
+    error: CommandError
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublishedParseFailure:
+    """The published diff output could not be parsed."""
+
+    error: PublishedDiffError
+
+
+type PublishedFailure = PublishedCommandFailure | PublishedParseFailure
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class PublishedComparison:
     """The published-release diff, or the failure that prevented it.
-
-    `error` is a failed command; `parse_error` is output that ran but could not
-    be read. Both are reported the same way, but a parse failure keeps the
-    drift report so the review still sees the surface diff.
 
     Attributes
     ----------
     diff : PublishedDiff | None
         The parsed delta against the published baseline, when produced.
-    error : CommandError | None
-        The command failure, when the comparison could not run.
-    parse_error : str | None
-        Why captured output could not be parsed, when it was unreadable.
+    failure : PublishedFailure | None
+        The command or parse failure, when the comparison did not run cleanly.
     """
 
     diff: PublishedDiff | None = None
-    error: CommandError | None = None
-    parse_error: str | None = None
+    failure: PublishedFailure | None = None
 
     @property
     def failed(self) -> bool:
         """Whether the published comparison did not produce a diff."""
-        return self.error is not None or self.parse_error is not None
-
-    @property
-    def failure_text(self) -> str:
-        """The one published-comparison failure that occurred, rendered."""
-        if self.error is not None:
-            return self.error.stderr or self.error.command
-        return self.parse_error or "the published diff could not be parsed"
-
-    def failure_headline(self, package: str, baseline: str) -> str:
-        """Name the failure without implying the wrong cause.
-
-        Only a command that failed with a non-zero exit may be a registry or
-        toolchain problem, so only that cause mentions the offline override.
-        A timeout, a start failure, an unconfirmed cleanup, or an unusable
-        cache directory names its own outcome; a parse failure names the
-        comparison it could not read.
-
-        Parameters
-        ----------
-        package : str
-            The configured package whose comparison failed.
-        baseline : str
-            The published version the comparison targeted.
-
-        Returns
-        -------
-        str
-            The headline naming the failure and, for a non-zero command exit,
-            the offline override.
-        """
-        if self.error is not None and self.error.outcome.startswith("failed with exit"):
-            return (
-                f"could not diff {package} against published {baseline};"
-                " the gate needs registry access and sets"
-                " CARGO_NET_OFFLINE=false for this command:"
-            )
-        if self.error is not None:
-            return (
-                f"could not diff {package} against published {baseline}:"
-                f" {self.error.outcome}:"
-            )
-        return (
-            f"could not read the published comparison for"
-            f" {package} against published {baseline}:"
-        )
+        return self.failure is not None
 
 
-class GenerationError(Exception):
-    """The generated listing could not be produced; carries the gate messages.
+@dataclasses.dataclass(frozen=True, slots=True)
+class RecordedSurface:
+    """A recording was written from the generated surface."""
+
+    recorded_path: Path
+    item_count: int
+    added: int
+    removed: int
+    prelude_additions: tuple[str, ...]
+    created: bool
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReplacedRecording:
+    """An unreadable recording was replaced without a previous count."""
+
+    recorded_path: Path
+    item_count: int
+    previous_error: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MatchingSurface:
+    """The generated surface matches its recording and was compared."""
+
+    package: str
+    recorded_path: Path
+    item_count: int
+    baseline: str
+    published: PublishedComparison
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PublishedComparisonFailed:
+    """The recording matched, but the published comparison failed."""
+
+    package: str
+    baseline: str
+    failure: PublishedFailure
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DifferingSurface:
+    """The generated surface differs from its recording and was compared."""
+
+    package: str
+    recorded_path: Path
+    recorded: str
+    generated: str
+    prelude_additions: tuple[str, ...]
+    baseline: str
+    published: PublishedComparison
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MissingRecording:
+    """The reviewed recording does not exist."""
+
+    recorded_path: Path
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class EmptyListing:
+    """The listing command produced no public items."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FilesystemFailure:
+    """Reading or writing the recording failed."""
+
+    recorded_path: Path
+    error: str
+
+
+type GateReport = (
+    RecordedSurface
+    | ReplacedRecording
+    | MatchingSurface
+    | PublishedComparisonFailed
+    | DifferingSurface
+    | MissingRecording
+    | EmptyListing
+    | GenerationFailure
+    | FilesystemFailure
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GateOutcome:
+    """The exit status and structured reports one gate run produced.
 
     Attributes
     ----------
-    messages : tuple[str, ...]
-        The report lines explaining the generation failure.
+    exit_code : int
+        The process status the gate returns.
+    reports : tuple[GateReport, ...]
+        The structured findings the CLI renders in order.
     """
 
-    def __init__(self, messages: tuple[str, ...]) -> None:
-        """Record the messages the gate should print.
-
-        Parameters
-        ----------
-        messages : tuple[str, ...]
-            The report lines explaining the generation failure.
-        """
-        super().__init__(messages[0] if messages else "")
-        self.messages = messages
+    exit_code: int
+    reports: tuple[GateReport, ...]

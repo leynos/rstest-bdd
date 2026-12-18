@@ -17,7 +17,6 @@ own children only; no other gate inherits the override.
 """
 
 import dataclasses
-import hashlib
 import os
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argv, never shell text.
@@ -25,11 +24,10 @@ import typing as typ
 from pathlib import Path
 
 from public_api_bounded import TreeSurvivedError, run_bounded
-from public_api_cache import PublishedTargetDirectoryError, cache_base
-from public_api_timeout import CHILD_TIMEOUT_SECONDS
+from public_api_cache import CacheEnvironment, PublishedTargetDirectoryError
 
 if typ.TYPE_CHECKING:
-    from public_api_configuration import GateConfiguration
+    from public_api_invocation import PublicApiInvocation
 
 CONFIGURATION_PATH = Path("tools") / "public-api" / "gate.toml"
 # Every recorded surface the gate checks by default, in report order. The
@@ -42,120 +40,16 @@ VERSION_TOKEN = re.compile(r"\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class PublicApiInvocation:
-    """One configured way of reaching `cargo public-api`.
+class CommandFailure:
+    """How one command failed, for an error report."""
 
-    Attributes
-    ----------
-    root : Path
-        Repository root the commands run in.
-    cargo : str
-        Cargo executable that dispatches the tool.
-    toolchain : str
-        Rust toolchain that supplies rustdoc JSON.
-    configuration : GateConfiguration
-        The reviewed settings for this surface.
-    timeout : float
-        Wall-clock bound in seconds for each child; a stall past it is a gate
-        error rather than an indefinite wait.
-    """
+    outcome: str
+    returncode: int | None = None
 
-    root: Path
-    cargo: str
-    toolchain: str
-    configuration: GateConfiguration
-    timeout: float = CHILD_TIMEOUT_SECONDS
-
-    def _feature_flags(self) -> tuple[str, ...]:
-        """Return the Cargo feature selection forwarded to the tool."""
-        flags: list[str] = []
-        if self.configuration.all_features:
-            flags.append("--all-features")
-        if self.configuration.no_default_features:
-            flags.append("--no-default-features")
-        # One `--features` per name. A comma-joined value is copied verbatim
-        # into the published dependency manifest as a single feature whose name
-        # contains a comma, so the published comparison fails.
-        for feature in self.configuration.features:
-            flags.extend(("--features", feature))
-        return tuple(flags)
-
-    def base_argv(self) -> tuple[str, ...]:
-        """Return the argv shared by the listing and diff operations."""
-        return (
-            self.cargo,
-            f"+{self.toolchain}",
-            "public-api",
-            "--color",
-            "never",
-            "-p",
-            self.configuration.package,
-            *self._feature_flags(),
-        )
-
-    def version_argv(self) -> tuple[str, ...]:
-        """Return the argv that reports the installed tool version."""
-        return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
-
-    def _cache_base(self, leaf: Path) -> Path:
-        """Return a cache root whose *leaf* target stays outside this workspace."""
-        return cache_base(self.root.resolve(), leaf)
-
-    def published_target_dir(self) -> Path:
-        """Return this selection's build root for the published comparison.
-
-        `cargo-public-api` writes its downloader manifest under
-        ``<target-dir>/cargo-public-api/build-root-for-published-crates``,
-        keyed by crate name and version alone. Two runs with different feature
-        selections would otherwise overwrite each other's manifest, so the
-        target directory is keyed by the feature selection. It is stable across
-        runs, so repeated builds with the same selection stay incremental.
-
-        The directory stays outside the repository because the downloader
-        manifest is a standalone Cargo package; inside the workspace Cargo
-        rejects it as not being a member.
-
-        Returns
-        -------
-        Path
-            The build root for this selection's published comparison.
-        """
-        configuration = self.configuration
-        selection = "\n".join((
-            f"all-features={configuration.all_features}",
-            f"no-default-features={configuration.no_default_features}",
-            *configuration.features,
-        ))
-        digest = hashlib.sha256(selection.encode("utf-8")).hexdigest()[:16]
-        leaf = Path("rstest-bdd-public-api") / digest
-        return self._cache_base(leaf) / leaf
-
-    def diff_argv(self) -> tuple[str, ...]:
-        """Return the argv that diffs against the published release.
-
-        Returns
-        -------
-        tuple[str, ...]
-            The fixed `cargo public-api diff` argv for this selection.
-        """
-        base_argv = self.base_argv()
-        try:
-            target = self.published_target_dir()
-        except PublishedTargetDirectoryError as error:
-            failure = CommandError.with_outcome(
-                mode="diff",
-                argv=(*base_argv, "diff", self.configuration.published_version),
-                stderr=str(error),
-                outcome="could not choose a published build directory",
-            )
-            raise failure from error
-        return (
-            *base_argv,
-            "--target-dir",
-            str(target),
-            "diff",
-            self.configuration.published_version,
-        )
+    @classmethod
+    def from_exit(cls, returncode: int) -> typ.Self:
+        """Return the failure for a child that exited with *returncode*."""
+        return cls(outcome=f"failed with exit {returncode}", returncode=returncode)
 
 
 class CommandError(Exception):
@@ -171,21 +65,16 @@ class CommandError(Exception):
         *,
         mode: str,
         argv: tuple[str, ...],
-        returncode: int | None,
         stderr: str,
+        failure: CommandFailure,
     ) -> None:
-        """Record the operation, its argv, the exit status, and standard error."""
-        outcome = (
-            "could not be started"
-            if returncode is None
-            else f"failed with exit {returncode}"
-        )
-        super().__init__(f"{mode} command {outcome}: {' '.join(argv)}")
+        """Record the operation, its argv, the failure, and standard error."""
+        super().__init__(f"{mode} command {failure.outcome}: {' '.join(argv)}")
         self.mode = mode
         self.argv = argv
-        self.returncode = returncode
+        self.returncode = failure.returncode
         self.stderr = stderr
-        self.outcome = outcome
+        self.outcome = failure.outcome
 
     @classmethod
     def with_outcome(
@@ -197,10 +86,12 @@ class CommandError(Exception):
         outcome: str,
     ) -> typ.Self:
         """Build a status-less failure whose outcome is stated explicitly."""
-        error = cls(mode=mode, argv=argv, returncode=None, stderr=stderr)
-        error.outcome = outcome
-        error.args = (f"{mode} command {outcome}: {' '.join(argv)}",)
-        return error
+        return cls(
+            mode=mode,
+            argv=argv,
+            stderr=stderr,
+            failure=CommandFailure(outcome=outcome),
+        )
 
     @property
     def command(self) -> str:
@@ -216,6 +107,8 @@ class ToolVersionError(RuntimeError):
         super().__init__(
             f"cargo-public-api {expected} is required, found {found or 'nothing'}"
         )
+        self.expected = expected
+        self.found = found
 
 
 def _stderr_tail(stderr: str) -> str:
@@ -246,8 +139,8 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
         raise CommandError(
             mode=mode,
             argv=argv,
-            returncode=None,
             stderr=f"could not start the command: {error}",
+            failure=CommandFailure(outcome="could not be started"),
         ) from error
     except (subprocess.TimeoutExpired, TreeSurvivedError) as error:
         raise _bounded_failure(invocation, argv, mode, error) from error
@@ -255,8 +148,8 @@ def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> s
         raise CommandError(
             mode=mode,
             argv=argv,
-            returncode=completed.returncode,
             stderr=_stderr_tail(completed.stderr),
+            failure=CommandFailure.from_exit(completed.returncode),
         )
     return completed.stdout
 
@@ -357,20 +250,44 @@ def current_listing(invocation: PublicApiInvocation) -> str:
     return _run(invocation, invocation.base_argv(), "listing")
 
 
-def published_diff(invocation: PublicApiInvocation) -> str:
+def published_diff(invocation: PublicApiInvocation, cache: CacheEnvironment) -> str:
     """
     Return the public-API diff against the configured published release.
+
+    Resolves the published build directory before running the command, so the
+    pure :meth:`PublicApiInvocation.diff_argv` receives a concrete target.
 
     Parameters
     ----------
     invocation : PublicApiInvocation
         The configured invocation.
+    cache : CacheEnvironment
+        The injected environment and home directory used to choose the target.
 
     Returns
     -------
     str
-        Standard output from `cargo public-api diff`. A non-zero exit, including
-        a registry failure that prevents the published crate being fetched,
-        propagates as ``CommandError`` from :func:`_run`.
+        Standard output from `cargo public-api diff`.
+
+    Raises
+    ------
+    CommandError
+        If no published build directory can be chosen, or the command fails to
+        start, exits non-zero, times out, or its cleanup cannot be confirmed.
     """
-    return _run(invocation, invocation.diff_argv(), "diff")
+    try:
+        target_dir = invocation.published_target_dir(cache)
+    except PublishedTargetDirectoryError as error:
+        raise CommandError(
+            mode="diff",
+            argv=(
+                *invocation.base_argv(),
+                "diff",
+                invocation.configuration.published_version,
+            ),
+            stderr=str(error),
+            failure=CommandFailure(
+                outcome="could not choose a published build directory"
+            ),
+        ) from error
+    return _run(invocation, invocation.diff_argv(target_dir), "diff")

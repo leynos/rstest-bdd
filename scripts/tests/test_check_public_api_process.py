@@ -140,6 +140,15 @@ def test_the_published_diff_is_read_from_the_real_child(
     assert "1 added, 0 removed, 0 changed" in result.stdout, (
         "the published delta must be parsed from the child's output"
     )
+    diff_invocations = [
+        invocation.split()[-2:]
+        for invocation in staged.invocations()
+        if " diff " in f" {invocation} "
+    ]
+    assert diff_invocations, "the real child must receive a diff invocation"
+    assert all(pair == ["diff", "0.6.0"] for pair in diff_invocations), (
+        "the real child must diff the configured published version"
+    )
 
 
 def test_the_gate_ends_a_stalled_child_and_its_descendant(

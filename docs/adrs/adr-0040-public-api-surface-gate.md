@@ -102,10 +102,24 @@ and the review sees exactly what changed. The published delta is derived on
 every run, so the review also sees the cumulative change since the release. The
 subprocess boundary launches every child through `run_bounded` in
 `scripts/public_api_bounded.py`, which uses `subprocess.Popen` to own the
-process tree, ends it at the deadline, and reports a surviving child as a gate
-error. It takes the repository's established fixed argv lists, as
+process tree, ends it at the deadline, and reports unconfirmed cleanup as a
+gate error. It takes the repository's established fixed argv lists, as
 `scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
 dependency for the gate.
+
+The decision path separates `record_surface`, the command that rewrites a
+recording, from `check_surface`, the query. `check_surface` writes no
+repository file; its one external effect is the explicit
+`fetch_published_comparison` step, whose result carries either the parsed delta
+or a structured command or parse failure. That step is the reviewed network and
+cache exception for a check: it may reach the registry and write the published
+cache. `PublicApiInvocation` builds `diff_argv` as a pure argv builder, with
+the target directory resolved first through `public_api_cache.cache_base` and a
+`CacheEnvironment` captured only at the CLI edge. `ReapBounds` in
+`public_api_timeout` carries the monotonic clock and sleep used by
+`public_api_bounded` and `public_api_windows`, so expiry and polling are
+deterministic in tests. Structured outcomes are rendered by `public_api_report`
+at the CLI edge rather than inside the decisions that produce them.
 
 ### Option D: record only the diff against the published release
 
@@ -175,8 +189,9 @@ offline default intact for every other process. CI runs the gate in the hosted
 pinned crate with `cargo install --locked`. The workflow contract that
 otherwise forbids source builds carries one exact exception for that command,
 including its version pin and lock. The detector flags any other executable
-line that names `cargo` and then `install` as words and rejects run-level
-assignments to `CARGO_PUBLIC_API_VERSION`; it cannot detect an install
+line that names `cargo` and then `install` as words, rejects assignments to
+`CARGO_PUBLIC_API_VERSION` in a `run` script (including `+=`), and rejects a
+step-level `env:` entry for that variable; it cannot detect an install
 assembled at run time from another shell variable.
 
 ## Known risks and limitations

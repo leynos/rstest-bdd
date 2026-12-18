@@ -27,11 +27,10 @@ import contextlib
 import os
 import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs and signals a fixed-argv child; spawns no shell.
-import time
 import typing as typ
 
 import public_api_windows
-from public_api_timeout import CHILD_TIMEOUT_SECONDS, timeout_error
+from public_api_timeout import CHILD_TIMEOUT_SECONDS, ReapBounds, timeout_error
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -42,6 +41,11 @@ REAP_SECONDS = 10.0
 
 #: How often the group is asked whether it has emptied.
 POLL_SECONDS = 0.05
+
+
+def _default_timing() -> ReapBounds:
+    """Return timing built from the module's current grace and poll bounds."""
+    return ReapBounds(REAP_SECONDS, POLL_SECONDS)
 
 
 class TreeSurvivedError(RuntimeError):
@@ -62,6 +66,8 @@ def _is_posix() -> bool:
 def terminate_tree(
     process: subprocess.Popen[str],
     job: public_api_windows.WindowsJob | None = None,
+    *,
+    timing: ReapBounds | None = None,
 ) -> None:
     """Kill *process* and its descendants before returning.
 
@@ -90,6 +96,9 @@ def terminate_tree(
         process id.
     job : public_api_windows.WindowsJob | None, default=None
         The Job Object owning the Windows tree, or ``None`` on POSIX.
+    timing : ReapBounds | None, default=None
+        The grace period, poll interval, clock, and sleep to use; defaults to
+        the module's current bounds and the real clock.
 
     Raises
     ------
@@ -99,18 +108,21 @@ def terminate_tree(
         has a member, or the Windows job or its captured pipe readers cannot
         be confirmed ended.
     """
+    active_timing = timing if timing is not None else _default_timing()
     if not _is_posix():
-        failure = _end_windows_tree(process, job)
+        failure = _end_windows_tree(process, job, active_timing)
     elif process.returncode is not None:
-        failure = _reaped_leader_failure(process.pid)
+        failure = _reaped_leader_failure(process.pid, active_timing)
     else:
-        failure = _end_group(process)
+        failure = _end_group(process, active_timing)
     if failure is not None:
         raise TreeSurvivedError(failure)
 
 
 def _end_windows_tree(
-    process: subprocess.Popen[str], job: public_api_windows.WindowsJob | None
+    process: subprocess.Popen[str],
+    job: public_api_windows.WindowsJob | None,
+    timing: ReapBounds,
 ) -> str | None:
     """End the Windows job's tree and wait boundedly for its pipes to close."""
     if job is None:
@@ -118,37 +130,39 @@ def _end_windows_tree(
             f"process {process.pid} is not owned by a Windows job; "
             "its process tree cannot be confirmed gone"
         )
-    deadlined = time.monotonic() + REAP_SECONDS
+    deadlined = timing.deadline()
     failure = job.terminate(deadlined)
     if failure is not None:
         return failure
     if process.returncode is None:
-        remaining = max(0.0, deadlined - time.monotonic())
+        remaining = max(0.0, deadlined - timing.monotonic())
         try:
             process.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
             return f"process {process.pid} did not exit after job termination"
-    return _await_reader_threads(process, deadlined)
+    return _await_reader_threads(process, deadlined, timing)
 
 
 def _await_reader_threads(
-    process: subprocess.Popen[str], deadline: float
+    process: subprocess.Popen[str],
+    deadline: float,
+    timing: ReapBounds,
 ) -> str | None:
     """Wait until *deadline* for Windows pipe readers to finish."""
     for name in ("stdout_thread", "stderr_thread"):
         thread = getattr(process, name, None)
         if thread is None:
             continue
-        remaining = max(0.0, deadline - time.monotonic())
+        remaining = max(0.0, deadline - timing.monotonic())
         thread.join(remaining)
         if thread.is_alive():
             return f"the {name} did not finish after the process tree ended"
     return None
 
 
-def _reaped_leader_failure(group: int) -> str | None:
+def _reaped_leader_failure(group: int, timing: ReapBounds) -> str | None:
     """Return why a reaped leader's group cannot be left as it is."""
-    if _group_exited(group):
+    if _group_exited(group, timing):
         return None
     return (
         f"process {group} was already reaped and its group still has a "
@@ -156,52 +170,52 @@ def _reaped_leader_failure(group: int) -> str | None:
     )
 
 
-def _end_group(process: subprocess.Popen[str]) -> str | None:
+def _end_group(process: subprocess.Popen[str], timing: ReapBounds) -> str | None:
     """Signal an unreaped leader's group, reporting a surviving group."""
     group = process.pid
     os.killpg(group, signal.SIGTERM)
-    _await_leader_exit(group)
+    _await_leader_exit(group, timing)
     os.killpg(group, signal.SIGKILL)
-    failure = _reap(process)
+    failure = _reap(process, timing)
     if failure is not None:
         return failure
-    if not _group_exited(group):
+    if not _group_exited(group, timing):
         return f"process group {group} still has a member after SIGKILL"
     return None
 
 
-def _reap(process: subprocess.Popen[str]) -> str | None:
+def _reap(process: subprocess.Popen[str], timing: ReapBounds) -> str | None:
     """Reap *process* within the grace period, or report that it survived."""
     try:
-        process.wait(timeout=REAP_SECONDS)
+        process.wait(timeout=timing.grace_seconds)
     except subprocess.TimeoutExpired:
         return f"process {process.pid} did not exit after SIGKILL"
     return None
 
 
-def _await_leader_exit(pid: int) -> None:
-    """Wait up to ``REAP_SECONDS`` for *pid* to exit, without reaping it.
+def _await_leader_exit(pid: int, timing: ReapBounds) -> None:
+    """Wait up to ``grace_seconds`` for *pid* to exit, without reaping it.
 
     Reaping the leader here would release the id that names the group while a
     signal is still to be sent to that group.
     """
-    deadline = time.monotonic() + REAP_SECONDS
+    deadline = timing.deadline()
     flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
-    while time.monotonic() < deadline:
+    while timing.monotonic() < deadline:
         if os.waitid(os.P_PID, pid, flags) is not None:
             return
-        time.sleep(POLL_SECONDS)
+        timing.sleep(timing.poll_seconds)
 
 
-def _group_exited(group: int) -> bool:
-    """Wait up to ``REAP_SECONDS`` for every process in *group* to exit."""
-    deadline = time.monotonic() + REAP_SECONDS
-    while time.monotonic() < deadline:
+def _group_exited(group: int, timing: ReapBounds) -> bool:
+    """Wait up to ``grace_seconds`` for every process in *group* to exit."""
+    deadline = timing.deadline()
+    while timing.monotonic() < deadline:
         try:
             os.killpg(group, 0)
         except ProcessLookupError:
             return True
-        time.sleep(POLL_SECONDS)
+        timing.sleep(timing.poll_seconds)
     return False
 
 
@@ -209,6 +223,8 @@ def _settle(
     stack: contextlib.ExitStack,
     process: subprocess.Popen[str],
     job: public_api_windows.WindowsJob | None = None,
+    *,
+    timing: ReapBounds | None = None,
 ) -> None:
     """Terminate a timed-out or interrupted tree, abandoning it if it will not go.
 
@@ -227,6 +243,9 @@ def _settle(
         The timed-out or interrupted child.
     job : public_api_windows.WindowsJob | None, default=None
         The Job Object owning the Windows tree, or ``None`` on POSIX.
+    timing : ReapBounds | None, default=None
+        The grace period, poll interval, clock, and sleep to use; defaults to
+        the module's current bounds and the real clock.
 
     Raises
     ------
@@ -234,11 +253,9 @@ def _settle(
         When [`terminate_tree`] could not confirm the tree gone. The process
         has been abandoned, not reaped, when this is raised.
     """
+    active_timing = timing if timing is not None else _default_timing()
     try:
-        if job is None:
-            terminate_tree(process)
-        else:
-            terminate_tree(process, job)
+        terminate_tree(process, job, timing=active_timing)
     except TreeSurvivedError:
         stack.pop_all()
         _abandon_pipes(process)
@@ -283,7 +300,7 @@ def _start_process(
         ``None`` on POSIX.
     """
     if not _is_posix():
-        bounds = public_api_windows.ReapBounds(REAP_SECONDS, POLL_SECONDS)
+        bounds = _default_timing()
         process, job = public_api_windows.start_process(
             argv, cwd=cwd, env=env, bounds=bounds
         )

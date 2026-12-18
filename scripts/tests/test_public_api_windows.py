@@ -19,6 +19,7 @@ import pytest
 from public_api_windows_support import (
     BREAKAWAY_FLAGS,
     MEMBER_RIGHTS,
+    FakeClock,
     KernelSpy,
     ScriptedProcess,
     as_process,
@@ -183,17 +184,33 @@ def test_terminate_reports_a_query_failure_with_the_backstop(
     assert spy.terminated_jobs == [55], "the job backstop must run"
 
 
+def test_job_deadline_uses_the_injected_clock() -> None:
+    """A job computes its deadline on the bounds' injected clock."""
+    clock = FakeClock(start=5.0)
+    bounds = make_bounds(grace=2.0, clock=clock)
+    job = windows.WindowsJob(55, typ.cast("windows.Kernel32", KernelSpy()), bounds)
+    assert job.deadline(0.5) == pytest.approx(5.5), (
+        "the deadline must be measured from the injected clock"
+    )
+
+
 def test_terminate_polls_active_processes_until_empty() -> None:
     """Accounting that still reports active processes is polled again."""
     spy = KernelSpy()
     spy.pid_lists = [[], []]
     spy.active_counts = [1, 0]
-    job = windows.WindowsJob(
-        55, typ.cast("windows.Kernel32", spy), make_bounds(grace=0.5, poll=0.001)
-    )
-    failure = job.terminate(time.monotonic() + 0.5)
+    clock = FakeClock()
+    bounds = make_bounds(grace=0.5, poll=0.001, clock=clock)
+    job = windows.WindowsJob(55, typ.cast("windows.Kernel32", spy), bounds)
+    failure = job.terminate(job.deadline(0.5))
     assert failure is None, "the job must be confirmed gone after polling"
     assert not spy.active_counts, "both accounting answers must be read"
+    assert clock.sleeps == [0.001], (
+        "the poll interval must be slept on the injected clock"
+    )
+    assert clock.now == pytest.approx(0.001), (
+        "the injected clock must advance by the poll interval"
+    )
 
 
 def test_terminate_reports_remaining_active_processes_at_the_deadline() -> None:

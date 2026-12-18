@@ -15,6 +15,9 @@ from pathlib import Path
 
 import pytest
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
@@ -104,21 +107,67 @@ def test_a_reaped_leaders_group_is_probed_and_never_signalled(
     assert system.sent, "the group must still be asked whether it exists"
 
 
+class _FakeClock:
+    """A deterministic clock and sleep pair for reap-bound tests."""
+
+    def __init__(self) -> None:
+        """Start at zero with no recorded sleeps."""
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    @property
+    def monotonic(self) -> cabc.Callable[[], float]:
+        """Zero-argument clock function reading the fake time."""
+        return lambda: self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Record *seconds* and advance the fake clock by it."""
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
 def test_waiting_for_the_leader_stops_at_the_grace_period(
     monkeypatch: pytest.MonkeyPatch, system: System
 ) -> None:
     """A leader that never exits does not hold the escalation up for ever."""
     del system
     asked: list[int] = []
+    clock = _FakeClock()
 
     def waitid(_kind: int, pid: int, _flags: int) -> None:
         """Report that the process has not exited."""
         asked.append(pid)
 
     monkeypatch.setattr(os, "waitid", waitid, raising=False)
-    bounded._await_leader_exit(GROUP)
+    timing = timeout_rules.ReapBounds(
+        0.05,
+        0.01,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    bounded._await_leader_exit(GROUP, timing)
     assert asked, "the leader must be asked whether it has exited"
     assert set(asked) == {GROUP}, "only the leader is asked"
+    assert clock.sleeps == [0.01] * 5, "the poll interval must come from the bounds"
+    assert clock.now == pytest.approx(0.05), "the wait must stop at the grace deadline"
+
+
+def test_terminate_tree_uses_the_injected_clock(
+    monkeypatch: pytest.MonkeyPatch, system: System
+) -> None:
+    """Termination polls with the injected clock rather than the real one."""
+    clock = _FakeClock()
+    system.leader = leader = Leader()
+    monkeypatch.setattr(os, "waitid", lambda *_args: None, raising=False)
+    timing = timeout_rules.ReapBounds(
+        0.05,
+        0.01,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    bounded.terminate_tree(as_process(leader), timing=timing)
+    assert clock.sleeps == [0.01] * 5, "the group wait must consume the injected clock"
+    assert leader.returncode is not None, "the leader must still be reaped"
 
 
 def test_a_confirmed_cleanup_leaves_the_process_in_its_stack(system: System) -> None:

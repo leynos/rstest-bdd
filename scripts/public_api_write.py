@@ -65,7 +65,7 @@ def _temporary_path(directory: Path) -> Path:
     os.close(descriptor)
     path = Path(name)
     try:
-        path.chmod(0o666 & ~_current_umask())
+        path.chmod(0o666 & ~_set_umask_and_restore())
     except OSError:
         # `mkstemp` already created the file; drop it so a failed chmod does
         # not leave a stray temporary behind, matching the write guarantee.
@@ -74,11 +74,10 @@ def _temporary_path(directory: Path) -> Path:
     return path
 
 
-def _current_umask() -> int:
-    """Return the process umask without leaving it changed.
-
-    There is no getter for the umask, so this sets it and restores it. The
-    gate is single-threaded and the window is one call.
+# Thread-safety: this mutates the process-wide umask for one call pair; the
+# gate runs single-threaded and no concurrent caller may share this helper.
+def _set_umask_and_restore() -> int:
+    """Return the process umask after briefly setting it to zero and restoring.
 
     Returns
     -------

@@ -2,8 +2,10 @@
 
 The detector is deliberately conservative: it scans each executable line for
 an adjacent ``cargo install`` and exempts only the exact reviewed command.
-These tests pin that behaviour at the public boundary rather than any internal
-tokenizer, so the negative controls stay true to what the gate promises.
+It also rejects assignments to the tool-version pin, in run text or step
+``env`` entries. These tests pin that behaviour at the public boundary rather
+than any internal tokenizer, so the negative controls stay true to what the
+gate promises.
 """
 
 from source_build_support import (
@@ -239,6 +241,52 @@ def test_a_run_level_version_override_unpins_the_approved_install() -> None:
         assert any(
             "CARGO_PUBLIC_API_VERSION=0.54.0" in violation for violation in violations
         ), f"a run-level version override must be reported: {script!r}"
+
+
+def test_an_append_assignment_to_the_version_pin_is_rejected() -> None:
+    """An append assignment after an unset still unpins the reviewed install."""
+    script = (
+        "unset CARGO_PUBLIC_API_VERSION\n"
+        "CARGO_PUBLIC_API_VERSION+=0.54.0\n"
+        f"{APPROVED}\n"
+    )
+    assert source_build_violations(script) == ["CARGO_PUBLIC_API_VERSION+=0.54.0"], (
+        "an append assignment must be reported as a version override"
+    )
+
+
+def test_a_step_level_version_override_is_rejected() -> None:
+    """A step-level `env` entry cannot shadow the reviewed job pin."""
+    text = (
+        "jobs:\n"
+        "  lint:\n"
+        "    env:\n"
+        "      CARGO_PUBLIC_API_VERSION: '0.53.0'\n"
+        "    steps:\n"
+        "      - name: Install cargo-public-api\n"
+        "        env:\n"
+        "          CARGO_PUBLIC_API_VERSION: '0.54.0'\n"
+        "        run: |\n"
+        f"          {APPROVED}\n"
+    )
+    assert source_build_violations(text) == [
+        "step env CARGO_PUBLIC_API_VERSION=0.54.0"
+    ], "a step-level version override must be reported"
+
+
+def test_a_job_level_version_pin_is_not_reported() -> None:
+    """The reviewed job-level pin is not a step-level override."""
+    text = (
+        "jobs:\n"
+        "  lint:\n"
+        "    env:\n"
+        "      CARGO_PUBLIC_API_VERSION: '0.53.0'\n"
+        "    steps:\n"
+        "      - name: Install cargo-public-api\n"
+        "        run: |\n"
+        f"          {APPROVED}\n"
+    )
+    assert not source_build_violations(text), "the job-level pin must remain accepted"
 
 
 def test_the_exception_is_still_exercised() -> None:

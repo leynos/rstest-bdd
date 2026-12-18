@@ -2,18 +2,19 @@
 
 The published diff writes a standalone downloader manifest under
 ``--target-dir``. That directory must stay outside the workspace and must not
-depend on a relative or in-workspace cache setting, so these tests control
-``XDG_CACHE_HOME`` and the home directory explicitly and exercise the gate's
-failure path when no valid cache root exists.
+depend on a relative or in-workspace cache setting, so these tests inject the
+cache environment and home directory directly and exercise the gate's failure
+path when no valid cache root exists.
 """
 
 from pathlib import Path
 
 import pytest
-from public_api_cache import PublishedTargetDirectoryError
-from public_api_commands import CommandError, PublicApiInvocation
+from public_api_cache import CacheEnvironment, PublishedTargetDirectoryError
+from public_api_commands import CommandError, published_diff
 from public_api_configuration import GateConfiguration
 from public_api_gate_support import build_gate
+from public_api_invocation import PublicApiInvocation
 
 
 def _invocation(root: Path, *, features: tuple[str, ...] = ()) -> PublicApiInvocation:
@@ -31,9 +32,14 @@ def _invocation(root: Path, *, features: tuple[str, ...] = ()) -> PublicApiInvoc
     )
 
 
-def _target_dir(argv: tuple[str, ...]) -> Path:
-    """Return the `--target-dir` value from a diff argv."""
-    return Path(argv[argv.index("--target-dir") + 1])
+def _cache(
+    *,
+    home: Path | None,
+    xdg: Path | str | None = None,
+) -> CacheEnvironment:
+    """Build the cache environment directly from *home* and an optional *xdg*."""
+    environment = {} if xdg is None else {"XDG_CACHE_HOME": str(xdg)}
+    return CacheEnvironment(environment=environment, home=home)
 
 
 def _set_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
@@ -43,18 +49,22 @@ def _set_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
     monkeypatch.setenv("USERPROFILE", str(home))
 
 
-def test_published_diff_separates_feature_selections(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_published_diff_separates_feature_selections(tmp_path: Path) -> None:
     """Different feature selections get different directories outside *root*."""
     root = tmp_path / "repository"
     root.mkdir()
     xdg = tmp_path / "xdg-cache"
-    monkeypatch.setenv("XDG_CACHE_HOME", str(xdg))
-    first_argv = _invocation(root).diff_argv()
-    second_argv = _invocation(root, features=("diagnostics",)).diff_argv()
-    first = _target_dir(first_argv)
-    second = _target_dir(second_argv)
+    cache = _cache(home=tmp_path / "home", xdg=xdg)
+    first_invocation = _invocation(root)
+    second_invocation = _invocation(root, features=("diagnostics",))
+    first_argv = first_invocation.diff_argv(
+        first_invocation.published_target_dir(cache)
+    )
+    second_argv = second_invocation.diff_argv(
+        second_invocation.published_target_dir(cache)
+    )
+    first = Path(first_argv[first_argv.index("--target-dir") + 1])
+    second = Path(second_argv[second_argv.index("--target-dir") + 1])
     assert first != second, (
         "a different feature selection must not share a published build directory"
     )
@@ -71,22 +81,20 @@ def test_published_diff_separates_feature_selections(
 @pytest.mark.parametrize("xdg_mode", ["inside-workspace", "relative", "unset"])
 def test_unusable_xdg_cache_falls_back_to_the_home_cache(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     xdg_mode: str,
 ) -> None:
     """A relative or in-workspace XDG setting falls back outside the workspace."""
     root = tmp_path / "repository"
     root.mkdir()
     home = tmp_path / "home"
-    _set_home(monkeypatch, home)
     match xdg_mode:
         case "inside-workspace":
-            monkeypatch.setenv("XDG_CACHE_HOME", str(root / "cache"))
+            cache = _cache(home=home, xdg=root / "cache")
         case "relative":
-            monkeypatch.setenv("XDG_CACHE_HOME", "relative-cache")
+            cache = _cache(home=home, xdg="relative-cache")
         case _:
-            monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-    target = _target_dir(_invocation(root).diff_argv())
+            cache = _cache(home=home)
+    target = _invocation(root).published_target_dir(cache)
     assert target.is_absolute(), "the fallback target directory must be absolute"
     assert target.is_relative_to(home / ".cache" / "rstest-bdd-public-api"), (
         "an unusable XDG cache root must fall back to the home cache"
@@ -96,19 +104,16 @@ def test_unusable_xdg_cache_falls_back_to_the_home_cache(
     )
 
 
-def test_home_cache_inside_workspace_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_home_cache_inside_workspace_is_rejected(tmp_path: Path) -> None:
     """A home cache inside the workspace is not silently accepted."""
     root = tmp_path / "repository"
     root.mkdir()
-    _set_home(monkeypatch, root / "home")
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    cache = _cache(home=root / "home")
     invocation = _invocation(root)
     with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
-        invocation.published_target_dir()
+        invocation.published_target_dir(cache)
     with pytest.raises(CommandError) as raised:
-        invocation.diff_argv()
+        published_diff(invocation, cache)
     assert raised.value.outcome == "could not choose a published build directory", (
         "the command error must name the cache-directory problem"
     )
@@ -117,87 +122,68 @@ def test_home_cache_inside_workspace_is_rejected(
     )
 
 
-def test_relative_home_cache_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_relative_home_cache_is_rejected(tmp_path: Path) -> None:
     """A relative home path cannot yield an absolute cache outside the workspace."""
     root = tmp_path / "repository"
     root.mkdir()
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-    monkeypatch.setattr(Path, "home", staticmethod(lambda: Path("relative-home")))
+    cache = _cache(home=Path("relative-home"))
     with pytest.raises(PublishedTargetDirectoryError, match="not an absolute path"):
-        _invocation(root).published_target_dir()
+        _invocation(root).published_target_dir(cache)
 
 
-def test_xdg_cache_target_inside_workspace_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_xdg_cache_target_inside_workspace_is_rejected(tmp_path: Path) -> None:
     """An XDG root whose published leaf lands in the workspace is skipped."""
     root = tmp_path / "rstest-bdd-public-api"
     root.mkdir()
     home = tmp_path / "home"
-    _set_home(monkeypatch, home)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    target = _target_dir(_invocation(root).diff_argv())
+    cache = _cache(home=home, xdg=tmp_path)
+    target = _invocation(root).published_target_dir(cache)
     assert target.is_relative_to(home / ".cache" / "rstest-bdd-public-api"), (
         "a cache root whose leaf is inside the workspace must not be used"
     )
     assert not target.is_relative_to(root), "the chosen target must stay outside"
 
 
-def test_home_cache_target_inside_workspace_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_home_cache_target_inside_workspace_is_rejected(tmp_path: Path) -> None:
     """A home cache whose published leaf lands in the workspace is refused."""
     home = tmp_path / "home"
-    _set_home(monkeypatch, home)
     root = home / ".cache" / "rstest-bdd-public-api"
     root.mkdir(parents=True)
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
     with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
-        _invocation(root).published_target_dir()
+        _invocation(root).published_target_dir(_cache(home=home))
 
 
 def test_a_cache_leaf_symlink_into_the_workspace_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A symlinked published leaf resolving into the workspace is refused."""
     workspace = tmp_path / "repository"
     workspace.mkdir()
     home = tmp_path / "home"
-    _set_home(monkeypatch, home)
     cache = home / ".cache"
-    cache.mkdir()
+    cache.mkdir(parents=True)
     try:
         (cache / "rstest-bdd-public-api").symlink_to(
             workspace, target_is_directory=True
         )
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"this platform cannot create directory symlinks: {error}")
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
     with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
-        _invocation(workspace).published_target_dir()
+        _invocation(workspace).published_target_dir(_cache(home=home))
 
 
 def test_unavailable_home_reports_a_cache_directory_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """An unavailable home directory becomes a named gate failure, not a crash."""
     root = tmp_path / "repository"
     root.mkdir()
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-
-    def unavailable_home() -> Path:
-        """Simulate an environment with no resolvable home directory."""
-        message = "no home directory"
-        raise RuntimeError(message)
-
-    monkeypatch.setattr(Path, "home", staticmethod(unavailable_home))
+    cache = _cache(home=None)
     invocation = _invocation(root)
     with pytest.raises(PublishedTargetDirectoryError, match="home directory is"):
-        invocation.published_target_dir()
+        invocation.published_target_dir(cache)
     with pytest.raises(CommandError) as raised:
-        invocation.diff_argv()
+        published_diff(invocation, cache)
     assert raised.value.outcome == "could not choose a published build directory", (
         "an unavailable home must map to the cache-directory outcome"
     )

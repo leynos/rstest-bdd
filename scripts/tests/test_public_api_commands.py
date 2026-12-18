@@ -8,10 +8,10 @@ which a subprocess test would only show indirectly.
 from pathlib import Path
 
 import pytest
+from public_api_cache import CacheEnvironment
 from public_api_cargo_stand_in import write_cargo_stand_in
 from public_api_commands import (
     CommandError,
-    PublicApiInvocation,
     ToolVersionError,
     check_tool_version,
     current_listing,
@@ -22,6 +22,7 @@ from public_api_configuration import (
     GateConfiguration,
     read_configuration,
 )
+from public_api_invocation import PublicApiInvocation
 
 
 def _invocation(
@@ -163,7 +164,7 @@ def test_version_and_diff_argv_name_the_operations() -> None:
     assert invocation.version_argv()[-1] == "--version", (
         "the version query must end with --version"
     )
-    assert invocation.diff_argv()[-2:] == ("diff", "0.6.0"), (
+    assert invocation.diff_argv(Path("/cache/published"))[-2:] == ("diff", "0.6.0"), (
         "the diff must name the published version"
     )
 
@@ -218,14 +219,24 @@ def test_invalid_toml_reports_a_parse_error(tmp_path: Path) -> None:
 
 
 def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
-    """Build an invocation that runs *cargo* in *tmp_path*."""
+    """Build an invocation that runs *cargo* in a workspace under *tmp_path*."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(exist_ok=True)
     return PublicApiInvocation(
-        root=tmp_path,
+        root=workspace,
         cargo=str(cargo),
         toolchain="nightly-test",
         configuration=GateConfiguration(
             package="rstest-bdd", published_version="0.6.0"
         ),
+    )
+
+
+def _cache(tmp_path: Path) -> CacheEnvironment:
+    """Return an injected cache environment outside the test workspace."""
+    return CacheEnvironment(
+        environment={"XDG_CACHE_HOME": str(tmp_path / "cache")},
+        home=None,
     )
 
 
@@ -245,7 +256,9 @@ def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> Non
     )
     invocation = _invocation_for(cargo, tmp_path)
     assert "public-api" in current_listing(invocation), "listing runs public-api"
-    assert "diff 0.6.0" in published_diff(invocation), "diff names the version"
+    assert "diff 0.6.0" in published_diff(invocation, _cache(tmp_path)), (
+        "diff names the version"
+    )
 
 
 def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None:

@@ -1,256 +1,263 @@
 """In-process tests for the gate orchestration in `public_api_gate`.
 
 The process-level tests drive the whole script as a child, so coverage never
-sees the orchestration lines. These tests call `run_gate`/`run_gates` in this
-process with the subprocess seams (`_generate`, `published_diff`) replaced, so
-the recorded, unrecorded, gate-error, and multi-surface paths are exercised.
+sees the orchestration lines. These tests call `record_surface`, `check_surface`,
+`record_gates`, and `check_gates` in this process with the subprocess seams
+replaced, so the recorded, unrecorded, gate-error, and multi-surface paths are
+exercised without running Cargo.
 """
 
-import collections.abc as cabc
-import contextlib
 import typing as typ
 from unittest import mock
 
 import public_api_gate as gate
-import pytest
-from public_api_commands import CommandError, PublicApiInvocation, ToolVersionError
-from public_api_configuration import GateConfiguration
-from public_api_outcome import EXIT_GATE_ERROR, EXIT_OK, EXIT_UNRECORDED, GateOutcome
+import public_api_inputs as inputs
+from public_api_cache import CacheEnvironment
+from public_api_commands import CommandError, ToolVersionError
+from public_api_gate_seams import (
+    CACHE,
+    LISTING,
+    check,
+    invocation,
+    record,
+    stub,
+)
+from public_api_outcome import (
+    EXIT_GATE_ERROR,
+    EXIT_OK,
+    EXIT_UNRECORDED,
+    DifferingSurface,
+    EmptyListing,
+    FilesystemFailure,
+    GateOutcome,
+    MatchingSurface,
+    MissingRecording,
+    PublishedCommandFailure,
+    PublishedComparisonFailed,
+    RecordedSurface,
+    ReplacedRecording,
+    ToolVersionFailure,
+)
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-LISTING = "pub fn rstest_bdd::first\npub struct rstest_bdd::Second\n"
-DIFF_CLEAN = """\
-Removed items from the public API
-=================================
-(none)
-
-Changed items in the public API
-===============================
-(none)
-
-Added items to the public API
-=============================
-(none)
-"""
-type PublishedAnswer = str | cabc.Callable[..., str]
-
-
-def _invocation(root: Path, package: str = "rstest-bdd") -> PublicApiInvocation:
-    """Build an invocation rooted at *root* for one package."""
-    return PublicApiInvocation(
-        root=root,
-        cargo="cargo",
-        toolchain="n",
-        configuration=GateConfiguration(package=package, published_version="0.6.0"),
-    )
-
-
-def _record(root: Path, text: str) -> Path:
-    """Write a recording and return its path."""
-    path = root / "surface.api"
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-@contextlib.contextmanager
-def _stub(
-    *,
-    generated: str = LISTING,
-    published: PublishedAnswer = DIFF_CLEAN,
-) -> cabc.Generator[None]:
-    """Replace the two subprocess seams with fixed answers.
-
-    A callable *published* is installed as-is, so a seam that raises the
-    registry error keeps raising it.
-    """
-    published_patch = (
-        mock.patch.object(gate, "published_diff", new=published)
-        if callable(published)
-        else mock.patch.object(gate, "published_diff", return_value=published)
-    )
-    with mock.patch.object(gate, "_generate", return_value=generated), published_patch:
-        yield
-
-
-def _check(
-    recorded: Path,
-    *,
-    generated: str = LISTING,
-    published: PublishedAnswer = DIFF_CLEAN,
-) -> GateOutcome:
-    """Run one check-mode gate with the seams replaced."""
-    with _stub(generated=generated, published=published):
-        return gate.run_gate(
-            _invocation(recorded.parent), recorded, update=False, tool_version="0"
-        )
+    from public_api_invocation import PublicApiInvocation
 
 
 def _raise_command_error(*_: object) -> str:
     """Raise the command error the gate must translate."""
-    raise CommandError(mode="diff", argv=("cargo", "diff"), returncode=1, stderr="boom")
+    raise CommandError.with_outcome(
+        mode="diff",
+        argv=("cargo", "diff"),
+        stderr="boom",
+        outcome="failed with exit 1",
+    )
 
 
-def test_run_gate_reports_a_matching_surface(tmp_path: Path) -> None:
+def test_check_surface_reports_a_matching_surface(tmp_path: Path) -> None:
     """A matching recording with a clean published diff exits zero."""
-    outcome = _check(_record(tmp_path, LISTING))
+    outcome = check(record(tmp_path, LISTING))
     assert outcome.exit_code == EXIT_OK, "a matching surface must pass"
-    assert any("matches" in message for message in outcome.messages), (
-        "the success must name the recording"
+    assert isinstance(outcome.reports[0], MatchingSurface), (
+        "the success must be a structured matching report"
+    )
+    assert outcome.reports[0].package == "rstest-bdd", (
+        "the report must name the checked package"
     )
 
 
-def test_run_gate_reports_an_unrecorded_change(tmp_path: Path) -> None:
+def test_check_surface_forwards_package_version_and_cache(tmp_path: Path) -> None:
+    """The generation and diff seams receive configured values and the cache."""
+    recorded = record(tmp_path, LISTING)
+    configured = invocation(
+        tmp_path, package="rstest-bdd-patterns", published_version="1.4.0"
+    )
+    with stub() as calls:
+        outcome = gate.check_surface(
+            configured, recorded, tool_version="9.9.9", cache=CACHE
+        )
+    assert outcome.exit_code == EXIT_OK, "a matching surface must pass"
+    assert [call.configuration.package for call in calls.generated] == [
+        "rstest-bdd-patterns"
+    ], "the listing seam must receive the configured package"
+    assert [expected for _, expected in calls.versions] == ["9.9.9"], (
+        "the pinned tool version must reach the version query"
+    )
+    published_invocation, published_cache = calls.published[0]
+    assert published_invocation.configuration.published_version == "1.4.0", (
+        "the published diff seam must receive the configured version"
+    )
+    assert published_cache is CACHE, "the injected cache must reach the diff seam"
+    assert published_invocation.diff_argv(tmp_path / "cache")[-2:] == (
+        "diff",
+        "1.4.0",
+    ), "the diff argument must name the configured published version"
+
+
+def test_check_surface_reports_an_unrecorded_change(tmp_path: Path) -> None:
     """A surface that differs from the recording exits 1 with a diff."""
-    outcome = _check(_record(tmp_path, LISTING), generated=LISTING + "pub fn new\n")
+    outcome = check(record(tmp_path, LISTING), generated=LISTING + "pub fn new\n")
     assert outcome.exit_code == EXIT_UNRECORDED, "drift must be an unrecorded decision"
-    assert any("differs" in message for message in outcome.messages), (
-        "the drift must be reported"
-    )
-    assert any("make update-public-api" in m for m in outcome.messages), (
-        "the remedy must be named"
+    report = outcome.reports[0]
+    assert isinstance(report, DifferingSurface), "drift must be a structured report"
+    assert report.generated == LISTING + "pub fn new\n", (
+        "the report must carry the generated surface"
     )
 
 
-def test_run_gate_errors_when_the_recording_is_missing(tmp_path: Path) -> None:
+def test_check_surface_errors_when_the_recording_is_missing(tmp_path: Path) -> None:
     """A missing recording is a gate error, not drift."""
-    with _stub():
-        outcome = gate.run_gate(
-            _invocation(tmp_path),
+    with stub():
+        outcome = gate.check_surface(
+            invocation(tmp_path),
             tmp_path / "absent.api",
-            update=False,
             tool_version="0",
+            cache=CACHE,
         )
     assert outcome.exit_code == EXIT_GATE_ERROR, "a missing recording is a gate error"
+    assert isinstance(outcome.reports[0], MissingRecording), (
+        "the missing recording must be reported structurally"
+    )
 
 
-def test_run_gate_errors_when_the_published_diff_is_unparsable(
-    tmp_path: Path,
-) -> None:
+def test_check_surface_reports_unparsable_published_output(tmp_path: Path) -> None:
     """A published diff with no section heading is a gate error."""
-    outcome = _check(_record(tmp_path, LISTING), published="no headings here\n")
+    outcome = check(record(tmp_path, LISTING), published="no headings here\n")
     assert outcome.exit_code == EXIT_GATE_ERROR, "an unparsable diff is a gate error"
+    report = outcome.reports[0]
+    assert isinstance(report, PublishedComparisonFailed), (
+        "the failed comparison must be a structured report"
+    )
 
 
-def test_run_gate_reports_a_registry_failure(tmp_path: Path) -> None:
-    """A failed published command is a gate error naming the command."""
-    outcome = _check(_record(tmp_path, LISTING), published=_raise_command_error)
+def test_check_surface_reports_a_registry_failure(tmp_path: Path) -> None:
+    """A failed published command is a gate error carrying the command error."""
+    outcome = check(record(tmp_path, LISTING), published=_raise_command_error)
     assert outcome.exit_code == EXIT_GATE_ERROR, "a registry failure is a gate error"
-    assert any("CARGO_NET_OFFLINE=false" in m for m in outcome.messages), (
-        "the offline override must be named"
+    report = outcome.reports[0]
+    assert isinstance(report, PublishedComparisonFailed), (
+        "the failed command must be a structured report"
+    )
+    assert isinstance(report.failure, PublishedCommandFailure), (
+        "the command failure must keep its type"
     )
 
 
-def test_a_parse_failure_does_not_blame_the_registry(tmp_path: Path) -> None:
-    """Unreadable diff output must not send the operator to the network."""
-    outcome = _check(_record(tmp_path, LISTING), published="no headings here\n")
-    assert outcome.exit_code == EXIT_GATE_ERROR, "a parse failure is a gate error"
-    assert not any("CARGO_NET_OFFLINE" in m for m in outcome.messages), (
-        "a parse failure is not a registry problem"
-    )
-    assert any(
-        "could not read the published comparison" in m for m in outcome.messages
-    ), "the parse failure must name what failed"
-
-
-def test_run_gate_update_records_the_surface(tmp_path: Path) -> None:
-    """In update mode the recording is written with the generated surface."""
+def test_record_surface_records_the_surface(tmp_path: Path) -> None:
+    """Recording writes the generated surface and reports the counts."""
     recorded = tmp_path / "surface.api"
-    with mock.patch.object(gate, "_generate", return_value=LISTING):
-        outcome = gate.run_gate(
-            _invocation(tmp_path), recorded, update=True, tool_version="0"
-        )
+    with stub():
+        outcome = gate.record_surface(invocation(tmp_path), recorded, tool_version="0")
     assert outcome.exit_code == EXIT_OK, "recording succeeds"
     assert recorded.read_text(encoding="utf-8") == LISTING, (
         "the recording must hold the generated surface"
     )
+    assert isinstance(outcome.reports[0], RecordedSurface), (
+        "the update must report a structured recording"
+    )
+    assert outcome.reports[0].created is True, "a new recording reports creation"
 
 
-def test_run_gates_takes_the_highest_status(tmp_path: Path) -> None:
+def test_combined_status_is_the_highest_surface_status(tmp_path: Path) -> None:
     """The combined status is the worst of the per-surface outcomes."""
 
     def run_one(
-        invocation: PublicApiInvocation, path: Path, **_: object
+        candidate: PublicApiInvocation,
+        _recorded: Path,
+        **__: object,
     ) -> GateOutcome:
         """Report success for package 'ok', an error for any other package."""
-        package = invocation.configuration.package
+        package = candidate.configuration.package
         code = EXIT_OK if package == "ok" else EXIT_GATE_ERROR
-        return GateOutcome(code, (f"{package}:{code}",))
+        report = ToolVersionFailure(expected=package, found="", pinned="")
+        return GateOutcome(code, (report,))
 
-    with mock.patch.object(gate, "run_gate", run_one):
-        outcomes = gate.run_gates(
-            (_invocation(tmp_path, "ok"), _invocation(tmp_path, "bad")),
-            update=False,
-            tool_version="0",
-        )
-    assert outcomes.exit_code == EXIT_GATE_ERROR, "the worst status wins"
-    assert len(outcomes.messages) == 2, "both surfaces report"
-    assert "ok:0" in outcomes.messages, "the passing surface reports success"
-    assert "bad:2" in outcomes.messages, "the failing surface reports its error"
+    invocations = (invocation(tmp_path, "ok"), invocation(tmp_path, "bad"))
+    with mock.patch.object(gate, "check_surface", run_one):
+        outcome = gate.check_gates(invocations, tool_version="0", cache=CACHE)
+    assert outcome.exit_code == EXIT_GATE_ERROR, "the worst status wins"
+    reports = [
+        report for report in outcome.reports if isinstance(report, ToolVersionFailure)
+    ]
+    assert tuple(report.expected for report in reports) == ("ok", "bad"), (
+        "both surfaces must report in order"
+    )
 
 
-def test_prelude_addition_carries_the_glob_import_warning(tmp_path: Path) -> None:
-    """An added prelude item is reported with the changelog reminder."""
-    outcome = _check(
-        _record(tmp_path, LISTING),
+def test_prelude_addition_is_carried_in_the_report(tmp_path: Path) -> None:
+    """An added prelude item is carried for the changelog reminder."""
+    outcome = check(
+        record(tmp_path, LISTING),
         generated=LISTING + "pub struct rstest_bdd::prelude::Slot\n",
     )
-    assert any(
-        "prelude additions can break glob importers" in m for m in outcome.messages
-    ), "the glob-import warning must be shown"
+    report = outcome.reports[0]
+    assert isinstance(report, DifferingSurface), "drift must be a differing report"
+    assert report.prelude_additions == ("pub struct rstest_bdd::prelude::Slot",), (
+        "the prelude addition must be carried in the structured report"
+    )
 
 
-def test_update_replaces_an_unreadable_recording(tmp_path: Path) -> None:
+def test_record_surface_replaces_an_unreadable_recording(tmp_path: Path) -> None:
     """A recording that is not UTF-8 is replaced rather than blocking update."""
     recorded = tmp_path / "surface.api"
     recorded.write_bytes(b"\xff\xfe not utf-8")
-    with mock.patch.object(gate, "_generate", return_value=LISTING):
-        outcome = gate.run_gate(
-            _invocation(tmp_path), recorded, update=True, tool_version="0"
-        )
+    with stub():
+        outcome = gate.record_surface(invocation(tmp_path), recorded, tool_version="0")
     assert outcome.exit_code == EXIT_OK, "an unreadable recording is replaced"
     assert recorded.read_text(encoding="utf-8") == LISTING, (
         "the new surface must be written"
+    )
+    assert isinstance(outcome.reports[0], ReplacedRecording), (
+        "the replacement must retain the previous error"
     )
 
 
 def test_unrecorded_with_a_published_failure_exits_two(tmp_path: Path) -> None:
     """Drift plus a failed published comparison reports both and exits 2."""
-    outcome = _check(
-        _record(tmp_path, LISTING),
+    outcome = check(
+        record(tmp_path, LISTING),
         generated=LISTING + "pub fn new\n",
         published=_raise_command_error,
     )
     assert outcome.exit_code == EXIT_GATE_ERROR, "a registry failure wins over drift"
-    assert any("differs" in m for m in outcome.messages), "the drift is still reported"
+    report = outcome.reports[0]
+    assert isinstance(report, DifferingSurface), "the drift report must survive"
+    assert report.published.failure is not None, "the failure must be carried too"
 
 
-def test_run_gate_refuses_an_empty_listing(tmp_path: Path) -> None:
+def test_check_surface_refuses_an_empty_listing(tmp_path: Path) -> None:
     """An empty generated surface is a gate error, not a match."""
-    outcome = _check(_record(tmp_path, LISTING), generated="   \n\n")
+    outcome = check(record(tmp_path, LISTING), generated="   \n\n")
     assert outcome.exit_code == EXIT_GATE_ERROR, "an empty surface is refused"
-
-
-def test_run_gate_reports_a_wrong_tool_version(tmp_path: Path) -> None:
-    """A mismatched tool version is a gate error naming the install remedy."""
-
-    def wrong(*_: object) -> str:
-        """Raise the version error the gate must translate."""
-        raise ToolVersionError("0.53.0", "0.52.0")
-
-    recorded = _record(tmp_path, LISTING)
-    with mock.patch.object(gate, "check_tool_version", wrong):
-        outcome = gate.run_gate(
-            _invocation(tmp_path), recorded, update=False, tool_version="0"
-        )
-    assert outcome.exit_code == EXIT_GATE_ERROR, "a wrong version is a gate error"
-    assert any("install the pinned tool" in m for m in outcome.messages), (
-        "the install remedy must be named"
+    assert isinstance(outcome.reports[0], EmptyListing), (
+        "an empty listing must be reported structurally"
     )
 
 
-def test_run_gate_update_writes_through_a_filesystem_guard(tmp_path: Path) -> None:
+def test_check_surface_translates_a_generation_error(tmp_path: Path) -> None:
+    """A version or listing failure becomes a structured gate error."""
+
+    def wrong(*_: object) -> None:
+        """Raise the version error the input seam must translate."""
+        raise ToolVersionError("0.53.0", "0.52.0")
+
+    recorded = record(tmp_path, LISTING)
+    with mock.patch.object(inputs, "check_tool_version", wrong):
+        outcome = gate.check_surface(
+            invocation(tmp_path), recorded, tool_version="0", cache=CACHE
+        )
+    assert outcome.exit_code == EXIT_GATE_ERROR, "a wrong version is a gate error"
+    report = outcome.reports[0]
+    assert isinstance(report, ToolVersionFailure), (
+        "the version mismatch must be structured"
+    )
+    assert (report.expected, report.found) == ("0.53.0", "0.52.0"), (
+        "both versions must be preserved"
+    )
+
+
+def test_record_surface_writes_through_a_filesystem_guard(tmp_path: Path) -> None:
     """A filesystem failure while recording is a gate error, not a crash."""
 
     def boom(*_: object, **__: object) -> None:
@@ -259,88 +266,49 @@ def test_run_gate_update_writes_through_a_filesystem_guard(tmp_path: Path) -> No
         raise OSError(message)
 
     recorded = tmp_path / "surface.api"
-    with (
-        mock.patch.object(gate, "_generate", return_value=LISTING),
-        mock.patch.object(gate, "write_atomic", boom),
-    ):
-        outcome = gate.run_gate(
-            _invocation(tmp_path), recorded, update=True, tool_version="0"
-        )
+    with stub(), mock.patch.object(gate, "write_atomic", boom):
+        outcome = gate.record_surface(invocation(tmp_path), recorded, tool_version="0")
     assert outcome.exit_code == EXIT_GATE_ERROR, "a write failure is a gate error"
-    assert any("could not read or write" in m for m in outcome.messages), (
-        "the filesystem failure must be named"
+    assert isinstance(outcome.reports[0], FilesystemFailure), (
+        "the filesystem failure must be structured"
     )
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        (
-            "could not be started",
-            "could not run cargo-public-api; is the pinned tool installed?",
-            "is the pinned tool installed?",
-        ),
-        ("timed out", "could not run cargo-public-api: timed out", ""),
-    ],
-    ids=["start-failure", "timeout"],
-)
-def test_generation_failure_headline_uses_the_command_outcome(
-    tmp_path: Path,
-    case: tuple[str, str, str],
-) -> None:
-    """Only a start failure suggests installing the pinned tool."""
-    outcome, headline, expected_hint = case
-
-    def fail(*_: object) -> str:
-        """Raise a failure carrying *outcome* from the listing command."""
-        raise CommandError.with_outcome(
-            mode="listing",
-            argv=("cargo", "public-api"),
-            stderr="failure detail",
-            outcome=outcome,
-        )
-
-    with (
-        mock.patch.object(gate, "check_tool_version", return_value=None),
-        mock.patch.object(gate, "current_listing", fail),
-    ):
-        result = gate.run_gate(
-            _invocation(tmp_path),
-            tmp_path / "surface.api",
-            update=True,
-            tool_version="0",
-        )
-    assert result.exit_code == EXIT_GATE_ERROR, "a failed listing is a gate error"
-    assert headline in result.messages, "the headline must name how the command failed"
-    joined = " ".join(result.messages)
-    if expected_hint:
-        assert expected_hint in joined, "the start-failure hint must be shown"
-    else:
-        assert "is the pinned tool installed?" not in joined, (
-            "no install hint may be shown for a command that did start"
-        )
+def _tree_snapshot(root: Path) -> dict[Path, tuple[str, bytes, int]]:
+    """Return every tree entry under *root* with its content and modification time."""
+    snapshot: dict[Path, tuple[str, bytes, int]] = {}
+    for path in root.rglob("*"):
+        stat = path.stat()
+        if path.is_dir():
+            snapshot[path.relative_to(root)] = ("dir", b"", stat.st_mtime_ns)
+        else:
+            snapshot[path.relative_to(root)] = (
+                "file",
+                path.read_bytes(),
+                stat.st_mtime_ns,
+            )
+    return snapshot
 
 
-def test_a_timed_out_published_diff_does_not_blame_the_registry(
-    tmp_path: Path,
-) -> None:
-    """A timeout names itself rather than registry access and the offline override."""
-
-    def slow(*_: object) -> str:
-        """Raise the timeout the gate must report as its own cause."""
-        raise CommandError.with_outcome(
-            mode="diff",
-            argv=("cargo", "public-api", "diff", "0.6.0"),
-            stderr="timed out after 1s; the command's process tree was terminated",
-            outcome="timed out",
-        )
-
-    outcome = _check(_record(tmp_path, LISTING), published=slow)
-    assert outcome.exit_code == EXIT_GATE_ERROR, "a timeout is a gate error"
-    assert any(
-        "could not diff rstest-bdd against published 0.6.0: timed out:" in message
-        for message in outcome.messages
-    ), "the headline must name the timeout"
-    assert not any("CARGO_NET_OFFLINE" in message for message in outcome.messages), (
-        "a timeout must not be blamed on registry access"
+def test_checking_twice_writes_nothing(tmp_path: Path) -> None:
+    """Repeated checks with an unchanged recording leave every file untouched."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    recorded = record(workspace, LISTING)
+    snapshot = _tree_snapshot(tmp_path)
+    cache = CacheEnvironment(
+        environment={"XDG_CACHE_HOME": str(tmp_path / "cache")},
+        home=None,
+    )
+    with stub():
+        for _ in range(2):
+            outcome = gate.check_surface(
+                invocation(workspace),
+                recorded,
+                tool_version="0",
+                cache=cache,
+            )
+            assert outcome.exit_code == EXIT_OK, "the unchanged check must pass"
+    assert _tree_snapshot(tmp_path) == snapshot, (
+        "the query must write no file outside the recording"
     )

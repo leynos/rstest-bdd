@@ -13,8 +13,10 @@ addition is visible in review.
 
 Use ``make public-api`` to check and ``make update-public-api`` to record a
 deliberate change. The recorded surface is ``tools/public-api/rstest-bdd.api``,
-and the reviewed settings are ``tools/public-api/gate.toml``. The orchestration
-lives in :mod:`public_api_gate`; the exit statuses are documented there.
+and the reviewed settings are ``tools/public-api/gate.toml``. This module owns
+the process-level inputs (environment and home directory for the cache choice)
+and the command line; :mod:`public_api_gate` makes the decisions, and
+:mod:`public_api_report` renders them.
 
 `main` and `GateOptions` are importable without Cyclopts: the CLI dependency is
 loaded only when the module runs as a script, so the in-process tests exercise
@@ -22,18 +24,18 @@ the entry point without instrumenting Cyclopts in the coverage measurement.
 """
 
 import dataclasses
+import os
 import sys
 import typing as typ
 from pathlib import Path
 
-from public_api_commands import (
-    CONFIGURATION_PATH,
-    CONFIGURATION_PATHS,
-    PublicApiInvocation,
-)
+from public_api_cache import CacheEnvironment
+from public_api_commands import CONFIGURATION_PATH, CONFIGURATION_PATHS
 from public_api_configuration import ConfigurationError, read_configuration
-from public_api_gate import run_gates
-from public_api_outcome import EXIT_GATE_ERROR, GateOutcome
+from public_api_gate import check_gates, record_gates
+from public_api_invocation import PublicApiInvocation
+from public_api_outcome import EXIT_GATE_ERROR
+from public_api_report import emit_outcome
 from public_api_timeout import (
     CHILD_TIMEOUT_SECONDS,
     MAX_CHILD_TIMEOUT_SECONDS,
@@ -48,11 +50,13 @@ DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
 DEFAULT_TOOL_VERSION = "0.53.0"
 
 
-def _emit(outcome: GateOutcome) -> None:
-    """Print an outcome to the stream its status deserves."""
-    stream = sys.stdout if outcome.exit_code == 0 else sys.stderr
-    for message in outcome.messages:
-        print(message, file=stream)
+def _cache_environment() -> CacheEnvironment:
+    """Capture the process environment and home directory for cache choice."""
+    try:
+        home: Path | None = Path.home()
+    except RuntimeError:
+        home = None
+    return CacheEnvironment(environment=dict(os.environ), home=home)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -131,12 +135,16 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     except ConfigurationError as error:
         print(error, file=sys.stderr)
         return EXIT_GATE_ERROR
-    outcome = run_gates(
-        invocations,
-        update=options.update,
-        tool_version=options.tool_version,
+    outcome = (
+        record_gates(invocations, tool_version=options.tool_version)
+        if options.update
+        else check_gates(
+            invocations,
+            tool_version=options.tool_version,
+            cache=_cache_environment(),
+        )
     )
-    _emit(outcome)
+    emit_outcome(outcome)
     return outcome.exit_code
 
 
