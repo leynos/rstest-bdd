@@ -2475,7 +2475,7 @@ the wording as a residual.
   why the workaround took this shape under the 0.6.x borrow contract.
 - [ADR-0012][adr-0012] records the v0.7.0 guard-based borrowing redesign that
   supersedes the thread-local approach.
-- [ADR-0039][adr-0039] records the typed harness-context extractor decision,
+- [ADR-0040][adr-0040] records the typed harness-context extractor decision,
   the syntactic recognition rule, and the verified borrow-compatibility kernel.
 - `crates/rstest-bdd-harness-gpui/tests/stateful_window.rs` is the
   executable reference suite. Read it to confirm that the snippet here still
@@ -5055,7 +5055,7 @@ three amigos in the specification process.
 [adr-0007]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0007-harness-context-injection.md
 [adr-0012]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0012-guard-based-stepcontext-borrowing.md
 [adr-0013]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0013-adopt-whitaker-no-unwrap-or-else-panic.md
-[adr-0039]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0039-typed-harness-context-extractors.md
+[adr-0040]: https://github.com/leynos/rstest-bdd/blob/main/docs/adrs/adr-0040-typed-harness-context-extractors.md
 [gherkin-syntax]: https://github.com/leynos/rstest-bdd/blob/main/docs/gherkin-syntax.md#section-12-the-anatomy-of-a-feature-file
 [migration-async-patterns]: https://github.com/leynos/rstest-bdd/blob/main/docs/cucumber-rs-migration-and-async-patterns.md
 [v0-7-0-migration-guide]: https://github.com/leynos/rstest-bdd/blob/main/docs/v0-7-0-migration-guide.md

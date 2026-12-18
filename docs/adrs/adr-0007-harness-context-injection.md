@@ -5,7 +5,7 @@
 Accepted (2026-03-03): Adopt an associated `Context` type on `HarnessAdapter`
 and thread it through `ScenarioRunRequest` and `ScenarioRunner`.
 
-Amended by [ADR-0039](adr-0039-typed-harness-context-extractors.md)
+Amended by [ADR-0040](adr-0040-typed-harness-context-extractors.md)
 (2026-12-08).
 
 ## Date
@@ -264,7 +264,7 @@ produce targeted compile-time diagnostics rather than a bare
 
 ## Amendments
 
-### 2026-12-08: typed extractors over the same key (ADR-0039)
+### 2026-12-08: typed extractors over the same key (ADR-0040)
 
 The reserved key, its storage, and its re-export are unchanged. Steps may now
 request the context through `Harness<T>` or `HarnessMut<T>`, whose generated
@@ -275,6 +275,6 @@ set is `Harness<T>`, `HarnessMut<T>`, and the marker, and the other two
 spellings are proposed for deprecation in roadmap 12.2.9.
 
 A step whose harness borrows can never all be held at once is now a compile
-error for every spelling, decided by a kernel verified with Verus (ADR-0039).
+error for every spelling, decided by a kernel verified with Verus (ADR-0040).
 The check covers only the reserved key. Run-time missing-harness wording still
 names the key; roadmap 12.2.8 tracks harness-aware wording.
