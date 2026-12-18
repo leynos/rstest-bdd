@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+from public_api_bounded_supervisor import SupervisedRun, run_supervised
 from public_api_cargo_stand_in import kill_leftover, wait_until_gone
 from test_prepared_fixture_abandon import Interrupter
 from test_prepared_fixture_tree import (
@@ -88,25 +89,6 @@ def _run_script(tmp_path: Path, script: str) -> subprocess.CompletedProcess[str]
         env=os.environ.copy(),
         timeout=30.0,
     )
-
-
-@contextlib.contextmanager
-def _outer_deadline(seconds: float) -> cabc.Generator[None]:
-    """Raise if the wrapped operation outlives *seconds*."""
-
-    def expired(signum: int, frame: object) -> typ.NoReturn:
-        """Interrupt the blocked operation when the outer deadline expires."""
-        del signum, frame
-        message = f"operation exceeded its {seconds:g}s outer deadline"
-        raise TimeoutError(message)
-
-    previous_handler = signal.signal(signal.SIGALRM, expired)
-    previous_timer = signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, *previous_timer)
-        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def _reap_survivors(survivors: list[subprocess.Popen[str]]) -> None:
@@ -181,25 +163,70 @@ def test_a_reaped_leaders_surviving_group_is_reported() -> None:
                 os.killpg(process.pid, signal.SIGKILL)
 
 
-def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
-    tmp_path: Path,
-) -> None:
-    """A tree holding the captured pipes still ends before the timeout raises."""
-    pid_file = tmp_path / "pid"
-    program = (
+def _tree_program(pid_file: Path) -> str:
+    """Return a program that records its pid and holds a descendant open."""
+    return (
         "import os, subprocess, sys, time\n"
         "child = subprocess.Popen("
         "[sys.executable, '-c', 'import time; time.sleep(120)'])\n"
         f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
         "time.sleep(120)\n"
     )
+
+
+def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
+    tmp_path: Path,
+) -> None:
+    """A tree holding the captured pipes ends before the supervised deadline."""
+    pid_file = tmp_path / "pid"
+    run = SupervisedRun(
+        program=_tree_program(pid_file),
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=pid_file,
+        runner_timeout=1.0,
+        deadline=PROMPT_SECONDS,
+    )
     try:
-        with _outer_deadline(PROMPT_SECONDS), pytest.raises(subprocess.TimeoutExpired):
-            _run_sleeper(program, tmp_path, timeout=1.0)
+        outcome = run_supervised(run)
+        assert outcome.outcome == "completed", (
+            f"the runner must finish in time, got {outcome.outcome!r}"
+        )
+        assert outcome.runner_outcome == "timeout-expired", (
+            "run_bounded must raise TimeoutExpired for the stalled tree, got "
+            f"{outcome.runner_outcome!r} (exit {outcome.runner_returncode})"
+        )
         group = int(pid_file.read_text(encoding="utf-8"))
         assert group_is_empty(group), "the child and descendant must be gone"
     finally:
-        kill_leftover(pid_file)
+        kill_leftover(run.runner_pid_file, pid_file)
+
+
+def test_a_stalled_runner_is_failed_by_the_supervisor(tmp_path: Path) -> None:
+    """A runner stuck past its deadline is ended with its descendants."""
+    pid_file = tmp_path / "pid"
+    run = SupervisedRun(
+        program=_tree_program(pid_file),
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=pid_file,
+        runner_timeout=120.0,
+        deadline=3.0,
+    )
+    started = time.monotonic()
+    try:
+        outcome = run_supervised(run)
+        elapsed = time.monotonic() - started
+        assert outcome.outcome == "deadline-exceeded", (
+            "the supervisor must enforce its deadline on a stalled runner"
+        )
+        assert elapsed < 10.0, f"the supervisor waited {elapsed:.1f} s"
+        runner_pid = int(run.runner_pid_file.read_text(encoding="utf-8"))
+        assert wait_until_gone(runner_pid), "the stalled runner must be gone"
+        group = int(pid_file.read_text(encoding="utf-8"))
+        assert group_is_empty(group), "the stalled runner's descendant must be gone"
+    finally:
+        kill_leftover(run.runner_pid_file, pid_file)
 
 
 def test_an_interrupted_run_ends_the_tree_before_reraising(

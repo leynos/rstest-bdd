@@ -1204,13 +1204,14 @@ and runs the stand-in from a directory holding shell-expansion characters.
 `scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
 process groups: a timed-out or interrupted run ends the whole tree, including a
 descendant holding the captured pipes open, and a tree that cannot be confirmed
-gone is reported rather than waited for. The direct timeout case carries an
-enforceable outer deadline, and a finished run returns its captured output for
-both zero and non-zero statuses. That module is listed in `POSIX_ONLY_MODULES`
-in `scripts/tests/conftest.py`, so it is left uncollected rather than skipped
-where process groups do not exist; a skipped module's lines still count as
-uncovered, which would pull a platform's coverage figure down by the size of
-the module.
+gone is reported rather than waited for. The direct timeout case enforces its
+deadline from a separate supervisor process, and a stalled-runner regression
+verifies that expiry kills the whole tree promptly; a finished run returns its
+captured output for both zero and non-zero statuses. That module is listed in
+`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so it is left uncollected
+rather than skipped where process groups do not exist; a skipped module's lines
+still count as uncovered, which would pull a platform's coverage figure down by
+the size of the module.
 
 ## Staging fixtures for trybuild tests
 
