@@ -27,24 +27,6 @@ pub(super) fn build_scenario_diagnostics(
     )
 }
 
-/// Build diagnostics against an injected resolver.
-///
-/// Unit tests use this to reach manifest failures and adapter-resolution
-/// answers without editing a real Cargo manifest; production supplies the
-/// process-wide resolver through [`build_scenario_diagnostics`].
-#[cfg(test)]
-fn build_scenario_diagnostics_with(
-    args: &ScenarioArgs,
-    item_fn: &syn::ItemFn,
-    resolver: &'static dyn crate::codegen::CrateResolver,
-) -> std::result::Result<(crate::codegen::SharedPolicyDiagnostics, TokenStream2), TokenStream2> {
-    let request = scenario_request(args, item_fn)?;
-    finish_scenario_diagnostics(
-        args,
-        crate::codegen::SharedPolicyDiagnostics::for_scenario_with(request, resolver),
-    )
-}
-
 /// Collect the facts a `#[scenario]` boundary contributes to diagnostics.
 ///
 /// The async-plus-harness rejection predates the diagnostics and is an error,
@@ -163,12 +145,7 @@ mod tests {
     use rstest::rstest;
     use syn::parse_quote;
 
-    use super::{
-        build_scenario_diagnostics,
-        build_scenario_diagnostics_with,
-        has_executor_attr,
-        has_gpui_test_attr,
-    };
+    use super::{build_scenario_diagnostics, has_executor_attr, has_gpui_test_attr};
     use crate::{
         codegen::{CrateResolver, ResolveError},
         macros::scenario::args::ScenarioArgs,
@@ -223,42 +200,60 @@ mod tests {
         );
     }
 
-    /// A resolver whose Cargo state cannot be read.
-    struct UnreadableManifest;
+    /// A resolver whose Cargo state is stubbed to one scenario.
+    struct StubResolver {
+        unreadable: bool,
+        missing_rstest: bool,
+    }
 
-    impl CrateResolver for UnreadableManifest {
+    impl CrateResolver for StubResolver {
         fn resolved_root(&self, package: &str) -> Result<Option<Ident>, ResolveError> {
-            Err(ResolveError::new(package, "the manifest could not be read"))
+            if self.unreadable {
+                return Err(ResolveError::new(package, "the manifest could not be read"));
+            }
+            if self.missing_rstest && package == crate::codegen::rstest::RSTEST_PACKAGE {
+                return Ok(None);
+            }
+            Ok(Some(Ident::new(
+                &package.replace('-', "_"),
+                Span::call_site(),
+            )))
         }
 
         fn is_direct_dependency(&self, package: &str) -> Result<bool, ResolveError> {
-            Err(ResolveError::new(package, "the manifest could not be read"))
-        }
-    }
-
-    static UNREADABLE_MANIFEST: UnreadableManifest = UnreadableManifest;
-
-    /// A resolver that has adapter crates but no direct `rstest` dependency.
-    struct MissingRstest;
-
-    impl CrateResolver for MissingRstest {
-        fn resolved_root(&self, package: &str) -> Result<Option<Ident>, ResolveError> {
-            if package == crate::codegen::rstest::RSTEST_PACKAGE {
-                Ok(None)
-            } else {
-                // Cargo package names carry hyphens; the generated identifier
-                // replaces them with underscores, as `map_crate_answer` does.
-                Ok(Some(Ident::new(
-                    &package.replace('-', "_"),
-                    Span::call_site(),
-                )))
+            if self.unreadable {
+                return Err(ResolveError::new(package, "the manifest could not be read"));
             }
+            Ok(true)
         }
-
-        fn is_direct_dependency(&self, _: &str) -> Result<bool, ResolveError> { Ok(true) }
     }
 
-    static MISSING_RSTEST: MissingRstest = MissingRstest;
+    static UNREADABLE_MANIFEST: StubResolver = StubResolver {
+        unreadable: true,
+        missing_rstest: false,
+    };
+    static MISSING_RSTEST: StubResolver = StubResolver {
+        unreadable: false,
+        missing_rstest: true,
+    };
+
+    /// Build diagnostics for a test through an injected resolver.
+    fn build_with_resolver(
+        args: &ScenarioArgs,
+        item_fn: &syn::ItemFn,
+        resolver: &'static dyn CrateResolver,
+    ) -> std::result::Result<
+        (
+            crate::codegen::SharedPolicyDiagnostics,
+            proc_macro2::TokenStream,
+        ),
+        proc_macro2::TokenStream,
+    > {
+        let request = super::scenario_request(args, item_fn)?;
+        let resolutions =
+            crate::codegen::SharedPolicyDiagnostics::for_scenario_with(request, resolver);
+        super::finish_scenario_diagnostics(args, resolutions)
+    }
 
     /// Parse scenario arguments for diagnostics tests.
     fn scenario_args(source: proc_macro2::TokenStream) -> ScenarioArgs {
@@ -325,7 +320,7 @@ mod tests {
         let item: syn::ItemFn = parse_quote!(
             fn example() {}
         );
-        let error = build_scenario_diagnostics_with(&args, &item, &UNREADABLE_MANIFEST)
+        let error = build_with_resolver(&args, &item, &UNREADABLE_MANIFEST)
             .err()
             .expect("a manifest failure must survive callable suppression");
         let rendered = error.to_string();
@@ -344,16 +339,15 @@ mod tests {
             path = "tests/features/demo.feature",
             attributes = []
         ));
-        let (callable_resolutions, _) =
-            build_scenario_diagnostics_with(&callable, &item, &MISSING_RSTEST)
-                .expect("callable emission emits no rstest attribute, so E003 must not fire");
+        let (callable_resolutions, _) = build_with_resolver(&callable, &item, &MISSING_RSTEST)
+            .expect("callable emission emits no rstest attribute, so E003 must not fire");
         assert!(
             callable_resolutions.errors().is_none(),
             "a missing rstest dependency must not fail a callable expansion"
         );
 
         let ordinary = scenario_args(quote::quote!(path = "tests/features/demo.feature"));
-        let error = build_scenario_diagnostics_with(&ordinary, &item, &MISSING_RSTEST)
+        let error = build_with_resolver(&ordinary, &item, &MISSING_RSTEST)
             .err()
             .expect("ordinary emission still needs rstest");
         assert!(
