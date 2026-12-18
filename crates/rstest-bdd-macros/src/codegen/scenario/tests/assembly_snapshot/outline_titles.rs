@@ -97,7 +97,7 @@ fn table(headers: &[&str], records: &[(&[&str], &str)]) -> ExampleTable {
             // A distinct label per row avoids rstest's duplicate-case-name
             // rejection when a row substitutes to the same name.
             let label = label.map(|_| format!("r{ordinal}"));
-            BlockRow::new(cells, label, (*display_name).to_owned())
+            BlockRow::new(cells, label, (*display_name).to_owned(), ordinal)
         })
         .collect();
     ExampleTable {

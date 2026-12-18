@@ -17,9 +17,15 @@
   case parameters by name in Rust signature order and rejects a parameter whose
   column is missing from any block that emits a case; `scenarios!` synthesizes
   no header-derived parameters. Tableless and header-only blocks contribute no
-  cases without hiding populated siblings; an outline whose blocks produce no
-  cases at all keeps the regular single-test shape. A data row whose width
-  disagrees with its own block's header remains a compile-time error.
+  cases without hiding populated siblings. `scenarios!` skips zero-case
+  outlines and reports an unfiltered invocation with no generated tests; a
+  handwritten placeholder-free outline with a single header-only block keeps
+  the regular single-test compatibility shape, while other empty handwritten
+  outlines report a named no-cases error. Duplicate headers in emitting blocks
+  are rejected for both macros. Raw Examples table spans are validated before a
+  parsed feature is cached: overlong rows and malformed later blocks report
+  table-line and local-row diagnostics, while escaped pipes, CRLF, and a
+  missing final newline are handled correctly.
 
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`
@@ -198,10 +204,10 @@
   harness already selects the runtime. It is a `compile_error!`, so
   `-D warnings` and `#[allow(deprecated)]` do not change it; it fires only
   where compilation already failed, so no program that compiled before stops
-  compiling. An invocation that generates no test is not rejected, because no
-  per-scenario rejection could have run before this diagnostic existed. An
-  invocation whose `tags` filter matches no scenario still fails with the
-  existing no-match error, which predates this change.
+  compiling. E002 itself does not fire when an invocation generates no test,
+  because no per-scenario rejection could have run before this diagnostic
+  existed; such an invocation is instead reported by the no-scenarios or
+  tag-filter diagnostic described above.
 
 - `#[scenario]` and `scenarios!` now support scenarios declared under a
   Gherkin `Rule:`. Rule-owned cases are appended after feature-level cases, so

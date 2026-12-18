@@ -46,6 +46,15 @@ proptest! {
             expected,
             "every non-empty row, and only those, must generate a case",
         );
+        for block in &table.blocks {
+            for (row_index, row) in block.rows.iter().enumerate() {
+                prop_assert_eq!(
+                    row.ordinal(),
+                    row_index,
+                    "each row must retain its zero-based source position in the block",
+                );
+            }
+        }
         let mut seen = std::collections::HashSet::new();
         for label in &retained {
             prop_assert!(seen.insert(*label), "duplicate label {:?} in {:?}", label, retained);
