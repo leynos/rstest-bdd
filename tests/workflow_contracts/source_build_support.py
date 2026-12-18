@@ -187,6 +187,26 @@ def is_exception(line: str) -> bool:
     )
 
 
+def _line_violation(line: str) -> str | None:
+    """Return the violation *line* represents, or `None` when it is permitted.
+
+    Parameters
+    ----------
+    line : str
+        One executable line from a workflow script.
+
+    Returns
+    -------
+    str | None
+        The rendered violation, with whitespace collapsed, or `None`.
+    """
+    if _VERSION_OVERRIDE.search(line):
+        return " ".join(line.split())
+    if not _CARGO_INSTALL.search(line) or is_exception(line):
+        return None
+    return _normalize(line)
+
+
 def source_build_violations(text: str) -> list[str]:
     """
     Return source-build commands that the repository has not exempted.
@@ -206,16 +226,7 @@ def source_build_violations(text: str) -> list[str]:
     violations: list[str] = []
     for script in _scripts(text):
         for line in executable_lines(script):
-            if _VERSION_OVERRIDE.search(line):
-                rendered = " ".join(line.split())
-                if rendered not in violations:
-                    violations.append(rendered)
-                continue
-            if not _CARGO_INSTALL.search(line):
-                continue
-            if is_exception(line):
-                continue
-            rendered = _normalize(line)
-            if rendered not in violations:
+            rendered = _line_violation(line)
+            if rendered is not None and rendered not in violations:
                 violations.append(rendered)
     return violations
