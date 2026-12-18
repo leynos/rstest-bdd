@@ -13,7 +13,12 @@ fn block(ordinal: usize, headers: &[&str], rows: &[&[&str]]) -> ExampleBlock {
             .enumerate()
             .map(|(row_ordinal, values)| {
                 let cells: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
-                BlockRow::new(cells, Some(format!("r{row_ordinal}")), String::new())
+                BlockRow::new(
+                    cells,
+                    Some(format!("r{row_ordinal}")),
+                    String::new(),
+                    row_ordinal,
+                )
             })
             .collect(),
         tags: Vec::new(),
@@ -154,15 +159,59 @@ fn rejects_an_explicit_case_parameter_without_a_column() {
 }
 
 #[test]
-fn rejects_ambiguous_duplicate_headers() {
+fn rejects_duplicate_headers_in_an_emitting_block() {
     let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String) };
     let examples = table(vec![block(0, &["count", "count"], &[&["2", "3"]])]);
 
     let message = error_message(&mut sig, &examples);
     assert!(
-        message.contains("matches multiple Examples columns"),
-        "diagnostic should explain the ambiguity: {message}"
+        message.contains("Duplicate Examples header `count`"),
+        "diagnostic should name the duplicate header: {message}"
     );
+    assert!(
+        message.contains("Examples block 1") && message.contains("Columns: [count, count]"),
+        "diagnostic should name the failing block and its columns: {message}"
+    );
+}
+
+#[test]
+fn rejects_an_unrequested_block_specific_duplicate_header() {
+    let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String) };
+    let examples = table(vec![
+        block(0, &["count"], &[&["2"]]),
+        block(1, &["count", "note", "note"], &[&["3", "a", "b"]]),
+    ]);
+
+    let message = error_message(&mut sig, &examples);
+    assert!(
+        message.contains("Duplicate Examples header `note`")
+            && message.contains("Examples block 2"),
+        "an unrequested duplicate in an emitting block must still be rejected: {message}",
+    );
+}
+
+#[test]
+fn ignores_duplicate_headers_in_a_non_emitting_block() {
+    let mut sig: syn::Signature = syn::parse_quote! { fn receive(count: String) };
+    let definitions = table(vec![
+        block(0, &["count", "count"], &[&["2", "3"]]),
+        block(1, &["count"], &[&["4"]]),
+    ]);
+    // Rebuild block 0 as an all-blank block, which generates no case.
+    let mut examples = definitions;
+    let blank = String::new();
+    let Some(first) = examples.blocks.first_mut() else {
+        panic!("the fixture should declare at least one Examples block");
+    };
+    first.rows = vec![BlockRow::new(
+        vec![blank.clone(), blank],
+        None,
+        String::new(),
+        0,
+    )];
+
+    process_scenario_outline_examples(&mut sig, Some(&examples))
+        .expect("a non-emitting block with duplicate headers must not be rejected");
 }
 
 #[test]

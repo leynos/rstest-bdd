@@ -14,6 +14,9 @@ mod support;
 #[path = "wildcard_tests.rs"]
 mod wildcard_tests;
 
+#[path = "examples_validation_tests.rs"]
+mod examples_validation_tests;
+
 use gherkin::{GherkinEnv, StepType};
 use rstest::rstest;
 use support::{FeatureBuilder, StepBuilder};
@@ -113,7 +116,6 @@ fn loads_a_symlinked_feature_outside_its_directory() -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "compile-time-validation")]
 #[test]
 fn malformed_examples_diagnostic_wins_over_parse_failure() {
     use std::io::Write;
@@ -348,6 +350,7 @@ fn tag_filter_retains_whole_example_records() {
                 vec![cell.into()],
                 Some(label.into()),
                 display.into(),
+                0,
             )],
             tags: vec![tag.into()],
             ordinal,

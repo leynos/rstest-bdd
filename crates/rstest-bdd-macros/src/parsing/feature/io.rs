@@ -3,8 +3,8 @@
 //! The loader parses a rewritten source, so a read failure and a parse failure
 //! reach users as compiler errors raised here rather than by `gherkin`'s own
 //! path-based entry points. Both diagnostics name the requested path, and the
-//! parse diagnostic prefers the more specific Examples validation when that
-//! feature is enabled.
+//! parse diagnostic prefers a substantiated Examples width mismatch over the
+//! parser's own error.
 
 use std::path::Path;
 
@@ -16,9 +16,10 @@ use rstest_bdd_patterns::source::{
     read_feature_source as read_bounded_source,
 };
 
-use crate::utils::errors::error_to_tokens;
-#[cfg(feature = "compile-time-validation")]
-use crate::validation::examples::{FeatureText, validate_examples_in_feature_text};
+use crate::{
+    utils::errors::error_to_tokens,
+    validation::examples::validate_examples_in_feature_text,
+};
 
 /// Read a feature file through a capability scoped to its directory.
 ///
@@ -115,14 +116,9 @@ pub(super) fn parse_diagnostic(
     source: &str,
     error: &gherkin::ParseError,
 ) -> proc_macro2::TokenStream {
-    #[cfg(feature = "compile-time-validation")]
-    {
-        if let Err(validation_err) = validate_examples_in_feature_text(FeatureText::new(source)) {
-            return validation_err;
-        }
+    if let Err(validation_err) = validate_examples_in_feature_text(source) {
+        return validation_err;
     }
-    #[cfg(not(feature = "compile-time-validation"))]
-    let _ = source;
     let msg = format!(
         "failed to parse feature file {}: {error}",
         feature_path.display()

@@ -216,7 +216,9 @@ fn read_feature_source_for(
 /// The authored text before any synthetic terminal line feed is the input to
 /// the Examples validation and parse diagnostics. An unchanged source keeps
 /// the first parse and the prepared text as its snapshot; only a genuine
-/// annotation rewrite allocates and parses a derived buffer.
+/// annotation rewrite allocates and parses a derived buffer. A successfully
+/// parsed feature has its raw Examples table spans validated before it is
+/// cached, because the pinned parser truncates overlong rows.
 fn parse_feature_source(
     requested_path: &Path,
     mut source: String,
@@ -230,7 +232,10 @@ fn parse_feature_source(
     let entry = match docstring::rewrite_source_if_needed(source.as_str(), &initial)
         .map_err(|err| docstring_diagnostic(requested_path, &err))?
     {
-        None => Arc::new(FeatureEntry::new(source, initial)),
+        None => {
+            crate::validation::examples::validate_example_table_spans(&source, &initial)?;
+            Arc::new(FeatureEntry::new(source, initial))
+        }
         Some(rewritten) => {
             // Derived text is temporary; spans from this parse are interpreted
             // only against this derived text, never against authored offsets.
@@ -238,6 +243,7 @@ fn parse_feature_source(
                 parse_source_seam(&rewritten)
                     .map_err(|err| parse_diagnostic(requested_path, original_source, &err))?,
             );
+            crate::validation::examples::validate_example_table_spans(&rewritten, &feature)?;
             Arc::new(FeatureEntry::new(rewritten, feature))
         }
     };
@@ -250,7 +256,10 @@ fn parse_feature_source(
 /// or is not a regular file.
 ///
 /// On parse errors, attempts to surface validation diagnostics for Examples
-/// tables where possible.
+/// tables where possible. A successfully parsed feature still has its raw
+/// Examples table spans validated before it is cached, because the pinned
+/// parser truncates overlong rows; a substantiated Examples width mismatch
+/// takes precedence over the parser diagnostic.
 pub(crate) fn parse_and_load_feature(
     path: &Path,
 ) -> Result<Arc<FeatureEntry>, proc_macro2::TokenStream> {
@@ -386,6 +395,16 @@ fn parsed_step_with_resolved_keyword(
 }
 
 impl ScenarioData {
+    /// Returns whether the scenario title or any step content references a
+    /// header declared by one of its Examples blocks.
+    pub(crate) fn references_example_headers(&self) -> bool {
+        let Some(examples) = self.examples.as_ref() else {
+            return false;
+        };
+        examples.references_header_in(&self.name)
+            || steps_reference_any_headers(&self.steps, examples)
+    }
+
     /// Provides the internal `filter_by_tags` operation.
     pub(crate) fn filter_by_tags(&mut self, expr: &TagExpression) -> bool {
         match &mut self.examples {
@@ -395,4 +414,25 @@ impl ScenarioData {
             None => expr.evaluate(self.tags.iter().map(String::as_str)),
         }
     }
+}
+
+/// Returns whether any step text, `DocString`, or data-table cell references a
+/// header declared by one of the Examples blocks.
+///
+/// Each block owns its headers, so the check covers their union while
+/// substitution later resolves each row against its own block. Undeclared
+/// angle-bracket text is literal (ADR-0038) and does not select substitution.
+pub(crate) fn steps_reference_any_headers(steps: &[ParsedStep], examples: &ExampleTable) -> bool {
+    steps.iter().any(|step| {
+        examples.references_header_in(&step.text)
+            || step
+                .docstring
+                .as_deref()
+                .is_some_and(|docstring| examples.references_header_in(docstring))
+            || step.table.as_ref().is_some_and(|table| {
+                table
+                    .iter()
+                    .any(|row| row.iter().any(|cell| examples.references_header_in(cell)))
+            })
+    })
 }

@@ -1,8 +1,9 @@
-//! Warning preservation for an accepted empty `scenarios!` expansion.
+//! Warning preservation for the policy diagnostics of an empty `scenarios!`
+//! expansion.
 //!
-//! An empty expansion with a missing `rstest` does not report E003, so the
-//! boundary must still deliver its warnings rather than treating the
-//! unreported error as fatal.
+//! The policy layer does not report E003 for an empty expansion, so its
+//! warnings survive there; the expansion boundary independently rejects the
+//! empty result with the no-scenarios diagnostic.
 
 use super::MISSING_RSTEST;
 use crate::codegen::{ScenariosRequest, SharedPolicyDiagnostics};
@@ -28,6 +29,6 @@ fn an_empty_expansion_keeps_warnings_when_rstest_is_missing() {
     );
     assert!(
         !diagnostics.warning_tokens().is_empty(),
-        "an accepted empty expansion must keep its warnings despite the unreported E003"
+        "an empty expansion must keep its policy warnings despite the unreported E003"
     );
 }

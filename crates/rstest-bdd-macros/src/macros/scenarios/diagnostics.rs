@@ -13,20 +13,39 @@ use crate::{
     utils::{errors::error_to_tokens, warnings::emit_warning},
 };
 
-/// Reject an invocation whose tag filter excluded every scenario.
+/// Reject an invocation that generated no tests and reported no other error.
+///
+/// A tag filter always keeps its specific no-match diagnostic. Without a
+/// filter the directory produced nothing, usually because every discovered
+/// outline had no eligible rows; adapter warnings suppress that generic
+/// diagnostic so the user receives the configuration guidance instead of a
+/// misleading empty result.
 pub(super) fn check_empty_results(
     tests: &[TokenStream2],
     errors: &mut Vec<TokenStream2>,
     tag_filter: Option<&TagFilter>,
+    dir_lit: &syn::LitStr,
+    has_fallback_diagnostics: bool,
 ) {
-    let is_nothing_emitted = tests.is_empty() && errors.is_empty();
-    if is_nothing_emitted && let Some(filter) = tag_filter {
+    if !tests.is_empty() || !errors.is_empty() {
+        return;
+    }
+    if let Some(filter) = tag_filter {
         let err = syn::Error::new(
             filter.span,
             format!("no scenarios matched tag expression `{}`", filter.raw),
         );
         errors.push(error_to_tokens(&err));
+        return;
     }
+    if has_fallback_diagnostics {
+        return;
+    }
+    let err = syn::Error::new(
+        dir_lit.span(),
+        format!("no scenarios found in `{}`", dir_lit.value()),
+    );
+    errors.push(error_to_tokens(&err));
 }
 
 /// The warning tokens a generated module carries, or none if it was rejected.

@@ -94,7 +94,10 @@ fn bound_cell(
             syn::Error::new(Span::call_site(), msg).into_compile_error()
         })?;
     let value = row.cells().get(position).ok_or_else(|| {
-        let msg = format!("Examples row has no value for column `{column}`");
+        let msg = format!(
+            "Examples row {} has no value for column `{column}`",
+            row.ordinal() + 1,
+        );
         syn::Error::new(Span::call_site(), msg).into_compile_error()
     })?;
     Ok(cell_to_lit(value))
@@ -160,6 +163,7 @@ mod tests {
                 cells.iter().map(|cell| (*cell).to_owned()).collect(),
                 Some(label.to_owned()),
                 String::new(),
+                0,
             )],
             tags: Vec::new(),
             ordinal,
