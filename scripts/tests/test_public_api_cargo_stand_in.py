@@ -9,6 +9,7 @@ characters.
 
 import json
 import os
+import shlex
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs a fixed local launcher; no shell.
 import sys
 from pathlib import Path
@@ -25,8 +26,11 @@ ARGV_PROGRAM = "import json, sys\nprint(json.dumps(sys.argv[1:]))\n"
 def test_posix_launcher_quotes_expansion_characters(tmp_path: Path) -> None:
     """A path with `$` and backticks is single-quoted, and arguments forward."""
     program = tmp_path / "$gate `tick`" / "cargo-stand-in.py"
-    template = posix_launcher("/opt/$python/bin/python", program)
-    expected = f"#!/bin/sh\nexec '/opt/$python/bin/python' '{program}' \"$@\"\n"
+    executable = "/opt/$python/bin/python"
+    template = posix_launcher(executable, program)
+    expected = (
+        f'#!/bin/sh\nexec {shlex.quote(executable)} {shlex.quote(str(program))} "$@"\n'
+    )
     assert template == expected, (
         "the POSIX launcher must quote both paths and forward arguments"
     )

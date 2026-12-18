@@ -129,6 +129,35 @@ def test_relative_home_cache_is_rejected(
         _invocation(root).published_target_dir()
 
 
+def test_xdg_cache_target_inside_workspace_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An XDG root whose published leaf lands in the workspace is skipped."""
+    root = tmp_path / "rstest-bdd-public-api"
+    root.mkdir()
+    home = tmp_path / "home"
+    _set_home(monkeypatch, home)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    target = _target_dir(_invocation(root).diff_argv())
+    assert target.is_relative_to(home / ".cache" / "rstest-bdd-public-api"), (
+        "a cache root whose leaf is inside the workspace must not be used"
+    )
+    assert not target.is_relative_to(root), "the chosen target must stay outside"
+
+
+def test_home_cache_target_inside_workspace_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A home cache whose published leaf lands in the workspace is refused."""
+    home = tmp_path / "home"
+    _set_home(monkeypatch, home)
+    root = home / ".cache" / "rstest-bdd-public-api"
+    root.mkdir(parents=True)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
+        _invocation(root).published_target_dir()
+
+
 def test_unavailable_home_reports_a_cache_directory_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -23,28 +23,33 @@ class PublishedTargetDirectoryError(RuntimeError):
         )
 
 
-def cache_base(workspace: Path) -> Path:
-    """Return an absolute cache root outside *workspace*.
+def cache_base(workspace: Path, leaf: Path) -> Path:
+    """Return a cache root whose *leaf* target stays outside *workspace*.
 
-    A cache failure is reported as `PublishedTargetDirectoryError` when neither
-    an XDG cache root nor the home cache is usable.
+    Both the cache root and the published build *leaf* beneath it must stay
+    outside the workspace, so the downloader manifest can never become a
+    workspace member. A cache failure is reported as
+    `PublishedTargetDirectoryError` when neither an XDG cache root nor the
+    home cache is usable.
 
     Returns
     -------
     Path
         A validated cache root.
     """
-    xdg_root = _xdg_cache_root(workspace)
-    return xdg_root if xdg_root is not None else _home_cache_root(workspace)
+    xdg_root = _xdg_cache_root(workspace, leaf)
+    return xdg_root if xdg_root is not None else _home_cache_root(workspace, leaf)
 
 
-def _xdg_cache_root(workspace: Path) -> Path | None:
+def _xdg_cache_root(workspace: Path, leaf: Path) -> Path | None:
     """Return a usable XDG cache root, or `None` when it is unset or unusable."""
     xdg = os.environ.get("XDG_CACHE_HOME")
-    return _validated_cache_root(Path(xdg), workspace) if xdg else None
+    if not xdg:
+        return None
+    return _validated_cache_root(Path(xdg), workspace, leaf)
 
 
-def _home_cache_root(workspace: Path) -> Path:
+def _home_cache_root(workspace: Path, leaf: Path) -> Path:
     """Return the validated home cache root, or raise."""
     try:
         home = Path.home()
@@ -52,18 +57,37 @@ def _home_cache_root(workspace: Path) -> Path:
         detail = f"the home directory is unavailable ({error})"
         raise PublishedTargetDirectoryError(workspace, detail) from error
     cache = home / ".cache"
-    root = _validated_cache_root(cache, workspace)
+    root = _validated_cache_root(cache, workspace, leaf)
     if root is not None:
         return root
-    detail = (
-        f"the default cache directory {cache} is not an absolute path"
-        " outside the workspace"
-    )
+    if not cache.is_absolute():
+        detail = (
+            f"the default cache directory {cache} is not an absolute path"
+            " outside the workspace"
+        )
+    else:
+        detail = (
+            f"the default cache directory {cache} does not place the published"
+            " build outside the workspace"
+        )
     raise PublishedTargetDirectoryError(workspace, detail)
 
 
-def _validated_cache_root(candidate: Path, workspace: Path) -> Path | None:
-    """Return *candidate* when it is absolute and outside *workspace*."""
-    if candidate.is_absolute() and not candidate.resolve().is_relative_to(workspace):
+def _validated_cache_root(candidate: Path, workspace: Path, leaf: Path) -> Path | None:
+    """Return *candidate* when absolute and both it and *leaf* stay outside."""
+    if candidate.is_absolute() and _is_usable_root(candidate, workspace, leaf):
         return candidate
     return None
+
+
+def _is_usable_root(root: Path, workspace: Path, leaf: Path) -> bool:
+    """Return whether neither *root* nor its *leaf* target lies in *workspace*."""
+    return not (
+        _is_within_workspace(root, workspace)
+        or _is_within_workspace(root / leaf, workspace)
+    )
+
+
+def _is_within_workspace(candidate: Path, workspace: Path) -> bool:
+    """Return whether *candidate* resolves to *workspace* or below it."""
+    return candidate.resolve().is_relative_to(workspace)

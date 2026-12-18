@@ -97,9 +97,9 @@ class PublicApiInvocation:
         """Return the argv that reports the installed tool version."""
         return (self.cargo, f"+{self.toolchain}", "public-api", "--version")
 
-    def _cache_base(self) -> Path:
-        """Return a cache root guaranteed to be outside this workspace."""
-        return cache_base(self.root.resolve())
+    def _cache_base(self, leaf: Path) -> Path:
+        """Return a cache root whose *leaf* target stays outside this workspace."""
+        return cache_base(self.root.resolve(), leaf)
 
     def published_target_dir(self) -> Path:
         """Return this selection's build root for the published comparison.
@@ -127,7 +127,8 @@ class PublicApiInvocation:
             *configuration.features,
         ))
         digest = hashlib.sha256(selection.encode("utf-8")).hexdigest()[:16]
-        return self._cache_base() / "rstest-bdd-public-api" / digest
+        leaf = Path("rstest-bdd-public-api") / digest
+        return self._cache_base(leaf) / leaf
 
     def diff_argv(self) -> tuple[str, ...]:
         """Return the argv that diffs against the published release.

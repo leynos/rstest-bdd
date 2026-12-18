@@ -110,6 +110,13 @@ def posix_launcher(executable: str, program_path: Path) -> str:
     contains a space, ``$``, a backtick, or a quote reaches the program and
     the interpreter literally rather than being expanded by the shell.
 
+    Parameters
+    ----------
+    executable : str
+        The interpreter command quoted for the POSIX shell.
+    program_path : Path
+        The Python program the launcher runs.
+
     Returns
     -------
     str
@@ -129,6 +136,13 @@ def windows_launcher(executable: str, program_path: Path) -> str:
     remaining literal path is enclosed in double quotes so spaces and
     metacharacters stay part of the argument. ``%*`` still forwards the
     caller's arguments unchanged.
+
+    Parameters
+    ----------
+    executable : str
+        The interpreter path, with literal ``%`` characters doubled.
+    program_path : Path
+        The program path, with literal ``%`` characters doubled.
 
     Returns
     -------

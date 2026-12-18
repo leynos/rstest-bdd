@@ -100,8 +100,10 @@ runs its `diff` subcommand against the version in `tools/public-api/gate.toml`.
 The recording is the full surface, so it is reproducible without the registry
 and the review sees exactly what changed. The published delta is derived on
 every run, so the review also sees the cumulative change since the release. The
-subprocess boundary uses the repository's established argv-list
-`subprocess.run` pattern and its documented Ruff ignores, as
+subprocess boundary launches every child through `run_bounded` in
+`scripts/public_api_bounded.py`, which uses `subprocess.Popen` to own the
+process tree, ends it at the deadline, and reports a surviving child as a gate
+error. It takes the repository's established fixed argv lists, as
 `scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
 dependency for the gate.
 
@@ -172,8 +174,10 @@ offline default intact for every other process. CI runs the gate in the hosted
 `cargo-public-api` publishes no prebuilt release binaries, so CI installs the
 pinned crate with `cargo install --locked`. The workflow contract that
 otherwise forbids source builds carries one exact exception for that command,
-including its version pin and lock; any other source build still fails the
-contract.
+including its version pin and lock. The detector flags any other executable
+line that names `cargo` and then `install` as words and rejects run-level
+assignments to `CARGO_PUBLIC_API_VERSION`; it cannot detect an install
+assembled at run time from another shell variable.
 
 ## Known risks and limitations
 

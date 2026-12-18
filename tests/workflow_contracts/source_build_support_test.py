@@ -201,6 +201,35 @@ def test_a_quoted_run_scalar_is_classified_by_its_value() -> None:
     )
 
 
+def test_a_uses_only_workflow_is_not_scanned_as_a_bare_snippet() -> None:
+    """A workflow with no run steps contributes no raw YAML to scan."""
+    text = (
+        "name: Audit cargo install policy\n"
+        "on: push\n"
+        "jobs:\n"
+        "  audit:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+    )
+    assert not source_build_violations(text), (
+        "a uses-only workflow must not report its name as a source build"
+    )
+
+
+def test_a_run_level_version_override_unpins_the_approved_install() -> None:
+    """Reassigning the public-API version in a run script is rejected."""
+    scripts = (
+        f"export CARGO_PUBLIC_API_VERSION=0.54.0\n{APPROVED}\n",
+        f"CARGO_PUBLIC_API_VERSION=0.54.0 {APPROVED}",
+    )
+    for script in scripts:
+        violations = source_build_violations(script)
+        assert any(
+            "CARGO_PUBLIC_API_VERSION=0.54.0" in violation for violation in violations
+        ), f"a run-level version override must be reported: {script!r}"
+
+
 def test_the_exception_is_still_exercised() -> None:
     """An exception that no workflow uses must not linger."""
     workflow_directory = ROOT / ".github" / "workflows"

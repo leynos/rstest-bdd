@@ -7,6 +7,7 @@ this process so every line is measured on every platform.
 """
 
 from pathlib import Path
+from unittest import mock
 
 import check_public_api
 import pytest
@@ -24,17 +25,15 @@ def _write_configs(root: Path) -> None:
         (directory / name).write_text(CONFIG_BODY, encoding="utf-8")
 
 
-def test_main_passes_when_the_gate_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_passes_when_the_gate_passes(tmp_path: Path) -> None:
     """A passing gate returns the outcome's status and prints to stdout."""
     _write_configs(tmp_path)
-    monkeypatch.setattr(
+    with mock.patch.object(
         check_public_api,
         "run_gates",
-        lambda *_args, **_kwargs: GateOutcome(EXIT_OK, ("public API matches",)),
-    )
-    status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
+        return_value=GateOutcome(EXIT_OK, ("public API matches",)),
+    ):
+        status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     assert status == EXIT_OK, "a passing gate must return success"
 
 
@@ -49,9 +48,7 @@ def test_main_reports_a_configuration_error(
     )
 
 
-def test_main_with_an_explicit_config_uses_one_surface(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_main_with_an_explicit_config_uses_one_surface(tmp_path: Path) -> None:
     """An explicit `--config` resolves against the root and runs one surface."""
     directory = tmp_path / "tools" / "public-api"
     directory.mkdir(parents=True)
@@ -63,37 +60,34 @@ def test_main_with_an_explicit_config_uses_one_surface(
         captured.append(tuple(invocations))
         return GateOutcome(EXIT_OK, ("ok",))
 
-    monkeypatch.setattr(check_public_api, "run_gates", fake_run)
     options = check_public_api.GateOptions(
         root=tmp_path, config=Path("tools/public-api/gate.toml")
     )
-    status = check_public_api.main(options)
+    with mock.patch.object(check_public_api, "run_gates", fake_run):
+        status = check_public_api.main(options)
     assert status == EXIT_OK, "an explicit config must run"
     assert len(captured[0]) == 1, "one explicit config means one surface"
 
 
 def test_main_emits_messages_to_the_right_stream(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Non-zero outcomes print to stderr, zero to stdout."""
     _write_configs(tmp_path)
-    monkeypatch.setattr(
+    with mock.patch.object(
         check_public_api,
         "run_gates",
-        lambda *_args, **_kwargs: GateOutcome(1, ("drift",)),
-    )
-    status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
+        return_value=GateOutcome(1, ("drift",)),
+    ):
+        status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
     captured = capsys.readouterr()
     assert status == 1, "the outcome status is returned"
     assert "drift" in captured.err, "a non-zero outcome prints to stderr"
     assert not captured.out, "nothing prints to stdout for a failure"
 
 
-def test_the_cli_parses_every_documented_option(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_cli_parses_every_documented_option(tmp_path: Path) -> None:
     """The Cyclopts surface resolves to the option object `main` takes."""
     seen: list[check_public_api.GateOptions] = []
 
@@ -102,10 +96,12 @@ def test_the_cli_parses_every_documented_option(
         seen.append(options)
         return EXIT_OK
 
-    monkeypatch.setattr(check_public_api, "main", capture)
     # Cyclopts turns a successful `main` return into `SystemExit(0)`; the
     # caught code is the gate's status.
-    with pytest.raises(SystemExit) as raised:
+    with (
+        mock.patch.object(check_public_api, "main", capture),
+        pytest.raises(SystemExit) as raised,
+    ):
         check_public_api._run_cli([
             "--tool-version",
             "9.9.9",
@@ -170,20 +166,24 @@ def test_the_cli_help_succeeds(capsys: pytest.CaptureFixture[str]) -> None:
 )
 def test_main_rejects_a_timeout_that_cannot_bound_a_child(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     timeout: float,
 ) -> None:
     """A non-finite or non-positive bound is a gate error before any child runs."""
     ran: list[object] = []
-    monkeypatch.setattr(
+
+    def record_run(*_: object, **__: object) -> None:
+        """Record that a gate unexpectedly ran."""
+        ran.append(True)
+
+    with mock.patch.object(
         check_public_api,
         "run_gates",
-        lambda *_args, **_kwargs: ran.append(True),
-    )
-    status = check_public_api.main(
-        check_public_api.GateOptions(root=tmp_path, timeout=timeout)
-    )
+        side_effect=record_run,
+    ):
+        status = check_public_api.main(
+            check_public_api.GateOptions(root=tmp_path, timeout=timeout)
+        )
     assert status == EXIT_GATE_ERROR, "an unusable timeout must be a gate error"
     assert not ran, "no gate may run under a timeout that cannot bound it"
     message = capsys.readouterr().err

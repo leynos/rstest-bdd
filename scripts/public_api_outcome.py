@@ -25,7 +25,15 @@ EXIT_GATE_ERROR = 2
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GateOutcome:
-    """The exit status and messages one gate run produced."""
+    """The exit status and messages one gate run produced.
+
+    Attributes
+    ----------
+    exit_code : int
+        The process status the gate returns.
+    messages : tuple[str, ...]
+        The report lines for that status.
+    """
 
     exit_code: int
     messages: tuple[str, ...]
@@ -33,7 +41,15 @@ class GateOutcome:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class GateSubject:
-    """The configuration and reviewed surface one gate run checks."""
+    """The configuration and reviewed surface one gate run checks.
+
+    Attributes
+    ----------
+    configuration : GateConfiguration
+        The package, baseline, and feature selection under review.
+    recorded_path : Path
+        The reviewed public-API recording for that surface.
+    """
 
     configuration: GateConfiguration
     recorded_path: Path
@@ -46,6 +62,15 @@ class PublishedComparison:
     `error` is a failed command; `parse_error` is output that ran but could not
     be read. Both are reported the same way, but a parse failure keeps the
     drift report so the review still sees the surface diff.
+
+    Attributes
+    ----------
+    diff : PublishedDiff | None
+        The parsed delta against the published baseline, when produced.
+    error : CommandError | None
+        The command failure, when the comparison could not run.
+    parse_error : str | None
+        Why captured output could not be parsed, when it was unreadable.
     """
 
     diff: PublishedDiff | None = None
@@ -73,6 +98,13 @@ class PublishedComparison:
         cache directory names its own outcome; a parse failure names the
         comparison it could not read.
 
+        Parameters
+        ----------
+        package : str
+            The configured package whose comparison failed.
+        baseline : str
+            The published version the comparison targeted.
+
         Returns
         -------
         str
@@ -97,9 +129,21 @@ class PublishedComparison:
 
 
 class GenerationError(Exception):
-    """The generated listing could not be produced; carries the gate messages."""
+    """The generated listing could not be produced; carries the gate messages.
+
+    Attributes
+    ----------
+    messages : tuple[str, ...]
+        The report lines explaining the generation failure.
+    """
 
     def __init__(self, messages: tuple[str, ...]) -> None:
-        """Record the messages the gate should print."""
+        """Record the messages the gate should print.
+
+        Parameters
+        ----------
+        messages : tuple[str, ...]
+            The report lines explaining the generation failure.
+        """
         super().__init__(messages[0] if messages else "")
         self.messages = messages

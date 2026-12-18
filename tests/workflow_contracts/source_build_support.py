@@ -15,10 +15,12 @@ comment is skipped and a literal ``#`` inside a word is not mistaken for a
 comment. Over-approximating a policy check fails closed, which is the safe
 direction.
 
-An install assembled at shell run time from a variable (an `env:` key used as
-`$TOOL` in `run`) is out of scope: the decoded text names `$TOOL`, not the
-command, and resolving it would mean executing or interpolating arbitrary YAML.
-Workflows here write the install literally, which this check covers.
+An install assembled at shell run time from another variable (an `env:` key
+used as `$TOOL` in `run`) is out of scope: the decoded text names `$TOOL`, not
+the command, and resolving it would mean executing or interpolating arbitrary
+YAML. Workflows here write the install literally, which this check covers. A
+run-level assignment to `CARGO_PUBLIC_API_VERSION`, which would unpin the
+approved command, is itself reported.
 """
 
 import re
@@ -34,6 +36,9 @@ import yaml
 # as `cargo binstall install-tool`, is deliberately over-matched rather than
 # exempted by a narrower pattern.
 _CARGO_INSTALL = re.compile(r"(?<![\w-])cargo\b.*?(?<![\w-])install\b")
+# A run-level assignment to the published-API tool pin would let the approved
+# install command resolve a different version than the job-level pin.
+_VERSION_OVERRIDE = re.compile(r"\bCARGO_PUBLIC_API_VERSION\b\s*(?::?=)")
 # A leading `NAME=value` assignment is throw-away noise only when the value is
 # a single plain word followed by whitespace. The value excludes shell control
 # operators: in `VAR=0.54.0; cargo install ...` the `;` ends the assignment and
@@ -63,6 +68,15 @@ SOURCE_BUILD_EXCEPTIONS = (
 )
 
 
+def _decoded_workflow(text: str) -> dict[object, object] | None:
+    """Return the decoded YAML mapping, or `None` when *text* is not a mapping."""
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    return document if isinstance(document, dict) else None
+
+
 def decoded_run_values(text: str) -> list[str]:
     """
     Return the `run` scalars of a workflow document as YAML decodes them.
@@ -78,11 +92,8 @@ def decoded_run_values(text: str) -> list[str]:
         Every string `run` value in the document, in document order. A text
         that is not a YAML mapping (a bare command snippet) yields nothing.
     """
-    try:
-        document = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return []
-    return _run_values(document)
+    document = _decoded_workflow(text)
+    return [] if document is None else _run_values(document)
 
 
 def _run_values(node: object) -> list[str]:
@@ -107,20 +118,14 @@ def _run_values(node: object) -> list[str]:
 
 
 def _scripts(text: str) -> list[str]:
-    """Return the shell scripts a workflow text could execute.
-
-    A workflow's decoded ``run`` values are the commands it runs; those are
-    scanned when present. A bare snippet that is not a YAML document yields
-    itself. A non-``run`` string key (an action input, an ``echo``) is out of
-    scope for this helper, which checks what the workflow's shell actually
-    executes.
-
-    Returns
-    -------
-    list[str]
-        The decoded ``run`` values, or ``[text]`` for a bare snippet.
-    """
-    return decoded_run_values(text) or [text]
+    """Return the shell scripts a workflow text could execute."""
+    document = _decoded_workflow(text)
+    if document is not None:
+        # A decoded workflow contributes its `run` values, even when it has
+        # none; its YAML metadata is not shell text.
+        return _run_values(document)
+    # A bare snippet or unparsable text is scanned as raw shell text.
+    return [text]
 
 
 def executable_lines(script: str) -> list[str]:
@@ -164,7 +169,18 @@ def _normalize(line: str) -> str:
 
 
 def is_exception(line: str) -> bool:
-    """Return whether the whole of *line* is the reviewed install command."""
+    """Return whether the whole of *line* is the reviewed install command.
+
+    Parameters
+    ----------
+    line : str
+        The executable line to compare with the reviewed exceptions.
+
+    Returns
+    -------
+    bool
+        Whether the normalized line equals a reviewed command.
+    """
     normalized = _normalize(line)
     return any(
         normalized == " ".join(expected) for expected, _ in SOURCE_BUILD_EXCEPTIONS
@@ -184,11 +200,17 @@ def source_build_violations(text: str) -> list[str]:
     -------
     list[str]
         One entry per executable line that names ``cargo install`` outside the
-        reviewed exception, as the line with whitespace collapsed.
+        reviewed exception or assigns ``CARGO_PUBLIC_API_VERSION``, with
+        whitespace collapsed.
     """
     violations: list[str] = []
     for script in _scripts(text):
         for line in executable_lines(script):
+            if _VERSION_OVERRIDE.search(line):
+                rendered = " ".join(line.split())
+                if rendered not in violations:
+                    violations.append(rendered)
+                continue
             if not _CARGO_INSTALL.search(line):
                 continue
             if is_exception(line):
