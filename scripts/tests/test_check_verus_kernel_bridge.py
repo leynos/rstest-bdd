@@ -170,6 +170,67 @@ def test_commented_contract_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
+def test_tautological_postcondition_is_refused(tmp_path: Path) -> None:
+    """A postcondition weakened by a tautology is not the kernel contract."""
+    body = KERNEL_BODY.replace(
+        "result => ensures crate::spec::kernel_contract(requests@, result),",
+        "result => ensures true || crate::spec::kernel_contract(requests@, result),",
+    )
+    write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="verified kernel contract"):
+        check_bridge(tmp_path)
+
+
+def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
+    """A disabled production import cannot hide an active copied kernel."""
+    kernel_path = write_tree(tmp_path)
+    copy = tmp_path / "elsewhere/kernel.rs"
+    copy.parent.mkdir()
+    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'#[cfg(any())]\n#[path = "{production}"]\nmod kernel;\n'
+        f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="conditionally"):
+        check_bridge(tmp_path)
+
+
+def test_multiple_kernel_imports_are_refused(tmp_path: Path) -> None:
+    """Two unconditional kernel imports leave the proof target ambiguous."""
+    kernel_path = write_tree(tmp_path)
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'#[path = "{production}"]\nmod kernel;\n'
+        f'#[path = "{production}"]\nmod kernel;\n\nfn main() {{}}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="multiple kernel module declarations"):
+        check_bridge(tmp_path)
+
+
+def test_nested_kernel_import_is_refused(tmp_path: Path) -> None:
+    """A kernel import inside a nested scope is not the proof root import."""
+    kernel_path = write_tree(tmp_path)
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        f'mod wrapper {{\n    #[path = "{production}"]\n    mod kernel;\n}}\n'
+        "fn main() {}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(BridgeError, match="nested scope"):
+        check_bridge(tmp_path)
+
+
 def test_unrelated_gated_declaration_does_not_join_the_pair(tmp_path: Path) -> None:
     """A top-level declaration of another type is not compared with these two."""
     gated = GATED_TYPES.replace(

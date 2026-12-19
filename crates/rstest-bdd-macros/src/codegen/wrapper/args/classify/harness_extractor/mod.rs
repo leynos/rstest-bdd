@@ -22,7 +22,7 @@ use std::collections::HashSet;
 
 use proc_macro2::Span;
 
-use super::{Arg, ExtractedArgs, normalize_param_name};
+use super::{super::ungroup_type, Arg, ExtractedArgs, normalize_param_name};
 
 pub(crate) mod lifetimes;
 
@@ -182,8 +182,10 @@ impl ParamLabel {
 /// Recognizes a path type whose final segment is exactly `Harness` or
 /// `HarnessMut` with one context type and at most one outer lifetime, including
 /// the same type behind a reference (which the classifier rejects with a
-/// targeted diagnostic).
+/// targeted diagnostic). Macro-forwarded `$ty` fragments arrive inside an
+/// invisible group and are unwrapped before the shape check.
 pub(crate) fn extractor_shape(ty: &syn::Type) -> Option<HarnessRequest> {
+    let ty = ungroup_type(ty);
     if let syn::Type::Reference(reference) = ty {
         let shape = lifetimes::parse(&reference.elem)?;
         let access = if shape.is_mut {
@@ -289,7 +291,7 @@ pub(crate) fn classify_harness_extractor(
     }
     validate_attributes(arg)?;
     validate_label(&label, declared)?;
-    let shape = lifetimes::parse(&arg.ty).ok_or_else(|| {
+    let shape = lifetimes::parse(ungroup_type(&arg.ty)).ok_or_else(|| {
         syn::Error::new_spanned(&*arg.ty, "recognized extractor type could not be parsed")
     })?;
     lifetimes::validate_context(&shape)?;

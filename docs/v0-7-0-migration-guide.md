@@ -834,8 +834,8 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
     context for the step's own scope.
 - **Error:** a harness extractor's context type must be `'static`; remove the
   lifetime `'a` or `'_`.
-  - **Fix:** make the context type own its data, or remove the extractor and
-    use a fixture that can borrow.
+  - **Fix:** make the context type own its data, or use separate `'static`
+    fixtures. An ordinary fixture cannot hold a non-`'static` borrow.
 - **Error:** a harness extractor's context type must be sized and `'static`;
   this type is unsized.
   - **Fix:** name a sized context type. `Harness<str>`, `Harness<[u8]>`, and

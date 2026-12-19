@@ -40,6 +40,7 @@ from cyclopts import App, Parameter
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
+    brace_depths,
     check_declaration_pair,
     parse_declarations,
     strip_comments,
@@ -51,9 +52,49 @@ KERNEL_PATH = Path(
 )
 
 
+def _kernel_declaration_path(
+    active: str, declaration: re.Match[str], depths: list[int]
+) -> str | None:
+    """
+    Return the `#[path]` of one kernel module declaration.
+
+    Returns
+    -------
+    str | None
+        The declared path, or `None` when the declaration has none.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the declaration is conditional or not top-level.
+    """
+    attributes = _attached_attributes(active[: declaration.start()])
+    if any(
+        re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
+    ):
+        msg = (
+            f"{PROOF_ROOT} imports kernel conditionally; the proof build "
+            "import must be unconditional"
+        )
+        raise BridgeError(msg)
+    if depths[declaration.start()] != 0:
+        msg = f"{PROOF_ROOT} imports kernel inside a nested scope"
+        raise BridgeError(msg)
+    for attribute in attributes:
+        candidate = re.fullmatch(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]', attribute)
+        if candidate is not None:
+            return candidate.group(1)
+    return None
+
+
 def proof_module_path(root: Path) -> Path:
     """
     Return the kernel file named by the proof root's `#[path]`.
+
+    The kernel module must be a single top-level, unconditional declaration
+    that the proof build resolves, and its `#[path]` attribute must name a
+    file. Conditional or scoped kernel imports are rejected because the checker
+    cannot tell which declaration the proof build enables.
 
     Parameters
     ----------
@@ -68,19 +109,30 @@ def proof_module_path(root: Path) -> Path:
     Raises
     ------
     BridgeError
-        Raised when the proof root or its `mod kernel` declaration is missing.
+        Raised when the proof root is missing, lacks one unconditional
+        top-level kernel module, or its `#[path]` attribute is absent.
     """
     proof_root = root / PROOF_ROOT
     if not proof_root.is_file():
         msg = f"proof root does not exist: {PROOF_ROOT}"
         raise BridgeError(msg)
-    text = strip_comments(proof_root.read_text(encoding="utf-8"))
-    pattern = re.compile(r'#\[path\s*=\s*"([^"]+)"\]\s*\n\s*mod\s+kernel\s*;')
-    match = pattern.search(text)
-    if match is None:
+    active = strip_comments(proof_root.read_text(encoding="utf-8"))
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    if not matches:
         msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
         raise BridgeError(msg)
-    return (proof_root.parent / match.group(1)).resolve()
+    depths = brace_depths(active)
+    declared_paths = [
+        _kernel_declaration_path(active, match, depths) for match in matches
+    ]
+    if len(matches) > 1:
+        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
+        raise BridgeError(msg)
+    declared_path = declared_paths[0]
+    if declared_path is None:
+        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    return (proof_root.parent / declared_path).resolve()
 
 
 def _require_imported_kernel(root: Path) -> Path:
@@ -121,6 +173,13 @@ _CONTRACT_ATTRIBUTE = re.compile(
     flags=re.DOTALL,
 )
 
+# The exact verified postcondition. Matching the complete body rejects
+# tautologies and additional clauses that would weaken the kernel contract.
+_EXPECTED_CONTRACT_BODY = re.compile(
+    r"\s*result\s*=>\s*ensures\s+crate::spec::kernel_contract\s*\(\s*"
+    r"requests@\s*,\s*result\s*\)\s*,?\s*"
+)
+
 
 def _matching_open_bracket(text: str, close_index: int) -> int:
     """Return the index of the `[` matching the `]` at `close_index`, or -1."""
@@ -136,34 +195,51 @@ def _matching_open_bracket(text: str, close_index: int) -> int:
     return -1
 
 
+def _attached_attributes(prefix: str) -> list[str]:
+    """
+    Return every attribute block directly attached to the following item.
+
+    Scanning backwards from `prefix` collects consecutive attribute blocks
+    separated only by whitespace, so an attribute on an earlier item is never
+    mistaken for one on the item.
+
+    Returns
+    -------
+    list[str]
+        Attached attribute blocks in source order.
+    """
+    attributes: list[str] = []
+    end = len(prefix.rstrip())
+    while end > 0 and prefix[end - 1] == "]":
+        open_bracket = _matching_open_bracket(prefix, end - 1)
+        if open_bracket <= 0 or prefix[open_bracket - 1] != "#":
+            break
+        attributes.append(prefix[open_bracket - 1 : end])
+        end = len(prefix[: open_bracket - 1].rstrip())
+    attributes.reverse()
+    return attributes
+
+
 def _attached_attribute(prefix: str) -> str:
     """
     Return the attribute block separated from the following item by whitespace.
 
-    Scanning backwards from `prefix` stops at the first non-whitespace token
-    that is not the closing bracket of an attribute, so an attribute on an
-    earlier item is never mistaken for one on the item.
-
     Returns
     -------
     str
-        The attribute block, or an empty string when none is directly attached.
+        The nearest attribute block, or an empty string when none is attached.
     """
-    end = len(prefix.rstrip())
-    if end == 0 or prefix[end - 1] != "]":
-        return ""
-    open_bracket = _matching_open_bracket(prefix, end - 1)
-    if open_bracket <= 0:
-        return ""
-    if prefix[open_bracket - 1] != "#":
-        return ""
-    return prefix[open_bracket - 1 : end]
+    attributes = _attached_attributes(prefix)
+    return attributes[-1] if attributes else ""
 
 
 def _is_contract_attribute(attribute: str) -> bool:
-    """Return whether `attribute` applies `verus_spec` under `verus_keep_ghost`."""
+    """Return whether `attribute` applies the exact verified postcondition."""
     match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
-    return match is not None and "kernel_contract" in match.group("body")
+    return (
+        match is not None
+        and _EXPECTED_CONTRACT_BODY.fullmatch(match.group("body")) is not None
+    )
 
 
 def _require_kernel_contract(text: str) -> None:

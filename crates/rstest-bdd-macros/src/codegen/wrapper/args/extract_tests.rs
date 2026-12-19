@@ -226,3 +226,18 @@ fn reserved_key_spelling_decides_whether_a_reference_defers(
         "extractor recognition for {source} should be {is_extractor_request}"
     );
 }
+
+#[test]
+fn macro_forwarded_reference_spelling_still_defers_for_the_reserved_key() {
+    let mut arg = only_param("fn step(#[harness_context] cx: &app::Harness<u32>) {}");
+    *arg.ty = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new((*arg.ty).clone()),
+    });
+
+    assert!(
+        extractor_request(&arg, &arg.ty).is_none(),
+        "a reserved-key spelling on a macro-forwarded reference must defer"
+    );
+}

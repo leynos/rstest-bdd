@@ -310,7 +310,7 @@ exit 0
         "PROVER_TOOLS_CONTRACT_TEST": "1",
         "FAKE_PROVER_TOOLS_LOG": _shell_path(log),
         "FAKE_UV_LOG": _shell_path(tmp_path / "uv.log"),
-        "UV": _shell_path(recorder),
+        "UV": shlex.quote(_shell_path(recorder)),
     })
     executable = shutil.which("make")
     assert executable is not None, "make executable should be available"

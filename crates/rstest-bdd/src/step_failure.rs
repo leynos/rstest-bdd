@@ -79,9 +79,18 @@ impl StepError {
     /// };
     /// let message = error.format_with_loader(&loader);
     /// // Check the key components (name, type, step) rather than exact format.
-    /// assert!(message.contains("db"));
-    /// assert!(message.contains("Pool"));
-    /// assert!(message.contains("Given a database"));
+    /// assert!(
+    ///     message.contains("db"),
+    ///     "expected fixture name `db` in {message:?}"
+    /// );
+    /// assert!(
+    ///     message.contains("Pool"),
+    ///     "expected fixture type `Pool` in {message:?}"
+    /// );
+    /// assert!(
+    ///     message.contains("Given a database"),
+    ///     "expected requesting step `Given a database` in {message:?}"
+    /// );
     /// ```
     #[must_use]
     pub fn format_with_loader(&self, loader: &FluentLanguageLoader) -> String {

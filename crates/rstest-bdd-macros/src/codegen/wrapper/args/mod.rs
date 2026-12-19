@@ -23,6 +23,21 @@ pub(super) use crate::utils::pattern::normalize_param_name;
 #[cfg(test)]
 pub(super) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
 
+// Re-export `ungroup_type` for the same test-harness reason: the direct
+// inclusion used by `tests/args.rs` and `tests/args_str_ref.rs` has no
+// `crate::utils` module, so the test build mirrors the helper locally.
+#[cfg(not(test))]
+pub(super) use crate::utils::result_type::ungroup_type;
+
+#[cfg(test)]
+pub(super) fn ungroup_type(ty: &syn::Type) -> &syn::Type {
+    match ty {
+        syn::Type::Paren(paren) => ungroup_type(&paren.elem),
+        syn::Type::Group(group) => ungroup_type(&group.elem),
+        _ => ty,
+    }
+}
+
 /// Everything required to describe a single step-function argument.
 #[derive(Clone, PartialEq)]
 pub enum Arg {

@@ -1,13 +1,13 @@
 error[E0277]: the trait bound `Mine: rstest_bdd::__macro_support::sealed::Sealed` is not satisfied
-  --> tests/ui_macros/harness_extractor_sealed.rs:13:22
+  --> tests/ui_macros/harness_extractor_sealed.rs:15:22
    |
-13 | impl HarnessView for Mine {
+15 | impl HarnessView for Mine {
    |                      ^^^^ unsatisfied trait bound
    |
 help: the trait `rstest_bdd::__macro_support::sealed::Sealed` is not implemented for `Mine`
-  --> tests/ui_macros/harness_extractor_sealed.rs:11:1
+  --> tests/ui_macros/harness_extractor_sealed.rs:13:1
    |
-11 | struct Mine;
+13 | struct Mine;
    | ^^^^^^^^^^^
    = note: `Mine` implements similarly named trait `unicode_width::private::Sealed`, but not `rstest_bdd::__macro_support::sealed::Sealed`
 help: the following other types implement trait `rstest_bdd::__macro_support::sealed::Sealed`

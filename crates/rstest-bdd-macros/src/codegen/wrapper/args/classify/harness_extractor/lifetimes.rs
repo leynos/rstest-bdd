@@ -18,6 +18,7 @@ use syn::{
     TypePath,
     punctuated::Punctuated,
     spanned::Spanned,
+    visit::Visit,
 };
 
 /// A recognized `Harness<T>` / `HarnessMut<T>` type, decomposed for rewriting.
@@ -301,40 +302,38 @@ fn non_static_lifetime(ty: &Type) -> Option<Lifetime> {
         .find(|lifetime| lifetime.ident != "static")
 }
 
-/// Collect every lifetime token in `ty`'s token stream.
+/// Collect every lifetime node from `ty`'s parsed syntax.
 ///
-/// A lifetime is a `'` punctuation glued to an identifier. Comments and
-/// literals cannot produce that pair, so this is exact for type syntax without
-/// pulling in the visitor API. Token groups (tuples, arrays, parenthesized
-/// types) keep their own streams, so the scan descends into them.
+/// Inspecting the parsed AST distinguishes lifetimes from the apostrophe-led
+/// labels Rust allows in array-length expressions and loop or break targets.
 fn collect_lifetimes(ty: &Type, lifetimes: &mut Vec<Lifetime>) {
-    collect_stream(quote::ToTokens::to_token_stream(ty), lifetimes);
+    let mut collector = LifetimeCollector { lifetimes };
+    collector.visit_type(ty);
 }
 
-/// Collect lifetimes from one token stream, descending into groups.
-fn collect_stream(stream: proc_macro2::TokenStream, lifetimes: &mut Vec<Lifetime>) {
-    use proc_macro2::{Spacing, TokenTree};
+/// Visitor that records parsed lifetimes and ignores expression labels.
+struct LifetimeCollector<'a> {
+    /// Lifetimes found so far, in traversal order.
+    lifetimes: &'a mut Vec<Lifetime>,
+}
 
-    let tokens: Vec<_> = stream.into_iter().collect();
-    let mut index = 0;
-    while index < tokens.len() {
-        // The final token can still be a group (a tuple or array context), so
-        // the apostrophe pair is only attempted when a following token exists.
-        let is_apostrophe = matches!(
-            tokens.get(index),
-            Some(TokenTree::Punct(punct))
-                if punct.as_char() == '\'' && punct.spacing() == Spacing::Joint
-        );
-        if is_apostrophe && let Some(TokenTree::Ident(ident)) = tokens.get(index + 1) {
-            lifetimes.push(Lifetime::new(&format!("'{ident}"), ident.span()));
-            index += 2;
-            continue;
-        }
-        if let Some(TokenTree::Group(group)) = tokens.get(index) {
-            collect_stream(group.stream(), lifetimes);
-        }
-        index += 1;
+impl<'ast> Visit<'ast> for LifetimeCollector<'_> {
+    fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
+        self.lifetimes.push(lifetime.clone());
     }
+
+    // A label is not a lifetime in the context type, even though the parser
+    // represents both with the same syntactic form.
+    fn visit_label(&mut self, _label: &'ast syn::Label) {}
+
+    fn visit_expr_break(&mut self, expression: &'ast syn::ExprBreak) {
+        // `break 'label` names a loop target, not a context lifetime.
+        if let Some(value) = &expression.expr {
+            self.visit_expr(value);
+        }
+    }
+
+    fn visit_expr_continue(&mut self, _expression: &'ast syn::ExprContinue) {}
 }
 
 /// Whether `ty` is a context the step macros cannot support (D18).

@@ -25,6 +25,7 @@ use super::{
     },
     harness_borrow,
     normalize_param_name,
+    ungroup_type,
 };
 
 /// Compute a best-effort span for a parameter pattern.
@@ -213,7 +214,7 @@ fn extractor_request(
 /// exception is recorded as D40, with a non-extractor-shaped alias as its
 /// migration path.
 fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
-    if !matches!(ty, syn::Type::Reference(_)) {
+    if !matches!(ungroup_type(ty), syn::Type::Reference(_)) {
         return false;
     }
     let has_marker = arg

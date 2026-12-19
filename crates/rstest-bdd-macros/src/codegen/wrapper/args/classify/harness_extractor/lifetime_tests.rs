@@ -53,12 +53,26 @@ fn invalid_context_types_are_rejected(#[case] written: &str, #[case] expected: &
 }
 
 #[rstest]
-#[case::plain("fn s<'a>(cx: Harness<'a, Ctx<'static>>) {}")]
-#[case::grouped("fn s<'a>(cx: Harness<'a, (Ctx<'static>,)>) {}")]
-fn inner_static_lifetime_is_preserved(#[case] source: &str) {
+#[case::plain(
+    "fn s<'a>(cx: Harness<'a, Ctx<'static>>) {}",
+    "Harness<'_, Ctx<'static>>"
+)]
+#[case::grouped(
+    "fn s<'a>(cx: Harness<'a, (Ctx<'static>,)>) {}",
+    "Harness<'_, (Ctx<'static>,)>"
+)]
+fn inner_static_lifetime_is_preserved(#[case] source: &str, #[case] wrapper: &str) {
     let mut func: syn::ItemFn = match syn::parse_str(source) {
         Ok(func) => func,
         Err(err) => panic!("test source should parse: {err}"),
+    };
+    let expected_func: syn::ItemFn = match syn::parse_str(source) {
+        Ok(func) => func,
+        Err(err) => panic!("expected source should parse: {err}"),
+    };
+    let expected_ty: syn::Type = match syn::parse_str(wrapper) {
+        Ok(ty) => ty,
+        Err(err) => panic!("expected wrapper type should parse: {err}"),
     };
     let mut placeholders = HashSet::new();
     let args: ExtractedArgs = match extract_args(&mut func, &mut placeholders) {
@@ -66,11 +80,41 @@ fn inner_static_lifetime_is_preserved(#[case] source: &str) {
         Err(err) => panic!("a static inner lifetime should be accepted: {err}"),
     };
 
+    assert_eq!(
+        quote::quote!(#func).to_string(),
+        quote::quote!(#expected_func).to_string(),
+        "the re-emitted signature must keep the complete context type"
+    );
     let (_, _, ty, _) = fixture(only_arg(&args));
-    let rendered = quote::quote!(#ty).to_string();
-    assert!(
-        rendered.contains("'static"),
-        "the inner 'static must be preserved, got {rendered}"
+    assert_eq!(
+        quote::quote!(#ty).to_string(),
+        quote::quote!(#expected_ty).to_string(),
+        "the wrapper metadata must keep the complete context type"
+    );
+}
+
+#[test]
+fn array_length_labels_are_not_rejected_as_lifetimes() {
+    let source = "fn s(cx: Harness<[u8; 'len: { break 'len 4 }]>) {}";
+    let mut func: syn::ItemFn = match syn::parse_str(source) {
+        Ok(func) => func,
+        Err(err) => panic!("test source should parse: {err}"),
+    };
+    let mut placeholders = HashSet::new();
+    let args: ExtractedArgs = match extract_args(&mut func, &mut placeholders) {
+        Ok(args) => args,
+        Err(err) => panic!("array-length labels are not context lifetimes: {err}"),
+    };
+
+    let (_, _, ty, _) = fixture(only_arg(&args));
+    let expected: syn::Type = match syn::parse_str("Harness<'_, [u8; 'len: { break 'len 4 }]>") {
+        Ok(ty) => ty,
+        Err(err) => panic!("expected wrapper type should parse: {err}"),
+    };
+    assert_eq!(
+        quote::quote!(#ty).to_string(),
+        quote::quote!(#expected).to_string(),
+        "the labelled array length should be preserved"
     );
 }
 
@@ -83,6 +127,86 @@ fn extractor_shape_sees_through_references() {
     assert!(
         matches!(request.form, HarnessForm::Reference),
         "the form records that the extractor sits behind a reference"
+    );
+}
+
+#[test]
+fn extractor_shape_sees_through_macro_forwarded_groups() {
+    let inner: syn::Type = parse_quote!(&Harness<Ctx>);
+    let grouped = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new(inner),
+    });
+
+    let request = extractor_shape(&grouped).expect("a grouped reference is still shaped");
+
+    assert!(
+        matches!(request.form, HarnessForm::Reference),
+        "a macro-forwarded reference is still rejected as a reference"
+    );
+}
+
+#[test]
+fn macro_forwarded_grouped_extractor_is_recognized() {
+    let mut func: syn::ItemFn = parse_quote!(
+        fn s(cx: Harness<Ctx>) {}
+    );
+    let Some(syn::FnArg::Typed(arg)) = func.sig.inputs.first_mut() else {
+        panic!("expected a typed parameter");
+    };
+    *arg.ty = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new((*arg.ty).clone()),
+    });
+    let mut placeholders = HashSet::new();
+    let args: ExtractedArgs = match extract_args(&mut func, &mut placeholders) {
+        Ok(args) => args,
+        Err(err) => panic!("a grouped extractor should be recognized: {err}"),
+    };
+    let (_, name, ty, harness) = fixture(only_arg(&args));
+    let expected: syn::Type = match syn::parse_str("Harness<'_, Ctx>") {
+        Ok(ty) => ty,
+        Err(err) => panic!("expected wrapper type should parse: {err}"),
+    };
+    assert_eq!(
+        name, "rstest_bdd_harness_context",
+        "the grouped extractor requests the reserved key"
+    );
+    assert!(
+        matches!(
+            harness.map(|request| &request.form),
+            Some(HarnessForm::Extractor { .. })
+        ),
+        "the grouped parameter is an extractor"
+    );
+    assert_eq!(
+        ty, &expected,
+        "the wrapper metadata uses the normalized type"
+    );
+}
+
+#[test]
+fn macro_forwarded_grouped_reference_is_rejected() {
+    let mut func: syn::ItemFn = parse_quote!(
+        fn s(cx: &Harness<Ctx>) {}
+    );
+    let Some(syn::FnArg::Typed(arg)) = func.sig.inputs.first_mut() else {
+        panic!("expected a typed parameter");
+    };
+    *arg.ty = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new((*arg.ty).clone()),
+    });
+    let mut placeholders = HashSet::new();
+    let Err(err) = extract_args(&mut func, &mut placeholders) else {
+        panic!("a grouped reference extractor must be rejected");
+    };
+    assert!(
+        err.to_string().contains("taken by reference"),
+        "the reference diagnostic should still apply: {err}"
     );
 }
 

@@ -96,7 +96,7 @@ def gated_block(text: str) -> str:
     raise BridgeError(msg)
 
 
-def _brace_depths(text: str) -> list[int]:
+def brace_depths(text: str) -> list[int]:
     """Return the brace depth preceding each character of `text`."""
     depths: list[int] = []
     depth = 0
@@ -127,7 +127,7 @@ def _items(text: str, *, gated: bool) -> list[Declaration]:
             r"pub\s+(?P<kind>enum|struct)\s+(?P<name>\w+)\s*\{(?P<body>[^}]*)\}",
             flags=re.DOTALL,
         )
-    depths = _brace_depths(target)
+    depths = brace_depths(target)
     declarations = []
     for match in pattern.finditer(target):
         if depths[match.start()] != 0:
