@@ -399,21 +399,21 @@ that cancels everything is caught rather than rewarded.
 
 The harness-borrow kernel is a pure function over `Option<HarnessAccess>`, but
 the property it models is `std::cell::RefCell`'s. The suite keeps both sides
-honest with an oracle at
-`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/oracle.rs`:
+honest with an oracle in
+`crates/rstest-bdd-macros/src/codegen/wrapper/args/harness_borrow/signature_model.rs`:
 it acquires the same borrows in parameter order on a real `RefCell`, holds
 every guard, and reports the parameter at which the cell first refuses and the
 first harness request it conflicts with. The kernel and the oracle are compared
 on three layers.
 
-- `tests.rs` (E1) compares them on every sequence of length zero to seven over
-  `{None, Shared, Exclusive}` — 3,280 sequences — and on generated sequences up
-  to length 256. It also asserts that the enumeration reaches both verdicts and
-  every count class, so agreement cannot be vacuous.
-- `signature_tests.rs` (E2) renders every signature of length zero to three
-  over the twelve spelling letters as real tokens, classifies them through
-  `extract_args`, and compares the result with the oracle. It also checks the
-  diagnostic's span and the two parameter labels it names.
+- `tests.rs` (E1 and E2) compares them on every sequence of length zero to seven
+  over `{None, Shared, Exclusive}` — 3,280 sequences — and on generated
+  sequences up to length 256. It also renders every signature of length zero to
+  three over the twelve spelling letters as real tokens, classifies them through
+  `extract_args`, and compares the result with the oracle, checking the
+  diagnostic's span and the two parameter labels it names. The E1 and E2
+  enumerations also assert that both verdicts and every count class occur, so
+  agreement cannot be vacuous.
 - `signature_props.rs` (P1) repeats the classifier-plus-oracle comparison on
   generated signatures up to length sixteen, with explicit cases for a conflict
   beyond the eighth parameter and a conflict separated from its witness by

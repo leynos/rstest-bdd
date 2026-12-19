@@ -36,19 +36,16 @@ mod preparation;
 #[path = "trybuild_macros/runner.rs"]
 mod runner;
 
-// Feature-loader diagnostics whose output needs normalization keep their own
-// registration, so the main fixture list stays within the file-size budget.
-#[path = "trybuild_macros/passing.rs"]
-mod passing;
+// Fixture catalogue registration lives in its own module so the main fixture
+// helpers stay within the file-size budget.
+#[path = "trybuild_macros/catalogues.rs"]
+mod catalogues;
 
 #[path = "trybuild_macros/normalized.rs"]
 mod normalized;
 
 #[path = "trybuild_macros/lint.rs"]
 mod lint;
-
-#[path = "trybuild_macros/ui_cases.rs"]
-mod ui_cases;
 
 #[path = "trybuild_macros/scoped_child.rs"]
 mod scoped_child;
@@ -62,7 +59,7 @@ mod wip;
 #[path = "trybuild_macros/wrappers.rs"]
 mod wrappers;
 
-pub(crate) use passing::run_passing_macro_tests;
+pub(crate) use catalogues::run_passing_macro_tests;
 use wip::*;
 
 fn macros_fixture(case: impl Into<MacroFixtureCase>) -> Utf8PathBuf {
@@ -146,7 +143,7 @@ fn run_passing_ui_tests(t: &trybuild::TestCases) {
 }
 
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
-    ui_cases::run_failing_ui_tests(t)
+    catalogues::run_failing_ui_tests(t)
 }
 
 #[expect(

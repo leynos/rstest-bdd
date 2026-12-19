@@ -1,15 +1,76 @@
-//! Signature rendering and the oracle comparison shared by E2 and P1.
+//! Signature rendering and the real-`RefCell` oracle shared by E1, E2, and P1.
 //!
 //! One rendered signature is a real `fn` source over the spellings the
 //! classifier recognizes; verifying it means classifying the source and
 //! comparing the result with the real-`RefCell` oracle, including the
 //! diagnostic's span and named parameters. Returning a description instead of
 //! asserting lets both the exhaustive test and the property test report the
-//! failing signature.
+//! failing signature. The oracle acquires the same borrows in parameter order
+//! and holds every guard until it has scanned the whole signature, exactly as
+//! the generated wrapper does (ADR-0012, lemma L1).
 
-use std::collections::HashSet;
+use std::{
+    cell::{Ref, RefCell, RefMut},
+    collections::HashSet,
+};
 
-use super::{super::extract_args, BorrowConflict, HarnessAccess, oracle::oracle};
+use super::{super::extract_args, BorrowConflict, HarnessAccess};
+
+/// A held guard, of either kind.
+///
+/// The payload is never read: holding the guard in the vector is what keeps
+/// the borrow alive until the scan finishes, and dropping it is what releases
+/// the borrow. Each field therefore carries its own dead-code expectation,
+/// which is about storage, not use.
+enum Guard<'a> {
+    /// A shared borrow.
+    Shared(
+        #[expect(dead_code, reason = "the guard is held only to keep the borrow alive")]
+        Ref<'a, u32>,
+    ),
+    /// An exclusive borrow.
+    Exclusive(
+        #[expect(dead_code, reason = "the guard is held only to keep the borrow alive")]
+        RefMut<'a, u32>,
+    ),
+}
+
+/// Acquire `requests` in order on one real `RefCell`, holding every guard.
+///
+/// Reports the parameter at which the real cell first refuses and the first
+/// harness request, matching the kernel's witness.
+pub(super) fn oracle(requests: &[Option<HarnessAccess>]) -> Option<BorrowConflict> {
+    let cell = RefCell::new(0_u32);
+    let mut guards: Vec<Guard<'_>> = Vec::new();
+    let mut first: Option<usize> = None;
+    for (index, request) in requests.iter().enumerate() {
+        let Some(request) = request else {
+            continue;
+        };
+        let earlier = *first.get_or_insert(index);
+        match request {
+            HarnessAccess::Shared => match cell.try_borrow() {
+                Ok(guard) => guards.push(Guard::Shared(guard)),
+                Err(_) => {
+                    return Some(BorrowConflict {
+                        request: index,
+                        earlier,
+                    });
+                }
+            },
+            HarnessAccess::Exclusive => match cell.try_borrow_mut() {
+                Ok(guard) => guards.push(Guard::Exclusive(guard)),
+                Err(_) => {
+                    return Some(BorrowConflict {
+                        request: index,
+                        earlier,
+                    });
+                }
+            },
+        }
+    }
+    None
+}
 
 /// One spelling of a step parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

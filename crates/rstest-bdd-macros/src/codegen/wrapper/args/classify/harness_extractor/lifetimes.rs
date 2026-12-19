@@ -21,6 +21,8 @@ use syn::{
     visit::Visit,
 };
 
+use super::super::super::ungroup_type;
+
 /// A recognized `Harness<T>` / `HarnessMut<T>` type, decomposed for rewriting.
 pub(super) struct ExtractorShape {
     /// The path as written, for rebuilding with a different outer lifetime.
@@ -337,7 +339,11 @@ impl<'ast> Visit<'ast> for LifetimeCollector<'_> {
 }
 
 /// Whether `ty` is a context the step macros cannot support (D18).
+///
+/// Parenthesized and macro-forwarded context types are unwrapped so their
+/// unsized inner shape is still rejected at expansion time.
 fn is_unsized_context(ty: &Type) -> bool {
+    let ty = ungroup_type(ty);
     matches!(
         ty,
         Type::Slice(_) | Type::TraitObject(_) | Type::ImplTrait(_)

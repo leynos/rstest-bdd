@@ -184,12 +184,14 @@ impl ParamLabel {
 /// Recognizes a path type whose final segment is exactly `Harness` or
 /// `HarnessMut` with one context type and at most one outer lifetime, including
 /// the same type behind a reference (which the classifier rejects with a
-/// targeted diagnostic). Macro-forwarded `$ty` fragments arrive inside an
-/// invisible group and are unwrapped before the shape check.
+/// targeted diagnostic). Parenthesized and macro-forwarded referents are
+/// unwrapped so the reference form is still recognized. Macro-forwarded `$ty`
+/// fragments arrive inside an invisible group and are unwrapped before the
+/// shape check.
 pub(crate) fn extractor_shape(ty: &syn::Type) -> Option<HarnessRequest> {
     let ty = ungroup_type(ty);
     if let syn::Type::Reference(reference) = ty {
-        let shape = lifetimes::parse(&reference.elem)?;
+        let shape = lifetimes::parse(ungroup_type(&reference.elem))?;
         let access = if shape.is_mut {
             HarnessAccess::Exclusive
         } else {

@@ -1,9 +1,11 @@
-//! Macro-forwarded reference classification for the legacy harness spellings.
+//! Macro-forwarded and parenthesized type classification for the harness
+//! extractors and legacy spellings.
 //!
 //! A `macro_rules!` `$ty:ty` metavariable reaches the proc macro inside a
-//! `syn::Type::Group`. These rows pin that unwrapping preserves both the
-//! reference form and the borrow access mode for the marker, legacy, and
-//! parameter-named spellings.
+//! `syn::Type::Group`. These rows pin that unwrapping preserves the reference
+//! form and borrow access mode for the marker, legacy, and parameter-named
+//! spellings, and that parenthesized or macro-forwarded extractor referents
+//! and unsized contexts still receive their targeted diagnostics.
 
 use std::collections::HashSet;
 
@@ -118,3 +120,140 @@ fn grouped_mutable_reference_conflicts_with_an_earlier_shared_request() {
         "the conflict diagnostic must name both parameters: {message}"
     );
 }
+
+/// Wrap the referent of the first parameter's reference in the invisible group
+/// a `macro_rules!` `$ty:ty` forwarding expansion produces for `&$view`.
+fn group_first_reference_referent(func: &mut syn::ItemFn) {
+    let Some(syn::FnArg::Typed(arg)) = func.sig.inputs.first_mut() else {
+        panic!("expected a typed parameter");
+    };
+    let syn::Type::Reference(reference) = &mut *arg.ty else {
+        panic!("expected the first parameter to be a reference");
+    };
+    let referent = (*reference.elem).clone();
+    *reference.elem = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new(referent),
+    });
+}
+
+/// Wrap the context argument of the first parameter's extractor in the
+/// invisible group a `macro_rules!` `$ty:ty` forwarding expansion produces.
+fn group_first_extractor_context(func: &mut syn::ItemFn) {
+    let Some(syn::FnArg::Typed(arg)) = func.sig.inputs.first_mut() else {
+        panic!("expected a typed parameter");
+    };
+    let syn::Type::Path(path) = &mut *arg.ty else {
+        panic!("expected the first parameter to be a path type");
+    };
+    let Some(segment) = path.path.segments.last_mut() else {
+        panic!("expected an extractor path segment");
+    };
+    let syn::PathArguments::AngleBracketed(arguments) = &mut segment.arguments else {
+        panic!("expected angle-bracketed extractor arguments");
+    };
+    let mut context = None;
+    for argument in &mut arguments.args {
+        if let syn::GenericArgument::Type(inner) = argument {
+            context = Some(inner);
+            break;
+        }
+    }
+    let Some(context) = context else {
+        panic!("expected one context type argument");
+    };
+    let original = context.clone();
+    *context = syn::Type::Group(syn::TypeGroup {
+        attrs: Vec::new(),
+        group_token: syn::token::Group::default(),
+        elem: Box::new(original),
+    });
+}
+
+#[derive(Clone, Copy, Debug)]
+enum TypeGrouping {
+    None,
+    ReferenceReferent,
+    ExtractorContext,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RejectionCase {
+    source: &'static str,
+    grouping: TypeGrouping,
+    expected: &'static str,
+}
+
+fn assert_rejected(case: RejectionCase) {
+    let mut func: syn::ItemFn = match syn::parse_str(case.source) {
+        Ok(func) => func,
+        Err(err) => panic!("test source should parse as a function: {err}"),
+    };
+    match case.grouping {
+        TypeGrouping::None => {}
+        TypeGrouping::ReferenceReferent => group_first_reference_referent(&mut func),
+        TypeGrouping::ExtractorContext => group_first_extractor_context(&mut func),
+    }
+    let mut placeholders = HashSet::new();
+
+    let Err(err) = extract_args(&mut func, &mut placeholders) else {
+        panic!(
+            "expected a diagnostic for `{}` with {:?}",
+            case.source, case.grouping
+        );
+    };
+    let message = err.to_string();
+    assert!(
+        message.contains(case.expected),
+        "the diagnostic for `{}` should contain `{}`: {message}",
+        case.source,
+        case.expected
+    );
+}
+
+#[rstest]
+#[case(RejectionCase {
+    source: "fn s(cx: &(Harness<'static, Ctx>)) {}",
+    grouping: TypeGrouping::None,
+    expected: "taken by reference",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: &mut (HarnessMut<Ctx>)) {}",
+    grouping: TypeGrouping::None,
+    expected: "taken by reference",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: &Harness<Ctx>) {}",
+    grouping: TypeGrouping::ReferenceReferent,
+    expected: "taken by reference",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: &mut HarnessMut<Ctx>) {}",
+    grouping: TypeGrouping::ReferenceReferent,
+    expected: "taken by reference",
+})]
+fn reference_extractor_shapes_are_rejected(#[case] case: RejectionCase) { assert_rejected(case); }
+
+#[rstest]
+#[case(RejectionCase {
+    source: "fn s(cx: Harness<([u8])>) {}",
+    grouping: TypeGrouping::None,
+    expected: "unsized",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: HarnessMut<(str)>) {}",
+    grouping: TypeGrouping::None,
+    expected: "unsized",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: Harness<[u8]>) {}",
+    grouping: TypeGrouping::ExtractorContext,
+    expected: "unsized",
+})]
+#[case(RejectionCase {
+    source: "fn s(cx: HarnessMut<(str)>) {}",
+    grouping: TypeGrouping::ExtractorContext,
+    expected: "unsized",
+})]
+fn unsized_context_shapes_are_rejected(#[case] case: RejectionCase) { assert_rejected(case); }

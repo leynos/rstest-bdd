@@ -18,13 +18,9 @@ use super::{Arg, classify::harness_extractor::ParamLabel};
 mod kernel;
 
 #[cfg(test)]
-mod oracle;
-#[cfg(test)]
 mod signature_model;
 #[cfg(test)]
 mod signature_props;
-#[cfg(test)]
-mod signature_tests;
 #[cfg(test)]
 mod tests;
 

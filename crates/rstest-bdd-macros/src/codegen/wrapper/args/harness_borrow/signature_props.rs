@@ -13,10 +13,7 @@ use proptest::{
     test_runner::{Config, RngAlgorithm, TestRng, TestRunner},
 };
 
-use super::{
-    oracle::oracle,
-    signature_model::{LETTERS, Letter, is_rendered, verify},
-};
+use super::signature_model::{LETTERS, Letter, is_rendered, oracle, verify};
 
 /// Strategy generating one letter.
 fn letter() -> impl Strategy<Value = Letter> { proptest::sample::select(LETTERS.to_vec()) }
