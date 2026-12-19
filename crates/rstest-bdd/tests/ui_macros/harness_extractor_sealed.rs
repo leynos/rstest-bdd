@@ -3,7 +3,7 @@
 //! Downstream code cannot implement the construction seam for its own type, so
 //! a misconverted parameter cannot satisfy the generated wrapper.
 
-#![allow(dead_code)]
+// `Mine` is constructed in `main`, so no dead-code allowance is needed.
 
 use rstest_bdd::__macro_support::HarnessView;
 
@@ -16,4 +16,4 @@ impl HarnessView for Mine {
     fn from_borrow(_: ()) -> Self { Self }
 }
 
-fn main() {}
+fn main() { let _ = Mine; }
