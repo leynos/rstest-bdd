@@ -138,6 +138,60 @@ fn foreign_owned_alias_legacy(#[from(rstest_bdd_harness_context)] cx: AliasedFor
     let _ = cx.0;
 }
 
+macro_rules! forwarded_reserved_key_steps {
+    (
+        $marker_shared:ty,
+        $marker_mutable:ty,
+        $legacy_shared:ty,
+        $legacy_mutable:ty,
+        $named_shared:ty,
+        $named_mutable:ty
+    ) => {
+        #[when("a macro-forwarded marker context is read")]
+        fn forwarded_marker_shared(#[harness_context] world: $marker_shared) {
+            let _ = world.steps_run();
+        }
+
+        #[when("a macro-forwarded marker context is mutated")]
+        fn forwarded_marker_mutable(#[harness_context] world: $marker_mutable) {
+            world.record_step();
+        }
+
+        #[when("a macro-forwarded legacy context is read")]
+        fn forwarded_legacy_shared(
+            #[from(rstest_bdd_harness_context)] world: $legacy_shared,
+        ) {
+            let _ = world.steps_run();
+        }
+
+        #[when("a macro-forwarded legacy context is mutated")]
+        fn forwarded_legacy_mutable(
+            #[from(rstest_bdd_harness_context)] world: $legacy_mutable,
+        ) {
+            world.record_step();
+        }
+
+        #[when("a macro-forwarded named context is read")]
+        fn forwarded_named_shared(rstest_bdd_harness_context: $named_shared) {
+            let _ = rstest_bdd_harness_context.steps_run();
+        }
+
+        #[when("a macro-forwarded named context is mutated")]
+        fn forwarded_named_mutable(rstest_bdd_harness_context: $named_mutable) {
+            rstest_bdd_harness_context.record_step();
+        }
+    };
+}
+
+forwarded_reserved_key_steps!(
+    &World,
+    &mut World,
+    &World,
+    &mut World,
+    &World,
+    &mut World
+);
+
 /// Compile-time guard that fails fast if the feature path changes.
 const _: &str = include_str!("basic.feature");
 

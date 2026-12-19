@@ -27,6 +27,8 @@ use super::{super::ungroup_type, Arg, ExtractedArgs, normalize_param_name};
 pub(crate) mod lifetimes;
 
 #[cfg(test)]
+mod grouped_reference_tests;
+#[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
 mod precedence_tests;
@@ -218,8 +220,10 @@ pub(crate) fn extractor_shape(ty: &syn::Type) -> Option<HarnessRequest> {
 ///
 /// The marker, legacy, and parameter-named spellings borrow through a plain
 /// reference or an owned clone; their access mode is read from the type.
+/// Macro-forwarded `$ty` fragments arrive inside an invisible group and are
+/// unwrapped before the reference check.
 pub(crate) fn harness_request_for_type(ty: &syn::Type) -> HarnessRequest {
-    match ty {
+    match ungroup_type(ty) {
         syn::Type::Reference(reference) => {
             let form = if reference.mutability.is_some() {
                 HarnessForm::MutReference

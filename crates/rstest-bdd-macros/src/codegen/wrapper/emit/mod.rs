@@ -3,7 +3,12 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::args::{ExtractedArgs, FixtureArg, classify::harness_extractor::HarnessForm};
+use super::args::{
+    ExtractedArgs,
+    FixtureArg,
+    classify::harness_extractor::HarnessForm,
+    ungroup_type,
+};
 use crate::return_classifier::StepReturnStrategy;
 
 mod assembly;
@@ -235,7 +240,7 @@ fn effective_fixture_type(fixture: FixtureArg<'_>) -> &syn::Type {
     ) {
         return fixture.ty;
     }
-    match fixture.ty {
+    match ungroup_type(fixture.ty) {
         syn::Type::Reference(reference) if !is_unsized_reference_target(&reference.elem) => {
             &reference.elem
         }

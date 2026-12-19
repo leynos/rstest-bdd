@@ -6,6 +6,7 @@ use super::{
     super::args::{
         FixtureArg,
         classify::harness_extractor::{extractor_inner, lifetimes::elide_non_static_lifetimes},
+        ungroup_type,
     },
     BoundFixtureArg,
     harness_extractor::gen_harness_extractor_decl,
@@ -233,6 +234,7 @@ pub(super) fn gen_fixture_decls(
                 },
                 binding,
             } = *fixture;
+            let ty = ungroup_type(ty);
             let ctx = FixtureDeclContext {
                 binding,
                 name,

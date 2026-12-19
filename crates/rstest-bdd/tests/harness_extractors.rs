@@ -9,6 +9,8 @@
 #[path = "harness_extractors/equivalence.rs"]
 mod equivalence;
 
+use std::cell::Cell;
+
 use rstest::fixture;
 use rstest_bdd::{
     Harness,
@@ -19,6 +21,7 @@ use rstest_bdd::{
     StepFixtureRequirements,
     StepKeyword,
     assert_step_err,
+    assert_step_ok,
     iter,
     lookup_step,
 };
@@ -117,6 +120,25 @@ fn read_through_two_views(
     );
 }
 
+thread_local! {
+    /// The counter the last macro-forwarded shared marker step observed.
+    static FORWARDED_MARKER_COUNTER: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+macro_rules! forwarded_marker_steps {
+    ($shared_ty:ty, $mutable_ty:ty) => {
+        #[when("a macro-forwarded marker step increments the harness context")]
+        fn forwarded_marker_mutable(#[harness_context] cx: $mutable_ty) { cx.counter += 1; }
+
+        #[when("a macro-forwarded marker step reads the harness context")]
+        fn forwarded_marker_shared(#[harness_context] cx: $shared_ty) {
+            FORWARDED_MARKER_COUNTER.with(|observed| observed.set(Some(cx.counter)));
+        }
+    };
+}
+
+forwarded_marker_steps!(&CountingContext, &mut CountingContext);
+
 #[given("a step that reads the harness context through Harness")]
 fn reads_context_through_harness(cx: Harness<'_, CountingContext>) { let _ = cx.counter; }
 
@@ -183,6 +205,36 @@ fn missing_harness_reports_the_written_extractor_type() {
         }
         other => panic!("expected a missing-fixture error, got {other:?}"),
     }
+}
+
+#[test]
+fn macro_forwarded_marker_references_borrow_the_context() {
+    let owned = StepContext::owned_cell(CountingContext::default());
+    let mut ctx = StepContext::default();
+    ctx.insert_owned_harness_context::<CountingContext>(&owned);
+    let mutable_pattern = "a macro-forwarded marker step increments the harness context";
+    let shared_pattern = "a macro-forwarded marker step reads the harness context";
+
+    let _ = assert_step_ok!(step(StepKeyword::When, mutable_pattern)(
+        &mut ctx,
+        mutable_pattern,
+        None,
+        None
+    ));
+    FORWARDED_MARKER_COUNTER.with(|observed| observed.set(None));
+    let _ = assert_step_ok!(step(StepKeyword::When, shared_pattern)(
+        &mut ctx,
+        shared_pattern,
+        None,
+        None
+    ));
+
+    let observed = FORWARDED_MARKER_COUNTER.with(Cell::get);
+    assert_eq!(
+        observed,
+        Some(1),
+        "the macro-forwarded shared marker should observe the mutation"
+    );
 }
 
 #[test]
