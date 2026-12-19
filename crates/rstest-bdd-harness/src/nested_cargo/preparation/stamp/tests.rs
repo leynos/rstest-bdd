@@ -10,8 +10,12 @@
 //! behaviour is covered by the sibling `artefacts` and `lifecycle` cases, which
 //! reach this encoding only through a written stamp.
 
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use super::file::matching_stamp_within;
 use super::{Fingerprint, Stamp, matching_stamp, parse, render, write_stamp};
 
 /// The fingerprint text the round-trip cases compare against.
@@ -130,6 +134,118 @@ fn a_written_stamp_is_found_and_a_missing_one_is_not() {
     assert!(
         !PathBuf::from(".unit.rstest-bdd-prepared").exists(),
         "the stamp must live where it was asked to"
+    );
+}
+
+/// A stamp reached through an outward link still matches.
+///
+/// The preparation directory can hold the stamp as a symbolic link to another
+/// tree, and `fs::read_to_string` followed it before the capability
+/// conversion. A capability refuses to follow a link out of its root, so the
+/// read must fall back to the authority boundary; otherwise a matching stamp
+/// becomes unreadable and changes the admission outcome.
+#[cfg(unix)]
+#[test]
+fn a_stamp_reached_through_an_outward_link_matches() {
+    let preparation = tempfile::tempdir().expect("preparation directory");
+    let shared = tempfile::tempdir().expect("shared directory");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let target = shared.path().join("stamp");
+    write_stamp(
+        &target,
+        &render(&fingerprint, &[vec!["liba.rlib".to_owned()]]),
+    )
+    .expect("write the shared stamp");
+    let link = preparation.path().join(".unit.rstest-bdd-prepared");
+    std::os::unix::fs::symlink(&target, &link).expect("link the stamp");
+
+    let found = matching_stamp(&link, &fingerprint)
+        .expect("a readable stamp is not a read failure")
+        .expect("the linked stamp must match");
+
+    assert_eq!(
+        found.recorded,
+        vec![vec!["liba.rlib".to_owned()]],
+        "the linked stamp must contribute its recorded names"
+    );
+}
+
+/// An outward stamp link is resolved from the directory handle that was opened.
+///
+/// After the preparation directory is renamed and replaced, the opened
+/// capability still names the listed tree. Resolving its outward link from
+/// that handle must read the listed stamp; reopening the logical path would
+/// read the replacement's matching stamp and admit a tree it never examined.
+#[cfg(unix)]
+#[test]
+fn an_outward_stamp_link_is_resolved_from_the_opened_directory() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let preparation = root.path().join("preparation");
+    let shared = root.path().join("shared");
+    std::fs::create_dir_all(&preparation)?;
+    std::fs::create_dir_all(&shared)?;
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let stamp_name = ".unit.rstest-bdd-prepared";
+    write_stamp(
+        &shared.join("stamp"),
+        &render(&fingerprint, &[vec!["lib-original".to_owned()]]),
+    )?;
+    std::os::unix::fs::symlink("../shared/stamp", preparation.join(stamp_name))?;
+    let directory = super::super::authority::open_dir(&preparation)?;
+
+    let moved = root.path().join("moved-preparation");
+    std::fs::rename(&preparation, &moved)?;
+    std::fs::create_dir_all(&preparation)?;
+    let replacement_shared = root.path().join("shared-replacement");
+    std::fs::create_dir_all(&replacement_shared)?;
+    write_stamp(
+        &replacement_shared.join("stamp"),
+        &render(&fingerprint, &[vec!["lib-replacement".to_owned()]]),
+    )?;
+    std::os::unix::fs::symlink("../shared-replacement/stamp", preparation.join(stamp_name))?;
+
+    let found = matching_stamp_within(&directory, OsStr::new(stamp_name), &fingerprint)?
+        .expect("the listed outward stamp must match");
+
+    assert_eq!(
+        found.recorded,
+        vec![vec!["lib-original".to_owned()]],
+        "the opened directory's outward link must resolve to the listed tree"
+    );
+    let replacement = matching_stamp(&preparation.join(stamp_name), &fingerprint)?
+        .expect("the replacement outward stamp must be readable for the control");
+    assert_eq!(
+        replacement.recorded,
+        vec![vec!["lib-replacement".to_owned()]],
+        "the replacement path must name a different tree, proving the setup exposes a reopen"
+    );
+    Ok(())
+}
+
+/// Writing a stamp creates the directory chain that will hold it.
+///
+/// A cold preparation stamps a directory that does not exist yet, and a
+/// capability cannot create the directory it is opened on. This case pins that
+/// the nested chain is created and the stamp lands at the requested path — the
+/// behaviour `write_stamp` had when it called `std::fs::create_dir_all`.
+#[test]
+fn writing_a_stamp_creates_its_missing_directory() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let stamp = directory.path().join("a/b/c/.unit.rstest-bdd-prepared");
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+
+    write_stamp(&stamp, &render(&fingerprint, &[])).expect("write the stamp");
+
+    assert!(
+        stamp.is_file(),
+        "the stamp must be written at the nested path: {}",
+        stamp.display()
+    );
+    assert!(
+        matching_stamp(&stamp, &fingerprint)
+            .expect("the written stamp is readable")
+            .is_some(),
+        "the stamp created with its directory must read back as a match"
     );
 }
 

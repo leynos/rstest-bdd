@@ -6,13 +6,19 @@
 //! runners reach opposite conclusions from the same answer.
 
 use std::{
-    fs,
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
 
+use cap_std::fs::Dir;
+
 use super::{
-    super::Preparation,
+    super::{
+        Preparation,
+        authority,
+        link_target::{self, Target},
+    },
     fingerprint::{Fingerprint, fingerprint_with},
     format::{PREPARED_FILE_SUFFIX, Stamp, parse},
 };
@@ -55,12 +61,117 @@ pub(in crate::nested_cargo::preparation) fn matching_stamp(
     stamp: &Path,
     fingerprint: &Fingerprint,
 ) -> io::Result<Option<Stamp>> {
-    let text = match fs::read_to_string(stamp) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+    Ok(match_stamp(read_stamp_file(stamp)?, fingerprint))
+}
+
+/// What reading the stamp file found, before its text is compared.
+///
+/// The distinction is the whole of the stamp's absence policy: both a missing
+/// directory and a missing file mean "no stamp", while every other read fault
+/// must reach the caller. Keeping the two apart here is what lets
+/// [`matching_stamp`] return `None` for an absence and an error for a loop.
+enum StampFile {
+    /// No stamp file is there, because neither it nor its directory exists.
+    Absent,
+    /// The stamp file was read.
+    Read(String),
+}
+
+/// Read `stamp` through a capability on the directory that holds it.
+///
+/// # Errors
+///
+/// Returns the read error when the stamp exists but cannot be read, and when
+/// its directory exists but cannot be opened. Absence — of the directory or of
+/// the file — is reported as [`StampFile::Absent`], not as an error.
+fn read_stamp_file(stamp: &Path) -> io::Result<StampFile> {
+    let (directory, name) = match authority::open_parent(stamp) {
+        Ok(pair) => pair,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
         Err(error) => return Err(error),
     };
-    Ok(parse(&text, fingerprint))
+    read_stamp_within(&directory, &name)
+}
+
+/// Match a stamp read from an already-open directory.
+///
+/// Closing over the directory handle lets the regression (rename and replace
+/// the logical directory after opening) exercise the read without a race.
+#[cfg(all(test, unix))]
+pub(in crate::nested_cargo::preparation) fn matching_stamp_within(
+    directory: &Dir,
+    name: &OsStr,
+    fingerprint: &Fingerprint,
+) -> io::Result<Option<Stamp>> {
+    Ok(match_stamp(
+        read_stamp_within(directory, name)?,
+        fingerprint,
+    ))
+}
+
+/// Compare a read stamp file with `fingerprint`, treating absence as no match.
+fn match_stamp(file: StampFile, fingerprint: &Fingerprint) -> Option<Stamp> {
+    match file {
+        StampFile::Absent => None,
+        StampFile::Read(text) => parse(&text, fingerprint),
+    }
+}
+
+/// Read `name` below `directory` as a stamp.
+///
+/// The capability refuses a link whose target leaves `directory`.
+/// `fs::read_to_string` followed such a link, so admission keeps the answer a
+/// stamp reached that way produced. The link is read through `directory` and
+/// resolved from the same handle by the shared link-target resolver, so a
+/// renamed and replaced directory cannot substitute another tree's stamp.
+/// A genuine permission fault fails again there rather than becoming a missing
+/// stamp.
+///
+/// # Errors
+///
+/// Returns the read error when the entry exists but cannot be read. Absence of
+/// the file is reported as [`StampFile::Absent`].
+fn read_stamp_within(directory: &Dir, name: &OsStr) -> io::Result<StampFile> {
+    match directory.read_to_string(name) {
+        Ok(text) => Ok(StampFile::Read(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+        Err(error) if is_outward_refusal(&error) => read_outward_stamp(directory, name, error),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a capability refused to follow a link out of its directory.
+fn is_outward_refusal(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+    )
+}
+
+/// Read a stamp whose link target leaves `directory`.
+///
+/// The target text comes from `directory` itself. Resolving it from that
+/// handle keeps the answer bound to the listed tree; if the entry is not a
+/// link, the original refusal is returned unchanged.
+fn read_outward_stamp(directory: &Dir, name: &OsStr, refusal: io::Error) -> io::Result<StampFile> {
+    let target = match directory.read_link_contents(name) {
+        Ok(target) => target,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
+        Err(_) => return Err(refusal),
+    };
+    match read_link_target(directory, &target) {
+        Ok(found) => Ok(found),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+        Err(error) => Err(error),
+    }
+}
+
+/// Read the file or directory a link target below `directory` names.
+fn read_link_target(directory: &Dir, target: &Path) -> io::Result<StampFile> {
+    match link_target::resolve(directory, target)? {
+        Target::Directory(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+        Target::Entry { parent, name } => parent.read_to_string(&name).map(StampFile::Read),
+    }
 }
 
 /// What reading the stamp found, before any runner policy is applied.
@@ -126,14 +237,13 @@ where
 {
     let fingerprint = fingerprint_with(preparation, probe)?;
     let stamp = stamp_path(preparation);
-    let decision = match matching_stamp(&stamp, &fingerprint) {
-        Ok(Some(found)) => StampDecision::Matching(found),
-        // `matching_stamp` returns `None` both for an absent file and for one
-        // whose fingerprint differs. Distinguishing them matters to a caller
-        // explaining a refusal, and the file's presence is the whole
-        // difference, so it is read once more rather than guessed at.
-        Ok(None) if stamp.exists() => StampDecision::Stale,
-        Ok(None) => StampDecision::Missing,
+    let decision = match read_stamp_file(&stamp) {
+        Ok(StampFile::Absent) => StampDecision::Missing,
+        // A file that was read but does not describe this fingerprint is a
+        // stale stamp; a missing one never reaches this arm.
+        Ok(StampFile::Read(text)) => {
+            parse(&text, &fingerprint).map_or(StampDecision::Stale, StampDecision::Matching)
+        }
         Err(error) => StampDecision::Unreadable(error),
     };
     Ok(StampReading {

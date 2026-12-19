@@ -20,11 +20,10 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    fs,
     path::{Path, PathBuf},
 };
 
-use super::{DEFAULT_PROFILE, NestedCargoEnv};
+use super::{DEFAULT_PROFILE, NestedCargoEnv, authority};
 
 /// The profiles a nested build writes beneath `target`.
 ///
@@ -137,8 +136,8 @@ fn profile_name(selection: &Path, working_directory: &Path) -> Option<OsString> 
 /// passes to `try_canonicalize`. An unresolvable path falls back to its own
 /// stem; see [`profile_name`] for why that is the safe direction.
 fn resolved_stem(selection: &Path, working_directory: &Path) -> Option<OsString> {
-    let resolved = fs::canonicalize(working_directory.join(selection))
-        .or_else(|_| fs::canonicalize(selection))
+    let resolved = authority::canonical_path(&working_directory.join(selection))
+        .or_else(|_| authority::canonical_path(selection))
         .ok();
     resolved
         .as_deref()

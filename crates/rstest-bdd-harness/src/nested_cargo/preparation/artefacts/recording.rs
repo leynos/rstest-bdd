@@ -13,13 +13,17 @@
 //! recoverable from the other, which is why both are recorded.
 
 use std::{
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
 
+use cap_std::fs::Dir;
+
 use super::{
     super::{
         Preparation,
+        authority,
         layout::{self, Layout},
     },
     ownership,
@@ -79,12 +83,13 @@ pub(super) fn recorded_name(profile: &Path, directory: &Path, output: &str) -> S
 /// Returns the read error when a unit directory or record directory cannot be
 /// listed.
 pub(super) fn recorded_names(
+    root: &Dir,
     profile: &Path,
     layout: &Layout,
     owned: &[String],
 ) -> io::Result<Vec<String>> {
-    let mut names = unit_names(profile, &layout.units)?;
-    names.append(&mut record_names(profile, &layout.fingerprints)?);
+    let mut names = unit_names(root, profile, &layout.units)?;
+    names.append(&mut record_names(root, profile, &layout.fingerprints)?);
     // A family speaks only for what it built. See the `ownership` module for
     // why the distinction cannot be recovered from the tree itself.
     names.retain(|name| ownership::name_is_owned(name, owned));
@@ -98,10 +103,11 @@ pub(super) fn recorded_names(
 /// # Errors
 ///
 /// Returns the read error when a unit directory cannot be listed.
-pub(super) fn unit_names(profile: &Path, units: &[PathBuf]) -> io::Result<Vec<String>> {
+pub(super) fn unit_names(root: &Dir, profile: &Path, units: &[PathBuf]) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
     for directory in units {
-        for output in layout::outputs_in(directory)? {
+        let opened = layout::open_below(root, profile, directory)?;
+        for output in layout::outputs_in_within(&opened)? {
             names.push(recorded_name(profile, directory, &output));
         }
     }
@@ -119,10 +125,14 @@ pub(super) fn unit_names(profile: &Path, units: &[PathBuf]) -> io::Result<Vec<St
 /// # Errors
 ///
 /// Returns the read error when a store or a record directory cannot be listed.
-pub(super) fn record_names(profile: &Path, stores: &[PathBuf]) -> io::Result<Vec<String>> {
+pub(super) fn record_names(
+    root: &Dir,
+    profile: &Path,
+    stores: &[PathBuf],
+) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
     for store in stores {
-        names.extend(store_records(profile, store)?);
+        names.extend(store_records(root, profile, store)?);
     }
     Ok(names)
 }
@@ -137,20 +147,61 @@ pub(super) fn record_names(profile: &Path, stores: &[PathBuf]) -> io::Result<Vec
 ///
 /// Returns the read error when the store or a record directory cannot be
 /// listed.
-fn store_records(profile: &Path, store: &Path) -> io::Result<Vec<String>> {
-    let mut names: Vec<String> = layout::loose_records(store)?
+fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<String>> {
+    let opened = layout::open_below(root, profile, store)?;
+    let mut names: Vec<String> = layout::loose_records_within(&opened, store)?
         .iter()
         .map(|file| recorded_name(profile, store, file))
         .collect();
-    for unit in layout::record_directories(store)? {
-        let entries = layout::entries_of(&unit)?;
+    for unit in layout::record_directories_within(&opened)? {
+        let unit_path = store.join(&unit);
+        let entries = unit_entries(&opened, &unit)?;
         names.extend(
             entries
                 .iter()
-                .map(|file| recorded_name(profile, &unit, file)),
+                .map(|file| recorded_name(profile, &unit_path, file)),
         );
     }
     Ok(names)
+}
+
+/// The records one unit directory of `store` holds, by name.
+///
+/// The directory is opened through the store capability. The store may list a
+/// symbolic link whose directory lies outside itself, which the capability
+/// refuses to follow: the shared resolver opens a relative target from the
+/// store handle that listed the link and an absolute target at the authority
+/// boundary, so the records are read as the baseline read them without
+/// reopening a replaceable logical path.
+///
+/// # Errors
+///
+/// Returns the listing error for a unit directory the capability cannot open
+/// and cannot classify as outward, and the resolver's error for an outward
+/// target it cannot reach.
+fn unit_entries(opened: &Dir, unit: &OsStr) -> io::Result<Vec<String>> {
+    match opened.open_dir(unit) {
+        Ok(directory) => layout::names_in(&directory),
+        Err(error) if layout::is_outward(&error) => outward_record_directory(opened, unit)?
+            .map_or_else(|| Ok(Vec::new()), |directory| layout::names_in(&directory)),
+        Err(error) => Err(error),
+    }
+}
+
+/// The directory an outward-linked record entry names, when it is one.
+///
+/// `None` means the link's target is not a directory, which contributes no
+/// records. The target text is read through the store capability that listed
+/// it, and the shared resolver binds a relative target to that handle and
+/// routes an absolute one through the authority.
+///
+/// # Errors
+///
+/// Returns the link read error, the shared resolver's error when the target
+/// cannot be reached, and the authority's error when an absolute target cannot
+/// be opened.
+fn outward_record_directory(opened: &Dir, unit: &OsStr) -> io::Result<Option<Dir>> {
+    layout::resolve_link(opened, unit)
 }
 
 /// Record the artefact names a freshly prepared family vouches for.
@@ -179,6 +230,29 @@ pub(in crate::nested_cargo::preparation) fn record(
     preparation
         .artefacts
         .iter()
-        .map(|profile| recorded_names(profile, &layout::discover(profile)?, &claimed))
+        .map(|profile| record_profile(profile, &claimed))
         .collect()
+}
+
+/// Record one profile through the capability discovery used.
+///
+/// The profile is opened once: discovery descends through that handle, and the
+/// listings that compute the recorded names reopen each discovered directory
+/// relative to the same handle. A profile replaced between the two stages is
+/// therefore either fully old or fully new, never a mixture.
+///
+/// A profile that does not exist records nothing rather than failing; see
+/// [`record`] for why.
+///
+/// # Errors
+///
+/// Returns the read error when the profile exists but cannot be inspected.
+fn record_profile(profile: &Path, claimed: &[String]) -> io::Result<Vec<String>> {
+    let root = match authority::open_dir(profile) {
+        Ok(root) => root,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let layout = layout::discover_within(&root, profile)?;
+    recorded_names(&root, profile, &layout, claimed)
 }

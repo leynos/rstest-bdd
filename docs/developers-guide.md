@@ -3273,6 +3273,62 @@ whose tests use either module enables the feature on its dev-dependency; the
 harness's own self dev-dependency does the same. Neither module is part of the
 supported public surface.
 
+### Capability-scoped filesystem access in the nested-Cargo preparation
+
+`nested_cargo::preparation` opens and traverses prepared trees only through
+`cap_std::fs::Dir` capabilities. The `preparation/authority` module is the
+single place that opens one from an ambient path, and the only place the
+operating system's own path resolution is used instead of one directory's; the
+component resolver that implements the second role lives in its `resolver`
+child module. The shared `preparation::link_target` module resolves a symbolic
+link target from the capability that listed the link, for both the input hash
+and fingerprint-record inspection:
+
+- `canonical_path` resolves `.`, `..` and symbolic links component by
+  component. `Dir::canonicalize` cannot answer this: it refuses an absolute
+  link target and any `..` above its own root, both of which occur in fixture
+  trees. The link-target resolver uses it for the target of a link that is
+  rooted or absolute, whose position is its own and may lie outside the
+  directory holding the link — which a capability deliberately refuses to
+  follow. A relative link target is resolved from the capability that listed
+  the link by `preparation::link_target`, climbing with `Dir::open_parent_dir`
+  through this same boundary, so it stays bound to the listed tree if the
+  directory's path is renamed or replaced; a target that cannot be bound fails
+  rather than falling back to the logical path. A Windows root-relative target
+  (`\data\file`) is anchored at the root of the volume containing the link,
+  read from the open directory handle by `authority::volume_root` rather than
+  from the process's drive or a logical path; the same re-anchoring applies
+  when a link chain reaches such a target. Fingerprint record directories
+  reached through relative or absolute outward links are inspected with this
+  shared resolver, so they are recorded as the baseline recorded them without
+  reopening a replaceable path.
+- `directory_identity` answers the input walk's cycle check from the open
+  directory handle — device and inode on Unix, volume serial number and file
+  index through `GetFileInformationByHandle` on Windows, and a canonical path
+  only on platforms with neither — so the identity belongs to the tree that was
+  read. On macOS cap-primitives 4.0.3 opens directories for reading rather than
+  with `O_PATH`, so a searchable but unreadable parent (`--x`) fails with
+  `PermissionDenied` where the baseline succeeded; ADR 0040 records this as an
+  accepted compatibility limitation, since macOS is not a CI lane here. Linux
+  keeps the baseline behaviour through `O_PATH`, pinned by a test.
+
+Every other module names its work below a capability: the stamp is read,
+written and removed relative to `Preparation::directory`, the discovery walk
+descends with `Dir::open_dir` from the profile it was given, and the input hash
+holds one capability per directory it walks. Stamp-directory creation holds a
+capability on the directory reached so far: each component is entered or
+created through that handle, `..` opens the parent through it, and a symbolic
+link is read and resolved from it by `preparation::link_target`. The stamp read
+resolves an outward link the same way from the opened stamp-directory handle.
+Renaming and replacing the logical directory after opening therefore cannot
+redirect creation or substitute another tree's stamp. New filesystem work in
+this module follows the same rule rather than opening an ambient path directly.
+The compiler probe in `preparation/toolchain.rs` and its `selection.rs` child,
+and the working-directory check in `preparation/lifecycle/staged.rs`, ask
+whether a path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
+
 ### In-crate test-support re-exports
 
 Shared library test support belongs in `src/test_support.rs`, behind a
