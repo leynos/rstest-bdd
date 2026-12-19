@@ -199,6 +199,16 @@ Relevant code paths:
       `cargo test --locked -p rstest-bdd-macros --lib --all-features` (858
       passed), and `cargo test --locked -p rstest-bdd --test` for
       `outline_block_headers` (12 passed).
+- [x] (2026-12-19) Third assessment repair: added the compile-fail fixture
+      `scenario_outline_parameter_missing_block.rs` with its feature file
+      `outline_parameter_missing_block.feature` and registered it in
+      `trybuild_macros.rs`. The fixture pins the handwritten binding error when
+      a parameter's column is absent from one emitting Examples block and its
+      span on the offending parameter. Verified the `.stderr` snapshot with a
+      filtered `step_macros_compile` run over the refreshed prepared tree,
+      passing the fixture and the tracking dep-info assertion. The unrefreshed
+      filtered run had confirmed the same fixture but failed the tracking
+      assertion because its filter excluded `scenario_feature_tracking`.
 - [ ] Commit, push, follow-up assessment, review, merge.
 
 ## Surprises and discoveries
@@ -241,6 +251,14 @@ Relevant code paths:
   the delivery assertion takes the recorded pair, `validate_row_width` takes a
   `RowLocation`, and the Examples tests use parameterized tables with shared
   assertion helpers.
+- Observation: the trybuild preparation stamp hashes every file under
+  `crates`, including a new `.stderr` snapshot, and a filtered
+  `step_macros_compile` run also asserts the tracking fixture's dep-info from
+  that same run. Evidence: after adding the new snapshot the stamp was
+  refreshed by an unfiltered preparation, and the filtered run passed once
+  `trybuild=scenario_feature_tracking` joined the filter set. Impact: refresh
+  the preparation stamp after editing a snapshot and include the tracking
+  fixture in a single-fixture filter.
 
 ## Decision log
 
@@ -368,3 +386,13 @@ gates after the repair: `make check-fmt`, `make lint`, `make markdownlint`,
 `make nixie`, `make typecheck`, the macro library suite (858 passed), and the
 `outline_block_headers` behavioural suite (12 passed). Pending: commit, push,
 follow-up assessment, review, merge.
+
+2026-12-19: third assessment repair on the same tree added the compile-fail
+fixture `scenario_outline_parameter_missing_block` and its snapshot, pinning
+the handwritten binding error and span for a parameter whose column is absent
+from one emitting Examples block. Verified the snapshot with a filtered
+`step_macros_compile` run passing the fixture and the tracking assertion. Local
+gates after the repair: `make check-fmt`, `make markdownlint`, `make lint`,
+`make typecheck`, the macro library suite (858 passed), and the
+`outline_block_headers` behavioural suite (12 passed). Pending: full
+`make test`, commit, push, follow-up assessment, review, merge.

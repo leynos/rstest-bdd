@@ -1,0 +1,5 @@
+error: parameter `item` matches an Examples column that is missing from Examples block 2 "second" (line 12). Every case parameter must resolve in every Examples block. Available columns there: [count]
+  --> tests/fixtures_macros/scenario_outline_parameter_missing_block.rs:16:48
+   |
+16 | fn parameter_missing_from_block(count: String, item: String) {
+   |                                                ^^^^

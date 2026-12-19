@@ -129,6 +129,7 @@ fn run_failing_macro_tests(t: &trybuild::TestCases) {
         MacroFixtureCase::from("scenario_malformed_later_block.rs"),
         MacroFixtureCase::from("scenario_outline_no_rows.rs"),
         MacroFixtureCase::from("scenario_outline_duplicate_headers.rs"),
+        MacroFixtureCase::from("scenario_outline_parameter_missing_block.rs"),
         MacroFixtureCase::from("scenarios_empty_outline.rs"),
         MacroFixtureCase::from("scenario_missing_name.rs"),
         MacroFixtureCase::from("scenario_missing_name_empty.rs"),
