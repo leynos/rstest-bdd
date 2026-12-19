@@ -10,8 +10,12 @@
 //! behaviour is covered by the sibling `artefacts` and `lifecycle` cases, which
 //! reach this encoding only through a written stamp.
 
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use super::file::matching_stamp_within;
 use super::{Fingerprint, Stamp, matching_stamp, parse, render, write_stamp};
 
 /// The fingerprint text the round-trip cases compare against.
@@ -164,6 +168,58 @@ fn a_stamp_reached_through_an_outward_link_matches() {
         vec![vec!["liba.rlib".to_owned()]],
         "the linked stamp must contribute its recorded names"
     );
+}
+
+/// An outward stamp link is resolved from the directory handle that was opened.
+///
+/// After the preparation directory is renamed and replaced, the opened
+/// capability still names the listed tree. Resolving its outward link from
+/// that handle must read the listed stamp; reopening the logical path would
+/// read the replacement's matching stamp and admit a tree it never examined.
+#[cfg(unix)]
+#[test]
+fn an_outward_stamp_link_is_resolved_from_the_opened_directory() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let preparation = root.path().join("preparation");
+    let shared = root.path().join("shared");
+    std::fs::create_dir_all(&preparation)?;
+    std::fs::create_dir_all(&shared)?;
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let stamp_name = ".unit.rstest-bdd-prepared";
+    write_stamp(
+        &shared.join("stamp"),
+        &render(&fingerprint, &[vec!["lib-original".to_owned()]]),
+    )?;
+    std::os::unix::fs::symlink("../shared/stamp", preparation.join(stamp_name))?;
+    let directory = super::super::authority::open_dir(&preparation)?;
+
+    let moved = root.path().join("moved-preparation");
+    std::fs::rename(&preparation, &moved)?;
+    std::fs::create_dir_all(&preparation)?;
+    let replacement_shared = root.path().join("shared-replacement");
+    std::fs::create_dir_all(&replacement_shared)?;
+    write_stamp(
+        &replacement_shared.join("stamp"),
+        &render(&fingerprint, &[vec!["lib-replacement".to_owned()]]),
+    )?;
+    std::os::unix::fs::symlink("../shared-replacement/stamp", preparation.join(stamp_name))?;
+
+    let found = matching_stamp_within(&directory, OsStr::new(stamp_name), &fingerprint)?
+        .expect("the listed outward stamp must match");
+
+    assert_eq!(
+        found.recorded,
+        vec![vec!["lib-original".to_owned()]],
+        "the opened directory's outward link must resolve to the listed tree"
+    );
+    let replacement = matching_stamp(&preparation.join(stamp_name), &fingerprint)?
+        .expect("the replacement outward stamp must be readable for the control");
+    assert_eq!(
+        replacement.recorded,
+        vec![vec!["lib-replacement".to_owned()]],
+        "the replacement path must name a different tree, proving the setup exposes a reopen"
+    );
+    Ok(())
 }
 
 /// Writing a stamp creates the directory chain that will hold it.

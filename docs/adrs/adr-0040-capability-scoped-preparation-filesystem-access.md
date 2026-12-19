@@ -44,14 +44,23 @@ are kept without giving every caller ambient access.
 
 - The capability root for the stamp is `Preparation::directory`. Reading,
   writing and removal open one `Dir` on it and name the stamp below it. The
-  write walks the path's components beneath the volume capability, opening each
-  directory that exists and creating each one that does not. `.` and `..` are
-  applied in order, so `missing/../stamp` creates `missing` before it steps to
-  the parent, exactly as `std::fs::create_dir_all` does. A symlinked component
-  is followed to the directory it names with the operating system's rules, and
-  a following `..` steps from that target rather than from the link's lexical
-  spelling. No ambient `create_dir_all` names the full path, and a file in the
-  way is `NotADirectory`.
+  write walks the path's components beneath the volume capability, holding a
+  capability on the directory reached so far: each existing component is
+  entered through that handle, each missing one is created through it, and `.`
+  and `..` are applied in order so `missing/../stamp` creates `missing` before
+  `..` opens the parent through the handle, exactly as
+  `std::fs::create_dir_all` does. A symlinked component is read through the
+  held handle and resolved from that handle by the shared
+  `preparation::link_target` resolver; a following `..` opens the parent of the
+  directory the link's target names. Renaming or replacing the logical path
+  therefore cannot redirect creation. No ambient `create_dir_all` names the
+  full path, and a file in the way is `NotADirectory`.
+- The stamp read also binds an outward link to the opened directory. When the
+  capability on the stamp directory refuses to follow the stamp link, the read
+  obtains the target text through that handle and resolves it with
+  `preparation::link_target`; a directory renamed and replaced after opening
+  cannot substitute another tree's stamp. An entry that is not a link keeps its
+  original permission refusal.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
   so the recorded names and the existing tests are unchanged. The profile
@@ -188,11 +197,19 @@ are kept without giving every caller ambient access.
   sees it, so `file/.` is accepted and hashed as the baseline's
   `std::fs::symlink_metadata` hashed it. A directory spelled either way hashes
   the same as its plain spelling.
-- The stamp read falls back to resolving the link at the authority boundary
-  when the stamp directory's capability refuses an outward target. The previous
-  `std::fs::read_to_string` followed such a link, and admission has to keep the
-  same answer; a genuine permission fault fails again at the fallback rather
-  than becoming a missing stamp.
+- The stamp read resolves an outward link from the capability on the stamp
+  directory rather than reopening the logical path: it reads the link target
+  through that handle and resolves it with `preparation::link_target`, so a
+  directory renamed and replaced after opening cannot substitute another tree's
+  stamp. The previous `std::fs::read_to_string` followed such a link, and
+  admission keeps the same answer; a genuine permission fault on an ordinary
+  entry returns the original refusal rather than becoming a missing stamp. The
+  Unix regression `an_outward_stamp_link_is_resolved_from_the_opened_directory`
+  moves and replaces the preparation directory after opening its handle and
+  checks the listed stamp is the one read.
+  `creation_follows_a_relative_link_from_the_opened_directory` and
+  `creation_ascends_from_the_opened_directory` pin the same binding for
+  stamp-directory creation.
 - `authority::metadata` answers for a filesystem root, which has no final
   component, by opening the root and asking it for `.`. The record-directory
   scan previously accepted such a path through `Path::is_dir`.

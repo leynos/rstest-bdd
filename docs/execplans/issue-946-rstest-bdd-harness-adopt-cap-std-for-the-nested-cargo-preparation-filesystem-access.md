@@ -478,6 +478,31 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
       harness library suite passed 408 tests, and a Windows cross-target check
       of the harness with `-D warnings` passed; the Windows-only tests compile
       there but do not execute on this Linux host.
+- [x] 2026-12-19: the round-19 assessment confirmed both round-18 repairs and
+      raised two capability-binding findings, both valid and repaired. (1)
+      `read_stamp_file` resolved an outward stamp link by reopening the logical
+      stamp path through `authority::read_to_string`; it now reads the target
+      through the opened stamp-directory handle and resolves it with
+      `preparation::link_target`, and an ordinary entry keeps its original
+      permission refusal. (2) Stamp-directory `Creation::follow` and
+      `Creation::ascend` reopened logical paths after earlier steps used a
+      capability; creation now follows a link from the held handle with the
+      shared resolver and ascends through `authority::open_parent_dir`, while
+      preserving ordered `..` semantics. Regressions open a directory handle,
+      rename and replace the logical directory, and check the listed tree is
+      the one read: `an_outward_stamp_link_is_resolved_from_the_opened_directory`,
+      `creation_follows_a_relative_link_from_the_opened_directory` and
+      `creation_ascends_from_the_opened_directory`. ADR 0040, the developers'
+      guide and this plan are reconciled. On the repaired tree (parent
+      `f9c07e796`), `make check-fmt`, `make markdownlint` (spelling included),
+      `make typecheck`, `make lint` (Clippy, rustdoc, Whitaker, Python and
+      script checks) and `make test DEEP_QUEUE_PREPARE=1` pass: 7 nested
+      fixture preparations, 3553 workspace tests, the doctests, the no-default
+      preparation and 1191-test leg, fixture-lockfile checks and 724 pytest
+      tests. The harness library suite passes 411 tests. The Windows
+      cross-target check with `-D warnings` passes after gating the Unix-only
+      test imports and helper for Windows; those `cfg` gates do not alter the
+      Linux compiled source.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -579,7 +604,12 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
 
 - The capability root for the stamp is `Preparation::directory`. Reading,
   writing and removal open one `Dir` on it (or on its parent, for creation) and
-  operate on the stamp's file name below it.
+  operate on the stamp's file name below it. Creation enters or creates each
+  component through the handle reached so far, ascends `..` through its parent,
+  and follows a link from that handle with `preparation::link_target`. The
+  stamp read resolves an outward link from the opened stamp-directory handle
+  with the same resolver, so renaming and replacing the logical path after
+  opening cannot redirect creation or substitute another tree's stamp.
 - The capability root for discovery is each caller-named artefact profile.
   The walk descends with `Dir::open_dir` on entries; `Layout` keeps logical
   (absolute) paths so the recorded names and the existing tests are unchanged.
@@ -609,15 +639,16 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
 
 The preparation module now reaches prepared trees only through
 `cap_std::fs::Dir` handles. The stamp is read, written and removed relative to
-`Preparation::directory`; discovery descends from one capability per profile;
-the input hash keeps one capability per directory. The `preparation/authority`
-module (the boundary file and its `resolver` child) is the only ambient
-boundary, and it re-anchors deliberately for the two operations the operating
-system defines: canonical resolution and following a link out of its directory.
-Public APIs, the stamp grammar and the fingerprint digest are unchanged. The
-admission and eviction decisions are unchanged; the earlier relative-outward
-record-link exception was removed once the shared handle-bound resolver could
-serve record inspection as well as input hashing.
+`Preparation::directory`, with creation and outward stamp links bound to the
+opened handle; discovery descends from one capability per profile; the input
+hash keeps one capability per directory. The `preparation/authority` module
+(the boundary file and its `resolver` child) is the only ambient boundary, and
+it re-anchors deliberately for the two operations the operating system defines:
+canonical resolution and following a link out of its directory. Public APIs,
+the stamp grammar and the fingerprint digest are unchanged. The admission and
+eviction decisions are unchanged; the earlier relative-outward record-link
+exception was removed once the shared handle-bound resolver could serve record
+inspection as well as input hashing.
 
 Evidence at revision `101b2e87`:
 

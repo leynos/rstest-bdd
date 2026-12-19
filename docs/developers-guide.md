@@ -3315,11 +3315,17 @@ and fingerprint-record inspection:
 Every other module names its work below a capability: the stamp is read,
 written and removed relative to `Preparation::directory`, the discovery walk
 descends with `Dir::open_dir` from the profile it was given, and the input hash
-holds one capability per directory it walks. New filesystem work in this module
-follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
-the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
-path is a file or a directory through `authority::is_dir` and
+holds one capability per directory it walks. Stamp-directory creation holds a
+capability on the directory reached so far: each component is entered or
+created through that handle, `..` opens the parent through it, and a symbolic
+link is read and resolved from it by `preparation::link_target`. The stamp read
+resolves an outward link the same way from the opened stamp-directory handle.
+Renaming and replacing the logical directory after opening therefore cannot
+redirect creation or substitute another tree's stamp. New filesystem work in
+this module follows the same rule rather than opening an ambient path directly.
+The compiler probe in `preparation/toolchain.rs` and its `selection.rs` child,
+and the working-directory check in `preparation/lifecycle/staged.rs`, ask
+whether a path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.
 

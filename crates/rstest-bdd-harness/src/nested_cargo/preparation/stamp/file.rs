@@ -6,12 +6,19 @@
 //! runners reach opposite conclusions from the same answer.
 
 use std::{
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
 };
 
+use cap_std::fs::Dir;
+
 use super::{
-    super::{Preparation, authority},
+    super::{
+        Preparation,
+        authority,
+        link_target::{self, Target},
+    },
     fingerprint::{Fingerprint, fingerprint_with},
     format::{PREPARED_FILE_SUFFIX, Stamp, parse},
 };
@@ -54,10 +61,7 @@ pub(in crate::nested_cargo::preparation) fn matching_stamp(
     stamp: &Path,
     fingerprint: &Fingerprint,
 ) -> io::Result<Option<Stamp>> {
-    match read_stamp_file(stamp)? {
-        StampFile::Absent => Ok(None),
-        StampFile::Read(text) => Ok(parse(&text, fingerprint)),
-    }
+    Ok(match_stamp(read_stamp_file(stamp)?, fingerprint))
 }
 
 /// What reading the stamp file found, before its text is compared.
@@ -86,23 +90,87 @@ fn read_stamp_file(stamp: &Path) -> io::Result<StampFile> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
         Err(error) => return Err(error),
     };
-    match directory.read_to_string(&name) {
+    read_stamp_within(&directory, &name)
+}
+
+/// Match a stamp read from an already-open directory.
+///
+/// Closing over the directory handle lets the regression (rename and replace
+/// the logical directory after opening) exercise the read without a race.
+#[cfg(all(test, unix))]
+pub(in crate::nested_cargo::preparation) fn matching_stamp_within(
+    directory: &Dir,
+    name: &OsStr,
+    fingerprint: &Fingerprint,
+) -> io::Result<Option<Stamp>> {
+    Ok(match_stamp(
+        read_stamp_within(directory, name)?,
+        fingerprint,
+    ))
+}
+
+/// Compare a read stamp file with `fingerprint`, treating absence as no match.
+fn match_stamp(file: StampFile, fingerprint: &Fingerprint) -> Option<Stamp> {
+    match file {
+        StampFile::Absent => None,
+        StampFile::Read(text) => parse(&text, fingerprint),
+    }
+}
+
+/// Read `name` below `directory` as a stamp.
+///
+/// The capability refuses a link whose target leaves `directory`.
+/// `fs::read_to_string` followed such a link, so admission keeps the answer a
+/// stamp reached that way produced. The link is read through `directory` and
+/// resolved from the same handle by the shared link-target resolver, so a
+/// renamed and replaced directory cannot substitute another tree's stamp.
+/// A genuine permission fault fails again there rather than becoming a missing
+/// stamp.
+///
+/// # Errors
+///
+/// Returns the read error when the entry exists but cannot be read. Absence of
+/// the file is reported as [`StampFile::Absent`].
+fn read_stamp_within(directory: &Dir, name: &OsStr) -> io::Result<StampFile> {
+    match directory.read_to_string(name) {
         Ok(text) => Ok(StampFile::Read(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
-        // The capability refuses a link whose target leaves the directory.
-        // `fs::read_to_string` followed such a link, so admission must keep
-        // the answer a stamp reached that way produced. `authority` resolves
-        // the link first, which is the boundary's documented expansion; a
-        // genuine permission fault fails again there rather than becoming a
-        // missing stamp.
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            match authority::read_to_string(stamp) {
-                Ok(text) => Ok(StampFile::Read(text)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
-                Err(error) => Err(error),
-            }
-        }
+        Err(error) if is_outward_refusal(&error) => read_outward_stamp(directory, name, error),
         Err(error) => Err(error),
+    }
+}
+
+/// Whether a capability refused to follow a link out of its directory.
+fn is_outward_refusal(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+    )
+}
+
+/// Read a stamp whose link target leaves `directory`.
+///
+/// The target text comes from `directory` itself. Resolving it from that
+/// handle keeps the answer bound to the listed tree; if the entry is not a
+/// link, the original refusal is returned unchanged.
+fn read_outward_stamp(directory: &Dir, name: &OsStr, refusal: io::Error) -> io::Result<StampFile> {
+    let target = match directory.read_link_contents(name) {
+        Ok(target) => target,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
+        Err(_) => return Err(refusal),
+    };
+    match read_link_target(directory, &target) {
+        Ok(found) => Ok(found),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
+        Err(error) => Err(error),
+    }
+}
+
+/// Read the file or directory a link target below `directory` names.
+fn read_link_target(directory: &Dir, target: &Path) -> io::Result<StampFile> {
+    match link_target::resolve(directory, target)? {
+        Target::Directory(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+        Target::Entry { parent, name } => parent.read_to_string(&name).map(StampFile::Read),
     }
 }
 
