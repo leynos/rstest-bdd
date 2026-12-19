@@ -390,3 +390,6 @@ fn an_empty_expansion_still_reports_an_unreadable_manifest() {
 
 #[path = "tests/rstest_dependency.rs"]
 mod rstest_dependency;
+
+#[path = "tests/failure_context_case_alignment.rs"]
+mod failure_context_case_alignment;

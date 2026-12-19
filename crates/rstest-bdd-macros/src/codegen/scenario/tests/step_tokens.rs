@@ -37,6 +37,21 @@ fn assert_tokens(actual: &TokenStream2, expected: &TokenStream2, context: &str) 
     );
 }
 
+/// Assert two token slices render to the same sequence.
+fn assert_same_tokens(actual: &[TokenStream2], expected: &[TokenStream2], context: &str) {
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "unexpected token count: {context}"
+    );
+    let actual_rendered: Vec<String> = actual.iter().map(TokenStream2::to_string).collect();
+    let expected_rendered: Vec<String> = expected.iter().map(TokenStream2::to_string).collect();
+    assert_eq!(
+        actual_rendered, expected_rendered,
+        "unexpected token sequence: {context}"
+    );
+}
+
 #[test]
 fn substituted_step_populates_value_docstring_and_table_tokens() {
     let step = step_with_content(
@@ -47,14 +62,25 @@ fn substituted_step_populates_value_docstring_and_table_tokens() {
     let headers = ExampleHeaders::new(vec!["count".to_owned(), "item".to_owned()]);
     let row = ExampleRow::new(vec!["5".to_owned(), "apples".to_owned()]);
 
-    let (keywords, values, docstrings, tables) = process_steps_substituted(&[step], &headers, &row);
+    let processed = process_steps_substituted(&[step], &headers, &row);
 
-    assert_eq!(keywords.len(), 1, "a one-step scenario yields one keyword");
-    let value = values.first().expect("one value token for one step");
-    let docstring = docstrings
+    assert_eq!(
+        processed.keyword_tokens.len(),
+        1,
+        "a one-step scenario yields one keyword"
+    );
+    let value = processed
+        .values
+        .first()
+        .expect("one value token for one step");
+    let docstring = processed
+        .docstrings
         .first()
         .expect("one docstring token for one step");
-    let table = tables.first().expect("one table token for one step");
+    let table = processed
+        .tables
+        .first()
+        .expect("one table token for one step");
     assert_tokens(
         value,
         &quote! { "I have 5 apples" },
@@ -82,59 +108,33 @@ fn placeholder_free_steps_share_tokens_across_both_processors() {
     let headers = ExampleHeaders::new(vec!["count".to_owned(), "item".to_owned()]);
     let row = ExampleRow::new(vec!["5".to_owned(), "apples".to_owned()]);
 
-    let (plain_keywords, plain_values, plain_docstrings, plain_tables) =
-        process_steps(std::slice::from_ref(&step));
-    let (sub_keywords, sub_values, sub_docstrings, sub_tables) =
-        process_steps_substituted(&[step], &headers, &row);
+    let plain = process_steps(std::slice::from_ref(&step));
+    let substituted = process_steps_substituted(&[step], &headers, &row);
 
     assert_eq!(
-        plain_keywords.len(),
-        sub_keywords.len(),
-        "both paths emit one keyword per step"
+        plain.keyword_tokens.len(),
+        1,
+        "a placeholder-free step yields one keyword token"
     );
-    assert_eq!(
-        plain_keywords
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_keywords
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its keyword through substitution"
+    assert_same_tokens(
+        &plain.keyword_tokens,
+        &substituted.keyword_tokens,
+        "a placeholder-free step keeps its keyword through substitution",
     );
-    assert_eq!(
-        plain_values
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_values
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its value tokens through substitution"
+    assert_same_tokens(
+        &plain.values,
+        &substituted.values,
+        "a placeholder-free step keeps its value tokens through substitution",
     );
-    assert_eq!(
-        plain_docstrings
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_docstrings
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its docstring tokens through substitution"
+    assert_same_tokens(
+        &plain.docstrings,
+        &substituted.docstrings,
+        "a placeholder-free step keeps its docstring tokens through substitution",
     );
-    assert_eq!(
-        plain_tables
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        sub_tables
-            .iter()
-            .map(TokenStream2::to_string)
-            .collect::<Vec<_>>(),
-        "a placeholder-free step keeps its table tokens through substitution"
+    assert_same_tokens(
+        &plain.tables,
+        &substituted.tables,
+        "a placeholder-free step keeps its table tokens through substitution",
     );
 }
 
@@ -159,8 +159,9 @@ fn undeclared_angle_bracket_text_survives_substitution() {
     let headers = ExampleHeaders::new(vec!["label".to_owned()]);
     let row = ExampleRow::new(vec!["apples".to_owned()]);
 
-    let (_keywords, values, docstrings, tables) =
-        process_steps_substituted(&[step], &headers, &row);
+    let processed = process_steps_substituted(&[step], &headers, &row);
+    let (values, docstrings, tables) =
+        (&processed.values, &processed.docstrings, &processed.tables);
 
     let value = values.first().expect("one value token for one step");
     assert_tokens(
@@ -190,10 +191,12 @@ fn repeated_references_substitute_each_occurrence() {
     let headers = ExampleHeaders::new(vec!["label".to_owned()]);
     let row = ExampleRow::new(vec!["x".to_owned()]);
 
-    let (_keywords, values, _docstrings, _tables) =
-        process_steps_substituted(&[step], &headers, &row);
+    let processed = process_steps_substituted(&[step], &headers, &row);
 
-    let value = values.first().expect("one value token for one step");
+    let value = processed
+        .values
+        .first()
+        .expect("one value token for one step");
     assert_tokens(
         value,
         &quote! { "x and <message>x" },
@@ -207,13 +210,64 @@ fn substituted_values_are_never_rescanned() {
     let headers = ExampleHeaders::new(vec!["first".to_owned(), "second".to_owned()]);
     let row = ExampleRow::new(vec!["<second>".to_owned(), "x".to_owned()]);
 
-    let (_keywords, values, _docstrings, _tables) =
-        process_steps_substituted(&[step], &headers, &row);
+    let processed = process_steps_substituted(&[step], &headers, &row);
 
-    let value = values.first().expect("one value token for one step");
+    let value = processed
+        .values
+        .first()
+        .expect("one value token for one step");
     assert_tokens(
         value,
         &quote! { "<second> x" },
         "a value that looks like a later reference stays verbatim",
+    );
+}
+
+#[test]
+fn diagnostic_sources_carry_authored_keywords_and_substituted_text() {
+    let mut first = step_with_content("I have <count> items", None, None);
+    first.source = crate::parsing::feature::StepSource {
+        keyword: "And".to_owned(),
+        line: Some(7),
+    };
+    let mut second = step_with_content("I have <count> apples", None, None);
+    second.source = crate::parsing::feature::StepSource {
+        keyword: "*".to_owned(),
+        line: Some(8),
+    };
+    let headers = ExampleHeaders::new(vec!["count".to_owned()]);
+    let row = ExampleRow::new(vec!["5".to_owned()]);
+
+    let processed = process_steps_substituted(&[first, second], &headers, &row);
+
+    let mut rendered = processed.step_sources.iter().map(TokenStream2::to_string);
+    assert_eq!(
+        rendered.next().as_deref(),
+        Some("(\"And\" , \"I have 5 items\")"),
+        "the first source pair must keep the authored keyword and executed text",
+    );
+    assert_eq!(
+        rendered.next().as_deref(),
+        Some("(\"*\" , \"I have 5 apples\")"),
+        "the second source pair must keep the authored keyword and executed text",
+    );
+    assert_eq!(
+        rendered.next(),
+        None,
+        "every step must produce exactly one source pair",
+    );
+}
+
+#[test]
+fn diagnostic_sources_fall_back_to_the_semantic_keyword_for_synthetic_steps() {
+    let step = step_with_content("a synthetic step", None, None);
+
+    let processed = process_steps(&[step]);
+
+    let rendered = processed.step_sources.first().map(TokenStream2::to_string);
+    assert_eq!(
+        rendered.as_deref(),
+        Some("(\"Given\" , \"a synthetic step\")"),
+        "a step without authored source data must still name its semantic keyword",
     );
 }

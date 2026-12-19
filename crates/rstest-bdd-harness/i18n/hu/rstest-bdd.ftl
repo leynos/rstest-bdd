@@ -31,3 +31,9 @@ execution-error-missing-fixtures = A(z) „{ $step_pattern }” lépés ({ $step
    *[no] {""}
 } (funkció: { $feature_path }, forgatókönyv: { $scenario_name })
 execution-error-handler-failed = A(z) { $index } indexű lépés sikertelen: { $keyword } { $text } - { $error } (funkció: { $feature_path }, forgatókönyv: { $scenario_name })
+
+failure-context-at = itt: { $location }
+failure-context-rule = szabály: { $rule }
+failure-context-scenario = forgatókönyv: { $scenario }
+failure-context-example = példa: { $example }
+failure-context-step = lépés: { $keyword } { $step }

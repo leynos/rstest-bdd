@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Το βήμα «{ $step_pattern }» (ορισ
    *[no] {""}
 } (feature: { $feature_path }, σενάριο: { $scenario_name })
 execution-error-handler-failed = Το βήμα απέτυχε στον δείκτη { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, σενάριο: { $scenario_name })
+
+failure-context-at = στο { $location }
+failure-context-rule = κανόνας: { $rule }
+failure-context-scenario = σενάριο: { $scenario }
+failure-context-example = παράδειγμα: { $example }
+failure-context-step = βήμα: { $keyword } { $step }

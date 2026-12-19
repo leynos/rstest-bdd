@@ -44,6 +44,7 @@ impl OutlineFixture {
             block: &self.block,
             feature_path: case.feature_path,
             scenario_name: case.scenario_name,
+            rule_name: None,
             step_lines: vec![Some(case.line); case.steps.len()],
             steps: case.steps,
             examples: Some(case.examples),

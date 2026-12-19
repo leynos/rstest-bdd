@@ -91,15 +91,9 @@ where
             ContextIterators::new(ctx.prelude, ctx.inserts, ctx.postlude),
         )
     } else {
-        let (keyword_tokens, values, docstrings, tables) = process_steps(&config.steps);
+        let processed_steps = process_steps(&config.steps);
         let test_config = TestTokensConfig {
-            processed_steps: ProcessedSteps {
-                keyword_tokens,
-                values,
-                docstrings,
-                tables,
-                step_lines,
-            },
+            processed_steps: ProcessedSteps::from_tokens(processed_steps, step_lines),
             metadata,
         };
         generate_test_tokens(

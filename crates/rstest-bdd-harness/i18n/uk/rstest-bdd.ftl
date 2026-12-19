@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Крок « { $step_pattern } » (визна�
    *[no] {""}
 } (feature: { $feature_path }, сценарій: { $scenario_name })
 execution-error-handler-failed = Крок завершився помилкою за індексом { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, сценарій: { $scenario_name })
+
+failure-context-at = у { $location }
+failure-context-rule = правило: { $rule }
+failure-context-scenario = сценарій: { $scenario }
+failure-context-example = приклад: { $example }
+failure-context-step = крок: { $keyword } { $step }

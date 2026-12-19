@@ -281,7 +281,7 @@ pub(super) fn generate_scenario_test(
     let fn_ident = resolve_test_ident(ctx, &data, used_names, reserved_name);
     let ScenarioData {
         name,
-        rule_name: _,
+        rule_name,
         steps,
         step_lines,
         examples,
@@ -322,6 +322,7 @@ pub(super) fn generate_scenario_test(
         block: &block,
         feature_path: FeaturePath::new(feature_path),
         scenario_name: ScenarioName::new(name),
+        rule_name: rule_name.as_deref(),
         steps,
         step_lines,
         examples,

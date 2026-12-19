@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Generated scenario tests now append a localized source block to deferred
+  non-skip step-failure panics. After the existing `ExecutionError` prefix, the
+  panic names the failing step's `at <feature path>:<line>`, the owning `rule:`
+  when present, the `scenario:`, the `example:` header and value pairs for an
+  outline row, and the `step:` keyword as written and executed text. The block
+  is rendered only on failure, through the shared Fluent catalogue, and is
+  available for handler panics, returned errors, missing steps, backgrounds and
+  outlines. Skip and `fail_on_skipped` panics keep their existing suffix, and
+  `ExecutionError` is unchanged. See issue 934.
+
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`
   and `@v1.2` parse instead of failing to compile.

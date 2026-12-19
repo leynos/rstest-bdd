@@ -85,6 +85,35 @@ pub(crate) struct ExampleTable {
 /// A fully blank row separates groups visually and generates no test case.
 fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
+/// Render one Examples row as diagnostic `header = "value"` pairs.
+///
+/// Pairs follow header order. Headers keep their written spelling with control
+/// characters escaped, and values are quoted and escaped with Rust's string
+/// debug formatting, so embedded quotes, backslashes, and control characters in
+/// either column cannot break the single-line failure context.
+pub(crate) fn format_example_pairs(headers: &[String], cells: &[String]) -> String {
+    // Ordinary header text stays verbatim, including quotes and backslashes,
+    // while control characters become escape sequences so a decoded Gherkin
+    // cell such as `note\nkind` cannot split the diagnostic line.
+    let escape_header_controls = |header: &str| -> String {
+        let mut escaped = String::with_capacity(header.len());
+        for character in header.chars() {
+            if character.is_control() {
+                escaped.extend(character.escape_default());
+            } else {
+                escaped.push(character);
+            }
+        }
+        escaped
+    };
+    headers
+        .iter()
+        .zip(cells)
+        .map(|(header, value)| format!("{} = {value:?}", escape_header_controls(header)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl ExampleTable {
     /// Keep only the rows whose tags satisfy `keep`.
     ///
@@ -244,3 +273,11 @@ pub(crate) fn extract_examples(
 #[cfg(test)]
 #[path = "examples/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "examples/example_pairs_properties.rs"]
+mod example_pairs_properties;
+
+#[cfg(test)]
+#[path = "examples/row_alignment_properties.rs"]
+mod row_alignment_properties;

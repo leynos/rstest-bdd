@@ -8,12 +8,18 @@
 //! - [`outline`]: Outline step executor loop generators (scenario outlines)
 //! - [`scenario`]: Scenario-level generators (guard, skip handler)
 
+mod failure_context;
 mod outline;
 mod scenario;
 mod step;
 mod step_loop;
 
-pub(super) use outline::{generate_outline_steps_declaration, generate_step_executor_loop_outline};
+pub(super) use failure_context::{FailureContextSpec, example_argument, generate_failure_context};
+pub(super) use outline::{
+    OutlineStepData,
+    generate_outline_steps_declaration,
+    generate_step_executor_loop_outline,
+};
 pub(super) use scenario::{
     PassRecording,
     generate_scenario_guard,

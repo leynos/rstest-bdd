@@ -2,6 +2,8 @@
 
 #[path = "missing_examples_tests.rs"]
 mod missing_examples_tests;
+#[path = "source_context_tests.rs"]
+mod source_context_tests;
 #[path = "step_extraction_tests.rs"]
 mod step_extraction_tests;
 #[path = "support.rs"]
@@ -194,6 +196,7 @@ Scenario: demo
 fn parsed_step_equality_ignores_span() {
     let a = ParsedStep {
         keyword: crate::StepKeyword::Given,
+        source: crate::parsing::feature::StepSource::default(),
         text: "step".into(),
         docstring: None,
         table: None,
