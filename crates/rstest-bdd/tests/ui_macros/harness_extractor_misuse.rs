@@ -2,7 +2,7 @@
 //!
 //! Each step expresses one rejected combination from D5, D15, or D18.
 
-#![allow(dead_code)]
+// `Ctx` is constructed in `main`, so no dead-code allowance is needed.
 
 use rstest_bdd::{Harness, HarnessMut};
 use rstest_bdd_macros::{given, when};
@@ -43,4 +43,4 @@ fn unsized_context(cx: Harness<str>) { let _ = cx; }
 #[given("a wildcard ordinary fixture keeps today's error")]
 fn wildcard_ordinary(_: Ctx) {}
 
-fn main() {}
+fn main() { let _ = Ctx; }

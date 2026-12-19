@@ -64,6 +64,11 @@ fn workspace_root() -> String {
     "target/t/tests/trybuild/x.feature",
     "$WORKSPACE/target/tests/trybuild/x.feature"
 )]
+#[case::target_spelling_overlaps_staging_path(
+    "target/tests",
+    "$WORKSPACE/target/tests/tests/trybuild/x.feature",
+    "$WORKSPACE/target/tests/trybuild/x.feature"
+)]
 fn a_target_directory_folds_to_one_token(
     #[case] target_dir: &str,
     #[case] seen: &str,
@@ -102,17 +107,27 @@ fn an_absolute_root_directory_folds_to_one_token() {
 }
 
 /// Normalized text is unchanged by a second pass.
-#[test]
-fn folding_is_idempotent() {
-    let seen = "$WORKSPACE/target/llvm-cov-target/tests/trybuild";
-    let once = normalize_dir_spelling(NormalizerInput::from(seen), "target/llvm-cov-target");
+#[rstest::rstest]
+#[case(
+    "target/llvm-cov-target",
+    "$WORKSPACE/target/llvm-cov-target/tests/trybuild",
+    "$WORKSPACE/target/tests/trybuild"
+)]
+#[case(
+    "target/tests",
+    "$WORKSPACE/target/tests/tests/trybuild/x.feature",
+    "$WORKSPACE/target/tests/trybuild/x.feature"
+)]
+fn folding_is_idempotent(#[case] target_dir: &str, #[case] seen: &str, #[case] expected: &str) {
+    let once = normalize_dir_spelling(NormalizerInput::from(seen), target_dir);
     assert_eq!(
-        normalize_dir_spelling(
-            NormalizerInput::from(once.as_str()),
-            "target/llvm-cov-target"
-        ),
-        once,
-        "a second pass must not change normalized text",
+        once, expected,
+        "the first pass must fold `{seen}` for `{target_dir}`",
+    );
+    assert_eq!(
+        normalize_dir_spelling(NormalizerInput::from(once.as_str()), target_dir),
+        expected,
+        "a second pass must not change normalized text for `{target_dir}`",
     );
 }
 

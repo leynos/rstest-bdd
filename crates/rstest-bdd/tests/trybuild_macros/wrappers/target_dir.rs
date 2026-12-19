@@ -14,6 +14,12 @@ use super::NormalizerInput;
 /// The shared token every run-specific target-directory spelling folds to.
 const TARGET_TOKEN: &str = "$WORKSPACE/target";
 
+/// The canonical staging root an already-normalized diagnostic names.
+const STAGING_TOKEN: &str = "$WORKSPACE/target/tests/trybuild";
+
+/// The workspace root prefix trybuild renders fixture paths under.
+const WORKSPACE_PREFIX: &str = "$WORKSPACE/";
+
 /// Fold the injected target-directory value into `input`'s fixture paths.
 ///
 /// `target_dir` is the environment value the test composition boundary read
@@ -33,56 +39,61 @@ pub(crate) fn normalize_target_dir(
         )
 }
 
-/// Fold each `$WORKSPACE/<run>` whose run names a target directory.
+/// Fold each `$WORKSPACE/<run>` staging run whose run names a target directory.
 ///
 /// Trybuild's own staging tree is `<target directory>/tests/trybuild`, so a
-/// run that names a target directory and then a `tests` segment has
-/// everything up to that segment folded to the token:
+/// run that names a target directory and then an adjacent `tests/trybuild`
+/// pair has everything up to that pair folded to the token:
 /// `$WORKSPACE/target/llvm-cov-target/tests/trybuild/x` becomes
 /// `$WORKSPACE/target/tests/trybuild/x`. A run with no such boundary is left
 /// alone, so ordinary `$WORKSPACE/...` paths keep their spelling.
 fn collapse_workspace_targets(text: NormalizerInput<'_>) -> String {
-    const PREFIX: &str = "$WORKSPACE/";
     let text = text.as_ref();
     let mut folded = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find(PREFIX) {
+    while let Some(start) = rest.find(WORKSPACE_PREFIX) {
         let (before, from_prefix) = rest.split_at(start);
         folded.push_str(before);
-        let Some(after) = from_prefix.strip_prefix(PREFIX) else {
+        let Some(after) = from_prefix.strip_prefix(WORKSPACE_PREFIX) else {
             break;
         };
-        let end = after
-            .find(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'' | ')' | ']' | '}'))
-            .unwrap_or(after.len());
-        let Some(run) = after.get(..end) else {
+        let Some((run, tail_after)) = split_workspace_run(after) else {
             break;
         };
-        let Some(tail_after) = after.get(end..) else {
-            break;
-        };
-        let mut segments = run.split('/');
-        let target = segments.position(|segment| segment.contains("target"));
-        let tests = target.and_then(|_| {
-            let mut rest = run.split('/');
-            rest.position(|segment| segment == "tests")
-        });
-        match (target, tests) {
-            (Some(_), Some(tests)) if tests > 0 => {
-                folded.push_str(TARGET_TOKEN);
-                let tail: Vec<&str> = run.split('/').skip(tests).collect();
-                folded.push('/');
-                folded.push_str(&tail.join("/"));
-            }
-            _ => {
-                folded.push_str(PREFIX);
-                folded.push_str(run);
-            }
-        }
+        folded.push_str(&fold_workspace_run(run));
         rest = tail_after;
     }
     folded.push_str(rest);
     folded
+}
+
+/// Split the path run after `$WORKSPACE/` from the text following it.
+fn split_workspace_run(after: &str) -> Option<(&str, &str)> {
+    let end = after
+        .find(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'' | ')' | ']' | '}'))
+        .unwrap_or(after.len());
+    after.split_at_checked(end)
+}
+
+/// Fold one `$WORKSPACE/` run when it carries the `tests/trybuild` suffix.
+fn fold_workspace_run(run: &str) -> String {
+    let segments: Vec<&str> = run.split('/').collect();
+    let boundary = segments
+        .windows(2)
+        .position(|pair| pair.first() == Some(&"tests") && pair.get(1) == Some(&"trybuild"))
+        .filter(|&boundary| {
+            boundary > 0
+                && segments
+                    .iter()
+                    .take(boundary)
+                    .any(|segment| segment.contains("target"))
+        });
+    boundary
+        .and_then(|boundary| segments.get(boundary..))
+        .map_or_else(
+            || format!("{WORKSPACE_PREFIX}{run}"),
+            |tail| format!("{TARGET_TOKEN}/{}", tail.join("/")),
+        )
 }
 
 /// Rewrite a target directory to the shared `$WORKSPACE/target` token.
@@ -98,19 +109,27 @@ fn collapse_workspace_targets(text: NormalizerInput<'_>) -> String {
 /// - a value that is not under it still appears verbatim.
 ///
 /// The staging tree is folded by shape first. The derived spellings are then
-/// replaced longest-first through a sentinel, so no candidate can match text
-/// another produced and a second pass is a no-op.
+/// replaced longest-first through a sentinel. The canonical staging root is
+/// masked before any candidate, so a spelling such as `target/tests` cannot
+/// consume the `tests` component of an already-normalized staging path and a
+/// second pass is a no-op; the bare `$WORKSPACE/target` token is masked before
+/// single-segment spellings so a bare `target` cannot double its prefix.
 pub(crate) fn normalize_dir_spelling(input: NormalizerInput<'_>, target_dir: &str) -> String {
     const SENTINEL: char = '\u{0}';
+    const STAGING_SENTINEL: char = '\u{1}';
     let mut candidates = directory_spellings(target_dir);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
     let mut rewritten = collapse_workspace_targets(input);
     let mask = SENTINEL.to_string();
-    // Fold every multi-segment spelling first. A bare `target` spelling (from
-    // `CARGO_TARGET_DIR=./target`) would otherwise match the `target` inside
-    // the shared `$WORKSPACE/target` token and double its `$WORKSPACE` prefix,
-    // so mask the token before applying the single-segment spellings and
-    // restore it afterwards.
+    // Mask the canonical staging root before any candidate. A spelling that
+    // extends the shared token, such as `$WORKSPACE/target/tests`, would
+    // otherwise match the `tests` component of an already-normalized staging
+    // path and remove it on a second pass.
+    rewritten = replace_path_components(
+        NormalizerInput::from(rewritten.as_str()),
+        NormalizerInput::from(STAGING_TOKEN),
+        &STAGING_SENTINEL.to_string(),
+    );
     let split = candidates
         .iter()
         .position(|candidate| !candidate.contains('/'))
@@ -123,6 +142,10 @@ pub(crate) fn normalize_dir_spelling(input: NormalizerInput<'_>, target_dir: &st
             &mask,
         );
     }
+    // A bare `target` spelling (from `CARGO_TARGET_DIR=./target`) would match
+    // the `target` inside the shared `$WORKSPACE/target` token and double its
+    // `$WORKSPACE` prefix, so mask the token before the single-segment
+    // spellings and restore it afterwards.
     rewritten = replace_path_components(
         NormalizerInput::from(rewritten.as_str()),
         NormalizerInput::from(TARGET_TOKEN),
@@ -135,7 +158,9 @@ pub(crate) fn normalize_dir_spelling(input: NormalizerInput<'_>, target_dir: &st
             &mask,
         );
     }
-    rewritten.replace(SENTINEL, TARGET_TOKEN)
+    rewritten
+        .replace(SENTINEL, TARGET_TOKEN)
+        .replace(STAGING_SENTINEL, STAGING_TOKEN)
 }
 
 /// Replace `candidate` only where it occupies complete path components.
