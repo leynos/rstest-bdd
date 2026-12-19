@@ -6,6 +6,12 @@ Accepted (2026-12-08): `Harness<T>` and `HarnessMut<T>` name the harness
 context in a step parameter's type, and a verified kernel rejects
 harness-borrow conflicts at compile time.
 
+Amended (2026-12-19): an owned foreign lookalike type ending in `Harness` or
+`HarnessMut` is claimed by the extractor stage even with a reserved-key
+spelling; the reference forms keep the legacy meaning (D35) and the owned
+migration uses a non-extractor-shaped alias (D40). See
+[Amendments](#amendments).
+
 ## Date
 
 2026-12-08.
@@ -190,3 +196,23 @@ the proof.
 - ADR-0029: scenario-level harness and policy diagnostics.
 - ExecPlan `docs/execplans/12-2-1-typed-harness-extractor-steps-annotations.md`.
 - `docs/rstest-bdd-design.md` §2.7.6.5.
+
+## Amendments
+
+### 2026-12-19: owned lookalike compatibility boundary (D40)
+
+The Consequences section above says the marker and the two legacy spellings
+keep compiling and keep their meaning. That promise is preserved for reference
+types, where reserved-key spellings defer to the legacy classifiers (D35), and
+for ordinary owned types. It has one recorded exception: because recognition is
+syntactic, an owned foreign type whose final path segment is `Harness` or
+`HarnessMut` is claimed by the extractor stage even when written with
+`#[harness_context]`, `#[from(rstest_bdd_harness_context)]`, or the reserved
+parameter name. The two attribute spellings report the extractor-combination
+diagnostics, and the parameter-named spelling is an extractor request that
+fails the sealed `HarnessView` bound for a foreign type. The migration is to
+alias the foreign type so its final segment is not `Harness` or `HarnessMut`,
+or to use a `Harness`/`HarnessMut` view; a bare `#[from]` or
+`#[from(fixture_name)]` opt-out remains available for an ordinary fixture. The
+decision is recorded in the ExecPlan as D40 and documented in the v0.7.0
+migration guide.

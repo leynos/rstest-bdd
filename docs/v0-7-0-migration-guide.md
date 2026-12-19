@@ -573,7 +573,9 @@ a shared borrow; `HarnessMut<'_, Ctx>` requests an exclusive one. The request
 is now visible in the parameter's type instead of an attribute or a reserved
 name. This is optional for existing code: the `#[harness_context]` marker, the
 parameter named `rstest_bdd_harness_context`, and
-`#[from(rstest_bdd_harness_context)]` keep compiling and keep their meaning.
+`#[from(rstest_bdd_harness_context)]` keep compiling and keep their meaning on
+references and ordinary types, with one boundary for owned lookalike types
+described below.
 
 | Before                                             | After                         | Borrow    |
 | -------------------------------------------------- | ----------------------------- | --------- |
@@ -593,6 +595,21 @@ sees tokens rather than resolved types. An alias such as
 `use rstest_bdd::Harness as Cx` are not recognized; write the extractor's own
 path. To keep an ordinary fixture whose type is genuinely named `Harness` or
 `HarnessMut`, opt out with a bare `#[from]` or `#[from(fixture_name)]`.
+
+The boundary concerns owned parameters whose type has an extractor-shaped final
+segment. Because recognition is syntactic, an owned `app::Harness<u32>` (and
+similarly `app::HarnessMut<u32>`) is handled as an extractor even when it
+carries `#[harness_context]` or `#[from(rstest_bdd_harness_context)]`, or is
+named `rstest_bdd_harness_context`. Those attribute spellings report the
+extractor-combination diagnostics, and the parameter-named spelling is an
+extractor request that fails the sealed `HarnessView` bound for a foreign type.
+A reference form, such as `#[harness_context] cx: &app::Harness<u32>`, still
+defers to the legacy classifier. To migrate an owned lookalike, alias the type
+so its final segment is not `Harness` or `HarnessMut` (for example
+`type AppHarness = app::Harness<u32>;`), or use
+`rstest_bdd::Harness<'_, app::Harness<u32>>` for a shared view. If the type is
+an ordinary fixture rather than the harness context, a bare `#[from]` or
+`#[from(fixture_name)]` opt-out still works.
 
 Write the elided form `Harness<Ctx>` and let the macro insert `'_`; an explicit
 named outer lifetime is kept as written. The context type must be sized and
@@ -720,6 +737,10 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   they do not require `mut` or a type annotation.
 - [ ] Opt out with `#[from]` or `#[from(name)]` for an ordinary fixture whose
   type is genuinely named `Harness` or `HarnessMut`.
+- [ ] If an owned harness-context parameter's foreign type ends in `Harness` or
+  `HarnessMut`, alias the type to a non-extractor-shaped final segment or
+  migrate to a `Harness`/`HarnessMut` view; reference legacy spellings keep
+  working.
 - [ ] Replace an alias or renamed import of `Harness`/`HarnessMut` with the
   extractor's own type path, or opt the parameter out.
 - [ ] Split any step that asked for two exclusive harness borrows, or an
@@ -774,7 +795,9 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
     step struct as before.
 - **Error:** `#[harness_context]` cannot be combined with a harness extractor
   parameter; the extractor type already requests the harness context.
-  - **Fix:** keep either the marker or the extractor type, not both.
+  - **Fix:** keep either the marker or the extractor type, not both. If the
+    type is an unrelated owned `Harness` or `HarnessMut`, alias it to a
+    non-extractor-shaped final segment or use a reference form.
 - **Error:** `#[datatable]` cannot be combined with a harness extractor
   parameter.
   - **Fix:** remove `#[datatable]`; an extractor parameter cannot also be the
@@ -782,6 +805,8 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 - **Error:** `#[from(rstest_bdd_harness_context)]` cannot be combined with a
   harness extractor parameter.
   - **Fix:** keep one spelling. The extractor already binds the reserved key.
+    For an unrelated owned `Harness` or `HarnessMut`, alias the type or opt an
+    ordinary fixture out with `#[from]` or `#[from(name)]`.
 - **Error:** a harness extractor is taken by reference; write `Harness<T>`
   rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than
   `&mut HarnessMut<T>`.

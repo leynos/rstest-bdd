@@ -100,9 +100,11 @@
   `rstest_bdd::prelude`. A step parameter typed `Harness<T>` or `HarnessMut<T>`
   requests the harness context without spelling the reserved fixture key; a bare
   `#[from]` or `#[from(other_name)]` opts out. The marker and the two legacy
-  spellings keep compiling unchanged, and `Harness::new` lets a unit test call
-  an extractor step directly. The extractor classifier runs before
-  `#[step_args]` and the placeholder short-circuit, admits `_` only for
+  spellings keep compiling unchanged, except that an owned foreign lookalike
+  type ending in `Harness` or `HarnessMut` is claimed by the extractor stage;
+  the v0.7.0 migration guide gives the alias migration. `Harness::new` lets a
+  unit test call an extractor step directly. The extractor classifier runs
+  before `#[step_args]` and the placeholder short-circuit, admits `_` only for
   extractor parameters, and inserts `'_` for an elided outer lifetime. Aliases
   and renamed imports are not recognized; targeted diagnostics cover every
   rejected attribute, reference, placeholder, reserved name, unsized context,
