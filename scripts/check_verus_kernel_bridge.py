@@ -87,6 +87,63 @@ def _kernel_declaration_path(
     return None
 
 
+def _require_proof_root(proof_root: Path) -> None:
+    """
+    Check that the proof root file exists.
+
+    Parameters
+    ----------
+    proof_root : Path
+        Candidate proof root.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root file is absent.
+    """
+    if not proof_root.is_file():
+        msg = f"proof root does not exist: {PROOF_ROOT}"
+        raise BridgeError(msg)
+
+
+def _single_kernel_declaration(active: str) -> str:
+    """
+    Return the declared path of the proof root's one kernel import.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free proof root text.
+
+    Returns
+    -------
+    str
+        The path declared by the kernel module's `#[path]` attribute.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the proof root lacks exactly one valid top-level kernel
+        declaration or its `#[path]` attribute is absent.
+    """
+    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
+    if not matches:
+        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    depths = brace_depths(active)
+    declared_paths = [
+        _kernel_declaration_path(active, match, depths) for match in matches
+    ]
+    if len(matches) > 1:
+        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
+        raise BridgeError(msg)
+    declared_path = declared_paths[0]
+    if declared_path is None:
+        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
+        raise BridgeError(msg)
+    return declared_path
+
+
 def proof_module_path(root: Path) -> Path:
     """
     Return the kernel file named by the proof root's `#[path]`.
@@ -105,33 +162,11 @@ def proof_module_path(root: Path) -> Path:
     -------
     Path
         Absolute path of the imported kernel file.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the proof root is missing, lacks one unconditional
-        top-level kernel module, or its `#[path]` attribute is absent.
     """
     proof_root = root / PROOF_ROOT
-    if not proof_root.is_file():
-        msg = f"proof root does not exist: {PROOF_ROOT}"
-        raise BridgeError(msg)
+    _require_proof_root(proof_root)
     active = strip_comments(proof_root.read_text(encoding="utf-8"))
-    matches = list(re.finditer(r"\bmod\s+kernel\s*;", active))
-    if not matches:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
-    depths = brace_depths(active)
-    declared_paths = [
-        _kernel_declaration_path(active, match, depths) for match in matches
-    ]
-    if len(matches) > 1:
-        msg = f"{PROOF_ROOT} has multiple kernel module declarations"
-        raise BridgeError(msg)
-    declared_path = declared_paths[0]
-    if declared_path is None:
-        msg = f"{PROOF_ROOT} does not import a module named kernel by #[path]"
-        raise BridgeError(msg)
+    declared_path = _single_kernel_declaration(active)
     return (proof_root.parent / declared_path).resolve()
 
 

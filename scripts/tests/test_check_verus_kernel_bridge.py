@@ -77,6 +77,33 @@ def write_tree(
     return kernel_path
 
 
+def _write_proof_import(tmp_path: Path, template: str) -> None:
+    """
+    Write a copied kernel and proof root using a templated import.
+
+    `@PRODUCTION@` and `@COPIED@` are replaced by the proof-relative paths of
+    the production and copied kernels.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Scratch repository root.
+    template : str
+        Proof root source using the placeholders above.
+    """
+    kernel_path = write_tree(tmp_path)
+    copy = tmp_path / "elsewhere/kernel.rs"
+    copy.parent.mkdir()
+    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
+    proof_root = tmp_path / "verus/harness_borrow/main.rs"
+    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
+    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
+    proof_root.write_text(
+        template.replace("@PRODUCTION@", production).replace("@COPIED@", copied),
+        encoding="utf-8",
+    )
+
+
 def test_matching_tree_passes(tmp_path: Path) -> None:
     """The fixture that mirrors the real declarations is accepted."""
     write_tree(tmp_path)
@@ -96,15 +123,9 @@ def test_missing_path_attribute_is_refused(tmp_path: Path) -> None:
 
 def test_renamed_path_is_refused(tmp_path: Path) -> None:
     """A `#[path]` naming a copy outside the production location is refused."""
-    write_tree(tmp_path)
-    copy = tmp_path / "elsewhere/kernel.rs"
-    copy.parent.mkdir()
-    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
-    proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    relative = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[path = "{relative}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    _write_proof_import(
+        tmp_path,
+        '#[path = "@COPIED@"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="expected"):
@@ -139,17 +160,10 @@ def test_missing_contract_attribute_is_refused(tmp_path: Path) -> None:
 
 def test_commented_import_does_not_shadow_the_active_copy(tmp_path: Path) -> None:
     """A commented production import cannot hide an active import of a copy."""
-    kernel_path = write_tree(tmp_path)
-    copy = tmp_path / "elsewhere/kernel.rs"
-    copy.parent.mkdir()
-    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
-    proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'/* #[path = "{production}"]\nmod kernel; */\n'
-        f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    _write_proof_import(
+        tmp_path,
+        '/* #[path = "@PRODUCTION@"]\nmod kernel; */\n'
+        '#[path = "@COPIED@"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="expected"):
@@ -184,17 +198,10 @@ def test_tautological_postcondition_is_refused(tmp_path: Path) -> None:
 
 def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
     """A disabled production import cannot hide an active copied kernel."""
-    kernel_path = write_tree(tmp_path)
-    copy = tmp_path / "elsewhere/kernel.rs"
-    copy.parent.mkdir()
-    copy.write_text((tmp_path / KERNEL).read_text(encoding="utf-8"), encoding="utf-8")
-    proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    copied = copy.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[cfg(any())]\n#[path = "{production}"]\nmod kernel;\n'
-        f'#[path = "{copied}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    _write_proof_import(
+        tmp_path,
+        '#[cfg(any())]\n#[path = "@PRODUCTION@"]\nmod kernel;\n'
+        '#[path = "@COPIED@"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="conditionally"):
@@ -203,13 +210,10 @@ def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
 
 def test_multiple_kernel_imports_are_refused(tmp_path: Path) -> None:
     """Two unconditional kernel imports leave the proof target ambiguous."""
-    kernel_path = write_tree(tmp_path)
-    proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'#[path = "{production}"]\nmod kernel;\n'
-        f'#[path = "{production}"]\nmod kernel;\n\nfn main() {{}}\n',
-        encoding="utf-8",
+    _write_proof_import(
+        tmp_path,
+        '#[path = "@PRODUCTION@"]\nmod kernel;\n'
+        '#[path = "@PRODUCTION@"]\nmod kernel;\n\nfn main() {}\n',
     )
 
     with pytest.raises(BridgeError, match="multiple kernel module declarations"):
@@ -218,13 +222,10 @@ def test_multiple_kernel_imports_are_refused(tmp_path: Path) -> None:
 
 def test_nested_kernel_import_is_refused(tmp_path: Path) -> None:
     """A kernel import inside a nested scope is not the proof root import."""
-    kernel_path = write_tree(tmp_path)
-    proof_root = tmp_path / "verus/harness_borrow/main.rs"
-    production = kernel_path.relative_to(proof_root.parent, walk_up=True).as_posix()
-    proof_root.write_text(
-        f'mod wrapper {{\n    #[path = "{production}"]\n    mod kernel;\n}}\n'
+    _write_proof_import(
+        tmp_path,
+        'mod wrapper {\n    #[path = "@PRODUCTION@"]\n    mod kernel;\n}\n'
         "fn main() {}\n",
-        encoding="utf-8",
     )
 
     with pytest.raises(BridgeError, match="nested scope"):
