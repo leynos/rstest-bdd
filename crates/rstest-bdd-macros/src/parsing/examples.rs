@@ -85,24 +85,6 @@ pub(crate) struct ExampleTable {
 /// A fully blank row separates groups visually and generates no test case.
 fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
-/// Escape control characters in an Examples header without quoting it.
-///
-/// Ordinary header text keeps its written spelling, including any quotes or
-/// backslashes, so `plan = "pro"` stays readable. Control characters are
-/// rendered as escape sequences so a header decoded from a Gherkin table cell
-/// (for example `note\nkind`) cannot split the failure-context line.
-fn escape_header_controls(header: &str) -> String {
-    let mut escaped = String::with_capacity(header.len());
-    for character in header.chars() {
-        if character.is_control() {
-            escaped.extend(character.escape_default());
-        } else {
-            escaped.push(character);
-        }
-    }
-    escaped
-}
-
 /// Render one Examples row as diagnostic `header = "value"` pairs.
 ///
 /// Pairs follow header order. Headers keep their written spelling with control
@@ -110,6 +92,20 @@ fn escape_header_controls(header: &str) -> String {
 /// debug formatting, so embedded quotes, backslashes, and control characters in
 /// either column cannot break the single-line failure context.
 pub(crate) fn format_example_pairs(headers: &[String], cells: &[String]) -> String {
+    // Ordinary header text stays verbatim, including quotes and backslashes,
+    // while control characters become escape sequences so a decoded Gherkin
+    // cell such as `note\nkind` cannot split the diagnostic line.
+    let escape_header_controls = |header: &str| -> String {
+        let mut escaped = String::with_capacity(header.len());
+        for character in header.chars() {
+            if character.is_control() {
+                escaped.extend(character.escape_default());
+            } else {
+                escaped.push(character);
+            }
+        }
+        escaped
+    };
     headers
         .iter()
         .zip(cells)
