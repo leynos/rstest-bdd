@@ -302,9 +302,9 @@ Gate evidence:
   parsing::examples`
   passed 24 tests, including the two escaped-header regressions and the
   header-control property test. Focused Clippy runs for `rstest-bdd-macros` and
-  `rstest-bdd` passed with `-D warnings`, and the strict trybuild suite passed
-  all 65 tests in 5025.02s, including the three new failure-context pass
-  fixtures.
+  `rstest-bdd` passed with `-D warnings`, and the strict trybuild suite on
+  `f2d6b82fb` passed all 65 tests in 5025.02s, including the three new
+  failure-context pass fixtures.
 - `make check-fmt` passed on the repair tree (173 files formatted, 200 Markdown
   files unchanged), `make markdownlint` passed with 0 errors across 199
   Markdown files, and `make lint` passed Clippy, rustdoc, the Whitaker Dylint
@@ -312,3 +312,10 @@ Gate evidence:
 - The post-ready repair changes macro diagnostic formatting, tests, fixtures,
   and documentation only; the full workspace suite for its head runs in hosted
   CI rather than being rerun locally under the shared compile-admission queue.
+- CodeScene flagged String Heavy Function Arguments in `examples.rs` on the
+  first repair head `f2d6b82fb`; keeping the header escaper as a local closure
+  inside `format_example_pairs` restored the module score from 9.68 to 10.00,
+  and `cs delta` reported the issue fixed. On the final head `d3052fd15`, the
+  focused Examples tests (24 passed), Clippy for `rstest-bdd-macros`, and
+  `make check-fmt` passed; hosted CI runs the full suite and strict trybuild on
+  that head.
