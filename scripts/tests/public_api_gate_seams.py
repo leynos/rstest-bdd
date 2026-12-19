@@ -46,7 +46,22 @@ def invocation(
     package: str = "rstest-bdd",
     published_version: str = "0.6.0",
 ) -> PublicApiInvocation:
-    """Build an invocation rooted at *root* for one package."""
+    """Build an invocation rooted at *root* for one package.
+
+    Parameters
+    ----------
+    root : Path
+        The temporary repository root.
+    package : str, default="rstest-bdd"
+        The package whose surface the invocation checks.
+    published_version : str, default="0.6.0"
+        The published baseline recorded in the configuration.
+
+    Returns
+    -------
+    PublicApiInvocation
+        An invocation configured for the temporary test seams.
+    """
     return PublicApiInvocation(
         root=root,
         cargo="cargo",
@@ -59,7 +74,20 @@ def invocation(
 
 
 def record(root: Path, text: str) -> Path:
-    """Write a recording and return its path."""
+    """Write a recording and return its path.
+
+    Parameters
+    ----------
+    root : Path
+        The directory that will hold the recording.
+    text : str
+        The recording contents to write.
+
+    Returns
+    -------
+    Path
+        The written recording path.
+    """
     path = root / "surface.api"
     path.write_text(text, encoding="utf-8")
     return path
@@ -67,7 +95,17 @@ def record(root: Path, text: str) -> Path:
 
 @dataclasses.dataclass(slots=True)
 class SeamCalls:
-    """The values the replaced subprocess seams received."""
+    """The values the replaced subprocess seams received.
+
+    Attributes
+    ----------
+    generated : list[PublicApiInvocation]
+        Invocations passed to the replaced listing seam.
+    published : list[tuple[PublicApiInvocation, CacheEnvironment]]
+        Invocations and cache environments passed to the published-diff seam.
+    versions : list[tuple[PublicApiInvocation, str]]
+        Invocations and expected versions passed to the tool-version seam.
+    """
 
     generated: list[PublicApiInvocation] = dataclasses.field(default_factory=list)
     published: list[tuple[PublicApiInvocation, CacheEnvironment]] = dataclasses.field(
@@ -88,6 +126,13 @@ def stub(
 
     A callable *published* is called as-is, so a seam that raises the
     registry error keeps raising it.
+
+    Parameters
+    ----------
+    generated : str, default=LISTING
+        The surface returned by the replaced listing seam.
+    published : PublishedAnswer, default=DIFF_CLEAN
+        The diff output or callable answering the published-diff seam.
 
     Yields
     ------
@@ -129,7 +174,22 @@ def check(
     generated: str = LISTING,
     published: PublishedAnswer = DIFF_CLEAN,
 ) -> GateOutcome:
-    """Run one check-mode gate with the input seams replaced."""
+    """Run one check-mode gate with the input seams replaced.
+
+    Parameters
+    ----------
+    recorded : Path
+        The recording to compare against.
+    generated : str, default=LISTING
+        The surface returned by the replaced listing seam.
+    published : PublishedAnswer, default=DIFF_CLEAN
+        The diff output or callable answering the published-diff seam.
+
+    Returns
+    -------
+    GateOutcome
+        The structured outcome the gate produced.
+    """
     with stub(generated=generated, published=published):
         return gate.acquire_and_decide_surface(
             invocation(recorded.parent),

@@ -243,14 +243,24 @@ def _render_differing(report: DifferingSurface) -> tuple[str, ...]:
             package=report.package,
             baseline=report.baseline,
         )
-        messages.append(
-            f"the published-release comparison also failed: {failure_lines[-1]}"
-        )
+        messages.append("the published-release comparison also failed:")
+        messages.extend(failure_lines)
     return tuple(messages)
 
 
 def render_report(report: GateReport) -> tuple[str, ...]:
-    """Render one structured gate report into its printable lines."""
+    """Render one structured gate report into its printable lines.
+
+    Parameters
+    ----------
+    report : GateReport
+        The structured report to render.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The human-readable lines for *report*, in display order.
+    """
     match report:
         case RecordedSurface() | ReplacedRecording() | FilesystemFailure():
             return _render_recording(report)
@@ -263,7 +273,13 @@ def render_report(report: GateReport) -> tuple[str, ...]:
 
 
 def emit_outcome(outcome: GateOutcome) -> None:
-    """Print an outcome to standard output on success or stderr on failure."""
+    """Print an outcome to standard output on success or stderr on failure.
+
+    Parameters
+    ----------
+    outcome : GateOutcome
+        The exit status and structured reports to print.
+    """
     stream = sys.stdout if outcome.exit_code == 0 else sys.stderr
     for report in outcome.reports:
         for message in render_report(report):

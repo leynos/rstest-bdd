@@ -40,7 +40,10 @@ CLEANUP_SECONDS = 5.0
 POLL_SECONDS = 0.01
 
 #: Extra time the test-side wrapper allows the supervisor beyond its deadline.
-SUPERVISOR_GRACE_SECONDS = 5.0
+#: The supervisor can spend one cleanup interval waiting for the runner and a
+#: second waiting for child groups, so the outer budget covers both plus
+#: startup and report-writing slack.
+SUPERVISOR_GRACE_SECONDS = 2 * CLEANUP_SECONDS + 5.0
 
 #: Test seam naming a file where the runner stops before publishing its child.
 RUNNER_STALL_ENV = "PUBLIC_API_TEST_STALL_RUNNER_BEFORE_CHILD_PID"
@@ -96,6 +99,8 @@ def _record_child_start(
         request: bounded.ProcessStart,
         *,
         bounds: bounded.ReapBounds,
+        on_unwind: cabc.Callable[[subprocess.Popen[str], WindowsJob | None], None]
+        | None = None,
     ) -> tuple[subprocess.Popen[str], WindowsJob | None]:
         """Start the child, publish its PID, and return it for the run."""
         process, job = original_start(
@@ -105,6 +110,7 @@ def _record_child_start(
                 preexec=lambda: process_groups.write_process_group(str(early_pid_file)),
             ),
             bounds=bounds,
+            on_unwind=on_unwind,
         )
         # Test-only seam: let a regression stop the runner after spawning the
         # child and before it publishes the child's process-group id.

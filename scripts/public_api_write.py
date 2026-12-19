@@ -4,11 +4,14 @@ Write a recorded public-API surface atomically.
 
 The gate replaces a recording only when ``make update-public-api`` runs. This
 module owns that write: it creates a temporary file in the recording's directory,
-writes and closes it, then renames it over the recording, so a reader never sees
-a partial file and a failed write leaves no stray temporary. The temporary is
-created with mode ``0o666`` so the kernel applies the caller's umask.
+writes it through the exclusive descriptor that created it, then renames it over
+the recording, so a reader never sees a partial file and a failed write leaves
+no stray temporary. The temporary is created with mode ``0o666`` so the kernel
+applies the caller's umask without reopening a file the umask may have made
+read-only.
 """
 
+import contextlib
 import os
 import secrets
 import typing as typ
@@ -35,32 +38,40 @@ def write_atomic(path: Path, text: str) -> None:
         or the rename fails. The temporary is removed first when it exists.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = _temporary_path(path.parent)
+    temporary_path = _write_temporary(path.parent, text)
     try:
-        with temporary_path.open("w", encoding="utf-8") as temporary:
-            temporary.write(text)
         temporary_path.replace(path)
     except OSError:
         temporary_path.unlink(missing_ok=True)
         raise
 
 
-def _temporary_path(directory: Path) -> Path:
-    """Create and close an empty temporary file, returning its unique path.
+def _write_temporary(directory: Path, text: str) -> Path:
+    """Create a unique temporary and write *text* through its descriptor.
 
     The file is opened with mode ``0o666`` so the kernel applies the caller's
     umask, giving the recording the mode a normal write would produce without
-    probing or changing the process-wide umask.
+    probing or changing the process-wide umask. Writing through the descriptor
+    returned by ``os.open`` also works when the umask clears the owner write
+    bit, because the file is not reopened by path.
+
+    Parameters
+    ----------
+    directory : Path
+        The directory that will hold the temporary file.
+    text : str
+        The canonical recording contents to write.
 
     Returns
     -------
     Path
-        The empty temporary file's path.
+        The closed temporary file's path, ready to replace the recording.
 
     Raises
     ------
     OSError
-        If the temporary cannot be created after bounded name retries.
+        If the temporary cannot be created after bounded name retries or
+        written.
     """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     for _ in range(100):
@@ -69,7 +80,15 @@ def _temporary_path(directory: Path) -> Path:
             descriptor = os.open(path, flags, 0o666)
         except FileExistsError:
             continue
-        os.close(descriptor)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as temporary:
+                temporary.write(text)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+            raise
         return path
     message = "could not create a unique temporary file"
     raise OSError(message)

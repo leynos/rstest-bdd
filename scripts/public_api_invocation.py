@@ -111,7 +111,8 @@ class PublicApiInvocation:
         Raises
         ------
         PublishedTargetDirectoryError
-            When no cache root outside the workspace can be selected.
+            When no cache root outside the workspace can be selected, or the
+            workspace or cache path cannot be resolved on the filesystem.
         """
         configuration = self.configuration
         selection = "\n".join((
@@ -121,7 +122,7 @@ class PublicApiInvocation:
         ))
         digest = hashlib.sha256(selection.encode("utf-8")).hexdigest()[:16]
         leaf = Path("rstest-bdd-public-api") / digest
-        workspace = self.root.resolve()
+        workspace = _resolved_workspace(self.root)
         try:
             root = cache_base(
                 workspace,
@@ -153,3 +154,15 @@ class PublicApiInvocation:
             "diff",
             self.configuration.published_version,
         )
+
+
+def _resolved_workspace(root: Path) -> Path:
+    """Resolve *root* and name a filesystem failure as a cache-choice error."""
+    try:
+        try:
+            return root.resolve(strict=True)
+        except FileNotFoundError:
+            return root.resolve()
+    except (OSError, RuntimeError) as error:
+        detail = f"could not resolve workspace root {root}: {error}"
+        raise PublishedTargetDirectoryError(root, detail) from error

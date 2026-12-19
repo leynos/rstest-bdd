@@ -191,6 +191,37 @@ def test_an_interrupted_run_ends_the_tree_before_reraising(
         kill_leftover(pid_file)
 
 
+def test_an_interrupt_after_start_ends_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A KeyboardInterrupt after spawn and before communicate still ends the tree."""
+    original = bounded._start_process
+    started: list[int] = []
+
+    def interrupt_after_start(
+        stack: contextlib.ExitStack,
+        start: bounded.ProcessStart,
+        *,
+        bounds: bounded.ReapBounds,
+        on_unwind: cabc.Callable[[subprocess.Popen[str], typ.Any], None] | None = None,
+    ) -> tuple[subprocess.Popen[str], typ.Any]:
+        """Start the child, then interrupt before the caller's wait begins."""
+        process, _job = original(stack, start, bounds=bounds, on_unwind=on_unwind)
+        started.append(process.pid)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(bounded, "_start_process", interrupt_after_start)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _run_sleeper("import time; time.sleep(120)\n", tmp_path, timeout=60.0)
+        assert started, "the child must have started before the interrupt"
+        assert wait_until_gone(started[0]), "the started child group must be gone"
+    finally:
+        for pid in started:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(pid, signal.SIGKILL)
+
+
 def test_an_interrupt_after_the_leader_exited_reports_the_survivor(
     tmp_path: Path, interrupt_once_ready: cabc.Callable[..., None]
 ) -> None:

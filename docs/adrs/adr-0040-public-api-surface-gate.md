@@ -97,17 +97,18 @@ duplicate toolchain management that the repository already pins for formatting.
 Accepted. `scripts/check_public_api.py` invokes the pinned `cargo public-api`
 CLI, compares the result with `tools/public-api/rstest-bdd.api`, and separately
 runs its `diff` subcommand against the version in `tools/public-api/gate.toml`.
-The recording is the full surface, so it is reproducible without the registry
-and the review sees exactly what changed. The published delta is derived on
-every run, so the review also sees the cumulative change since the release. The
-subprocess boundary launches every child through `run_bounded` in
-`scripts/public_api_bounded.py`, whose `public_api_process_start` helper uses
-`subprocess.Popen` to own the process tree, ends it at the deadline, and
-reports unconfirmed cleanup as a gate error. The start request may carry an
-optional POSIX pre-exec hook that runs after the new session exists and before
-`exec`; the cleanup tests use it to publish a child's process-group id before
-the program can stall. It takes the repository's established fixed argv lists,
-as `scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
+The recording is the full surface, so once its Cargo dependencies are cached it
+can be reproduced without the registry, and the review sees exactly what
+changed. The published delta is derived on every run, so the review also sees
+the cumulative change since the release. The subprocess boundary launches every
+child through `run_bounded` in `scripts/public_api_bounded.py`, whose
+`public_api_process_start` helper uses `subprocess.Popen` to own the process
+tree, ends it at the deadline, and reports unconfirmed cleanup as a gate error.
+The start request may carry an optional POSIX pre-exec hook that runs after the
+new session exists and before `exec`; the cleanup tests use it to publish a
+child's process-group id before the program can stall. It takes the
+repository's established fixed argv lists, as
+`scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
 dependency for the gate.
 
 The gate separates commands, effectful input acquisition, and the read-only

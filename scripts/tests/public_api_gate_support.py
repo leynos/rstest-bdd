@@ -29,6 +29,7 @@ from unittest import mock
 
 import check_public_api
 import public_api_commands
+import pytest
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -336,3 +337,24 @@ def build_gate(tmp_path: Path) -> Gate:
         cargo_log=cargo_log,
         environment_log=environment_log,
     )
+
+
+def symlink_loop(tmp_path: Path) -> Path:
+    """Return a self-referential symlink under *tmp_path*, or skip if unsupported.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The directory in which to create the loop.
+
+    Returns
+    -------
+    Path
+        The symlink loop path.
+    """
+    loop = tmp_path / "cache-loop"
+    try:
+        loop.symlink_to(loop, target_is_directory=True)
+    except (OSError, NotImplementedError) as error:
+        pytest.skip(f"this platform cannot create symlink loops: {error}")
+    return loop

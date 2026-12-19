@@ -21,6 +21,7 @@ from public_api_gate_support import (
     RECORDED,
     Gate,
     build_gate,
+    symlink_loop,
 )
 
 if typ.TYPE_CHECKING:
@@ -357,12 +358,7 @@ def test_the_patterns_surface_is_checked(gate: Gate) -> None:
     reason="Windows has no umask, so there is no mode to derive",
 )
 def test_update_keeps_the_recording_mode(gate: Gate) -> None:
-    """The recording gets the mode a normal file write would receive.
-
-    The reference file is created beside the recording under the same ambient
-    umask, so the test neither probes nor mutates process-wide umask state.
-    Windows derives no mode from a umask, so the guarantee is POSIX-only.
-    """
+    """The recording gets the ambient normal-write mode, POSIX only."""
     surface = f"{LISTING}pub fn rstest_bdd::third\n"
     gate.listing.write_text(surface, encoding="utf-8")
     reference = (gate.root / RECORDED).with_name("normal-mode.api")
@@ -388,3 +384,15 @@ def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:
     assert "could not read or write" in result.stderr, (
         "the filesystem failure must be reported as a gate error"
     )
+
+
+def test_an_unresolvable_cache_path_exits_two(
+    gate: Gate, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache path that cannot be resolved is status 2, not uncaught status 1."""
+    loop = symlink_loop(tmp_path)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(loop))
+    result = gate.run()
+    assert result.returncode == 2, "a cache resolution failure must be a gate error"
+    assert "could not resolve cache path" in result.stderr, "the path must be named"
+    assert "Traceback" not in result.stderr, "no traceback may escape"

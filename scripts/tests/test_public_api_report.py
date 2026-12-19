@@ -1,12 +1,17 @@
 """Tests for rendering structured public-API gate outcomes."""
 
+from pathlib import Path
+
 import pytest
 from public_api_commands import CommandError, CommandFailure
 from public_api_outcome import (
+    DifferingSurface,
     GateReport,
     ListingFailure,
     PublishedCommandFailure,
+    PublishedComparison,
     PublishedComparisonFailed,
+    PublishedFailure,
     PublishedParseFailure,
     ToolVersionFailure,
 )
@@ -134,3 +139,56 @@ def test_parse_failure_does_not_blame_the_registry(package: str, baseline: str) 
     )
     assert baseline in text, "the parse failure must name the published baseline"
     assert "CARGO_NET_OFFLINE" not in text, "a parse failure is not a registry problem"
+
+
+def _differing_report(failure: PublishedFailure) -> DifferingSurface:
+    """Build a differing surface carrying *failure* as its published result."""
+    return DifferingSurface(
+        package="rstest-bdd",
+        recorded_path=Path("tools/public-api/rstest-bdd.api"),
+        recorded="pub fn rstest_bdd::first\n",
+        generated="pub fn rstest_bdd::second\n",
+        prelude_additions=(),
+        baseline="0.6.0",
+        published=PublishedComparison(failure=failure),
+    )
+
+
+def test_differing_surface_keeps_the_command_failure_headline() -> None:
+    """A registry failure keeps both its headline and its captured error."""
+    error = CommandError(
+        mode="diff",
+        argv=("cargo", "public-api", "diff", "0.6.0"),
+        stderr="error: failed to download",
+        failure=CommandFailure.from_exit(101),
+    )
+    report = _differing_report(PublishedCommandFailure(error=error))
+    text = _render(report)
+    _assert_contains(
+        text,
+        (
+            "public API differs from the recorded surface",
+            "the published-release comparison also failed:",
+            "could not diff rstest-bdd against published 0.6.0",
+            "CARGO_NET_OFFLINE=false",
+            "failed to download",
+            "make update-public-api",
+        ),
+    )
+
+
+def test_differing_surface_keeps_the_parse_failure_headline() -> None:
+    """A parse failure keeps its headline as well as its detail."""
+    failure = PublishedParseFailure(error=PublishedDiffError("bad heading"))
+    text = _render(_differing_report(failure))
+    _assert_contains(
+        text,
+        (
+            "the published-release comparison also failed:",
+            (
+                "could not read the published comparison for rstest-bdd"
+                " against published 0.6.0:"
+            ),
+            "could not parse the published diff for rstest-bdd: bad heading",
+        ),
+    )

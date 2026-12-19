@@ -13,7 +13,7 @@ import pytest
 from public_api_cache import CacheEnvironment, PublishedTargetDirectoryError
 from public_api_commands import CommandError, run_published_diff
 from public_api_configuration import GateConfiguration
-from public_api_gate_support import build_gate
+from public_api_gate_support import build_gate, symlink_loop
 from public_api_invocation import PublicApiInvocation
 
 
@@ -183,6 +183,18 @@ def test_a_cache_leaf_symlink_into_the_workspace_is_rejected(
         pytest.skip(f"this platform cannot create directory symlinks: {error}")
     with pytest.raises(PublishedTargetDirectoryError, match="outside the workspace"):
         _invocation(workspace).published_target_dir(_cache(home=home))
+
+
+def test_a_cache_path_that_cannot_be_resolved_is_reported(tmp_path: Path) -> None:
+    """A symlink loop in the cache path becomes a named cache failure."""
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    loop = symlink_loop(tmp_path)
+    _assert_unusable_cache(
+        _invocation(workspace),
+        _cache(home=tmp_path / "home", xdg=loop),
+        match="could not resolve cache path",
+    )
 
 
 def test_unavailable_home_reports_a_cache_directory_failure(

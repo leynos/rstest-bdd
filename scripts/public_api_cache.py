@@ -9,8 +9,11 @@ published leaf cannot place the manifest inside the workspace. This module owns
 that choice so every source of a cache path is validated in one place.
 
 The environment mapping and home directory are injected by the CLI edge, so
-cache selection reads no process state. A caller that supplies ``home=None``
-reports that the home directory is unavailable rather than probing for one.
+cache selection reads no ambient process environment or home directory. A
+caller that supplies ``home=None`` reports that the home directory is
+unavailable rather than probing for one. Resolving a cache path still reads the
+filesystem and can fail; that failure is reported as
+:class:`PublishedTargetDirectoryError` rather than escaping to the CLI.
 """
 
 import dataclasses
@@ -39,7 +42,11 @@ class CacheEnvironment:
 
 
 class PublishedTargetDirectoryError(RuntimeError):
-    """No cache root outside the workspace could be chosen for the diff."""
+    """No cache root outside the workspace could be chosen for the diff.
+
+    Also raised when a candidate cache path cannot be resolved on the
+    filesystem, such as through a symlink loop.
+    """
 
     def __init__(self, workspace: Path, detail: str) -> None:
         """Name the workspace and the reason its cache root is unusable."""
@@ -83,7 +90,8 @@ def cache_base(
     Raises
     ------
     PublishedTargetDirectoryError
-        When neither an XDG cache root nor the home cache is usable.
+        When neither an XDG cache root nor the home cache is usable, or a
+        candidate path cannot be resolved on the filesystem.
     """
     xdg_root = _xdg_cache_root(environment, workspace, leaf)
     if xdg_root is not None:
@@ -147,5 +155,32 @@ def _is_usable_root(root: Path, workspace: Path, leaf: Path) -> bool:
 
 
 def _is_within_workspace(candidate: Path, workspace: Path) -> bool:
-    """Return whether *candidate* resolves to *workspace* or below it."""
-    return candidate.resolve().is_relative_to(workspace)
+    """Return whether *candidate* resolves to *workspace* or below it.
+
+    Parameters
+    ----------
+    candidate : Path
+        The cache path to resolve.
+    workspace : Path
+        The resolved repository root.
+
+    Returns
+    -------
+    bool
+        Whether the resolved path is *workspace* or one of its descendants.
+
+    Raises
+    ------
+    PublishedTargetDirectoryError
+        When *candidate* cannot be resolved because of a symlink loop or
+        another filesystem error.
+    """
+    try:
+        try:
+            resolved = candidate.resolve(strict=True)
+        except FileNotFoundError:
+            resolved = candidate.resolve()
+    except (OSError, RuntimeError) as error:
+        detail = f"could not resolve cache path {candidate}: {error}"
+        raise PublishedTargetDirectoryError(workspace, detail) from error
+    return resolved.is_relative_to(workspace)

@@ -41,7 +41,17 @@ class GateSubject:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ToolVersionFailure:
-    """The installed `cargo-public-api` is not the pinned version."""
+    """The installed `cargo-public-api` is not the pinned version.
+
+    Attributes
+    ----------
+    expected : str
+        The version the gate requires.
+    found : str
+        The version reported by the installed tool, or an empty string.
+    pinned : str
+        The version named in the install remedy.
+    """
 
     expected: str
     found: str
@@ -50,7 +60,17 @@ class ToolVersionFailure:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ListingFailure:
-    """The listing command could not produce a surface."""
+    """The listing command could not produce a surface.
+
+    Attributes
+    ----------
+    outcome : str
+        The failure category reported by the command boundary.
+    command : str
+        The command line that was attempted.
+    stderr : str
+        Bounded standard error captured from the command.
+    """
 
     outcome: str
     command: str
@@ -61,24 +81,48 @@ type GenerationFailure = ToolVersionFailure | ListingFailure
 
 
 class GenerationError(Exception):
-    """The generated listing could not be produced; carries a structured failure."""
+    """The generated listing could not be produced; carries a structured failure.
+
+    Attributes
+    ----------
+    failure : GenerationFailure
+        The structured reason the listing was not produced.
+    """
 
     def __init__(self, failure: GenerationFailure) -> None:
-        """Record the failure the gate should report."""
+        """Record the failure the gate should report.
+
+        Parameters
+        ----------
+        failure : GenerationFailure
+            The structured reason the listing was not produced.
+        """
         super().__init__(failure)
         self.failure = failure
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PublishedCommandFailure:
-    """The published diff command failed before producing output."""
+    """The published diff command failed before producing output.
+
+    Attributes
+    ----------
+    error : CommandError
+        The command failure with its outcome, argv, and captured stderr.
+    """
 
     error: CommandError
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PublishedParseFailure:
-    """The published diff output could not be parsed."""
+    """The published diff output could not be parsed.
+
+    Attributes
+    ----------
+    error : PublishedDiffError
+        The structured parse or structure error.
+    """
 
     error: PublishedDiffError
 
@@ -109,7 +153,23 @@ class PublishedComparison:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class RecordedSurface:
-    """A recording was written from the generated surface."""
+    """A recording was written from the generated surface.
+
+    Attributes
+    ----------
+    recorded_path : Path
+        The recording that was created or replaced.
+    item_count : int
+        The number of public items recorded.
+    added : int
+        The number of items added relative to the previous recording.
+    removed : int
+        The number of items removed relative to the previous recording.
+    prelude_additions : tuple[str, ...]
+        The prelude items added by this recording.
+    created : bool
+        Whether the recording did not exist before this write.
+    """
 
     recorded_path: Path
     item_count: int
@@ -121,7 +181,17 @@ class RecordedSurface:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ReplacedRecording:
-    """An unreadable recording was replaced without a previous count."""
+    """An unreadable recording was replaced without a previous count.
+
+    Attributes
+    ----------
+    recorded_path : Path
+        The recording that was replaced.
+    item_count : int
+        The number of public items recorded.
+    previous_error : str
+        The error that prevented reading the previous recording.
+    """
 
     recorded_path: Path
     item_count: int
@@ -130,7 +200,21 @@ class ReplacedRecording:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MatchingSurface:
-    """The generated surface matches its recording and was compared."""
+    """The generated surface matches its recording and was compared.
+
+    Attributes
+    ----------
+    package : str
+        The package whose surface matched.
+    recorded_path : Path
+        The reviewed recording that matched.
+    item_count : int
+        The number of public items in the surface.
+    baseline : str
+        The published version the surface was compared against.
+    published : PublishedComparison
+        The published delta or the failure that prevented it.
+    """
 
     package: str
     recorded_path: Path
@@ -141,7 +225,17 @@ class MatchingSurface:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PublishedComparisonFailed:
-    """The recording matched, but the published comparison failed."""
+    """The recording matched, but the published comparison failed.
+
+    Attributes
+    ----------
+    package : str
+        The package whose published comparison failed.
+    baseline : str
+        The published version the surface was compared against.
+    failure : PublishedFailure
+        The command or parse failure that prevented the comparison.
+    """
 
     package: str
     baseline: str
@@ -150,7 +244,25 @@ class PublishedComparisonFailed:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class DifferingSurface:
-    """The generated surface differs from its recording and was compared."""
+    """The generated surface differs from its recording and was compared.
+
+    Attributes
+    ----------
+    package : str
+        The package whose surface differs.
+    recorded_path : Path
+        The reviewed recording that differed.
+    recorded : str
+        The contents of the reviewed recording.
+    generated : str
+        The generated working-tree surface.
+    prelude_additions : tuple[str, ...]
+        The prelude items added by the surface change.
+    baseline : str
+        The published version the surface was compared against.
+    published : PublishedComparison
+        The published delta or the failure that prevented it.
+    """
 
     package: str
     recorded_path: Path
@@ -163,7 +275,13 @@ class DifferingSurface:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MissingRecording:
-    """The reviewed recording does not exist."""
+    """The reviewed recording does not exist.
+
+    Attributes
+    ----------
+    recorded_path : Path
+        The path that was expected to hold the recording.
+    """
 
     recorded_path: Path
 
@@ -175,7 +293,15 @@ class EmptyListing:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class FilesystemFailure:
-    """Reading or writing the recording failed."""
+    """Reading or writing the recording failed.
+
+    Attributes
+    ----------
+    recorded_path : Path
+        The recording path whose access failed.
+    error : str
+        The filesystem error text.
+    """
 
     recorded_path: Path
     error: str

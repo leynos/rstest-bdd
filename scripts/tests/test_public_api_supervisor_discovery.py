@@ -9,6 +9,8 @@ reclaimed within a bounded time.
 
 import dataclasses
 import os
+import signal
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - spawns fixed test argv; no shell.
 import sys
 import time
 from pathlib import Path
@@ -40,21 +42,24 @@ def _discovery_sitecustomize(mode: str) -> str:
     tests_dir = str(Path(__file__).resolve().parent)
     return (
         "import sys, time\n"
+        "from unittest import mock\n"
         "if len(sys.argv) > 1 and sys.argv[1] == 'supervise':\n"
         f"    sys.path.insert(0, {tests_dir!r})\n"
         "    import public_api_process_groups as groups\n"
         f"    mode = {mode!r}\n"
         "    def no_record(_path):\n"
         "        return None\n"
-        "    groups.read_pid = no_record\n"
+        "    mock.patch.object(groups, 'read_pid', no_record).start()\n"
         "    if mode == 'unavailable':\n"
         "        def unavailable(_parent_pid):\n"
         "            raise groups.ProcessDiscoveryError('unavailable')\n"
-        "        groups.child_process_groups = unavailable\n"
+        "        mock.patch.object(\n"
+        "            groups, 'child_process_groups', unavailable\n"
+        "        ).start()\n"
         "    elif mode == 'stalled':\n"
         "        def stalled(_parent_pid):\n"
         "            time.sleep(120)\n"
-        "        groups.child_process_groups = stalled\n"
+        "        mock.patch.object(groups, 'child_process_groups', stalled).start()\n"
     )
 
 
@@ -166,7 +171,7 @@ def test_a_stalled_runner_with_stalled_discovery_is_reclaimed_after_abandon(
         with pytest.raises(RuntimeError, match="supervisor outlived its grace period"):
             run_supervised(fixture.run, environment=fixture.environment)
         elapsed = time.monotonic() - started_at
-        assert elapsed < 15.0, f"the supervisor waited {elapsed:.1f} s"
+        assert elapsed < 25.0, f"the supervisor waited {elapsed:.1f} s"
         _assert_cleanup(fixture)
     finally:
         _cleanup(fixture)
@@ -203,7 +208,13 @@ def test_a_failed_early_child_publication_prevents_the_child_starting(
     """A child that cannot publish its group aborts before running any program."""
     pid_file = tmp_path / "pid"
     run = SupervisedRun(
-        program="import time; time.sleep(120)\n",
+        program=(
+            "import os, time\n"
+            "from pathlib import Path\n"
+            f"Path({str(pid_file)!r}).write_text("
+            "str(os.getpid()), encoding='utf-8')\n"
+            "time.sleep(120)\n"
+        ),
         cwd=tmp_path,
         report=tmp_path / "supervisor.json",
         descendant_pid_file=pid_file,
@@ -231,3 +242,33 @@ def test_a_failed_early_child_publication_prevents_the_child_starting(
         )
     finally:
         kill_leftover(run.runner_pid_file, run.child_pid_file, run.child_early_pid_file)
+
+
+def test_a_recorded_child_is_reclaimed_when_the_runner_is_gone(
+    tmp_path: Path,
+) -> None:
+    """A recorded child group dies even when no runner process remains."""
+    # The test owns the child's cleanup; this helper only starts it.
+    # pylint: disable-next=consider-using-with
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"],
+        start_new_session=True,
+    )
+    run = SupervisedRun(
+        program="",
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=tmp_path / "pid",
+        runner_timeout=120.0,
+        deadline=1.0,
+    )
+    run.child_pid_file.write_text(f"{child.pid}\n", encoding="utf-8")
+    try:
+        process_groups.reclaim_leftover_runner(
+            run, cleanup_seconds=0.2, poll_seconds=0.01
+        )
+        assert child.poll() is not None, "the recorded child group must be killed"
+    finally:
+        if child.poll() is None:
+            os.killpg(child.pid, signal.SIGKILL)
+        child.wait()

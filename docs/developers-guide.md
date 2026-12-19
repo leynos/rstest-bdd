@@ -1147,19 +1147,19 @@ and drain waits using the same injected clock and sleep, against the kernel32
 bindings in `public_api_win32` and the Win32 constants and ctypes layouts in
 `public_api_win32_types`. `public_api_cache` validates each XDG and home cache
 root and its resolved published target leaf for the published comparison, and
-names the failure when neither is usable. It takes the environment mapping and
-home directory explicitly; `check_public_api` captures them at the CLI edge.
-`public_api_invocation` builds each fixed `cargo public-api` argv and resolves
-the published target directory through the injected cache environment.
-`public_api_commands` owns the command boundary, including the pinned
-tool-version check and the `CARGO_NET_OFFLINE=false` override for every gate
-child; each `PublicApiInvocation` carries the environment captured once at the
-CLI edge, and `_run` copies that mapping rather than the ambient process
-environment. The listing builds rustdoc JSON in Cargo's target and cache
-directories and can access the network when Cargo needs missing dependencies,
-while the published diff may reach the registry and write its separate
-published cache. `public_api_inputs` obtains the generated listing and the
-published comparison; `build_working_tree_listing` and
+names the failure when neither is usable or a path cannot be resolved. It takes
+the environment mapping and home directory explicitly; `check_public_api`
+captures them at the CLI edge. `public_api_invocation` builds each fixed
+`cargo public-api` argv and resolves the published target directory through the
+injected cache environment. `public_api_commands` owns the command boundary,
+including the pinned tool-version check and the `CARGO_NET_OFFLINE=false`
+override for every gate child; each `PublicApiInvocation` carries the
+environment captured once at the CLI edge, and `_run` copies that mapping
+rather than the ambient process environment. The listing builds rustdoc JSON in
+Cargo's target and cache directories and can access the network when Cargo
+needs missing dependencies, while the published diff may reach the registry and
+write its separate published cache. `public_api_inputs` obtains the generated
+listing and the published comparison; `build_working_tree_listing` and
 `fetch_published_comparison` are the explicit effectful steps, with
 `fetch_published_comparison` returning a structured comparison or failure.
 `public_api_configuration` validates each TOML document, including explicit
@@ -1217,15 +1217,18 @@ both zero and non-zero statuses.
 a separate supervisor process, kills a stalled runner, and cleans up a runner
 whose PID publication fails. The bounded child publishes its process-group id
 from its POSIX `preexec` hook before `exec`, independently of both the program
-and the runner. A child that cannot publish aborts before starting, so a live
-child group cannot exist without a recorded id. The runner also records the
-child's id after spawning it, so a child stopped before its program writes a
-PID, or whose program publication fails, still leaves the group reclaimable. If
-both recorded files are unavailable, supervisor cleanup finds the child group
-from the runner's direct children in the process table. If discovery is
-unavailable or outlives the supervisor's grace period, the outer wrapper reads
-the recorded ids and independently discovers and kills the runner's child
-groups, leaving neither the child nor its descendants alive.
+and the runner. A child that cannot publish aborts before starting, so no gate
+program runs without a recorded id. If the pre-exec hook itself stalls before
+writing its file, only the forked hook process exists in the unrecorded group;
+with discovery also unavailable, that process cannot be identified, and no gate
+program has started in that window. The runner also records the child's id
+after spawning it, so a child stopped before its program writes a PID, or whose
+program publication fails, still leaves the group reclaimable. If both recorded
+files are unavailable, supervisor cleanup finds the child group from the
+runner's direct children in the process table. If discovery is unavailable or
+outlives the supervisor's grace period, the outer wrapper reads the recorded
+ids and independently discovers and kills the runner's child groups, leaving
+neither the child nor its descendants alive.
 `scripts/tests/test_public_api_supervisor_discovery.py` covers unavailable and
 stalled supervisor discovery, including unavailable discovery in both the
 supervisor and the outer wrapper, plus a failed pre-exec publication that

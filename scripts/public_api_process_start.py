@@ -10,6 +10,7 @@ Windows has no process group or pre-exec hook. Its child starts inside a Job
 Object through :mod:`public_api_windows` instead.
 """
 
+import contextlib
 import dataclasses
 import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv, no shell.
@@ -19,7 +20,6 @@ import public_api_windows
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    import contextlib
     from pathlib import Path
 
     from public_api_timeout import ReapBounds
@@ -54,13 +54,20 @@ def start_process(
     start: ProcessStart,
     *,
     bounds: ReapBounds,
+    on_unwind: cabc.Callable[
+        [subprocess.Popen[str], public_api_windows.WindowsJob | None], None
+    ]
+    | None = None,
 ) -> tuple[subprocess.Popen[str], public_api_windows.WindowsJob | None]:
     """Start the requested child owned by *stack*.
 
     On Windows the child starts suspended inside a Job Object, so the job
     callback is registered before the process's ``Popen`` cleanup runs. That
     way an unexpected unwind closes the job first and terminates the tree
-    before ``Popen`` waits for it.
+    before ``Popen`` waits for it. When *on_unwind* is supplied, it is called
+    before the stack's own process cleanup whenever an exception unwinds the
+    stack, so a child started in its own POSIX session cannot survive an
+    interrupt between startup and the caller's wait.
 
     Parameters
     ----------
@@ -70,6 +77,9 @@ def start_process(
         The command, directory, environment, and optional pre-exec hook.
     bounds : ReapBounds
         The grace period and polling bounds used when Windows owns the child.
+    on_unwind : collections.abc.Callable | None, default=None
+        Optional cleanup called with the child and its job if the stack
+        unwinds because an exception is propagating.
 
     Returns
     -------
@@ -91,6 +101,8 @@ def start_process(
         )
         stack.enter_context(process)
         stack.callback(job.close)
+        if on_unwind is not None:
+            stack.enter_context(_terminate_on_unwind(on_unwind, process, job))
         return process, job
     # The caller's stack owns the child, not this function's scope. The POSIX
     # runner is single-threaded, so the pre-exec hook is safe.
@@ -110,4 +122,22 @@ def start_process(
         preexec_fn=start.preexec,
     )
     stack.enter_context(process)
+    if on_unwind is not None:
+        stack.enter_context(_terminate_on_unwind(on_unwind, process, None))
     return process, None
+
+
+@contextlib.contextmanager
+def _terminate_on_unwind(
+    on_unwind: cabc.Callable[
+        [subprocess.Popen[str], public_api_windows.WindowsJob | None], None
+    ],
+    process: subprocess.Popen[str],
+    job: public_api_windows.WindowsJob | None,
+) -> cabc.Generator[None]:
+    """Call *on_unwind* if the owning stack unwinds with an exception."""
+    try:
+        yield
+    except BaseException:
+        on_unwind(process, job)
+        raise

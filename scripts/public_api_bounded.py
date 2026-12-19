@@ -314,30 +314,34 @@ def run_bounded(
     ValueError
         When *timeout* is not a positive finite value within the supported
         maximum. Validation happens before any child starts.
-    subprocess.TimeoutExpired
-        When the child outlives *timeout*. Its tree has been terminated first.
-    KeyboardInterrupt
-        When the caller is interrupted while the child runs. Its tree has been
-        terminated first, then the interrupt is re-raised.
 
     Notes
     -----
-    The tree has been terminated when either is raised. If it could not be
-    confirmed gone, [`_settle`] raises `TreeSurvivedError` in their place,
+    A ``subprocess.TimeoutExpired`` or ``KeyboardInterrupt`` from the child
+    propagates only after its tree has been terminated. If the tree could not
+    be confirmed gone, [`_settle`] raises `TreeSurvivedError` in their place,
     because the child must then be abandoned rather than waited for.
     """
     invalid_timeout = timeout_error(timeout)
     if invalid_timeout is not None:
         raise ValueError(invalid_timeout)
+    timing = _default_timing()
     with contextlib.ExitStack() as stack:
-        process, job = _start_process(
-            stack, ProcessStart(argv=argv, cwd=cwd, env=env), bounds=_default_timing()
+
+        def settle(
+            process: subprocess.Popen[str],
+            job: public_api_windows.WindowsJob | None,
+        ) -> None:
+            """End the started tree if the owning stack unwinds unexpectedly."""
+            _settle(stack, process, job, timing=timing)
+
+        process, _job = _start_process(
+            stack,
+            ProcessStart(argv=argv, cwd=cwd, env=env),
+            bounds=timing,
+            on_unwind=settle,
         )
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired, KeyboardInterrupt:
-            _settle(stack, process, job)
-            raise
+        stdout, stderr = process.communicate(timeout=timeout)
         return subprocess.CompletedProcess(
             args=tuple(argv),
             returncode=typ.cast("int", process.returncode),
