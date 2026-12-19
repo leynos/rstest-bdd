@@ -34,13 +34,16 @@ const ALIGNMENT_FEATURE: &str = concat!(
 );
 
 /// Assert retained rows carry compact case indices in filter order.
+///
+/// `scenarios!` synthesizes no Examples-derived Rust parameters, so each case
+/// attribute carries only its compact index.
 fn assert_case_indices(tokens: &str) {
     assert!(
-        tokens.contains("# [case :: kept_show (0usize , \"show\" , \"42\")]"),
+        tokens.contains("# [case :: kept_show (0usize)]"),
         "the first surviving row must carry compact case index zero: {tokens}",
     );
     assert!(
-        tokens.contains("# [case :: kept_next (1usize , \"next\" , \"7\")]"),
+        tokens.contains("# [case :: kept_next (1usize)]"),
         "the second surviving row must carry compact case index one: {tokens}",
     );
 }
