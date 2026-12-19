@@ -165,7 +165,13 @@ fn assert_indexed_case_attrs(
     table: &ExampleTable,
     retained: &[RetainedRow],
 ) -> Result<(), TestCaseError> {
-    let attrs = generate_indexed_case_attrs(table);
+    let columns = table
+        .blocks
+        .first()
+        .map_or_else(Vec::new, |block| block.headers.clone());
+    let attrs = generate_indexed_case_attrs(table, &columns).map_err(|error| {
+        TestCaseError::fail(format!("case attributes should generate: {error}"))
+    })?;
     prop_assert_eq!(
         attrs.len(),
         retained.len(),

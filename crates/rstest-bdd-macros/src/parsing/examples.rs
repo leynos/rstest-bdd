@@ -209,11 +209,11 @@ pub(crate) fn extract_examples(
 }
 
 #[cfg(test)]
-#[path = "examples/tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "examples/example_pairs_properties.rs"]
 mod example_pairs_properties;
+#[cfg(test)]
+#[path = "examples/tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "examples/row_alignment_properties.rs"]

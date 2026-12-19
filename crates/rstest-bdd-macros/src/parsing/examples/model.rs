@@ -155,6 +155,11 @@ impl ExampleTable {
     /// Every per-row runtime value — tags, step array, case index, and title —
     /// comes from this one sequence, so the hidden case index cannot pick one
     /// row's title and another row's steps.
+    ///
+    /// Emission now reads the block and row directly to pair headers with
+    /// cells; this combined view remains a test helper for checking that the
+    /// compact case sequence stays aligned.
+    #[cfg(test)]
     pub(crate) fn cases_with_names(
         &self,
     ) -> impl Iterator<Item = (&[String], &[String], &str)> + '_ {
