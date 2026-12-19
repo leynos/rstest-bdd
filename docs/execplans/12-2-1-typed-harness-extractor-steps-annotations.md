@@ -944,6 +944,14 @@ Budgets, with the survey that justifies them in `Context and orientation`
     fixtures to `trybuild_macros/passing.rs`; the six shared documentation
     files auto-merged with both sides' additions retained. Local gates passed
     on the rebased candidate `6b0bbc7e5`.
+  - [x] (2026-12-19) Repaired the CodeScene findings on the sixth-rebase
+    candidate. The bridge checker's `proof_module_path` now splits proof-root
+    validation and single-declaration resolution into helpers, removing its
+    over-threshold cyclomatic complexity and lowering the module mean; the
+    bridge tests share copied-kernel import setup through
+    `_write_proof_import`. `ruff format --check`, `ruff check`, the 29 bridge
+    and Makefile tests, and `cs delta 46871ca85 --error-on-warnings` pass on
+    the repaired tree.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1894,11 +1902,12 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   failure `verus/harness_borrow/negative/n4_kernel.rs:85:24: assertion failed`,
   which matches the registered `82-88` region.
 - O19 (production bridge): `scripts/check_verus_kernel_bridge.py` exits 0 on
-  the tree. Its 14 pytest cases cover a missing or renamed `#[path]`, a missing
+  the tree. Its 18 pytest cases cover a missing or renamed `#[path]`, a missing
   symbol, a missing, commented, disabled-predicate, or intervening-function
-  contract attribute, a one-token divergence, and unrelated, nested, or
+  contract attribute, a tautological postcondition, conditional, nested, or
+  duplicate imports, a one-token divergence, and unrelated, nested, or
   nested-namesake declarations with shipped drift; the bridge and Makefile
-  contract files together pass 25 tests (14 + 11).
+  contract files together pass 29 tests (18 + 11).
 - O20 (kernel against real cells): E1's 3,280-sequence real-`RefCell`
   differential and P2's generated sequences.
 - Gates and delivery: on 2026-12-10, after the rebase onto `21657c46`,
@@ -2069,6 +2078,15 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   verification for the full trybuild and `make test` suites, including the
   updated compile-fail snapshots. Only this record changes after those gates;
   formatting and Markdown gates are rerun over it.
+- CodeScene follow-up after the formal-review repair: on 2026-12-19, the
+  hosted CodeScene check on `941c9611d` raised two findings in
+  `scripts/check_verus_kernel_bridge.py` (`proof_module_path` cyclomatic
+  complexity and module mean complexity) and one code-duplication finding in
+  its tests. Splitting proof-root and declaration helpers and sharing the
+  copied-kernel import setup through `_write_proof_import` clears them:
+  `ruff format --check`, `ruff check`, the 29 bridge and Makefile tests, and
+  `cs delta 46871ca85 --error-on-warnings` pass on the repaired tree. Hosted CI
+  and CodeScene rerun on the published follow-up head.
 
 ### Mutation evidence
 
