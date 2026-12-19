@@ -1220,15 +1220,17 @@ from its POSIX `preexec` hook before `exec`, independently of both the program
 and the runner. A child that cannot publish aborts before starting, so no gate
 program runs without a recorded id. If the pre-exec hook itself stalls before
 writing its file, only the forked hook process exists in the unrecorded group;
-with discovery also unavailable, that process cannot be identified, and no gate
-program has started in that window. The runner also records the child's id
-after spawning it, so a child stopped before its program writes a PID, or whose
-program publication fails, still leaves the group reclaimable. If both recorded
-files are unavailable, supervisor cleanup finds the child group from the
-runner's direct children in the process table. If discovery is unavailable or
-outlives the supervisor's grace period, the outer wrapper reads the recorded
-ids and independently discovers and kills the runner's child groups, leaving
-neither the child nor its descendants alive.
+with discovery also unavailable, that process cannot be identified, so cleanup
+cannot be guaranteed in that pre-publication window, and no gate program has
+started in it. The runner also records the child's id after spawning it, so a
+child stopped before its program writes a PID, or whose program publication
+fails, still leaves the group reclaimable. If both recorded files are
+unavailable, supervisor cleanup finds the child group from the runner's direct
+children in the process table. If discovery is unavailable or outlives the
+supervisor's grace period, the outer wrapper reads the recorded ids and
+independently discovers and kills the runner's child groups; a started child
+and its descendants are reclaimed whenever the recorded id exists or process
+discovery can identify them.
 `scripts/tests/test_public_api_supervisor_discovery.py` covers unavailable and
 stalled supervisor discovery, including unavailable discovery in both the
 supervisor and the outer wrapper, plus a failed pre-exec publication that

@@ -230,7 +230,11 @@ def test_an_interrupt_while_registering_the_guard_ends_the_tree(
     pid_file = tmp_path / "pid"
     program = (
         "import os, time\n"
-        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+        "from pathlib import Path\n"
+        f"pid_path = Path({str(pid_file)!r})\n"
+        "temporary = pid_path.with_name(pid_path.name + '.tmp')\n"
+        "temporary.write_text(str(os.getpid()), encoding='utf-8')\n"
+        "temporary.replace(pid_path)\n"
         "time.sleep(120)\n"
     )
 

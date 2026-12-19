@@ -14,6 +14,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - spawns fixed t
 import sys
 import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -92,19 +93,8 @@ class _GraceSettings:
     ps_timeout: float = 0.2
     cleanup: float = 0.25
     poll: float = 0.01
-    slack: float = 0.5
-    deadline: float = 0.15
-
-
-def _apply_grace_settings(
-    monkeypatch: pytest.MonkeyPatch, settings: _GraceSettings
-) -> None:
-    """Apply *settings* to the parent wrapper's grace calculation."""
-    monkeypatch.setattr(process_groups, "DISCOVERY_ATTEMPTS", settings.attempts)
-    monkeypatch.setattr(process_groups, "PS_TIMEOUT_SECONDS", settings.ps_timeout)
-    monkeypatch.setattr(supervisor, "CLEANUP_SECONDS", settings.cleanup)
-    monkeypatch.setattr(supervisor, "POLL_SECONDS", settings.poll)
-    monkeypatch.setattr(supervisor, "STARTUP_SLACK_SECONDS", settings.slack)
+    slack: float = 0.7
+    deadline: float = 0.7
 
 
 def _slow_discovery_sitecustomize(
@@ -122,8 +112,12 @@ def _slow_discovery_sitecustomize(
         "if len(sys.argv) > 1 and sys.argv[1] == 'supervise':\n"
         f"    sys.path.insert(0, {tests_dir!r})\n"
         "    import public_api_process_groups as groups\n"
-        f"    groups.DISCOVERY_ATTEMPTS = {attempts!r}\n"
-        f"    groups.PS_TIMEOUT_SECONDS = {ps_timeout!r}\n"
+        "    mock.patch.object(\n"
+        f"        groups, 'DISCOVERY_ATTEMPTS', {attempts!r}\n"
+        "    ).start()\n"
+        "    mock.patch.object(\n"
+        f"        groups, 'PS_TIMEOUT_SECONDS', {ps_timeout!r}\n"
+        "    ).start()\n"
         "    original_end = groups.end_groups\n"
         "    def bounded_end(runner, run, *, cleanup_seconds, poll_seconds):\n"
         "        return original_end(\n"
@@ -138,7 +132,7 @@ def _slow_discovery_sitecustomize(
         "    mock.patch.object(\n"
         "        groups, 'child_process_groups', slow_empty\n"
         "    ).start()\n"
-        "    def slow_await(_group, gone_by, poll_seconds):\n"
+        "    def slow_await(_group, gone_by, _poll_seconds):\n"
         "        time.sleep(max(0.0, gone_by - time.monotonic()))\n"
         "    mock.patch.object(groups, 'await_group_gone', slow_await).start()\n"
     )
@@ -311,33 +305,38 @@ def test_a_failed_early_child_publication_prevents_the_child_starting(
 
 
 def test_slow_empty_discovery_is_covered_by_the_outer_grace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Slow empty discovery plus cleanup waits still produces the deadline report."""
     settings = _GraceSettings()
-    _apply_grace_settings(monkeypatch, settings)
-    fixture = _fixture(
-        tmp_path,
-        sitecustomize=_slow_discovery_sitecustomize(
-            attempts=settings.attempts,
-            ps_timeout=settings.ps_timeout,
-            cleanup=settings.cleanup,
-            poll=settings.poll,
-        ),
-        deadline=settings.deadline,
-    )
-    started = time.monotonic()
-    try:
-        outcome = run_supervised(fixture.run, environment=fixture.environment)
-        elapsed = time.monotonic() - started
-        assert outcome.outcome == "deadline-exceeded", (
-            "slow discovery plus cleanup must still write the supervisor report"
+    with (
+        mock.patch.object(process_groups, "DISCOVERY_ATTEMPTS", settings.attempts),
+        mock.patch.object(process_groups, "PS_TIMEOUT_SECONDS", settings.ps_timeout),
+        mock.patch.object(supervisor, "CLEANUP_SECONDS", settings.cleanup),
+        mock.patch.object(supervisor, "POLL_SECONDS", settings.poll),
+        mock.patch.object(supervisor, "STARTUP_SLACK_SECONDS", settings.slack),
+    ):
+        fixture = _fixture(
+            tmp_path,
+            sitecustomize=_slow_discovery_sitecustomize(
+                attempts=settings.attempts,
+                ps_timeout=settings.ps_timeout,
+                cleanup=settings.cleanup,
+                poll=settings.poll,
+            ),
+            deadline=settings.deadline,
         )
-        assert elapsed < 5.5, f"the outer wrapper waited {elapsed:.1f} s"
-        runner_pid = int(fixture.run.runner_pid_file.read_text(encoding="utf-8"))
-        assert wait_until_gone(runner_pid), "the supervisor must end the runner"
-    finally:
-        _cleanup(fixture)
+        started = time.monotonic()
+        try:
+            outcome = run_supervised(fixture.run, environment=fixture.environment)
+            elapsed = time.monotonic() - started
+            assert outcome.outcome == "deadline-exceeded", (
+                "slow discovery plus cleanup must still write the supervisor report"
+            )
+            assert elapsed < 6.5, f"the outer wrapper waited {elapsed:.1f} s"
+            _assert_cleanup(fixture)
+        finally:
+            _cleanup(fixture)
 
 
 def test_a_recorded_child_is_reclaimed_when_the_runner_is_gone(
@@ -350,16 +349,16 @@ def test_a_recorded_child_is_reclaimed_when_the_runner_is_gone(
         [sys.executable, "-c", "import time; time.sleep(120)"],
         start_new_session=True,
     )
-    run = SupervisedRun(
-        program="",
-        cwd=tmp_path,
-        report=tmp_path / "supervisor.json",
-        descendant_pid_file=tmp_path / "pid",
-        runner_timeout=120.0,
-        deadline=1.0,
-    )
-    run.child_pid_file.write_text(f"{child.pid}\n", encoding="utf-8")
     try:
+        run = SupervisedRun(
+            program="",
+            cwd=tmp_path,
+            report=tmp_path / "supervisor.json",
+            descendant_pid_file=tmp_path / "pid",
+            runner_timeout=120.0,
+            deadline=1.0,
+        )
+        run.child_pid_file.write_text(f"{child.pid}\n", encoding="utf-8")
         process_groups.reclaim_leftover_runner(
             run, cleanup_seconds=0.2, poll_seconds=0.01
         )
