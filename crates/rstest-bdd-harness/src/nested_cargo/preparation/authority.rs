@@ -6,11 +6,13 @@
 //! themselves use the process's ambient authority, and they live here.
 //!
 //! [`canonical_path`] belongs here for a second reason: the operating system,
-//! not a single directory, defines its behaviour. The input walk uses it for
-//! the target of a symbolic link that is rooted or absolute, whose position is
-//! its own rather than relative to the directory holding the link. A relative
-//! link target stays inside the capability tree and is resolved by
-//! `input_hash::walk::target`, using [`open_parent_dir`] when it climbs.
+//! not a single directory, defines its behaviour. The shared `link_target`
+//! resolver uses it for a symbolic link target that is rooted or absolute,
+//! whose position is its own rather than relative to the directory holding the
+//! link. A relative link target is resolved through handles by
+//! `link_target`, using [`open_parent_dir`] when it climbs, and a Windows
+//! root-relative target uses `volume_root` to find the root of the volume
+//! holding the directory handle that listed the link.
 //!
 //! [`directory_identity`] is here for a related reason. The operating system
 //! defines which directories are the same, and on Windows only a handle query
@@ -40,6 +42,8 @@ mod resolver;
 // Re-exported so callers keep naming the boundary module; the resolver and
 // identity query are children so no file crosses the line budget on its own.
 pub(super) use identity::{DirectoryIdentity, directory_identity};
+#[cfg(windows)]
+pub(super) use resolver::volume_root;
 pub(super) use resolver::{canonical_path, loop_error, requires_directory, split_volume};
 
 /// The number of symbolic links one path may traverse.

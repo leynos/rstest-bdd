@@ -3280,19 +3280,28 @@ supported public surface.
 single place that opens one from an ambient path, and the only place the
 operating system's own path resolution is used instead of one directory's; the
 component resolver that implements the second role lives in its `resolver`
-child module:
+child module. The shared `preparation::link_target` module resolves a symbolic
+link target from the capability that listed the link, for both the input hash
+and fingerprint-record inspection:
 
 - `canonical_path` resolves `.`, `..` and symbolic links component by
   component. `Dir::canonicalize` cannot answer this: it refuses an absolute
   link target and any `..` above its own root, both of which occur in fixture
-  trees. The input walk uses it for the target of a link that is rooted or
-  absolute, whose position is its own and may lie outside the directory holding
-  the link — which a capability deliberately refuses to follow. A relative link
-  target is resolved from the capability that listed the link by the
-  `input_hash::walk::target` child module, climbing with `Dir::open_parent_dir`
+  trees. The link-target resolver uses it for the target of a link that is
+  rooted or absolute, whose position is its own and may lie outside the
+  directory holding the link — which a capability deliberately refuses to
+  follow. A relative link target is resolved from the capability that listed
+  the link by `preparation::link_target`, climbing with `Dir::open_parent_dir`
   through this same boundary, so it stays bound to the listed tree if the
   directory's path is renamed or replaced; a target that cannot be bound fails
-  rather than falling back to the logical path.
+  rather than falling back to the logical path. A Windows root-relative target
+  (`\data\file`) is anchored at the root of the volume containing the link,
+  read from the open directory handle by `authority::volume_root` rather than
+  from the process's drive or a logical path; the same re-anchoring applies
+  when a link chain reaches such a target. Fingerprint record directories
+  reached through relative or absolute outward links are inspected with this
+  shared resolver, so they are recorded as the baseline recorded them without
+  reopening a replaceable path.
 - `directory_identity` answers the input walk's cycle check from the open
   directory handle — device and inode on Unix, volume serial number and file
   index through `GetFileInformationByHandle` on Windows, and a canonical path

@@ -98,3 +98,9 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "input_hash/link_tests.rs"]
 mod link_tests;
+
+// Windows root-relative link chains and the dotted file root are only
+// constructible on Windows, so their baseline comparisons live here.
+#[cfg(all(test, windows))]
+#[path = "input_hash/windows_link_tests.rs"]
+mod windows_link_tests;

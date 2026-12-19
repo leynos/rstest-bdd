@@ -25,9 +25,8 @@ module has exactly one place that deliberately re-anchors ambient authority: a
 private helper module that opens those roots and resolves symbolic links the
 way the operating system does. Public APIs, the stamp version and grammar, the
 gate's decisions and the eviction outcomes stay byte-for-byte the same, except
-for the single relative-outward-record-link case recorded under **Recorded
-compatibility exception (AC-4)** below and the macOS execute-only-parent
-limitation recorded under **Recorded macOS execute-only-parent limitation**.
+for the macOS execute-only-parent limitation recorded under **Recorded macOS
+execute-only-parent limitation**.
 
 ## Requirements traced from the issue
 
@@ -38,38 +37,10 @@ limitation recorded under **Recorded macOS execute-only-parent limitation**.
 - `AC-3`: `cargo nextest run -p rstest-bdd-harness --lib --all-features` passes
   unchanged.
 - `AC-4`: no stamp-format, digest or eviction-outcome change for equivalent
-  inputs, with one recorded exception forced by `AC-2` (see **Recorded
-  compatibility exception** below) and one recorded platform limitation forced
-  by cap-std's macOS implementation (see **Recorded macOS execute-only-parent
-  limitation**). The regressions in `preparation/tests/` and the module-level
-  tests stay as they are.
-
-### Recorded compatibility exception (AC-4)
-
-A fingerprint record directory reached through a **relative** outward symbolic
-link is no longer followed; it contributes no records. Every other case keeps
-the baseline outcome: an absolute outward link is still read, and a missing
-target, a regular file, an unreadable link or a symlink loop is still skipped as
-`Path::is_dir` skipped it.
-
-The base followed a relative target through `Path::is_dir`, which resolves it
-against wherever the store currently sits. Reproducing that inside the
-capability model would require reopening the store's logical path after its
-identity was checked, which is the check-then-reopen race, or reading an open
-directory's path through `std::fs` or `/proc` — both barred by `AC-2`, the
-latter being Linux-only. The exception is therefore deliberate and scoped.
-
-Stamp impact: for a tree whose record store links a unit directory by a
-relative path, an existing stamp can report that record missing, and a newly
-written stamp can omit it, so removing such a record is no longer detected
-through the stamp. This can let `ensure_prepared_building_reported` report
-`Reused` where the base rebuilt, so a later Cargo invocation may be the first
-to observe the missing record: the gate can no longer *guarantee* that
-eviction, and the change is a lost early-rebuild signal rather than a
-proven-safe one. Trees with absolute outward links, no links, or links within
-the same directory are unaffected.
-`docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md` records
-the decision and its rationale.
+  inputs, with one recorded platform limitation forced by cap-std's macOS
+  implementation (see **Recorded macOS execute-only-parent limitation**). The
+  regressions in `preparation/tests/` and the module-level tests stay as they
+  are.
 
 ### Recorded macOS execute-only-parent limitation
 
@@ -111,6 +82,9 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
   link target does so component by component. That helper is the only place
   allowed to re-anchor authority mid-path; relative target resolution stays
   inside the listing capability and climbs only with `Dir::open_parent_dir`.
+  The shared `link_target` resolver serves both the input hash and fingerprint
+  record inspection, and a Windows root-relative target is anchored at the
+  volume root read from the open directory handle.
 - Windows is a supported CI platform. The identity/discovery code must compile
   and behave without Unix-only assumptions.
 
@@ -468,6 +442,42 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
       harness's 1500 s `PREPARATION_COMMAND_TIMEOUT` with roughly 300 compile
       requests queued (the host-bound failure main's issue-1020 plan records);
       the three preparations before it passed.
+- [x] 2026-12-18: the round-18 assessment raised two findings, both valid and
+      repaired. (1) A Windows root-relative symbolic-link target (`\data\file`)
+      reached inside a link chain was queued as a `\` component beneath the
+      current capability instead of re-anchoring at the link's volume root.
+      `authority::volume_root` reads the root of the volume holding an open
+      directory handle through `GetFinalPathNameByHandleW` (DOS normalized,
+      DOS opened, then GUID spellings), and both the shared resolver and
+      `authority::Resolver::follow` re-anchor a Windows root-relative target
+      there without reopening a logical path. The resolver moved to the shared
+      `preparation::link_target` module, so input hashing and record inspection
+      use one handle-bound implementation; `authority/resolver/paths.rs` keeps
+      the component spelling helpers within the line budget.
+      `input_hash/windows_link_tests.rs` installs nested root-relative file and
+      directory chains, verifies the stored target is root-relative, and
+      compares the digest with a test-local copy of the baseline `std::fs`
+      walk; it also compares a Windows `file/.` root with the baseline digest
+      for the same spelling. `authority/resolver/windows_tests.rs` pins
+      `volume_root` against `std::fs::canonicalize`. (2) The recorded
+      relative-outward-record-link exception was reassessed: the shared
+      resolver climbs `..` from the store handle through
+      `authority::open_parent_dir` and enters components below the handle
+      reached, so relative and escaping record links are recorded as the
+      baseline recorded them without reopening a replaceable path. The
+      exception is removed from ADR 0040 and this plan, and
+      `per_unit_records.rs` now asserts relative links record their targets,
+      a replaced profile still reads the listed tree's link, and relative and
+      absolute non-directory targets are skipped. On the repaired tree (parent
+      `d20b2f8ae`), `make check-fmt`, `make markdownlint` (spelling included),
+      `make typecheck`, `make lint` (Clippy, rustdoc, Whitaker, Python and
+      script checks) and `make test DEEP_QUEUE_PREPARE=1` all pass. `make test`
+      ran all seven nested fixture preparations (7 passed), 3550 workspace
+      tests, the doctests, the `rstest-bdd --no-default-features` preparation
+      and 1191-test leg, the fixture-lockfile checks and 724 pytest tests. The
+      harness library suite passed 408 tests, and a Windows cross-target check
+      of the harness with `-D warnings` passed; the Windows-only tests compile
+      there but do not execute on this Linux host.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -540,11 +550,13 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
   `Vec<OsString>` and one directory handle, which fails if the sort disappears.
 - The walk now reads a link's contents through the capability that listed it
   and resolves a relative target from that same handle
-  (`input_hash/walk/target.rs`), so a renamed-and-replaced directory cannot mix
-  trees; rooted or absolute targets keep using `authority::canonical_path`,
-  because their position is their own. The cycle identity is likewise
-  handle-based (`authority::directory_identity`), replacing the earlier
-  canonical-path identity recorded above.
+  (`preparation::link_target`, shared with record inspection since round 18),
+  so a renamed-and-replaced directory cannot mix trees; rooted or absolute
+  targets keep using `authority::canonical_path`, because their position is
+  their own, and a Windows root-relative target is anchored at the handle's
+  volume root. The cycle identity is likewise handle-based
+  (`authority::directory_identity`), replacing the earlier canonical-path
+  identity recorded above.
 - Main's #951 rewrote the `artefacts` module while this branch converted
   `artefacts/state.rs`; the two changes met at the module boundary but not in
   the same lines, so the rebase kept both. Main's #959 added the
@@ -572,11 +584,15 @@ case has not been verified on a macOS host. ADR 0040 records the limitation.
   The walk descends with `Dir::open_dir` on entries; `Layout` keeps logical
   (absolute) paths so the recorded names and the existing tests are unchanged.
 - `input_hash` keeps a capability per directory it walks. A symbolic link's
-  relative target is resolved from that listing capability
-  (`input_hash::walk::target`), climbing through `authority::open_parent_dir`;
-  a rooted or absolute target is opened through the OS at the authority
-  boundary (its position is its own), which is the single deliberate authority
-  expansion.
+  relative target is resolved from that listing capability by the shared
+  `preparation::link_target` resolver, climbing through
+  `authority::open_parent_dir`; a rooted or absolute target is opened through
+  the OS at the authority boundary (its position is its own), which is the
+  single deliberate authority expansion. A Windows root-relative target is
+  anchored at the volume root read from the open directory handle by
+  `authority::volume_root`, including inside a link chain. Fingerprint record
+  inspection uses the same resolver, so relative outward record links are
+  followed from the store handle rather than skipped.
 - Directory identity for cycle detection is the operating system's identity
   for the open directory handle, from `authority::directory_identity`: device
   and inode on Unix, volume serial number and file index on Windows, and a
@@ -599,8 +615,9 @@ module (the boundary file and its `resolver` child) is the only ambient
 boundary, and it re-anchors deliberately for the two operations the operating
 system defines: canonical resolution and following a link out of its directory.
 Public APIs, the stamp grammar and the fingerprint digest are unchanged. The
-admission and eviction decisions are unchanged except for the recorded
-relative-outward-record-link exception.
+admission and eviction decisions are unchanged; the earlier relative-outward
+record-link exception was removed once the shared handle-bound resolver could
+serve record inspection as well as input hashing.
 
 Evidence at revision `101b2e87`:
 

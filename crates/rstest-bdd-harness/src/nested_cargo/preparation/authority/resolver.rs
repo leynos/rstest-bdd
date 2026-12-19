@@ -8,7 +8,7 @@
 use std::{
     ffi::{OsStr, OsString},
     io,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use cap_std::fs::Dir;
@@ -16,6 +16,16 @@ use cap_std::fs::Dir;
 #[cfg(windows)]
 use super::open_parent;
 use super::{MAX_SYMLINK_TRAVERSALS, open_dir};
+
+mod paths;
+
+#[cfg(windows)]
+use paths::verbatim_spelling;
+pub(in crate::nested_cargo::preparation) use paths::{
+    loop_error,
+    requires_directory,
+    split_volume,
+};
 
 /// Resolve `path` into the identity the operating system gives it.
 ///
@@ -241,6 +251,10 @@ impl Resolver {
         if target.is_absolute() {
             self.reanchor(&target)
         } else {
+            #[cfg(windows)]
+            if target.has_root() {
+                return self.reanchor_to_volume_root(&target);
+            }
             self.pending.extend(
                 target
                     .components()
@@ -271,115 +285,58 @@ impl Resolver {
         self.pending.extend(rest.into_iter().rev());
         Ok(())
     }
+
+    /// Re-anchor the walk at the root of the volume holding the link.
+    ///
+    /// A Windows root-relative target (`\data\file`) names a path from the
+    /// root of the volume containing the link, not from the process's drive.
+    /// The root is read from the open directory handle the walk already holds,
+    /// so no replaceable logical path is reopened to find it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the operating system's error when the volume root cannot be
+    /// queried or opened.
+    #[cfg(windows)]
+    fn reanchor_to_volume_root(&mut self, target: &Path) -> io::Result<()> {
+        let volume = volume_root(&self.directory)?;
+        self.directory = open_dir(&volume)?;
+        self.resolved = volume.clone();
+        self.volume = volume;
+        self.pending.extend(reversed_below_root(target));
+        Ok(())
+    }
 }
 
-/// Whether `path` spells its final component in a way that requires a
-/// directory.
+/// `path`'s components without its root or prefix, reversed for the stack.
 ///
-/// A trailing separator and (on Unix) a final `.` component ask the operating
-/// system for a directory, and [`Path::components`] normalizes both away, so
-/// the resolver records the requirement before taking the path apart. Windows
-/// cancels a final `.` lexically, so there it imposes no requirement. On
-/// Windows both separators count. A final `..` needs no record of its own: its
-/// preceding component is opened while other components remain, which refuses
-/// a file there with `NotADirectory` already. The input walk asks the same
-/// question about a root before splitting it into a parent and a name, so a
-/// root spelled `file/` or `file/.` keeps the refusal the operating system
-/// applies.
-pub(in crate::nested_cargo::preparation) fn requires_directory(path: &Path) -> bool {
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let is_separator = |byte: u8| byte == b'/' || (cfg!(windows) && byte == b'\\');
-    let Some(&last) = bytes.last() else {
-        return false;
-    };
-    if is_separator(last) {
-        return true;
-    }
-    if last != b'.' {
-        return false;
-    }
-    // Win32 resolves a final `.` lexically before the filesystem sees it, so
-    // `file\.` names the file and canonicalize succeeds; Unix asks for a
-    // directory and refuses it.
-    if cfg!(windows) {
-        return false;
-    }
-    // `None` here means the path is exactly `.`.
-    bytes
-        .len()
-        .checked_sub(2)
-        .is_none_or(|index| bytes.get(index).is_some_and(|byte| is_separator(*byte)))
-}
-
-/// Prefix `path` with the Windows verbatim marker when it carries a root.
-///
-/// A path that is already verbatim, or whose prefix is a device namespace, is
-/// returned unchanged: those spellings are not the ones `canonicalize`
-/// produces, but rewriting them would be a guess.
+/// A root-relative target's marker names the volume root the walk has already
+/// anchored on; queueing the marker as a component name would ask the
+/// capability for a component that cannot exist below it.
 #[cfg(windows)]
-fn verbatim_spelling(path: PathBuf) -> PathBuf {
-    use std::path::Prefix;
+fn reversed_below_root(path: &Path) -> Vec<OsString> {
+    use std::path::Component;
 
-    let mut components = path.components();
-    let Some(Component::Prefix(prefix)) = components.next() else {
-        return path;
-    };
-    let mut verbatim = match prefix.kind() {
-        Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..) => return path,
-        Prefix::Disk(letter) => PathBuf::from(format!(r"\\?\{}:\", letter as char)),
-        Prefix::UNC(server, share) => {
-            let mut root = PathBuf::from(r"\\?\UNC");
-            root.push(server);
-            root.push(share);
-            root
-        }
-        Prefix::Verbatim(_) | Prefix::DeviceNS(_) => return path,
-    };
-    for component in components {
-        // The disk and UNC roots above already carry the separator that
-        // follows the volume name.
-        if !matches!(component, Component::RootDir) {
-            verbatim.push(component.as_os_str());
-        }
-    }
-    verbatim
+    path.components()
+        .rev()
+        .filter(|component| !matches!(component, Component::Prefix(_) | Component::RootDir))
+        .map(|part| part.as_os_str().to_os_string())
+        .collect()
 }
 
-/// Split `absolute` into its volume root and the components below it.
+/// The root of the volume holding `directory`, read from its open handle.
 ///
-/// The root is what a capability can be opened on without naming any directory
-/// above it: `/` on Unix, `C:\` or a UNC share root on Windows. `None` means
-/// the path is not rooted, which [`std::path::absolute`] makes impossible for
-/// the paths this function is given.
-pub(in crate::nested_cargo::preparation) fn split_volume(
-    absolute: &Path,
-) -> Option<(PathBuf, Vec<OsString>)> {
-    let mut root = PathBuf::new();
-    let mut rest = Vec::new();
-    let mut components = absolute.components();
-    for component in components.by_ref() {
-        match component {
-            Component::Prefix(_) | Component::RootDir => {
-                root.push(component.as_os_str());
-            }
-            _ => {
-                rest.push(component.as_os_str().to_os_string());
-                rest.extend(components.map(|component| component.as_os_str().to_os_string()));
-                break;
-            }
-        }
-    }
-    (!root.as_os_str().is_empty()).then_some((root, rest))
-}
-
-/// The error a path with too many symbolic links reports.
+/// Windows root-relative symbolic-link targets (`\data\file`) resolve from the
+/// root of the volume containing the link. The root comes from the directory
+/// handle already held, never from a logical path a replacement could occupy.
 ///
-/// `io::ErrorKind::FilesystemLoop` would name this precisely, but it is still
-/// unstable on the pinned toolchain, so the error carries the message and the
-/// stable `Other` kind. Callers distinguish a loop from absence by kind only
-/// where absence is `NotFound`, which this is not.
-pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
-    io::Error::other("too many levels of symbolic links")
+/// # Errors
+///
+/// Returns the operating system's error when the handle's path cannot be
+/// queried or has no volume root.
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) fn volume_root(directory: &Dir) -> io::Result<PathBuf> {
+    windows::volume_root(directory)
 }
 
 #[cfg(windows)]

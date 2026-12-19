@@ -31,10 +31,11 @@
 //! is deliberately separate from every assertion deadline. The pieces live in
 //! private submodules: `stamp` holds the fingerprint and the stamp file,
 //! `artefacts` decides whether a stamped tree is still there, `layout` finds
-//! the directories Cargo put that tree in, `toolchain` resolves the compiler
-//! identity, `input_hash` hashes fixture sources, `lifecycle` owns the gate
-//! that decides whether to build, and `invalidate` withdraws a claim the gate
-//! would otherwise honour. What a caller needs is re-exported here.
+//! the directories Cargo put that tree in, `link_target` resolves a symbolic
+//! link target from the capability that listed it, `toolchain` resolves the
+//! compiler identity, `input_hash` hashes fixture sources, `lifecycle` owns the
+//! gate that decides whether to build, and `invalidate` withdraws a claim the
+//! gate would otherwise honour. What a caller needs is re-exported here.
 
 mod artefacts;
 mod authority;
@@ -43,6 +44,7 @@ mod input_hash;
 mod invalidate;
 mod layout;
 mod lifecycle;
+mod link_target;
 mod profiles;
 mod sources;
 mod stamp;

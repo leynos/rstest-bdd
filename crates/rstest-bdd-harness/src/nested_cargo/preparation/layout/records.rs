@@ -8,13 +8,14 @@
 //!
 //! Cargo wrote a record directory as a real directory, and `Path::is_dir`
 //! followed a link to one wherever it pointed. On Unix a capability refuses to
-//! follow a link whose target leaves it, so an outward target is handled by the
-//! authority boundary: an absolute target is opened and probed there, because
-//! its position is its own, so its records are recorded as the baseline
-//! recorded them. A relative target is skipped. Its position depends on where
-//! the store handle currently is, and no portable, capability-only check can
-//! bind that position without reopening a path a replacement could occupy. This
-//! is the one divergence from `Path::is_dir`, and the ADR records it.
+//! follow a link whose target leaves it, so an outward target is resolved by
+//! the shared [`link_target`](super::super::link_target) resolver. A relative
+//! target is bound to the store handle that listed the link — climbing `..`
+//! through [`authority::open_parent_dir`] and entering named components below
+//! the handle reached — and an absolute target goes through the authority
+//! boundary, whose expansion is deliberate. Neither reopens a replaceable
+//! logical path, so records reached through either form are recorded as the
+//! baseline recorded them.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -24,7 +25,12 @@ use std::{
 
 use cap_std::fs::Dir;
 
-use super::{PER_UNIT_STORE, authority};
+#[cfg(test)]
+use super::authority;
+use super::{
+    super::link_target::{self, Target},
+    PER_UNIT_STORE,
+};
 
 #[cfg(test)]
 pub(in crate::nested_cargo::preparation) fn entries_of(
@@ -94,9 +100,9 @@ pub(in crate::nested_cargo::preparation) fn record_directories_within(
         let entry = entry?;
         let name = entry.file_name();
         // `Path::is_dir` followed a symbolic link wherever it pointed; the
-        // capability cannot, so an outward target is decided without reopening
-        // a path and a relative one is skipped. An entry that is absent or not
-        // a directory is skipped, as `is_dir` skipped it.
+        // capability cannot, so an outward target is decided by the shared
+        // handle-bound resolver. An entry that is absent or not a directory is
+        // skipped, as `is_dir` skipped it.
         let is_directory = match entry.file_type() {
             Ok(file_type) if file_type.is_symlink() => link_is_directory(store, &name),
             Ok(file_type) => file_type.is_dir(),
@@ -113,10 +119,11 @@ pub(in crate::nested_cargo::preparation) fn record_directories_within(
 /// Whether the entry a symlink `name` points at is a record directory.
 ///
 /// A target inside the store is answered through the capability directly. An
-/// absolute outward target is asked of the authority boundary, whose metadata
-/// is capability-based. Every other outcome — a relative or unreadable target,
-/// or one that does not exist or is not a directory — is not a record
-/// directory, which is the answer `Path::is_dir` gave.
+/// outward target is resolved from the handle that listed it: a relative target
+/// climbs and descends through handles, and an absolute one goes through the
+/// authority boundary. Every other outcome — an unreadable target, or one that
+/// does not exist or is not a directory — is not a record directory, which is
+/// the answer `Path::is_dir` gave.
 fn link_is_directory(store: &Dir, name: &OsStr) -> bool {
     match store.metadata(name) {
         Ok(metadata) => metadata.is_dir(),
@@ -125,21 +132,19 @@ fn link_is_directory(store: &Dir, name: &OsStr) -> bool {
     }
 }
 
-/// Whether an absolute outward link's target is a directory.
+/// Whether an outward link's target is a directory.
 ///
 /// The target text is read through the capability that listed it, so the answer
-/// belongs to the tree that was listed; the probe goes through the authority's
-/// capability-based metadata. A relative target is not followed, because its
-/// position cannot be bound to the listed tree without reopening a path that a
-/// replacement could occupy.
+/// belongs to the tree that was listed; the shared resolver binds a relative
+/// target to that handle and routes an absolute one through the authority.
 fn outward_record_target_is_directory(store: &Dir, name: &OsStr) -> bool {
     let Ok(target) = store.read_link_contents(name) else {
         return false;
     };
-    if !target.is_absolute() {
-        return false;
-    }
-    authority::metadata(&target).is_ok_and(|metadata| metadata.is_dir())
+    matches!(
+        link_target::resolve(store, &target),
+        Ok(Target::Directory(_))
+    )
 }
 
 /// Whether a capability refused to follow a link out of its directory.
@@ -154,25 +159,25 @@ pub(in crate::nested_cargo::preparation) fn is_outward(error: &io::Error) -> boo
     )
 }
 
-/// Open the directory an absolute outward link `name` in `store` names.
+/// Open the directory an outward link `name` in `store` names.
 ///
-/// Only an absolute target is opened: its position is its own, so the answer
-/// belongs to the tree that was listed. A relative target returns `None`. That
-/// is the recorded compatibility exception: its position depends on where the
-/// store handle now is, and no portable capability-only check can bind that
-/// position without reopening a path a replacement could occupy.
+/// The target is resolved from the handle that listed the link: a relative
+/// target through handles reached from the store, and an absolute target
+/// through the authority boundary. A target that is not a directory returns
+/// `None`, so a non-directory target contributes no records.
 ///
 /// # Errors
 ///
-/// Returns the link read error, and the authority's error when an absolute
-/// target cannot be opened.
+/// Returns the link read error, the shared resolver's error when the target
+/// cannot be reached, and the authority's error when an absolute target cannot
+/// be opened.
 pub(in crate::nested_cargo::preparation) fn resolve_link(
     store: &Dir,
     name: &OsStr,
 ) -> io::Result<Option<Dir>> {
     let target = store.read_link_contents(name)?;
-    if !target.is_absolute() {
-        return Ok(None);
+    match link_target::resolve(store, &target)? {
+        Target::Directory(directory) => Ok(Some(directory)),
+        Target::Entry { .. } => Ok(None),
     }
-    authority::open_dir(&target).map(Some)
 }

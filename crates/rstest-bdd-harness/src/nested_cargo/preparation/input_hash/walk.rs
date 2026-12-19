@@ -2,12 +2,13 @@
 //!
 //! Split from the parent module so the public function and the rules it
 //! documents stay in one readable file while the mechanism — one capability per
-//! directory reached, one entry hash at a time — lives here. The walk is the
-//! only place in `preparation` that follows a symbolic link out of the
-//! directory holding it: a relative target is resolved by the child `target`
-//! module starting from the listing capability, and a rooted or absolute
-//! target through [`authority::canonical_path`](super::super::authority::canonical_path),
-//! whose documentation states why that expansion is deliberate.
+//! directory reached, one entry hash at a time — lives here. The walk follows a
+//! symbolic link out of the directory holding it through the shared
+//! [`link_target`](super::super::link_target) resolver: a relative target is
+//! bound to the listing capability, a Windows root-relative target to the
+//! volume root read from that handle, and an absolute target goes through
+//! [`authority::canonical_path`](super::super::authority::canonical_path), whose
+//! documentation states why that expansion is deliberate.
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -18,11 +19,11 @@ use std::{
 };
 
 use cap_std::fs::Dir;
-use target::Target;
 
 use super::{
     super::{
         authority::{self, DirectoryIdentity},
+        link_target::{self, Target},
         stamp::STAMP_VERSION,
     },
     markers::{
@@ -36,8 +37,6 @@ use super::{
         is_build_output,
     },
 };
-
-mod target;
 
 /// Hash every entry beneath `roots`, in the order the caller gave them.
 ///
@@ -189,15 +188,16 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
 /// link's own name is recorded as well, because removing or renaming it changes
 /// what Cargo discovers even when the target is untouched.
 ///
-/// The link is resolved from the capability that listed it — a relative
-/// target by the child `target` module, a rooted or absolute one through
-/// [`authority::canonical_path`] — and its target is then walked as the
-/// directory or file Cargo would read. Walking it calls back into
-/// [`hash_directory`], which cuts a descent that re-enters a directory already
-/// on the stack: a link can point at an ancestor, and following that without a
-/// bound would never terminate. A dangling link is therefore a read error
-/// rather than a silent absence, matching how the rest of this module treats an
-/// entry that exists but cannot be read.
+/// The link is resolved from the capability that listed it by the shared
+/// [`link_target`](super::super::link_target) resolver — a relative target
+/// from that handle, a Windows root-relative target from the volume root that
+/// handle reports, and an absolute target through [`authority::canonical_path`]
+/// — and its target is then walked as the directory or file Cargo would read.
+/// Walking it calls back into [`hash_directory`], which cuts a descent that
+/// re-enters a directory already on the stack: a link can point at an ancestor,
+/// and following that without a bound would never terminate. A dangling link is
+/// therefore a read error rather than a silent absence, matching how the rest
+/// of this module treats an entry that exists but cannot be read.
 fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
     entry.name.to_string_lossy().hash(walk.hasher);
     // A named symlink root contributes its name and its target, exactly as it
@@ -207,11 +207,11 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Res
     // named files, whose base behaviour included it.
     // Read the link through the capability that listed it, so the target is
     // the one that directory contained rather than whatever the logical path
-    // names after a replacement. A relative target is resolved from that same
-    // handle, so it stays bound to the listed tree; only a rooted or absolute
-    // target has a position of its own and goes through the authority boundary.
+    // names after a replacement. The shared resolver binds relative and
+    // root-relative targets to that handle's tree; only an absolute target has
+    // a position of its own and goes through the authority boundary.
     let link = entry.parent.read_link_contents(&entry.name)?;
-    match target::resolve(entry.parent, entry.path, &link)? {
+    match link_target::resolve(entry.parent, &link)? {
         Target::Directory(directory) => hash_directory(&directory, entry.path, walk),
         Target::Entry { parent, name } => {
             // Not a directory, so the target is a file, a socket or a pipe;

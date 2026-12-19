@@ -11,16 +11,23 @@
 //! open, and a normal component is examined and entered below the handle
 //! reached so far — so a relative target is bound to the listed directory.
 //!
+//! The input hash and the fingerprint-record inspection share this resolver.
+//! Both resolve a link from the capability that listed it, so a record
+//! directory reached by a relative or escaping link is read through the same
+//! handle-bound walk as a hashed input, and neither reopens a replaceable
+//! logical path.
+//!
 //! A link whose target is rooted or absolute has no position relative to the
 //! listing directory: its meaning is the path itself, which is what Cargo reads
-//! at build time. Those targets are routed through the authority boundary
+//! at build time. Absolute targets are routed through the authority boundary
 //! unchanged, exactly as the baseline resolved them. A relative chain that
 //! reaches an absolute link re-anchors at that link's volume root for the same
-//! reason. On Windows a top-level target with a root and no drive prefix
-//! (`\foo`) is joined to the logical link's parent, which supplies the drive
-//! prefix, exactly as the baseline resolved it; a chain that reaches such a
-//! target below a directory handle cannot name that drive and fails rather than
-//! guessing one.
+//! reason. On Windows a target with a root and no drive prefix (`\foo`) is a
+//! root-relative link: it is anchored at the root of the volume containing the
+//! link, read from the open handle's own path rather than the process's drive,
+//! both for a top-level target and for a link reached inside a chain. A target
+//! with a drive prefix but no root (`C:foo`) is routed with the rooted forms
+//! and expanded by [`std::path::absolute`], as the baseline resolved it.
 //!
 //! Every failure propagates as the operating system reports it. There is no
 //! logical-path fallback when a handle operation fails: a target that cannot
@@ -34,10 +41,10 @@ use std::{
 
 use cap_std::fs::{Dir, Metadata};
 
-use super::super::super::authority;
+use super::authority;
 
 /// What a link target resolves to, still bound to the handles that reached it.
-pub(super) enum Target {
+pub(in crate::nested_cargo::preparation) enum Target {
     /// The target is a directory, open as a capability.
     Directory(Dir),
     /// The target is a non-directory entry, named below its open parent.
@@ -52,15 +59,13 @@ pub(super) enum Target {
     },
 }
 
-/// Resolve `target`, the raw contents of the link at `logical` that `listing`
-/// holds.
+/// Resolve `target`, the raw contents of a link that `listing` holds.
 ///
 /// `listing` is the capability on the directory that listed the link. A
-/// relative target starts there; a rooted or absolute target is resolved at
-/// the authority boundary because its position is its own. `logical` is used
-/// only to anchor such a target as the baseline did: on Windows a path with a
-/// root and no drive prefix borrows the drive of the logical position, which
-/// an open capability cannot name.
+/// relative target starts there, and a Windows root-relative target is anchored
+/// at the volume root read from that handle. An absolute or prefix-carrying
+/// target is resolved at the authority boundary because its position is its
+/// own.
 ///
 /// # Errors
 ///
@@ -69,12 +74,19 @@ pub(super) enum Target {
 /// [`authority::MAX_SYMLINK_TRAVERSALS`] links, [`io::ErrorKind::NotFound`]
 /// when the target is missing or empty, and [`io::ErrorKind::NotADirectory`]
 /// when the target is required to be a directory but is not one.
-pub(super) fn resolve(listing: &Dir, logical: &Path, target: &Path) -> io::Result<Target> {
-    if is_rooted(target) {
-        return resolve_rooted(logical, target);
-    }
+pub(in crate::nested_cargo::preparation) fn resolve(
+    listing: &Dir,
+    target: &Path,
+) -> io::Result<Target> {
     if target.as_os_str().is_empty() {
         return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
+    #[cfg(windows)]
+    if is_root_relative(target) {
+        return resolve_root_relative(listing, target);
+    }
+    if is_rooted(target) {
+        return resolve_rooted(target);
     }
     // `requires_directory` is recorded before `Path::components` normalizes a
     // trailing separator or final `.` away, so `file/` stays a refusal.
@@ -82,19 +94,33 @@ pub(super) fn resolve(listing: &Dir, logical: &Path, target: &Path) -> io::Resul
     resolve_relative(listing.try_clone()?, target, wants_directory)
 }
 
-/// Resolve a rooted or absolute target at the authority boundary.
+/// Whether `path` is a Windows root-relative path (`\foo`).
+///
+/// Windows distinguishes a path with a root and no drive prefix from an
+/// absolute path (`C:\foo` or `\\server\share\foo`). Such a target is relative
+/// to the volume containing the link, not to the process's current drive.
+#[cfg(windows)]
+fn is_root_relative(path: &Path) -> bool { path.has_root() && !path.is_absolute() }
+
+/// Resolve a Windows root-relative target from `listing`'s volume root.
+///
+/// The volume root is read from the listing handle rather than from a logical
+/// path, so the target follows the volume of the tree that was listed even if
+/// that tree was renamed or replaced.
+#[cfg(windows)]
+fn resolve_root_relative(listing: &Dir, target: &Path) -> io::Result<Target> {
+    let wants_directory = authority::requires_directory(target);
+    let volume = authority::volume_root(listing)?;
+    resolve_relative(authority::open_dir(&volume)?, target, wants_directory)
+}
+
+/// Resolve an absolute or prefix-carrying target at the authority boundary.
 ///
 /// The baseline resolved such a target with the operating system's own rules
 /// and then opened it, and that position is the link's own meaning rather than
-/// the listing directory's. Joining the logical link's parent reproduces the
-/// baseline's anchor: on Unix an absolute target replaces the base, and on
-/// Windows a root-relative target keeps the drive prefix of the logical
-/// position. The authority boundary owns that expansion.
-fn resolve_rooted(logical: &Path, target: &Path) -> io::Result<Target> {
-    let anchored = logical
-        .parent()
-        .map_or_else(|| target.to_path_buf(), |parent| parent.join(target));
-    let resolved = authority::canonical_path(&anchored)?;
+/// the listing directory's. The authority boundary owns that expansion.
+fn resolve_rooted(target: &Path) -> io::Result<Target> {
+    let resolved = authority::canonical_path(target)?;
     match authority::open_dir(&resolved) {
         Ok(directory) => Ok(Target::Directory(directory)),
         Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
@@ -219,17 +245,17 @@ impl RelativeWalk {
 
     /// Queue a symbolic link's target in place of the link.
     ///
-    /// A chain that reaches an absolute link re-anchors at that link's volume
-    /// root, matching [`authority::canonical_path`]; a rooted but not absolute
-    /// target (a Windows root without a drive) is queued as components exactly
-    /// as the authority resolver queues it, so it fails rather than borrowing a
-    /// drive the capability cannot name.
+    /// A rooted or prefix-carrying target re-anchors: an absolute target at
+    /// its own volume root, and a Windows root-relative target at the root of
+    /// the volume holding the handle that read the link. A relative target is
+    /// queued as components below the current handle. Both forms preserve the
+    /// operating system's meaning without reopening a logical path.
     ///
     /// # Errors
     ///
     /// Returns the read error when the link cannot be read, the loop error
-    /// past [`authority::MAX_SYMLINK_TRAVERSALS`], and the volume error an
-    /// absolute target without a volume reports.
+    /// past [`authority::MAX_SYMLINK_TRAVERSALS`], and the volume error a
+    /// target without an openable volume reports.
     fn follow(&mut self, component: &OsStr) -> io::Result<()> {
         self.traversals = self.traversals.saturating_add(1);
         if self.traversals > authority::MAX_SYMLINK_TRAVERSALS {
@@ -239,7 +265,13 @@ impl RelativeWalk {
         if self.pending.is_empty() {
             self.wants_directory |= authority::requires_directory(&link);
         }
-        if link.is_absolute() {
+        #[cfg(windows)]
+        if is_root_relative(&link) {
+            self.current = authority::open_dir(&authority::volume_root(&self.current)?)?;
+            self.pending.extend(reversed_components(&link));
+            return Ok(());
+        }
+        if is_rooted(&link) {
             let (root, rest) = reanchor(&link)?;
             self.current = root;
             self.pending.extend(rest);
@@ -299,16 +331,18 @@ fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
     }
 }
 
-/// Open the volume root an absolute link target names and queue its remainder.
+/// Open the volume root a rooted link target names and queue its remainder.
 ///
-/// `absolute` resolves a Windows absolute target with a root and no drive
-/// prefix (`\foo`) against the drive of the logical position; the caller has
-/// already joined the logical link's parent, which supplies that drive. The
-/// returned components are reversed for the pending stack.
+/// An absolute target carries its own volume root; a Windows drive-relative
+/// target (`C:foo`) is expanded by [`std::path::absolute`] first, as the
+/// baseline resolved it. Windows root-relative targets are handled by
+/// [`RelativeWalk::follow`] before this is reached, because their root is the
+/// listing handle's volume rather than the process's drive. The returned
+/// components are reversed for the pending stack.
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] when the absolute target has no
+/// Returns [`io::ErrorKind::InvalidInput`] when the rooted target has no
 /// volume root, and the operating system's error when that root cannot be
 /// opened.
 fn reanchor(target: &Path) -> io::Result<(Dir, Vec<OsString>)> {
@@ -326,17 +360,20 @@ fn reanchor(target: &Path) -> io::Result<(Dir, Vec<OsString>)> {
 /// Whether `path` anchors at a root rather than relative to the current place.
 ///
 /// A Windows path with a drive prefix but no root (`C:foo`) is also anchored
-/// at a volume, so a top-level target in that form routes with the rooted
-/// forms and is joined to the logical link's parent as the baseline resolved
-/// it, rather than being treated as a component name.
+/// at a volume, so a target in that form routes with the rooted forms rather
+/// than being treated as a component name.
 fn is_rooted(path: &Path) -> bool {
     path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)))
 }
 
 /// `path`'s components reversed for the pending stack.
+///
+/// A root-relative target's root marker names the volume root the walk has
+/// already anchored on, so it is not queued as a component name.
 fn reversed_components(path: &Path) -> Vec<OsString> {
     path.components()
         .rev()
+        .filter(|component| !matches!(component, Component::Prefix(_) | Component::RootDir))
         .map(|component| component.as_os_str().to_os_string())
         .collect()
 }

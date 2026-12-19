@@ -69,9 +69,10 @@ are kept without giving every caller ambient access.
   platforms with neither. The identity is compared, never hashed, so the digest
   still depends only on the checkout, and it belongs to the tree the handle
   reaches rather than to a logical path a replacement could occupy.
-- A symbolic link's contents are read through the capability that listed it. A
-  **relative** target is resolved from that same capability by the
-  `input_hash::walk::target` child module: `.` is skipped, `..` ascends with
+- A symbolic link's contents are read through the capability that listed it.
+  The shared `preparation::link_target` module resolves the target for both the
+  input hash and fingerprint-record inspection. A **relative** target is
+  resolved from that same capability: `.` is skipped, `..` ascends with
   `Dir::open_parent_dir` through the capability boundary, a normal component is
   examined and entered below the handle reached so far, and a link component is
   followed within the same traversal bound as `canonical_path`. The target
@@ -80,14 +81,21 @@ are kept without giving every caller ambient access.
   to the logical path. A **rooted or absolute** target has a position of its
   own and is resolved with `authority::canonical_path` and opened at the
   resolved target (a directory) or through its parent (a file), as the baseline
-  resolved it.
+  resolved it. On Windows a **root-relative** target (`\data\file`, which has a
+  root but no drive prefix) is anchored at the root of the volume containing
+  the link; that root is read from the open directory handle by
+  `authority::volume_root` and never from a logical path, including when a link
+  chain reaches such a target inside the shared resolver.
 - The `preparation/authority` module is the only one that opens a capability
   from an ambient path. Everything else names work below a handle it was given.
   The component resolver lives in its `resolver` child and the handle-identity
   query in its `identity` child, split out when the boundary file outgrew the
   line budget; the files remain one auditable boundary, and `authority.rs`
   exposes `open_parent_dir` alongside the re-exported `canonical_path`,
-  `requires_directory`, `directory_identity` and `loop_error` for callers.
+  `requires_directory`, `directory_identity`, `loop_error` and, on Windows,
+  `volume_root` for callers. Component spelling helpers live in
+  `authority/resolver/paths.rs` so the resolver files stay within the line
+  budget.
 
 ## Known risks and limitations
 
@@ -161,12 +169,18 @@ are kept without giving every caller ambient access.
   the on-disk case and the long form of an 8.3 name that component arithmetic
   cannot reproduce. The handle is the capability the resolver already holds on
   the target's parent, so no path is reopened ambiently, and the call adds no
-  authority. `windows-sys` is a Windows-only dependency; the unsafe calls are
-  scoped by one item-level `expect` with its reason and SAFETY comments. If the
-  API declines, the component spelling is prefixed with the verbatim marker so
-  a readable tree is still hashed. The Windows-only cases compare the handle's
-  answer with `std::fs::canonicalize` for a real directory and pin the drive
-  and UNC forms of the fallback.
+  authority. The same API supplies `volume_root`: a normalized DOS spelling is
+  tried first, then an opened DOS spelling, then GUID volume spellings for a
+  volume without a drive letter or share. Unlike the normalized spelling, a
+  volume-root query failure is propagated, because a root-relative target
+  cannot be resolved without it. `windows-sys` is a Windows-only dependency;
+  the unsafe calls are scoped by one item-level `expect` with its reason and
+  SAFETY comments. If the normalized spelling declines, the component spelling
+  is prefixed with the verbatim marker so a readable tree is still hashed. The
+  Windows-only cases compare the handle's answer with `std::fs::canonicalize`
+  for a real directory, pin the volume-root query and the drive and UNC forms
+  of the fallback, and compare root-relative link chains and a `file/.` root
+  against the pre-capability baseline digest.
 - A root spelled `file/` keeps the operating system's refusal on both Unix and
   Windows, and so does `file/.` on Unix: the walk resolves such a root as a
   whole instead of splitting off a final name, which would have hashed the
@@ -184,26 +198,26 @@ are kept without giving every caller ambient access.
   scan previously accepted such a path through `Path::is_dir`.
 - A record directory that is a symbolic link is probed through the store
   capability that listed it, so the answer belongs to the tree that was listed;
-  only a target outside the store falls back to the boundary. An outward link's
-  target text is read with `Dir::read_link_contents` through the same
-  capability before it is resolved, so a replaced profile cannot substitute a
-  different link. An **absolute** target is opened at the authority boundary:
-  its position is its own, so it stays bound to the listed tree and its records
-  are recorded as the baseline recorded them. A **relative** target is skipped.
-  Its position depends on where the store handle is now, and no portable,
-  capability-only check can bind that position to the opened handle without
-  reopening a path that a replacement could occupy (AC-2 forbids `std::fs`, and
-  `/proc` is Linux-only). This is the one recorded divergence from
-  `Path::is_dir`, which followed a relative target wherever it pointed. Every
-  other probe outcome — a missing target, a regular file, an unreadable link, a
-  symlink loop — answers "not a directory", exactly as `Path::is_dir` answered.
-  A record directory at the profile root is listed through the profile handle
-  itself. The compiler-probe checks in `toolchain.rs` and its `selection.rs`
-  child, and the staged working-directory check in `lifecycle/staged.rs`, ask
-  `authority::is_dir` and `authority::is_file`, which use capability metadata
-  and answer `false` for any error, exactly as `Path::is_dir`/`Path::is_file`
-  did. Cargo configuration files are read through `authority::read_to_string`,
-  which resolves a link to another tree before reading it.
+  only a target outside the store falls back to the shared `link_target`
+  resolver. An outward link's target text is read with
+  `Dir::read_link_contents` through the same capability before it is resolved,
+  so a replaced profile cannot substitute a different link. A **relative**
+  target is resolved from the store handle that listed it: climbing `..` through
+  `authority::open_parent_dir` and entering named components below the handle
+  reached keeps the answer bound to the listed tree without reopening a
+  replaceable logical path, so the records are recorded as the baseline
+  recorded them. An **absolute** target is opened at the authority boundary:
+  its position is its own, so it stays bound to the listed tree. Every
+  non-directory probe outcome — a missing target, a regular file, an unreadable
+  link, a symlink loop — answers "not a directory", exactly as `Path::is_dir`
+  answered. A record directory at the profile root is listed through the
+  profile handle itself. The compiler-probe checks in `toolchain.rs` and its
+  `selection.rs` child, and the staged working-directory check in
+  `lifecycle/staged.rs`, ask `authority::is_dir` and `authority::is_file`,
+  which use capability metadata and answer `false` for any error, exactly as
+  `Path::is_dir`/`Path::is_file` did. Cargo configuration files are read through
+  `authority::read_to_string`, which resolves a link to another tree before
+  reading it.
 - `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
   path past the traversal bound reports `io::Error::other` with the ELOOP
   message; the stable kinds callers distinguish are `NotFound` and
