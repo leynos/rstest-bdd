@@ -9,14 +9,15 @@ Status: COMPLETE — implementation finished on 2026-12-09; the fifth rebased
 candidate and its follow-up review-repair candidate at `9dd4bc200`, and the
 target-directory idempotence repair at `0c602079b`, passed the local format,
 typecheck, lint, proof, bridge, and CodeScene gates on 2026-12-18 and
-2026-12-19, while `make test` was stopped at the tool's two-hour background
-limit after the first three of seven nested-preparation tests passed. Hosted
-CI, which runs the full suite without the local compile-admission queue,
-remains the recorded verification for `make test`. Hosted verification and the
-merge are tracked on pull request #886. The user approved this plan for
-implementation on 2026-12-07. The decisions that required approval (D1, D6, D7,
-D11, D20, D23, and D25) were accepted as recommended on 2026-12-06; each
-carries an "Accepted" note in the Decision log.
+2026-12-19. The compatibility and O6 fixture-split repair recorded as D40/D41
+carries its own gate evidence in Outcomes. `make test` was stopped at the
+tool's two-hour background limit after the first three of seven
+nested-preparation tests passed; hosted CI, which runs the full suite without
+the local compile-admission queue, remains the recorded verification for that
+suite. Hosted verification and the merge are tracked on pull request #886. The
+user approved this plan for implementation on 2026-12-07. The decisions that
+required approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as
+recommended on 2026-12-06; each carries an "Accepted" note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
@@ -134,9 +135,18 @@ Hard invariants. Violating one requires escalation, not a workaround.
   bind that key; they do not introduce a second storage location.
 - C2. The legacy spelling `#[from(rstest_bdd_harness_context)]`, the
   parameter-named spelling, and the `#[harness_context]` marker keep compiling
-  and keep their current run-time meaning, with one approved exception: the
+  and keep their current run-time meaning, with two recorded exceptions: the
   harness-borrow conflict check (EP-M6, D7) rejects steps that would fail on
-  every run. No deprecation warnings are added in this item.
+  every run, and the owned extractor-shaped lookalike boundary (D40) claims an
+  owned parameter whose type ends in `Harness` or `HarnessMut` for the
+  extractor stage even when a reserved-key spelling is present. Reference forms
+  carrying a reserved-key spelling keep the legacy meaning (D35). No
+  deprecation warnings are added in this item. Annotation (2026-12-19): D40
+  reconciles the owned boundary with completeness assessment
+  EP886-C-2026-12-19-a finding 1; preserving legacy precedence for owned
+  lookalikes would disable the approved D5/O10/O14 misuse diagnostics because
+  the macro cannot distinguish an unrelated `app::Harness<u32>` from
+  `rstest_bdd::Harness<Ctx>`.
 - C3. No existing public signature changes: `StepContext` methods,
   `FixtureRef`, `FixtureRefMut`, `FixtureBorrowError`, `StepError`,
   `HarnessAdapter`, and `ScenarioRunRequest` are untouched. The ADR-0007 closed
@@ -893,6 +903,18 @@ Budgets, with the survey that justifies them in `Context and orientation`
     their context types from `main` so those allowances are removed without
     changing snapshot line numbers. `cs delta` reports no issues on the
     repaired tree.
+  - [x] (2026-12-19) Applied the completeness-assessment repairs
+    EP886-C-2026-12-19-a. D40 records the C2 compatibility boundary for owned
+    extractor-shaped lookalikes and the alias, view, and opt-out migrations;
+    owned `app::Harness<u32>` reserved-key table rows were added in
+    `extract_tests.rs` and `precedence_tests.rs`, and compile-pass alias and
+    reference migration steps were added. D41 moves the legacy lookalike
+    reserved-key regression steps out of `harness_extractors_pass.rs` into the
+    separate legacy fixture `harness_context_coexist.rs`, restoring the O6
+    reserved-key-free extractor fixture while keeping the known-matching
+    control. The users' guide, v0.7.0 migration guide, design document,
+    developers' guide, changelog, and ADR-0040/ADR-0007 amendments document
+    the migration. Gate evidence is recorded in Outcomes.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1378,7 +1400,9 @@ supersedes one, a dated annotation follows it.
   exception is explicit: `#[harness_context] cx: &app::Harness<Ctx>` opts out
   at stage 3 and is accepted by the marker classifier, so stage 4 does not
   reject that reference; and D20's inner-lifetime restriction covers any
-  non-`'static` lifetime, including `'_`.
+  non-`'static` lifetime, including `'_`. Annotation (2026-12-19): the owned
+  reserved-key spellings remain at stage 4 under D40's C2 compatibility
+  boundary; reference forms defer under D35.
 - D16. Decision: the ADR for this item is ADR-0040,
   `docs/adrs/adr-0040-typed-harness-context-extractors.md`. The documentation
   style guide allocates ADR numbers "sequentially in allocation order" and
@@ -1721,8 +1745,11 @@ supersedes one, a dated annotation follows it.
   with implicit fixture lookup. This refines D5 and D15 for reference types.
   Evidence: the `rstest` table
   `reserved_key_spelling_decides_whether_a_reference_defers` and the
-  compile-pass steps in `harness_extractors_pass.rs`. Date/Author: 2026-12-17,
+  compile-pass steps in `harness_context_coexist.rs`. Date/Author: 2026-12-17,
   implementer, from the CodeRabbit completeness assessment finding 1.
+  Annotation (2026-12-19): C2 is amended by D40 to record the owned lookalike
+  compatibility exception and migration; the reference lookalike regression
+  steps moved to `harness_context_coexist.rs` alongside the D40 alias cases.
 - D36. Decision: the Makefile clears `VERUS_BIN` and `INPUT_VERUS_BIN` with
   `unexport` before any recipe runs. `prover-tools` accepts either variable as
   a verifier override, so an ambient value would let `make verus`,
@@ -1765,6 +1792,37 @@ supersedes one, a dated annotation follows it.
   4983061323) and the `target/tests` overlap and two-pass regressions in
   `helper_tests/target_dir.rs`; the `target/t`, bare-target, absolute-root, and
   coverage-root cases remain covered. Date/Author: 2026-12-19, implementer.
+- D40. Decision: accept the owned lookalike compatibility exception to C2 and
+  document its migration. An owned parameter whose type is syntactically
+  extractor-shaped (D4) and ends in `Harness` or `HarnessMut` stays in the
+  extractor stage when written with `#[harness_context]` or
+  `#[from(rstest_bdd_harness_context)]` (both D5 combinations) or the reserved
+  parameter name (an extractor request); reference types carrying a
+  reserved-key spelling keep deferring to the legacy classifiers (D35).
+  Rationale: macro expansion cannot distinguish an unrelated cloneable
+  `app::Harness<u32>` from `rstest_bdd::Harness<Ctx>`, and deferring the owned
+  forms would make accidental marker-and-extractor combinations compile as
+  legacy clone requests and fail at run time instead of producing the approved
+  D5/O10/O14 diagnostics. Migration: alias the foreign type so its final
+  segment is not `Harness` or `HarnessMut` (for example
+  `type AppHarness = app::Harness<u32>;`), use a `Harness`/`HarnessMut` view,
+  or use a bare `#[from]`/`#[from(fixture_name)]` opt-out for an ordinary
+  fixture; the users' guide, v0.7.0 migration guide, ADR-0040, and ADR-0007
+  amendment record it. Evidence: owned lookalike rows in `extract_tests.rs` and
+  `precedence_tests.rs`, the alias marker compile-pass step in
+  `harness_extractors_pass.rs`, and the alias legacy plus lookalike reference
+  steps in `harness_context_coexist.rs`. Date/Author: 2026-12-19, implementer,
+  from completeness assessment EP886-C-2026-12-19-a finding 1.
+- D41. Decision: keep `harness_extractors_pass.rs` free of the reserved key
+  for O6 and move the legacy lookalike reserved-key regression steps into the
+  separate known legacy fixture `harness_context_coexist.rs`. Rationale: O6
+  targets the new extractor compile-pass fixture, while legacy precedence
+  coverage must still spell `rstest_bdd_harness_context` to exercise D35 and
+  the D40 alias migration. The O6 search over the new behavioural suite, the
+  extractor compile-pass fixture, and the migrated examples exits 1, while the
+  same search over `harness_context_coexist.rs` exits 0 as the known-matching
+  legacy control. Date/Author: 2026-12-19, implementer, from completeness
+  assessment EP886-C-2026-12-19-a finding 2.
 
 ## Outcomes & retrospective
 
@@ -1785,7 +1843,8 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   generated signatures with the stratified 5% tallies.
 - O4, O5, O6, O12 (spelling equivalence, transparency, hidden key, async): the
   20-test behavioural suite, its 14-cell equivalence table, the reserved-key
-  search (no match in the new suite; a legacy fixture matches), and the Tokio
+  search (no match in the new suite or compile-pass fixture; the separate known
+  legacy fixture `harness_context_coexist.rs` matches, D41), and the Tokio
   scenario.
 - O7, O9 (foreign type, sealing): the compile-fail fixtures and their
   `on_unimplemented` snapshots; the compile-pass fixture proves the `#[from]`
@@ -1930,6 +1989,37 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   pass the candidate matched inside `$WORKSPACE/target/tests/trybuild`; masking
   canonical tokens before applying derived spellings and asserting both passes
   keeps the fold stable.
+- Observation (2026-12-19): ownership does not make a reserved-key spelling
+  distinguishable from the typed extractor views at macro expansion time. An
+  owned foreign type whose final segment is `Harness` or `HarnessMut` must
+  remain with the extractor stage for the approved D5/O10/O14 diagnostics, so
+  compatibility for owned lookalikes is an explicit C2 exception (D40) with an
+  alias, view, or opt-out migration; reference forms defer under D35.
+- Gates after the compatibility and O6 fixture-split repair (D40/D41): on
+  2026-12-19, on the repaired code revision
+  `873e493bcb129854061a6553b655bc663eb97bf0` (tree
+  `076712a95f20bcfbd335f67f80b9a82bed6fc5a6`, unchanged during each run),
+  `make check-fmt`, `make typecheck` (`cargo check` finished and `ty check`
+  reported `All checks passed!`), `make lint` (workspace Clippy in 13m28s,
+  rustdoc in 7m00s, the Whitaker suite, the Python linters, and the eight
+  repository script checks), `make verus` (43 verified, 0 errors),
+  `make verus-negative` (N0–N5 each matched), `make verus-trust-audit` (0
+  trusted items), `make test-workflow-contracts` (527 passed with `FORCE_COLOR`
+  unset), `make markdownlint` (0 errors), `make nixie` (all diagrams
+  validated), and `make -B spelling` passed. The full `rstest-bdd-macros`
+  library suite passed 910 tests,
+  `cargo clippy -p rstest-bdd-macros --all-targets --all-features --
+  -D warnings`
+  passed, and the O6 search over the new behavioural suite,
+  `harness_extractors_pass.rs`, and the migrated example exited 1 with no
+  matches while the same search over `harness_context_coexist.rs` exited 0. A
+  local `step_macros_compile` trybuild attempt was stopped before completion
+  while its cold nested trybuild tree compiled under the shared
+  compile-admission queue; hosted CI runs the full trybuild and `make test`
+  suites on the published head and is the recorded verification for them.
+  `cs delta 9eceb8d0e 873e493bc --error-on-warnings` reports no issues. The
+  only post-gate change is this record and the D40/D41 notes, and the Markdown
+  gates were re-run over them.
 
 ### Mutation evidence
 
@@ -1956,7 +2046,8 @@ conditions (the extra final iteration cannot observe a lifetime in a parsed
 
 - ADR-0007 is amended: the reserved key stays the wire format, the v1 spelling
   set adds the two views, and the marker and legacy spellings keep their
-  meaning.
+  meaning for references and ordinary types, with the D40 owned lookalike
+  boundary recorded by the 2026-12-19 amendment.
 - ADR-0012 is reused rather than changed: an extractor acquires the same guard
   as a marker `&T`/`&mut T` and holds it until the step returns.
 - ADR-0040 records the recognition rule, the spelling set, the borrow-conflict
@@ -2556,7 +2647,10 @@ comparisons of tokens and `StepError` values use `pretty_assertions`.
   contain `rstest_bdd_harness_context`. Method: an `rg` command in EP-M7's
   acceptance step, run alongside the same command on a known legacy fixture
   (`crates/rstest-bdd/tests/fixtures_macros/harness_context_coexist.rs`), which
-  must match, proving the search works.
+  must match, proving the search works. Annotation (2026-12-19): the legacy
+  reserved-key regression steps moved from `harness_extractors_pass.rs` to the
+  known legacy fixture `harness_context_coexist.rs` (D41), so the new
+  compile-pass fixture satisfies this obligation without losing that coverage.
 - O7 (foreign-type rejection). Obligation: a recognized parameter whose type
   is not `rstest_bdd::Harness`/`HarnessMut` fails to compile with the
   `on_unimplemented` message that names the `#[from(..)]` opt-out, spanned at
@@ -2593,7 +2687,8 @@ comparisons of tokens and `StepError` values use `pretty_assertions`.
   accepted as an ordinary fixture borrow; stage 4 rejects only the bare
   `&Harness<Ctx>` form and owned extractor-shaped parameters carrying the
   marker. The mutation row's non-vacuity statement therefore applies to the
-  bare reference and owned forms.
+  bare reference and owned forms. Annotation (2026-12-19): D40 keeps the owned
+  reserved-key forms at stage 4, while reference forms defer under D35.
 - O11 (patterns and re-emission). Obligation: `mut cx: HarnessMut<T>`,
   `_cx: Harness<T>`, `ref cx: Harness<T>`, and one or more `_: Harness<T>`
   parameters are accepted; the re-emitted user function keeps every pattern
@@ -2970,7 +3065,11 @@ registered in `crates/rstest-bdd/tests/trybuild_macros.rs`, covering
 `&'a World` parameter, `rstest_bdd::HarnessMut<T>`, coexistence with
 `&mut World`, two `Harness<T>` in one step, two `_: Harness<T>` in one step,
 the marker path, an `async fn` step, the O11 patterns, and the D4 and D25
-opt-outs with a local `Harness<T>` type.
+opt-outs with a local `Harness<T>` type. The D40 alias migration step
+(`#[harness_context] cx: AliasedForeignHarness`) also compiles here without
+spelling the reserved key. The legacy reserved-key lookalike reference steps
+and the D40 alias legacy spelling live in the separate known legacy fixture
+`crates/rstest-bdd/tests/fixtures_macros/harness_context_coexist.rs` (D41).
 
 Compile-fail fixtures in `crates/rstest-bdd/tests/ui_macros/`, each with a
 `.stderr` file and a `UiFixtureCase` entry:
@@ -3271,7 +3370,9 @@ Acceptance criteria (behavioural):
 - `examples/gpui-counter` and `examples/tokio-reminders` pass under
   `make test`.
 - The O6 search finds no `rstest_bdd_harness_context` in the new behavioural
-  suite, compile-pass fixture, or migrated example steps.
+  suite, compile-pass fixture, or migrated example steps; the separate known
+  legacy fixture `harness_context_coexist.rs` matches and holds the legacy
+  lookalike reserved-key regression steps (D41).
 
 Acceptance criteria (verification):
 
@@ -3884,9 +3985,11 @@ Sources were read, not built, from shallow clones under `/tmp/prover-research/`
   `fixtures_macros/harness_extractors_pass.rs`, and
   `examples/gpui-counter/tests/counter.rs` exits 1 (no matches), while the same
   command over `fixtures_macros/harness_context_coexist.rs` exits 0 and finds
-  lines 2 and 65. The new suite, compile-pass fixture, and migrated example
-  therefore never spell the reserved key, and the search is shown to work on a
-  known legacy fixture.
+  the known legacy spellings. The new suite, compile-pass fixture, and migrated
+  example therefore never spell the reserved key, and the search is shown to
+  work on a known legacy fixture. Re-run on 2026-12-19 after the D41 move: the
+  four new-file paths still exit 1, and `harness_context_coexist.rs` exits 0
+  with the legacy reference lines plus the D40 alias step.
 - 2026-12-08, trybuild snapshot generation: the standalone generator in
   `/tmp/ui-gen` (path dependencies on the candidate, `TRYBUILD=overwrite`)
   produced all five `.stderr` files after the first fixture's dependency graph
