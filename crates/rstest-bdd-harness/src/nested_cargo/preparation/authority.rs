@@ -28,13 +28,15 @@
 use std::{
     ffi::{OsStr, OsString},
     io,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use cap_std::{
     ambient_authority,
     fs::{Dir, Metadata},
 };
+
+use super::link_target::{self, Target};
 
 mod identity;
 mod resolver;
@@ -141,7 +143,6 @@ fn create_components(path: &Path) -> io::Result<Dir> {
         ));
     };
     let mut creation = Creation {
-        resolved: volume.clone(),
         directory: open_dir(&volume)?,
     };
     for component in components {
@@ -152,18 +153,17 @@ fn create_components(path: &Path) -> io::Result<Dir> {
 
 /// One component-by-component creation, holding the handle reached so far.
 struct Creation {
-    /// The resolved prefix, used to reopen a parent after `..`.
-    resolved: PathBuf,
-    /// The capability on `resolved`.
+    /// The capability on the directory reached so far.
     directory: Dir,
 }
 
 impl Creation {
     /// Apply one component in order.
     ///
-    /// A symbolic link is followed with the operating system's own rules
-    /// before it is entered: the capability refuses an absolute target, and
-    /// the link's filesystem meaning is what a later `..` must step from.
+    /// A symbolic link is followed from the held capability, so a directory
+    /// renamed and replaced during creation cannot redirect the link to
+    /// another tree. A later `..` steps from the directory the link's target
+    /// actually names.
     ///
     /// # Errors
     ///
@@ -175,12 +175,10 @@ impl Creation {
         if component == OsStr::new(".") {
             return Ok(());
         }
-        let logical = self.resolved.join(component);
         if self.is_symlink(component)? {
-            return self.follow(&logical);
+            return self.follow(component);
         }
         self.directory = open_or_create(&self.directory, component)?;
-        self.resolved = logical;
         Ok(())
     }
 
@@ -199,33 +197,37 @@ impl Creation {
 
     /// Follow a symbolic link to the directory it names.
     ///
+    /// The link is read through the held directory capability and its target
+    /// is resolved from that same handle by the shared link-target resolver,
+    /// so no replaceable logical path is reopened. A target that is not a
+    /// directory keeps the operating system's refusal.
+    ///
     /// # Errors
     ///
     /// Returns the resolution error for a dangling link, and
     /// [`io::ErrorKind::NotADirectory`] when the target is not a directory.
-    fn follow(&mut self, logical: &Path) -> io::Result<()> {
-        let target = canonical_path(logical)?;
-        self.directory = open_dir(&target)?;
-        self.resolved = target;
-        Ok(())
+    fn follow(&mut self, component: &OsStr) -> io::Result<()> {
+        let target = self.directory.read_link_contents(component)?;
+        match link_target::resolve(&self.directory, &target)? {
+            Target::Directory(directory) => {
+                self.directory = directory;
+                Ok(())
+            }
+            Target::Entry { .. } => Err(io::Error::from(io::ErrorKind::NotADirectory)),
+        }
     }
 
-    /// Apply a `..` from the filesystem meaning of the resolved path.
+    /// Apply a `..` from the held directory capability.
     ///
-    /// `resolved` is canonical after a followed link, so its parent is the
-    /// parent the operating system would name; a lexical pop of the link's
-    /// spelling would step from the wrong directory.
+    /// The parent is opened relative to the handle the walk holds, so a
+    /// rename and replacement of the logical path cannot redirect the step.
+    /// At a volume root the parent is the root itself.
     ///
     /// # Errors
     ///
     /// Returns the operating system's error when the parent cannot be opened.
     fn ascend(&mut self) -> io::Result<()> {
-        let Some(parent) = self.resolved.parent() else {
-            // The volume root is the one `..` that names itself.
-            return Ok(());
-        };
-        self.directory = open_dir(parent)?;
-        self.resolved = parent.to_path_buf();
+        self.directory = open_parent_dir(&self.directory)?;
         Ok(())
     }
 }

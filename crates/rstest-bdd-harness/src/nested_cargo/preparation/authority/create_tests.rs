@@ -6,9 +6,13 @@
 //! before `..` is created first, and a file in the way keeps the operating
 //! system's refusal.
 
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::{fs, io};
 
 use super::create_dir_all;
+#[cfg(unix)]
+use super::{Creation, open_dir};
 
 /// Creating a tree opens the directory that was created.
 #[test]
@@ -134,6 +138,72 @@ fn create_dir_all_applies_a_parent_step_from_the_link_target() -> io::Result<()>
     assert!(
         !directory.path().join("stamp").exists(),
         "a lexical pop would create the stamp beside the link"
+    );
+    Ok(())
+}
+
+/// A relative link is followed from the handle that holds the directory.
+///
+/// After the directory is renamed and replaced, the held capability still
+/// names the listed tree. Following its link from that handle must enter the
+/// listed target; reopening the logical path would enter the replacement.
+#[cfg(unix)]
+#[test]
+fn creation_follows_a_relative_link_from_the_opened_directory() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let original = root.path().join("original");
+    let target = original.join("target");
+    fs::create_dir_all(&target)?;
+    fs::write(target.join("marker"), b"original")?;
+    std::os::unix::fs::symlink("target", original.join("link"))?;
+    let directory = open_dir(&original)?;
+
+    let moved = root.path().join("moved");
+    fs::rename(&original, &moved)?;
+    let replacement = root.path().join("replacement");
+    fs::create_dir_all(&replacement)?;
+    fs::write(replacement.join("marker"), b"replacement")?;
+    fs::create_dir_all(&original)?;
+    std::os::unix::fs::symlink(&replacement, original.join("link"))?;
+
+    let mut creation = Creation { directory };
+    creation.step(OsStr::new("link"))?;
+
+    assert_eq!(
+        creation.directory.read_to_string("marker")?,
+        "original",
+        "the link must resolve from the handle that listed it"
+    );
+    Ok(())
+}
+
+/// A parent step ascends from the handle the walk holds.
+///
+/// Renaming and replacing the logical parent after the child was opened must
+/// not redirect `..` to the replacement tree.
+#[cfg(unix)]
+#[test]
+fn creation_ascends_from_the_opened_directory() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let original_parent = root.path().join("parent");
+    let child = original_parent.join("child");
+    fs::create_dir_all(&child)?;
+    fs::write(original_parent.join("marker"), b"original")?;
+    let directory = open_dir(&child)?;
+
+    let moved_parent = root.path().join("moved-parent");
+    fs::rename(&original_parent, &moved_parent)?;
+    let replacement_parent = root.path().join("parent");
+    fs::create_dir_all(replacement_parent.join("child"))?;
+    fs::write(replacement_parent.join("marker"), b"replacement")?;
+
+    let mut creation = Creation { directory };
+    creation.step(OsStr::new(".."))?;
+
+    assert_eq!(
+        creation.directory.read_to_string("marker")?,
+        "original",
+        "a parent step must ascend from the held handle rather than the logical path"
     );
     Ok(())
 }
