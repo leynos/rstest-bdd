@@ -31,3 +31,9 @@ execution-error-missing-fixtures = A etapa '{ $step_pattern }' (definida em { $s
    *[no] {""}
 } (feature: { $feature_path }, cenário: { $scenario_name })
 execution-error-handler-failed = Etapa falhou no índice { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, cenário: { $scenario_name })
+
+failure-context-at = em { $location }
+failure-context-rule = regra: { $rule }
+failure-context-scenario = cenário: { $scenario }
+failure-context-example = exemplo: { $example }
+failure-context-step = etapa: { $keyword } { $step }

@@ -31,3 +31,9 @@ execution-error-missing-fixtures = הצעד "{ $step_pattern }" (מוגדר ב-{
    *[no] {""}
 } (תכונה: { $feature_path }, תרחיש: { $scenario_name })
 execution-error-handler-failed = הצעד נכשל באינדקס { $index }: { $keyword } { $text } - { $error } (תכונה: { $feature_path }, תרחיש: { $scenario_name })
+
+failure-context-at = ב { $location }
+failure-context-rule = כלל: { $rule }
+failure-context-scenario = תרחיש: { $scenario }
+failure-context-example = דוגמה: { $example }
+failure-context-step = צעד: { $keyword } { $step }

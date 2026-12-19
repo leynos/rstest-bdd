@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Steget "{ $step_pattern }" (definierat vid { 
    *[no] {""}
 } (feature: { $feature_path }, scenario: { $scenario_name })
 execution-error-handler-failed = Steget misslyckades vid index { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenario: { $scenario_name })
+
+failure-context-at = vid { $location }
+failure-context-rule = regel: { $rule }
+failure-context-scenario = scenario: { $scenario }
+failure-context-example = exempel: { $example }
+failure-context-step = steg: { $keyword } { $step }

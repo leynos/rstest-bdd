@@ -58,6 +58,7 @@ fn kw(ts: &TokenStream2) -> syn::Result<crate::StepKeyword> {
 fn blank() -> ParsedStep {
     ParsedStep {
         keyword: crate::StepKeyword::Given,
+        source: crate::parsing::feature::StepSource::default(),
         text: String::new(),
         docstring: None,
         table: None,
@@ -95,7 +96,8 @@ fn normalizes_sequences(
             ..blank()
         })
         .collect();
-    let (keyword_tokens, ..) = process_steps(&steps);
+    let processed = process_steps(&steps);
+    let keyword_tokens = &processed.keyword_tokens;
     let collected: syn::Result<Vec<_>> = keyword_tokens.iter().map(kw).collect();
     let parsed = match collected {
         Ok(parsed) => parsed,

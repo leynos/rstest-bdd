@@ -26,32 +26,45 @@ use crate::codegen::SharedPolicyDiagnostics;
 /// the metadata is the same projection of the configuration in both cases, so
 /// it is built once here rather than duplicated at each call site. A scenario
 /// with Examples projects one entry per surviving row from that row's effective
-/// tags; a scenario without Examples projects its feature/scenario tags.
+/// tags and formatted example values; a scenario without Examples projects its
+/// feature/scenario tags.
 pub(super) fn scenario_metadata<'a>(
     config: &'a ScenarioConfig<'_>,
     harness_api_path: Option<TokenStream2>,
 ) -> ScenarioMetadata<'a> {
     // A table with no surviving rows generates no cases, so the metadata keeps
-    // the shared shape; the assembly path makes the same choice.
-    let cases = config.examples.as_ref().and_then(|examples| {
-        let cases: Vec<CaseMetadata> = examples
-            .cases_with_names()
-            .map(|(_, tags, display_name)| CaseMetadata {
+    // the shared shape; the assembly path makes the same choice. Cases and
+    // example pairs come from one pass over the compact case sequence.
+    let (cases, example_pairs) = config.examples.as_ref().map_or((None, None), |examples| {
+        let mut cases = Vec::new();
+        let mut example_pairs = Vec::new();
+        for (cells, tags, display_name) in examples.cases_with_names() {
+            cases.push(CaseMetadata {
                 tags: tags.to_vec(),
                 allow_skipped: scenario_allows_skip(tags),
                 display_name: display_name.to_owned(),
-            })
-            .collect();
-        (!cases.is_empty()).then_some(cases)
+            });
+            example_pairs.push(crate::parsing::examples::format_example_pairs(
+                &examples.headers,
+                cells,
+            ));
+        }
+        if cases.is_empty() {
+            (None, None)
+        } else {
+            (Some(cases), Some(example_pairs))
+        }
     });
     ScenarioMetadata {
         feature_path: &config.feature_path,
         scenario_name: &config.scenario_name,
+        rule_name: config.rule_name,
         scenario_line: config.line,
         tags: config.tags,
         block: config.block,
         allow_skipped: config.allow_skipped,
         cases,
+        example_pairs,
         is_async: config.runtime.is_async(),
         return_kind: config.return_kind,
         harness: config.harness,

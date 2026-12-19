@@ -23,6 +23,30 @@ pub(crate) struct ProcessedSteps {
     pub(crate) tables: Vec<TokenStream2>,
     /// One `Option<u32>` token per step, aligned with the other vectors.
     pub(crate) step_lines: Vec<TokenStream2>,
+    /// One `(authored keyword, executed text)` token tuple per step.
+    pub(crate) step_sources: Vec<TokenStream2>,
+}
+
+impl ProcessedSteps {
+    /// Assemble the runtime step bundle from canonical processed steps and
+    /// their source-line tokens.
+    pub(crate) fn from_tokens(tokens: ProcessedStepTokens, step_lines: Vec<TokenStream2>) -> Self {
+        let ProcessedStepTokens {
+            keyword_tokens,
+            values,
+            docstrings,
+            tables,
+            step_sources,
+        } = tokens;
+        Self {
+            keyword_tokens,
+            values,
+            docstrings,
+            tables,
+            step_lines,
+            step_sources,
+        }
+    }
 }
 
 /// Effective tags and skip permission for one generated Examples row.
@@ -54,6 +78,8 @@ pub(crate) struct ScenarioMetadata<'a> {
     pub(crate) feature_path: &'a FeaturePath,
     /// Stores the internal `scenario_name` value.
     pub(crate) scenario_name: &'a ScenarioName,
+    /// Name of the owning `Rule:`, when the scenario is rule-owned.
+    pub(crate) rule_name: Option<&'a str>,
     /// Stores the internal `scenario_line` value.
     pub(crate) scenario_line: u32,
     /// Stores the internal `tags` value.
@@ -64,6 +90,8 @@ pub(crate) struct ScenarioMetadata<'a> {
     pub(crate) allow_skipped: bool,
     /// Per-row metadata for a scenario outline, in generated case order.
     pub(crate) cases: Option<Vec<CaseMetadata>>,
+    /// Rendered `header = "value"` pairs per outline case, in case order.
+    pub(crate) example_pairs: Option<Vec<String>>,
     /// Whether to generate async step execution code.
     pub(crate) is_async: bool,
     /// Expected return kind for the scenario body.

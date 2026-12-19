@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Шаг «{ $step_pattern }» (определ�
    *[no] {""}
 } (feature: { $feature_path }, сценарий: { $scenario_name })
 execution-error-handler-failed = Шаг завершился ошибкой по индексу { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, сценарий: { $scenario_name })
+
+failure-context-at = в { $location }
+failure-context-rule = правило: { $rule }
+failure-context-scenario = сценарий: { $scenario }
+failure-context-example = пример: { $example }
+failure-context-step = шаг: { $keyword } { $step }

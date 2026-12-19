@@ -11,6 +11,8 @@ use quote::quote;
 use super::{
     driver::StepDriver,
     generators::{
+        FailureContextSpec,
+        OutlineStepData,
         StepDataSlices,
         generate_outline_steps_declaration,
         generate_scenario_guard,
@@ -35,6 +37,8 @@ pub(super) struct ComponentConfig<'a> {
     scope: &'a TokenStream2,
     /// Optional precondition guard.
     skip_unless: Option<&'a syn::Path>,
+    /// Labels and data rendering failure context.
+    failure: FailureContextSpec<'a>,
 }
 
 impl<'config> ComponentConfig<'config> {
@@ -45,6 +49,11 @@ impl<'config> ComponentConfig<'config> {
             return_kind: metadata.return_kind,
             scope: &metadata.scope,
             skip_unless: metadata.skip_unless,
+            failure: FailureContextSpec {
+                rule_name: metadata.rule_name,
+                example_pairs: metadata.example_pairs.as_deref(),
+                has_case_index: metadata.cases.is_some(),
+            },
         }
     }
 }
@@ -134,6 +143,7 @@ pub(super) fn generate_code_components(
         docstrings,
         tables,
         step_lines,
+        step_sources,
     } = processed_steps;
     let guard_with_skip = config.skip_unless.is_some();
     let step_executor_loop = generate_step_executor_loop(
@@ -144,8 +154,10 @@ pub(super) fn generate_code_components(
             docstrings,
             tables,
             step_lines,
+            step_sources,
         },
         guard_with_skip,
+        config.failure,
     );
     let precondition_steps = generate_precondition_steps(processed_steps, config.skip_unless);
 
@@ -166,9 +178,12 @@ pub(super) fn generate_code_components_outline(
     let guard_with_skip = config.skip_unless.is_some();
     let step_executor_loop = generate_step_executor_loop_outline(
         &config.driver.step_call(),
-        all_rows_steps,
-        step_lines,
+        OutlineStepData {
+            all_rows_steps,
+            step_lines,
+        },
         guard_with_skip,
+        config.failure,
     );
     let precondition_steps = if config.skip_unless.is_some() {
         generate_outline_steps_declaration(all_rows_steps)

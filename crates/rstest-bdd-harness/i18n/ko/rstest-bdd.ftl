@@ -31,3 +31,9 @@ execution-error-missing-fixtures = 스텝 '{ $step_pattern }' ({ $step_location 
    *[no] {""}
 } (기능: { $feature_path }, 시나리오: { $scenario_name })
 execution-error-handler-failed = 인덱스 { $index }에서 스텝 실패: { $keyword } { $text } - { $error } (기능: { $feature_path }, 시나리오: { $scenario_name })
+
+failure-context-at = 위치 { $location }
+failure-context-rule = 규칙: { $rule }
+failure-context-scenario = 시나리오: { $scenario }
+failure-context-example = 예: { $example }
+failure-context-step = 스텝: { $keyword } { $step }

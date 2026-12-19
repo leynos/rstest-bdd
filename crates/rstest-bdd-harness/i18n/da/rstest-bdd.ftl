@@ -31,3 +31,9 @@ execution-error-missing-fixtures = Trinnet '{ $step_pattern }' (defineret ved { 
    *[no] {""}
 } (feature: { $feature_path }, scenarie: { $scenario_name })
 execution-error-handler-failed = Trin fejlede ved indeks { $index }: { $keyword } { $text } - { $error } (feature: { $feature_path }, scenarie: { $scenario_name })
+
+failure-context-at = ved { $location }
+failure-context-rule = regel: { $rule }
+failure-context-scenario = scenarie: { $scenario }
+failure-context-example = eksempel: { $example }
+failure-context-step = trin: { $keyword } { $step }

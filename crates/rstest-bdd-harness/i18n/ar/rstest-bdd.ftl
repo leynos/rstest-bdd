@@ -31,3 +31,9 @@ execution-error-missing-fixtures = الخطوة « { $step_pattern } » (الم�
    *[no] {""}
 } (الميزة: { $feature_path }، السيناريو: { $scenario_name })
 execution-error-handler-failed = فشلت الخطوة عند الفهرس { $index }: { $keyword } { $text } - { $error } (الميزة: { $feature_path }، السيناريو: { $scenario_name })
+
+failure-context-at = عند { $location }
+failure-context-rule = قاعدة: { $rule }
+failure-context-scenario = سيناريو: { $scenario }
+failure-context-example = مثال: { $example }
+failure-context-step = خطوة: { $keyword } { $step }

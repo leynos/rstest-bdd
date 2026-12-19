@@ -259,6 +259,7 @@ fn the_drop_guard_clears_the_registry_during_unwinding() {
 
     let step = |text: &str| ParsedStep {
         keyword: StepKeyword::Given,
+        source: crate::parsing::feature::StepSource::default(),
         text: text.to_owned(),
         docstring: None,
         table: None,

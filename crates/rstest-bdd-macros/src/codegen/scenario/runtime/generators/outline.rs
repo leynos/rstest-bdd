@@ -8,17 +8,54 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 
-use super::step_loop::{StepCall, generate_step_result_handler};
+use super::{
+    FailureContextSpec,
+    example_argument,
+    generate_failure_context,
+    step_loop::{StepCall, generate_step_result_handler},
+};
 use crate::codegen::scenario::helpers::ProcessedStepTokens;
+
+/// Parameter object grouping outline step data for code generation.
+///
+/// The outline loop needs both the per-row processed steps and the optional
+/// source lines shared by those rows. Bundling them keeps the generator's
+/// signature within the repository's argument limit.
+#[derive(Clone, Copy)]
+pub(in crate::codegen::scenario::runtime) struct OutlineStepData<'a> {
+    /// Processed steps for each Examples row.
+    pub(in crate::codegen::scenario::runtime) all_rows_steps: &'a [ProcessedStepTokens],
+    /// One optional source line per step, rendered for the panic.
+    pub(in crate::codegen::scenario::runtime) step_lines: &'a [TokenStream2],
+}
 
 /// Generates the per-row step arrays shared by the loop and declaration forms.
 fn generate_row_arrays(all_rows_steps: &[ProcessedStepTokens]) -> Vec<TokenStream2> {
     all_rows_steps
         .iter()
-        .map(|(keywords, values, docstrings, tables)| {
+        .map(|steps| {
+            let ProcessedStepTokens {
+                keyword_tokens,
+                values,
+                docstrings,
+                tables,
+                ..
+            } = steps;
             quote! {
-                &[#((#keywords, #values, #docstrings, #tables)),*]
+                &[#((#keyword_tokens, #values, #docstrings, #tables)),*]
             }
+        })
+        .collect()
+}
+
+/// Generates the per-row diagnostic source arrays for the outline failure
+/// context.
+fn generate_row_source_arrays(all_rows_steps: &[ProcessedStepTokens]) -> Vec<TokenStream2> {
+    all_rows_steps
+        .iter()
+        .map(|steps| {
+            let step_sources = &steps.step_sources;
+            quote! { &[#(#step_sources),*] }
         })
         .collect()
 }
@@ -51,9 +88,10 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// # Arguments
 ///
 /// * `step_call` - The executor call the scenario shape makes for each step.
-/// * `all_rows_steps` - A vector where each element contains the processed steps for one Examples
-///   row. Each inner tuple contains (keywords, values, docstrings, tables).
-/// * `step_lines` - One optional source line per step, rendered for the panic.
+/// * `step_data` - The processed steps for each Examples row, including diagnostic source pairs,
+///   and their shared source lines.
+/// * `guard_with_skip` - Whether the loop is guarded by a scenario precondition.
+/// * `failure_spec` - Rule and example context for the failure-context block.
 ///
 /// # Generated code
 ///
@@ -61,6 +99,8 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 /// let mut __rstest_bdd_failed: Option<String> = None;
 /// let mut __rstest_bdd_failed_at: Option<usize> = None;
 /// const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[Some(5), ...];
+/// const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[&[("And", "substituted text row 0")], ...];
+/// const __RSTEST_BDD_FAILURE_EXAMPLE_PAIRS: Option<&[&str]> = Some(&["col = \"v\""]);
 /// const __RSTEST_BDD_ALL_STEPS: &[&[(StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
 ///     &[(kw0, "substituted text row 0", ...), ...],
 ///     &[(kw0, "substituted text row 1", ...), ...],
@@ -73,19 +113,26 @@ pub(in crate::codegen::scenario::runtime) fn generate_outline_steps_declaration(
 ///     }
 /// }
 /// if let Some(error_msg) = __rstest_bdd_failed {
-///     /* append "\n  at {feature_path}:{line}" from STEP_LINES[failed_at] */
-///     panic!("{}{}", error_msg, suffix);
+///     let context = __rstest_bdd_failure_context(/* feature, line, scenario, sources, index, rule, example */);
+///     panic!("{}{}", error_msg, context);
 /// }
 /// ```
 pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline(
     step_call: &StepCall,
-    all_rows_steps: &[ProcessedStepTokens],
-    step_lines: &[TokenStream2],
+    step_data: OutlineStepData<'_>,
     guard_with_skip: bool,
+    failure_spec: FailureContextSpec<'_>,
 ) -> TokenStream2 {
     let path = crate::codegen::rstest_bdd_path();
+    let OutlineStepData {
+        all_rows_steps,
+        step_lines,
+    } = step_data;
 
     let row_arrays = generate_row_arrays(all_rows_steps);
+    let row_sources = generate_row_source_arrays(all_rows_steps);
+    let failure_context = generate_failure_context(failure_spec);
+    let example_argument = example_argument(&failure_spec);
     let result_handler = generate_step_result_handler(step_call);
     let step_loop = quote! {
         for (__rstest_bdd_index, (__rstest_bdd_keyword, __rstest_bdd_text, __rstest_bdd_docstring, __rstest_bdd_table)) in __rstest_bdd_steps.iter().copied().enumerate() {
@@ -107,18 +154,31 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
         let mut __rstest_bdd_failed: Option<String> = None;
         let mut __rstest_bdd_failed_at: Option<usize> = None;
         const __RSTEST_BDD_STEP_LINES: &[Option<u32>] = &[#(#step_lines),*];
+        const __RSTEST_BDD_ALL_STEP_SOURCES: &[&[(&str, &str)]] = &[
+            #(#row_sources),*
+        ];
+        #failure_context
         const __RSTEST_BDD_ALL_STEPS: &[&[(#path::StepKeyword, &str, Option<&str>, Option<&[&[&str]]>)]] = &[
             #(#row_arrays),*
         ];
         let __rstest_bdd_steps = __RSTEST_BDD_ALL_STEPS[__rstest_bdd_case_idx];
         #step_loop
         if let Some(error_msg) = __rstest_bdd_failed {
-            let __rstest_bdd_suffix = __rstest_bdd_failed_at
-                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
-                .map_or_else(String::new, |line| {
-                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
-                });
-            panic!("{}{}", error_msg, __rstest_bdd_suffix);
+            let __rstest_bdd_step_sources = __RSTEST_BDD_ALL_STEP_SOURCES
+                .get(__rstest_bdd_case_idx)
+                .copied()
+                .unwrap_or(&[]);
+            let __rstest_bdd_context = __rstest_bdd_failure_context(
+                __RSTEST_BDD_FEATURE_PATH,
+                __rstest_bdd_failed_at
+                    .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten()),
+                __rstest_bdd_scenario_name,
+                __rstest_bdd_step_sources,
+                __rstest_bdd_failed_at.unwrap_or(usize::MAX),
+                __RSTEST_BDD_FAILURE_RULE_NAME,
+                #example_argument,
+            );
+            panic!("{}{}", error_msg, __rstest_bdd_context);
         }
     }
 }

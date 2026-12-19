@@ -85,6 +85,20 @@ pub(crate) struct ExampleTable {
 /// A fully blank row separates groups visually and generates no test case.
 fn row_has_values(row: &[String]) -> bool { row.iter().any(|cell| !cell.is_empty()) }
 
+/// Render one Examples row as diagnostic `header = "value"` pairs.
+///
+/// Pairs follow header order. Values are quoted and escaped with Rust's string
+/// debug formatting, so embedded quotes, backslashes, and control characters
+/// cannot break the single-line failure context.
+pub(crate) fn format_example_pairs(headers: &[String], cells: &[String]) -> String {
+    headers
+        .iter()
+        .zip(cells)
+        .map(|(header, value)| format!("{header} = {value:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl ExampleTable {
     /// Keep only the rows whose tags satisfy `keep`.
     ///
@@ -244,3 +258,11 @@ pub(crate) fn extract_examples(
 #[cfg(test)]
 #[path = "examples/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "examples/example_pairs_properties.rs"]
+mod example_pairs_properties;
+
+#[cfg(test)]
+#[path = "examples/row_alignment_properties.rs"]
+mod row_alignment_properties;

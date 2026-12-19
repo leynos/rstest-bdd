@@ -58,6 +58,7 @@ fn render(shape: Shape, harness: Option<&syn::Path>) -> String {
         block: &block,
         feature_path: FeaturePath::new("tests/features/harness_body.feature".to_owned()),
         scenario_name: ScenarioName::new("harness body".to_owned()),
+        rule_name: None,
         steps: vec![ParsedStep {
             text: text.to_owned(),
             ..blank()
@@ -191,6 +192,7 @@ fn harness_body_keeps_the_user_block_in_a_synchronous_closure() {
         block: &block,
         feature_path: FeaturePath::new("tests/features/harness_body.feature".to_owned()),
         scenario_name: ScenarioName::new("harness body".to_owned()),
+        rule_name: None,
         steps: vec![ParsedStep {
             text: "a step".to_owned(),
             ..blank()

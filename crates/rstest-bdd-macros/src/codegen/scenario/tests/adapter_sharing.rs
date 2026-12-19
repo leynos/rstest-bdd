@@ -60,6 +60,7 @@ fn scenario_output_with_shared_resolutions(
         block: &block,
         feature_path: FeaturePath::new("tests/features/shared.feature".to_owned()),
         scenario_name: ScenarioName::new("shared resolution".to_owned()),
+        rule_name: None,
         steps: vec![blank()],
         step_lines: vec![Some(1)],
         examples: None,

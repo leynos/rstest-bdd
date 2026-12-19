@@ -157,11 +157,15 @@ Each selected case composes its backgrounds independently, and every
 `Scenario Outline` row starts again from the feature and rule backgrounds with
 its own per-test fixtures; a `#[once]` fixture keeps one shared value. If a
 step in either background fails or requests a skip, the remaining steps do not
-run, and the failure reported by the generated step loop or the
-`fail_on_skipped` panic ends with `at <feature path>:<line>` naming the step
-that terminated the case. A permitted skip records the skipping step's line in
-the scenario record and JSON report. A test that asserts a complete panic
-message should expect the new suffix; substring assertions keep working.
+run. The failure reported by the generated step loop keeps its `ExecutionError`
+prefix and ends with a localized context block containing
+`at <feature path>:<line>`, an optional `rule:` line, `scenario:`, an optional
+`example:` line for an outline row, and `step:` with the authored keyword and
+executed text. The `fail_on_skipped` panic ends with `at <feature path>:<line>`
+naming the step that terminated the case. A permitted skip records the skipping
+step's line in the scenario record and JSON report. A test that asserts a
+complete step-failure panic message should expect the new context block;
+substring assertions and skip or `fail_on_skipped` assertions keep working.
 
 ### Wildcard steps follow the previous keyword
 

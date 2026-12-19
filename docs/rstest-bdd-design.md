@@ -591,14 +591,19 @@ again from the feature and rule backgrounds and receives its own per-test
 fixture instance; a `#[once]` fixture keeps one value shared across rows. A
 rule background never enters a feature-level case or a sibling rule's case.
 
-Each composed step retains its own source line. The macros emit that line
-beside the generated step invocation, and the generated loop appends
-`at <feature path>:<line>` to the failure it reports (an unresolved step, a
-missing fixture, or a returned handler error) and to the `fail_on_skipped`
-panic. A permitted skip records the terminal step's line on `SkippedScenario`
-and in the JSON report. The line is deliberately not added to `ExecutionError`:
-the runtime error stays frontend-neutral, and the fuller step-failure context
-remains the concern of [#934](https://github.com/leynos/rstest-bdd/issues/934).
+Each composed step retains its own source line and authored keyword. The macros
+emit those literals beside the generated step invocation, and the generated
+loop appends a localized failure-context block to the deferred non-skip failure
+panic. After the existing `ExecutionError` prefix, the block reports
+`at <feature path>:<line>`, an optional `rule:` line for a rule-owned scenario,
+`scenario:`, an optional `example:` line for an outline row, and `step:` with
+the authored keyword and executed text. The labels resolve through the shared
+Fluent catalogue at the panic boundary, so the block is built only on failure.
+The `fail_on_skipped` panic keeps its `at <feature path>:<line>` suffix, and a
+permitted skip records the terminal step's line on `SkippedScenario` and in the
+JSON report. The location and authored data remain outside `ExecutionError`,
+which stays parser-neutral. See
+[#934](https://github.com/leynos/rstest-bdd/issues/934).
 
 Gherkin's `*` step keyword is a wildcard that continues the previous primary
 keyword. The parser lists `*` in its keyword classes and matches the `given`
