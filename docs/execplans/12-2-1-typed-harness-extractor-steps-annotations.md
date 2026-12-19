@@ -6,9 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE — implementation finished on 2026-12-09; the fifth rebased
-candidate and its follow-up review-repair candidate at `9dd4bc200` passed the
-local format, typecheck, lint, proof, bridge, and CodeScene gates on
-2026-12-18, while `make test` was stopped at the tool's two-hour background
+candidate and its follow-up review-repair candidate at `9dd4bc200`, and the
+target-directory idempotence repair at `0c602079b`, passed the local format,
+typecheck, lint, proof, bridge, and CodeScene gates on 2026-12-18 and
+2026-12-19, while `make test` was stopped at the tool's two-hour background
 limit after the first three of seven nested-preparation tests passed. Hosted
 CI, which runs the full suite without the local compile-admission queue,
 remains the recorded verification for `make test`. Hosted verification and the
@@ -602,11 +603,12 @@ Budgets, with the survey that justifies them in `Context and orientation`
   404 lines once the CodeScene helpers landed. Its inline test module moved to
   `extract_tests.rs` through a `#[path]` child declaration, leaving 289 lines,
   and `cs delta eec8a919` still reports no issues.
-- [ ] EP-M0 orientation and green baseline.
+- [x] EP-M0 orientation and green baseline.
   - [x] (2026-12-07) Rebased onto target `d170154d` (PRs #752, #754, #782,
     #784). PR #782 landed, so new classifier tests use its split layout; PRs
     #926, #1005, and #1007 remain open, so no guard-release or multi-poll
-    changes apply.
+    changes apply. The baseline gates recorded under Implementation evidence
+    passed before implementation began, completing this milestone.
 - [x] EP-M1 permanent strict-lint feasibility lane.
   - [x] (2026-12-08) EP-M1 artefacts written: the expected-failure Clippy form,
     the provisional lint-clean binary, and its permanent negative control; the
@@ -872,6 +874,25 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `22 verified, 0 errors` after the two seeded witness substitutions, while
     the seeded tree still reports failure at `n4_kernel.rs:85:24`. Local
     targeted test and gate results follow in the Outcomes section.
+  - [x] (2026-12-19) Applied the second follow-up target-directory repair
+    raised on CodeRabbit thread 4913110620: `CARGO_TARGET_DIR=target/tests`
+    left normalization non-idempotent because the multi-segment candidate
+    `$WORKSPACE/target/tests` matched inside the canonical
+    `$WORKSPACE/target/tests/trybuild` staging path on a second pass.
+    `normalize_dir_spelling` now masks the canonical staging root before any
+    candidate and restores it separately from the shared `$WORKSPACE/target`
+    token; the staging collapse matches only an adjacent `tests`/`trybuild`
+    pair, so a `target/tests` target directory folds
+    `$WORKSPACE/target/tests/tests/trybuild/x.feature` to
+    `$WORKSPACE/target/tests/trybuild/x.feature` in one pass and leaves it
+    unchanged in a second. The helper table gains the overlap case and the
+    idempotence test becomes two `rstest` cases asserting the first and second
+    passes both equal the expected token. The remaining two UI fixtures that
+    still carried file-level `#![allow(dead_code)]` attributes,
+    `harness_extractor_misuse.rs` and `harness_extractor_sealed.rs`, construct
+    their context types from `main` so those allowances are removed without
+    changing snapshot line numbers. `cs delta` reports no issues on the
+    repaired tree.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1732,6 +1753,18 @@ supersedes one, a dated annotation follows it.
   2026-12-18 confirmed the proposed remedy conflicts with the approved plan and
   recommended retaining the restriction as an accepted trade-off. Date/Author:
   2026-12-18, implementer.
+- D39. Decision: mask the canonical staging root
+  `$WORKSPACE/target/tests/trybuild` with a dedicated sentinel before applying
+  any derived target-directory spelling, and collapse a `$WORKSPACE/...`
+  staging run only at an adjacent `tests`/`trybuild` pair. Rationale:
+  `CARGO_TARGET_DIR=target/tests` is a complete component-boundary prefix of an
+  already-normalized staging path; masking only the shared `$WORKSPACE/target`
+  token after multi-segment candidates let the candidate consume the `tests`
+  component on the second pass and lose idempotence. Evidence: CodeRabbit
+  review thread 4913110620 follow-up (comment
+  4983061323) and the `target/tests` overlap and two-pass regressions in
+  `helper_tests/target_dir.rs`; the `target/t`, bare-target, absolute-root, and
+  coverage-root cases remain covered. Date/Author: 2026-12-19, implementer.
 
 ## Outcomes & retrospective
 
@@ -1869,6 +1902,34 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   boundaries. The single fix, `replace_path_components`, is now covered by both
   the `target/t` and single-component `build` regressions under the helper
   tests.
+- Gates after the target-directory idempotence repair: on 2026-12-19, on the
+  repaired candidate at revision `0c602079b397408c98865ce0420ce6716a6ecfbe`
+  (tree unchanged at the end of each run), `make check-fmt`,
+  `make markdownlint` (0 errors), the lint stages (Clippy, rustdoc, the
+  Whitaker suite, the Python linters, and the eight repository script checks),
+  `make typecheck`, `make verus` (43 verified, 0 errors), `make verus-negative`
+  (N0–N5 each matched), `make verus-trust-audit` (0 trusted items),
+  `make test-workflow-contracts` (527 passed with `FORCE_COLOR` unset), and
+  `make nixie` (all diagrams validated) passed. The combined `make lint`
+  invocation was stopped by the two-hour background tool limit while the
+  Whitaker stage waited for compile slots after Clippy and rustdoc had passed;
+  `make lint-whitaker`, `make lint-python`, and the eight script checks were
+  then run separately to completion and passed. The trybuild helper suite
+  passed 55 tests, including the `target/tests` overlap and two-pass
+  idempotence cases; `cs delta 9eceb8d0e 0c602079b` reports no issues. The
+  remaining two UI fixtures that carried file-level `#![allow(dead_code)]`
+  attributes, `harness_extractor_misuse.rs` and `harness_extractor_sealed.rs`,
+  construct their context types from `main` on the existing line so no snapshot
+  line numbers shift. `make test DEEP_QUEUE_PREPARE=1` was not restarted after
+  the earlier two-hour background limit; hosted CI is the recorded verification
+  for that suite. The only post-gate change is this record and the D39 note,
+  and the Markdown gates were re-run over them.
+- Observation (2026-12-19): component-boundary protection is not sufficient
+  for idempotence when a derived spelling is itself a complete prefix of the
+  canonical token. `target/tests` extends `$WORKSPACE/target`, so on a second
+  pass the candidate matched inside `$WORKSPACE/target/tests/trybuild`; masking
+  canonical tokens before applying derived spellings and asserting both passes
+  keeps the fold stable.
 
 ### Mutation evidence
 
