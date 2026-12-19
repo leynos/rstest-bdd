@@ -16,6 +16,7 @@ from feature_off_lane import unexpected_direct_workspace_test_steps
 from runner_label_support import (
     FORK_FALLBACK_LINUX_LABEL,
 )
+from source_build_support import source_build_violations
 from workflow_queries import coverage_calling_jobs as _coverage_calling_jobs
 from workflow_queries import workflow_names as _workflow_names
 from workflow_support import (
@@ -311,9 +312,11 @@ def test_workflows_never_fall_back_to_a_source_build() -> None:
     for name in _workflow_names():
         workflow_path = workflow_directory / name
         text = workflow_path.read_text(encoding="utf-8")
-        assert "cargo install" not in text, (
-            f"{workflow_path.name} must not compile a tool from source; install "
-            "a checksum-verified or signed prebuilt binary instead"
+        violations = source_build_violations(text)
+        assert not violations, (
+            f"{workflow_path.name} must not compile a tool from source; found "
+            f"{violations}. Install a checksum-verified or signed prebuilt "
+            "binary instead, or add an exact reviewed exception"
         )
         assert "taiki-e/install-action" not in text, (
             f"{workflow_path.name} must not use taiki-e/install-action without a "

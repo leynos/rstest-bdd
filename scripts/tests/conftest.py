@@ -44,12 +44,16 @@ if str(SCRIPTS_DIR) not in sys.path:
 #: is still imported, so every line of every test it holds is reported as
 #: unexecuted, and the platform's coverage figure then falls with each case
 #: added for a platform that can run it. The termination *logic* is covered
-#: on every platform by ``test_prepared_fixture_tree_logic``, which replaces
+#: on every platform by ``test_prepared_fixture_tree_logic``,
+#: ``test_public_api_bounded_logic``, ``test_public_api_bounded_windows``,
+#: ``test_public_api_win32``, and ``test_public_api_windows``, which replace
 #: the operating-system calls; these modules add the proof against real
 #: processes where that proof can be had.
 POSIX_ONLY_MODULES = [
     "test_prepared_fixture_abandon.py",
     "test_prepared_fixture_tree.py",
+    "test_public_api_bounded.py",
+    "test_public_api_bounded_supervisor.py",
 ]
 
 collect_ignore = [] if os.name == "posix" else POSIX_ONLY_MODULES
