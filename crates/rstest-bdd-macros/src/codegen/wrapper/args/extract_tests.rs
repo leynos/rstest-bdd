@@ -165,7 +165,9 @@ fn only_param(source: &str) -> syn::PatType {
     arg
 }
 
-/// A reserved-key spelling on a reference outranks the extractor type name.
+/// A reserved-key spelling on a reference outranks the extractor type name,
+/// while the owned lookalike boundary (D40) keeps the extractor stage owning
+/// owned types with the same spelling.
 ///
 /// `&app::Harness<u32>` has an extractor-looking final segment, but an
 /// explicit `#[harness_context]` marker, a legacy
@@ -174,6 +176,9 @@ fn only_param(source: &str) -> syn::PatType {
 /// classifier must decline and let that spelling's classifier accept it. A
 /// bare extractor with the marker or legacy key is still an extractor misuse,
 /// and a plain reference with no reserved-key spelling keeps the D5 rejection.
+/// An owned `app::Harness<u32>` with any reserved-key spelling remains an
+/// extractor request; the owned lookalike exception is recorded as D40 and its
+/// migration is exercised by the compile-pass fixtures.
 #[rstest::rstest]
 #[case("fn step(#[harness_context] cx: &app::Harness<u32>) {}", false)]
 #[case("fn step(#[harness_context] cx: &app::Harness) {}", false)]
@@ -202,6 +207,12 @@ fn only_param(source: &str) -> syn::PatType {
     true
 )]
 #[case("fn step(rstest_bdd_harness_context: Harness<Ctx>) {}", true)]
+#[case("fn step(#[harness_context] cx: app::Harness<u32>) {}", true)]
+#[case(
+    "fn step(#[from(rstest_bdd_harness_context)] cx: app::Harness<u32>) {}",
+    true
+)]
+#[case("fn step(rstest_bdd_harness_context: app::Harness<u32>) {}", true)]
 #[case("fn step(cx: &Harness<Ctx>) {}", true)]
 #[case("fn step(cx: Harness<Ctx>) {}", true)]
 fn reserved_key_spelling_decides_whether_a_reference_defers(

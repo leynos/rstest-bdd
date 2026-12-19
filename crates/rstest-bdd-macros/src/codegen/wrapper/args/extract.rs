@@ -184,7 +184,9 @@ fn classify_argument(
 /// `rstest_bdd_harness_context: &app::Harness<u32>` names an ordinary context,
 /// even though `app::Harness`'s final segment looks like an extractor, so the
 /// marker or terminal classifier must see it rather than the reference-shape
-/// rejection.
+/// rejection. The owned lookalike exception (D40) is deliberate: an owned
+/// reserved-key parameter remains in the extractor stage, and migration uses a
+/// non-extractor-shaped alias for the lookalike type.
 fn extractor_request(
     arg: &syn::PatType,
     ty: &syn::Type,
@@ -207,7 +209,9 @@ fn extractor_request(
 /// still an extractor behind a reference and keeps the D5 rejection; a bare
 /// owned `#[harness_context] cx: Harness<Ctx>` or
 /// `#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>` stays an extractor
-/// misuse, because no legacy reference spelling is present.
+/// misuse, because no legacy reference spelling is present. The owned lookalike
+/// exception is recorded as D40, with a non-extractor-shaped alias as its
+/// migration path.
 fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
     if !matches!(ty, syn::Type::Reference(_)) {
         return false;

@@ -10,8 +10,10 @@
 //! Recognition is syntactic (the macro sees tokens, not resolved types). A
 //! foreign type that merely looks like an extractor fails to compile through
 //! the sealed `HarnessView` trait, whose `on_unimplemented` diagnostic names
-//! the `#[from(..)]` opt-out. Aliases and renamed imports are unsupported and
-//! documented as such.
+//! the `#[from(..)]` opt-out. An owned lookalike type with a reserved-key
+//! spelling stays in this stage under the D40 compatibility exception; migrate
+//! it with a non-extractor-shaped type alias to reach the legacy classifier.
+//! Aliases and renamed imports are unsupported and documented as such.
 //!
 //! This module is a thin shell over `lifetimes`, which owns the type parsing
 //! and rewriting.

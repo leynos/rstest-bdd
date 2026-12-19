@@ -2533,10 +2533,13 @@ The release strategy is therefore split by compatibility risk:
   `HarnessView` trait. A bare `#[from]` or `#[from(other_name)]` opts out and
   leaves the parameter on the ordinary pipeline, where it binds a step-pattern
   placeholder when the requested name matches one and is an ordinary fixture
-  otherwise. The macro inserts `'_` when the outer lifetime is elided and
-  rewrites nothing else in the signature; an explicit `'static` outer lifetime,
-  a named lifetime inside the context type, and an unsized context are compile
-  errors, because step macros support only sized `T: Any` contexts.
+  otherwise. An owned foreign type ending in `Harness` or `HarnessMut` is
+  claimed by the extractor stage even when a reserved-key spelling is present;
+  D35 defers the reference forms, and D40 records the owned alias migration.
+  The macro inserts `'_` when the outer lifetime is elided and rewrites nothing
+  else in the signature; an explicit `'static` outer lifetime, a named lifetime
+  inside the context type, and an unsized context are compile errors, because
+  step macros support only sized `T: Any` contexts.
 
   Classifier precedence follows the contract recorded as ExecPlan decision D15.
   The extractor stage runs before `#[step_args]` and before the placeholder
@@ -2552,14 +2555,17 @@ The release strategy is therefore split by compatibility risk:
   rejected, and a trust audit reports zero trusted items. See
   [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md).
 
-  The marker and the two legacy spellings keep compiling unchanged, and
-  run-time diagnostics deliberately keep their existing wording, so a missing
-  harness still reports the reserved key `rstest_bdd_harness_context` together
-  with the recorded extractor type. Harness-aware wording is a proposed
-  follow-up (roadmap 12.2.8). The remaining candidates are configurable harness
-  construction without a `Default` requirement, a declarative attribute-policy
-  extension model, first-class world lifecycle hooks, and a unified
-  generated-test model for scenarios and outline rows.
+  The marker and the two legacy spellings keep compiling unchanged, except that
+  an owned foreign lookalike type ending in `Harness` or `HarnessMut` is
+  claimed by the extractor stage (D40); a non-extractor-shaped alias or the
+  reference form remains the migration. Run-time diagnostics deliberately keep
+  their existing wording, so a missing harness still reports the reserved key
+  `rstest_bdd_harness_context` together with the recorded extractor type.
+  Harness-aware wording is a proposed follow-up (roadmap 12.2.8). The remaining
+  candidates are configurable harness construction without a `Default`
+  requirement, a declarative attribute-policy extension model, first-class
+  world lifecycle hooks, and a unified generated-test model for scenarios and
+  outline rows.
 
 ##### 2.7.6.6 Feature-file rebuild invalidation
 

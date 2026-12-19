@@ -57,6 +57,14 @@ fn only_fixture(args: &ExtractedArgs) -> (&ParamLabel, &syn::Ident, Option<&Harn
     "fn s(#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>) {}",
     "#[from(rstest_bdd_harness_context)]"
 )]
+#[case(
+    "fn s(#[harness_context] cx: app::Harness<u32>) {}",
+    "#[harness_context]"
+)]
+#[case(
+    "fn s(#[from(rstest_bdd_harness_context)] cx: app::Harness<u32>) {}",
+    "#[from(rstest_bdd_harness_context)]"
+)]
 fn extractor_stage_owns_the_combination(#[case] source: &str, #[case] expected_attribute: &str) {
     let message = extract_error(source, &[]);
 

@@ -4388,7 +4388,11 @@ precedence contract recorded as ExecPlan decision D15:
    parameter named `rstest_bdd_harness_context` — likewise opts out: stage 4
    leaves it to the classifier that owns that spelling, so the marker path
    keeps its legacy meaning and the extractor stage does not reject the
-   reference.
+   reference. The owned lookalike boundary is recorded as D40: an owned type
+   whose final path segment is `Harness` or `HarnessMut` does not defer, so the
+   marker and reserved `#[from]` remain stage-4 diagnostics and the
+   parameter-named spelling is an extractor request; migrate an owned foreign
+   lookalike with a non-extractor-shaped alias.
 4. Extractor stage: when the type, or a reference's referent, is
    extractor-shaped and stage 3 did not defer it, `classify_harness_extractor`
    owns the parameter before the `#[step_args]` classifier can consume it. It

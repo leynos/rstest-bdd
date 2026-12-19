@@ -1800,6 +1800,22 @@ means everywhere else. Use it when a fixture's type is genuinely named
 fails to compile through the sealed `HarnessView` trait, whose diagnostic names
 the `#[from(..)]` opt-out.
 
+On a reference type, the reserved-key spellings win over the extractor shape:
+`#[harness_context] cx: &app::Harness<u32>`,
+`#[from(rstest_bdd_harness_context)] cx: &app::Harness<u32>`, and
+`rstest_bdd_harness_context: &app::Harness<u32>` keep their legacy context
+meaning. On an owned type whose final segment is `Harness` or `HarnessMut`, the
+extractor stage claims the parameter even when a reserved-key spelling is
+present, because the macro cannot distinguish an unrelated `app::Harness<u32>`
+from `rstest_bdd::Harness<Ctx>`. `#[harness_context]` and
+`#[from(rstest_bdd_harness_context)]` on that owned shape are rejected with the
+extractor-combination diagnostics, and the parameter-named spelling is an
+extractor request that fails the extractor bound for a foreign type. A pre-0.7
+owned request keeps working after aliasing the foreign type to a final segment
+that is not `Harness` or `HarnessMut` (for example
+`type AppHarness = app::Harness<u32>;`), or by taking a
+`rstest_bdd::Harness<'_, app::Harness<u32>>` view.
+
 The macro inserts `'_` when the outer lifetime is elided and rewrites nothing
 else in the signature. An explicit `'static` outer lifetime is rejected, as is
 any non-`'static` lifetime (named or `'_`) inside the context type, because the
