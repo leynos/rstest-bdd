@@ -54,6 +54,7 @@ POSIX_ONLY_MODULES = [
     "test_prepared_fixture_tree.py",
     "test_public_api_bounded.py",
     "test_public_api_bounded_supervisor.py",
+    "test_public_api_supervisor_discovery.py",
 ]
 
 collect_ignore = [] if os.name == "posix" else POSIX_ONLY_MODULES

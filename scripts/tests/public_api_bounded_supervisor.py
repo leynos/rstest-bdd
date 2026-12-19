@@ -20,7 +20,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
-from public_api_process_groups import child_process_groups
+from public_api_process_groups import (
+    ProcessDiscoveryError,
+    abandon_supervisor,
+    await_group_gone,
+    child_process_groups,
+    cleanup_recorded,
+    read_pid,
+    reclaim_leftover_runner,
+    signal_group,
+)
 from public_api_supervisor_report import (
     SupervisorOutcome,
     read_report,
@@ -79,54 +88,49 @@ class SupervisedRun:
         return self.report.with_name(f"{self.report.name}.child.pid")
 
 
-def _read_pid(path: Path) -> int | None:
-    """Return the process id recorded in *path*, or ``None`` when absent."""
+def _discovery_result(runner_pid: int) -> set[int] | None:
+    """Return discovered child groups, or ``None`` if discovery failed."""
     try:
-        return int(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
+        return set(child_process_groups(runner_pid))
+    except ProcessDiscoveryError:
         return None
 
 
-def _signal_group(pid: int, sig: int) -> None:
-    """Send *sig* to the process group identified by *pid*."""
-    with contextlib.suppress(OSError):
-        os.killpg(pid, sig)
-
-
-def _await_group_gone(group: int, deadline: float) -> None:
-    """Wait until *deadline* for *group* to have no members."""
-    while time.monotonic() < deadline:
-        try:
-            os.killpg(group, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(POLL_SECONDS)
-
-
-def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> None:
-    """Kill *runner*, its child groups, and any recorded child group."""
-    _signal_group(runner.pid, signal.SIGSTOP)
-    groups: set[int] = set()
+def _discover_child_groups(
+    runner: subprocess.Popen[bytes], child_pid_file: Path
+) -> set[int] | None:
+    """Return child groups of *runner*, or ``None`` if discovery failed."""
     for _ in range(10):
-        groups.update(child_process_groups(runner.pid))
-        recorded = _read_pid(child_pid_file)
+        recorded = read_pid(child_pid_file)
         if recorded is not None:
-            groups.add(recorded)
-        if groups or runner.poll() is not None:
-            break
+            return {recorded}
+        discovered = _discovery_result(runner.pid)
+        if discovered is None:
+            return None
+        if discovered or runner.poll() is not None:
+            return discovered
         time.sleep(POLL_SECONDS)
-    _signal_group(runner.pid, signal.SIGKILL)
-    groups.update(child_process_groups(runner.pid))
-    recorded = _read_pid(child_pid_file)
+    return set()
+
+
+def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> bool:
+    """Kill *runner* and its child groups, leaving it if discovery fails."""
+    signal_group(runner.pid, signal.SIGSTOP)
+    groups = _discover_child_groups(runner, child_pid_file)
+    if groups is None:
+        return False
+    recorded = read_pid(child_pid_file)
     if recorded is not None:
         groups.add(recorded)
+    signal_group(runner.pid, signal.SIGKILL)
     for group in sorted(groups):
-        _signal_group(group, signal.SIGKILL)
+        signal_group(group, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         runner.wait(timeout=CLEANUP_SECONDS)
     gone_by = time.monotonic() + CLEANUP_SECONDS
     for group in sorted(groups | {runner.pid}):
-        _await_group_gone(group, gone_by)
+        await_group_gone(group, gone_by, POLL_SECONDS)
+    return True
 
 
 @contextlib.contextmanager
@@ -309,24 +313,6 @@ def _supervisor_argv(run: SupervisedRun) -> list[str]:
     return [sys.executable, str(Path(__file__).resolve()), "supervise", *run_arguments]
 
 
-def _cleanup_recorded(run: SupervisedRun) -> None:
-    """Kill any process groups recorded for a run whose report failed."""
-    for pid_file in (run.runner_pid_file, run.child_pid_file):
-        pid = _read_pid(pid_file)
-        if pid is not None:
-            _signal_group(pid, signal.SIGKILL)
-
-
-def _abandon_supervisor(
-    supervisor: subprocess.Popen[bytes], run: SupervisedRun
-) -> None:
-    """Kill a stuck supervisor and any recorded groups it left behind."""
-    _signal_group(supervisor.pid, signal.SIGKILL)
-    _cleanup_recorded(run)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        supervisor.wait(timeout=CLEANUP_SECONDS)
-
-
 def run_supervised(
     run: SupervisedRun, *, environment: cabc.Mapping[str, str] | None = None
 ) -> SupervisorOutcome:
@@ -367,14 +353,26 @@ def run_supervised(
         try:
             supervisor.wait(timeout=run.deadline + SUPERVISOR_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
-            _abandon_supervisor(supervisor, run)
+            abandon_supervisor(
+                supervisor,
+                run,
+                cleanup_seconds=CLEANUP_SECONDS,
+                poll_seconds=POLL_SECONDS,
+            )
             message = "the supervisor outlived its grace period"
             raise RuntimeError(message) from None
     try:
-        return read_report(run.report)
+        report = read_report(run.report)
     except RuntimeError, TypeError:
-        _cleanup_recorded(run)
+        reclaim_leftover_runner(
+            run, cleanup_seconds=CLEANUP_SECONDS, poll_seconds=POLL_SECONDS
+        )
+        cleanup_recorded(run)
         raise
+    reclaim_leftover_runner(
+        run, cleanup_seconds=CLEANUP_SECONDS, poll_seconds=POLL_SECONDS
+    )
+    return report
 
 
 def main(argv: cabc.Sequence[str] | None = None) -> int:

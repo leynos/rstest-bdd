@@ -1214,11 +1214,15 @@ a child stopped before it publishes its own PID, or whose PID publication
 fails, still leaves the child group reclaimable. If the runner stops before
 publishing that group id, supervisor cleanup also finds the child group from
 the runner's direct children in the process table and reclaims it within the
-same bounded cleanup. Both test modules are listed in `POSIX_ONLY_MODULES` in
-`scripts/tests/conftest.py`, so they are left uncollected rather than skipped
-where process groups do not exist; a skipped module's lines still count as
-uncovered, which would pull a platform's coverage figure down by the size of
-the module.
+same bounded cleanup. If that discovery is unavailable or outlives the
+supervisor's grace period, the outer wrapper independently discovers and kills
+the runner's child groups, leaving neither the child nor its descendants alive.
+`scripts/tests/test_public_api_supervisor_discovery.py` covers both unavailable
+and stalled discovery. The supervisor test modules are listed in
+`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
+uncollected rather than skipped where process groups do not exist; a skipped
+module's lines still count as uncovered, which would pull a platform's coverage
+figure down by the size of the module.
 
 ## Staging fixtures for trybuild tests
 
