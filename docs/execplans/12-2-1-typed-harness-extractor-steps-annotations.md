@@ -10,14 +10,16 @@ candidate and its follow-up review-repair candidate at `9dd4bc200`, and the
 target-directory idempotence repair at `0c602079b`, passed the local format,
 typecheck, lint, proof, bridge, and CodeScene gates on 2026-12-18 and
 2026-12-19. The compatibility and O6 fixture-split repair recorded as D40/D41
-carries its own gate evidence in Outcomes. `make test` was stopped at the
-tool's two-hour background limit after the first three of seven
-nested-preparation tests passed; hosted CI, which runs the full suite without
-the local compile-admission queue, remains the recorded verification for that
-suite. Hosted verification and the merge are tracked on pull request #886. The
-user approved this plan for implementation on 2026-12-07. The decisions that
-required approval (D1, D6, D7, D11, D20, D23, and D25) were accepted as
-recommended on 2026-12-06; each carries an "Accepted" note in the Decision log.
+carries its own gate evidence in Outcomes. The formal-review repair and sixth
+rebase onto `main` `46871ca85` carry their local gate evidence there as well.
+`make test` was stopped at the tool's two-hour background limit after the first
+three of seven nested-preparation tests passed; hosted CI, which runs the full
+suite without the local compile-admission queue, remains the recorded
+verification for that suite. Hosted verification and the merge are tracked on
+pull request #886. The user approved this plan for implementation on
+2026-12-07. The decisions that required approval (D1, D6, D7, D11, D20, D23,
+and D25) were accepted as recommended on 2026-12-06; each carries an "Accepted"
+note in the Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
@@ -26,7 +28,8 @@ Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 `21657c46db5b8cb06035e719e3a6490ed894cc71` on 2026-12-10, to
 `eec8a919c9884576f2dd1a0c3cbd8e24e8975335` on 2026-12-10, and to
 `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` on 2026-12-18 after five further
-main pull requests (see Progress). The estate prover infrastructure was
+main pull requests, and to `46871ca852ace96cba0c44a8a94bfcfb26caf76d` on
+2026-12-19 after #1111 (see Progress). The estate prover infrastructure was
 surveyed at `leynos/rust-prover-tools` `4d0c6d45`, `leynos/whitaker` `c0336f10`,
 `leynos/ortho-config` `fb7620d4`, `leynos/netsuke` `95267a9a`, and
 `leynos/shared-actions` `a9e83dc3`.
@@ -915,6 +918,32 @@ Budgets, with the survey that justifies them in `Context and orientation`
     control. The users' guide, v0.7.0 migration guide, design document,
     developers' guide, changelog, and ADR-0040/ADR-0007 amendments document
     the migration. Gate evidence is recorded in Outcomes.
+  - [x] (2026-12-19) Applied the formal-review repairs on the CodeRabbit review
+    of `c7f66f6e1`. `lifetimes::collect_lifetimes` now visits parsed lifetime
+    nodes and ignores expression labels, so `Harness<[u8; 'len: { break 'len
+    4 }]>` is accepted while genuine inner lifetimes such as `Ctx<'a>` are
+    still rejected. `extractor_shape` and `classify_harness_extractor` unwrap
+    macro-forwarded `$ty` groups with `ungroup_type`, and
+    `reserved_key_on_reference` ungroups too so a forwarded reserved-key
+    reference still defers under D35. Tests assert the complete re-emitted
+    signature and wrapper metadata, label acceptance, and forwarded groups.
+    The `step_failure` doctest assertions carry diagnostics; the two borrow
+    conflict and misuse compile-fail fixtures qualify extractor paths and drop
+    unused imports; the misuse and sealed fixtures leave `main` empty with
+    item-scoped `dead_code` expectations and their snapshots are updated. The
+    v0.7.0 migration guide drops the impossible borrowed-fixture workaround.
+    The bridge checker rejects conditional, nested, and duplicate kernel
+    imports and requires the exact kernel-contract postcondition, with
+    regressions for the tautology, conditional, nested, and duplicate forms;
+    the Makefile contract test quotes the UV recorder path. The plan's args
+    test harness re-exports `ungroup_type` locally for the directly included
+    tests.
+  - [x] (2026-12-19) Rebased onto `main` `46871ca85` (#1111). One conflict in
+    `crates/rstest-bdd/tests/trybuild_macros.rs` resolved by keeping the
+    split catalogue and adding main's three `failure_context_*` compile-pass
+    fixtures to `trybuild_macros/passing.rs`; the six shared documentation
+    files auto-merged with both sides' additions retained. Local gates passed
+    on the rebased candidate `6b0bbc7e5`.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -2021,6 +2050,25 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   passed. `cs delta 9eceb8d0e 873e493bc --error-on-warnings` reports no issues.
   The final edit to this record is documentation-only; the Markdown gates were
   re-run over it.
+- Gates after the formal-review repair and sixth rebase: on 2026-12-19, on the
+  rebased code/repair candidate `6b0bbc7e5ab59ab472a56c5b8dbe4fe10b26453b` (tree
+  `a0c0a03c603e78035d42009ac16bf2e92c7cd742`, target
+  `46871ca852ace96cba0c44a8a94bfcfb26caf76d`, exclusive replay boundary
+  `9eceb8d0eab2f3eeec61e883a313c6a0597858f1`), `make check-fmt`,
+  `make markdownlint` (0 errors), `make -B spelling`, `make lint-python` (Ruff,
+  Pylint, df12 lints, ambrleaks, and interrogate), the 29 targeted bridge and
+  Makefile contract tests, the 925-test `rstest-bdd-macros` library suite,
+  `cargo clippy -p rstest-bdd-macros --all-targets --all-features --
+  -D warnings`,
+  the `step_failure` doctest, and `make typecheck` (`cargo check` finished in
+  26m31s and `ty check` reported `All checks passed!`) passed. The rebase audit
+  found all target-only changed paths byte-identical to `main` and all main
+  additions retained in the six shared documentation files. The conflict
+  resolution keeps `run_passing_macro_tests` in `passing.rs` and adds main's
+  three `failure_context_*` compile-pass fixtures there. Hosted CI remains the
+  verification for the full trybuild and `make test` suites, including the
+  updated compile-fail snapshots. Only this record changes after those gates;
+  formatting and Markdown gates are rerun over it.
 
 ### Mutation evidence
 
