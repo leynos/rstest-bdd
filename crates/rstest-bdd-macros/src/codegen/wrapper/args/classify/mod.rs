@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use super::{Arg, ExtractedArgs, normalize_param_name};
 
 mod harness_context;
+pub(crate) mod harness_extractor;
 mod step_struct;
 mod type_shape;
 

@@ -1,10 +1,15 @@
 //! Wrapper newtypes used by the trybuild macro fixtures and normalizer helpers.
 //! They centralize UTF-8 conversions so tests can work with camino paths and
 //! expose standard-path views when talking to trybuild.
-use std::{borrow::Cow, env, path::Path as StdPath};
+use std::{borrow::Cow, ffi::OsString, path::Path as StdPath};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use the_newtype::Newtype;
+
+#[path = "wrappers/target_dir.rs"]
+mod target_dir;
+
+pub(crate) use target_dir::{normalize_dir_spelling, normalize_target_dir};
 
 macro_rules! owned_str_newtype {
     ($name:ident) => {
@@ -88,21 +93,18 @@ fn map_normalized_lines(text: NormalizerInput<'_>, map: impl Fn(&str) -> Cow<'_,
 
 /// Normalizes fixture paths in trybuild error output by stripping directory
 /// prefixes, making assertions platform-independent.
-pub(crate) fn normalize_fixture_paths(input: NormalizerInput<'_>) -> String {
-    let text = normalize_target_dir(input);
+///
+/// `target_dir` is the injected `CARGO_TARGET_DIR` value; pass `None` when it
+/// is unset or not Unicode. The trybuild runner supplies it at its
+/// composition boundary so this function never reads the environment itself.
+pub(crate) fn normalize_fixture_paths(
+    input: NormalizerInput<'_>,
+    target_dir: Option<OsString>,
+) -> String {
+    let text = normalize_target_dir(input, target_dir);
     map_normalized_lines(NormalizerInput::from(text.as_str()), |line| {
         Cow::Owned(normalize_fixture_path_line(FixturePathLine::from(line)))
     })
-}
-
-fn normalize_target_dir(input: NormalizerInput<'_>) -> String {
-    let text = input.as_ref();
-    env::var_os("CARGO_TARGET_DIR")
-        .and_then(|value| value.into_string().ok())
-        .map_or_else(
-            || text.to_owned(),
-            |target_dir| text.replace(target_dir.as_str(), "$WORKSPACE/target"),
-        )
 }
 
 fn normalize_fixture_path_line(line: FixturePathLine<'_>) -> String {
@@ -167,7 +169,10 @@ fn normalize_expected_token_line(line: OutputLine<'_>) -> Cow<'_, str> {
     if parts.len() < 2 {
         return Cow::Borrowed(text);
     }
-    parts.sort_unstable();
+    // Sort on the decoded token text so the order is one the Gherkin parser
+    // itself would agree with, rather than one that depends on how the
+    // rendering happened to escape a quote.
+    parts.sort_unstable_by_key(|left| decoded_token(left));
     Cow::Owned(format!(
         "{prefix}{MARKER}{position}: {{{}}}",
         parts.join(", ")
@@ -312,4 +317,27 @@ fn normalize_conditional_trait_help_line(line: &str) -> String {
     } else {
         normalized
     }
+}
+
+/// The token text with its Rust string escapes resolved.
+fn decoded_token(token: &str) -> String {
+    let mut decoded = String::with_capacity(token.len());
+    let mut characters = token.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            decoded.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some('"') => decoded.push('"'),
+            // A literal backslash, and a trailing one with nothing left to
+            // escape, both decode to a single backslash.
+            Some('\\') | None => decoded.push('\\'),
+            Some(other) => {
+                decoded.push('\\');
+                decoded.push(other);
+            }
+        }
+    }
+    decoded
 }

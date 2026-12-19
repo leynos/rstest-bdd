@@ -1,34 +1,40 @@
 //! Fixture declaration and reference classification tests.
 
 use super::*;
+use crate::codegen::wrapper::args::classify::harness_extractor::ParamLabel;
 
 #[test]
 fn gen_fixture_decls_handles_reference_types() {
     let fixtures = [
         Arg::Fixture {
-            pat: parse_quote!(owned_fixture),
+            pat: ParamLabel::Named(parse_quote!(owned_fixture)),
             name: parse_quote!(owned_fixture),
             ty: parse_quote!(String),
+            harness: None,
         },
         Arg::Fixture {
-            pat: parse_quote!(str_fixture),
+            pat: ParamLabel::Named(parse_quote!(str_fixture)),
             name: parse_quote!(str_fixture),
             ty: parse_quote!(&'static str),
+            harness: None,
         },
         Arg::Fixture {
-            pat: parse_quote!(bytes_fixture),
+            pat: ParamLabel::Named(parse_quote!(bytes_fixture)),
             name: parse_quote!(bytes_fixture),
             ty: parse_quote!(&'static [u8]),
+            harness: None,
         },
         Arg::Fixture {
-            pat: parse_quote!(mut_fixture),
+            pat: ParamLabel::Named(parse_quote!(mut_fixture)),
             name: parse_quote!(mut_fixture),
             ty: parse_quote!(&'static mut u32),
+            harness: None,
         },
         Arg::Fixture {
-            pat: parse_quote!(cell_fixture),
+            pat: ParamLabel::Named(parse_quote!(cell_fixture)),
             name: parse_quote!(cell_fixture),
             ty: parse_quote!(&std::cell::RefCell<u32>),
+            harness: None,
         },
     ];
     let ident: syn::Ident = parse_quote!(step_fn);

@@ -2,22 +2,29 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::format_ident;
 
-use super::{super::args::FixtureArg, BoundFixtureArg};
+use super::{
+    super::args::{
+        FixtureArg,
+        classify::harness_extractor::{extractor_inner, lifetimes::elide_non_static_lifetimes},
+    },
+    BoundFixtureArg,
+    harness_extractor::gen_harness_extractor_decl,
+};
 use crate::codegen::rstest_bdd_path;
 
 /// Context for generating fixture declarations in step wrappers.
 #[derive(Copy, Clone)]
-struct FixtureDeclContext<'a> {
-    /// Stores the internal `binding` value.
-    binding: &'a syn::Ident,
-    /// Stores the internal `name` value.
-    name: &'a syn::Ident,
-    /// Stores the internal `ty` value.
-    ty: &'a syn::Type,
-    /// Stores the internal `ident` value.
-    ident: &'a syn::Ident,
-    /// Stores the internal `ctx_ident` value.
-    ctx_ident: &'a proc_macro2::Ident,
+pub(super) struct FixtureDeclContext<'a> {
+    /// The generated binding the declaration binds.
+    pub(super) binding: &'a syn::Ident,
+    /// The fixture key requested from the context.
+    pub(super) name: &'a syn::Ident,
+    /// The type the generated binding is declared with.
+    pub(super) ty: &'a syn::Type,
+    /// The user's step function identifier.
+    pub(super) ident: &'a syn::Ident,
+    /// The identifier bound to the step context inside the wrapper.
+    pub(super) ctx_ident: &'a proc_macro2::Ident,
 }
 
 /// Generate error for missing fixture.
@@ -105,6 +112,11 @@ fn gen_fixture_decl_inner(
 
     let borrow_ty = config.borrow_ty;
 
+    // The wrapper borrows the fixture locally, so it cannot name a lifetime the
+    // author declared on the step function; elide any such lifetime here and
+    // keep the written signature untouched elsewhere.
+    let binding_ty = elide_non_static_lifetimes(ty);
+
     let value_expr = match config.value_extraction {
         ValueExtraction::MutRef => quote::quote! { #guard_ident.value_mut() },
         ValueExtraction::DerefValue => quote::quote! { *#guard_ident.value() },
@@ -115,13 +127,18 @@ fn gen_fixture_decl_inner(
         let #guard_binding #guard_ident = #ctx_ident
             .#borrow_method::<#borrow_ty>(stringify!(#name))
             .ok_or_else(|| #missing_err)?;
-        let #binding: #ty = #value_expr;
+        let #binding: #binding_ty = #value_expr;
     }
 }
 
 /// Provides the internal `gen_mut_ref_fixture_decl` operation.
-fn gen_mut_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> TokenStream2 {
-    let config = FixtureDeclConfig::new(elem, elem, BorrowKind::Mutable, ValueExtraction::MutRef);
+pub(super) fn gen_mut_ref_fixture_decl(
+    ctx: FixtureDeclContext<'_>,
+    elem: &syn::Type,
+    error_ty: &syn::Type,
+) -> TokenStream2 {
+    let config =
+        FixtureDeclConfig::new(elem, error_ty, BorrowKind::Mutable, ValueExtraction::MutRef);
     gen_fixture_decl_inner(ctx, config)
 }
 
@@ -137,8 +154,12 @@ fn gen_unsized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, _elem: &syn::Type) 
 }
 
 /// Provides the internal `gen_sized_ref_fixture_decl` operation.
-fn gen_sized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> TokenStream2 {
-    let missing_err = gen_missing_fixture_error(&ctx, elem);
+pub(super) fn gen_sized_ref_fixture_decl(
+    ctx: FixtureDeclContext<'_>,
+    elem: &syn::Type,
+    error_ty: &syn::Type,
+) -> TokenStream2 {
+    let missing_err = gen_missing_fixture_error(&ctx, error_ty);
     let FixtureDeclContext {
         binding,
         name,
@@ -150,6 +171,9 @@ fn gen_sized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> 
     let guard_ident = format_ident!("__rstest_bdd_guard_{}", binding);
     let guard_enum_ident = format_ident!("__rstest_bdd_guard_enum_{}", binding);
     let elem_ref_ty = quote::quote! { &'static #elem };
+    // The wrapper cannot name the author's lifetimes; eliding them here keeps
+    // `&'a T` fixtures from copying `'a` into wrapper-local code.
+    let binding_ty = elide_non_static_lifetimes(ty);
 
     quote::quote! {
         #[expect(
@@ -171,7 +195,7 @@ fn gen_sized_ref_fixture_decl(ctx: FixtureDeclContext<'_>, elem: &syn::Type) -> 
             )
         };
 
-        let #binding: #ty = match &#guard_ident {
+        let #binding: #binding_ty = match &#guard_ident {
             #guard_enum_ident::Owned(g) => g.value(),
             #guard_enum_ident::Shared(g) => *g.value(),
         };
@@ -204,7 +228,9 @@ pub(super) fn gen_fixture_decls(
         .iter()
         .map(|fixture| {
             let BoundFixtureArg {
-                arg: FixtureArg { name, ty },
+                arg: FixtureArg {
+                    name, ty, harness, ..
+                },
                 binding,
             } = *fixture;
             let ctx = FixtureDeclContext {
@@ -214,17 +240,22 @@ pub(super) fn gen_fixture_decls(
                 ident,
                 ctx_ident,
             };
+            if let Some(request) = harness
+                && let Some(inner) = extractor_inner(request)
+            {
+                return gen_harness_extractor_decl(ctx, inner, request.access);
+            }
             match ty {
                 syn::Type::Reference(reference) if reference.mutability.is_some() => {
                     let elem = &*reference.elem;
-                    gen_mut_ref_fixture_decl(ctx, elem)
+                    gen_mut_ref_fixture_decl(ctx, elem, elem)
                 }
                 syn::Type::Reference(reference) => {
                     let elem = &*reference.elem;
                     if is_unsized_reference_target(elem) {
                         gen_unsized_ref_fixture_decl(ctx, elem)
                     } else {
-                        gen_sized_ref_fixture_decl(ctx, elem)
+                        gen_sized_ref_fixture_decl(ctx, elem, elem)
                     }
                 }
                 _ => gen_owned_fixture_decl(ctx),

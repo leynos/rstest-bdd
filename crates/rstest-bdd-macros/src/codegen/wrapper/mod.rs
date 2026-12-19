@@ -10,3 +10,5 @@ pub(crate) use emit::{WrapperConfig, generate_wrapper_code};
 
 #[cfg(test)]
 mod equivalence_tests;
+#[cfg(test)]
+mod extractor_snapshot_tests;

@@ -5,6 +5,9 @@
 Accepted (2026-03-03): Adopt an associated `Context` type on `HarnessAdapter`
 and thread it through `ScenarioRunRequest` and `ScenarioRunner`.
 
+Amended by [ADR-0040](adr-0040-typed-harness-context-extractors.md)
+(2026-12-08).
+
 ## Date
 
 2026-03-03.
@@ -258,3 +261,30 @@ The marker takes no arguments, may appear once per parameter, and cannot be
 combined with `#[from]`, `#[datatable]`, or `#[step_args]`; those combinations
 produce targeted compile-time diagnostics rather than a bare
 `cannot find attribute` error.
+
+## Amendments
+
+### 2026-12-08: typed extractors over the same key (ADR-0040)
+
+The reserved key, its storage, and its re-export are unchanged. Steps may now
+request the context through `Harness<T>` or `HarnessMut<T>`, whose generated
+wrappers acquire the same ADR-0012 guard as a marker `&T` or `&mut T` and then
+construct the view through a sealed trait. The `#[harness_context]` marker and
+the two legacy spellings keep compiling and keep their meaning for references
+and ordinary types, with the owned lookalike boundary dated 2026-12-19 below;
+the v1 spelling set is `Harness<T>`, `HarnessMut<T>`, and the marker, and the
+other two spellings are proposed for deprecation in roadmap 12.2.9.
+
+A step whose harness borrows can never all be held at once is now a compile
+error for every spelling, decided by a kernel verified with Verus (ADR-0040).
+The check covers only the reserved key. Run-time missing-harness wording still
+names the key; roadmap 12.2.8 tracks harness-aware wording.
+
+### 2026-12-19: owned lookalike compatibility boundary (ADR-0040)
+
+The marker and the two legacy spellings keep their legacy meaning on references
+and ordinary types. An owned foreign type whose final path segment is `Harness`
+or `HarnessMut` is claimed by the extractor stage even with a reserved-key
+spelling; references keep deferring, and the owned migration uses a
+non-extractor-shaped alias. See ADR-0040's 2026-12-19 amendment and ExecPlan
+D40.

@@ -139,6 +139,38 @@ truth for requirements, design rationale, process notes, and planning.
   by hand.
 - [codecov.yml](../codecov.yml) configures coverage reporting.
 
+## Formal verification
+
+The proofs sit outside the Cargo workspace: `make test`, `make lint`, and
+`make all` never compile them, and the Verus toolchain never replaces the
+workspace's stable channel. The [Makefile](../Makefile)'s `make lint` target
+runs the bridge check described below; it checks imports, the contract
+attribute, and the gated/shipped declaration pairs but does not run Verus, so a
+kernel-body change can invalidate the proof while the check still passes. Run
+`make verus` to validate the proofs, and `make verus-negative` for the seeded
+controls.
+
+- [verus/harness_borrow/](../verus/harness_borrow/) is the Verus proof tree for
+  the harness-borrow compatibility kernel. `main.rs` is the proof root and
+  imports the production kernel with `#[path]`; `spec.rs`, `kernel_lemmas.rs`,
+  `model_lemmas.rs`, `neutrality_lemmas.rs`, and `witnesses.rs` hold the model,
+  lemmas, and contract instantiations; `negative/` holds six seeded controls.
+- [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
+  its archive digest in `SHA256SUMS`, and documents the install, run, and bump
+  commands.
+- [tools/rust-prover-tools/REF](../tools/rust-prover-tools/REF) pins the
+  `leynos/rust-prover-tools` commit that installs and runs Verus and Z3.
+- [.github/workflows/proofs.yml](../.github/workflows/proofs.yml) runs
+  `make verus`, `make verus-negative`, and `make verus-trust-audit` on a weekly
+  schedule, on manual dispatch, and on pull requests that touch a proof input.
+- [scripts/check_verus_kernel_bridge.py](../scripts/check_verus_kernel_bridge.py)
+  is the bridge check run by `make lint`. It verifies that the proof root
+  imports the production kernel, that `first_harness_conflict` carries the
+  `verus_spec` contract attribute, and that the
+  `cfg(verus_keep_ghost)`/`cfg(not(verus_keep_ghost))` declaration pairs for
+  `HarnessAccess` and `BorrowConflict` agree. It does not run Verus; use
+  `make verus` to validate the proofs.
+
 ## Vendored support code
 
 The [vendor](../vendor/) directory contains local compatibility shims used by

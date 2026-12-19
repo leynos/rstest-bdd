@@ -68,21 +68,16 @@ pub(super) fn snapshot_target_root(target_root: &Utf8Path, workspace_root: &Utf8
 }
 
 pub(super) fn apply_snapshot_target_root(original: &str, rendered_target_root: &str) -> String {
-    const TRYBUILD_CRATE_ROOT: &str = "$WORKSPACE/target/tests/trybuild/rstest-bdd";
-
-    if rendered_target_root.starts_with("$WORKSPACE/") {
-        return original.replace("$WORKSPACE/target", rendered_target_root);
-    }
-
-    let separator = std::path::MAIN_SEPARATOR;
-    let native_trybuild_root =
-        [rendered_target_root, "tests", "trybuild", "rstest-bdd"].join(&separator.to_string());
-    let source_with_boundary = format!("{TRYBUILD_CRATE_ROOT}/");
-    let replacement_with_boundary = format!("{native_trybuild_root}{separator}");
-
-    original
-        .replace(&source_with_boundary, &replacement_with_boundary)
-        .replace(TRYBUILD_CRATE_ROOT, &native_trybuild_root)
+    // Trybuild renders these fixture paths with forward slashes on every host,
+    // and the committed snapshots use the forward-slash `$WORKSPACE/target`
+    // token. A trybuild-path fixture compares verbatim, so the token must
+    // become the *full* rendered root — including `llvm-cov-target` on a
+    // coverage run. A normalizer-path fixture folds the rendered output back to
+    // the token, so the full root is consistent with both. A plain token
+    // substitution keeps the snapshot's own separators; rebuilding the tail
+    // with `MAIN_SEPARATOR` would mix in backslashes on Windows and break the
+    // forward-slash comparison.
+    original.replace("$WORKSPACE/target", rendered_target_root)
 }
 
 /// Stage temporary target-root-specific snapshots for a trybuild run.
