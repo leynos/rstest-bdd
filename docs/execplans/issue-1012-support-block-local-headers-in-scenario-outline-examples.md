@@ -396,3 +396,17 @@ gates after the repair: `make check-fmt`, `make markdownlint`, `make lint`,
 `make typecheck`, the macro library suite (858 passed), and the
 `outline_block_headers` behavioural suite (12 passed). Pending: full
 `make test`, commit, push, follow-up assessment, review, merge.
+
+2026-12-19: rebased the branch onto `main` at `46871ca85` after `main` advanced
+with the failing-step failure-context change. Combined the block-local Examples
+model with `format_example_pairs` and the new failure-context fixtures and
+properties: extraction keeps block headers, `emit.rs` pairs each block's
+headers with its own row cells, the merged `row_alignment_properties` and
+`failure_context_case_alignment` tests use block-local and index-only
+contracts, and the two outline snapshots combine main's failure-context
+metadata with the block-local case attributes. The combined cases-with-names
+view is test-only because emission reads each block directly. Local gates on
+`5af13280c`: `make check-fmt`, `make lint`, `make markdownlint`, `make nixie`,
+`make typecheck`, and full `make test` (nested-fixture preparation 7/7, main
+suite 3576 passed, doctests, no-default-features leg, fixture lockfile checks,
+and pytest) pass. Pending: push, follow-up assessment, review, merge.
