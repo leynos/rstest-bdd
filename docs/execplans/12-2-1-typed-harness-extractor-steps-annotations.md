@@ -952,6 +952,19 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `_write_proof_import`. `ruff format --check`, `ruff check`, the 29 bridge
     and Makefile tests, and `cs delta 46871ca85 --error-on-warnings` pass on
     the repaired tree.
+  - [x] (2026-12-19) Repaired the separate D35 grouped-reference defect raised
+    in CodeRabbit's reply on thread 4987072916.
+    `harness_request_for_type` unwraps `syn::Type::Group` before reading the
+    reference form and borrow access, and `gen_fixture_decls` ungroups the
+    fixture type before selecting the reference declaration path, so a
+    macro-forwarded reserved-key `&T` or `&mut T` looks up `T` with shared or
+    exclusive borrowing instead of taking the owned path and looking up `&T`.
+    `effective_fixture_type` unwraps the same type before reporting the
+    referent. Unit rows cover all three reserved-key spellings, borrow
+    conflicts, and grouped wrapper tokens; actual `macro_rules!` `$ty:ty`
+    forwarding steps exercise marker and legacy shared/mutable references at
+    run time, while the compile-pass fixture covers marker, legacy, and
+    parameter-named spellings. Gate evidence is recorded in Outcomes.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1787,6 +1800,10 @@ supersedes one, a dated annotation follows it.
   Annotation (2026-12-19): C2 is amended by D40 to record the owned lookalike
   compatibility exception and migration; the reference lookalike regression
   steps moved to `harness_context_coexist.rs` alongside the D40 alias cases.
+  Macro-forwarded `$ty` groups are unwrapped before the reference form and
+  borrow access are read and before wrapper fixture declaration selection, so
+  grouped shared and exclusive references follow the same D35 legacy path as
+  ungrouped ones.
 - D36. Decision: the Makefile clears `VERUS_BIN` and `INPUT_VERUS_BIN` with
   `unexport` before any recipe runs. `prover-tools` accepts either variable as
   a verifier override, so an ambient value would let `make verus`,
@@ -2087,6 +2104,17 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   `ruff format --check`, `ruff check`, the 29 bridge and Makefile tests, and
   `cs delta 46871ca85 --error-on-warnings` pass on the repaired tree. Hosted CI
   and CodeScene rerun on the published follow-up head.
+- Gates after the grouped-reference D35 repair: on 2026-12-19, `make check-fmt`
+  passed, and `cargo clippy` passed for `rstest-bdd-macros` with
+  `--all-targets --all-features -- -D warnings` and for `rstest-bdd` with
+  `--tests --all-features -- -D warnings`. The full `rstest-bdd-macros` library
+  suite passed 934 tests; the behavioural `harness_extractors` (21 tests) and
+  `concurrent_mut_fixtures` (3 tests) binaries passed; a temporary copy of
+  `harness_context_coexist.rs` compiled; the O6 search over the new behavioural
+  suite, `harness_extractors_pass.rs`, and the migrated example remained empty;
+  and `cs delta 46871ca85 --error-on-warnings` reported no issues. The full
+  trybuild and hosted `make test` suites remain on hosting; the Markdown gates
+  rerun over this record.
 
 ### Mutation evidence
 
