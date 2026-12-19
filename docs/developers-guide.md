@@ -1208,9 +1208,10 @@ reported rather than waited for; a finished run returns its captured output for
 both zero and non-zero statuses.
 `scripts/tests/test_public_api_bounded_supervisor.py` enforces a deadline from
 a separate supervisor process, kills a stalled runner, and cleans up a runner
-whose PID publication fails. A harness wrapper records the bounded child's
-process-group id before the program runs, so a failed child PID publication
-still leaves the child group reclaimable. Both modules are listed in
+whose PID publication fails. The runner records the bounded child's
+process-group id as soon as the child starts, independently of the program, so
+a child stopped before it publishes its own PID, or whose PID publication
+fails, still leaves the child group reclaimable. Both modules are listed in
 `POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
 uncollected rather than skipped where process groups do not exist; a skipped
 module's lines still count as uncovered, which would pull a platform's coverage

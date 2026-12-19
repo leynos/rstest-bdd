@@ -2,8 +2,9 @@
 
 Interrupting a runner can unwind through an unbounded wait, so this module
 enforces the deadline separately and kills the runner and descendant groups.
-The harness wrapper records the bounded child's process-group id before the
-program starts, so cleanup does not depend on the program's own PID write.
+The runner records the bounded child's process-group id as soon as the child
+starts, independently of the child's program, so cleanup never depends on a
+child-side PID publication.
 """
 
 import contextlib
@@ -30,6 +31,8 @@ from public_api_supervisor_report import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from public_api_windows import WindowsJob
+
 #: The longest one process-group cleanup waits after ``SIGKILL``.
 CLEANUP_SECONDS = 5.0
 
@@ -46,9 +49,9 @@ class SupervisedRun:
 
     ``report`` holds the supervisor's report with the runner's pid and report
     files beside it; ``descendant_pid_file`` is where the program records its
-    own pid; the harness records the bounded child's group id beside the
-    report before running the program; ``runner_timeout`` and ``deadline`` are
-    the inner and outer bounds.
+    own pid; the runner records the bounded child's group id beside the report
+    as soon as the child starts; ``runner_timeout`` and ``deadline`` are the
+    inner and outer bounds.
     """
 
     program: str
@@ -70,7 +73,7 @@ class SupervisedRun:
 
     @property
     def child_pid_file(self) -> Path:
-        """The file the bounded child records its process-group id in."""
+        """The file the runner records the child's process-group id in."""
         return self.report.with_name(f"{self.report.name}.child.pid")
 
 
@@ -122,19 +125,51 @@ def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> None:
             _await_group_gone(group, gone_by)
 
 
+@contextlib.contextmanager
+def _record_child_start(pid_file: typ.TextIO) -> cabc.Iterator[None]:
+    """Record the bounded child's process-group id from the parent as it starts."""
+    original_start = bounded._start_process
+
+    def start(
+        stack: contextlib.ExitStack,
+        argv: cabc.Sequence[str],
+        *,
+        cwd: Path,
+        env: cabc.Mapping[str, str],
+    ) -> tuple[subprocess.Popen[str], WindowsJob | None]:
+        """Start the child, publish its PID, and return it for the run."""
+        process, job = original_start(stack, argv, cwd=cwd, env=env)
+        try:
+            _publish_pid(pid_file, process.pid)
+        except OSError:
+            bounded._settle(stack, process, job)
+            raise
+        return process, job
+
+    bounded._start_process = typ.cast("typ.Any", start)
+    try:
+        yield
+    finally:
+        bounded._start_process = original_start
+
+
 def _run_case(argv: cabc.Sequence[str]) -> int:
     """Run the bounded child and write whether ``TimeoutExpired`` was raised."""
-    if len(argv) != 4:  # ruff: ignore[magic-value-comparison] - fixed CLI arity.
-        message = "usage: runner REPORT TIMEOUT CWD PROGRAM"
+    if len(argv) != 5:  # ruff: ignore[magic-value-comparison] - fixed CLI arity.
+        message = "usage: runner REPORT TIMEOUT CWD CHILD_PID PROGRAM"
         raise SystemExit(message)
-    report_text, timeout_text, cwd_text, program = argv
+    report_text, timeout_text, cwd_text, child_pid_text, program = argv
     try:
-        bounded.run_bounded(
-            [sys.executable, "-c", program],
-            cwd=Path(cwd_text),
-            env=os.environ.copy(),
-            timeout=float(timeout_text),
-        )
+        with (
+            Path(child_pid_text).open("w", encoding="utf-8") as pid_file,
+            _record_child_start(pid_file),
+        ):
+            bounded.run_bounded(
+                [sys.executable, "-c", program],
+                cwd=Path(cwd_text),
+                env=os.environ.copy(),
+                timeout=float(timeout_text),
+            )
     except subprocess.TimeoutExpired:
         outcome = "timeout-expired"
     except (bounded.TreeSurvivedError, OSError, ValueError) as error:
@@ -161,16 +196,6 @@ def _parse_supervise(argv: cabc.Sequence[str]) -> SupervisedRun:
     )
 
 
-def _wrapped_program(program: str, child_pid_file: Path) -> str:
-    """Return *program* prefixed to record its process-group id."""
-    return (
-        "import os, pathlib\n"
-        f"pathlib.Path({str(child_pid_file)!r}).write_text("
-        "str(os.getpid()), encoding='utf-8')\n"
-        f"{program}"
-    )
-
-
 def _runner_argv(run: SupervisedRun) -> list[str]:
     """Return the argv that starts the runner child for *run*."""
     return [
@@ -180,12 +205,13 @@ def _runner_argv(run: SupervisedRun) -> list[str]:
         str(run.runner_report),
         str(run.runner_timeout),
         str(run.cwd),
-        _wrapped_program(run.program, run.child_pid_file),
+        str(run.child_pid_file),
+        run.program,
     ]
 
 
-def _publish_runner_pid(pid_file: typ.TextIO, pid: int) -> None:
-    """Write *pid* to the open runner pid file and flush it."""
+def _publish_pid(pid_file: typ.TextIO, pid: int) -> None:
+    """Write *pid* to the open pid file and flush it."""
     pid_file.write(f"{pid}\n")
     pid_file.flush()
 
@@ -221,7 +247,7 @@ def _start_runner(run: SupervisedRun) -> subprocess.Popen[bytes]:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            _publish_runner_pid(pid_file, runner.pid)
+            _publish_pid(pid_file, runner.pid)
     except OSError:
         if runner is not None:
             _end_groups(runner, run.child_pid_file)
@@ -291,8 +317,17 @@ def _abandon_supervisor(
         supervisor.wait(timeout=CLEANUP_SECONDS)
 
 
-def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
+def run_supervised(
+    run: SupervisedRun, *, environment: cabc.Mapping[str, str] | None = None
+) -> SupervisorOutcome:
     """Run a bounded-runner case through a separate supervisor process.
+
+    Parameters
+    ----------
+    run : SupervisedRun
+        The case to run and its file locations.
+    environment : collections.abc.Mapping[str, str] | None, default=None
+        The environment for the supervisor; inherits this process when absent.
 
     Returns
     -------
@@ -314,6 +349,7 @@ def run_supervised(run: SupervisedRun) -> SupervisorOutcome:
     with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
         _supervisor_argv(run),
         cwd=run.cwd,
+        env=environment,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,

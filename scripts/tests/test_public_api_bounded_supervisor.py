@@ -3,12 +3,14 @@
 The supervisor process enforces an outer deadline and reaps the runner and its
 separately grouped bounded child. These cases prove a timed-out tree ends, a
 stalled runner is killed, a runner whose PID publication fails is cleaned up,
-and a failed child PID publication still lets the supervisor reclaim the child
-group. They signal process groups, so ``conftest`` leaves this module
-uncollected where the platform has none.
+a failed child PID publication still leaves the child group reclaimable, and a
+child stalled before it can publish its PID is reclaimed too. They signal
+process groups, so ``conftest`` leaves this module uncollected where the
+platform has none.
 """
 
 import contextlib
+import dataclasses
 import os
 import signal
 import sys
@@ -53,6 +55,27 @@ def _unpublished_child_program(pid_file: Path, sleeper_file: Path) -> str:
         f"open({str(sleeper_file)!r}, 'w').write(str(child.pid))\n"
         f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
         "time.sleep(120)\n"
+    )
+
+
+def _stalled_sitecustomize(
+    observed_child: Path, sleeper_file: Path, stopped_marker: Path
+) -> str:
+    """Return startup code that stalls a child before its program writes a PID."""
+    return (
+        "import os, pathlib, signal, subprocess, sys\n"
+        "if (sys.argv and sys.argv[0] == '-c' "
+        "and not os.environ.get('PUBLIC_API_CHILD_STALLED')):\n"
+        "    os.environ['PUBLIC_API_CHILD_STALLED'] = '1'\n"
+        f"    pathlib.Path({str(observed_child)!r}).write_text("
+        "str(os.getpid()), encoding='utf-8')\n"
+        "    child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"    pathlib.Path({str(sleeper_file)!r}).write_text("
+        "str(child.pid), encoding='utf-8')\n"
+        f"    pathlib.Path({str(stopped_marker)!r}).write_text("
+        "'stopped', encoding='utf-8')\n"
+        "    os.kill(os.getpid(), signal.SIGSTOP)\n"
     )
 
 
@@ -149,7 +172,7 @@ def test_a_pid_publication_failure_after_spawning_cleans_up(
         raise OSError(message)
 
     monkeypatch.setattr(supervisor.subprocess, "Popen", start_runner)
-    monkeypatch.setattr(supervisor, "_publish_runner_pid", fail_publish)
+    monkeypatch.setattr(supervisor, "_publish_pid", fail_publish)
     monkeypatch.setattr(supervisor, "CLEANUP_SECONDS", 2.0)
     started_at = time.monotonic()
     try:
@@ -200,3 +223,84 @@ def test_a_failed_child_pid_publication_still_cleans_up_the_tree(
     finally:
         kill_leftover(run.runner_pid_file, run.child_pid_file)
         kill_process(sleeper_file)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _StalledChildFixture:
+    """Files and environment for a bounded child that stalls at startup."""
+
+    run: SupervisedRun
+    observed_child: Path
+    sleeper_file: Path
+    stopped_marker: Path
+    publication_file: Path
+    environment: dict[str, str]
+
+
+def _stalled_child_fixture(tmp_path: Path) -> _StalledChildFixture:
+    """Create a run whose child stops before it writes its own PID."""
+    observed_child = tmp_path / "observed-child.pid"
+    sleeper_file = tmp_path / "sleeper.pid"
+    stopped_marker = tmp_path / "stopped"
+    publication_file = tmp_path / "published.pid"
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    (site_dir / "sitecustomize.py").write_text(
+        _stalled_sitecustomize(observed_child, sleeper_file, stopped_marker),
+        encoding="utf-8",
+    )
+    run = SupervisedRun(
+        program="import time; time.sleep(120)\n",
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=publication_file,
+        runner_timeout=120.0,
+        deadline=3.0,
+    )
+    return _StalledChildFixture(
+        run=run,
+        observed_child=observed_child,
+        sleeper_file=sleeper_file,
+        stopped_marker=stopped_marker,
+        publication_file=publication_file,
+        environment={**os.environ, "PYTHONPATH": str(site_dir)},
+    )
+
+
+def test_a_child_stalled_before_pid_publication_is_reclaimed(
+    tmp_path: Path,
+) -> None:
+    """A child stopped before publishing its PID still has its tree reclaimed."""
+    fixture = _stalled_child_fixture(tmp_path)
+    started_at = time.monotonic()
+    try:
+        outcome = run_supervised(fixture.run, environment=fixture.environment)
+        elapsed = time.monotonic() - started_at
+        assert outcome.outcome == "deadline-exceeded", (
+            "the supervisor must enforce its deadline on the stalled child"
+        )
+        assert elapsed < 10.0, f"the supervisor waited {elapsed:.1f} s"
+        runner_pid = int(fixture.run.runner_pid_file.read_text(encoding="utf-8"))
+        assert wait_until_gone(runner_pid), "the runner must be gone"
+        child_group = int(fixture.run.child_pid_file.read_text(encoding="utf-8"))
+        observed_pid = int(fixture.observed_child.read_text(encoding="utf-8"))
+        assert child_group == observed_pid, (
+            "the runner's recorded group must identify the stalled child"
+        )
+        assert group_is_empty(child_group), "the stalled child's group must be gone"
+        sleeper_pid = int(fixture.sleeper_file.read_text(encoding="utf-8"))
+        assert wait_until_gone(sleeper_pid), "the sibling sleeper must be gone"
+        assert fixture.stopped_marker.read_text(encoding="utf-8") == "stopped", (
+            "the child must have stalled before publishing its PID"
+        )
+        assert not fixture.publication_file.exists(), (
+            "the stalled child must not have reached its own PID publication"
+        )
+    finally:
+        kill_leftover(
+            fixture.run.runner_pid_file,
+            fixture.run.child_pid_file,
+            fixture.observed_child,
+            fixture.publication_file,
+        )
+        kill_process(fixture.sleeper_file)
