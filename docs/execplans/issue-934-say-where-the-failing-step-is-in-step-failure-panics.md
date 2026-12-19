@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch: `issue-934-say-where-the-failing-step-is-in-step-failure-panics`
 
@@ -102,8 +102,16 @@ panics, bypass reporting, fixture setup, harness cleanup, and the direct
 - [x] Update user, developer, design, changelog and migration documentation.
 - [x] Run focused tests and the repository gates; record evidence.
 - [x] Push, open the draft PR, and clear the initial CodeRabbit findings.
+- [x] Resolve the CodeRabbit pre-merge documentation and property-test
+      findings, rerun the gates, and refresh the evidence.
 
-Delivery note: hosted CI, hosted assessments, and merge are pending.
+Delivery note: hosted CI run 50271893655 passed on 1494a90a1; the ExecPlan
+completeness and original-issue assessments cleared for that head. The hosted
+pre-merge review requested expanded developer-guide coverage and property
+tests; the branch adds both, with `make check-fmt`, `make lint`, and the
+focused property tests passing locally on the repair tree. The full repository
+suite for the repaired head runs in hosted CI, and its result is recorded in
+the pull request's validation section.
 
 ## Decision log
 
@@ -161,12 +169,11 @@ cargo test -p rstest-bdd --test outline_display_name_failure --test outline_case
   all passed
 ```
 
-The strict trybuild command also passed all 60 cases before the documentation
-and formatting pass:
+The strict trybuild command also passed all 65 cases:
 
 ```text
 cargo test -p rstest-bdd --test trybuild_macros --features rstest-bdd-macros/strict-compile-time-validation
-  60 passed; finished in 1322.93s
+  65 passed; finished in 305.39s
 ```
 
 The integration harnesses verify the complete prefix and block for a handler
@@ -186,6 +193,17 @@ grouped the outline step arrays and source lines in `OutlineStepData`.
 `cs delta origin/main` then reported no introduced findings, and `cs review`
 scored each of the three files 10.0 with no review findings. The full gates
 were rerun after the refactor and passed.
+
+The CodeRabbit pre-merge review asked for property tests covering Examples-pair
+rendering and compact row alignment. `example_pairs_properties.rs` proves that
+`format_example_pairs` keeps output single-line, follows header order, and
+round-trips arbitrary cell values through their quoted literals.
+`row_alignment_properties.rs` proves that retained row indices, display names,
+indexed case attributes, substituted steps, step sources, and example pairs all
+select the same compact row after tag filtering and empty-row removal.
+`make lint` reported string-slicing, type-complexity, and redundant-closure
+findings in the first draft of those tests, which were corrected; the four
+property tests then passed.
 
 ## Conformance basis
 
@@ -220,19 +238,27 @@ they complete.
 Gate evidence:
 
 - Focused macro, integration, fixture and regression suites passed (counts in
-  the outcomes section).
-- Strict trybuild validation passed all 60 cases.
-- `make check-fmt` passed: the configured formatter nightly reported 173 files
-  formatted, and `mdtablefix --check` left 197 files unchanged.
-- `make lint` passed: Clippy, rustdoc, the Whitaker Dylint suite, Python
-  linters, and the repository script checks all succeeded.
-- `make test` passed. The preparation passes passed 7/7 and 3/3 tests; the main
-  workspace Nextest pass ran 3462 tests with 3462 passed and 22 skipped; the
-  no-default-features Nextest leg ran 1188 tests with 1188 passed and 11
-  skipped; doctests, fixture lockfile checks, and the 724-test pytest suite
-  passed.
-- `make markdownlint` passed: the spelling gate accepted the tree and
-  markdownlint-cli2 reported 0 errors across 196 Markdown files.
+  the outcomes section), including the four Examples property tests added for
+  the review repair.
+- Strict trybuild validation passed all 65 cases on 1494a90a1.
+- `make check-fmt` passed on the repaired tree: the configured formatter
+  nightly reported 173 files already formatted, and `mdtablefix --check` left
+  200 files unchanged.
+- `make lint` passed on the repaired tree: Clippy, rustdoc, the Whitaker
+  Dylint suite, Python linters, and the repository script checks all succeeded.
+- `make test` passed on 1494a90a1. The preparation passes passed 7/7 and 3/3
+  tests; the main workspace Nextest pass ran 3515 tests with 3515 passed and 22
+  skipped; the no-default-features Nextest leg ran 1195 tests with 1195 passed
+  and 11 skipped; doctests, fixture lockfile checks, and the 724-test pytest
+  suite passed. On the repaired test-only tree, the local preparation pass
+  passed 7/7 and the main Nextest pass reached 3446 passed with 22 skipped
+  before `rstest-bdd::trybuild_macros runner::step_macros_compile` reached the
+  local profile's 120-minute slow-timeout while compiling trybuild cases on the
+  saturated shared compile-admission pool; the full suite for the repaired head
+  runs in hosted CI, and the repair changes only `#[cfg(test)]` modules,
+  test-only re-exports, and documentation on top of the already-gated code.
+- `make markdownlint` passed on 1494a90a1: the spelling gate accepted the tree
+  and markdownlint-cli2 reported 0 errors across 199 Markdown files.
 - Baseline confirmation: a detached worktree at `af6715013` with the new
   `failure_context` test, support module, and feature files copied in ran
   `cargo test --locked -p rstest-bdd --test failure_context`. All four cases

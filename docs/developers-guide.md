@@ -3734,10 +3734,15 @@ the parser: the runtime selects a precomputed set and never merges tags.
 
 `ExampleTable::cases()` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
 is the single source of the dense compact case order. Case attributes, the
-runtime step arrays, and the per-row `CaseMetadata` all iterate it;
-`CaseMetadata` is re-exported from `codegen::scenario::runtime`. Blank
-separator rows are omitted, and the hidden `__rstest_bdd_case_idx` selects the
-surviving row whose metadata the runtime uses.
+runtime step arrays, the per-row `CaseMetadata`, and the diagnostic example
+pairs derived through `ExampleTable::cases_with_names()` and
+`format_example_pairs` all iterate this compact order; `CaseMetadata` is
+re-exported from `codegen::scenario::runtime`. `cases_with_names()` yields the
+same sequence with each row's rendered display name, and `format_example_pairs`
+renders one row's cells as `header = "value"` pairs in header order with Rust
+debug escaping. Blank separator rows are omitted, and the hidden
+`__rstest_bdd_case_idx` selects the surviving row whose metadata the runtime
+uses.
 
 `generate_test_tokens<P, I, Q>(config: &impl ScenarioTestConfig, …)` is the
 single generic entry point, dispatched through the `ScenarioTestConfig` trait
@@ -3756,11 +3761,20 @@ scenario outlines alike.
 step-failure panic. The generator receives the optional rule name, the per-case
 example pairs, and whether the outline case index exists; the regular and
 outline loop generators pass their step-source pairs to it only inside the
-failure branch. The helper resolves the five `failure-context-*` Fluent ids
-through the resolved `rstest_bdd` crate path and the active localization
-loader. Keep the `at` location as one argument so Fluent's direction markers
-wrap the clickable `path:line` pair together, and keep the helper out of the
-skip and `fail_on_skipped` paths, which retain their existing `at` suffix.
+failure branch. `StepSource` and `ParsedStep.source` in
+`crates/rstest-bdd-macros/src/parsing/feature/mod.rs` carry the authored
+keyword and the one-based source line from Gherkin; `line: None` means no
+usable position was recorded, and the generator omits the `at` line rather than
+inventing one. `step_to_tokens` records the same substituted executor text in
+`ProcessedStepTokens::step_sources` as an `(authored keyword, executed text)`
+pair, so diagnostics cannot disagree with the executed step.
+`format_example_pairs` in `crates/rstest-bdd-macros/src/parsing/examples.rs`
+renders a retained row's header/value pairs in header order. The helper
+resolves the five `failure-context-*` Fluent ids through the resolved
+`rstest_bdd` crate path and the active localization loader. Keep the `at`
+location as one argument so Fluent's direction markers wrap the clickable
+`path:line` pair together, and keep the helper out of the skip and
+`fail_on_skipped` paths, which retain their existing `at` suffix.
 
 When roadmap 13.2.1 moves generated scenarios to the shared runner, the runner's
 `ScenarioOutcome::terminal_source()` and failed invocation index can supply
@@ -3803,9 +3817,13 @@ Three helpers are the canonical seam between the two scenario shapes. A change
 that makes the shapes agree, or that alters how a step or an item is emitted,
 belongs in one of these helpers rather than in a shape function.
 
-- **Ownership.** `step_to_tokens` lives in
-  `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` and is
-  module-private. `scenario_metadata` and `emit_scenario_test` live in
+- **Ownership.** `step_to_tokens` and `ProcessedStepTokens` live in
+  `crates/rstest-bdd-macros/src/codegen/scenario/helpers/steps.rs` and are
+  module-private. `ProcessedStepTokens` is the return type of `process_steps`
+  and `process_steps_substituted`; its `keyword_tokens`, `values`,
+  `docstrings`, and `tables` fields feed the executor, while `step_sources`
+  holds one `(authored keyword, executed text)` pair per step for failure
+  diagnostics. `scenario_metadata` and `emit_scenario_test` live in
   `crates/rstest-bdd-macros/src/codegen/scenario/emit.rs` and are `pub(super)`.
   All three are scoped to the scenario codegen layer; none is part of a public
   or crate-wide API.
@@ -3819,7 +3837,10 @@ belongs in one of these helpers rather than in a shape function.
   `quote!` block.
 - **Composition rules.** `step_to_tokens` takes `None` for a regular scenario,
   which uses the parsed step verbatim, and `Some(&SubstitutionContext)` for an
-  outline row, which substitutes declared Examples references first. The two
+  outline row, which substitutes declared Examples references first. It returns
+  the step's executor token set and its `(authored keyword, executed text)`
+  source pair; `process_steps` and `process_steps_substituted` return the
+  corresponding `ProcessedStepTokens` with `step_sources` populated. The two
   assembly paths differ only in their step processing, their case attributes,
   and whether the signature gains the hidden
   `#[case] __rstest_bdd_case_idx: usize` parameter; the item envelope and its
