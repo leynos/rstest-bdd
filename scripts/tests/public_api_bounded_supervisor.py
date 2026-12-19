@@ -2,9 +2,8 @@
 
 Interrupting a runner can unwind through an unbounded wait, so this module
 enforces the deadline separately and kills the runner and descendant groups.
-The runner records the bounded child's process-group id as soon as the child
-starts, independently of the child's program, so cleanup never depends on a
-child-side PID publication.
+Cleanup uses the child group recorded by the runner and, when a stalled runner
+has not published it, groups found in the process tree.
 """
 
 import contextlib
@@ -21,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+from public_api_process_groups import child_process_groups
 from public_api_supervisor_report import (
     SupervisorOutcome,
     read_report,
@@ -42,6 +42,9 @@ POLL_SECONDS = 0.01
 #: Extra time the test-side wrapper allows the supervisor beyond its deadline.
 SUPERVISOR_GRACE_SECONDS = 5.0
 
+#: Test seam naming a file where the runner stops before publishing its child.
+RUNNER_STALL_ENV = "PUBLIC_API_TEST_STALL_RUNNER_BEFORE_CHILD_PID"
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SupervisedRun:
@@ -49,9 +52,8 @@ class SupervisedRun:
 
     ``report`` holds the supervisor's report with the runner's pid and report
     files beside it; ``descendant_pid_file`` is where the program records its
-    own pid; the runner records the bounded child's group id beside the report
-    as soon as the child starts; ``runner_timeout`` and ``deadline`` are the
-    inner and outer bounds.
+    own pid; the child group is recorded beside the report. ``runner_timeout``
+    and ``deadline`` are the inner and outer bounds.
     """
 
     program: str
@@ -85,10 +87,10 @@ def _read_pid(path: Path) -> int | None:
         return None
 
 
-def _kill_group(pid: int) -> None:
-    """Send ``SIGKILL`` to the process group identified by *pid*."""
+def _signal_group(pid: int, sig: int) -> None:
+    """Send *sig* to the process group identified by *pid*."""
     with contextlib.suppress(OSError):
-        os.killpg(pid, signal.SIGKILL)
+        os.killpg(pid, sig)
 
 
 def _await_group_gone(group: int, deadline: float) -> None:
@@ -101,32 +103,34 @@ def _await_group_gone(group: int, deadline: float) -> None:
         time.sleep(POLL_SECONDS)
 
 
-def _wait_for_pid(path: Path, deadline: float) -> int | None:
-    """Wait until *deadline* for *path* to name a process id."""
-    while time.monotonic() < deadline:
-        pid = _read_pid(path)
-        if pid is not None:
-            return pid
-        time.sleep(POLL_SECONDS)
-    return _read_pid(path)
-
-
 def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> None:
-    """Kill *runner* and its recorded child group, and reap the runner."""
-    _kill_group(runner.pid)
-    descendant = _wait_for_pid(child_pid_file, time.monotonic() + CLEANUP_SECONDS)
-    if descendant is not None:
-        _kill_group(descendant)
+    """Kill *runner*, its child groups, and any recorded child group."""
+    _signal_group(runner.pid, signal.SIGSTOP)
+    groups: set[int] = set()
+    for _ in range(10):
+        groups.update(child_process_groups(runner.pid))
+        recorded = _read_pid(child_pid_file)
+        if recorded is not None:
+            groups.add(recorded)
+        if groups or runner.poll() is not None:
+            break
+        time.sleep(POLL_SECONDS)
+    _signal_group(runner.pid, signal.SIGKILL)
+    groups.update(child_process_groups(runner.pid))
+    recorded = _read_pid(child_pid_file)
+    if recorded is not None:
+        groups.add(recorded)
+    for group in sorted(groups):
+        _signal_group(group, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         runner.wait(timeout=CLEANUP_SECONDS)
     gone_by = time.monotonic() + CLEANUP_SECONDS
-    for group in (runner.pid, descendant):
-        if group is not None:
-            _await_group_gone(group, gone_by)
+    for group in sorted(groups | {runner.pid}):
+        _await_group_gone(group, gone_by)
 
 
 @contextlib.contextmanager
-def _record_child_start(pid_file: typ.TextIO) -> cabc.Iterator[None]:
+def _record_child_start(pid_file: typ.TextIO) -> cabc.Generator[None]:
     """Record the bounded child's process-group id from the parent as it starts."""
     original_start = bounded._start_process
 
@@ -139,6 +143,12 @@ def _record_child_start(pid_file: typ.TextIO) -> cabc.Iterator[None]:
     ) -> tuple[subprocess.Popen[str], WindowsJob | None]:
         """Start the child, publish its PID, and return it for the run."""
         process, job = original_start(stack, argv, cwd=cwd, env=env)
+        # Test-only seam: let a regression stop the runner after spawning the
+        # child and before it publishes the child's process-group id.
+        stall_path = os.environ.get(RUNNER_STALL_ENV)
+        if stall_path:
+            Path(stall_path).write_text(str(process.pid), encoding="utf-8")
+            os.kill(os.getpid(), signal.SIGSTOP)
         try:
             _publish_pid(pid_file, process.pid)
         except OSError:
@@ -304,14 +314,14 @@ def _cleanup_recorded(run: SupervisedRun) -> None:
     for pid_file in (run.runner_pid_file, run.child_pid_file):
         pid = _read_pid(pid_file)
         if pid is not None:
-            _kill_group(pid)
+            _signal_group(pid, signal.SIGKILL)
 
 
 def _abandon_supervisor(
     supervisor: subprocess.Popen[bytes], run: SupervisedRun
 ) -> None:
     """Kill a stuck supervisor and any recorded groups it left behind."""
-    _kill_group(supervisor.pid)
+    _signal_group(supervisor.pid, signal.SIGKILL)
     _cleanup_recorded(run)
     with contextlib.suppress(subprocess.TimeoutExpired):
         supervisor.wait(timeout=CLEANUP_SECONDS)

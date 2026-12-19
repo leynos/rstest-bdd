@@ -1211,11 +1211,14 @@ a separate supervisor process, kills a stalled runner, and cleans up a runner
 whose PID publication fails. The runner records the bounded child's
 process-group id as soon as the child starts, independently of the program, so
 a child stopped before it publishes its own PID, or whose PID publication
-fails, still leaves the child group reclaimable. Both modules are listed in
-`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
-uncollected rather than skipped where process groups do not exist; a skipped
-module's lines still count as uncovered, which would pull a platform's coverage
-figure down by the size of the module.
+fails, still leaves the child group reclaimable. If the runner stops before
+publishing that group id, supervisor cleanup also finds the child group from
+the runner's direct children in the process table and reclaims it within the
+same bounded cleanup. Both test modules are listed in `POSIX_ONLY_MODULES` in
+`scripts/tests/conftest.py`, so they are left uncollected rather than skipped
+where process groups do not exist; a skipped module's lines still count as
+uncovered, which would pull a platform's coverage figure down by the size of
+the module.
 
 ## Staging fixtures for trybuild tests
 

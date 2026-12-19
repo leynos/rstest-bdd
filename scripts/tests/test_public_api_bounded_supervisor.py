@@ -2,8 +2,9 @@
 
 The supervisor process enforces an outer deadline and reaps the runner and its
 separately grouped bounded child. These cases prove a timed-out tree ends, a
-stalled runner is killed, a runner whose PID publication fails is cleaned up,
-a failed child PID publication still leaves the child group reclaimable, and a
+stalled runner is killed, a runner stalled before publishing its child's PID
+loses the child group, a runner whose PID publication fails is cleaned up, a
+failed child PID publication still leaves the child group reclaimable, and a
 child stalled before it can publish its PID is reclaimed too. They signal
 process groups, so ``conftest`` leaves this module uncollected where the
 platform has none.
@@ -35,24 +36,18 @@ if typ.TYPE_CHECKING:
 PROMPT_SECONDS = 20.0
 
 
-def _tree_program(pid_file: Path) -> str:
+def _tree_program(pid_file: Path, sleeper_file: Path | None = None) -> str:
     """Return a program that records its pid and holds a descendant open."""
-    return (
-        "import os, subprocess, sys, time\n"
-        "child = subprocess.Popen("
-        "[sys.executable, '-c', 'import time; time.sleep(120)'])\n"
-        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
-        "time.sleep(120)\n"
-    )
-
-
-def _unpublished_child_program(pid_file: Path, sleeper_file: Path) -> str:
-    """Return a program whose PID publication fails after it starts a child."""
-    return (
-        "import os, subprocess, sys, time\n"
-        "child = subprocess.Popen("
-        "[sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+    sleeper = (
         f"open({str(sleeper_file)!r}, 'w').write(str(child.pid))\n"
+        if sleeper_file is not None
+        else ""
+    )
+    return (
+        "import os, subprocess, sys, time\n"
+        "child = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"{sleeper}"
         f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
         "time.sleep(120)\n"
     )
@@ -101,6 +96,43 @@ def _reap_survivors(survivors: cabc.Sequence[subprocess.Popen[typ.Any]]) -> None
         with contextlib.suppress(ProcessLookupError):
             os.killpg(survivor.pid, signal.SIGKILL)
         survivor.wait()
+
+
+def _run_to_deadline(
+    run: SupervisedRun,
+    *,
+    failure: str,
+    environment: dict[str, str] | None = None,
+) -> None:
+    """Assert the supervisor enforces *run*'s deadline within the test bound."""
+    started_at = time.monotonic()
+    outcome = run_supervised(run, environment=environment)
+    elapsed = time.monotonic() - started_at
+    assert outcome.outcome == "deadline-exceeded", failure
+    assert elapsed < 10.0, f"the supervisor waited {elapsed:.1f} s"
+
+
+def _assert_tree_reclaimed(
+    run: SupervisedRun,
+    child_group_file: Path,
+    sleeper_file: Path,
+    *,
+    child_group_failure: str,
+) -> int:
+    """Assert the runner, child group, and sleeper are gone; return the group."""
+    runner_pid = int(run.runner_pid_file.read_text(encoding="utf-8"))
+    assert wait_until_gone(runner_pid), "the runner must be gone"
+    child_group = int(child_group_file.read_text(encoding="utf-8"))
+    assert group_is_empty(child_group), child_group_failure
+    sleeper_pid = int(sleeper_file.read_text(encoding="utf-8"))
+    assert wait_until_gone(sleeper_pid), "the sleeper must be gone"
+    return child_group
+
+
+def _cleanup_tree(run: SupervisedRun, sleeper_file: Path, *extra_files: Path) -> None:
+    """Kill records left behind when a stalled-tree assertion fails."""
+    kill_leftover(run.runner_pid_file, run.child_pid_file, *extra_files)
+    kill_process(sleeper_file)
 
 
 def test_a_timed_out_run_ends_a_tree_holding_the_pipes_open(
@@ -190,6 +222,70 @@ def test_a_pid_publication_failure_after_spawning_cleans_up(
         kill_leftover(run.runner_pid_file, run.child_pid_file, pid_file)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _RunnerStallFixture:
+    """Files and environment for a runner stalled before child PID publication."""
+
+    run: SupervisedRun
+    observer_file: Path
+    sleeper_file: Path
+    stalled_marker: Path
+    environment: dict[str, str]
+
+
+def _runner_stall_fixture(tmp_path: Path) -> _RunnerStallFixture:
+    """Create a run whose runner stops after spawning before publishing its child."""
+    observer_file = tmp_path / "observed-child.pid"
+    sleeper_file = tmp_path / "sleeper.pid"
+    stalled_marker = tmp_path / "runner-stalled"
+    run = SupervisedRun(
+        program=_tree_program(observer_file, sleeper_file),
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=observer_file,
+        runner_timeout=120.0,
+        deadline=3.0,
+    )
+    environment = {
+        **os.environ,
+        supervisor.RUNNER_STALL_ENV: str(stalled_marker),
+    }
+    return _RunnerStallFixture(
+        run=run,
+        observer_file=observer_file,
+        sleeper_file=sleeper_file,
+        stalled_marker=stalled_marker,
+        environment=environment,
+    )
+
+
+def test_a_runner_stalled_before_child_pid_publication_is_reclaimed(
+    tmp_path: Path,
+) -> None:
+    """A runner stopped before publishing its child PID still loses its tree."""
+    fixture = _runner_stall_fixture(tmp_path)
+    try:
+        _run_to_deadline(
+            fixture.run,
+            failure="the supervisor must enforce its deadline on the stalled runner",
+            environment=fixture.environment,
+        )
+        child_group = _assert_tree_reclaimed(
+            fixture.run,
+            fixture.observer_file,
+            fixture.sleeper_file,
+            child_group_failure="the child group and its descendant must be gone",
+        )
+        assert fixture.stalled_marker.read_text(encoding="utf-8") == str(child_group), (
+            "the runner must stop after spawning the child"
+        )
+        assert not fixture.run.child_pid_file.read_text(encoding="utf-8"), (
+            "the runner must not publish the child PID before stalling"
+        )
+    finally:
+        _cleanup_tree(fixture.run, fixture.sleeper_file, fixture.observer_file)
+
+
 def test_a_failed_child_pid_publication_still_cleans_up_the_tree(
     tmp_path: Path,
 ) -> None:
@@ -198,7 +294,7 @@ def test_a_failed_child_pid_publication_still_cleans_up_the_tree(
     pid_file.mkdir()
     sleeper_file = tmp_path / "sleeper.pid"
     run = SupervisedRun(
-        program=_unpublished_child_program(pid_file, sleeper_file),
+        program=_tree_program(pid_file, sleeper_file),
         cwd=tmp_path,
         report=tmp_path / "supervisor.json",
         descendant_pid_file=pid_file,
@@ -221,8 +317,7 @@ def test_a_failed_child_pid_publication_still_cleans_up_the_tree(
         assert wait_until_gone(sleeper_pid), "the sleeper must be gone"
         assert pid_file.is_dir(), "the child PID publication target was a directory"
     finally:
-        kill_leftover(run.runner_pid_file, run.child_pid_file)
-        kill_process(sleeper_file)
+        _cleanup_tree(run, sleeper_file)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -272,24 +367,22 @@ def test_a_child_stalled_before_pid_publication_is_reclaimed(
 ) -> None:
     """A child stopped before publishing its PID still has its tree reclaimed."""
     fixture = _stalled_child_fixture(tmp_path)
-    started_at = time.monotonic()
     try:
-        outcome = run_supervised(fixture.run, environment=fixture.environment)
-        elapsed = time.monotonic() - started_at
-        assert outcome.outcome == "deadline-exceeded", (
-            "the supervisor must enforce its deadline on the stalled child"
+        _run_to_deadline(
+            fixture.run,
+            failure="the supervisor must enforce its deadline on the stalled child",
+            environment=fixture.environment,
         )
-        assert elapsed < 10.0, f"the supervisor waited {elapsed:.1f} s"
-        runner_pid = int(fixture.run.runner_pid_file.read_text(encoding="utf-8"))
-        assert wait_until_gone(runner_pid), "the runner must be gone"
-        child_group = int(fixture.run.child_pid_file.read_text(encoding="utf-8"))
+        child_group = _assert_tree_reclaimed(
+            fixture.run,
+            fixture.run.child_pid_file,
+            fixture.sleeper_file,
+            child_group_failure="the stalled child's group must be gone",
+        )
         observed_pid = int(fixture.observed_child.read_text(encoding="utf-8"))
         assert child_group == observed_pid, (
             "the runner's recorded group must identify the stalled child"
         )
-        assert group_is_empty(child_group), "the stalled child's group must be gone"
-        sleeper_pid = int(fixture.sleeper_file.read_text(encoding="utf-8"))
-        assert wait_until_gone(sleeper_pid), "the sibling sleeper must be gone"
         assert fixture.stopped_marker.read_text(encoding="utf-8") == "stopped", (
             "the child must have stalled before publishing its PID"
         )
@@ -297,10 +390,9 @@ def test_a_child_stalled_before_pid_publication_is_reclaimed(
             "the stalled child must not have reached its own PID publication"
         )
     finally:
-        kill_leftover(
-            fixture.run.runner_pid_file,
-            fixture.run.child_pid_file,
+        _cleanup_tree(
+            fixture.run,
+            fixture.sleeper_file,
             fixture.observed_child,
             fixture.publication_file,
         )
-        kill_process(fixture.sleeper_file)
