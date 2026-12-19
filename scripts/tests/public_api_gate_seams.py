@@ -54,6 +54,7 @@ def invocation(
         configuration=GateConfiguration(
             package=package, published_version=published_version
         ),
+        environment={},
     )
 
 
@@ -115,9 +116,9 @@ def stub(
         return published(candidate, cache)
 
     with (
-        mock.patch.object(inputs, "check_tool_version", new=check_version),
-        mock.patch.object(inputs, "current_listing", new=list_current),
-        mock.patch.object(inputs, "published_diff", new=diff),
+        mock.patch.object(inputs, "run_version_query", new=check_version),
+        mock.patch.object(inputs, "run_listing", new=list_current),
+        mock.patch.object(inputs, "run_published_diff", new=diff),
     ):
         yield calls
 
@@ -130,7 +131,7 @@ def check(
 ) -> GateOutcome:
     """Run one check-mode gate with the input seams replaced."""
     with stub(generated=generated, published=published):
-        return gate.check_surface(
+        return gate.acquire_and_decide_surface(
             invocation(recorded.parent),
             recorded,
             tool_version="0",

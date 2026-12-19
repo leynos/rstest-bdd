@@ -20,16 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
-from public_api_process_groups import (
-    ProcessDiscoveryError,
-    abandon_supervisor,
-    await_group_gone,
-    child_process_groups,
-    cleanup_recorded,
-    read_pid,
-    reclaim_leftover_runner,
-    signal_group,
-)
+import public_api_process_groups as process_groups
 from public_api_supervisor_report import (
     SupervisorOutcome,
     read_report,
@@ -87,66 +78,34 @@ class SupervisedRun:
         """The file the runner records the child's process-group id in."""
         return self.report.with_name(f"{self.report.name}.child.pid")
 
-
-def _discovery_result(runner_pid: int) -> set[int] | None:
-    """Return discovered child groups, or ``None`` if discovery failed."""
-    try:
-        return set(child_process_groups(runner_pid))
-    except ProcessDiscoveryError:
-        return None
-
-
-def _discover_child_groups(
-    runner: subprocess.Popen[bytes], child_pid_file: Path
-) -> set[int] | None:
-    """Return child groups of *runner*, or ``None`` if discovery failed."""
-    for _ in range(10):
-        recorded = read_pid(child_pid_file)
-        if recorded is not None:
-            return {recorded}
-        discovered = _discovery_result(runner.pid)
-        if discovered is None:
-            return None
-        if discovered or runner.poll() is not None:
-            return discovered
-        time.sleep(POLL_SECONDS)
-    return set()
-
-
-def _end_groups(runner: subprocess.Popen[bytes], child_pid_file: Path) -> bool:
-    """Kill *runner* and its child groups, leaving it if discovery fails."""
-    signal_group(runner.pid, signal.SIGSTOP)
-    groups = _discover_child_groups(runner, child_pid_file)
-    if groups is None:
-        return False
-    recorded = read_pid(child_pid_file)
-    if recorded is not None:
-        groups.add(recorded)
-    signal_group(runner.pid, signal.SIGKILL)
-    for group in sorted(groups):
-        signal_group(group, signal.SIGKILL)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        runner.wait(timeout=CLEANUP_SECONDS)
-    gone_by = time.monotonic() + CLEANUP_SECONDS
-    for group in sorted(groups | {runner.pid}):
-        await_group_gone(group, gone_by, POLL_SECONDS)
-    return True
+    @property
+    def child_early_pid_file(self) -> Path:
+        """The file the child publishes its process-group id into before exec."""
+        return self.report.with_name(f"{self.report.name}.child.early.pid")
 
 
 @contextlib.contextmanager
-def _record_child_start(pid_file: typ.TextIO) -> cabc.Generator[None]:
-    """Record the bounded child's process-group id from the parent as it starts."""
+def _record_child_start(
+    pid_file: typ.TextIO, early_pid_file: Path
+) -> cabc.Generator[None]:
+    """Record the bounded child's process-group id independently of the runner."""
     original_start = bounded._start_process
 
     def start(
         stack: contextlib.ExitStack,
-        argv: cabc.Sequence[str],
+        request: bounded.ProcessStart,
         *,
-        cwd: Path,
-        env: cabc.Mapping[str, str],
+        bounds: bounded.ReapBounds,
     ) -> tuple[subprocess.Popen[str], WindowsJob | None]:
         """Start the child, publish its PID, and return it for the run."""
-        process, job = original_start(stack, argv, cwd=cwd, env=env)
+        process, job = original_start(
+            stack,
+            dataclasses.replace(
+                request,
+                preexec=lambda: process_groups.write_process_group(str(early_pid_file)),
+            ),
+            bounds=bounds,
+        )
         # Test-only seam: let a regression stop the runner after spawning the
         # child and before it publishes the child's process-group id.
         stall_path = os.environ.get(RUNNER_STALL_ENV)
@@ -169,14 +128,14 @@ def _record_child_start(pid_file: typ.TextIO) -> cabc.Generator[None]:
 
 def _run_case(argv: cabc.Sequence[str]) -> int:
     """Run the bounded child and write whether ``TimeoutExpired`` was raised."""
-    if len(argv) != 5:  # ruff: ignore[magic-value-comparison] - fixed CLI arity.
-        message = "usage: runner REPORT TIMEOUT CWD CHILD_PID PROGRAM"
+    if len(argv) != 6:  # ruff: ignore[magic-value-comparison] - fixed CLI arity.
+        message = "usage: runner REPORT TIMEOUT CWD CHILD_PID EARLY_PID PROGRAM"
         raise SystemExit(message)
-    report_text, timeout_text, cwd_text, child_pid_text, program = argv
+    report_text, timeout_text, cwd_text, child_pid_text, early_pid_text, program = argv
     try:
         with (
             Path(child_pid_text).open("w", encoding="utf-8") as pid_file,
-            _record_child_start(pid_file),
+            _record_child_start(pid_file, Path(early_pid_text)),
         ):
             bounded.run_bounded(
                 [sys.executable, "-c", program],
@@ -186,7 +145,12 @@ def _run_case(argv: cabc.Sequence[str]) -> int:
             )
     except subprocess.TimeoutExpired:
         outcome = "timeout-expired"
-    except (bounded.TreeSurvivedError, OSError, ValueError) as error:
+    except (
+        bounded.TreeSurvivedError,
+        OSError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as error:
         outcome = f"error:{type(error).__name__}:{error}"
     else:
         outcome = "returned"
@@ -220,6 +184,7 @@ def _runner_argv(run: SupervisedRun) -> list[str]:
         str(run.runner_timeout),
         str(run.cwd),
         str(run.child_pid_file),
+        str(run.child_early_pid_file),
         run.program,
     ]
 
@@ -264,7 +229,12 @@ def _start_runner(run: SupervisedRun) -> subprocess.Popen[bytes]:
             _publish_pid(pid_file, runner.pid)
     except OSError:
         if runner is not None:
-            _end_groups(runner, run.child_pid_file)
+            process_groups.end_groups(
+                runner,
+                run,
+                cleanup_seconds=CLEANUP_SECONDS,
+                poll_seconds=POLL_SECONDS,
+            )
         raise
     return runner
 
@@ -277,7 +247,12 @@ def _supervise(argv: cabc.Sequence[str]) -> int:
     try:
         returncode = runner.wait(timeout=run.deadline)
     except subprocess.TimeoutExpired:
-        _end_groups(runner, run.child_pid_file)
+        process_groups.end_groups(
+            runner,
+            run,
+            cleanup_seconds=CLEANUP_SECONDS,
+            poll_seconds=POLL_SECONDS,
+        )
         write_report(
             run.report,
             SupervisorOutcome(
@@ -342,6 +317,7 @@ def run_supervised(
     run.runner_report.unlink(missing_ok=True)
     run.runner_pid_file.unlink(missing_ok=True)
     run.child_pid_file.unlink(missing_ok=True)
+    run.child_early_pid_file.unlink(missing_ok=True)
     with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
         _supervisor_argv(run),
         cwd=run.cwd,
@@ -353,7 +329,7 @@ def run_supervised(
         try:
             supervisor.wait(timeout=run.deadline + SUPERVISOR_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
-            abandon_supervisor(
+            process_groups.abandon_supervisor(
                 supervisor,
                 run,
                 cleanup_seconds=CLEANUP_SECONDS,
@@ -364,12 +340,12 @@ def run_supervised(
     try:
         report = read_report(run.report)
     except RuntimeError, TypeError:
-        reclaim_leftover_runner(
+        process_groups.reclaim_leftover_runner(
             run, cleanup_seconds=CLEANUP_SECONDS, poll_seconds=POLL_SECONDS
         )
-        cleanup_recorded(run)
+        process_groups.cleanup_recorded(run)
         raise
-    reclaim_leftover_runner(
+    process_groups.reclaim_leftover_runner(
         run, cleanup_seconds=CLEANUP_SECONDS, poll_seconds=POLL_SECONDS
     )
     return report

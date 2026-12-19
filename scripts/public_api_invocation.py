@@ -1,9 +1,10 @@
 """One configured way of reaching the pinned `cargo public-api` tool.
 
 `PublicApiInvocation` holds the reviewed package, baseline version, feature
-selection, toolchain, and timeout, and builds the fixed argv for each tool
-operation. The published build directory is resolved explicitly through the
-injected cache environment; `diff_argv` itself is a pure argv builder.
+selection, toolchain, timeout, and the environment supplied to each child, and
+builds the fixed argv for each tool operation. The published build directory is
+resolved explicitly through the injected cache environment; `diff_argv` itself
+is a pure argv builder.
 """
 
 import dataclasses
@@ -19,6 +20,8 @@ from public_api_cache import (
 from public_api_timeout import CHILD_TIMEOUT_SECONDS
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from public_api_configuration import GateConfiguration
 
 
@@ -36,6 +39,8 @@ class PublicApiInvocation:
         Rust toolchain that supplies rustdoc JSON.
     configuration : GateConfiguration
         The reviewed settings for this surface.
+    environment : collections.abc.Mapping[str, str]
+        The environment supplied to each child, captured by the entry point.
     timeout : float
         Wall-clock bound in seconds for each child; a stall past it is a gate
         error rather than an indefinite wait.
@@ -45,6 +50,7 @@ class PublicApiInvocation:
     cargo: str
     toolchain: str
     configuration: GateConfiguration
+    environment: cabc.Mapping[str, str]
     timeout: float = CHILD_TIMEOUT_SECONDS
 
     def _feature_flags(self) -> tuple[str, ...]:

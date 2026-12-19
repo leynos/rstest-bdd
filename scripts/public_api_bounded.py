@@ -29,12 +29,15 @@ import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs and signals a fixed-argv child; spawns no shell.
 import typing as typ
 
-import public_api_windows
+from public_api_process_start import ProcessStart
+from public_api_process_start import start_process as _start_process
 from public_api_timeout import CHILD_TIMEOUT_SECONDS, ReapBounds, timeout_error
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
+
+    import public_api_windows
 
 #: How long a terminated tree is given to exit before it is killed outright.
 REAP_SECONDS = 10.0
@@ -279,53 +282,6 @@ def _abandon_pipes(process: subprocess.Popen[str]) -> None:
             pipe.close()
 
 
-def _start_process(
-    stack: contextlib.ExitStack,
-    argv: cabc.Sequence[str],
-    *,
-    cwd: Path,
-    env: cabc.Mapping[str, str],
-) -> tuple[subprocess.Popen[str], public_api_windows.WindowsJob | None]:
-    """Start *argv* owned by *stack*.
-
-    On Windows the child starts suspended inside a Job Object, so the job
-    callback is registered before the process's ``Popen`` cleanup runs. That
-    way an unexpected unwind closes the job first and terminates the tree
-    before ``Popen`` waits for it.
-
-    Returns
-    -------
-    tuple[subprocess.Popen[str], public_api_windows.WindowsJob | None]
-        The started child, and the Job Object owning its tree on Windows or
-        ``None`` on POSIX.
-    """
-    if not _is_posix():
-        bounds = _default_timing()
-        process, job = public_api_windows.start_process(
-            argv, cwd=cwd, env=env, bounds=bounds
-        )
-        stack.enter_context(process)
-        stack.callback(job.close)
-        return process, job
-    # The caller's stack owns the child, not this function's scope.
-    # pylint: disable-next=consider-using-with
-    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell.
-        tuple(argv),
-        cwd=cwd,
-        env=dict(env),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        # POSIX gives the child a group of its own so a timeout can signal
-        # the tree.
-        start_new_session=True,
-    )
-    stack.enter_context(process)
-    return process, None
-
-
 def run_bounded(
     argv: cabc.Sequence[str],
     *,
@@ -374,7 +330,9 @@ def run_bounded(
     if invalid_timeout is not None:
         raise ValueError(invalid_timeout)
     with contextlib.ExitStack() as stack:
-        process, job = _start_process(stack, argv, cwd=cwd, env=env)
+        process, job = _start_process(
+            stack, ProcessStart(argv=argv, cwd=cwd, env=env), bounds=_default_timing()
+        )
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired, KeyboardInterrupt:

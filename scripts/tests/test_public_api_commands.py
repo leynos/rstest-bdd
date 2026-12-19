@@ -13,9 +13,9 @@ from public_api_cargo_stand_in import write_cargo_stand_in
 from public_api_commands import (
     CommandError,
     ToolVersionError,
-    check_tool_version,
-    current_listing,
-    published_diff,
+    run_listing,
+    run_published_diff,
+    run_version_query,
 )
 from public_api_configuration import (
     ConfigurationError,
@@ -41,6 +41,7 @@ def _invocation(
             all_features=all_features,
             features=features,
         ),
+        environment={},
     )
 
 
@@ -144,6 +145,7 @@ def test_no_default_features_emits_its_flag() -> None:
             all_features=False,
             no_default_features=True,
         ),
+        environment={},
     )
     assert "--no-default-features" in invocation.base_argv(), (
         "the no-default-features selection must reach Cargo"
@@ -229,6 +231,7 @@ def _invocation_for(cargo: Path, tmp_path: Path) -> PublicApiInvocation:
         configuration=GateConfiguration(
             package="rstest-bdd", published_version="0.6.0"
         ),
+        environment={},
     )
 
 
@@ -240,23 +243,23 @@ def _cache(tmp_path: Path) -> CacheEnvironment:
     )
 
 
-def test_check_tool_version_accepts_the_pinned_version(tmp_path: Path) -> None:
+def test_run_version_query_accepts_the_pinned_version(tmp_path: Path) -> None:
     """A matching version passes; a different one raises ToolVersionError."""
     cargo = write_cargo_stand_in(tmp_path, 'print("cargo-public-api 0.53.0")\n')
     invocation = _invocation_for(cargo, tmp_path)
-    check_tool_version(invocation, "0.53.0")
+    run_version_query(invocation, "0.53.0")
     with pytest.raises(ToolVersionError, match=r"0\.52\.0 is required, found 0\.53\.0"):
-        check_tool_version(invocation, "0.52.0")
+        run_version_query(invocation, "0.52.0")
 
 
-def test_current_listing_and_published_diff_return_stdout(tmp_path: Path) -> None:
+def test_run_listing_and_run_published_diff_return_stdout(tmp_path: Path) -> None:
     """The listing and diff wrappers return the tool's standard output."""
     cargo = write_cargo_stand_in(
         tmp_path, "import sys\nprint(' '.join(sys.argv[1:]))\n"
     )
     invocation = _invocation_for(cargo, tmp_path)
-    assert "public-api" in current_listing(invocation), "listing runs public-api"
-    assert "diff 0.6.0" in published_diff(invocation, _cache(tmp_path)), (
+    assert "public-api" in run_listing(invocation), "listing runs public-api"
+    assert "diff 0.6.0" in run_published_diff(invocation, _cache(tmp_path)), (
         "diff names the version"
     )
 
@@ -269,7 +272,7 @@ def test_a_failed_command_raises_command_error_with_exit(tmp_path: Path) -> None
     )
     invocation = _invocation_for(cargo, tmp_path)
     with pytest.raises(CommandError) as raised:
-        current_listing(invocation)
+        run_listing(invocation)
     assert raised.value.returncode == 3, "the exit status must be preserved"
     assert "boom" in raised.value.stderr, "the tool's stderr must be preserved"
     assert "failed with exit 3" in str(raised.value), "the message names the exit"
@@ -281,7 +284,7 @@ def test_an_unstartable_command_raises_command_error_without_status(
     """A missing executable raises CommandError with no status."""
     invocation = _invocation_for(tmp_path / "no-such-cargo", tmp_path)
     with pytest.raises(CommandError) as raised:
-        current_listing(invocation)
+        run_listing(invocation)
     assert raised.value.returncode is None, "a start failure has no exit status"
     assert "could not be started" in str(raised.value), (
         "the message must state the command could not start"

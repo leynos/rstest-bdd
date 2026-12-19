@@ -3,18 +3,21 @@
 
 The gate turns a generated surface, a reviewed recording, and a published
 comparison into structured outcomes; :mod:`public_api_report` renders them for
-the operator. `record_surface` is the only recording command, `check_surface`
-acquires the effectful Cargo inputs, and `decide_surface` decides from
-pre-acquired inputs without writing a file. Exit statuses are 0 on a matching
-surface with a successful published comparison, 1 on an unrecorded difference,
-and 2 on a gate error (including a difference when the published comparison
-also fails).
+the operator. `record_surface` is the only recording command,
+`acquire_and_decide_surface` acquires the effectful Cargo inputs, and
+`decide_surface` decides from pre-acquired inputs without writing a file. Exit
+statuses are 0 on a matching surface with a successful published comparison, 1
+on an unrecorded difference, and 2 on a gate error (including a difference when
+the published comparison also fails).
 """
 
 import functools
 import typing as typ
 
-from public_api_inputs import fetch_published_comparison, generate_listing
+from public_api_inputs import (
+    build_working_tree_listing,
+    fetch_published_comparison,
+)
 from public_api_outcome import (
     EXIT_GATE_ERROR,
     EXIT_OK,
@@ -162,13 +165,13 @@ def _check(
     return _unrecorded(subject, recorded, generated, published)
 
 
-def _generated_listing(
+def _acquire_listing(
     invocation: PublicApiInvocation,
     tool_version: str,
 ) -> str | GateOutcome:
-    """Generate the listing, refusing an empty surface as a gate error."""
+    """List the working-tree surface, refusing an empty listing."""
     try:
-        generated = generate_listing(invocation, tool_version)
+        generated = build_working_tree_listing(invocation, tool_version)
     except GenerationError as error:
         return GateOutcome(EXIT_GATE_ERROR, (error.failure,))
     if empty_listing(generated):
@@ -215,14 +218,14 @@ def decide_surface(
 
     This is the read-only decision step: it reads *subject.recorded_path* when
     present and writes no file. The effectful Cargo operations happen earlier
-    in [`check_surface`].
+    in [`acquire_and_decide_surface`].
 
     Parameters
     ----------
     subject : GateSubject
         The configuration and recorded path to decide against.
     generated : str
-        The working-tree listing already produced by `generate_listing`.
+        The working-tree listing already produced by `build_working_tree_listing`.
     published : PublishedComparison
         The already fetched published delta or its structured failure.
 
@@ -262,14 +265,14 @@ def record_surface(
     GateOutcome
         The structured outcome for this surface.
     """
-    generated = _generated_listing(invocation, tool_version)
+    generated = _acquire_listing(invocation, tool_version)
     if isinstance(generated, GateOutcome):
         return generated
     subject = GateSubject(invocation.configuration, recorded_path)
     return _with_filesystem_guard(subject, lambda: _record(subject, generated))
 
 
-def check_surface(
+def acquire_and_decide_surface(
     invocation: PublicApiInvocation,
     recorded_path: Path,
     *,
@@ -303,7 +306,7 @@ def check_surface(
     GateOutcome
         The structured outcome for this surface.
     """
-    generated = _generated_listing(invocation, tool_version)
+    generated = _acquire_listing(invocation, tool_version)
     if isinstance(generated, GateOutcome):
         return generated
     subject = GateSubject(invocation.configuration, recorded_path)
@@ -355,7 +358,7 @@ def record_gates(
     )
 
 
-def check_gates(
+def acquire_and_decide_gates(
     invocations: tuple[PublicApiInvocation, ...],
     *,
     tool_version: str,
@@ -382,7 +385,7 @@ def check_gates(
     for invocation in invocations:
         recorded_path = invocation.configuration.recorded_path(invocation.root)
         outcomes.append(
-            check_surface(
+            acquire_and_decide_surface(
                 invocation,
                 recorded_path,
                 tool_version=tool_version,

@@ -14,13 +14,14 @@ The repository's Cargo configuration sets `CARGO_NET_OFFLINE` for every process
 a test starts. The working-tree listing can access the network when Cargo needs
 missing dependencies, and the published-release diff may download a crate from
 the registry, so this boundary sets `CARGO_NET_OFFLINE=false` for all of the
-gate's children. The listing builds rustdoc JSON in Cargo's target and cache
-directories; the published diff uses its separate published-comparison cache.
-No process outside the gate's children inherits the override.
+gate's children. The injected invocation environment is copied for each child;
+no ambient process environment is read here. The listing builds rustdoc JSON
+in Cargo's target and cache directories; the published diff uses its separate
+published-comparison cache. No process outside the gate's children inherits the
+override.
 """
 
 import dataclasses
-import os
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs fixed argv, never shell text.
 import typing as typ
@@ -122,7 +123,7 @@ def _stderr_tail(stderr: str) -> str:
 
 def _run(invocation: PublicApiInvocation, argv: tuple[str, ...], mode: str) -> str:
     """Run one fixed argv under the wall-clock bound and return its stdout."""
-    environment = os.environ.copy()
+    environment = dict(invocation.environment)
     environment["CARGO_NET_OFFLINE"] = "false"
     environment["CARGO_TERM_COLOR"] = "never"
     try:
@@ -212,7 +213,7 @@ def _reported_version(output: str) -> str:
     return ""
 
 
-def check_tool_version(invocation: PublicApiInvocation, expected: str) -> None:
+def run_version_query(invocation: PublicApiInvocation, expected: str) -> None:
     """
     Verify that the installed `cargo-public-api` is the pinned version.
 
@@ -235,7 +236,7 @@ def check_tool_version(invocation: PublicApiInvocation, expected: str) -> None:
         raise ToolVersionError(expected, found)
 
 
-def current_listing(invocation: PublicApiInvocation) -> str:
+def run_listing(invocation: PublicApiInvocation) -> str:
     """
     Return the public API of the working tree.
 
@@ -253,7 +254,7 @@ def current_listing(invocation: PublicApiInvocation) -> str:
     return _run(invocation, invocation.base_argv(), "listing")
 
 
-def published_diff(invocation: PublicApiInvocation, cache: CacheEnvironment) -> str:
+def run_published_diff(invocation: PublicApiInvocation, cache: CacheEnvironment) -> str:
     """
     Return the public-API diff against the configured published release.
 

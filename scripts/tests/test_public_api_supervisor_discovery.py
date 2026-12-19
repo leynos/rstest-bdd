@@ -1,10 +1,10 @@
 """Regressions for supervisor cleanup when process discovery is impaired.
 
-The supervisor discovers an unpublished runner's child groups from the
-process table. These cases simulate unavailable and stalled discovery in the
-supervisor process while keeping discovery available to the outer wrapper,
-and prove that the child and its descendant are still reclaimed within a
-bounded time.
+The child publishes its process group from its ``preexec`` hook, so a
+stalled runner cannot hide the group. These cases simulate unavailable and
+stalled discovery in the supervisor and, for the both-process case, in the
+outer wrapper as well, and prove that the child and its descendant are still
+reclaimed within a bounded time.
 """
 
 import dataclasses
@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded_supervisor as supervisor
+import public_api_process_groups as process_groups
 from public_api_bounded_supervisor import SupervisedRun, run_supervised
 from public_api_cargo_stand_in import kill_leftover, kill_process, wait_until_gone
 from test_prepared_fixture_tree import group_is_empty
@@ -43,6 +44,9 @@ def _discovery_sitecustomize(mode: str) -> str:
         f"    sys.path.insert(0, {tests_dir!r})\n"
         "    import public_api_process_groups as groups\n"
         f"    mode = {mode!r}\n"
+        "    def no_record(_path):\n"
+        "        return None\n"
+        "    groups.read_pid = no_record\n"
         "    if mode == 'unavailable':\n"
         "        def unavailable(_parent_pid):\n"
         "            raise groups.ProcessDiscoveryError('unavailable')\n"
@@ -118,6 +122,10 @@ def _assert_cleanup(fixture: _DiscoveryFixture) -> None:
     assert not fixture.run.child_pid_file.read_text(encoding="utf-8"), (
         "the runner must not publish the child PID before stalling"
     )
+    early_group = int(fixture.run.child_early_pid_file.read_text(encoding="utf-8"))
+    assert early_group == child_group, (
+        "the child's preexec hook must publish its process group first"
+    )
 
 
 def _cleanup(fixture: _DiscoveryFixture) -> None:
@@ -162,3 +170,64 @@ def test_a_stalled_runner_with_stalled_discovery_is_reclaimed_after_abandon(
         _assert_cleanup(fixture)
     finally:
         _cleanup(fixture)
+
+
+def test_a_stalled_runner_with_both_discovery_failures_is_reclaimed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unavailable discovery in both processes still reclaims the recorded tree."""
+    fixture = _fixture(tmp_path, "unavailable")
+
+    def unavailable(_parent_pid: int) -> tuple[int, ...]:
+        """Make the outer wrapper's process discovery fail as well."""
+        message = "wrapper discovery unavailable"
+        raise process_groups.ProcessDiscoveryError(message)
+
+    monkeypatch.setattr(process_groups, "child_process_groups", unavailable)
+    started_at = time.monotonic()
+    try:
+        outcome = run_supervised(fixture.run, environment=fixture.environment)
+        elapsed = time.monotonic() - started_at
+        assert outcome.outcome == "deadline-exceeded", (
+            "the supervisor must enforce its deadline on the stalled runner"
+        )
+        assert elapsed < 10.0, f"the supervisor waited {elapsed:.1f} s"
+        _assert_cleanup(fixture)
+    finally:
+        _cleanup(fixture)
+
+
+def test_a_failed_early_child_publication_prevents_the_child_starting(
+    tmp_path: Path,
+) -> None:
+    """A child that cannot publish its group aborts before running any program."""
+    pid_file = tmp_path / "pid"
+    run = SupervisedRun(
+        program="import time; time.sleep(120)\n",
+        cwd=tmp_path,
+        report=tmp_path / "supervisor.json",
+        descendant_pid_file=pid_file,
+        runner_timeout=120.0,
+        deadline=20.0,
+    )
+    environment = {
+        **os.environ,
+        process_groups.EARLY_PUBLICATION_FAILURE_ENV: "1",
+    }
+    try:
+        outcome = run_supervised(run, environment=environment)
+        assert outcome.outcome == "completed", (
+            f"the runner must report the failed spawn, got {outcome.outcome!r}"
+        )
+        runner_outcome = outcome.runner_outcome or ""
+        assert runner_outcome.startswith("error:SubprocessError"), (
+            "the failed preexec publication must be reported by the runner, got "
+            f"{runner_outcome!r}"
+        )
+        runner_pid = int(run.runner_pid_file.read_text(encoding="utf-8"))
+        assert wait_until_gone(runner_pid), "the runner must be gone"
+        assert not pid_file.exists(), (
+            "the child program must not run after its publication hook fails"
+        )
+    finally:
+        kill_leftover(run.runner_pid_file, run.child_pid_file, run.child_early_pid_file)

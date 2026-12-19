@@ -13,7 +13,7 @@ from unittest import mock
 import public_api_commands
 import pytest
 from public_api_bounded import TreeSurvivedError
-from public_api_commands import CommandError, current_listing
+from public_api_commands import CommandError, run_listing
 from public_api_configuration import GateConfiguration
 from public_api_invocation import PublicApiInvocation
 
@@ -21,8 +21,10 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
 
-def _invocation(tmp_path: Path) -> PublicApiInvocation:
-    """Build an invocation rooted at *tmp_path*."""
+def _invocation(
+    tmp_path: Path, *, environment: dict[str, str] | None = None
+) -> PublicApiInvocation:
+    """Build an invocation rooted at *tmp_path* with the given environment."""
     return PublicApiInvocation(
         root=tmp_path,
         cargo="cargo",
@@ -30,6 +32,7 @@ def _invocation(tmp_path: Path) -> PublicApiInvocation:
         configuration=GateConfiguration(
             package="rstest-bdd", published_version="0.6.0"
         ),
+        environment=environment if environment is not None else {},
     )
 
 
@@ -60,11 +63,39 @@ def test_run_sets_the_registry_and_colour_environment(tmp_path: Path) -> None:
         return _completed(0, stdout="listing\n")
 
     with _patch_run_bounded(fake):
-        output = current_listing(_invocation(tmp_path))
+        output = run_listing(_invocation(tmp_path))
     assert output == "listing\n", "stdout is returned"
     env = typ.cast("dict[str, str]", seen["env"])
     assert env["CARGO_NET_OFFLINE"] == "false", "the gate enables registry access"
     assert env["CARGO_TERM_COLOR"] == "never", "the gate disables colour"
+
+
+def test_run_uses_the_injected_environment_not_the_ambient_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the invocation's environment and the gate overrides reach the child."""
+    monkeypatch.setenv("PUBLIC_API_AMBIENT_ONLY", "from-process")
+    seen: dict[str, object] = {}
+
+    def fake(*_: object, **kwargs: object) -> object:
+        """Capture the child environment and report success."""
+        seen["env"] = kwargs["env"]
+        return _completed(0, stdout="listing\n")
+
+    invocation = _invocation(
+        tmp_path, environment={"PUBLIC_API_INJECTED": "from-caller"}
+    )
+    with _patch_run_bounded(fake):
+        output = run_listing(invocation)
+    assert output == "listing\n", "stdout is returned"
+    env = typ.cast("dict[str, str]", seen["env"])
+    assert env["PUBLIC_API_INJECTED"] == "from-caller", (
+        "the injected environment must reach the child"
+    )
+    assert env["CARGO_NET_OFFLINE"] == "false", "the gate override must apply"
+    assert "PUBLIC_API_AMBIENT_ONLY" not in env, (
+        "the ambient process environment must not be copied into the child"
+    )
 
 
 def test_run_raises_on_a_non_zero_exit(tmp_path: Path) -> None:
@@ -75,7 +106,7 @@ def test_run_raises_on_a_non_zero_exit(tmp_path: Path) -> None:
         return _completed(7, stderr="bad")
 
     with _patch_run_bounded(fake), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.returncode == 7, "the exit status is preserved"
     assert raised.value.outcome == "failed with exit 7", (
         "the outcome must name the exit status"
@@ -92,7 +123,7 @@ def test_run_raises_on_a_start_failure(tmp_path: Path) -> None:
         raise FileNotFoundError(message)
 
     with _patch_run_bounded(boom), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a start failure has no status"
     assert raised.value.outcome == "could not be started", (
         "the outcome must name the start failure"
@@ -108,7 +139,7 @@ def test_run_maps_a_timeout_to_the_gate_error(tmp_path: Path) -> None:
         raise subprocess.TimeoutExpired(["cargo"], 900)
 
     with _patch_run_bounded(slow), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a timeout has no exit status"
     assert raised.value.outcome == "timed out", "the outcome names the timeout"
     assert "timed out" in raised.value.stderr, "the message names the timeout"
@@ -124,7 +155,7 @@ def test_run_maps_a_survived_tree_to_the_gate_error(tmp_path: Path) -> None:
         raise TreeSurvivedError(message)
 
     with _patch_run_bounded(stuck), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.returncode is None, "a survived tree has no exit status"
     assert raised.value.outcome == "cleanup could not be confirmed", (
         "the outcome must name unconfirmed cleanup rather than a timeout"
@@ -147,7 +178,7 @@ def test_run_reports_unconfirmed_cleanup_after_an_interrupt(tmp_path: Path) -> N
             raise TreeSurvivedError(message) from interrupt
 
     with _patch_run_bounded(interrupted), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.outcome == "cleanup could not be confirmed", (
         "interrupted cleanup must be reported as unconfirmed cleanup"
     )
@@ -167,7 +198,7 @@ def test_run_reports_unconfirmed_cleanup_for_a_stalled_reader(
         raise TreeSurvivedError(message)
 
     with _patch_run_bounded(stalled), pytest.raises(CommandError) as raised:
-        current_listing(_invocation(tmp_path))
+        run_listing(_invocation(tmp_path))
     assert raised.value.outcome == "cleanup could not be confirmed", (
         "a stalled reader must be reported as unconfirmed cleanup"
     )

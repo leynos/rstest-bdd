@@ -19,6 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+import public_api_process_start
 from public_api_timeout import ReapBounds
 from public_api_windows_support import FakeClock
 from test_prepared_fixture_tree_logic import GROUP, Leader, Owned, as_process
@@ -279,13 +280,18 @@ def test_start_process_on_windows_closes_the_job_before_the_child(
         captured.update(argv=argv, cwd=cwd, env=env, bounds=bounds)
         return _as_popen(process), _as_job(job)
 
-    monkeypatch.setattr(bounded.public_api_windows, "start_process", fake_start)
+    monkeypatch.setattr(
+        public_api_process_start.public_api_windows, "start_process", fake_start
+    )
     with contextlib.ExitStack() as stack:
         started, returned_job = bounded._start_process(
             stack,
-            ["cargo", "--version"],
-            cwd=_WORK_DIR,
-            env={"A": "B"},
+            bounded.ProcessStart(
+                argv=["cargo", "--version"],
+                cwd=_WORK_DIR,
+                env={"A": "B"},
+            ),
+            bounds=ReapBounds(0.05, 0.01),
         )
         assert started is process, "the started process must be returned"
         assert returned_job is job, "the owning job must be returned"

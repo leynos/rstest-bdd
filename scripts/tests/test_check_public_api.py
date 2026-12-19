@@ -8,6 +8,7 @@ gate really used. The genuine process boundary is covered separately.
 """
 
 import os
+import stat
 import typing as typ
 
 import pytest
@@ -356,23 +357,23 @@ def test_the_patterns_surface_is_checked(gate: Gate) -> None:
     reason="Windows has no umask, so there is no mode to derive",
 )
 def test_update_keeps_the_recording_mode(gate: Gate) -> None:
-    """The recording gets the umask-derived mode, not the temporary's 0600.
+    """The recording gets the mode a normal file write would receive.
 
-    A permissive umask (0o022) is forced so the expected mode, 0o644, differs
-    from the temporary's private 0o600; a missing `chmod` then fails the
-    assertion instead of accidentally matching. Windows derives no mode from a
-    umask, so the guarantee is POSIX-only.
+    The reference file is created beside the recording under the same ambient
+    umask, so the test neither probes nor mutates process-wide umask state.
+    Windows derives no mode from a umask, so the guarantee is POSIX-only.
     """
     surface = f"{LISTING}pub fn rstest_bdd::third\n"
     gate.listing.write_text(surface, encoding="utf-8")
-    previous = os.umask(0o022)
-    try:
-        result = gate.run("--update")
-    finally:
-        os.umask(previous)
+    reference = (gate.root / RECORDED).with_name("normal-mode.api")
+    reference.write_text("reference\n", encoding="utf-8")
+    result = gate.run("--update")
     assert result.returncode == 0, result.stderr
-    mode = (gate.root / RECORDED).stat().st_mode & 0o777
-    assert mode == 0o644, f"the recording must carry mode 0o644, got {mode:o}"
+    mode = stat.S_IMODE((gate.root / RECORDED).stat().st_mode)
+    expected = stat.S_IMODE(reference.stat().st_mode)
+    assert mode == expected, (
+        f"the recording must carry the normal-write mode {expected:o}, got {mode:o}"
+    )
 
 
 def test_unwritable_recording_is_a_gate_error(gate: Gate) -> None:

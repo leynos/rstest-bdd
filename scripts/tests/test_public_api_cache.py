@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from public_api_cache import CacheEnvironment, PublishedTargetDirectoryError
-from public_api_commands import CommandError, published_diff
+from public_api_commands import CommandError, run_published_diff
 from public_api_configuration import GateConfiguration
 from public_api_gate_support import build_gate
 from public_api_invocation import PublicApiInvocation
@@ -29,6 +29,7 @@ def _invocation(root: Path, *, features: tuple[str, ...] = ()) -> PublicApiInvoc
             all_features=False,
             features=features,
         ),
+        environment={},
     )
 
 
@@ -59,7 +60,7 @@ def _assert_unusable_cache(
     with pytest.raises(PublishedTargetDirectoryError, match=match):
         invocation.published_target_dir(cache)
     with pytest.raises(CommandError) as raised:
-        published_diff(invocation, cache)
+        run_published_diff(invocation, cache)
     assert raised.value.outcome == "could not choose a published build directory", (
         "the command error must name the cache-directory problem"
     )
@@ -68,7 +69,7 @@ def _assert_unusable_cache(
     )
 
 
-def test_published_diff_separates_feature_selections(tmp_path: Path) -> None:
+def test_run_published_diff_separates_feature_selections(tmp_path: Path) -> None:
     """Different feature selections get different directories outside *root*."""
     root = tmp_path / "repository"
     root.mkdir()

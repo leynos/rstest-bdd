@@ -6,6 +6,7 @@ path, the outcome emission, and the Cyclopts command line itself, all called in
 this process so every line is measured on every platform.
 """
 
+import typing as typ
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +22,10 @@ from public_api_outcome import (
     PublishedComparison,
 )
 from public_api_surface import PublishedDiff
+
+if typ.TYPE_CHECKING:
+    from public_api_cache import CacheEnvironment
+    from public_api_invocation import PublicApiInvocation
 
 CONFIG_BODY = 'package = "rstest-bdd"\npublished-version = "0.6.0"\n'
 MATCHES = GateOutcome(
@@ -50,7 +55,7 @@ def test_main_passes_when_the_gate_passes(tmp_path: Path) -> None:
     _write_configs(tmp_path)
     with mock.patch.object(
         check_public_api,
-        "check_gates",
+        "acquire_and_decide_gates",
         return_value=MATCHES,
     ):
         status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
@@ -91,10 +96,41 @@ def test_main_with_an_explicit_config_uses_one_surface(tmp_path: Path) -> None:
         )
     assert status == EXIT_OK, "an explicit config must run"
     assert len(captured[0]) == 1, "one explicit config means one surface"
-    with mock.patch.object(check_public_api, "check_gates", fake_run):
+    with mock.patch.object(check_public_api, "acquire_and_decide_gates", fake_run):
         status = check_public_api.main(options)
     assert status == EXIT_OK, "the check path must run the same explicit config"
     assert len(captured[1]) == 1, "the check path must run one surface"
+
+
+def test_main_injects_the_captured_environment_into_invocations_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI edge captures one environment and passes it to every child path."""
+    _write_configs(tmp_path)
+    monkeypatch.setenv("PUBLIC_API_TEST_SENTINEL", "captured")
+    seen: list[tuple[tuple[PublicApiInvocation, ...], str, CacheEnvironment]] = []
+
+    def fake_run(
+        invocations: tuple[PublicApiInvocation, ...],
+        *,
+        tool_version: str,
+        cache: CacheEnvironment,
+    ) -> GateOutcome:
+        """Record the captured invocations and cache, then report success."""
+        seen.append((invocations, tool_version, cache))
+        return GateOutcome(EXIT_OK, ())
+
+    with mock.patch.object(check_public_api, "acquire_and_decide_gates", fake_run):
+        status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
+    assert status == EXIT_OK, "the check path must succeed"
+    invocations, _, cache = seen[0]
+    for invocation in invocations:
+        assert invocation.environment["PUBLIC_API_TEST_SENTINEL"] == "captured", (
+            "each invocation must carry the captured process environment"
+        )
+    assert cache.environment["PUBLIC_API_TEST_SENTINEL"] == "captured", (
+        "the cache environment must be the same captured mapping"
+    )
 
 
 def test_main_emits_messages_to_the_right_stream(
@@ -105,7 +141,7 @@ def test_main_emits_messages_to_the_right_stream(
     _write_configs(tmp_path)
     with mock.patch.object(
         check_public_api,
-        "check_gates",
+        "acquire_and_decide_gates",
         return_value=GateOutcome(1, (EmptyListing(),)),
     ):
         status = check_public_api.main(check_public_api.GateOptions(root=tmp_path))
@@ -206,7 +242,7 @@ def test_main_rejects_a_timeout_that_cannot_bound_a_child(
 
     with mock.patch.object(
         check_public_api,
-        "check_gates",
+        "acquire_and_decide_gates",
         side_effect=record_run,
     ):
         status = check_public_api.main(

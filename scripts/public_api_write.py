@@ -5,13 +5,16 @@ Write a recorded public-API surface atomically.
 The gate replaces a recording only when ``make update-public-api`` runs. This
 module owns that write: it creates a temporary file in the recording's directory,
 writes and closes it, then renames it over the recording, so a reader never sees
-a partial file and a failed write leaves no stray temporary. The file keeps the
-mode a normal write would give, not the temporary's private `0600`.
+a partial file and a failed write leaves no stray temporary. The temporary is
+created with mode ``0o666`` so the kernel applies the caller's umask.
 """
 
 import os
-import tempfile
-from pathlib import Path
+import secrets
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -45,10 +48,9 @@ def write_atomic(path: Path, text: str) -> None:
 def _temporary_path(directory: Path) -> Path:
     """Create and close an empty temporary file, returning its unique path.
 
-    `mkstemp` creates the file mode 0600 regardless of umask. The recording is
-    reviewed repository data and must keep the mode a normal write would give,
-    so the temporary is widened to `0o666 & ~umask` before it replaces the
-    recording.
+    The file is opened with mode ``0o666`` so the kernel applies the caller's
+    umask, giving the recording the mode a normal write would produce without
+    probing or changing the process-wide umask.
 
     Returns
     -------
@@ -58,32 +60,16 @@ def _temporary_path(directory: Path) -> Path:
     Raises
     ------
     OSError
-        If the temporary cannot be created or its mode cannot be set. The
-        file is removed first when it exists.
+        If the temporary cannot be created after bounded name retries.
     """
-    descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
-    os.close(descriptor)
-    path = Path(name)
-    try:
-        path.chmod(0o666 & ~_set_umask_and_restore())
-    except OSError:
-        # `mkstemp` already created the file; drop it so a failed chmod does
-        # not leave a stray temporary behind, matching the write guarantee.
-        path.unlink(missing_ok=True)
-        raise
-    return path
-
-
-# Thread-safety: this mutates the process-wide umask for one call pair; the
-# gate runs single-threaded and no concurrent caller may share this helper.
-def _set_umask_and_restore() -> int:
-    """Return the process umask after briefly setting it to zero and restoring.
-
-    Returns
-    -------
-    int
-        The process umask in effect when this was called.
-    """
-    current = os.umask(0)
-    os.umask(current)
-    return current
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    for _ in range(100):
+        path = directory / f".surface-{secrets.token_hex(8)}.tmp"
+        try:
+            descriptor = os.open(path, flags, 0o666)
+        except FileExistsError:
+            continue
+        os.close(descriptor)
+        return path
+    message = "could not create a unique temporary file"
+    raise OSError(message)

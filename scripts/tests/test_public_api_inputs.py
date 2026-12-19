@@ -46,10 +46,11 @@ def _invocation(tmp_path: Path) -> PublicApiInvocation:
         configuration=GateConfiguration(
             package="rstest-bdd", published_version="0.6.0"
         ),
+        environment={},
     )
 
 
-def test_generate_listing_forwards_the_invocation_and_version(
+def test_build_working_tree_listing_forwards_the_invocation_and_version(
     tmp_path: Path,
 ) -> None:
     """The version query and listing run with the configured version."""
@@ -67,10 +68,10 @@ def test_generate_listing_forwards_the_invocation_and_version(
         return "pub fn generated\n"
 
     with (
-        mock.patch.object(inputs, "check_tool_version", new=check_version),
-        mock.patch.object(inputs, "current_listing", new=list_current),
+        mock.patch.object(inputs, "run_version_query", new=check_version),
+        mock.patch.object(inputs, "run_listing", new=list_current),
     ):
-        result = inputs.generate_listing(invocation, "0.53.0")
+        result = inputs.build_working_tree_listing(invocation, "0.53.0")
     assert result == "pub fn generated\n", "the listing output must be returned"
     assert versions == [(invocation, "0.53.0")], (
         "the pinned tool version must reach the version query"
@@ -78,7 +79,9 @@ def test_generate_listing_forwards_the_invocation_and_version(
     assert listings == [invocation], "the listing must receive the invocation"
 
 
-def test_generate_listing_translates_a_wrong_tool_version(tmp_path: Path) -> None:
+def test_build_working_tree_listing_translates_a_wrong_tool_version(
+    tmp_path: Path,
+) -> None:
     """A mismatched tool version becomes a structured generation failure."""
 
     def wrong(*_: object) -> None:
@@ -86,10 +89,10 @@ def test_generate_listing_translates_a_wrong_tool_version(tmp_path: Path) -> Non
         raise ToolVersionError("0.53.0", "0.52.0")
 
     with (
-        mock.patch.object(inputs, "check_tool_version", wrong),
+        mock.patch.object(inputs, "run_version_query", wrong),
         pytest.raises(GenerationError) as raised,
     ):
-        inputs.generate_listing(_invocation(tmp_path), "9.9.9")
+        inputs.build_working_tree_listing(_invocation(tmp_path), "9.9.9")
     failure = raised.value.failure
     assert isinstance(failure, ToolVersionFailure), (
         "a version mismatch must be carried as ToolVersionFailure"
@@ -101,7 +104,9 @@ def test_generate_listing_translates_a_wrong_tool_version(tmp_path: Path) -> Non
     ), "the expected, found, and pinned versions must be preserved"
 
 
-def test_generate_listing_translates_a_command_failure(tmp_path: Path) -> None:
+def test_build_working_tree_listing_translates_a_command_failure(
+    tmp_path: Path,
+) -> None:
     """A failed listing becomes a structured listing failure."""
 
     def fail(*_: object) -> str:
@@ -114,11 +119,11 @@ def test_generate_listing_translates_a_command_failure(tmp_path: Path) -> None:
         )
 
     with (
-        mock.patch.object(inputs, "check_tool_version", return_value=None),
-        mock.patch.object(inputs, "current_listing", fail),
+        mock.patch.object(inputs, "run_version_query", return_value=None),
+        mock.patch.object(inputs, "run_listing", fail),
         pytest.raises(GenerationError) as raised,
     ):
-        inputs.generate_listing(_invocation(tmp_path), "0.53.0")
+        inputs.build_working_tree_listing(_invocation(tmp_path), "0.53.0")
     failure = raised.value.failure
     assert isinstance(failure, ListingFailure), (
         "a command failure must be carried as ListingFailure"
@@ -140,7 +145,7 @@ def test_fetch_published_comparison_forwards_the_cache_and_parses(
         calls.append((candidate, cache))
         return DIFF_CLEAN
 
-    with mock.patch.object(inputs, "published_diff", new=diff):
+    with mock.patch.object(inputs, "run_published_diff", new=diff):
         comparison = inputs.fetch_published_comparison(invocation, CACHE)
     assert comparison.failure is None, "clean output must produce no failure"
     assert comparison.diff is not None, "clean output must parse into a diff"
@@ -164,7 +169,7 @@ def test_fetch_published_comparison_reports_a_command_failure(
         """Raise the command error the input seam must translate."""
         raise error
 
-    with mock.patch.object(inputs, "published_diff", new=fail):
+    with mock.patch.object(inputs, "run_published_diff", new=fail):
         comparison = inputs.fetch_published_comparison(_invocation(tmp_path), CACHE)
     assert comparison.failed is True, "a command failure must mark the comparison"
     assert comparison.diff is None, "a failed comparison must not carry a diff"
@@ -184,7 +189,7 @@ def test_fetch_published_comparison_reports_a_parse_failure(
         """Return output with no recognized section heading."""
         return "no headings here\n"
 
-    with mock.patch.object(inputs, "published_diff", new=unparsable):
+    with mock.patch.object(inputs, "run_published_diff", new=unparsable):
         comparison = inputs.fetch_published_comparison(_invocation(tmp_path), CACHE)
     assert comparison.failed is True, "unparsable output must mark the comparison"
     assert comparison.diff is None, "unparsable output must not carry a diff"

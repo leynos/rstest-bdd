@@ -1,10 +1,11 @@
 """In-process tests for the gate orchestration in `public_api_gate`.
 
 The process-level tests drive the whole script as a child, so coverage never
-sees the orchestration lines. These tests call `record_surface`, `check_surface`,
-`decide_surface`, `record_gates`, and `check_gates` in this process with the
-subprocess seams replaced, so the recorded, unrecorded, gate-error, and
-multi-surface paths are exercised without running Cargo.
+sees the orchestration lines. These tests call `record_surface`,
+`acquire_and_decide_surface`, `decide_surface`, `record_gates`, and
+`acquire_and_decide_gates` in this process with the subprocess seams replaced,
+so the recorded, unrecorded, gate-error, and multi-surface paths are exercised
+without running Cargo.
 """
 
 import typing as typ
@@ -58,7 +59,7 @@ def _raise_command_error(*_: object) -> str:
     )
 
 
-def test_check_surface_reports_a_matching_surface(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_reports_a_matching_surface(tmp_path: Path) -> None:
     """A matching recording with a clean published diff exits zero."""
     outcome = check(record(tmp_path, LISTING))
     assert outcome.exit_code == EXIT_OK, "a matching surface must pass"
@@ -70,14 +71,16 @@ def test_check_surface_reports_a_matching_surface(tmp_path: Path) -> None:
     )
 
 
-def test_check_surface_forwards_package_version_and_cache(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_forwards_package_version_and_cache(
+    tmp_path: Path,
+) -> None:
     """The generation and diff seams receive configured values and the cache."""
     recorded = record(tmp_path, LISTING)
     configured = invocation(
         tmp_path, package="rstest-bdd-patterns", published_version="1.4.0"
     )
     with stub() as calls:
-        outcome = gate.check_surface(
+        outcome = gate.acquire_and_decide_surface(
             configured, recorded, tool_version="9.9.9", cache=CACHE
         )
     assert outcome.exit_code == EXIT_OK, "a matching surface must pass"
@@ -98,7 +101,9 @@ def test_check_surface_forwards_package_version_and_cache(tmp_path: Path) -> Non
     ), "the diff argument must name the configured published version"
 
 
-def test_check_surface_reports_an_unrecorded_change(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_reports_an_unrecorded_change(
+    tmp_path: Path,
+) -> None:
     """A surface that differs from the recording exits 1 with a diff."""
     outcome = check(record(tmp_path, LISTING), generated=LISTING + "pub fn new\n")
     assert outcome.exit_code == EXIT_UNRECORDED, "drift must be an unrecorded decision"
@@ -109,10 +114,12 @@ def test_check_surface_reports_an_unrecorded_change(tmp_path: Path) -> None:
     )
 
 
-def test_check_surface_errors_when_the_recording_is_missing(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_errors_when_the_recording_is_missing(
+    tmp_path: Path,
+) -> None:
     """A missing recording is a gate error, not drift."""
     with stub():
-        outcome = gate.check_surface(
+        outcome = gate.acquire_and_decide_surface(
             invocation(tmp_path),
             tmp_path / "absent.api",
             tool_version="0",
@@ -124,7 +131,9 @@ def test_check_surface_errors_when_the_recording_is_missing(tmp_path: Path) -> N
     )
 
 
-def test_check_surface_reports_unparsable_published_output(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_reports_unparsable_published_output(
+    tmp_path: Path,
+) -> None:
     """A published diff with no section heading is a gate error."""
     outcome = check(record(tmp_path, LISTING), published="no headings here\n")
     assert outcome.exit_code == EXIT_GATE_ERROR, "an unparsable diff is a gate error"
@@ -134,7 +143,7 @@ def test_check_surface_reports_unparsable_published_output(tmp_path: Path) -> No
     )
 
 
-def test_check_surface_reports_a_registry_failure(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_reports_a_registry_failure(tmp_path: Path) -> None:
     """A failed published command is a gate error carrying the command error."""
     outcome = check(record(tmp_path, LISTING), published=_raise_command_error)
     assert outcome.exit_code == EXIT_GATE_ERROR, "a registry failure is a gate error"
@@ -177,8 +186,10 @@ def test_combined_status_is_the_highest_surface_status(tmp_path: Path) -> None:
         return GateOutcome(code, (report,))
 
     invocations = (invocation(tmp_path, "ok"), invocation(tmp_path, "bad"))
-    with mock.patch.object(gate, "check_surface", run_one):
-        outcome = gate.check_gates(invocations, tool_version="0", cache=CACHE)
+    with mock.patch.object(gate, "acquire_and_decide_surface", run_one):
+        outcome = gate.acquire_and_decide_gates(
+            invocations, tool_version="0", cache=CACHE
+        )
     assert outcome.exit_code == EXIT_GATE_ERROR, "the worst status wins"
     reports = [
         report for report in outcome.reports if isinstance(report, ToolVersionFailure)
@@ -229,7 +240,7 @@ def test_unrecorded_with_a_published_failure_exits_two(tmp_path: Path) -> None:
     assert report.published.failure is not None, "the failure must be carried too"
 
 
-def test_check_surface_refuses_an_empty_listing(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_refuses_an_empty_listing(tmp_path: Path) -> None:
     """An empty generated surface is a gate error, not a match."""
     outcome = check(record(tmp_path, LISTING), generated="   \n\n")
     assert outcome.exit_code == EXIT_GATE_ERROR, "an empty surface is refused"
@@ -238,7 +249,9 @@ def test_check_surface_refuses_an_empty_listing(tmp_path: Path) -> None:
     )
 
 
-def test_check_surface_translates_a_generation_error(tmp_path: Path) -> None:
+def test_acquire_and_decide_surface_translates_a_generation_error(
+    tmp_path: Path,
+) -> None:
     """A version or listing failure becomes a structured gate error."""
 
     def wrong(*_: object) -> None:
@@ -246,8 +259,8 @@ def test_check_surface_translates_a_generation_error(tmp_path: Path) -> None:
         raise ToolVersionError("0.53.0", "0.52.0")
 
     recorded = record(tmp_path, LISTING)
-    with mock.patch.object(inputs, "check_tool_version", wrong):
-        outcome = gate.check_surface(
+    with mock.patch.object(inputs, "run_version_query", wrong):
+        outcome = gate.acquire_and_decide_surface(
             invocation(tmp_path), recorded, tool_version="0", cache=CACHE
         )
     assert outcome.exit_code == EXIT_GATE_ERROR, "a wrong version is a gate error"
@@ -312,7 +325,7 @@ def test_read_only_decision_twice_writes_nothing(tmp_path: Path) -> None:
     )
 
 
-def test_check_surface_passes_acquired_inputs_to_the_decision(
+def test_acquire_and_decide_surface_passes_acquired_inputs_to_the_decision(
     tmp_path: Path,
 ) -> None:
     """The effectful check path hands pre-acquired inputs to the decision."""
@@ -330,13 +343,15 @@ def test_check_surface_passes_acquired_inputs_to_the_decision(
         return expected
 
     with stub(), mock.patch.object(gate, "decide_surface", decide):
-        outcome = gate.check_surface(
+        outcome = gate.acquire_and_decide_surface(
             invocation(tmp_path),
             recorded,
             tool_version="0",
             cache=CACHE,
         )
-    assert outcome is expected, "check_surface must return the decision outcome"
+    assert outcome is expected, (
+        "acquire_and_decide_surface must return the decision outcome"
+    )
     assert len(seen) == 1, "the decision must run once"
     subject, generated, published = seen[0]
     assert subject.configuration == invocation(tmp_path).configuration, (

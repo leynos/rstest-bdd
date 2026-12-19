@@ -1140,8 +1140,10 @@ the child's wall-clock bound constants, validation, and the shared `ReapBounds`
 record carrying the grace period, poll interval, monotonic clock, and sleep
 function. `public_api_bounded` runs one fixed child under a finite, positive
 wall-clock bound and ends its process tree on timeout or interruption.
-`public_api_windows` owns that tree through a Job Object, with closing and
-drain waits using the same injected clock and sleep, against the kernel32
+`public_api_process_start` builds that child's start request and supports an
+optional POSIX pre-exec hook that runs after the new session exists and before
+`exec`. `public_api_windows` owns that tree through a Job Object, with closing
+and drain waits using the same injected clock and sleep, against the kernel32
 bindings in `public_api_win32` and the Win32 constants and ctypes layouts in
 `public_api_win32_types`. `public_api_cache` validates each XDG and home cache
 root and its resolved published target leaf for the published comparison, and
@@ -1151,22 +1153,27 @@ home directory explicitly; `check_public_api` captures them at the CLI edge.
 the published target directory through the injected cache environment.
 `public_api_commands` owns the command boundary, including the pinned
 tool-version check and the `CARGO_NET_OFFLINE=false` override for every gate
-child; the listing builds rustdoc JSON in Cargo's target and cache directories
-and can access the network when Cargo needs missing dependencies, while the
-published diff may reach the registry and write its separate published cache.
-`public_api_inputs` obtains the generated listing and the published comparison;
-`generate_listing` and `fetch_published_comparison` are the explicit effectful
-steps, with `fetch_published_comparison` returning a structured comparison or
-failure. `public_api_configuration` validates each TOML document, including
-explicit SemVer 2.0.0 with ASCII digits. `public_api_gate` separates
-`record_surface`, the command that rewrites a recording, from `check_surface`,
-which acquires the effectful inputs, and from `decide_surface`, the read-only
+child; each `PublicApiInvocation` carries the environment captured once at the
+CLI edge, and `_run` copies that mapping rather than the ambient process
+environment. The listing builds rustdoc JSON in Cargo's target and cache
+directories and can access the network when Cargo needs missing dependencies,
+while the published diff may reach the registry and write its separate
+published cache. `public_api_inputs` obtains the generated listing and the
+published comparison; `build_working_tree_listing` and
+`fetch_published_comparison` are the explicit effectful steps, with
+`fetch_published_comparison` returning a structured comparison or failure.
+`public_api_configuration` validates each TOML document, including explicit
+SemVer 2.0.0 with ASCII digits. `public_api_gate` separates `record_surface`,
+the command that rewrites a recording, from `acquire_and_decide_surface`, which
+acquires the effectful inputs, and from `decide_surface`, the read-only
 decision over those inputs and the recording; it also combines per-surface
 outcomes. `public_api_outcome` holds the exit codes, `GateOutcome`, and the
 structured reports the decisions return. `public_api_report` renders those
 reports into operator messages. `public_api_surface` compares listings and
 parses the published-release diff. `public_api_write` performs the atomic
-recording write. `cyclopts` is a `python-tools` dependency loaded only when
+recording write, creating its temporary with explicit mode `0o666` so the
+kernel applies the caller's umask without probing or changing process-wide
+state. `cyclopts` is a `python-tools` dependency loaded only when
 `check_public_api` runs as a script, so the in-process tests do not instrument
 it in the coverage measurement.
 
@@ -1208,17 +1215,21 @@ reported rather than waited for; a finished run returns its captured output for
 both zero and non-zero statuses.
 `scripts/tests/test_public_api_bounded_supervisor.py` enforces a deadline from
 a separate supervisor process, kills a stalled runner, and cleans up a runner
-whose PID publication fails. The runner records the bounded child's
-process-group id as soon as the child starts, independently of the program, so
-a child stopped before it publishes its own PID, or whose PID publication
-fails, still leaves the child group reclaimable. If the runner stops before
-publishing that group id, supervisor cleanup also finds the child group from
-the runner's direct children in the process table and reclaims it within the
-same bounded cleanup. If that discovery is unavailable or outlives the
-supervisor's grace period, the outer wrapper independently discovers and kills
-the runner's child groups, leaving neither the child nor its descendants alive.
-`scripts/tests/test_public_api_supervisor_discovery.py` covers both unavailable
-and stalled discovery. The supervisor test modules are listed in
+whose PID publication fails. The bounded child publishes its process-group id
+from its POSIX `preexec` hook before `exec`, independently of both the program
+and the runner. A child that cannot publish aborts before starting, so a live
+child group cannot exist without a recorded id. The runner also records the
+child's id after spawning it, so a child stopped before its program writes a
+PID, or whose program publication fails, still leaves the group reclaimable. If
+both recorded files are unavailable, supervisor cleanup finds the child group
+from the runner's direct children in the process table. If discovery is
+unavailable or outlives the supervisor's grace period, the outer wrapper reads
+the recorded ids and independently discovers and kills the runner's child
+groups, leaving neither the child nor its descendants alive.
+`scripts/tests/test_public_api_supervisor_discovery.py` covers unavailable and
+stalled supervisor discovery, including unavailable discovery in both the
+supervisor and the outer wrapper, plus a failed pre-exec publication that
+aborts before the program starts. The supervisor test modules are listed in
 `POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
 uncollected rather than skipped where process groups do not exist; a skipped
 module's lines still count as uncovered, which would pull a platform's coverage

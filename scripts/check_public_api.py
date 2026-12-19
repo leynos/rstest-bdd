@@ -32,7 +32,7 @@ from pathlib import Path
 from public_api_cache import CacheEnvironment
 from public_api_commands import CONFIGURATION_PATH, CONFIGURATION_PATHS
 from public_api_configuration import ConfigurationError, read_configuration
-from public_api_gate import check_gates, record_gates
+from public_api_gate import acquire_and_decide_gates, record_gates
 from public_api_invocation import PublicApiInvocation
 from public_api_outcome import EXIT_GATE_ERROR
 from public_api_report import emit_outcome
@@ -50,13 +50,15 @@ DEFAULT_TOOLCHAIN = "nightly-2026-08-07"
 DEFAULT_TOOL_VERSION = "0.53.0"
 
 
-def _cache_environment() -> CacheEnvironment:
-    """Capture the process environment and home directory for cache choice."""
+def _process_inputs() -> tuple[dict[str, str], CacheEnvironment]:
+    """Capture the process environment and home directory at the CLI edge."""
+    environment = dict(os.environ)
     try:
         home: Path | None = Path.home()
     except RuntimeError:
         home = None
-    return CacheEnvironment(environment=dict(os.environ), home=home)
+    cache = CacheEnvironment(environment=environment, home=home)
+    return environment, cache
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -121,6 +123,7 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
             for name in CONFIGURATION_PATHS
         )
     )
+    environment, cache = _process_inputs()
     try:
         invocations = tuple(
             PublicApiInvocation(
@@ -128,6 +131,7 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
                 cargo=options.cargo,
                 toolchain=options.toolchain,
                 configuration=read_configuration(path),
+                environment=environment,
                 timeout=options.timeout,
             )
             for path in configuration_paths
@@ -138,10 +142,10 @@ def main(options: GateOptions = DEFAULT_OPTIONS) -> int:
     outcome = (
         record_gates(invocations, tool_version=options.tool_version)
         if options.update
-        else check_gates(
+        else acquire_and_decide_gates(
             invocations,
             tool_version=options.tool_version,
-            cache=_cache_environment(),
+            cache=cache,
         )
     )
     emit_outcome(outcome)

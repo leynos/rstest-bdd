@@ -1,11 +1,12 @@
 """Find and reclaim the process groups of a supervised runner's children.
 
 The supervisor starts its runner in one session, and the runner starts the
-bounded child in another. If the runner stalls before publishing the child's
-process-group id, consulting the operating system's process table gives the
-supervisor an independent way to find that group. The outer test wrapper uses
-the same discovery when the supervisor's own discovery fails, stalls, or is
-abandoned at its grace deadline.
+bounded child in another. The child publishes its process-group id from its
+``preexec`` hook before ``exec``, so a runner that stalls before its own
+publication cannot hide that group. Process-table discovery is a second,
+independent route. The outer test wrapper reads both recorded files and uses
+discovery when the supervisor's own cleanup fails, stalls, or is abandoned at
+its grace deadline.
 """
 
 import contextlib
@@ -136,23 +137,46 @@ def child_process_groups(parent_pid: int) -> tuple[int, ...]:
     return _ps_child_groups(parent_pid)
 
 
+def _recorded_child_groups(child_pid_file: Path, early_pid_file: Path) -> set[int]:
+    """Return child process groups recorded by the runner or its child."""
+    groups: set[int] = set()
+    for pid_file in (child_pid_file, early_pid_file):
+        pid = read_pid(pid_file)
+        if pid is not None:
+            groups.add(pid)
+    return groups
+
+
 def cleanup_recorded(run: SupervisedRun) -> None:
     """Kill any process groups recorded for a run whose report failed."""
-    for pid_file in (run.runner_pid_file, run.child_pid_file):
+    for pid_file in (
+        run.runner_pid_file,
+        run.child_pid_file,
+        run.child_early_pid_file,
+    ):
         pid = read_pid(pid_file)
         if pid is not None:
             signal_group(pid, signal.SIGKILL)
 
 
-def kill_tree(leader_pid: int, child_pid_file: Path) -> set[int]:
-    """Stop *leader_pid*, kill its child groups, and return every group."""
+def kill_tree(leader_pid: int, child_pid_file: Path, early_pid_file: Path) -> set[int]:
+    """Stop *leader_pid*, kill its child groups, and return every group.
+
+    Discovery failures are suppressed because the recorded child-group files
+    are sufficient when the child published before exec. A child that could
+    not publish aborts before it runs, so discovery failure cannot hide a live
+    group behind a missing publication.
+
+    Returns
+    -------
+    set[int]
+        Every group targeted, including the leader's own group.
+    """
     signal_group(leader_pid, signal.SIGSTOP)
     children: set[int] = set()
     with contextlib.suppress(ProcessDiscoveryError):
         children.update(child_process_groups(leader_pid))
-    recorded = read_pid(child_pid_file)
-    if recorded is not None:
-        children.add(recorded)
+    children.update(_recorded_child_groups(child_pid_file, early_pid_file))
     for group in sorted(children):
         signal_group(group, signal.SIGKILL)
     signal_group(leader_pid, signal.SIGKILL)
@@ -169,7 +193,7 @@ def reclaim_leftover_runner(
     runner_pid = read_pid(run.runner_pid_file)
     if runner_pid is None or not group_exists(runner_pid):
         return
-    groups = kill_tree(runner_pid, run.child_pid_file)
+    groups = kill_tree(runner_pid, run.child_pid_file, run.child_early_pid_file)
     await_groups(groups, cleanup_seconds=cleanup_seconds, poll_seconds=poll_seconds)
 
 
@@ -178,7 +202,9 @@ def _reclaim_supervisor_children(supervisor_pid: int, run: SupervisedRun) -> set
     groups: set[int] = set()
     runner_pid = read_pid(run.runner_pid_file)
     if runner_pid is not None and group_exists(runner_pid):
-        groups.update(kill_tree(runner_pid, run.child_pid_file))
+        groups.update(
+            kill_tree(runner_pid, run.child_pid_file, run.child_early_pid_file)
+        )
     try:
         direct = child_process_groups(supervisor_pid)
     except ProcessDiscoveryError:
@@ -187,7 +213,9 @@ def _reclaim_supervisor_children(supervisor_pid: int, run: SupervisedRun) -> set
         if group == supervisor_pid or group in groups:
             continue
         if group_exists(group):
-            groups.update(kill_tree(group, run.child_pid_file))
+            groups.update(
+                kill_tree(group, run.child_pid_file, run.child_early_pid_file)
+            )
     return groups
 
 
@@ -212,3 +240,100 @@ def abandon_supervisor(
         cleanup_seconds=cleanup_seconds,
         poll_seconds=poll_seconds,
     )
+
+
+#: Test seam forcing the child's early publication hook to fail.
+EARLY_PUBLICATION_FAILURE_ENV = "PUBLIC_API_TEST_FAIL_EARLY_CHILD_PUBLICATION"
+
+
+def recorded_child_pids(*pid_files: Path) -> set[int]:
+    """Return every child process-group id recorded in *pid_files*."""
+    recorded: set[int] = set()
+    for path in pid_files:
+        pid = read_pid(path)
+        if pid is not None:
+            recorded.add(pid)
+    return recorded
+
+
+def _discovery_result(runner_pid: int) -> set[int] | None:
+    """Return discovered child groups, or ``None`` if discovery failed."""
+    try:
+        return set(child_process_groups(runner_pid))
+    except ProcessDiscoveryError:
+        return None
+
+
+def discover_child_groups(
+    runner: subprocess.Popen[bytes],
+    run: SupervisedRun,
+    *,
+    poll_seconds: float,
+) -> set[int] | None:
+    """Return child groups of *runner*, or ``None`` if discovery failed.
+
+    The child publishes its group in *run.child_early_pid_file* from its
+    ``preexec`` hook before it execs, so a stalled or killed runner cannot
+    hide the group. Process-table discovery remains the fallback for a runner
+    whose child started without that publication.
+
+    Returns
+    -------
+    set[int] | None
+        The discovered or recorded child groups, or ``None`` when discovery
+        failed before any group was recorded.
+    """
+    for _ in range(10):
+        recorded = recorded_child_pids(run.child_pid_file, run.child_early_pid_file)
+        if recorded:
+            return recorded
+        discovered = _discovery_result(runner.pid)
+        if discovered is None:
+            return None
+        if discovered or runner.poll() is not None:
+            return discovered
+        time.sleep(poll_seconds)
+    return set()
+
+
+def end_groups(
+    runner: subprocess.Popen[bytes],
+    run: SupervisedRun,
+    *,
+    cleanup_seconds: float,
+    poll_seconds: float,
+) -> bool:
+    """Kill *runner* and its child groups, leaving it if discovery fails."""
+    signal_group(runner.pid, signal.SIGSTOP)
+    groups = discover_child_groups(runner, run, poll_seconds=poll_seconds)
+    if groups is None:
+        return False
+    groups.update(recorded_child_pids(run.child_pid_file, run.child_early_pid_file))
+    signal_group(runner.pid, signal.SIGKILL)
+    for group in sorted(groups):
+        signal_group(group, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        runner.wait(timeout=cleanup_seconds)
+    gone_by = time.monotonic() + cleanup_seconds
+    for group in sorted(groups | {runner.pid}):
+        await_group_gone(group, gone_by, poll_seconds)
+    return True
+
+
+def write_process_group(path_text: str) -> None:
+    """Write the forked child's process-group id to *path_text*.
+
+    This runs in the child after ``setsid`` and before ``exec``. Raising here
+    aborts the spawn, so no child process can run without its group recorded.
+
+    Raises
+    ------
+    OSError
+        When the forced test seam fires or the file cannot be written.
+    """
+    if os.environ.get(EARLY_PUBLICATION_FAILURE_ENV):
+        message = "forced early child publication failure"
+        raise OSError(message)
+    descriptor = os.open(path_text, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(f"{os.getpid()}\n")

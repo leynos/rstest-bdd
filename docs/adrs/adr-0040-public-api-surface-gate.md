@@ -101,29 +101,34 @@ The recording is the full surface, so it is reproducible without the registry
 and the review sees exactly what changed. The published delta is derived on
 every run, so the review also sees the cumulative change since the release. The
 subprocess boundary launches every child through `run_bounded` in
-`scripts/public_api_bounded.py`, which uses `subprocess.Popen` to own the
-process tree, ends it at the deadline, and reports unconfirmed cleanup as a
-gate error. It takes the repository's established fixed argv lists, as
-`scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
+`scripts/public_api_bounded.py`, whose `public_api_process_start` helper uses
+`subprocess.Popen` to own the process tree, ends it at the deadline, and
+reports unconfirmed cleanup as a gate error. The start request may carry an
+optional POSIX pre-exec hook that runs after the new session exists and before
+`exec`; the cleanup tests use it to publish a child's process-group id before
+the program can stall. It takes the repository's established fixed argv lists,
+as `scripts/fixture_lockfile_cargo.py` does, rather than adding a Python
 dependency for the gate.
 
 The gate separates commands, effectful input acquisition, and the read-only
 decision. `record_surface` is the command that rewrites a recording.
-`check_surface` acquires its inputs through named steps: `generate_listing`
-checks the tool version and produces the working-tree listing, which builds
-rustdoc JSON under Cargo's target and cache directories and can access the
-network when Cargo needs missing dependencies; `fetch_published_comparison`
-runs the published-release diff, which may reach the registry and write the
-separate injected published-comparison cache; all of these gate children run
-with `CARGO_NET_OFFLINE=false`. `decide_surface` receives those pre-acquired
-inputs and only reads the recording to return a structured outcome; it writes
-no file. `PublicApiInvocation` builds `diff_argv` as a pure argv builder, with
-the target directory resolved first through `public_api_cache.cache_base` and a
-`CacheEnvironment` captured only at the CLI edge. `ReapBounds` in
-`public_api_timeout` carries the monotonic clock and sleep used by
-`public_api_bounded` and `public_api_windows`, so expiry and polling are
-deterministic in tests. Structured outcomes are rendered by `public_api_report`
-at the CLI edge rather than inside the decisions that produce them.
+`acquire_and_decide_surface` acquires its inputs through named steps:
+`build_working_tree_listing` checks the tool version and produces the
+working-tree listing, which builds rustdoc JSON under Cargo's target and cache
+directories and can access the network when Cargo needs missing dependencies;
+`fetch_published_comparison` runs the published-release diff, which may reach
+the registry and write the separate injected published-comparison cache; all of
+these gate children run with `CARGO_NET_OFFLINE=false`. `decide_surface`
+receives those pre-acquired inputs and only reads the recording to return a
+structured outcome; it writes no file. `PublicApiInvocation` builds `diff_argv`
+as a pure argv builder and carries the child environment captured once at the
+CLI edge, with the target directory resolved first through
+`public_api_cache.cache_base` and a `CacheEnvironment` captured at the same
+edge. `ReapBounds` in `public_api_timeout` carries the monotonic clock and
+sleep used by `public_api_bounded` and `public_api_windows`, so expiry and
+polling are deterministic in tests. Structured outcomes are rendered by
+`public_api_report` at the CLI edge rather than inside the decisions that
+produce them.
 
 ### Option D: record only the diff against the published release
 

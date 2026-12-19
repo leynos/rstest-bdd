@@ -1,13 +1,8 @@
 """Supervised real-process tests for the gate's bounded subprocess execution.
 
-The supervisor process enforces an outer deadline and reaps the runner and its
-separately grouped bounded child. These cases prove a timed-out tree ends, a
-stalled runner is killed, a runner stalled before publishing its child's PID
-loses the child group, a runner whose PID publication fails is cleaned up, a
-failed child PID publication still leaves the child group reclaimable, and a
-child stalled before it can publish its PID is reclaimed too. They signal
-process groups, so ``conftest`` leaves this module uncollected where the
-platform has none.
+The supervisor enforces an outer deadline and reaps the runner and separately
+grouped child. Cases cover timed-out trees, stalled runners, PID publication
+failures, and stalled children, signalling process groups.
 """
 
 import contextlib
@@ -131,7 +126,12 @@ def _assert_tree_reclaimed(
 
 def _cleanup_tree(run: SupervisedRun, sleeper_file: Path, *extra_files: Path) -> None:
     """Kill records left behind when a stalled-tree assertion fails."""
-    kill_leftover(run.runner_pid_file, run.child_pid_file, *extra_files)
+    kill_leftover(
+        run.runner_pid_file,
+        run.child_pid_file,
+        run.child_early_pid_file,
+        *extra_files,
+    )
     kill_process(sleeper_file)
 
 
@@ -282,6 +282,8 @@ def test_a_runner_stalled_before_child_pid_publication_is_reclaimed(
         assert not fixture.run.child_pid_file.read_text(encoding="utf-8"), (
             "the runner must not publish the child PID before stalling"
         )
+        early = int(fixture.run.child_early_pid_file.read_text(encoding="utf-8"))
+        assert early == child_group, "the preexec hook must publish the group"
     finally:
         _cleanup_tree(fixture.run, fixture.sleeper_file, fixture.observer_file)
 

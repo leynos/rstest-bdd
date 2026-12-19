@@ -15,9 +15,9 @@ import typing as typ
 from public_api_commands import (
     CommandError,
     ToolVersionError,
-    check_tool_version,
-    current_listing,
-    published_diff,
+    run_listing,
+    run_published_diff,
+    run_version_query,
 )
 from public_api_outcome import (
     GenerationError,
@@ -34,7 +34,7 @@ if typ.TYPE_CHECKING:
     from public_api_invocation import PublicApiInvocation
 
 
-def generate_listing(
+def build_working_tree_listing(
     invocation: PublicApiInvocation,
     tool_version: str,
 ) -> str:
@@ -60,8 +60,8 @@ def generate_listing(
         the failure recorded as structured data for the caller to report.
     """
     try:
-        check_tool_version(invocation, tool_version)
-        return current_listing(invocation)
+        run_version_query(invocation, tool_version)
+        return run_listing(invocation)
     except ToolVersionError as error:
         raise GenerationError(
             ToolVersionFailure(
@@ -105,7 +105,7 @@ def fetch_published_comparison(
         The parsed delta, or the structured failure that prevented it.
     """
     try:
-        output = published_diff(invocation, cache)
+        output = run_published_diff(invocation, cache)
     except CommandError as error:
         return PublishedComparison(
             failure=PublishedCommandFailure(error=error),
