@@ -13,7 +13,7 @@ use std::{
 
 use cap_std::{ambient_authority, fs::Dir};
 
-use super::{split_volume, verbatim_spelling, windows::normalized_spelling};
+use super::{split_volume, verbatim_spelling, volume_root, windows::normalized_spelling};
 
 /// A capability-opened handle reports the operating system's own spelling.
 ///
@@ -37,6 +37,28 @@ fn a_capability_handle_reports_the_operating_system_spelling() {
     assert_eq!(
         normalized, expected,
         "the handle's normalized path must match std::fs::canonicalize"
+    );
+}
+
+/// A handle reports the root of the volume holding its directory.
+///
+/// Windows root-relative link targets are anchored at this root, so the query
+/// must return the same volume root `std::fs::canonicalize` names for the
+/// directory.
+#[test]
+fn a_handle_reports_the_volume_root_of_its_directory() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let nested = directory.path().join("nested");
+    std::fs::create_dir(&nested).expect("nested directory");
+    let opened = Dir::open_ambient_dir(&nested, ambient_authority()).expect("open the nested dir");
+
+    let root = volume_root(&opened).expect("the handle must name its volume root");
+    let canonical = std::fs::canonicalize(&nested).expect("the operating system resolves it");
+    let (expected, _) = split_volume(&canonical).expect("the canonical path has a volume root");
+
+    assert_eq!(
+        root, expected,
+        "the handle's volume root must match the volume containing the directory"
     );
 }
 

@@ -40,6 +40,7 @@ pub(super) use records::{
 };
 pub(super) use walk::discover_within;
 
+#[cfg(test)]
 use super::authority;
 
 /// Cargo's incremental-compilation cache.

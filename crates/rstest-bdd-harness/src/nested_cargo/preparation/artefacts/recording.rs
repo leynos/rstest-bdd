@@ -169,16 +169,16 @@ fn store_records(root: &Dir, profile: &Path, store: &Path) -> io::Result<Vec<Str
 ///
 /// The directory is opened through the store capability. The store may list a
 /// symbolic link whose directory lies outside itself, which the capability
-/// refuses to follow: an absolute target is opened at the authority boundary,
-/// so the records are read as the baseline read them, while a relative target
-/// contributes nothing, because its position cannot be bound to the listed tree
-/// without reopening a path that a replacement could occupy.
+/// refuses to follow: the shared resolver opens a relative target from the
+/// store handle that listed the link and an absolute target at the authority
+/// boundary, so the records are read as the baseline read them without
+/// reopening a replaceable logical path.
 ///
 /// # Errors
 ///
 /// Returns the listing error for a unit directory the capability cannot open
-/// and cannot classify as outward, and the authority's error for an absolute
-/// target it cannot open.
+/// and cannot classify as outward, and the resolver's error for an outward
+/// target it cannot reach.
 fn unit_entries(opened: &Dir, unit: &OsStr) -> io::Result<Vec<String>> {
     match opened.open_dir(unit) {
         Ok(directory) => layout::names_in(&directory),
@@ -188,17 +188,18 @@ fn unit_entries(opened: &Dir, unit: &OsStr) -> io::Result<Vec<String>> {
     }
 }
 
-/// The directory an outward-linked record entry names, when it is absolute.
+/// The directory an outward-linked record entry names, when it is one.
 ///
-/// `None` means the link's target is relative or does not name an openable
-/// directory, which contributes no records rather than reading a tree that may
-/// have been replaced. The target text is read through the store capability
-/// that listed it.
+/// `None` means the link's target is not a directory, which contributes no
+/// records. The target text is read through the store capability that listed
+/// it, and the shared resolver binds a relative target to that handle and
+/// routes an absolute one through the authority.
 ///
 /// # Errors
 ///
-/// Returns the link read error, and the authority's error when an absolute
-/// target cannot be opened.
+/// Returns the link read error, the shared resolver's error when the target
+/// cannot be reached, and the authority's error when an absolute target cannot
+/// be opened.
 fn outward_record_directory(opened: &Dir, unit: &OsStr) -> io::Result<Option<Dir>> {
     layout::resolve_link(opened, unit)
 }

@@ -200,16 +200,15 @@ fn an_outward_record_link_is_read_from_the_handle_that_listed_it() -> std::io::R
     Ok(())
 }
 
-/// A stable in-profile relative record link is skipped, by design.
+/// A stable in-profile relative record link is recorded.
 ///
-/// The target is a real directory holding a record, so this is the case the
-/// baseline followed. It is now skipped because the target's position depends
-/// on the store handle's location, which no portable capability-only check can
-/// bind without reopening a path a replacement could occupy. This is the one
-/// recorded compatibility exception (ADR 0038).
+/// The target is a real directory holding a record, which the baseline
+/// followed. The shared resolver climbs `..` from the store handle that listed
+/// the link and descends through handles, so the record is recorded without
+/// reopening a replaceable logical path (ADR 0040).
 #[cfg(unix)]
 #[test]
-fn a_stable_in_profile_relative_record_link_is_skipped() -> std::io::Result<()> {
+fn a_stable_in_profile_relative_record_link_is_recorded() -> std::io::Result<()> {
     let names = names_of_linked_store(|profile| {
         let shared = profile.join("shared-records");
         fs::create_dir_all(&shared)?;
@@ -218,24 +217,22 @@ fn a_stable_in_profile_relative_record_link_is_skipped() -> std::io::Result<()> 
     })?;
 
     assert!(
-        names.is_empty(),
-        "a relative outward target is the recorded exception and is skipped: {names:?}"
+        names.contains(&".fingerprint/unit-0123456789abcdef/lib-unit".to_owned()),
+        "a record reached through an in-profile relative link must be recorded: {names:?}"
     );
     Ok(())
 }
 
-/// A relative record link that escapes the profile is skipped.
+/// A relative record link that escapes the profile is recorded.
 ///
-/// The target leaves the tree the profile handle represents, so it cannot be
-/// bound to the listed tree; skipping it is the narrow divergence from the
-/// baseline recorded in the ADR, and it prevents reading a replacement. The
-/// link names `../../lib-outside`, which from `.fingerprint` reaches the
-/// directory holding the profile.
+/// The link names `../../outside-records`, which from `.fingerprint` reaches
+/// the directory holding the profile. The resolver climbs from the store
+/// handle with `..`, so the records are recorded as the baseline recorded
+/// them.
 #[cfg(unix)]
 #[test]
-fn an_escaping_relative_record_link_is_skipped() -> std::io::Result<()> {
+fn an_escaping_relative_record_link_is_recorded() -> std::io::Result<()> {
     let outer = tempfile::tempdir()?;
-    // A real directory holding a record, so the base would have recorded it.
     let outside = outer.path().join("outside-records");
     fs::create_dir_all(&outside)?;
     fs::write(outside.join("lib-outside"), b"record")?;
@@ -252,17 +249,17 @@ fn an_escaping_relative_record_link_is_skipped() -> std::io::Result<()> {
     let names = super::super::recording::recorded_names(&root, &profile, &layout, &[])?;
 
     assert!(
-        names.is_empty(),
-        "a relative target that escapes the profile must be skipped: {names:?}"
+        names.contains(&".fingerprint/unit-0123456789abcdef/lib-outside".to_owned()),
+        "a relative record link that escapes the profile must be recorded: {names:?}"
     );
     Ok(())
 }
 
 /// A replaced profile never has its replacement read.
 ///
-/// Relative outward targets are skipped, so a replacement profile installed at
-/// the logical path cannot contribute its records. The listed tree stays
-/// authoritative.
+/// The relative link is resolved from the profile handle that listed it, so a
+/// replacement profile installed at the logical path cannot contribute its
+/// records. The listed tree stays authoritative.
 #[cfg(unix)]
 #[test]
 fn a_replaced_profile_never_has_its_replacement_read() -> std::io::Result<()> {
@@ -295,6 +292,10 @@ fn a_replaced_profile_never_has_its_replacement_read() -> std::io::Result<()> {
     let names = super::super::recording::recorded_names(&root, profile.path(), &layout, &[])?;
 
     assert!(
+        names.contains(&".fingerprint/unit-0123456789abcdef/lib-original".to_owned()),
+        "the original profile's relative link must be read: {names:?}"
+    );
+    assert!(
         !names.iter().any(|name| name.contains("lib-replacement")),
         "the replacement profile must never contribute: {names:?}"
     );
@@ -314,6 +315,7 @@ fn outward_record_links_that_are_not_directories_are_skipped() -> std::io::Resul
     let file = profile.path().join("shared-record-file");
     fs::write(&file, b"not a directory")?;
     std::os::unix::fs::symlink(&file, store.join("unit-file"))?;
+    std::os::unix::fs::symlink("../shared-record-file", store.join("unit-relative-file"))?;
     std::os::unix::fs::symlink("../shared-missing", store.join("unit-missing"))?;
     let root = super::super::super::authority::open_dir(profile.path())?;
 
@@ -324,9 +326,11 @@ fn outward_record_links_that_are_not_directories_are_skipped() -> std::io::Resul
     let names = super::super::recording::recorded_names(&root, profile.path(), &layout, &[])?;
 
     assert!(
-        names
-            .iter()
-            .all(|name| !name.contains("unit-file") && !name.contains("unit-missing")),
+        names.iter().all(|name| {
+            !name.contains("unit-file")
+                && !name.contains("unit-relative-file")
+                && !name.contains("unit-missing")
+        }),
         "a record link that is not a directory must be skipped: {names:?}"
     );
     Ok(())
