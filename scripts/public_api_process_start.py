@@ -99,10 +99,7 @@ def start_process(
         process, job = public_api_windows.start_process(
             start.argv, cwd=start.cwd, env=start.env, bounds=bounds
         )
-        stack.enter_context(process)
-        stack.callback(job.close)
-        if on_unwind is not None:
-            stack.enter_context(_terminate_on_unwind(on_unwind, process, job))
+        _register_process(stack, process, on_unwind, job)
         return process, job
     # The caller's stack owns the child, not this function's scope. The POSIX
     # runner is single-threaded, so the pre-exec hook is safe.
@@ -121,23 +118,75 @@ def start_process(
         start_new_session=True,
         preexec_fn=start.preexec,
     )
-    stack.enter_context(process)
-    if on_unwind is not None:
-        stack.enter_context(_terminate_on_unwind(on_unwind, process, None))
+    _register_process(stack, process, on_unwind, None)
     return process, None
 
 
-@contextlib.contextmanager
-def _terminate_on_unwind(
+@dataclasses.dataclass(slots=True)
+class _Ownership:
+    """State for one process ownership hand-off."""
+
+    process: subprocess.Popen[str]
+    on_unwind: (
+        cabc.Callable[
+            [subprocess.Popen[str], public_api_windows.WindowsJob | None], None
+        ]
+        | None
+    )
+    job: public_api_windows.WindowsJob | None
+    unwound: bool = False
+    closed: bool = False
+
+    def unwind(self) -> None:
+        """Run the unwind callback at most once."""
+        if self.unwound:
+            return
+        self.unwound = True
+        if self.on_unwind is not None:
+            self.on_unwind(self.process, self.job)
+
+    def close_job(self) -> None:
+        """Close the Windows job at most once."""
+        if self.closed or self.job is None:
+            return
+        self.closed = True
+        self.job.close()
+
+
+def _register_process(
+    stack: contextlib.ExitStack,
+    process: subprocess.Popen[str],
     on_unwind: cabc.Callable[
         [subprocess.Popen[str], public_api_windows.WindowsJob | None], None
-    ],
-    process: subprocess.Popen[str],
+    ]
+    | None,
     job: public_api_windows.WindowsJob | None,
-) -> cabc.Generator[None]:
-    """Call *on_unwind* if the owning stack unwinds with an exception."""
+) -> None:
+    """Give *stack* ownership of *process* and protect the hand-off.
+
+    A ``KeyboardInterrupt`` can land after the process is registered with
+    *stack* but before the unwind guard is registered. Running the unwind
+    callback from that window ends the tree before the stack cleans up the
+    process. The final exception is still propagated.
+    """
+    owner = _Ownership(process, on_unwind, job)
+    try:
+        stack.enter_context(process)
+        if job is not None:
+            stack.callback(owner.close_job)
+        if on_unwind is not None:
+            stack.enter_context(_terminate_on_unwind(owner.unwind))
+    except BaseException:
+        owner.unwind()
+        owner.close_job()
+        raise
+
+
+@contextlib.contextmanager
+def _terminate_on_unwind(unwind: cabc.Callable[[], None]) -> cabc.Generator[None]:
+    """Call *unwind* if the owning stack unwinds with an exception."""
     try:
         yield
     except BaseException:
-        on_unwind(process, job)
+        unwind()
         raise

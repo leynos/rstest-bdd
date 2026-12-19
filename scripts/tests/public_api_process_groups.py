@@ -30,7 +30,8 @@ from public_api_process_signals import (
 if typ.TYPE_CHECKING:
     from public_api_bounded_supervisor import SupervisedRun
 
-#: How long the fallback POSIX ``ps`` listing may take.
+#: How many discovery probes run, and how long each POSIX ``ps`` probe may take.
+DISCOVERY_ATTEMPTS = 10
 PS_TIMEOUT_SECONDS = 1.0
 
 
@@ -123,15 +124,22 @@ def child_process_groups(parent_pid: int) -> tuple[int, ...]:
     -------
     tuple[int, ...]
         The sorted child process-group ids, excluding *parent_pid* and zero.
-        A failed fallback ``ps`` discovery propagates as
-        `ProcessDiscoveryError`.
+
+    Raises
+    ------
+    ProcessDiscoveryError
+        When the fallback ``ps`` discovery cannot be completed.
     """
     if Path("/proc").is_dir():
         try:
             return _proc_child_groups(parent_pid)
         except OSError:
             pass
-    return _ps_child_groups(parent_pid)
+    try:
+        return _ps_child_groups(parent_pid)
+    except ProcessDiscoveryError as error:
+        message = str(error)
+        raise ProcessDiscoveryError(message) from error
 
 
 def _recorded_child_pids(*pid_files: Path) -> set[int]:
@@ -145,8 +153,7 @@ def cleanup_recorded(run: SupervisedRun) -> None:
     Parameters
     ----------
     run : SupervisedRun
-        The supervised run whose runner, child, and early child pid files are
-        read and signalled.
+        The supervised run whose recorded runner and child group files are read.
     """
     for pid_file in (
         run.runner_pid_file,
@@ -161,12 +168,9 @@ def cleanup_recorded(run: SupervisedRun) -> None:
 def kill_tree(leader_pid: int, child_pid_file: Path, early_pid_file: Path) -> set[int]:
     """Stop *leader_pid*, kill its child groups, and return every group.
 
-    Discovery failures are suppressed because the recorded child-group files
-    are sufficient once pre-exec publication completes. A child whose hook
-    cannot publish aborts before any program starts. If the hook itself stalls
-    before writing its file, only the forked hook process exists in an
-    unrecorded group; with discovery also unavailable that process cannot be
-    identified, and no gate program has started in that window.
+    Discovery failures are suppressed: recorded files suffice after pre-exec
+    publication. A failing hook aborts spawn; a stalled hook leaves only its
+    forked process in an unrecorded group, and no gate program has started.
 
     Parameters
     ----------
@@ -201,8 +205,7 @@ def reclaim_leftover_runner(
 ) -> None:
     """Reclaim a runner left alive after its supervisor exited.
 
-    Recorded child groups are reclaimed even when the runner's own group is
-    absent or has already exited, because a child can outlive its runner.
+    Recorded child groups are reclaimed even when the runner group is gone.
 
     Parameters
     ----------
@@ -298,8 +301,7 @@ def discover_child_groups(
 
     The child publishes its group in *run.child_early_pid_file* from its
     ``preexec`` hook before it execs, so a stalled or killed runner cannot
-    hide the group. Process-table discovery remains the fallback for a runner
-    whose child started without that publication.
+    hide the group. Process-table discovery remains the fallback.
 
     Parameters
     ----------
@@ -313,10 +315,9 @@ def discover_child_groups(
     Returns
     -------
     set[int] | None
-        The discovered or recorded child groups, or ``None`` when discovery
-        failed before any group was recorded.
+        The discovered or recorded groups, or ``None`` when discovery failed.
     """
-    for _ in range(10):
+    for _ in range(DISCOVERY_ATTEMPTS):
         recorded = _recorded_child_pids(run.child_pid_file, run.child_early_pid_file)
         if recorded:
             return recorded
@@ -378,8 +379,8 @@ EARLY_PUBLICATION_FAILURE_ENV = "PUBLIC_API_TEST_FAIL_EARLY_CHILD_PUBLICATION"
 def write_process_group(path_text: str) -> None:
     """Write the forked child's process-group id to *path_text*.
 
-    This runs in the child after ``setsid`` and before ``exec``. Raising here
-    aborts the spawn, so no child process can run without its group recorded.
+    This runs after ``setsid`` and before ``exec``; raising here aborts the
+    spawn, so no child program runs without its group recorded.
 
     Parameters
     ----------

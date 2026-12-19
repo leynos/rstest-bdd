@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import public_api_bounded as bounded
+import public_api_process_start as process_start
 from public_api_cargo_stand_in import kill_leftover, wait_until_gone
 from test_prepared_fixture_abandon import Interrupter
 from test_prepared_fixture_tree import (
@@ -220,6 +221,34 @@ def test_an_interrupt_after_start_ends_the_tree(
         for pid in started:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(pid, signal.SIGKILL)
+
+
+def test_an_interrupt_while_registering_the_guard_ends_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupt between ownership and guard registration still ends the tree."""
+    pid_file = tmp_path / "pid"
+    program = (
+        "import os, time\n"
+        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+        "time.sleep(120)\n"
+    )
+
+    def interrupt(_unwind: object) -> typ.NoReturn:
+        """Interrupt while the unwind guard is being registered."""
+        deadline = time.monotonic() + PROMPT_SECONDS
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process_start, "_terminate_on_unwind", interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _run_sleeper(program, tmp_path, timeout=60.0)
+        group = int(pid_file.read_text(encoding="utf-8"))
+        assert group_is_empty(group), "the child must end when guard registration fails"
+    finally:
+        kill_leftover(pid_file)
 
 
 def test_an_interrupt_after_the_leader_exited_reports_the_survivor(

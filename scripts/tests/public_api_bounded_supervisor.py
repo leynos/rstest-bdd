@@ -39,11 +39,27 @@ CLEANUP_SECONDS = 5.0
 #: How often cleanup checks whether a process group has emptied.
 POLL_SECONDS = 0.01
 
-#: Extra time the test-side wrapper allows the supervisor beyond its deadline.
-#: The supervisor can spend one cleanup interval waiting for the runner and a
-#: second waiting for child groups, so the outer budget covers both plus
-#: startup and report-writing slack.
-SUPERVISOR_GRACE_SECONDS = 2 * CLEANUP_SECONDS + 5.0
+#: Startup and report-writing slack for the test-side supervisor wrapper.
+STARTUP_SLACK_SECONDS = 5.0
+
+
+def supervisor_grace_seconds() -> float:
+    """Return the outer wrapper's grace beyond the supervisor deadline.
+
+    Covers the supervisor's worst-case empty discovery probes, the runner
+    wait, the group wait, and startup/report-writing slack.
+
+    Returns
+    -------
+    float
+        The grace period in seconds.
+    """
+    discovery = (
+        process_groups.DISCOVERY_ATTEMPTS * process_groups.PS_TIMEOUT_SECONDS
+        + (process_groups.DISCOVERY_ATTEMPTS - 1) * POLL_SECONDS
+    )
+    return discovery + 2 * CLEANUP_SECONDS + STARTUP_SLACK_SECONDS
+
 
 #: Test seam naming a file where the runner stops before publishing its child.
 RUNNER_STALL_ENV = "PUBLIC_API_TEST_STALL_RUNNER_BEFORE_CHILD_PID"
@@ -333,7 +349,7 @@ def run_supervised(
         start_new_session=True,
     ) as supervisor:
         try:
-            supervisor.wait(timeout=run.deadline + SUPERVISOR_GRACE_SECONDS)
+            supervisor.wait(timeout=run.deadline + supervisor_grace_seconds())
         except subprocess.TimeoutExpired:
             process_groups.abandon_supervisor(
                 supervisor,

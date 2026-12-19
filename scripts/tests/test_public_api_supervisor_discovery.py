@@ -84,23 +84,83 @@ def _environment(site_dir: Path, stalled_marker: Path) -> dict[str, str]:
     }
 
 
-def _fixture(tmp_path: Path, mode: str) -> _DiscoveryFixture:
+@dataclasses.dataclass(frozen=True, slots=True)
+class _GraceSettings:
+    """Scaled timing values for the outer-grace regression."""
+
+    attempts: int = 10
+    ps_timeout: float = 0.2
+    cleanup: float = 0.25
+    poll: float = 0.01
+    slack: float = 0.5
+    deadline: float = 0.15
+
+
+def _apply_grace_settings(
+    monkeypatch: pytest.MonkeyPatch, settings: _GraceSettings
+) -> None:
+    """Apply *settings* to the parent wrapper's grace calculation."""
+    monkeypatch.setattr(process_groups, "DISCOVERY_ATTEMPTS", settings.attempts)
+    monkeypatch.setattr(process_groups, "PS_TIMEOUT_SECONDS", settings.ps_timeout)
+    monkeypatch.setattr(supervisor, "CLEANUP_SECONDS", settings.cleanup)
+    monkeypatch.setattr(supervisor, "POLL_SECONDS", settings.poll)
+    monkeypatch.setattr(supervisor, "STARTUP_SLACK_SECONDS", settings.slack)
+
+
+def _slow_discovery_sitecustomize(
+    *,
+    attempts: int,
+    ps_timeout: float,
+    cleanup: float,
+    poll: float,
+) -> str:
+    """Return startup code making supervisor discovery slow and empty."""
+    tests_dir = str(Path(__file__).resolve().parent)
+    return (
+        "import sys, time\n"
+        "from unittest import mock\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'supervise':\n"
+        f"    sys.path.insert(0, {tests_dir!r})\n"
+        "    import public_api_process_groups as groups\n"
+        f"    groups.DISCOVERY_ATTEMPTS = {attempts!r}\n"
+        f"    groups.PS_TIMEOUT_SECONDS = {ps_timeout!r}\n"
+        "    original_end = groups.end_groups\n"
+        "    def bounded_end(runner, run, *, cleanup_seconds, poll_seconds):\n"
+        "        return original_end(\n"
+        f"            runner, run, cleanup_seconds={cleanup!r},\n"
+        f"            poll_seconds={poll!r},\n"
+        "        )\n"
+        "    mock.patch.object(groups, 'end_groups', bounded_end).start()\n"
+        "    mock.patch.object(groups, 'read_pid', lambda _path: None).start()\n"
+        "    def slow_empty(_parent_pid):\n"
+        "        time.sleep(groups.PS_TIMEOUT_SECONDS)\n"
+        "        return ()\n"
+        "    mock.patch.object(\n"
+        "        groups, 'child_process_groups', slow_empty\n"
+        "    ).start()\n"
+        "    def slow_await(_group, gone_by, poll_seconds):\n"
+        "        time.sleep(max(0.0, gone_by - time.monotonic()))\n"
+        "    mock.patch.object(groups, 'await_group_gone', slow_await).start()\n"
+    )
+
+
+def _fixture(
+    tmp_path: Path, *, sitecustomize: str, deadline: float = 3.0
+) -> _DiscoveryFixture:
     """Create a stalled-runner case with the selected discovery failure."""
     observer_file = tmp_path / "observed-child.pid"
     sleeper_file = tmp_path / "sleeper.pid"
     stalled_marker = tmp_path / "runner-stalled"
     site_dir = tmp_path / "site"
     site_dir.mkdir()
-    (site_dir / "sitecustomize.py").write_text(
-        _discovery_sitecustomize(mode), encoding="utf-8"
-    )
+    (site_dir / "sitecustomize.py").write_text(sitecustomize, encoding="utf-8")
     run = SupervisedRun(
         program=_observer_program(observer_file, sleeper_file),
         cwd=tmp_path,
         report=tmp_path / "supervisor.json",
         descendant_pid_file=observer_file,
         runner_timeout=120.0,
-        deadline=3.0,
+        deadline=deadline,
     )
     return _DiscoveryFixture(
         run=run,
@@ -147,7 +207,7 @@ def test_a_stalled_runner_with_unavailable_discovery_is_reclaimed(
     tmp_path: Path,
 ) -> None:
     """An unavailable supervisor discovery leaves the outer wrapper to reclaim."""
-    fixture = _fixture(tmp_path, "unavailable")
+    fixture = _fixture(tmp_path, sitecustomize=_discovery_sitecustomize("unavailable"))
     started_at = time.monotonic()
     try:
         outcome = run_supervised(fixture.run, environment=fixture.environment)
@@ -165,13 +225,19 @@ def test_a_stalled_runner_with_stalled_discovery_is_reclaimed_after_abandon(
     tmp_path: Path,
 ) -> None:
     """A supervisor stuck in discovery is abandoned and its tree reclaimed."""
-    fixture = _fixture(tmp_path, "stalled")
+    fixture = _fixture(tmp_path, sitecustomize=_discovery_sitecustomize("stalled"))
     started_at = time.monotonic()
     try:
         with pytest.raises(RuntimeError, match="supervisor outlived its grace period"):
             run_supervised(fixture.run, environment=fixture.environment)
         elapsed = time.monotonic() - started_at
-        assert elapsed < 25.0, f"the supervisor waited {elapsed:.1f} s"
+        bound = (
+            fixture.run.deadline
+            + supervisor.supervisor_grace_seconds()
+            + supervisor.CLEANUP_SECONDS
+            + 5.0
+        )
+        assert elapsed < bound, f"the supervisor waited {elapsed:.1f} s"
         _assert_cleanup(fixture)
     finally:
         _cleanup(fixture)
@@ -181,7 +247,7 @@ def test_a_stalled_runner_with_both_discovery_failures_is_reclaimed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Unavailable discovery in both processes still reclaims the recorded tree."""
-    fixture = _fixture(tmp_path, "unavailable")
+    fixture = _fixture(tmp_path, sitecustomize=_discovery_sitecustomize("unavailable"))
 
     def unavailable(_parent_pid: int) -> tuple[int, ...]:
         """Make the outer wrapper's process discovery fail as well."""
@@ -242,6 +308,36 @@ def test_a_failed_early_child_publication_prevents_the_child_starting(
         )
     finally:
         kill_leftover(run.runner_pid_file, run.child_pid_file, run.child_early_pid_file)
+
+
+def test_slow_empty_discovery_is_covered_by_the_outer_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Slow empty discovery plus cleanup waits still produces the deadline report."""
+    settings = _GraceSettings()
+    _apply_grace_settings(monkeypatch, settings)
+    fixture = _fixture(
+        tmp_path,
+        sitecustomize=_slow_discovery_sitecustomize(
+            attempts=settings.attempts,
+            ps_timeout=settings.ps_timeout,
+            cleanup=settings.cleanup,
+            poll=settings.poll,
+        ),
+        deadline=settings.deadline,
+    )
+    started = time.monotonic()
+    try:
+        outcome = run_supervised(fixture.run, environment=fixture.environment)
+        elapsed = time.monotonic() - started
+        assert outcome.outcome == "deadline-exceeded", (
+            "slow discovery plus cleanup must still write the supervisor report"
+        )
+        assert elapsed < 5.5, f"the outer wrapper waited {elapsed:.1f} s"
+        runner_pid = int(fixture.run.runner_pid_file.read_text(encoding="utf-8"))
+        assert wait_until_gone(runner_pid), "the supervisor must end the runner"
+    finally:
+        _cleanup(fixture)
 
 
 def test_a_recorded_child_is_reclaimed_when_the_runner_is_gone(
