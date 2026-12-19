@@ -161,11 +161,17 @@ run. The failure reported by the generated step loop keeps its `ExecutionError`
 prefix and ends with a localized context block containing
 `at <feature path>:<line>`, an optional `rule:` line, `scenario:`, an optional
 `example:` line for an outline row, and `step:` with the authored keyword and
-executed text. The `fail_on_skipped` panic ends with `at <feature path>:<line>`
-naming the step that terminated the case. A permitted skip records the skipping
-step's line in the scenario record and JSON report. A test that asserts a
-complete step-failure panic message should expect the new context block;
-substring assertions and skip or `fail_on_skipped` assertions keep working.
+executed text. Fluent wraps the interpolated location in Unicode direction
+isolate characters (U+2066–U+2069), so a raw substring assertion that includes
+the `at` label followed immediately by the path no longer matches; strip those
+isolates first, or match the `<feature path>:<line>` text without the leading
+`at` label. Assertions on the `ExecutionError` prefix keep working. The
+`fail_on_skipped` panic remains a plain `at <feature path>:<line>` suffix
+without Fluent isolates, naming the step that terminated the case, so skip and
+`fail_on_skipped` assertions keep working. A permitted skip records the
+skipping step's line in the scenario record and JSON report. A test that
+asserts a complete step-failure panic message should expect the new context
+block.
 
 ### Wildcard steps follow the previous keyword
 

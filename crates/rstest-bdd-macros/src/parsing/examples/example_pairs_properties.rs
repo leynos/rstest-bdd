@@ -10,9 +10,9 @@ use super::format_example_pairs;
 
 /// Generate a single-line Examples header without pair-separator characters.
 ///
-/// Real Gherkin headers cannot span lines, and excluding `,`, `=` and `"`
-/// keeps the rendered pairs unambiguous for the parser below while still
-/// covering arbitrary printable header text.
+/// Excluding `,`, `=` and `"` keeps the rendered pairs unambiguous for the
+/// round-trip parser below while still covering arbitrary printable header
+/// text. Headers with control characters are covered by the escaping property.
 fn header_strategy() -> impl Strategy<Value = String> {
     any::<String>().prop_filter(
         "header must be a single line without pair delimiters",
@@ -117,5 +117,20 @@ proptest! {
                 index
             );
         }
+    }
+
+    /// Control characters in arbitrary headers are escaped, so the rendered
+    /// pairs never emit raw control characters.
+    #[test]
+    fn example_pairs_escape_control_characters_in_headers(
+        headers in proptest::collection::vec(any::<String>(), 0..8),
+        cells in proptest::collection::vec(any::<String>(), 0..8),
+    ) {
+        let rendered = format_example_pairs(&headers, &cells);
+        prop_assert!(
+            !rendered.chars().any(char::is_control),
+            "example pairs must not contain raw control characters from headers or values: {:?}",
+            rendered
+        );
     }
 }

@@ -96,22 +96,28 @@ panics, bypass reporting, fixture setup, harness cleanup, and the direct
       format per-row example pairs on the compact case sequence.
 - [x] Emit localized failure-context lines in the shared deferred panic for
       regular, outline, sync, async and harness paths.
-- [x] Add failure-context integration tests, scenarios! case-alignment tests,
-      locale coverage, and `macros_direct` missing-step coverage.
+- [x] Add failure-context integration tests, `scenarios!` case-alignment
+      tests, locale coverage, and `macros_direct` missing-step coverage.
 - [x] Verify the regression fails on the baseline and passes after the change.
 - [x] Update user, developer, design, changelog and migration documentation.
 - [x] Run focused tests and the repository gates; record evidence.
 - [x] Push, open the draft PR, and clear the initial CodeRabbit findings.
 - [x] Resolve the CodeRabbit pre-merge documentation and property-test
       findings, rerun the gates, and refresh the evidence.
+- [x] Address the post-ready CodeRabbit review: escape control characters in
+      Examples headers, add regression and property tests, clarify the
+      direction-isolate migration note, and add trybuild pass fixtures for the
+      regular, rule-owned outline, and case-less outline code shapes.
 
-Delivery note: hosted CI run 50271893655 passed on 1494a90a1; the ExecPlan
-completeness and original-issue assessments cleared for that head. The hosted
-pre-merge review requested expanded developer-guide coverage and property
-tests; the branch adds both, with `make check-fmt`, `make lint`, and the
-focused property tests passing locally on the repair tree. The full repository
-suite for the repaired head runs in hosted CI, and its result is recorded in
-the pull request's validation section.
+Delivery note: hosted CI run 50438644238 passed on `e8ba13e2c`, and hosted run
+50271893655 passed earlier on 1494a90a1; the ExecPlan completeness and
+original-issue assessments cleared for the earlier head. The post-ready
+CodeRabbit review requested header control-character escaping, a migration-note
+correction, and trybuild pass coverage for the generated shapes. The repair
+tree passes `make check-fmt`, `make lint`, `make markdownlint`, focused
+Examples tests, and the strict trybuild suite locally. The full repository
+suite for the repair head runs in hosted CI, and its result is recorded in the
+pull request's validation section.
 
 ## Decision log
 
@@ -129,9 +135,14 @@ the pull request's validation section.
 - D4: Omit the `at` line when the step has no usable source line rather than
   inventing line zero; `scenario` and `step` still render.
 - D5: Quote and escape Examples values with Rust's string debug formatting,
-  joining `header = "value"` pairs in header order.
+  joining `header = "value"` pairs in header order. Escape control characters
+  in headers with `str::escape_default` while keeping ordinary header text
+  unquoted, so a decoded newline cannot split the failure-context line.
 - D6: Remove the #1016 non-skip step suffix because the context block now
   supplies the `at` line. Keep the skip and forced-skip suffix paths unchanged.
+- D7: Document Fluent's direction isolates in the v0.7.0 migration guide rather
+  than changing the localized rendering; the `ExecutionError` prefix and the
+  plain `fail_on_skipped` suffix keep their existing text.
 
 ## Surprises & discoveries
 
@@ -148,6 +159,16 @@ the pull request's validation section.
   surface was added.
 - Example values use Rust's `Debug` formatting for string literals, giving
   single-line escaped values without a handwritten escaper.
+- Gherkin 0.16 unescapes `\n`, `\|`, and `\\` while decoding table cells, so a
+  decoded Examples header may contain a real newline even though its source row
+  is a single line. Escaping control characters in headers keeps the
+  failure-context block single-line.
+- Fluent's `use_isolating` mode wraps the interpolated location in direction
+  isolate characters (U+2066–U+2069). The migration guide now tells consumers
+  to strip those isolates or match `<path>:<line>` without the `at` label.
+- Trybuild `t.pass` builds and runs each fixture binary, so the new fixtures
+  define `fn main() {}` and carry `#![deny(warnings)]`; the workspace
+  `-D warnings` setting backs that check.
 
 ## Outcomes & retrospective
 
@@ -204,6 +225,17 @@ select the same compact row after tag filtering and empty-row removal.
 `make lint` reported string-slicing, type-complexity, and redundant-closure
 findings in the first draft of those tests, which were corrected; the four
 property tests then passed.
+
+The post-ready CodeRabbit review requested control-character escaping for
+Examples headers and trybuild pass fixtures for the changed compile-time shapes.
+`format_example_pairs` now keeps ordinary header text verbatim and escapes
+control characters with `escape_default`; two regression tests decode
+`note\nkind` (both directly and from a Gherkin table cell) and a property test
+asserts rendered pairs contain no control characters. Three `t.pass` fixtures
+cover a regular scenario, a rule-owned outline with a case index, and an
+outline whose Examples table has no surviving rows. The v0.7.0 migration guide
+now describes Fluent's direction isolates and the unchanged `ExecutionError` and
+`fail_on_skipped` text.
 
 ## Conformance basis
 
@@ -265,3 +297,18 @@ Gate evidence:
   failed because the baseline panic ended at `at <path>:<line>` and omitted the
   `rule:`, `scenario:`, `example:`, and `step:` lines; the same test passes in
   the candidate tree.
+- On the post-ready review repair tree,
+  `cargo test --offline -p rstest-bdd-macros --all-targets --all-features
+  parsing::examples`
+  passed 24 tests, including the two escaped-header regressions and the
+  header-control property test. Focused Clippy runs for `rstest-bdd-macros` and
+  `rstest-bdd` passed with `-D warnings`, and the strict trybuild suite passed
+  all 65 tests in 5025.02s, including the three new failure-context pass
+  fixtures.
+- `make check-fmt` passed on the repair tree (173 files formatted, 200 Markdown
+  files unchanged), `make markdownlint` passed with 0 errors across 199
+  Markdown files, and `make lint` passed Clippy, rustdoc, the Whitaker Dylint
+  suite, Python linters, and the repository script checks.
+- The post-ready repair changes macro diagnostic formatting, tests, fixtures,
+  and documentation only; the full workspace suite for its head runs in hosted
+  CI rather than being rerun locally under the shared compile-admission queue.
