@@ -1996,18 +1996,14 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   compatibility for owned lookalikes is an explicit C2 exception (D40) with an
   alias, view, or opt-out migration; reference forms defer under D35.
 - Gates after the compatibility and O6 fixture-split repair (D40/D41): on
-  2026-12-19, on the repaired code revision
+  2026-12-19, with the code at the repaired revision
   `873e493bcb129854061a6553b655bc663eb97bf0` (tree
-  `076712a95f20bcfbd335f67f80b9a82bed6fc5a6`, unchanged during each run),
-  `make check-fmt`, `make typecheck` (`cargo check` finished and `ty check`
-  reported `All checks passed!`), `make lint` (workspace Clippy in 13m28s,
-  rustdoc in 7m00s, the Whitaker suite, the Python linters, and the eight
-  repository script checks), `make verus` (43 verified, 0 errors),
-  `make verus-negative` (N0–N5 each matched), `make verus-trust-audit` (0
-  trusted items), `make test-workflow-contracts` (527 passed with `FORCE_COLOR`
-  unset), `make markdownlint` (0 errors), `make nixie` (all diagrams
-  validated), and `make -B spelling` passed. The full `rstest-bdd-macros`
-  library suite passed 910 tests,
+  `076712a95f20bcfbd335f67f80b9a82bed6fc5a6`), `make check-fmt`, `make verus`
+  (43 verified, 0 errors), `make verus-negative` (N0–N5 each matched),
+  `make verus-trust-audit` (0 trusted items), `make test-workflow-contracts`
+  (527 passed with `FORCE_COLOR` unset), `make markdownlint` (0 errors),
+  `make nixie` (all diagrams validated), and `make -B spelling` passed. The full
+  `rstest-bdd-macros` library suite passed 910 tests,
   `cargo clippy -p rstest-bdd-macros --all-targets --all-features --
   -D warnings`
   passed, and the O6 search over the new behavioural suite,
@@ -2016,10 +2012,15 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   local `step_macros_compile` trybuild attempt was stopped before completion
   while its cold nested trybuild tree compiled under the shared
   compile-admission queue; hosted CI runs the full trybuild and `make test`
-  suites on the published head and is the recorded verification for them.
-  `cs delta 9eceb8d0e 873e493bc --error-on-warnings` reports no issues. The
-  only post-gate change is this record and the D40/D41 notes, and the Markdown
-  gates were re-run over them.
+  suites on the published head and is the recorded verification for them. On
+  the clean plan-record candidate `e45cfb50f2b364bc465a5c42ffee427b9a0c0526`
+  (tree `178d34122027f849068d5b16df3c7f0f670d311d`, unchanged during each run),
+  `make typecheck` (`cargo check` finished and `ty check` reported
+  `All checks passed!`) and `make lint` (workspace Clippy, rustdoc, the
+  Whitaker suite, the Python linters, and the eight repository script checks)
+  passed. `cs delta 9eceb8d0e 873e493bc --error-on-warnings` reports no issues.
+  The final edit to this record is documentation-only; the Markdown gates were
+  re-run over it.
 
 ### Mutation evidence
 
