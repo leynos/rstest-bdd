@@ -1251,7 +1251,7 @@ an assertion cannot disappear behind macro classification or generated code.
   controls, zero-trust audit) and checked against the shipped file by
   `scripts/check_verus_kernel_bridge.py`. Behavioural, property, signature,
   snapshot, trybuild, Clippy-lane, Tokio, and GPUI coverage accompanies the
-  change. See [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md) and
+  change. See [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md) and
   ExecPlan `docs/execplans/12-2-1-typed-harness-extractor-steps-annotations.md`.
 - [ ] 12.2.2. Harnesses can supply a factory expression or equivalent
   configuration contract to instantiate configurable harnesses, so they no
@@ -1283,7 +1283,7 @@ an assertion cannot disappear behind macro classification or generated code.
   line: an ADR updates the harness contract and migration guidance; compile
   tests accept representative owned contexts and either reject a borrowed
   context with a documented diagnostic or prove the selected borrowing design.
-  Input: [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md) records
+  Input: [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md) records
   that `Harness`/`HarnessMut` keep `?Sized` for direct construction while step
   macros support only sized `T: Any` contexts, and that dropping the `'static`
   restriction is deferred to this decision. ADR:
@@ -1299,7 +1299,7 @@ an assertion cannot disappear behind macro classification or generated code.
   async adapters coherent migration, multi-poll, cancellation, and runtime
   ownership semantics, whether the v1 contract remains synchronous or moves to
   an async harness trait. Input:
-  [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md) records that a
+  [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md) records that a
   `Harness`/`HarnessMut` view is held for a whole step, so an async step holds
   it across `.await`. Finish line: an ADR records the decision, Tokio tests
   cover the selected semantics, and migration docs explain the rejected path.
@@ -1327,7 +1327,7 @@ an assertion cannot disappear behind macro classification or generated code.
   spellings emit a documented deprecation warning or an ADR records why they do
   not; the migration guide maps every spelling to its replacement; a build that
   denies warnings still compiles every example. Requires 12.2.1. See
-  [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md). Design Doc:
+  [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md). Design Doc:
   `docs/rstest-bdd-design.md` §2.7.6.5. (Telefono)
 - [ ] 12.2.10. Generalize the compile-time borrow-conflict check from the
   harness-context key to every fixture key, reusing the verified kernel, so a
@@ -1336,7 +1336,7 @@ an assertion cannot disappear behind macro classification or generated code.
   identity alongside the access mode (or an equivalent generalization), the
   same spanned diagnostic reports conflicts on any fixture key, and the Verus
   proofs cover the generalized model with negative controls. Requires 12.2.1.
-  See [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md). Design Doc:
+  See [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md). Design Doc:
   `docs/rstest-bdd-design.md` §2.7.6.5. (Dinolump, Telefono)
 
 ### 12.3. Make step vocabularies and captures explicit

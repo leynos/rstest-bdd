@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0040: typed harness-context extractors
+# Architectural decision record (ADR) 0041: typed harness-context extractors
 
 ## Status
 

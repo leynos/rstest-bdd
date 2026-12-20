@@ -9,7 +9,7 @@
 //! [`check_harness_borrows`] projects the classified arguments onto the access
 //! modes of the reserved key, calls the pure kernel in `kernel`, and renders
 //! the reported conflict at the parameter that causes it. The kernel is
-//! machine-checked in `verus/harness_borrow/`; see ADR-0040.
+//! machine-checked in `verus/harness_borrow/`; see ADR-0041.
 
 use proc_macro2::Span;
 

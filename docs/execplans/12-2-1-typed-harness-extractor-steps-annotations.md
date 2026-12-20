@@ -12,14 +12,16 @@ typecheck, lint, proof, bridge, and CodeScene gates on 2026-12-18 and
 2026-12-19. The compatibility and O6 fixture-split repair recorded as D40/D41
 carries its own gate evidence in Outcomes. The formal-review repair and sixth
 rebase onto `main` `46871ca85` carry their local gate evidence there as well.
-`make test` was stopped at the tool's two-hour background limit after the first
-three of seven nested-preparation tests passed; hosted CI, which runs the full
-suite without the local compile-admission queue, remains the recorded
-verification for that suite. Hosted verification and the merge are tracked on
-pull request #886. The user approved this plan for implementation on
-2026-12-07. The decisions that required approval (D1, D6, D7, D11, D20, D23,
-and D25) were accepted as recommended on 2026-12-06; each carries an "Accepted"
-note in the Decision log.
+The seventh rebase onto `main` `f3d55393c`, the ADR-0041 renumber, and the
+public-API recording update carry their gate evidence there too. `make test`
+was stopped at the tool's two-hour background limit after the first three of
+seven nested-preparation tests passed; hosted CI, which runs the full suite
+without the local compile-admission queue, remains the recorded verification
+for that suite. Hosted verification and the merge are tracked on pull request
+`#886`. The user approved this plan for implementation on 2026-12-07. The
+decisions that required approval (D1, D6, D7, D11, D20, D23, and D25) were
+accepted as recommended on 2026-12-06; each carries an "Accepted" note in the
+Decision log.
 
 Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 (2026-12-06), PR #1006, and later rebased to
@@ -29,7 +31,8 @@ Reconciled against `origin/main` at `544f8aba902ed4c661db420147e8de69d0ed1be1`
 `eec8a919c9884576f2dd1a0c3cbd8e24e8975335` on 2026-12-10, and to
 `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` on 2026-12-18 after five further
 main pull requests, and to `46871ca852ace96cba0c44a8a94bfcfb26caf76d` on
-2026-12-19 after #1111 (see Progress). The estate prover infrastructure was
+2026-12-19 after #1111, and to `f3d55393cae7e77df07d3b67434dcb64a8ce5a26` on
+2026-12-20 after #1084 (see Progress). The estate prover infrastructure was
 surveyed at `leynos/rust-prover-tools` `4d0c6d45`, `leynos/whitaker` `c0336f10`,
 `leynos/ortho-config` `fb7620d4`, `leynos/netsuke` `95267a9a`, and
 `leynos/shared-actions` `a9e83dc3`.
@@ -474,7 +477,7 @@ Budgets, with the survey that justifies them in `Context and orientation`
   unsized-type, and diagnostic-type corrections (D15–D20, D27).
 - [x] (2026-12-06) Resolved the ADR number collision: ADR-0029 and ADR-0030
   now exist on `main`, and open PR #1007 claims ADR-0031, so this plan
-  allocates the next free ADR number (later ADR-0040; D16).
+  allocates the next free ADR number (later ADR-0041; D16).
 - [x] (2026-12-06) Re-measured the affected source files and re-calibrated the
   size budgets against the 11.2.1 and 11.2.3 deliveries.
 - [x] (2026-12-06) The user accepted the recommended choice for every
@@ -505,7 +508,7 @@ Budgets, with the survey that justifies them in `Context and orientation`
   advanced. The candidate was preserved as one temporary WIP commit and
   restored uncommitted afterwards. Two conflicts (`docs/CHANGELOG.md` and
   `docs/contents.md`) were resolved by keeping both upstream's ADR-0031 entries
-  and this plan's ADR-0040 entries. The production and test sources are
+  and this plan's ADR-0041 entries. The production and test sources are
   unchanged by the rebase; the upstream deltas are the `rstest` attribute-path
   work, the nested-preparation artefact and feature-off lane work, and the
   opt-in deep-queue preparation profile.
@@ -686,8 +689,8 @@ Budgets, with the survey that justifies them in `Context and orientation`
     harness and pins the run-time hint through `#[should_panic]`; two unit
     tests pin the written type and the key. Generated `.stderr` files and the
     first full run are pending the compiler queue.
-- [x] EP-M8 documentation, ADR-0040, prelude, and roadmap hand-off.
-  - [x] (2026-12-08) ADR-0040, the users' and developers' guides, the design
+- [x] EP-M8 documentation, ADR-0041, prelude, and roadmap hand-off.
+  - [x] (2026-12-08) ADR-0041, the users' and developers' guides, the design
     document, the v0.7.0 (and v0.6.0 forward-reference) migration guides,
     known issues, repository layout, testing strategy, contents, changelogs,
     roadmap follow-ups, and the prelude exports with the drift-gate table rows
@@ -845,7 +848,7 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `trybuild_macros/passing.rs` and the seven callable failing fixtures
     remained registered. Because `main` published ADR-0039 for callable
     scenario emission, this item's ADR is renumbered from ADR-0039 to
-    ADR-0040 and all paths, labels, links, and `docs/contents.md` entries are
+    ADR-0041 and all paths, labels, links, and `docs/contents.md` entries are
     updated; ADR-0007's amendment and this ExecPlan follow the new number.
     Review-repair changes were replayed with the new base. `d061a654a` moved
     `StepError` into `step_failure.rs` with a crate-root re-export, restoring
@@ -916,7 +919,7 @@ Budgets, with the survey that justifies them in `Context and orientation`
     separate legacy fixture `harness_context_coexist.rs`, restoring the O6
     reserved-key-free extractor fixture while keeping the known-matching
     control. The users' guide, v0.7.0 migration guide, design document,
-    developers' guide, changelog, and ADR-0040/ADR-0007 amendments document
+    developers' guide, changelog, and ADR-0041/ADR-0007 amendments document
     the migration. Gate evidence is recorded in Outcomes.
   - [x] (2026-12-19) Applied the formal-review repairs on the CodeRabbit review
     of `c7f66f6e1`. `lifetimes::collect_lifetimes` now visits parsed lifetime
@@ -982,6 +985,15 @@ Budgets, with the survey that justifies them in `Context and orientation`
     `arguments/mod.rs`, and the compile-pass and compile-fail fixture catalogues
     share one `trybuild_macros/catalogues.rs`; `docs/testing-strategy.md` names
     the new locations. Gate evidence is recorded in Outcomes.
+  - [x] (2026-12-20) Seventh rebase onto `main` `f3d55393c` (#952/#1084, the
+    recorded public-API surface gate). Replayed the 75 branch commits with the
+    built-in text merge and `zdiff3`; `docs/contents.md` conflicted where both
+    sides added an ADR and `pyproject.toml`/`uv.lock` conflicted where both
+    added `cyclopts`. Kept main's `cyclopts>=4.25.3,<5` pin and lockfile,
+    kept main's ADR-0040 and renumbered this branch's ADR to ADR-0041 across
+    specs and documentation, and refreshed `tools/public-api/rstest-bdd.api`
+    for `Harness`/`HarnessMut` with `make update-public-api` (D43). Target-only
+    paths are byte-identical to `main`; gate evidence is recorded in Outcomes.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -1236,7 +1248,7 @@ milestone numbering (see the note under `Decision log`).
 Entries D1–D14 are the 2026-10-15 decisions, preserved as written. Their
 milestone references use that revision's numbering: its EP-M2 is now EP-M4,
 EP-M3 is EP-M5, EP-M4 is EP-M6, EP-M5 is EP-M7, EP-M6 is EP-M8, and EP-M7 is
-EP-M9. Their ADR-0029 is now ADR-0040 (D16). Where a later decision amends or
+EP-M9. Their ADR-0029 is now ADR-0041 (D16). Where a later decision amends or
 supersedes one, a dated annotation follows it.
 
 - D1. Decision: read "a stable attribute marker" in the roadmap entry as the
@@ -1371,7 +1383,7 @@ supersedes one, a dated annotation follows it.
   spreading it across a second ADR-0007 addendum would scatter the authoring
   story further. Date/Author: 2026-10-15, planner. Annotation (2026-12-06): PR
   #887 allocated ADR-0029 on `main` to 11.2.3, so this decision now names
-  ADR-0040 (D16); the rest of D10 stands.
+  ADR-0041 (D16); the rest of D10 stands.
 - D11. Decision: keep the roadmap's names, `Harness<T>` and `HarnessMut<T>`.
   Rationale: the finish line names them, and they are short where they are
   written most. Two reviewers argued that `Harness` collides with the adapter
@@ -1470,20 +1482,25 @@ supersedes one, a dated annotation follows it.
   non-`'static` lifetime, including `'_`. Annotation (2026-12-19): the owned
   reserved-key spellings remain at stage 4 under D40's C2 compatibility
   boundary; reference forms defer under D35.
-- D16. Decision: the ADR for this item is ADR-0040,
-  `docs/adrs/adr-0040-typed-harness-context-extractors.md`. The documentation
+- D16. Decision: the ADR for this item is ADR-0041,
+  `docs/adrs/adr-0041-typed-harness-context-extractors.md`. The documentation
   style guide allocates ADR numbers "sequentially in allocation order" and
   renumbers the later of two duplicates. The plan originally took the next free
   number on 2026-12-06, later moved to ADR-0039 while earlier `main` items took
-  ADR-0029, ADR-0030, and ADR-0031, and was renumbered to ADR-0040 on
-  2026-12-18 after `main` published `adr-0039-callable-scenario-emission.md`
-  (#1089) before this item merged. Every reference in this plan, the design
-  document, the developers' guide, the users' guide, the migration guide, the
-  CHANGELOGs, `docs/contents.md`, and ADR-0007's amendment now reads ADR-0040;
-  references to ADR-0029 mean the 11.2.3 ADR. Date/Author: 2026-12-06, planner.
-  Annotation (2026-12-18): renumbered to ADR-0040 during the fifth rebase onto
-  `main` `9eceb8d0e`; `docs/contents.md` indexes both ADR-0039 (callable
-  scenario emission) and ADR-0040 (typed harness-context extractors).
+  ADR-0029, ADR-0030, and ADR-0031, was renumbered to ADR-0040 on 2026-12-18
+  after `main` published `adr-0039-callable-scenario-emission.md` (#1089), and
+  was renumbered to ADR-0041 on 2026-12-20 after `main` published
+  `adr-0040-public-api-surface-gate.md` (#1084) before this item merged. Every
+  reference in this plan, the design document, the developers' guide, the
+  users' guide, the migration guides, the CHANGELOGs, `docs/contents.md`, and
+  ADR-0007's amendment now reads ADR-0041; references to ADR-0029 mean the
+  11.2.3 ADR. Date/Author: 2026-12-06, planner. Annotation (2026-12-18):
+  renumbered to ADR-0040 during the fifth rebase onto `main` `9eceb8d0e`;
+  `docs/contents.md` indexed ADR-0039 (callable scenario emission) and ADR-0040
+  (typed harness-context extractors). Annotation (2026-12-20): renumbered to
+  ADR-0041 during the seventh rebase onto `main` `f3d55393c`;
+  `docs/contents.md` indexes ADR-0040 (public-API surface gate) and ADR-0041
+  (typed harness-context extractors).
 - D17. Decision: admit `_` only for extractor-shaped parameters, and give each
   argument a diagnostic label. `Arg::Fixture::pat` becomes a `ParamLabel`
   (`Named(syn::Ident)` or `Wildcard { position, span }`), displayed as
@@ -1878,7 +1895,7 @@ supersedes one, a dated annotation follows it.
   segment is not `Harness` or `HarnessMut` (for example
   `type AppHarness = app::Harness<u32>;`), use a `Harness`/`HarnessMut` view,
   or use a bare `#[from]`/`#[from(fixture_name)]` opt-out for an ordinary
-  fixture; the users' guide, v0.7.0 migration guide, ADR-0040, and ADR-0007
+  fixture; the users' guide, v0.7.0 migration guide, ADR-0041, and ADR-0007
   amendment record it. Evidence: owned lookalike rows in `extract_tests.rs` and
   `precedence_tests.rs`, the alias marker compile-pass step in
   `harness_extractors_pass.rs`, and the alias legacy plus lookalike reference
@@ -1913,6 +1930,22 @@ supersedes one, a dated annotation follows it.
   `46871ca85`, within the D34 10,000-line ceiling and the 90-file tolerance.
   Date/Author: 2026-12-19, implementer, from completeness assessment
   EP886-C-2026-12-19-c.
+- D43. Decision: adopt the recorded public-API surface gate that landed on
+  `main` as `f3d55393c` (#952/#1084) and keep its recording in step with this
+  branch's public surface. The gate is `make public-api`, outside `make lint`
+  and run by the hosted `lint` job beside `make typecheck`; it records the
+  `rstest-bdd`, `rstest-bdd-harness`, and `rstest-bdd-patterns` surfaces under
+  `tools/public-api/`. This branch adds `Harness` and `HarnessMut` to the crate
+  root and `rstest_bdd::prelude`, so `tools/public-api/rstest-bdd.api` was
+  refreshed with `make update-public-api` (202 lines added; the other two
+  recordings are unchanged), and the existing `docs/CHANGELOG.md` entry already
+  names the glob-import disambiguation the gate's README requires for a prelude
+  addition. Main's `cyclopts>=4.25.3,<5` requirement and lockfile resolution
+  were kept in preference to this branch's earlier `>=2.9` addition, and
+  `make public-api` is validated alongside the commit gates. Main's
+  `adr-0040-public-api-surface-gate.md` also occupies ADR-0040, so this
+  branch's ADR is renumbered to ADR-0041 (D16). Date/Author: 2026-12-20,
+  implementer, from the seventh rebase onto `main` `f3d55393c`.
 
 ## Outcomes & retrospective
 
@@ -2198,9 +2231,12 @@ conditions (the extra final iteration cannot observe a lifetime in a parsed
   boundary recorded by the 2026-12-19 amendment.
 - ADR-0012 is reused rather than changed: an extractor acquires the same guard
   as a marker `&T`/`&mut T` and holds it until the step returns.
-- ADR-0040 records the recognition rule, the spelling set, the borrow-conflict
+- ADR-0041 records the recognition rule, the spelling set, the borrow-conflict
   kernel, and its verification; design document §2.7.6.5 describes the
   delivered behaviour.
+- Main's public-API surface gate (ADR-0040) records `Harness` and `HarnessMut`
+  in `tools/public-api/rstest-bdd.api`; `make public-api` checks the surface,
+  and the CHANGELOG names the prelude glob-import caveat (D43).
 - The users' guide, v0.7.0 migration guide, known issues, testing strategy,
   repository layout, and changelogs describe the feature and its residual
   run-time wording.
@@ -2399,7 +2435,7 @@ lines (bridge check 150, Makefile and workflow contract tests 300), and the
 `Makefile` about 60. Total code about 4,860 lines in about 60 files.
 Configuration about 140 lines (workflow 90, pins 6, lint configuration 3,
 `.gitignore` 3, manifests and lockfiles as needed). Documentation about 1,050
-lines (ADR-0040 300, users' guide 200, developers' guide 220, v0.7.0 guide 80,
+lines (ADR-0041 300, users' guide 200, developers' guide 220, v0.7.0 guide 80,
 design document 60, testing strategy 40, roadmap 30, CHANGELOGs 30, known
 issues 15, `tools/verus/README.md` 40, contents and repository layout 25,
 v0.6.0 forward reference 2). The budgets in `Tolerances` add about 7% (code),
@@ -2414,7 +2450,7 @@ documentation.
   `references/review-failure-modes.md` in particular), `proptest` for the
   generated tests, `nextest` if test scheduling needs attention, `execplans`
   for maintaining this plan, `codegraph-mcp` for callers and impact,
-  `en-gb-oxendict-style` and `docs/documentation-style-guide.md` for ADR-0040,
+  `en-gb-oxendict-style` and `docs/documentation-style-guide.md` for ADR-0041,
   `commit-message` for commits, and `pr-creation` for EP-M9.
 - Documents: `docs/adrs/adr-0007-harness-context-injection.md` (wire format
   and the 11.2.1 addendum),
@@ -2499,13 +2535,13 @@ the default `make test` selection intact.
 Trace links:
 
 ```plaintext
-RM-12.2.1/FL-1 -> DD-2.7.6.5 -> ADR-0040 -> EP-M4, EP-M5 -> O1, O2, O4, O5, O8
+RM-12.2.1/FL-1 -> DD-2.7.6.5 -> ADR-0041 -> EP-M4, EP-M5 -> O1, O2, O4, O5, O8
   -> harness_extractor tests, harness_extractors.rs suite
-RM-12.2.1/FL-2 -> DD-2.7.6.5 -> ADR-0040 -> EP-M4, EP-M5, EP-M6 -> O2-O5, O8, O11
+RM-12.2.1/FL-2 -> DD-2.7.6.5 -> ADR-0041 -> EP-M4, EP-M5, EP-M6 -> O2-O5, O8, O11
   -> harness_extractor and harness_borrow tests, harness_extractors.rs suite
 RM-12.2.1/FL-3 -> ADR-0007 addendum -> EP-M5, EP-M7 -> O2, O4, O10
   -> marker rows in the same suites
-RM-12.2.1/FL-4 -> ADR-0040 -> EP-M7 -> O6 -> reserved-key absence check
+RM-12.2.1/FL-4 -> ADR-0041 -> EP-M7 -> O6 -> reserved-key absence check
 D7 -> T1-T5 -> EP-M2, EP-M3 -> O18, O19 -> make verus, make verus-negative
 D7 -> T6 (+ TA1-TA8, L1) -> EP-M6 -> O3, O4 -> borrow_plan differential tests
 D15 -> EP-M5 -> O14 -> precedence table
@@ -3288,10 +3324,10 @@ Acceptance: after `make prepare-nested-fixtures`,
 `cargo test -p tokio-reminders` pass; the O6 search returns nothing for the new
 files and a match for the legacy fixture; commit gates green; commit.
 
-### EP-M8 — documentation, ADR-0040, prelude, and roadmap hand-off
+### EP-M8 — documentation, ADR-0041, prelude, and roadmap hand-off
 
 - Confirm the ADR number (D16), then write
-  `docs/adrs/adr-0040-typed-harness-context-extractors.md` (Status Proposed
+  `docs/adrs/adr-0041-typed-harness-context-extractors.md` (Status Proposed
   until the implementation PR merges, then Accepted), recording D1, D3–D7, D11,
   D13, D15, D17–D21, D24, D25, and D29 with options considered, the v1 spelling
   set, the theorems and trusted assumptions, a production/model correspondence
@@ -3299,11 +3335,11 @@ files and a match for the legacy fixture; commit gates green; commit.
   transition, and its evidence), the mutation and negative-control evidence,
   migration impact, and the inputs it leaves for roadmap 12.2.4 (no `'static`
   bound on the view types) and 12.2.6 (views are held for a whole step, across
-  `.await`). Add the `Amended by ADR-0040` banner and `## Amendments` entry to
-  ADR-0007. Index ADR-0040 in `docs/contents.md`.
+  `.await`). Add the `Amended by ADR-0041` banner and `## Amendments` entry to
+  ADR-0007. Index ADR-0041 in `docs/contents.md`.
 - `docs/rstest-bdd-design.md` §2.7.6.5: mark the typed-extractor candidate
   delivered and summarize the recognition rule, the view types, the precedence
-  contract, and the borrow-conflict rule with its proof, referencing ADR-0040.
+  contract, and the borrow-conflict rule with its proof, referencing ADR-0041.
   Correct §2.7.5's GPUI prose that still says steps reach context through
   `rstest_bdd_harness_context`.
 - `docs/users-guide.md`: extend the "Harness adapter and attribute policy"
@@ -3341,7 +3377,7 @@ files and a match for the legacy fixture; commit gates green; commit.
   harness-aware run-time diagnostics (D6, R7); deprecating the parameter-named
   and `#[from(rstest_bdd_harness_context)]` spellings (D1); and generalizing
   the compile-time borrow-conflict check to every fixture key, reusing the
-  verified kernel (D7). Add to 12.2.4 and 12.2.6 a pointer to ADR-0040's inputs.
+  verified kernel (D7). Add to 12.2.4 and 12.2.6 a pointer to ADR-0041's inputs.
 
 Acceptance: `make fmt`, `make markdownlint`, and `make nixie` pass (stage
 documentation by path, because `make fmt` may reformat unrelated files);
@@ -3351,10 +3387,10 @@ commit.
 ### EP-M9 — roadmap tick, full gates, proofs lane, and pull request
 
 Mark 12.2.1 done in `docs/roadmap.md` with a completion note naming this plan,
-ADR-0040, and the proof. Run the commit gates, `make markdownlint`,
+ADR-0041, and the proof. Run the commit gates, `make markdownlint`,
 `make nixie`, `make verus`, `make verus-negative`, and `make verus-trust-audit`
 on the final commit. Complete `Outcomes & retrospective`, reconcile every
-discovery with ADR-0007, ADR-0012, ADR-0040, and §2.7.6.5, set Status to
+discovery with ADR-0007, ADR-0012, ADR-0041, and §2.7.6.5, set Status to
 COMPLETE, then push, open the implementation PR, and confirm the `proofs`
 workflow and the required checks are green on its head.
 
@@ -3405,9 +3441,9 @@ workflow and the required checks are green on its head.
   public API only. Recovery: revert fixture additions. Remaining gaps:
   documentation.
 - EP-M8. Outcome: documentation, ADRs, and prelude consistent with the code.
-  Requirements: DD-2.7.6.5, ADR-0007 amendment, ADR-0040, D27, D28. Evidence:
+  Requirements: DD-2.7.6.5, ADR-0007 amendment, ADR-0041, D27, D28. Evidence:
   Markdown gates and the prelude drift gate. Conformance check: every decision
-  in this plan appears in ADR-0040 or the design document. Recovery: revert the
+  in this plan appears in ADR-0041 or the design document. Recovery: revert the
   documentation commits. Remaining gaps: roadmap tick.
 - EP-M9. Outcome: roadmap item done. Requirements: RM-12.2.1 in full.
   Evidence: all gates and proof targets green on the final commit and the
@@ -3535,6 +3571,8 @@ Quality criteria:
 - Tests and type safety: `make test` and `make typecheck` pass.
 - Lint and format: `make check-fmt`, `make lint`, `make markdownlint`, and
   `make nixie` pass.
+- Public API: `make public-api` passes against the recorded surface after
+  `make update-public-api` records the branch's public additions (D43).
 - CI: the required checks and the `proofs` workflow are green on the
   implementation PR's head.
 
@@ -4459,7 +4497,7 @@ Scripts: `scripts/check_verus_kernel_bridge.py` (under `make lint`),
   `23423a42`, and the PR #989-deleted test is absent from the suite. The plan
   remains DRAFT and implementation approval is still pending.
 - 2026-12-06: rebased onto `544f8aba` and revised for approval. What changed:
-  the ADR is now ADR-0040 (D16); D9's no-proof decision is superseded by a
+  the ADR is now ADR-0041 (D16); D9's no-proof decision is superseded by a
   Verus proof of a pure borrow-compatibility kernel (D21) built on the estate's
   `prover-tools`, with Whitaker's layout, ortho-config's install/run split, a
   path-filtered `proofs` workflow, committed negative controls checked by
@@ -4502,3 +4540,9 @@ Scripts: `scripts/check_verus_kernel_bridge.py` (under `make lint`),
   applied the unresolved review repairs. Local gates passed on `6f4f6b7f7`; the
   two-hour background limit stopped `make test` after three of seven
   nested-preparation tests passed, leaving the full suite to hosted CI.
+- 2026-12-20: seventh rebase onto `main` `f3d55393c` (#952/#1084 recorded
+  public-API surface gate). Renumbered this branch's ADR to ADR-0041 after
+  `main` published ADR-0040; kept main's `cyclopts>=4.25.3,<5` requirement and
+  lockfile; refreshed `tools/public-api/rstest-bdd.api` for
+  `Harness`/`HarnessMut` with `make update-public-api`; recorded D43. Local
+  gate evidence is in Outcomes.

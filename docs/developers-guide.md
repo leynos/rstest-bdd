@@ -4450,7 +4450,10 @@ sized contexts. Generated wrappers construct the view through the sealed
 `HarnessView` trait's `from_borrow`, never by calling `Harness::new`; the
 trait's `#[diagnostic::on_unimplemented]` message names the `#[from(..)]`
 opt-out. `Harness::new(&ctx)` and `HarnessMut::new(&mut ctx)` exist for unit
-tests that call a step directly.
+tests that call a step directly. Both types are part of the recorded
+`rstest-bdd` public-API surface in `tools/public-api/rstest-bdd.api`; the
+`make public-api` gate fails on drift, and a reviewed public-surface change
+refreshes the recording with `make update-public-api` (ADR-0040).
 
 `check_harness_borrows` in `codegen/wrapper/args/harness_borrow/mod.rs`
 projects the classified arguments with `access_requests`, calls the pure kernel

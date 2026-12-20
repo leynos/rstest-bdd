@@ -17,7 +17,7 @@
   compiling unchanged for references and ordinary types; an owned foreign
   lookalike type ending in `Harness` or `HarnessMut` remains in the extractor
   stage, and the v0.7.0 migration guide records the alias migration. See
-  [ADR-0040](../../docs/adrs/adr-0040-typed-harness-context-extractors.md).
+  [ADR-0041](../../docs/adrs/adr-0041-typed-harness-context-extractors.md).
 - The step macros now classify typed harness-context extractors before
   `#[step_args]` and before the placeholder short-circuit, admit `_` only for
   an extractor parameter, and insert `'_` when the outer extractor lifetime is

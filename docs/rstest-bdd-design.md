@@ -2553,7 +2553,7 @@ The release strategy is therefore split by compatibility risk:
   `Option<HarnessAccess>`; its properties T1–T5 are machine-checked with Verus
   in `verus/harness_borrow/`, six seeded negative controls must each be
   rejected, and a trust audit reports zero trusted items. See
-  [ADR-0040](adrs/adr-0040-typed-harness-context-extractors.md).
+  [ADR-0041](adrs/adr-0041-typed-harness-context-extractors.md).
 
   The marker and the two legacy spellings keep compiling unchanged, except that
   an owned foreign lookalike type ending in `Harness` or `HarnessMut` is
