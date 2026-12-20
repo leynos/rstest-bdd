@@ -410,3 +410,23 @@ view is test-only because emission reads each block directly. Local gates on
 `make typecheck`, and full `make test` (nested-fixture preparation 7/7, main
 suite 3576 passed, doctests, no-default-features leg, fixture lockfile checks,
 and pytest) pass. Pending: push, follow-up assessment, review, merge.
+
+2026-12-20: the fourth assessment reply (`issue-1012-46695179-d3b1aea3`, comment
+`7874965119`) reported no remaining in-scope implementation defect or
+mandatory test omission, and recommended a focused test with reordered headers
+and an extra column to pin emitted failure-context pairs. Added
+`reordered_headers_keep_example_pairs_block_local` in
+`failure_context_case_alignment.rs`, asserting per-block pair order
+(`label`/`value` then `extra`/`value`/`label`) and name-based substitution for
+the second block. Focused macro tests pass with default and all features (2
+passed each). Local gates after the change: `make check-fmt`, `make lint`,
+`make typecheck`,
+`cargo test --locked -p rstest-bdd-macros --lib --all-features` (869 passed),
+`make check-fixture-lockfiles` (9 up to date), and `pytest scripts/tests` (724
+passed). The main `make test` suite passed (3577 passed, 22 skipped;
+nested-fixture preparation 7/7; doctests passed), while the no-default-features
+leg was stopped by the two-hour background command limit during
+`step_macros_compile` under shared-host compile contention (1178 passed, 11
+skipped); the same leg passed fully (1207 passed, 11 skipped) on the unchanged
+code tree of parent commit `5af13280c`. Pending: commit, push, follow-up
+assessment, review, merge.
