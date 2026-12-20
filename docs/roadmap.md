@@ -1094,10 +1094,11 @@ remove the existing `StepContext`, harness, or macro surfaces.
   the datatable boundary: the typed data table set now ships in the prelude and
   the crate root, admitted as a recorded exception to the entry rule (ADR-0028
   amendment, 2026-12-13), which brings the prelude to fifteen names and
-  eighteen items. A public-API gate remains absent; the follow-up items this
-  entry surfaced are filed as issues #952-#959. The prelude and the root
-  `step_library` re-export are signposted in `docs/v0-7-0-migration-guide.md`.
-  See ExecPlan
+  eighteen items. The public-API gate is `make public-api`, which records the
+  surface and fails an unrecorded change (issue #952); the remaining follow-up
+  items this entry surfaced are filed as issues #953-#959. The prelude and the
+  root `step_library` re-export are signposted in
+  `docs/v0-7-0-migration-guide.md`. See ExecPlan
   `docs/execplans/11-2-2-prelude-exposes-step-result-and-context-helpers.md` and
   `docs/adrs/adr-0028-publish-a-facade-prelude.md`.
 - [x] 11.2.3. Diagnostics detect non-canonical harness paths and missing or

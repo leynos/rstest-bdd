@@ -23,6 +23,24 @@
   a fixture, and a placeholder with no matching parameter remains a compile
   error. See the v0.7.0 migration guide and RFC 0002.
 
+- Added `make public-api`, a recorded public-API surface gate for
+  `rstest-bdd`, `rstest-bdd-harness`, and `rstest-bdd-patterns`. It fails a
+  pull request whose surface changes without updating the matching
+  `tools/public-api/*.api` recording, and reports the delta against the last
+  published release. This guards the prelude's additive re-exports, which
+  `cargo-semver-checks` treats as minor even though they can break glob
+  importers; the definitions the facade re-exports with `#[doc(inline)]`, which
+  its own recording would otherwise hide; and the re-exported `StepKeyword`
+  variants. See ADR-0040.
+
+- The recorded `rstest-bdd` surface under `tools/public-api/rstest-bdd.api` was
+  refreshed after the typed data table set entered the prelude. The recording
+  now carries the four datatable items and their members under
+  `rstest_bdd::prelude`, and `DataTableError` is recorded at its crate-root
+  path. The addition is the one issue #955 already announced; refreshing the
+  recording is what the gate requires of it, and the prelude-addition reminder
+  names each item so the glob-import caveat above stays visible.
+
 - Scenario Outline substitution now replaces only `<name>` tokens whose
   interior exactly matches a declared Examples header. Other angle-bracket
   text, including XML/HTML tags, attributes, and generic-type-like text, is
@@ -33,6 +51,13 @@
   text rather than a compile error, so the `example-column-missing` editor
   warning is removed; the `example-column-surplus` warning remains. See
   ADR-0038.
+
+- `StepError` gained a `Skipped` variant. `StepError` was already exported from
+  the prelude, so `use rstest_bdd::prelude::*;` still imports the enum; the new
+  variant is reached as `StepError::Skipped` through that enum, and a crate
+  that writes `use ...::StepError::*;` now also gains `Skipped`. The recorded
+  surface under `tools/public-api/rstest-bdd.api` was refreshed with this
+  release's delta.
 
 - Doc strings annotated with a media type after the opening delimiter
   (`"""json`, ```` ```application/json ````) now reach steps without the
