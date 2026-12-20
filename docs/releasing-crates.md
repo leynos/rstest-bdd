@@ -72,6 +72,14 @@ crates.io `gpui` version.
     - `git tag -a vX.Y.Z -m "rstest-bdd vX.Y.Z"`
     - `git push origin vX.Y.Z`
 
+5. **Move the public-API baselines.** Set `published-version` in
+   `tools/public-api/gate.toml`, `tools/public-api/harness.toml`, and
+   `tools/public-api/patterns.toml` to the versions just published and commit
+   them. The recorded surfaces should already match the published code; moving
+   the baseline makes the next `make public-api` compare against the new
+   releases rather than reporting the whole release as unreleased work. See
+   [`tools/public-api/README.md`](../tools/public-api/README.md).
+
 `lading publish` stages a clean workspace copy, strips local patches according
 to `publish.strip_patches = "per-crate"`, runs pre-flight Cargo checks, and
 then packages and publishes crates in the configured order. Cargo enforces that

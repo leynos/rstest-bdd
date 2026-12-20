@@ -132,6 +132,38 @@ def test_python_analysers_target_python_314(
     )
 
 
+def test_uv_environment_commands_pin_the_python_baseline(
+    makefile_text: str,
+) -> None:
+    """Commands that create or use the project venv must select Python 3.14.
+
+    ``pyproject.toml`` only sets a ``>=3.14`` floor, so an unpinned ``uv sync``
+    builds ``.venv`` for whatever newer interpreter uv resolves. A command
+    that does name 3.14 then removes and recreates that environment, pulling
+    ``site-packages`` out from under any test process still importing from it.
+    Reading both recipes keeps them on the same interpreter.
+    """
+    sync_lines = [line for line in makefile_text.splitlines() if "$(UV) sync" in line]
+    assert sync_lines, "the Makefile must build the Python tooling environment"
+    for line in sync_lines:
+        assert "--python 3.14" in line, (
+            "a uv sync without --python 3.14 builds .venv for the newest "
+            f"interpreter instead of the baseline: {line!r}"
+        )
+    runner_lines = [
+        line
+        for line in makefile_text.splitlines()
+        if "pytest tests/workflow_contracts" in line
+    ]
+    assert len(runner_lines) == 1, (
+        f"expected one workflow-contract pytest invocation, got {runner_lines!r}"
+    )
+    assert "--python 3.14" in runner_lines[0], (
+        "the workflow-contract suite must start on the same interpreter as the "
+        f"targets it runs: {runner_lines[0]!r}"
+    )
+
+
 def test_pylint_measures_every_module_against_the_line_budget(
     pyproject_configuration: dict[str, object],
     makefile_text: str,

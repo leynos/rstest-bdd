@@ -34,7 +34,7 @@ mod testing;
 pub mod trybuild_staging;
 
 pub use adapter::HarnessAdapter;
-pub use error::{HarnessError, HarnessResult};
+pub use error::{HarnessError, HarnessErrorContext, HarnessResult};
 #[cfg(feature = "localization")]
 pub use panic_message::panic_message;
 pub use policy::{AttributePolicy, DefaultAttributePolicy, TestAttribute};

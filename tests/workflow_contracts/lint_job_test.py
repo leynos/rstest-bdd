@@ -92,6 +92,41 @@ def test_the_type_check_follows_the_lint() -> None:
     )
 
 
+def test_the_public_api_steps_follow_the_type_check() -> None:
+    """Install the pinned tool and run the surface gate in the hosted job."""
+    names = [str(step.get("name")) for step in _steps(_job("ci.yml", _REAL))]
+    for name in ("Install cargo-public-api", "Public API surface"):
+        assert name in names, f"the lint job must have the {name!r} step"
+    assert names.index("Type check") < names.index("Install cargo-public-api"), (
+        "the public-API install must follow the type check"
+    )
+    assert names.index("Install cargo-public-api") < names.index(
+        "Public API surface"
+    ), "the surface gate must follow the tool installation"
+    surface = _named(_REAL, "Public API surface")
+    assert str(surface.get("run", "")).strip() == "make public-api", (
+        "the surface step must run the make target as its whole command"
+    )
+    assert "if" not in surface, "the surface gate must run on every non-config run"
+    install = " ".join(
+        str(_named(_REAL, "Install cargo-public-api").get("run", ""))
+        .replace("\\\n", " ")
+        .split()
+    )
+    expected = (
+        (
+            "cargo install cargo-public-api --version "
+            '"${CARGO_PUBLIC_API_VERSION}" --locked'
+        ),
+        'if [[ "$installed" != "$CARGO_PUBLIC_API_VERSION" ]]; then',
+        '| grep -Fx "$CARGO_PUBLIC_API_VERSION"',
+    )
+    missing = [fragment for fragment in expected if fragment not in install]
+    assert not missing, (
+        f"the install step must install the pinned locked tool; missing {missing}"
+    )
+
+
 def test_the_job_is_hosted_and_does_not_wait_for_the_paid_build() -> None:
     """Start in parallel as soon as the classifier allows."""
     job = _job("ci.yml", _REAL)

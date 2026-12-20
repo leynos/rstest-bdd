@@ -1055,6 +1055,191 @@ literals, `rust_source_syntax.py` finds facade paths and use-tree members,
 `rust_use_trees.py` reads prelude imports, and `rust_attribute_syntax.py`
 detects step attributes. Each helper has a test module under `scripts/tests/`.
 
+## Public-API surface gate
+
+`make public-api` compares each configured crate's public surface with its
+reviewed recording, and compares it with the last published release named in
+the same configuration. It exists because `rstest_bdd::prelude` is a
+glob-import target: adding a name can make a downstream
+`use rstest_bdd::prelude::*;` ambiguous, and the Cargo Book classifies that
+addition as a permitted minor change, so `cargo-semver-checks` does not report
+it. The recorded surface makes every addition a visible decision in review.
+
+There are three configurations. `tools/public-api/gate.toml` records
+`rstest-bdd` in `rstest-bdd.api`. `tools/public-api/harness.toml` records
+`rstest-bdd-harness` in `rstest-bdd-harness.api`: the facade re-exports the
+harness's `localization` module with `#[doc(inline)]`, which stops rustdoc
+emitting those members under `rstest_bdd`, so the defining crate is recorded to
+keep their signatures reviewed. `tools/public-api/patterns.toml` records
+`rstest-bdd-patterns` in `rstest-bdd-patterns.api`, whose `StepKeyword` enum
+the facade re-exports, so a new or removed variant is reviewed before it can
+break an exhaustive match. A new inline re-export of another crate needs its
+own configuration and an entry in `CONFIGURATION_PATHS`; the gate does not
+discover them. Every configured surface is checked, and any difference from a
+recording fails the run. A difference from the published release is reported as
+a summary, but does not by itself fail the gate.
+
+The gate runs `cargo public-api` with the pinned `CARGO_PUBLIC_API_VERSION` on
+`PUBLIC_API_TOOLCHAIN`. The tool version is defined in the `Makefile` and
+repeated in CI; the toolchain is the same nightly the repository installs for
+rustfmt. The gate refuses to run when the installed tool's version differs from
+the pin, so a tool upgrade cannot silently rewrite the surface. The
+working-tree listing builds rustdoc JSON in Cargo's target and cache
+directories and can access the network when Cargo needs missing dependencies.
+The published comparison is a separate effectful operation: it may reach the
+registry and writes its own selection-keyed published-comparison cache
+directory outside the workspace. The Python gate sets `CARGO_NET_OFFLINE=false`
+for all of its `cargo public-api` children only. An absolute `XDG_CACHE_HOME`
+whose complete published target leaf resolves outside the workspace is used
+when present, otherwise the user's home cache is used, and a relative,
+in-workspace, or symlinked-into-workspace candidate is ignored or refused. If
+neither yields a cache target outside the workspace, the gate reports an
+actionable error and exits `2` rather than handing Cargo an in-workspace build
+root.
+
+Each child runs under a finite wall-clock bound (`CHILD_TIMEOUT_SECONDS`, 900
+seconds by default, overridden by `--timeout`, which must be a positive finite
+number no greater than `MAX_CHILD_TIMEOUT_SECONDS` (86,400 seconds, one day)).
+A larger finite value would overflow the platform wait before any deadline
+could be established, so it is rejected before a child starts. When the bound
+expires or the gate is interrupted, the child's whole process tree is ended
+before the error or interrupt is reported. On POSIX the child starts in a
+process group of its own and that group is signalled. On Windows the child
+starts suspended inside a Job Object created with `KILL_ON_JOB_CLOSE`, joins
+the job before it can run, and is resumed only after the assignment succeeds;
+termination clears breakaway rights, sets a zero active-process limit,
+terminates every member, and waits boundedly for each member and each captured
+pipe reader. A tree, member, or reader that cannot be confirmed gone within the
+deadline is reported as a gate error rather than waited for, and closing a
+captured pipe from the Windows side is avoided while a reader thread may still
+be blocked on it.
+
+A difference from the recording makes the script exit `1` and prints a unified
+diff when every published comparison succeeded; the reported delta against the
+published release does not itself make the script fail. A failed published
+comparison raises the exit to `2` even when the recording also differs, so a
+network, timeout, or cache failure is never reported as an unrecorded API
+decision. A deliberate change is recorded in the same pull request with
+`make update-public-api`; the recording diff is the decision. An addition to
+`rstest_bdd::prelude` must also be noted in `docs/CHANGELOG.md` as a possible
+disambiguation for glob importers. The script exits `2` when it cannot run: bad
+configuration, a mismatched tool version, an empty listing, or a failed listing
+or published comparison. A failed check never writes. Because Make does not
+preserve a recipe's status, `make public-api` exits `2` for either a `1` or a
+`2` from the script; run `scripts/check_public_api.py` directly to tell them
+apart.
+
+The target is deliberately outside `make lint`: it needs a nightly rustdoc JSON
+build, the pinned tool binary, and network access. CI runs it in the hosted
+`lint` job, which also runs `make lint` and the type check. The recording
+contract, exit statuses, and release-time baseline bump are documented in
+[`tools/public-api/README.md`](../tools/public-api/README.md).
+
+The gate's Python modules split by responsibility. `public_api_timeout` owns
+the child's wall-clock bound constants, validation, and the shared `ReapBounds`
+record carrying the grace period, poll interval, monotonic clock, and sleep
+function. `public_api_bounded` runs one fixed child under a finite, positive
+wall-clock bound and ends its process tree on timeout or interruption.
+`public_api_process_start` builds that child's start request and supports an
+optional POSIX pre-exec hook that runs after the new session exists and before
+`exec`. `public_api_windows` owns that tree through a Job Object, with closing
+and drain waits using the same injected clock and sleep, against the kernel32
+bindings in `public_api_win32` and the Win32 constants and ctypes layouts in
+`public_api_win32_types`. `public_api_cache` validates each XDG and home cache
+root and its resolved published target leaf for the published comparison, and
+names the failure when neither is usable or a path cannot be resolved. It takes
+the environment mapping and home directory explicitly; `check_public_api`
+captures them at the CLI edge. `public_api_invocation` builds each fixed
+`cargo public-api` argv and resolves the published target directory through the
+injected cache environment. `public_api_commands` owns the command boundary,
+including the pinned tool-version check and the `CARGO_NET_OFFLINE=false`
+override for every gate child; each `PublicApiInvocation` carries the
+environment captured once at the CLI edge, and `_run` copies that mapping
+rather than the ambient process environment. The listing builds rustdoc JSON in
+Cargo's target and cache directories and can access the network when Cargo
+needs missing dependencies, while the published diff may reach the registry and
+write its separate published cache. `public_api_inputs` obtains the generated
+listing and the published comparison; `build_working_tree_listing` and
+`fetch_published_comparison` are the explicit effectful steps, with
+`fetch_published_comparison` returning a structured comparison or failure.
+`public_api_configuration` validates each TOML document, including explicit
+SemVer 2.0.0 with ASCII digits. `public_api_gate` separates `record_surface`,
+the command that rewrites a recording, from `acquire_and_decide_surface`, which
+acquires the effectful inputs, and from `decide_surface`, the read-only
+decision over those inputs and the recording; it also combines per-surface
+outcomes. `public_api_outcome` holds the exit codes, `GateOutcome`, and the
+structured reports the decisions return. `public_api_report` renders those
+reports into operator messages. `public_api_surface` compares listings and
+parses the published-release diff. `public_api_write` performs the atomic
+recording write, creating its temporary with explicit mode `0o666` so the
+kernel applies the caller's umask without probing or changing process-wide
+state. `cyclopts` is a `python-tools` dependency loaded only when
+`check_public_api` runs as a script, so the in-process tests do not instrument
+it in the coverage measurement.
+
+The gate's tests split by what they need.
+`scripts/tests/test_check_public_api.py` drives the script through `main` in
+process, with `cargo` replaced at the subprocess seam by a fake that records
+the argv and the `CARGO_NET_OFFLINE` value it received, so every exit status,
+message, and written recording is checked on every platform.
+`scripts/tests/test_check_public_api_process.py` keeps the promises that need a
+real child: that the script parses its own command line, that a spawned process
+inherits the environment the gate set, and, against the real gate script, that
+a stalled child and the descendant holding its captured pipes are ended within
+a bounded time and reported, on both POSIX and Windows. Its stand-in is a
+Python program behind a `.cmd` or `sh` launcher, so it runs on every platform.
+`scripts/tests/test_public_api_gate.py` drives recording, checking, and
+combination over replaced input seams, checks that the effectful orchestration
+passes acquired inputs to `decide_surface`, and calls `decide_surface` twice
+with pre-acquired inputs and an unchanged recording to assert that every file
+under the temporary directory is untouched; `public_api_gate_seams.py` supplies
+those shared seam helpers. `scripts/tests/test_public_api_inputs.py` and
+`test_public_api_report.py` cover the structured input failures and their
+rendering, while `test_check_public_api_main.py` covers option resolution and
+stream selection. `scripts/tests/test_public_api_bounded_logic.py` states the
+POSIX termination rules against a recorded operating system and an injected
+clock on every platform, `scripts/tests/test_public_api_bounded_windows.py`
+covers the Windows platform dispatch, injected-clock deadline, reader wait, and
+abandonment rules, and `scripts/tests/test_public_api_win32.py`,
+`test_public_api_windows.py`, and `test_public_api_windows_start.py` drive the
+kernel32 bindings and Job Object lifecycle against stand-ins and an injected
+clock on every platform. `scripts/tests/test_public_api_cache.py` passes the
+cache environment and home directory directly to check the published build
+directory stays outside the workspace, and
+`scripts/tests/test_public_api_cargo_stand_in.py` pins both launcher formats
+and runs the stand-in from a directory holding shell-expansion characters.
+`scripts/tests/test_public_api_bounded.py` proves the POSIX rules against real
+process groups: an interrupted run ends the whole tree, including a descendant
+holding the captured pipes open, and a tree that cannot be confirmed gone is
+reported rather than waited for; a finished run returns its captured output for
+both zero and non-zero statuses.
+`scripts/tests/test_public_api_bounded_supervisor.py` enforces a deadline from
+a separate supervisor process, kills a stalled runner, and cleans up a runner
+whose PID publication fails. The bounded child publishes its process-group id
+from its POSIX `preexec` hook before `exec`, independently of both the program
+and the runner. A child that cannot publish aborts before starting, so no gate
+program runs without a recorded id. If the pre-exec hook itself stalls before
+writing its file, only the forked hook process exists in the unrecorded group;
+with discovery also unavailable, that process cannot be identified, so cleanup
+cannot be guaranteed in that pre-publication window, and no gate program has
+started in it. The runner also records the child's id after spawning it, so a
+child stopped before its program writes a PID, or whose program publication
+fails, still leaves the group reclaimable. If both recorded files are
+unavailable, supervisor cleanup finds the child group from the runner's direct
+children in the process table. If discovery is unavailable or outlives the
+supervisor's grace period, the outer wrapper reads the recorded ids and, when
+the runner is still present, discovers its child groups; it reclaims a started
+child and its descendants using the recorded id when available, or through
+discovery otherwise. `scripts/tests/test_public_api_supervisor_discovery.py`
+covers unavailable, stalled, and slow empty supervisor discovery, including
+unavailable discovery in both the supervisor and the outer wrapper, plus a
+failed pre-exec publication that aborts before the program starts. The
+supervisor test modules are listed in `POSIX_ONLY_MODULES` in
+`scripts/tests/conftest.py`, so they are left uncollected rather than skipped
+where process groups do not exist; a skipped module's lines still count as
+uncovered, which would pull a platform's coverage figure down by the size of
+the module.
+
 ## Staging fixtures for trybuild tests
 
 The `rstest-bdd-harness` crate exposes a `#[doc(hidden)]` module
@@ -2574,10 +2759,19 @@ GitHub-hosted `ubuntu-24.04` job that needs only the config-only classifier, so
 it starts beside `build-test` and not after it, and it carries its own 60-minute
 `timeout-minutes`. Its steps are the checkout, the pinned shared Rust setup
 (which provides `uv` for the Python linters and `mold` for proc-macro linking),
-the shared `install-whitaker` action, `make lint`, and `make typecheck`, with
-the registry and Whitaker caches described in the cache section above. It uses
-no compiler cache: the work is a check-mode build that a hosted runner compiles
-cold, and a hosted run needs no Ubicloud quota.
+the shared `install-whitaker` action, `make lint`, `make typecheck`, an
+"Install cargo-public-api" step, and a "Public API surface" step running
+`make public-api`, with the registry and Whitaker caches described in the cache
+section above. The install step checks the installed version and runs
+`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}"
+--locked`
+only when it differs from the pin; the tool binary installs on stable and the
+invocation selects `PUBLIC_API_TOOLCHAIN`. The "Public API surface" step is the
+one gate in this lane allowed to reach the registry, because it builds the
+working-tree listing and diffs it against the last published release; both
+Cargo invocations can access the network, and the install step may also fetch
+on a cache miss. It uses no compiler cache: the work is a check-mode build that
+a hosted runner compiles cold, and a hosted run needs no Ubicloud quota.
 
 `make typecheck` runs `cargo check` and `ty check` over the Python targets. It
 stays in this job, after the lint, so that its Cargo half can reuse the
@@ -2589,9 +2783,10 @@ The job's check name is `lint`. A config-only pull request skips the job, and
 `lint-config-only` publishes the same name, so the context is always reported.
 `tests/workflow_contracts/lint_job_test.py` holds the arrangement: neither
 target runs in `build-test`, each runs in `lint` as a step's whole command with
-no condition and no tolerated failure, the type check follows the lint, the job
-is hosted and needs only `changes`, and the job and its twin split on the
-classifier under one name. A change to the lint recipe itself stays covered by
+no condition and no tolerated failure, the type check follows the lint, the
+public-API install and surface steps follow them, the job is hosted and needs
+only `changes`, and the job and its twin split on the classifier under one
+name. A change to the lint recipe itself stays covered by
 `build_standard_test.py` and the other Makefile contracts.
 
 ## Published GPUI fixture check (`make check-published-gpui`)
@@ -2793,6 +2988,21 @@ The users-guide reference block is generated from one recorded base URL by
 `make update-users-guide-links`; see the users-guide link validation section
 above.
 
+## Python tooling environment (`make build-python`)
+
+`make build-python` runs `uv sync --python 3.14 --group python-tools`, and
+`make test-workflow-contracts` passes `--python 3.14` to its `uv run` too. Both
+must name the baseline interpreter: `pyproject.toml` sets only a `>=3.14`
+floor, so an unpinned `uv sync` builds `.venv` for the newest release uv
+resolves. A later `uv run --python 3.14` then removes and recreates that
+environment. In the workflow-contract suite, `pylint_gate_test` runs Make
+targets that expand `$(PYLINT)`, whose recipe names Python 3.14. Once that
+recreated `.venv` mid-run, a later test's lazy import from the deleted
+`site-packages` tree raised `ModuleNotFoundError`, and CPython 3.15's traceback
+formatter raised `FileNotFoundError` while reporting it. Pinning both commands
+keeps one environment in step;
+`tests/workflow_contracts/python_baseline_test.py` protects the pins.
+
 ## Python lint gate (Pylint on CPython 3.14)
 
 `make lint` runs the standard Pylint pass over `scripts` and
@@ -2879,9 +3089,22 @@ The helper modules — `workflow_support`, `cache_step_support`,
 `pull_request_reach`, `guard_conditions`, `feature_off_lane`,
 `feature_off_commands`, `feature_off_probes`, `feature_off_shell`,
 `feature_off_fixtures`, `coverage_support`, `coverage_lane_pairs`,
-`runner_label_support`, and `job_name_support` — are private to the directory.
-They are importable only because pytest puts the test directory on `sys.path`,
-and nothing outside `tests/workflow_contracts` imports them.
+`runner_label_support`, `job_name_support`, and `source_build_support` — are
+private to the directory. They are importable only because pytest puts the test
+directory on `sys.path`, and nothing outside `tests/workflow_contracts` imports
+them.
+
+`source_build_support` detects `cargo install` in workflow `run` scripts. It
+scans the YAML-decoded `run` values, falling back to the raw text for a bare
+snippet, joins backslash continuations, skips whole-line comments, and applies
+a conservative line scan rather than a shell parser: any executable line naming
+`cargo` and a standalone `install` word in that order is reported unless the
+normalized line equals the single entry in `SOURCE_BUILD_EXCEPTIONS`. Its
+contract tests are `source_build_support_test`, which pins the workflow shapes
+seen in the repository and the detector's negatives, and
+`source_build_support_properties_test`, which varies spacing, environment
+prefixes, toolchains, global options, shell operators, wrappers, and package
+names around the same commands.
 
 `feature_off_lane` owns the identity, the pull-request guard, and the one
 direct-runner exemption `runner_placement_test` consumes for the blocking
@@ -2955,6 +3178,24 @@ its own contract test, driven over documents written for each form it reads.
   a named context. Contracts that ask whether a step runs for an event, a ref,
   or a matrix leg ask this evaluator rather than searching the guard for a
   phrase, because a substring check accepts a guard with an `||` appended.
+
+### Workflow source-build contract
+
+Workflows install tools from checksum-verified or signed prebuilt binaries.
+`cargo-public-api` publishes no release binaries, so its pinned `--locked`
+install
+(`cargo install cargo-public-api --version "${CARGO_PUBLIC_API_VERSION}" --locked`
+in the hosted `lint` job) is the single exception, recorded in
+`SOURCE_BUILD_EXCEPTIONS` in
+[`source_build_support.py`](../tests/workflow_contracts/source_build_support.py).
+Any other `cargo install` line in any workflow fails
+`runner_placement_test.test_workflows_never_fall_back_to_a_source_build`, and
+`source_build_support_test` pins that the approved line is exempt while a
+changed version, extra arguments, a different toolchain, a wrapper, or an
+environment prefix cannot hide an install. Assignments to
+`CARGO_PUBLIC_API_VERSION` in a `run` script (including `+=`) or a step-level
+`env:` entry are rejected as well. The decision is recorded in
+[ADR-0040](adrs/adr-0040-public-api-surface-gate.md).
 
 ## Mutation-testing workflow contract tests
 
