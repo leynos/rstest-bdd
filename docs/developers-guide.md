@@ -1227,18 +1227,18 @@ child stopped before its program writes a PID, or whose program publication
 fails, still leaves the group reclaimable. If both recorded files are
 unavailable, supervisor cleanup finds the child group from the runner's direct
 children in the process table. If discovery is unavailable or outlives the
-supervisor's grace period, the outer wrapper reads the recorded ids and
-independently discovers and kills the runner's child groups; a started child
-and its descendants are reclaimed whenever the recorded id exists or process
-discovery can identify them.
-`scripts/tests/test_public_api_supervisor_discovery.py` covers unavailable and
-stalled supervisor discovery, including unavailable discovery in both the
-supervisor and the outer wrapper, plus a failed pre-exec publication that
-aborts before the program starts. The supervisor test modules are listed in
-`POSIX_ONLY_MODULES` in `scripts/tests/conftest.py`, so they are left
-uncollected rather than skipped where process groups do not exist; a skipped
-module's lines still count as uncovered, which would pull a platform's coverage
-figure down by the size of the module.
+supervisor's grace period, the outer wrapper reads the recorded ids and, when
+the runner is still present, discovers its child groups; it reclaims a started
+child and its descendants using the recorded id when available, or through
+discovery otherwise. `scripts/tests/test_public_api_supervisor_discovery.py`
+covers unavailable, stalled, and slow empty supervisor discovery, including
+unavailable discovery in both the supervisor and the outer wrapper, plus a
+failed pre-exec publication that aborts before the program starts. The
+supervisor test modules are listed in `POSIX_ONLY_MODULES` in
+`scripts/tests/conftest.py`, so they are left uncollected rather than skipped
+where process groups do not exist; a skipped module's lines still count as
+uncovered, which would pull a platform's coverage figure down by the size of
+the module.
 
 ## Staging fixtures for trybuild tests
 
