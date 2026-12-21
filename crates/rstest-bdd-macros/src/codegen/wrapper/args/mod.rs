@@ -6,8 +6,11 @@
 
 use std::{collections::HashSet, fmt};
 
+use self::classify::harness_extractor::{HarnessRequest, ParamLabel};
+
 pub(crate) mod classify;
 mod extract;
+pub(crate) mod harness_borrow;
 pub use extract::extract_args;
 
 // Re-export `normalize_param_name` for internal use by `classify`. When this
@@ -20,17 +23,35 @@ pub(super) use crate::utils::pattern::normalize_param_name;
 #[cfg(test)]
 pub(super) fn normalize_param_name(name: &str) -> &str { name.strip_prefix('_').unwrap_or(name) }
 
+// Re-export `ungroup_type` for the same test-harness reason: the direct
+// inclusion used by `tests/args.rs` and `tests/args_str_ref.rs` has no
+// `crate::utils` module, so the test build mirrors the helper locally.
+#[cfg(not(test))]
+pub(super) use crate::utils::result_type::ungroup_type;
+
+#[cfg(test)]
+pub(super) fn ungroup_type(ty: &syn::Type) -> &syn::Type {
+    match ty {
+        syn::Type::Paren(paren) => ungroup_type(&paren.elem),
+        syn::Type::Group(group) => ungroup_type(&group.elem),
+        _ => ty,
+    }
+}
+
 /// Everything required to describe a single step-function argument.
 #[derive(Clone, PartialEq)]
 pub enum Arg {
-    /// Represents the internal validation outcome.
+    /// A fixture injection or a harness-context request.
     Fixture {
-        /// Stores the internal `pat` value.
-        pat: syn::Ident,
-        /// Stores the internal `name` value.
+        /// The parameter's diagnostic label.
+        pat: ParamLabel,
+        /// The fixture key the wrapper requests.
         name: syn::Ident,
-        /// Stores the internal `ty` value.
+        /// The type as written (outer extractor lifetime normalized).
         ty: syn::Type,
+        /// The harness-context borrow request, when this parameter asks for
+        /// the reserved context key.
+        harness: Option<HarnessRequest>,
     },
     /// A plain step argument bound to the placeholder it claimed by name.
     Step {
@@ -67,10 +88,14 @@ pub enum Arg {
 /// Borrowed view of an [`Arg::Fixture`], so callers never re-match the variant.
 #[derive(Clone, Copy)]
 pub struct FixtureArg<'a> {
+    /// The parameter's diagnostic label.
+    pub pat: &'a ParamLabel,
     /// Stores the internal `name` value.
     pub name: &'a syn::Ident,
     /// Stores the internal `ty` value.
     pub ty: &'a syn::Type,
+    /// The harness-context borrow request, when present.
+    pub harness: Option<&'a HarnessRequest>,
 }
 
 /// Borrowed view of an [`Arg::Step`], so callers never re-match the variant.
@@ -102,9 +127,20 @@ pub struct DataTableArg<'a> {
 
 impl Arg {
     /// Provides the internal `fn` operation.
-    pub const fn as_fixture(&self) -> Option<FixtureArg<'_>> {
+    /// Borrow this argument as a fixture, when it is one.
+    pub fn as_fixture(&self) -> Option<FixtureArg<'_>> {
         match self {
-            Self::Fixture { name, ty, .. } => Some(FixtureArg { name, ty }),
+            Self::Fixture {
+                pat,
+                name,
+                ty,
+                harness,
+            } => Some(FixtureArg {
+                pat,
+                name,
+                ty,
+                harness: harness.as_ref(),
+            }),
             _ => None,
         }
     }
@@ -148,11 +184,17 @@ impl Arg {
 impl fmt::Debug for Arg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Fixture { pat, name, ty } => f
+            Self::Fixture {
+                pat,
+                name,
+                ty,
+                harness,
+            } => f
                 .debug_struct("Fixture")
                 .field("pat", pat)
                 .field("name", name)
                 .field("ty", ty)
+                .field("harness", &harness.is_some())
                 .finish(),
             Self::Step {
                 pat,

@@ -10,7 +10,13 @@ use std::collections::HashSet;
 
 use quote::ToTokens;
 
-use super::{Arg, ExtractedArgs, extract_flag_attribute, normalize_param_name};
+use super::{
+    Arg,
+    ExtractedArgs,
+    extract_flag_attribute,
+    harness_extractor::{ParamLabel, harness_request_for_type},
+    normalize_param_name,
+};
 
 #[cfg(test)]
 mod prop_tests;
@@ -103,10 +109,12 @@ pub(crate) fn classify_harness_context(
     // identifier; `classify::harness_context::tests` pins that invariant, so
     // `Ident::new` cannot panic here.
     let name = syn::Ident::new(rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE, pat.span());
+    let harness = harness_request_for_type(&ty);
     st.push(Arg::Fixture {
-        pat: pat.clone(),
+        pat: ParamLabel::Named(pat.clone()),
         name,
         ty: ty.clone(),
+        harness: Some(harness),
     });
     Ok(true)
 }

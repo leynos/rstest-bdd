@@ -1,7 +1,6 @@
 """Integration coverage for the opt-in dev-fast Makefile targets."""
 
 import dataclasses as dc
-import ntpath
 import os
 import re
 import shlex
@@ -14,6 +13,12 @@ from pathlib import Path
 
 if typ.TYPE_CHECKING:
     import pytest
+
+from makefile_contract_support import (
+    RecipeShellEnvironment,
+    recipe_shell_environment,
+    shell_safe_executable_reference,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAKEFILE = REPO_ROOT / "Makefile"
@@ -45,94 +50,6 @@ class DevFastInvocation:
     invocation_log: Path
     result: subprocess.CompletedProcess[str]
     real_cargo: str | None
-
-
-@dc.dataclass(frozen=True, slots=True)
-class RecipeShellEnvironment:
-    """The Make executable and shell that evaluate a target recipe."""
-
-    make_executable: str
-    recipe_shell: str
-    cygpath: str | None
-
-
-def make_executable() -> str:
-    """Return the absolute Make executable used by integration tests."""
-    executable = shutil.which("make")
-    assert executable is not None, "make executable should be available"
-    return executable
-
-
-def recipe_shell_environment() -> RecipeShellEnvironment:
-    """Discover the shell that the selected Make uses for its recipes."""
-    executable = make_executable()
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - the local Make executable is trusted.
-        [executable, "--no-print-directory", "-f", "-", "print-recipe-shell"],
-        cwd=REPO_ROOT,
-        input='print-recipe-shell:\n\t@printf "%s\\n" "$(SHELL)"\n',
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
-    return RecipeShellEnvironment(
-        make_executable=executable,
-        recipe_shell=result.stdout.strip(),
-        cygpath=shutil.which("cygpath"),
-    )
-
-
-def is_posix_hosted_windows_shell(environment: RecipeShellEnvironment) -> bool:
-    """Return whether MinGW/MSYS Make delegates recipes to a POSIX shell."""
-    return environment.make_executable.lower().endswith(
-        ".exe"
-    ) and environment.recipe_shell.startswith("/")
-
-
-def is_native_windows_path(path: str) -> bool:
-    """Return whether *path* uses a drive-qualified Windows path syntax."""
-    drive, _ = ntpath.splitdrive(path)
-    return bool(drive)
-
-
-def cygpath_unix(path: str, cygpath: str) -> str:
-    """Convert a Windows path to the active POSIX shell namespace."""
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - cygpath comes from the active shell environment.
-        [cygpath, "--unix", path],
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
-    converted = result.stdout.strip()
-    assert converted, "cygpath should return a POSIX path"
-    return converted
-
-
-def msys_unix_path(path: str) -> str:
-    """Map a drive-qualified Windows path to MSYS/MinGW's `/drive` namespace."""
-    drive, tail = ntpath.splitdrive(path)
-    assert drive, f"expected a drive-qualified Windows path, got {path!r}"
-    unix_tail = tail.replace("\\", "/").lstrip("/")
-    return f"/{drive[0].lower()}/{unix_tail}"
-
-
-def shell_safe_executable_reference(
-    path: Path | str,
-    environment: RecipeShellEnvironment,
-) -> str:
-    """Return the unquoted executable reference understood by Make's shell."""
-    native_path = str(path)
-    if not (
-        is_posix_hosted_windows_shell(environment)
-        and is_native_windows_path(native_path)
-    ):
-        return native_path
-    if environment.cygpath is not None:
-        return cygpath_unix(native_path, environment.cygpath)
-    return msys_unix_path(native_path)
 
 
 def shell_safe_command_word(reference: str) -> str:
