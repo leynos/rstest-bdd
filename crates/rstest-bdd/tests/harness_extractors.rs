@@ -207,6 +207,22 @@ fn missing_harness_reports_the_written_extractor_type() {
     }
 }
 
+/// A static string fixture for the grouped unsized referent step.
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn static_label() -> &'static str { "static label" }
+
+macro_rules! forwarded_unsized_referent_step {
+    ($referent:ty) => {
+        #[then("a macro-forwarded unsized fixture referent is read")]
+        fn forwarded_unsized_referent(#[from(static_label)] label: &'static $referent) {
+            assert_eq!(label, "static label");
+        }
+    };
+}
+
+forwarded_unsized_referent_step!(str);
+
 #[test]
 fn macro_forwarded_marker_references_borrow_the_context() {
     let owned = StepContext::owned_cell(CountingContext::default());
@@ -261,4 +277,15 @@ fn pre_validation_reports_the_written_extractor_type() {
         "pre-validation should report the written type, got {}",
         requirement.ty
     );
+}
+
+#[test]
+fn macro_forwarded_unsized_referent_step_reads_the_static_label_fixture() {
+    let label: &'static str = "static label";
+    let mut ctx = StepContext::default();
+    ctx.insert("static_label", &label);
+    let pattern = "a macro-forwarded unsized fixture referent is read";
+    let _ = assert_step_ok!(step(StepKeyword::Then, pattern)(
+        &mut ctx, pattern, None, None
+    ));
 }

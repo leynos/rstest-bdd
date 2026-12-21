@@ -233,7 +233,7 @@ fn generate_registration_code(
 /// which points authors at their own parameter. Every other spelling keeps the
 /// existing behaviour: a sized reference reports its referent, and anything
 /// else reports the type as written.
-fn effective_fixture_type(fixture: FixtureArg<'_>) -> &syn::Type {
+pub(super) fn effective_fixture_type(fixture: FixtureArg<'_>) -> &syn::Type {
     if matches!(
         fixture.harness.map(|request| &request.form),
         Some(HarnessForm::Extractor { .. })

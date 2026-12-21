@@ -10,13 +10,14 @@ use std::collections::HashSet;
 
 use proc_macro2::TokenStream;
 use quote::ToTokens;
+use rstest::rstest;
 use serial_test::serial;
 use syn::parse_quote;
 
 use super::{
     WrapperConfig,
-    args::{ExtractedArgs, extract_args},
-    emit::reset_wrapper_counter_for_tests,
+    args::{ExtractedArgs, FixtureArg, classify::harness_extractor::ParamLabel, extract_args},
+    emit::{effective_fixture_type, reset_wrapper_counter_for_tests},
     generate_wrapper_code,
 };
 use crate::{StepKeyword, return_classifier::StepReturnStrategy};
@@ -127,5 +128,50 @@ fn extractor_guard_matches_the_marker_except_for_the_error_type() {
     assert!(
         extractor.contains("HarnessView"),
         "the extractor constructs its view through the sealed trait: {extractor}"
+    );
+}
+
+#[rstest]
+#[case::parenthesized(true)]
+#[case::macro_forwarded(false)]
+fn effective_fixture_type_reports_full_reference_for_grouped_unsized_referent(
+    #[case] use_paren: bool,
+) {
+    let referent: syn::Type = parse_quote!(str);
+    let wrapped_referent = if use_paren {
+        syn::Type::Paren(syn::TypeParen {
+            attrs: Vec::new(),
+            paren_token: syn::token::Paren::default(),
+            elem: Box::new(referent),
+        })
+    } else {
+        syn::Type::Group(syn::TypeGroup {
+            attrs: Vec::new(),
+            group_token: syn::token::Group::default(),
+            elem: Box::new(referent),
+        })
+    };
+    let ty = syn::Type::Reference(syn::TypeReference {
+        attrs: Vec::new(),
+        and_token: syn::token::And::default(),
+        lifetime: Some(parse_quote!('static)),
+        mutability: None,
+        elem: Box::new(wrapped_referent),
+    });
+    let pat = ParamLabel::Named(parse_quote!(text));
+    let name: syn::Ident = parse_quote!(text);
+    let fixture = FixtureArg {
+        pat: &pat,
+        name: &name,
+        ty: &ty,
+        harness: None,
+    };
+
+    let effective = effective_fixture_type(fixture);
+
+    assert!(
+        matches!(effective, syn::Type::Reference(_)),
+        "a grouped unsized referent should report its full reference type, got {}",
+        quote::quote!(#effective)
     );
 }
