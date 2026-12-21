@@ -994,6 +994,18 @@ Budgets, with the survey that justifies them in `Context and orientation`
     specs and documentation, and refreshed `tools/public-api/rstest-bdd.api`
     for `Harness`/`HarnessMut` with `make update-public-api` (D43). Target-only
     paths are byte-identical to `main`; gate evidence is recorded in Outcomes.
+  - [x] (2026-12-21) Repaired the three findings from CodeRabbit's formal
+    review of `ebb77d6cc`. `is_unsized_reference_target` in both
+    `arguments/fixtures.rs` and `emit/mod.rs` now ungroups its referent, so a
+    parenthesized or macro-forwarded `str` referent takes the unsized
+    declaration path and reports the full reference type. The bridge checker
+    now refuses multiple or conditionally compiled `first_harness_conflict`
+    definitions and requires the verified contract attribute on the single
+    unconditional definition; the declaration parser matches nested braces so
+    a record variant's closing brace no longer truncates the compared body.
+    Regressions cover grouped `str` declarations and requirement reports,
+    disabled and conditional kernel definitions, and record-variant tail drift.
+    Gate evidence is recorded in Outcomes.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -2201,6 +2213,78 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   ceiling. Hosted CI, Proofs, and CodeScene run on the published head; full
   trybuild and `make test` remain hosted. The Markdown gates rerun over this
   record.
+- Gates after the seventh rebase (2026-12-20): on the rebased code revision
+  `6a8f5028e8c2307f2ed0e0bbfd5353165ac64335` (tree
+  `aab2381616c93a4f20b495f081677ea4c0996b47`) and target
+  `f3d55393cae7e77df07d3b67434dcb64a8ce5a26`, `make public-api` passed with all
+  three recorded surfaces matching (`rstest-bdd` 4206 items,
+  `rstest-bdd-harness` 1168, `rstest-bdd-patterns` 389) and their published
+  0.6.0 comparisons completing (`/tmp/pr886-20261220-public-api.out`).
+  `make typecheck` passed (`cargo check` finished in 10m34s and `ty check`
+  reported `All checks passed!`; `/tmp/pr886-20261220-typecheck.out`).
+  `make check-fmt` passed (`/tmp/pr886-20261220-check-fmt2.out`). The combined
+  `make lint` invocation finished Clippy in 20m58s and was stopped by the
+  background time limit during rustdoc; its remaining stages then passed
+  individually: `cargo doc` in 17.78s (`/tmp/pr886-20261220-lint-doc.out`),
+  Whitaker in 13m49s (`/tmp/pr886-20261220-lint-whitaker.out`),
+  `make lint-python` with 100% interrogate coverage, Ruff, both pylint runs at
+  10.00/10, and ambrleaks (`/tmp/pr886-20261220-lint-python.out`), and all
+  eight repository script checks (`/tmp/pr886-20261220-lint-scripts.out`).
+  `make test DEEP_QUEUE_PREPARE=1` passed its seven preparation tests and 4026
+  of the 4030 runnable workspace tests before the two-hour background limit
+  stopped it during `tokio_macro_fixtures_compile`; the targeted nextest run
+  for the two affected binaries passed all nine selected tests, including the
+  four untouched ones (`tokio_macro_fixtures_compile`,
+  `tokio_snapshots_encode_attribute_boundaries`,
+  `find_feature_files_requires_result_handling`, and
+  `preparation::preparation_queues_each_mode_on_its_own`), so all 4030 runnable
+  workspace tests passed with 22 ignored (`/tmp/pr886-20261220-test.out`,
+  `/tmp/pr886-20261220-test-remaining.out`). Workspace doctests passed
+  (`/tmp/pr886-20261220-test-doc.out`); the `--no-default-features` preparation
+  and nextest leg passed 1248 tests with 11 skipped
+  (`/tmp/pr886-20261220-test-nodefault.out`); `make check-fixture-lockfiles`
+  reported all nine fixture lockfiles up to date; and `pytest scripts/tests`
+  passed 1030 tests in 123.05s (`/tmp/pr886-20261220-test-tail.out`).
+  `make nixie` validated every diagram, `make test-workflow-contracts` passed
+  562 tests in 99.81s, `make verus` reported 43 verified with 0 errors,
+  `make verus-negative` matched N0-N5, `make verus-trust-audit` reported zero
+  trusted items, and `cs delta f3d55393c 6a8f5028e --error-on-warnings` exited 0
+  (`/tmp/pr886-20261220-aux.out`, `/tmp/pr886-20261220-cs-delta.out`). The
+  code budget recount against the new target is unchanged at 89 code files and
+  9,337 net code lines. The Markdown gates were rerun over this record; hosted
+  CI, Proofs, and CodeScene run on the published head.
+
+- Gates after the formal-review finding repair (2026-12-21): `make check-fmt`,
+  `make markdownlint` (0 errors), `make -B spelling`, `make lint-python` (Ruff,
+  Pylint at 10.00/10, df12 lints, ambrleaks, and interrogate at 100%),
+  `ruff format --check`, `ruff check`, the 21-test bridge pytest suite, and
+  `python3 scripts/check_verus_kernel_bridge.py --repo-root .` passed on the
+  repair tree (`/tmp/pr886-20261221-check-fmt2.out`,
+  `/tmp/pr886-20261221-markdownlint.out`, `/tmp/pr886-20261221-spelling2.out`,
+  `/tmp/pr886-20261221-lint-python2.out`). The `rstest-bdd-macros` library
+  suite passed 985 tests (including the new grouped unsized referent cases);
+  the behavioural `harness_extractors` (21 tests), `concurrent_mut_fixtures` (3
+  tests), and `underscore_fixture` (with the macro-forwarded `&'static str`
+  step) binaries passed;
+  `cargo clippy -p rstest-bdd-macros --all-targets --all-features --
+  -D warnings`
+  and `cargo clippy -p rstest-bdd --tests --all-features -- -D warnings`
+  passed; the `harness_extractors_pass.rs` compile-pass fixture was updated to
+  cover the grouped unsized referent and is run by hosted trybuild.
+- CodeScene follow-up after the formal-review finding repair: on 2026-12-21,
+  the local delta raised `_require_kernel_contract` cyclomatic complexity and
+  module mean complexity in `scripts/check_verus_kernel_bridge.py`, plus a
+  string-heavy-arguments finding in `arguments/tests/fixture_declarations.rs`.
+  Splitting the contract check into `_first_harness_conflict_attributes` and
+  `_require_contract_attributes`, moving the attached-attribute scanner to
+  `scripts/verus_kernel_bridge_declarations.py` (also keeping the bridge script
+  under Pylint's 400-line limit), and replacing the string case descriptors in
+  the `is_str_reference_*` tests with token diagnostics clears them:
+  `ruff format --check`, `ruff check`, `make lint-python`, the 21 bridge tests,
+  the bridge script, the 985-test macros library suite, and
+  `cs delta f3d55393c --error-on-warnings` pass on the repaired tree. Hosted
+  CI, Proofs, and CodeScene run on the published head; full trybuild and
+  `make test` remain hosted.
 
 ### Mutation evidence
 
@@ -4283,6 +4367,25 @@ Sources were read, not built, from shallow clones under `/tmp/prover-research/`
   `ToTokens` ordering above. After the row was re-anchored, a second run of the
   fourth mutant, against the rebased tree's 707-test baseline, caught it. The
   equivalence reasons above are recorded in the Outcomes section.
+
+### Rebase reconciliation on 2026-12-20
+
+`main` advanced from `46871ca852ace96cba0c44a8a94bfcfb26caf76d` to
+`f3d55393cae7e77df07d3b67434dcb64a8ce5a26`, adding the recorded public-API
+surface gate (#952/#1084) and reserving ADR-0040 for it. The 75 linear branch
+commits were replayed onto that target with `zdiff3` and the command-scoped
+built-in text merge override; recovery refs are retained under
+`refs/recovery/rebase-886-20261220/`. `docs/contents.md` conflicted at replayed
+commits `758b2afaf` and `77b3ab8b3` where both sides added an ADR, and
+`pyproject.toml` and `uv.lock` conflicted at `a51ad1611` where both sides added
+`cyclopts`; main's `cyclopts>=4.25.3,<5` requirement and lockfile were kept.
+After the replay the branch ADR was renumbered to ADR-0041, every branch
+reference was updated, and `make update-public-api` added 202 lines for
+`Harness` and `HarnessMut` to `tools/public-api/rstest-bdd.api`; the other two
+recordings were unchanged. Of the 69 paths changed only on the target, 68 are
+byte-identical to `main` and the remaining one is that intentional recording
+update. The code budget against the new target is unchanged at 89 code files
+and 9,337 net code lines. Gate evidence is in Outcomes.
 
 ## Interfaces and dependencies
 
