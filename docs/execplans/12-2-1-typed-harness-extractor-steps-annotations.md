@@ -1005,7 +1005,13 @@ Budgets, with the survey that justifies them in `Context and orientation`
     a record variant's closing brace no longer truncates the compared body.
     Regressions cover grouped `str` declarations and requirement reports,
     disabled and conditional kernel definitions, and record-variant tail drift.
-    Gate evidence is recorded in Outcomes.
+    The completeness assessment `EP886-C-2026-12-21-a` then found the changed
+    code-file count had reached 91 against the plan's 90-file tolerance because
+    the new tests touched `emit/tests.rs` and `underscore_fixture.rs`. The
+    emit regression joined the already-changed
+    `extractor_snapshot_tests.rs` and the runtime macro-forwarded `str` step
+    joined `harness_extractors.rs`, restoring 89 code files without dropping
+    coverage. Gate evidence is recorded in Outcomes.
 
 - Observation (2026-12-14): a snapshot pinning generated code goes stale when
   the target moves underneath it. Replaying the branch onto a `main` that had
@@ -2254,6 +2260,22 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   9,337 net code lines. The Markdown gates were rerun over this record; hosted
   CI, Proofs, and CodeScene run on the published head.
 
+- Completeness-assessment follow-up after the formal-review repair
+  (2026-12-21): `EP886-C-2026-12-21-a` on `15fc9445b` found no correctness
+  defect but escalated the changed-code count at 91 files against the 90-file
+  tolerance. The emit requirement-report regression moved into
+  `crates/rstest-bdd-macros/src/codegen/wrapper/extractor_snapshot_tests.rs`
+  and the runtime macro-forwarded `&'static str` step moved into
+  `crates/rstest-bdd/tests/harness_extractors.rs`; `emit/tests.rs` and
+  `underscore_fixture.rs` reverted to their base content, leaving 89 changed
+  code files and 9,616 net code lines against `f3d55393c`. Re-run gates on the
+  consolidated tree passed: `make check-fmt`
+  (`/tmp/pr886-20261221-check-fmt4.out`), `make markdownlint` (0 errors;
+  `/tmp/pr886-20261221-markdownlint.out`), `make -B spelling`, the
+  `rstest-bdd-macros` library suite (985 tests), the behavioural
+  `harness_extractors` (22 tests) and `concurrent_mut_fixtures` (3 tests)
+  binaries, targeted Clippy for `rstest-bdd-macros` and `rstest-bdd`, and
+  `cs delta f3d55393c --error-on-warnings` (exit 0).
 - Gates after the formal-review finding repair (2026-12-21): `make check-fmt`,
   `make markdownlint` (0 errors), `make -B spelling`, `make lint-python` (Ruff,
   Pylint at 10.00/10, df12 lints, ambrleaks, and interrogate at 100%),
@@ -2263,9 +2285,8 @@ once is now a compile error, decided by a pure kernel proved in Verus.
   `/tmp/pr886-20261221-markdownlint.out`, `/tmp/pr886-20261221-spelling2.out`,
   `/tmp/pr886-20261221-lint-python2.out`). The `rstest-bdd-macros` library
   suite passed 985 tests (including the new grouped unsized referent cases);
-  the behavioural `harness_extractors` (21 tests), `concurrent_mut_fixtures` (3
-  tests), and `underscore_fixture` (with the macro-forwarded `&'static str`
-  step) binaries passed;
+  the behavioural `harness_extractors` (22 tests, including the macro-forwarded
+  `&'static str` step) and `concurrent_mut_fixtures` (3 tests) binaries passed;
   `cargo clippy -p rstest-bdd-macros --all-targets --all-features --
   -D warnings`
   and `cargo clippy -p rstest-bdd --tests --all-features -- -D warnings`
