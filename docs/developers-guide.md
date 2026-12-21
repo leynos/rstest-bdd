@@ -4467,11 +4467,13 @@ their recorded types.
 
 The kernel file is the verified unit. `verus/harness_borrow/main.rs` imports it
 with `#[path]`, and `scripts/check_verus_kernel_bridge.py` (run by `make lint`)
-checks that the import names the production kernel, that the function carries
-its `verus_spec` contract attribute, and that the two `cfg(verus_keep_ghost)`
-type declarations agree. The bridge check does not run Verus; use `make verus`
-to validate the proofs. Any change to `HarnessAccess`, `BorrowConflict`, or the
-kernel contract must keep both green.
+checks that the import names the production kernel, that the single
+unconditional `first_harness_conflict` definition carries its `verus_spec`
+contract attribute (a duplicate or conditionally compiled definition is
+refused), and that the two `cfg(verus_keep_ghost)` type declarations agree. The
+bridge check does not run Verus; use `make verus` to validate the proofs. Any
+change to `HarnessAccess`, `BorrowConflict`, or the kernel contract must keep
+both green.
 
 The `ui_lints` lane carries both a positive and a negative control. The
 positive fixture,

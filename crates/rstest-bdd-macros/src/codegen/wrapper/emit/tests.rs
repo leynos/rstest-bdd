@@ -1,10 +1,62 @@
 //! Tests for wrapper code generation helpers.
 
 use rstest::rstest;
-use syn::parse_str;
+use syn::{parse_quote, parse_str};
 
-use super::identifiers::{WrapperIdents, generate_wrapper_identifiers};
-use crate::utils::ident::sanitize_ident;
+use super::{
+    FixtureArg,
+    effective_fixture_type,
+    identifiers::{WrapperIdents, generate_wrapper_identifiers},
+};
+use crate::{
+    codegen::wrapper::args::classify::harness_extractor::ParamLabel,
+    utils::ident::sanitize_ident,
+};
+
+#[rstest]
+#[case::parenthesized(true)]
+#[case::macro_forwarded(false)]
+fn effective_fixture_type_reports_full_reference_for_grouped_unsized_referent(
+    #[case] use_paren: bool,
+) {
+    let referent: syn::Type = parse_quote!(str);
+    let wrapped_referent = if use_paren {
+        syn::Type::Paren(syn::TypeParen {
+            attrs: Vec::new(),
+            paren_token: syn::token::Paren::default(),
+            elem: Box::new(referent),
+        })
+    } else {
+        syn::Type::Group(syn::TypeGroup {
+            attrs: Vec::new(),
+            group_token: syn::token::Group::default(),
+            elem: Box::new(referent),
+        })
+    };
+    let ty = syn::Type::Reference(syn::TypeReference {
+        attrs: Vec::new(),
+        and_token: syn::token::And::default(),
+        lifetime: Some(parse_quote!('static)),
+        mutability: None,
+        elem: Box::new(wrapped_referent),
+    });
+    let pat = ParamLabel::Named(parse_quote!(text));
+    let name: syn::Ident = parse_quote!(text);
+    let fixture = FixtureArg {
+        pat: &pat,
+        name: &name,
+        ty: &ty,
+        harness: None,
+    };
+
+    let effective = effective_fixture_type(fixture);
+
+    assert!(
+        matches!(effective, syn::Type::Reference(_)),
+        "a grouped unsized referent should report its full reference type, got {}",
+        quote::quote!(#effective)
+    );
+}
 
 /// Identifiers `generate_wrapper_identifiers` is expected to derive.
 #[derive(Clone, Copy)]

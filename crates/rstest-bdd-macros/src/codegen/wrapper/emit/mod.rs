@@ -250,6 +250,7 @@ fn effective_fixture_type(fixture: FixtureArg<'_>) -> &syn::Type {
 
 /// Provides the internal `is_unsized_reference_target` operation.
 fn is_unsized_reference_target(ty: &syn::Type) -> bool {
+    let ty = ungroup_type(ty);
     matches!(
         ty,
         syn::Type::Slice(_) | syn::Type::TraitObject(_) | syn::Type::ImplTrait(_)

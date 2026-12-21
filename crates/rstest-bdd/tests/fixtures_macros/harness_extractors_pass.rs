@@ -41,6 +41,22 @@ impl UiWorld {
 #[fixture]
 fn ui() -> UiWorld { UiWorld::default() }
 
+/// A static string fixture for the grouped unsized referent step.
+#[rstest_bdd_test_macros::allow_fixture_expansion_lints]
+#[fixture]
+fn static_label() -> &'static str { "static label" }
+
+macro_rules! forwarded_unsized_fixture_step {
+    ($referent:ty) => {
+        #[when("a macro-forwarded unsized fixture referent is read")]
+        fn forwarded_unsized_fixture(#[from(static_label)] label: &'static $referent) {
+            let _ = label;
+        }
+    };
+}
+
+forwarded_unsized_fixture_step!(str);
+
 /// A harness adapter supplying a fresh [`World`].
 #[derive(Default)]
 pub struct LocalHarness;

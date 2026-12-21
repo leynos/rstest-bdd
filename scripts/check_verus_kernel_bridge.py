@@ -40,6 +40,7 @@ from cyclopts import App, Parameter
 from verus_kernel_bridge_declarations import (
     BridgeError,
     DeclarationSet,
+    attached_attributes,
     brace_depths,
     check_declaration_pair,
     parse_declarations,
@@ -68,7 +69,7 @@ def _kernel_declaration_path(
     BridgeError
         Raised when the declaration is conditional or not top-level.
     """
-    attributes = _attached_attributes(active[: declaration.start()])
+    attributes = attached_attributes(active[: declaration.start()])
     if any(
         re.match(r"#\[\s*cfg(?:_attr)?\s*\(", attribute) for attribute in attributes
     ):
@@ -216,58 +217,6 @@ _EXPECTED_CONTRACT_BODY = re.compile(
 )
 
 
-def _matching_open_bracket(text: str, close_index: int) -> int:
-    """Return the index of the `[` matching the `]` at `close_index`, or -1."""
-    depth = 0
-    for index in range(close_index, -1, -1):
-        match text[index]:
-            case "]":
-                depth += 1
-            case "[":
-                depth -= 1
-                if depth == 0:
-                    return index
-    return -1
-
-
-def _attached_attributes(prefix: str) -> list[str]:
-    """
-    Return every attribute block directly attached to the following item.
-
-    Scanning backwards from `prefix` collects consecutive attribute blocks
-    separated only by whitespace, so an attribute on an earlier item is never
-    mistaken for one on the item.
-
-    Returns
-    -------
-    list[str]
-        Attached attribute blocks in source order.
-    """
-    attributes: list[str] = []
-    end = len(prefix.rstrip())
-    while end > 0 and prefix[end - 1] == "]":
-        open_bracket = _matching_open_bracket(prefix, end - 1)
-        if open_bracket <= 0 or prefix[open_bracket - 1] != "#":
-            break
-        attributes.append(prefix[open_bracket - 1 : end])
-        end = len(prefix[: open_bracket - 1].rstrip())
-    attributes.reverse()
-    return attributes
-
-
-def _attached_attribute(prefix: str) -> str:
-    """
-    Return the attribute block separated from the following item by whitespace.
-
-    Returns
-    -------
-    str
-        The nearest attribute block, or an empty string when none is attached.
-    """
-    attributes = _attached_attributes(prefix)
-    return attributes[-1] if attributes else ""
-
-
 def _is_contract_attribute(attribute: str) -> bool:
     """Return whether `attribute` applies the exact verified postcondition."""
     match = _CONTRACT_ATTRIBUTE.fullmatch(attribute)
@@ -275,6 +224,75 @@ def _is_contract_attribute(attribute: str) -> bool:
         match is not None
         and _EXPECTED_CONTRACT_BODY.fullmatch(match.group("body")) is not None
     )
+
+
+def _is_conditional_attribute(attribute: str) -> bool:
+    """Return whether `attribute` gates the item on configuration."""
+    return re.match(
+        r"#\[\s*cfg(?:_attr)?\s*\(", attribute
+    ) is not None and not _is_contract_attribute(attribute)
+
+
+def _first_harness_conflict_attributes(active: str) -> list[str]:
+    """
+    Return the attributes attached to the one `first_harness_conflict` definition.
+
+    Parameters
+    ----------
+    active : str
+        Comment-free kernel text.
+
+    Returns
+    -------
+    list[str]
+        Attribute blocks attached directly to the definition.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the function is absent or defined more than once.
+    """
+    matches = list(re.finditer(r"\bpub\s+fn\s+first_harness_conflict\b", active))
+    if not matches:
+        msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
+        raise BridgeError(msg)
+    if len(matches) > 1:
+        msg = f"{KERNEL_PATH} defines first_harness_conflict more than once"
+        raise BridgeError(msg)
+    return attached_attributes(active[: matches[0].start()])
+
+
+def _require_contract_attributes(attributes: list[str]) -> None:
+    """
+    Check that `first_harness_conflict` carries its contract unconditionally.
+
+    Parameters
+    ----------
+    attributes : list[str]
+        Attribute blocks attached directly to the definition.
+
+    Raises
+    ------
+    BridgeError
+        Raised when the verified contract is absent or the definition is
+        conditionally compiled.
+    """
+    has_contract = any(_is_contract_attribute(attribute) for attribute in attributes)
+    if not has_contract:
+        msg = (
+            f"{KERNEL_PATH} does not attach the verified kernel contract "
+            "(verus_spec) to first_harness_conflict"
+        )
+        raise BridgeError(msg)
+    is_conditional = any(
+        _is_conditional_attribute(attribute) for attribute in attributes
+    )
+    if is_conditional:
+        msg = (
+            f"{KERNEL_PATH} conditionally compiles first_harness_conflict; "
+            "the proof contract must attach to the unconditional definition"
+        )
+        raise BridgeError(msg)
 
 
 def _require_kernel_contract(text: str) -> None:
@@ -285,30 +303,17 @@ def _require_kernel_contract(text: str) -> None:
     attribute attached directly to `first_harness_conflict`. An occurrence in a
     comment, on an intervening item, or behind a predicate such as `any()`
     that never enables it is not evidence that Verus checks the
-    postcondition.
+    postcondition. A conditionally compiled definition is refused because the
+    proof build cannot tell which definition it verifies.
 
     Parameters
     ----------
     text : str
         The imported kernel file's text.
-
-    Raises
-    ------
-    BridgeError
-        Raised when the function or its attached contract attribute is absent.
     """
     active = strip_comments(text)
-    match = re.search(r"\bpub\s+fn\s+first_harness_conflict\b", active)
-    if match is None:
-        msg = f"{KERNEL_PATH} does not declare first_harness_conflict"
-        raise BridgeError(msg)
-    attribute = _attached_attribute(active[: match.start()])
-    if not _is_contract_attribute(attribute):
-        msg = (
-            f"{KERNEL_PATH} does not attach the verified kernel contract "
-            "(verus_spec) to first_harness_conflict"
-        )
-        raise BridgeError(msg)
+    attributes = _first_harness_conflict_attributes(active)
+    _require_contract_attributes(attributes)
 
 
 def check_bridge(root: Path) -> None:

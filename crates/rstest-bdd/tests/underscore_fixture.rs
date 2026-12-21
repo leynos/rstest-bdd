@@ -51,6 +51,17 @@ fn explicit_from_keeps_underscore_fixture_key(#[from(_world)] fixture_name: &'st
     assert_eq!(fixture_name, "explicit _world fixture");
 }
 
+macro_rules! forwarded_unsized_referent_step {
+    ($referent:ty) => {
+        #[then("the forwarded unsized referent step reads the underscore fixture")]
+        fn forwarded_unsized_referent(#[from(_world)] fixture_name: &'static $referent) {
+            assert_eq!(fixture_name, "explicit _world fixture");
+        }
+    };
+}
+
+forwarded_unsized_referent_step!(str);
+
 #[scenario(path = "tests/features/underscore_fixture.feature")]
 fn implicit_underscore_fixture_keys_are_normalized(
     _world: StreamingState,

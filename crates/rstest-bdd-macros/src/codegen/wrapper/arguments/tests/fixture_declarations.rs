@@ -126,6 +126,55 @@ fn gen_fixture_decls_unwraps_grouped_reference_fixtures(
     );
 }
 
+#[rstest]
+#[case::parenthesized(true)]
+#[case::macro_forwarded(false)]
+fn gen_fixture_decls_treats_grouped_unsized_referents_as_unsized(#[case] use_paren: bool) {
+    let referent: syn::Type = parse_quote!(str);
+    let wrapped_referent = if use_paren {
+        syn::Type::Paren(syn::TypeParen {
+            attrs: Vec::new(),
+            paren_token: syn::token::Paren::default(),
+            elem: Box::new(referent),
+        })
+    } else {
+        syn::Type::Group(syn::TypeGroup {
+            attrs: Vec::new(),
+            group_token: syn::token::Group::default(),
+            elem: Box::new(referent),
+        })
+    };
+    let reference = syn::Type::Reference(syn::TypeReference {
+        attrs: Vec::new(),
+        and_token: syn::token::And::default(),
+        lifetime: Some(parse_quote!('static)),
+        mutability: None,
+        elem: Box::new(wrapped_referent),
+    });
+    let fixture = Arg::Fixture {
+        pat: ParamLabel::Named(parse_quote!(str_fixture)),
+        name: parse_quote!(str_fixture),
+        ty: reference,
+        harness: None,
+    };
+    let fixture_refs = [&fixture];
+    let bindings = build_bindings(1);
+    let bound_fixtures = bind_fixture_args(&fixture_refs, &bindings);
+    let ident: syn::Ident = parse_quote!(step_fn);
+    let ctx_ident = format_ident!("__rstest_bdd_ctx");
+
+    let tokens = gen_fixture_decls(&bound_fixtures, &ident, &ctx_ident);
+    let [declaration] = tokens.as_slice() else {
+        panic!("expected one grouped str declaration");
+    };
+    assert_decl(
+        declaration,
+        "grouped str fixture",
+        &["borrow_ref", "value"],
+        &["FixtureRef", "clone"],
+    );
+}
+
 /// Assert a generated fixture declaration contains and omits the given fragments.
 fn assert_decl(
     declaration: &proc_macro2::TokenStream,
@@ -165,19 +214,27 @@ fn step_error_tokens_embed_variant_and_message() {
 }
 
 #[rstest]
-#[case(parse_quote!(&str), "&str")]
-#[case(parse_quote!(&'a str), "&'a str")]
-#[case(parse_quote!(&'static str), "&'static str")]
-fn is_str_reference_detects_borrowed_str(#[case] ty: syn::Type, #[case] description: &str) {
-    assert!(is_str_reference(&ty), "{description} should be detected");
+#[case(parse_quote!(&str))]
+#[case(parse_quote!(&'a str))]
+#[case(parse_quote!(&'static str))]
+fn is_str_reference_detects_borrowed_str(#[case] ty: syn::Type) {
+    assert!(
+        is_str_reference(&ty),
+        "expected str reference {} to be detected",
+        quote::quote!(#ty)
+    );
 }
 
 #[rstest]
-#[case(parse_quote!(String), "String should not be detected as &str")]
-#[case(parse_quote!(&String), "&String should not be detected as &str")]
-#[case(parse_quote!(&mut str), "&mut str should not be supported")]
-#[case(parse_quote!(&u8), "&u8 should not be detected as &str")]
-#[case(parse_quote!(&[u8]), "&[u8] should not be detected as &str")]
-fn is_str_reference_rejects_non_str_references(#[case] ty: syn::Type, #[case] reason: &str) {
-    assert!(!is_str_reference(&ty), "{reason}");
+#[case(parse_quote!(String))]
+#[case(parse_quote!(&String))]
+#[case(parse_quote!(&mut str))]
+#[case(parse_quote!(&u8))]
+#[case(parse_quote!(&[u8]))]
+fn is_str_reference_rejects_non_str_references(#[case] ty: syn::Type) {
+    assert!(
+        !is_str_reference(&ty),
+        "expected non-str-reference {} to be rejected",
+        quote::quote!(#ty)
+    );
 }

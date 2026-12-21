@@ -7,3 +7,4 @@ Feature: Underscore fixture support
     When the underscore-prefixed streaming world is changed
     Then the mutable underscore fixture change is visible
     And explicit from keeps the underscore-prefixed fixture key
+    And the forwarded unsized referent step reads the underscore fixture

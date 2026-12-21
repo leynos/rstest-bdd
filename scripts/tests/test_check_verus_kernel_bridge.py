@@ -327,3 +327,57 @@ def test_contract_on_an_intervening_function_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(BridgeError, match="verified kernel contract"):
         check_bridge(tmp_path)
+
+
+def test_disabled_contracted_definition_is_refused(tmp_path: Path) -> None:
+    """A contracted definition disabled by cfg cannot stand in for the active one."""
+    disabled = (
+        "#[cfg(any())]\n"
+        "#[cfg_attr(verus_keep_ghost, verus_spec(\n"
+        "    result => ensures crate::spec::kernel_contract(requests@, result),\n"
+        "))]\n"
+        "pub fn first_harness_conflict(\n"
+        "    requests: &[Option<HarnessAccess>],\n"
+        ") -> Option<BorrowConflict> {\n"
+        "    let _ = requests;\n"
+        "    None\n"
+        "}\n\n"
+        "pub fn first_harness_conflict(\n"
+        "    requests: &[Option<HarnessAccess>],\n"
+        ") -> Option<BorrowConflict> {\n"
+        "    let _ = requests;\n"
+        "    None\n"
+        "}\n"
+    )
+    write_tree(tmp_path, kernel=disabled)
+
+    with pytest.raises(BridgeError, match=r"more than once"):
+        check_bridge(tmp_path)
+
+
+def test_single_conditionally_compiled_definition_is_refused(tmp_path: Path) -> None:
+    """A single contracted definition behind a gating cfg is refused."""
+    body = KERNEL_BODY.replace(
+        "#[cfg_attr(verus_keep_ghost, verus_spec(",
+        "#[cfg(any())]\n#[cfg_attr(verus_keep_ghost, verus_spec(",
+    )
+    write_tree(tmp_path, kernel=body)
+
+    with pytest.raises(BridgeError, match="conditionally compiles"):
+        check_bridge(tmp_path)
+
+
+def test_record_variant_drift_after_nested_braces_is_refused(tmp_path: Path) -> None:
+    """A differing variant after a record variant is compared past its braces."""
+    gated = GATED_TYPES.replace(
+        "pub enum HarnessAccess {\n    Shared,\n    Exclusive,\n}",
+        "pub enum HarnessAccess {\n    Shared { tag: u8 },\n    Exclusive,\n}",
+    )
+    shipped = SHIPPED_TYPES.replace(
+        "pub enum HarnessAccess {\n    Shared,\n    Exclusive,\n}",
+        "pub enum HarnessAccess {\n    Shared { tag: u8 },\n    DifferentExclusive,\n}",
+    )
+    write_tree(tmp_path, preamble=gated + "\n" + shipped)
+
+    with pytest.raises(BridgeError, match="HarnessAccess declarations disagree"):
+        check_bridge(tmp_path)
