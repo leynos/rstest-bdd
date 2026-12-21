@@ -37,23 +37,50 @@ fn renders_snapshot_target_root(
     );
 }
 
+/// A token substitution preserves the snapshot's forward slashes, whatever
+/// the rendered root's own separators, so the tail keeps the crate-relative
+/// form trybuild compares against.
+#[rstest]
+#[case::feature_suffix(
+    "$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
+    r"C:\outside\target/tests/trybuild/rstest-bdd/tests/features/x.feature"
+)]
+#[case::trybuild_crate_root(
+    "$WORKSPACE/target/tests/trybuild/rstest-bdd",
+    r"C:\outside\target/tests/trybuild/rstest-bdd"
+)]
+fn token_substitution_keeps_the_snapshot_separators(
+    #[case] original: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(
+        apply_snapshot_target_root(original, r"C:\outside\target"),
+        expected,
+        "`{original}` should be rewritten to `{expected}`"
+    );
+}
+
+/// A coverage run renders `llvm-cov-target` inside the target root, and the
+/// staged snapshot must carry that full root to match a trybuild-path fixture.
 #[rstest]
 #[case::feature_suffix(
     "$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
     "tests/features/x.feature"
 )]
 #[case::trybuild_crate_root("$WORKSPACE/target/tests/trybuild/rstest-bdd", "")]
-fn outside_snapshot_root_uses_native_trybuild_prefix(#[case] original: &str, #[case] suffix: &str) {
-    let target_root = r"C:\outside\target";
-    let separator = std::path::MAIN_SEPARATOR;
-    let mut expected =
-        [target_root, "tests", "trybuild", "rstest-bdd"].join(&separator.to_string());
+fn coverage_root_is_written_in_full(#[case] original: &str, #[case] suffix: &str) {
+    let target_root = "$WORKSPACE/target/llvm-cov-target";
+    let mut expected = format!("{target_root}/tests/trybuild/rstest-bdd");
     if !suffix.is_empty() {
-        expected.push(separator);
+        expected.push('/');
         expected.push_str(suffix);
     }
 
-    assert_eq!(apply_snapshot_target_root(original, target_root), expected);
+    assert_eq!(
+        apply_snapshot_target_root(original, target_root),
+        expected,
+        "`{original}` should carry the full coverage root `{expected}`"
+    );
 }
 
 #[test]

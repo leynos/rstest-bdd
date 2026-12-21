@@ -8,9 +8,9 @@
 //! assertions remain stable across platforms.
 use std::{
     borrow::Cow,
-    env,
+    ffi::OsString,
     io,
-    panic::{self, AssertUnwindSafe},
+    panic::{self, AssertUnwindSafe, UnwindSafe},
     path::Path as StdPath,
 };
 
@@ -36,8 +36,11 @@ mod preparation;
 #[path = "trybuild_macros/runner.rs"]
 mod runner;
 
-// Feature-loader diagnostics whose output needs normalization keep their own
-// registration, so the main fixture list stays within the file-size budget.
+// Fixture catalogue registration lives in its own module so the main fixture
+// helpers stay within the file-size budget.
+#[path = "trybuild_macros/catalogues.rs"]
+mod catalogues;
+
 #[path = "trybuild_macros/normalized.rs"]
 mod normalized;
 
@@ -56,7 +59,8 @@ mod wip;
 #[path = "trybuild_macros/wrappers.rs"]
 mod wrappers;
 
-use wip::{read_wip_stderr, remove_stale_wip_stderr, wip_stderr_path};
+pub(crate) use catalogues::run_passing_macro_tests;
+use wip::*;
 
 fn macros_fixture(case: impl Into<MacroFixtureCase>) -> Utf8PathBuf {
     let case = case.into();
@@ -68,52 +72,6 @@ fn ui_fixture(case: impl Into<UiFixtureCase>) -> Utf8PathBuf {
     let case = case.into();
     let case_str: &str = case.as_ref();
     staging::ui_fixture(case_str)
-}
-
-fn run_passing_macro_tests(t: &trybuild::TestCases) {
-    for case in [
-        MacroFixtureCase::from("step_macros.rs"),
-        MacroFixtureCase::from("step_macros_unicode.rs"),
-        MacroFixtureCase::from("docstring_media_type.rs"),
-        MacroFixtureCase::from("step_named_arguments.rs"),
-        MacroFixtureCase::from("scenario_single_match.rs"),
-        MacroFixtureCase::from("scenario_punctuated_tags.rs"),
-        MacroFixtureCase::from("scenario_outline_datatable.rs"),
-        MacroFixtureCase::from("outline_placeholder_value_verbatim.rs"),
-        MacroFixtureCase::from("outline_undefined_placeholder.rs"),
-        MacroFixtureCase::from("scenario_state_default.rs"),
-        MacroFixtureCase::from("scenarios_fixtures.rs"),
-        MacroFixtureCase::from("scenarios_autodiscovery.rs"),
-        MacroFixtureCase::from("scenario_harness_params.rs"),
-        MacroFixtureCase::from("scenario_third_party_harness_cookbook.rs"),
-        MacroFixtureCase::from("scenario_bulk_migration_cookbook.rs"),
-        MacroFixtureCase::from("scenario_harness_failing.rs"),
-        MacroFixtureCase::from("scenario_async_step_tokio_bridge.rs"),
-        MacroFixtureCase::from("scenario_step_libraries.rs"),
-        MacroFixtureCase::from("scenario_outline_row_tags.rs"),
-        MacroFixtureCase::from("scenario_outline_empty_examples.rs"),
-        MacroFixtureCase::from("scenario_local_and_cross_crate_libraries.rs"),
-        MacroFixtureCase::from("scenarios_step_libraries.rs"),
-        MacroFixtureCase::from("step_args_named_fields.rs"),
-        MacroFixtureCase::from("execution_policy_reexports.rs"),
-        MacroFixtureCase::from("scenarios_harness_params.rs"),
-        MacroFixtureCase::from("harness_context_coexist.rs"),
-        MacroFixtureCase::from("step_fixture_requirements/all_immutable_fixtures.rs"),
-        MacroFixtureCase::from("step_fixture_requirements/fixture_requirements_emitted.rs"),
-        MacroFixtureCase::from("step_fixture_requirements/single_mutable_fixture.rs"),
-        MacroFixtureCase::from("step_fixture_requirements/mixed_mutability_fixtures.rs"),
-        MacroFixtureCase::from("step_fixture_requirements/two_mutable_fixtures.rs"),
-        MacroFixtureCase::from("step_return_dispatch_lint_clean.rs"),
-        MacroFixtureCase::from("scenario_skip_unless_pass.rs"),
-        MacroFixtureCase::from("scenario_callable_emission.rs"),
-        MacroFixtureCase::from("outline_case_names_lint_clean.rs"),
-        MacroFixtureCase::from("failure_context_regular.rs"),
-        MacroFixtureCase::from("failure_context_rule_outline.rs"),
-        MacroFixtureCase::from("failure_context_outline_without_case_index.rs"),
-        MacroFixtureCase::from("statement_fixture_prelude.rs"),
-    ] {
-        t.pass(macros_fixture(case).as_std_path());
-    }
 }
 
 /// Queue the tracking fixture last so its dep-info remains available for the
@@ -185,52 +143,17 @@ fn run_passing_ui_tests(t: &trybuild::TestCases) {
 }
 
 fn run_failing_ui_tests(t: &trybuild::TestCases) -> io::Result<()> {
-    for case in [
-        UiFixtureCase::from("runtime_error_shape_missing_field.rs"),
-        UiFixtureCase::from("datatable_wrong_type.rs"),
-        UiFixtureCase::from("datatable_duplicate.rs"),
-        UiFixtureCase::from("datatable_duplicate_attr.rs"),
-        UiFixtureCase::from("datatable_conflicting_map.rs"),
-        UiFixtureCase::from("datatable_optional_requires_option.rs"),
-        UiFixtureCase::from("datatable_optional_with_default.rs"),
-        UiFixtureCase::from("datatable_truthy_with_parse_with.rs"),
-        UiFixtureCase::from("datatable_after_docstring.rs"),
-        UiFixtureCase::from("from_duplicate.rs"),
-        UiFixtureCase::from("harness_context_with_from.rs"),
-        UiFixtureCase::from("harness_context_with_datatable.rs"),
-        UiFixtureCase::from("harness_context_with_step_args.rs"),
-        UiFixtureCase::from("harness_context_takes_no_arguments.rs"),
-        UiFixtureCase::from("harness_context_duplicate.rs"),
-        UiFixtureCase::from("harness_context_on_placeholder.rs"),
-        UiFixtureCase::from("harness_context_without_step.rs"),
-        UiFixtureCase::from("placeholder_missing_param.rs"),
-        UiFixtureCase::from("implicit_fixture_missing.rs"),
-        UiFixtureCase::from("placeholder_missing_params.rs"),
-        UiFixtureCase::from("return_override_result_requires_result.rs"),
-        UiFixtureCase::from("step_return_nested_result.rs"),
-        UiFixtureCase::from("step_return_impl_trait.rs"),
-        UiFixtureCase::from("insert_value_must_use.rs"),
-        UiFixtureCase::from("step_args_duplicate_field_attributes.rs"),
-    ] {
-        t.compile_fail(ui_fixture(case).as_std_path());
-    }
-    for fixture in [
-        "step_return_alias_error_not_display.rs",
-        "step_return_direct_error_not_display.rs",
-    ] {
-        compile_fail_with_normalized_output(
-            ui_fixture(UiFixtureCase::from(fixture)),
-            &[normalize_conditional_trait_help],
-        )?;
-    }
-    Ok(())
+    catalogues::run_failing_ui_tests(t)
 }
 
 #[expect(
     unexpected_cfgs,
     reason = "integration test inspects dependency feature flags"
 )]
-fn run_conditional_ordering_tests(t: &trybuild::TestCases) -> io::Result<()> {
+fn run_conditional_ordering_tests(
+    t: &trybuild::TestCases,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
     let ordering_cases = [
         MacroFixtureCase::from("scenario_missing_step.rs"),
         MacroFixtureCase::from("scenario_out_of_order.rs"),
@@ -244,7 +167,7 @@ fn run_conditional_ordering_tests(t: &trybuild::TestCases) -> io::Result<()> {
         for case in ordering_cases.iter().cloned() {
             t.pass(macros_fixture(case).as_std_path());
         }
-        compile_fail_missing_step_warning(t)?;
+        compile_fail_missing_step_warning(t, target_dir)?;
     }
 
     Ok(())
@@ -262,21 +185,34 @@ fn run_conditional_ambiguous_step_test(t: &trybuild::TestCases) {
     }
 }
 
-type Normalizer = for<'a> fn(NormalizerInput<'a>) -> String;
+type Normalizer = Box<dyn for<'a> Fn(NormalizerInput<'a>) -> String + UnwindSafe>;
 
-#[rustversion::not(nightly)]
-fn compile_fail_missing_step_warning(_t: &trybuild::TestCases) -> io::Result<()> {
-    compile_fail_with_normalized_output(
-        macros_fixture(MacroFixtureCase::from("scenario_missing_step_warning.rs")),
-        &[strip_nightly_macro_backtrace_hint, normalize_fixture_paths],
-    )
+fn function_normalizer(function: for<'a> fn(NormalizerInput<'a>) -> String) -> Normalizer {
+    Box::new(function)
 }
 
+fn fixture_path_normalizer(target_dir: Option<&OsString>) -> Normalizer {
+    let target_dir = target_dir.cloned();
+    Box::new(move |input| normalize_fixture_paths(input, target_dir.clone()))
+}
+
+#[rustversion::not(nightly)]
+const MISSING_STEP_WARNING_FIXTURE: &str = "scenario_missing_step_warning.rs";
+
 #[rustversion::nightly]
-fn compile_fail_missing_step_warning(_t: &trybuild::TestCases) -> io::Result<()> {
+const MISSING_STEP_WARNING_FIXTURE: &str = "nightly_registry_warning.rs";
+
+fn compile_fail_missing_step_warning(
+    _t: &trybuild::TestCases,
+    target_dir: Option<&OsString>,
+) -> io::Result<()> {
+    let normalizers = [
+        function_normalizer(strip_nightly_macro_backtrace_hint),
+        fixture_path_normalizer(target_dir),
+    ];
     compile_fail_with_normalized_output(
-        macros_fixture(MacroFixtureCase::from("nightly_registry_warning.rs")),
-        &[strip_nightly_macro_backtrace_hint, normalize_fixture_paths],
+        macros_fixture(MacroFixtureCase::from(MISSING_STEP_WARNING_FIXTURE)),
+        &normalizers,
     )
 }
 
@@ -322,7 +258,7 @@ where
     match compilation {
         Ok(()) => Ok(()),
         Err(panic) => {
-            if normalized_outputs_match(test_path, normalizers)? {
+            if normalized_outputs_match(test_path, normalizers, panic_message(&panic).as_deref())? {
                 return Ok(());
             }
 
@@ -331,16 +267,23 @@ where
     }
 }
 
-fn normalized_outputs_match(test_path: &Utf8Path, normalizers: &[Normalizer]) -> io::Result<bool> {
+fn normalized_outputs_match(
+    test_path: &Utf8Path,
+    normalizers: &[Normalizer],
+    panic_message: Option<&str>,
+) -> io::Result<bool> {
     let crate_dir = Dir::open_ambient_dir(
         Utf8Path::new(env!("CARGO_MANIFEST_DIR")).as_std_path(),
         ambient_authority(),
     )?;
     let expected_path = expected_stderr_path(test_path.as_std_path());
     let current_dir = Dir::open_ambient_dir(".", ambient_authority())?;
-    let actual_path = wip_stderr_path(test_path.as_std_path());
-    let (actual, is_in_current_dir) =
-        read_wip_stderr(&current_dir, &crate_dir, actual_path.as_std_path())?;
+    let default_path = wip_stderr_path(test_path.as_std_path());
+    let Some((actual, is_in_current_dir, actual_path)) =
+        locate_wip_output(&current_dir, &crate_dir, &default_path, panic_message)?
+    else {
+        return Ok(false);
+    };
     let expected = crate_dir.read_to_string(expected_path.as_std_path())?;
 
     if apply_normalizers(NormalizerInput::from(actual.as_str()), normalizers)
@@ -377,3 +320,29 @@ fn apply_normalizers<'a>(input: NormalizerInput<'a>, normalizers: &[Normalizer])
 #[cfg(test)]
 #[path = "trybuild_macros/helper_tests.rs"]
 mod helper_tests;
+
+/// Find trybuild's work-in-progress output, reading it when present.
+///
+/// The constructed `wip` path is tried first. A diagnostic rendered on
+/// another host names the file with that host's separator, so when the
+/// constructed path is absent the name is recovered from the diagnostic.
+fn locate_wip_output(
+    current_dir: &Dir,
+    crate_dir: &Dir,
+    default_path: &Utf8Path,
+    panic_message: Option<&str>,
+) -> io::Result<Option<(String, bool, Utf8PathBuf)>> {
+    match read_wip_stderr(current_dir, crate_dir, default_path.as_std_path()) {
+        Ok((actual, in_current)) => return Ok(Some((actual, in_current, default_path.to_owned()))),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        Err(_) => {}
+    }
+    let Some(named) = panic_message.and_then(wip_stderr_path_from_output) else {
+        return Ok(None);
+    };
+    if named.file_name() != default_path.file_name() {
+        return Ok(None);
+    }
+    let (actual, in_current) = read_wip_stderr(current_dir, crate_dir, named.as_std_path())?;
+    Ok(Some((actual, in_current, named)))
+}

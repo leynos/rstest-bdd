@@ -1,0 +1,98 @@
+error: invalid step function signature: `#[harness_context]` cannot be combined with a harness extractor parameter; the extractor type already requests the harness context
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:15:24
+   |
+15 | fn marker_on_extractor(#[harness_context] cx: rstest_bdd::Harness<Ctx>) { let _ = cx; }
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: `#[from(rstest_bdd_harness_context)]` cannot be combined with a harness extractor parameter
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:18:24
+   |
+18 | fn legacy_on_extractor(#[from(rstest_bdd_harness_context)] cx: rstest_bdd::Harness<Ctx>) { let _ = cx; }
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: a harness extractor is taken by reference; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:21:32
+   |
+21 | fn behind_shared_reference(cx: &rstest_bdd::Harness<Ctx>) { let _ = cx; }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: a harness extractor is taken by reference; write `Harness<T>` rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than `&mut HarnessMut<T>`
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:24:29
+   |
+24 | fn behind_mut_reference(cx: &mut rstest_bdd::HarnessMut<Ctx>) { let _ = cx; }
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: a harness extractor parameter cannot bind a step-argument placeholder: `value`
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:27:32
+   |
+27 | fn extractor_binds_placeholder(value: rstest_bdd::Harness<Ctx>) { let _ = value; }
+   |                                ^^^^^
+
+error: invalid step function signature: `#[datatable]` cannot be combined with a harness extractor parameter
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:30:27
+   |
+30 | fn datatable_on_extractor(#[datatable] cx: rstest_bdd::Harness<Ctx>) { let _ = cx; }
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: `#[step_args]` cannot be combined with a harness extractor parameter
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:33:27
+   |
+33 | fn step_args_on_extractor(#[step_args] cx: rstest_bdd::Harness<Ctx>) { let _ = cx; }
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: invalid step function signature: parameter name `datatable` is reserved for the data-table argument; rename the harness extractor
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:36:28
+   |
+36 | fn reserved_datatable_name(datatable: rstest_bdd::Harness<Ctx>) { let _ = datatable; }
+   |                            ^^^^^^^^^
+
+error: invalid step function signature: parameter name `docstring` is reserved for the doc-string argument; rename the harness extractor
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:39:28
+   |
+39 | fn reserved_docstring_name(docstring: rstest_bdd::Harness<Ctx>) { let _ = docstring; }
+   |                            ^^^^^^^^^
+
+error: invalid step function signature: a harness extractor's context type must be sized and `'static`; this type is unsized
+
+         = help: Use a step attribute (such as `#[when]`) on `fn name(...args...)` with supported step arguments/fixtures (step attributes include `#[given]`, `#[when]`, and `#[then]`); remove `self` if present.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:42:44
+   |
+42 | fn unsized_context(cx: rstest_bdd::Harness<str>) { let _ = cx; }
+   |                                            ^^^
+
+error: invalid step function signature: unsupported parameter pattern `_`; use a simple identifier (e.g., `arg: T`)
+
+         = help: Bind the parameter to a simple identifier (e.g., `tuple: (i32, i32)` or `user: User`) and destructure it inside the step body.
+
+  --> tests/ui_macros/harness_extractor_misuse.rs:45:22
+   |
+45 | fn wildcard_ordinary(_: Ctx) {}
+   |                      ^

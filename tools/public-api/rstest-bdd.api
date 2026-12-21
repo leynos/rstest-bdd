@@ -825,6 +825,107 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::StepError
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::StepError
 impl<T> typenum::type_operators::Same for rstest_bdd::StepError
 pub type rstest_bdd::StepError::Output = T
+pub struct rstest_bdd::prelude::Harness<'a, T: ?core::marker::Sized>(_)
+impl<'a, T: ?core::marker::Sized> rstest_bdd::Harness<'a, T>
+pub const fn rstest_bdd::Harness<'a, T>::new(&'a T) -> Self
+impl<T: ?core::marker::Sized> core::clone::Clone for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::clone(&self) -> Self
+impl<T: ?core::marker::Sized> core::convert::AsRef<T> for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::as_ref(&self) -> &T
+impl<T: ?core::marker::Sized> core::marker::Copy for rstest_bdd::Harness<'_, T>
+impl<T: ?core::marker::Sized> core::ops::deref::Deref for rstest_bdd::Harness<'_, T>
+pub type rstest_bdd::Harness<'_, T>::Target = T
+pub fn rstest_bdd::Harness<'_, T>::deref(&self) -> &T
+impl<T: core::fmt::Debug + ?core::marker::Sized> core::fmt::Debug for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, T> core::marker::Freeze for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::Send for rstest_bdd::Harness<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Sync for rstest_bdd::Harness<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Unpin for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::UnsafeUnpin for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::Harness<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::Harness<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::Harness<'a, T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::Harness<'a, T>::Target = T
+impl<T, A, P> arc_swap::access::Access<T> for rstest_bdd::Harness<'a, T> where A: arc_swap::access::Access<T> + ?core::marker::Sized, P: core::ops::deref::Deref<Target = A>
+pub type rstest_bdd::Harness<'a, T>::Guard = <A as arc_swap::access::Access<T>>::Guard
+pub fn rstest_bdd::Harness<'a, T>::load(&self) -> <P as arc_swap::access::Access<T>>::Guard
+impl<T, A> arc_swap::access::DynAccess<T> for rstest_bdd::Harness<'a, T> where A: arc_swap::access::Access<T>, <A as arc_swap::access::Access<T>>::Guard: 'static
+pub fn rstest_bdd::Harness<'a, T>::load(&self) -> arc_swap::access::DynGuard<T>
+impl<T, U> core::convert::Into<U> for rstest_bdd::Harness<'a, T> where U: core::convert::From<T>
+pub fn rstest_bdd::Harness<'a, T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::Harness<'a, T> where U: core::convert::Into<T>
+pub type rstest_bdd::Harness<'a, T>::Error = core::convert::Infallible
+pub fn rstest_bdd::Harness<'a, T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::Harness<'a, T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::Harness<'a, T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::Harness<'a, T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::Harness<'a, T> where T: core::clone::Clone
+pub type rstest_bdd::Harness<'a, T>::Owned = T
+pub fn rstest_bdd::Harness<'a, T>::clone_into(&self, &mut T)
+pub fn rstest_bdd::Harness<'a, T>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::Harness<'a, T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::Harness<'a, T> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::Harness<'a, T>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::Harness<'a, T>
+pub fn rstest_bdd::Harness<'a, T>::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::Harness<'a, T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::Harness<'a, T>
+impl<T> typenum::type_operators::Same for rstest_bdd::Harness<'a, T>
+pub type rstest_bdd::Harness<'a, T>::Output = T
+pub struct rstest_bdd::prelude::HarnessMut<'a, T: ?core::marker::Sized>(_)
+impl<'a, T: ?core::marker::Sized> rstest_bdd::HarnessMut<'a, T>
+pub const fn rstest_bdd::HarnessMut<'a, T>::new(&'a mut T) -> Self
+impl<T: ?core::marker::Sized> core::convert::AsMut<T> for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::as_mut(&mut self) -> &mut T
+impl<T: ?core::marker::Sized> core::convert::AsRef<T> for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::as_ref(&self) -> &T
+impl<T: ?core::marker::Sized> core::ops::deref::Deref for rstest_bdd::HarnessMut<'_, T>
+pub type rstest_bdd::HarnessMut<'_, T>::Target = T
+pub fn rstest_bdd::HarnessMut<'_, T>::deref(&self) -> &T
+impl<T: ?core::marker::Sized> core::ops::deref::DerefMut for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::deref_mut(&mut self) -> &mut T
+impl<T: core::fmt::Debug + ?core::marker::Sized> core::fmt::Debug for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, T> core::marker::Freeze for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::Send for rstest_bdd::HarnessMut<'a, T> where T: core::marker::Send + ?core::marker::Sized
+impl<'a, T> core::marker::Sync for rstest_bdd::HarnessMut<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Unpin for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::UnsafeUnpin for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::HarnessMut<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<'a, T> !core::panic::unwind_safe::UnwindSafe for rstest_bdd::HarnessMut<'a, T>
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::HarnessMut<'a, T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::HarnessMut<'a, T>::Target = T
+impl<T, A, P> arc_swap::access::Access<T> for rstest_bdd::HarnessMut<'a, T> where A: arc_swap::access::Access<T> + ?core::marker::Sized, P: core::ops::deref::Deref<Target = A>
+pub type rstest_bdd::HarnessMut<'a, T>::Guard = <A as arc_swap::access::Access<T>>::Guard
+pub fn rstest_bdd::HarnessMut<'a, T>::load(&self) -> <P as arc_swap::access::Access<T>>::Guard
+impl<T, A> arc_swap::access::DynAccess<T> for rstest_bdd::HarnessMut<'a, T> where A: arc_swap::access::Access<T>, <A as arc_swap::access::Access<T>>::Guard: 'static
+pub fn rstest_bdd::HarnessMut<'a, T>::load(&self) -> arc_swap::access::DynGuard<T>
+impl<T, U> core::convert::Into<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::From<T>
+pub fn rstest_bdd::HarnessMut<'a, T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::Into<T>
+pub type rstest_bdd::HarnessMut<'a, T>::Error = core::convert::Infallible
+pub fn rstest_bdd::HarnessMut<'a, T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::HarnessMut<'a, T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::HarnessMut<'a, T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd::HarnessMut<'a, T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd::HarnessMut<'a, T>
+pub fn rstest_bdd::HarnessMut<'a, T>::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::HarnessMut<'a, T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::HarnessMut<'a, T>
+impl<T> typenum::type_operators::Same for rstest_bdd::HarnessMut<'a, T>
+pub type rstest_bdd::HarnessMut<'a, T>::Output = T
 pub struct rstest_bdd::prelude::Rows<T>(_)
 impl<T> rstest_bdd::Rows<T>
 pub fn rstest_bdd::Rows<T>::into_vec(self) -> alloc::vec::Vec<T>
@@ -3059,6 +3160,107 @@ impl<T> tracing::instrument::Instrument for rstest_bdd::FixtureRequirement
 impl<T> tracing::instrument::WithSubscriber for rstest_bdd::FixtureRequirement
 impl<T> typenum::type_operators::Same for rstest_bdd::FixtureRequirement
 pub type rstest_bdd::FixtureRequirement::Output = T
+pub struct rstest_bdd::Harness<'a, T: ?core::marker::Sized>(_)
+impl<'a, T: ?core::marker::Sized> rstest_bdd::Harness<'a, T>
+pub const fn rstest_bdd::Harness<'a, T>::new(&'a T) -> Self
+impl<T: ?core::marker::Sized> core::clone::Clone for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::clone(&self) -> Self
+impl<T: ?core::marker::Sized> core::convert::AsRef<T> for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::as_ref(&self) -> &T
+impl<T: ?core::marker::Sized> core::marker::Copy for rstest_bdd::Harness<'_, T>
+impl<T: ?core::marker::Sized> core::ops::deref::Deref for rstest_bdd::Harness<'_, T>
+pub type rstest_bdd::Harness<'_, T>::Target = T
+pub fn rstest_bdd::Harness<'_, T>::deref(&self) -> &T
+impl<T: core::fmt::Debug + ?core::marker::Sized> core::fmt::Debug for rstest_bdd::Harness<'_, T>
+pub fn rstest_bdd::Harness<'_, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, T> core::marker::Freeze for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::Send for rstest_bdd::Harness<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Sync for rstest_bdd::Harness<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Unpin for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::UnsafeUnpin for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::Harness<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::UnwindSafe for rstest_bdd::Harness<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::Harness<'a, T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::Harness<'a, T>::Target = T
+impl<T, A, P> arc_swap::access::Access<T> for rstest_bdd::Harness<'a, T> where A: arc_swap::access::Access<T> + ?core::marker::Sized, P: core::ops::deref::Deref<Target = A>
+pub type rstest_bdd::Harness<'a, T>::Guard = <A as arc_swap::access::Access<T>>::Guard
+pub fn rstest_bdd::Harness<'a, T>::load(&self) -> <P as arc_swap::access::Access<T>>::Guard
+impl<T, A> arc_swap::access::DynAccess<T> for rstest_bdd::Harness<'a, T> where A: arc_swap::access::Access<T>, <A as arc_swap::access::Access<T>>::Guard: 'static
+pub fn rstest_bdd::Harness<'a, T>::load(&self) -> arc_swap::access::DynGuard<T>
+impl<T, U> core::convert::Into<U> for rstest_bdd::Harness<'a, T> where U: core::convert::From<T>
+pub fn rstest_bdd::Harness<'a, T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::Harness<'a, T> where U: core::convert::Into<T>
+pub type rstest_bdd::Harness<'a, T>::Error = core::convert::Infallible
+pub fn rstest_bdd::Harness<'a, T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::Harness<'a, T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::Harness<'a, T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::Harness<'a, T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd::Harness<'a, T> where T: core::clone::Clone
+pub type rstest_bdd::Harness<'a, T>::Owned = T
+pub fn rstest_bdd::Harness<'a, T>::clone_into(&self, &mut T)
+pub fn rstest_bdd::Harness<'a, T>::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd::Harness<'a, T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::Harness<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::Harness<'a, T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd::Harness<'a, T> where T: core::clone::Clone
+pub unsafe fn rstest_bdd::Harness<'a, T>::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd::Harness<'a, T>
+pub fn rstest_bdd::Harness<'a, T>::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::Harness<'a, T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::Harness<'a, T>
+impl<T> typenum::type_operators::Same for rstest_bdd::Harness<'a, T>
+pub type rstest_bdd::Harness<'a, T>::Output = T
+pub struct rstest_bdd::HarnessMut<'a, T: ?core::marker::Sized>(_)
+impl<'a, T: ?core::marker::Sized> rstest_bdd::HarnessMut<'a, T>
+pub const fn rstest_bdd::HarnessMut<'a, T>::new(&'a mut T) -> Self
+impl<T: ?core::marker::Sized> core::convert::AsMut<T> for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::as_mut(&mut self) -> &mut T
+impl<T: ?core::marker::Sized> core::convert::AsRef<T> for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::as_ref(&self) -> &T
+impl<T: ?core::marker::Sized> core::ops::deref::Deref for rstest_bdd::HarnessMut<'_, T>
+pub type rstest_bdd::HarnessMut<'_, T>::Target = T
+pub fn rstest_bdd::HarnessMut<'_, T>::deref(&self) -> &T
+impl<T: ?core::marker::Sized> core::ops::deref::DerefMut for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::deref_mut(&mut self) -> &mut T
+impl<T: core::fmt::Debug + ?core::marker::Sized> core::fmt::Debug for rstest_bdd::HarnessMut<'_, T>
+pub fn rstest_bdd::HarnessMut<'_, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, T> core::marker::Freeze for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::Send for rstest_bdd::HarnessMut<'a, T> where T: core::marker::Send + ?core::marker::Sized
+impl<'a, T> core::marker::Sync for rstest_bdd::HarnessMut<'a, T> where T: core::marker::Sync + ?core::marker::Sized
+impl<'a, T> core::marker::Unpin for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::marker::UnsafeUnpin for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+impl<'a, T> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd::HarnessMut<'a, T> where T: core::panic::unwind_safe::RefUnwindSafe + ?core::marker::Sized
+impl<'a, T> !core::panic::unwind_safe::UnwindSafe for rstest_bdd::HarnessMut<'a, T>
+impl<P, T> core::ops::deref::Receiver for rstest_bdd::HarnessMut<'a, T> where P: core::ops::deref::Deref<Target = T> + ?core::marker::Sized, T: ?core::marker::Sized
+pub type rstest_bdd::HarnessMut<'a, T>::Target = T
+impl<T, A, P> arc_swap::access::Access<T> for rstest_bdd::HarnessMut<'a, T> where A: arc_swap::access::Access<T> + ?core::marker::Sized, P: core::ops::deref::Deref<Target = A>
+pub type rstest_bdd::HarnessMut<'a, T>::Guard = <A as arc_swap::access::Access<T>>::Guard
+pub fn rstest_bdd::HarnessMut<'a, T>::load(&self) -> <P as arc_swap::access::Access<T>>::Guard
+impl<T, A> arc_swap::access::DynAccess<T> for rstest_bdd::HarnessMut<'a, T> where A: arc_swap::access::Access<T>, <A as arc_swap::access::Access<T>>::Guard: 'static
+pub fn rstest_bdd::HarnessMut<'a, T>::load(&self) -> arc_swap::access::DynGuard<T>
+impl<T, U> core::convert::Into<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::From<T>
+pub fn rstest_bdd::HarnessMut<'a, T>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::Into<T>
+pub type rstest_bdd::HarnessMut<'a, T>::Error = core::convert::Infallible
+pub fn rstest_bdd::HarnessMut<'a, T>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd::HarnessMut<'a, T> where U: core::convert::TryFrom<T>
+pub type rstest_bdd::HarnessMut<'a, T>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd::HarnessMut<'a, T>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd::HarnessMut<'a, T> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd::HarnessMut<'a, T> where T: ?core::marker::Sized
+pub fn rstest_bdd::HarnessMut<'a, T>::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd::HarnessMut<'a, T>
+pub fn rstest_bdd::HarnessMut<'a, T>::from(T) -> T
+impl<T> tracing::instrument::Instrument for rstest_bdd::HarnessMut<'a, T>
+impl<T> tracing::instrument::WithSubscriber for rstest_bdd::HarnessMut<'a, T>
+impl<T> typenum::type_operators::Same for rstest_bdd::HarnessMut<'a, T>
+pub type rstest_bdd::HarnessMut<'a, T>::Output = T
 pub struct rstest_bdd::MissingFixtureDiagnostic
 pub rstest_bdd::MissingFixtureDiagnostic::name: &'static str
 pub rstest_bdd::MissingFixtureDiagnostic::ty: &'static str

@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use proc_macro2::TokenTree;
 use quote::ToTokens;
+use syn::spanned::Spanned;
 
 use super::{
     ExtractedArgs,
@@ -20,7 +21,11 @@ use super::{
         classify_harness_context,
         classify_step_struct,
         extract_step_struct_attribute,
+        harness_extractor::{self, ParamLabel},
     },
+    harness_borrow,
+    normalize_param_name,
+    ungroup_type,
 };
 
 /// Compute a best-effort span for a parameter pattern.
@@ -62,30 +67,50 @@ fn span_for_token_tree(token: &TokenTree) -> proc_macro2::Span {
     }
 }
 
-/// Provides the internal `next_typed_argument` operation.
+/// The admitted shape of one typed parameter's pattern.
+///
+/// `Debug` is derived so tests can call `expect_err` on the parser result; the
+/// value only matters for its span or identifier, never for its formatting.
+#[derive(Debug)]
+enum ArgPattern {
+    /// A simple identifier, with or without `mut` or `ref`.
+    Ident(syn::Ident),
+    /// A wildcard, which only the extractor stage may claim.
+    Wildcard(proc_macro2::Span),
+}
+
+/// Reject a pattern the pipeline cannot classify.
+fn unsupported_pattern(pattern: &syn::Pat) -> syn::Error {
+    let rendered = pattern.to_token_stream().to_string();
+    syn::Error::new(
+        span_for_pattern(pattern),
+        format!(
+            "unsupported parameter pattern `{rendered}`; use a simple identifier (e.g., `arg: T`)"
+        ),
+    )
+}
+
+/// Split one parameter into its type, span information, and admitted pattern.
+///
+/// Receivers are rejected here. Identifiers are admitted as before. A wildcard
+/// is admitted tentatively and rejected by the caller unless the extractor
+/// stage claims it (D17); every other pattern keeps today's diagnostic.
 fn next_typed_argument(
     input: &mut syn::FnArg,
-) -> syn::Result<(&mut syn::PatType, syn::Ident, syn::Type)> {
+) -> syn::Result<(&mut syn::PatType, ArgPattern, syn::Type)> {
     let syn::FnArg::Typed(arg) = input else {
         return Err(syn::Error::new_spanned(
             input,
             "methods are not supported; remove `self` from step functions",
         ));
     };
-    let pat = match &*arg.pat {
-        syn::Pat::Ident(pat_ident) => pat_ident.ident.clone(),
-        other => {
-            let pattern = other.to_token_stream().to_string();
-            return Err(syn::Error::new(
-                span_for_pattern(other),
-                format!(
-                    "unsupported parameter pattern `{pattern}`; use a simple identifier (e.g., `arg: T`)"
-                ),
-            ));
-        }
+    let pattern = match &*arg.pat {
+        syn::Pat::Ident(pat_ident) => ArgPattern::Ident(pat_ident.ident.clone()),
+        syn::Pat::Wild(wild) => ArgPattern::Wildcard(wild.span()),
+        other => return Err(unsupported_pattern(other)),
     };
     let ty = (*arg.ty).clone();
-    Ok((arg, pat, ty))
+    Ok((arg, pattern, ty))
 }
 
 /// Classifies an argument as a special argument (datatable or docstring) before
@@ -120,8 +145,21 @@ fn classify_argument(
     state: &mut ExtractedArgs,
     input: &mut syn::FnArg,
     placeholders: &mut HashSet<String>,
+    declared: &HashSet<String>,
 ) -> syn::Result<()> {
-    let (arg, pat, ty) = next_typed_argument(input)?;
+    let (arg, pattern, ty) = next_typed_argument(input)?;
+    if let Some(request) = extractor_request(arg, &ty) {
+        return harness_extractor::classify_harness_extractor(
+            state,
+            arg,
+            harness_extractor::ExtractorRequest {
+                label: parameter_label(pattern, state.args.len()),
+                request,
+                declared,
+            },
+        );
+    }
+    let pat = simple_ident(pattern)?;
     if extract_step_struct_attribute(arg)? {
         return classify_step_struct(state, arg, placeholders);
     }
@@ -134,6 +172,94 @@ fn classify_argument(
     }
     let mut ctx = ClassificationContext::new(state, placeholders);
     classify_step_or_fixture(&mut ctx, arg)
+}
+
+/// The borrow request `ty` expresses, unless the parameter opts out.
+///
+/// A bare `#[from]` or `#[from(other)]` keeps an ordinary fixture whose type
+/// merely looks like an extractor; only the reserved name stays in the
+/// extractor stage, where it is rejected with a targeted diagnostic. All three
+/// reserved-key spellings on a reference type likewise win over the type
+/// shape: a legacy `#[harness_context] cx: &app::Harness<u32>`,
+/// `#[from(rstest_bdd_harness_context)] cx: &app::Harness<u32>`, or
+/// `rstest_bdd_harness_context: &app::Harness<u32>` names an ordinary context,
+/// even though `app::Harness`'s final segment looks like an extractor, so the
+/// marker or terminal classifier must see it rather than the reference-shape
+/// rejection. The owned lookalike exception (D40) is deliberate: an owned
+/// reserved-key parameter remains in the extractor stage, and migration uses a
+/// non-extractor-shaped alias for the lookalike type.
+fn extractor_request(
+    arg: &syn::PatType,
+    ty: &syn::Type,
+) -> Option<harness_extractor::HarnessRequest> {
+    if harness_extractor::reads_opt_out(arg) || reserved_key_on_reference(arg, ty) {
+        return None;
+    }
+    harness_extractor::extractor_shape(ty)
+}
+
+/// Whether `arg` names the harness context through a reserved-key spelling on
+/// a reference type.
+///
+/// A reference whose referent happens to end in `Harness` or `HarnessMut` is
+/// indistinguishable, at macro expansion, from an unrelated context type of
+/// that name, so a reserved-key spelling (`#[harness_context]`,
+/// `#[from(rstest_bdd_harness_context)]`, or the parameter named
+/// `rstest_bdd_harness_context`) keeps its legacy meaning and defers to the
+/// classifier that owns that spelling. A bare `&Harness<Ctx>` without one is
+/// still an extractor behind a reference and keeps the D5 rejection; a bare
+/// owned `#[harness_context] cx: Harness<Ctx>` or
+/// `#[from(rstest_bdd_harness_context)] cx: Harness<Ctx>` stays an extractor
+/// misuse, because no legacy reference spelling is present. The owned lookalike
+/// exception is recorded as D40, with a non-extractor-shaped alias as its
+/// migration path.
+fn reserved_key_on_reference(arg: &syn::PatType, ty: &syn::Type) -> bool {
+    if !matches!(ungroup_type(ty), syn::Type::Reference(_)) {
+        return false;
+    }
+    let has_marker = arg
+        .attrs
+        .iter()
+        .any(|attribute| attribute.path().is_ident("harness_context"));
+    let has_reserved_from = arg
+        .attrs
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("from"))
+        .any(|attribute| {
+            matches!(&attribute.meta, syn::Meta::List(_))
+                && attribute
+                    .parse_args::<syn::Ident>()
+                    .is_ok_and(|name| name == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE)
+        });
+    let named_reserved = matches!(
+        &*arg.pat,
+        syn::Pat::Ident(pattern)
+            if normalize_param_name(&pattern.ident.to_string())
+                == rstest_bdd_policy::HARNESS_CONTEXT_FIXTURE
+    );
+    has_marker || has_reserved_from || named_reserved
+}
+
+/// The diagnostic label for a classified parameter.
+fn parameter_label(pattern: ArgPattern, preceding: usize) -> ParamLabel {
+    match pattern {
+        ArgPattern::Ident(ident) => ParamLabel::Named(ident),
+        ArgPattern::Wildcard(span) => ParamLabel::Wildcard {
+            position: preceding + 1,
+            span,
+        },
+    }
+}
+
+/// Require a simple identifier pattern, rejecting a wildcard.
+fn simple_ident(pattern: ArgPattern) -> syn::Result<syn::Ident> {
+    match pattern {
+        ArgPattern::Ident(ident) => Ok(ident),
+        ArgPattern::Wildcard(span) => Err(syn::Error::new(
+            span,
+            "unsupported parameter pattern `_`; use a simple identifier (e.g., `arg: T`)",
+        )),
+    }
 }
 
 /// Classifies an argument as either a fixture or step argument after all
@@ -195,10 +321,14 @@ pub fn extract_args(
     placeholders: &mut HashSet<String>,
 ) -> syn::Result<ExtractedArgs> {
     let mut state = ExtractedArgs::default();
+    // The extractor stage validates names against every placeholder the step
+    // pattern declared, not the shrinking set earlier parameters consume.
+    let declared = placeholders.clone();
 
     for input in &mut func.sig.inputs {
-        classify_argument(&mut state, input, placeholders)?;
+        classify_argument(&mut state, input, placeholders, &declared)?;
     }
+    harness_borrow::check_harness_borrows(&state.args)?;
     if !placeholders.is_empty() {
         let mut missing: Vec<_> = placeholders.iter().cloned().collect();
         missing.sort();
@@ -212,120 +342,5 @@ pub fn extract_args(
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for extracting wrapper argument metadata.
-
-    use syn::parse_quote;
-
-    use super::*;
-
-    fn parse_fn(src: &str) -> syn::ItemFn {
-        match syn::parse_str(src) {
-            Ok(func) => func,
-            Err(err) => panic!("test input should parse: {err}"),
-        }
-    }
-
-    fn first_input(func: syn::ItemFn) -> syn::FnArg {
-        let Some(input) = func.sig.inputs.into_iter().next() else {
-            panic!("test input should contain one argument");
-        };
-        input
-    }
-
-    #[test]
-    fn classify_step_or_fixture_reports_pattern_in_error() {
-        let mut extracted = ExtractedArgs::default();
-        let mut placeholders = HashSet::new();
-        let mut ctx = ClassificationContext::new(&mut extracted, &mut placeholders);
-        let mut arg: syn::PatType = parse_quote!((value, other): usize);
-
-        let Err(err) = classify_step_or_fixture(&mut ctx, &mut arg) else {
-            panic!("non-identifier patterns must error");
-        };
-        let msg = err.to_string();
-        assert!(msg.contains("unsupported parameter pattern"));
-        assert!(msg.contains("value"));
-        assert!(msg.contains("other"));
-    }
-
-    #[test]
-    fn next_typed_argument_reports_pattern_in_error() {
-        let src = "fn step((a, b): (i32, i32)) {}";
-        let func = parse_fn(src);
-        let mut input = first_input(func);
-
-        let err = next_typed_argument(&mut input).expect_err("tuple patterns must error");
-
-        let msg = err.to_string();
-        assert!(
-            msg.contains("unsupported parameter pattern"),
-            "unexpected: {msg}"
-        );
-        assert!(msg.contains('a'), "unexpected: {msg}");
-        assert!(msg.contains('b'), "unexpected: {msg}");
-
-        let Some(expected_start) = src.find("(a, b)") else {
-            panic!("test input should contain tuple pattern");
-        };
-        assert_eq!(err.span().start().line, 1);
-        assert_eq!(err.span().start().column, expected_start);
-    }
-
-    /// Helper to assert that `span_for_pattern` covers the expected region in source.
-    fn assert_span_covers_pattern(src: &str, expected_pattern: &str, pattern_description: &str) {
-        let func = parse_fn(src);
-        let arg = first_input(func);
-        let syn::FnArg::Typed(pat_ty) = arg else {
-            panic!("test input should contain a typed argument");
-        };
-
-        let span = span_for_pattern(&pat_ty.pat);
-        let Some(expected_start) = src.find(expected_pattern) else {
-            panic!("test input should contain {pattern_description}");
-        };
-        assert_eq!(span.start().line, 1);
-        assert_eq!(span.end().line, 1);
-        assert_eq!(span.start().column, expected_start);
-        assert!(
-            span.end().column > span.start().column,
-            "unexpected span end: {:?}",
-            span.end()
-        );
-    }
-
-    #[test]
-    fn span_for_pattern_handles_single_and_multi_token_patterns() {
-        assert_span_covers_pattern("fn step(value: i32) {}", "value", "identifier");
-        assert_span_covers_pattern(
-            "fn step((value, other): (i32, i32)) {}",
-            "(value, other)",
-            "tuple pattern",
-        );
-    }
-
-    #[test]
-    fn span_for_pattern_points_to_full_destructuring_pattern() {
-        let src = "fn step(User { name }: User) {}";
-        let func = parse_fn(src);
-        let mut input = first_input(func);
-
-        let err =
-            next_typed_argument(&mut input).expect_err("struct destructuring patterns must error");
-
-        let Some(pattern_start) = src.find("{ name }") else {
-            panic!("test input should contain struct destructuring group");
-        };
-        assert_eq!(err.span().start().line, 1);
-        assert_eq!(err.span().start().column, pattern_start);
-        assert!(
-            err.span().end().column >= pattern_start + "{ name }".len(),
-            "expected span to cover the destructuring group, got {:?}",
-            err.span()
-        );
-        assert!(
-            err.span().end().column > err.span().start().column,
-            "expected span to cover at least one token"
-        );
-    }
-}
+#[path = "extract_tests.rs"]
+mod tests;

@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 
-use super::args::{Arg, DataTableArg, FixtureArg, StepArg, StepStructArg};
+use super::args::Arg;
 
 mod bindings;
 mod declarations;
@@ -15,12 +15,15 @@ mod step_arg_parses;
 mod step_parse;
 mod step_struct;
 
+#[cfg(test)]
+use bindings::BoundStepArg;
 use bindings::{
+    BoundArguments,
     BoundDataTableArg,
     BoundDocStringArg,
     BoundFixtureArg,
-    BoundStepArg,
     BoundStepStructArg,
+    bind_arguments,
     wrapper_binding_idents,
 };
 use datatable::{CacheIdents, gen_datatable_decl};
@@ -137,93 +140,6 @@ pub(super) struct ArgumentProcessingInputs<'a> {
     pub(super) datatable_idents: Option<(&'a proc_macro2::Ident, &'a proc_macro2::Ident)>,
 }
 
-/// Wrapper arguments partitioned by kind, each paired with its local binding.
-struct BoundArguments<'a> {
-    /// Stores the internal `fixtures` value.
-    fixtures: Vec<BoundFixtureArg<'a>>,
-    /// Stores the internal `step_args` value.
-    step_args: Vec<BoundStepArg<'a>>,
-    /// Stores the internal `step_struct` value.
-    step_struct: Option<BoundStepStructArg<'a>>,
-    /// Stores the internal `datatable` value.
-    datatable: Option<BoundDataTableArg<'a>>,
-    /// Stores the internal `docstring` value.
-    docstring: Option<BoundDocStringArg<'a>>,
-}
-
-/// Bind one plain step argument, pairing its typed view with its binding.
-///
-/// Kept out of the classification match so that arm stays a single expression;
-/// the nested struct literal here is what a positional arm used to carry.
-fn bind_step_arg<'a>(
-    pat: &'a syn::Ident,
-    placeholder: &'a str,
-    ty: &'a syn::Type,
-    binding: &'a syn::Ident,
-) -> BoundStepArg<'a> {
-    BoundStepArg {
-        arg: StepArg {
-            pat,
-            placeholder,
-            ty,
-        },
-        binding,
-    }
-}
-
-/// Partition extracted arguments by kind, pairing each with its binding.
-///
-/// `wrapper_binding_idents` mirrors `args`, so a straight zip stays in sync.
-fn bind_arguments<'a>(args: &'a [Arg], binding_idents: &'a [syn::Ident]) -> BoundArguments<'a> {
-    let mut bound = BoundArguments {
-        fixtures: Vec::new(),
-        step_args: Vec::new(),
-        step_struct: None,
-        datatable: None,
-        docstring: None,
-    };
-    for (arg, binding) in args.iter().zip(binding_idents.iter()) {
-        record_bound_arg(&mut bound, arg, binding);
-    }
-    bound
-}
-
-/// Record one classified [`Arg`] and its binding on the accumulator.
-///
-/// The per-variant construction lives here rather than inline in
-/// `bind_arguments`, so that function is a flat build-and-loop. That keeps its
-/// nested complexity in one concentrated match instead of two separated bumps
-/// spread across the loop, which `bumpy_road_function` flags.
-fn record_bound_arg<'a>(bound: &mut BoundArguments<'a>, arg: &'a Arg, binding: &'a syn::Ident) {
-    match arg {
-        Arg::Fixture { name, ty, .. } => {
-            let fixture = FixtureArg { name, ty };
-            bound.fixtures.push(BoundFixtureArg {
-                arg: fixture,
-                binding,
-            });
-        }
-        Arg::Step {
-            pat,
-            placeholder,
-            ty,
-        } => bound
-            .step_args
-            .push(bind_step_arg(pat, placeholder, ty, binding)),
-        Arg::StepStruct { pat, ty } => {
-            let view = StepStructArg { pat, ty };
-            bound.step_struct = Some(BoundStepStructArg { arg: view, binding });
-        }
-        Arg::DataTable { ty, .. } => {
-            let view = DataTableArg { ty };
-            bound.datatable = Some(BoundDataTableArg { arg: view, binding });
-        }
-        Arg::DocString { .. } => {
-            bound.docstring = Some(BoundDocStringArg { binding });
-        }
-    }
-}
-
 /// Build the capture accessors used by generated step-argument parsers.
 fn capture_accessors(count: usize) -> Vec<TokenStream2> {
     (0..count)
@@ -317,6 +233,64 @@ pub(super) fn prepare_argument_processing(
 /// Collect wrapper-local argument bindings in the order declared by the step function.
 pub(super) fn collect_ordered_arguments(args: &[Arg]) -> Vec<syn::Ident> {
     wrapper_binding_idents(args)
+}
+
+mod harness_extractor {
+    //! Declaration code generation for typed harness-context extractors.
+    //!
+    //! A `Harness<T>` or `HarnessMut<T>` parameter reuses the marker path's
+    //! guard acquisition exactly: `borrow_ref::<T>` with the `&'static T`
+    //! fallback, or `borrow_mut::<T>`. The only difference is what the
+    //! declaration binds: a hidden `&T`/`&mut T` that the sealed `HarnessView`
+    //! construction wraps, and an error type that reports the written extractor
+    //! type rather than the inner context type (D19).
+
+    use proc_macro2::TokenStream as TokenStream2;
+    use quote::{format_ident, quote};
+
+    use super::fixtures::{
+        FixtureDeclContext,
+        gen_mut_ref_fixture_decl,
+        gen_sized_ref_fixture_decl,
+    };
+    use crate::codegen::{rstest_bdd_path, wrapper::args::harness_borrow::HarnessAccess};
+
+    /// Generate the guard, hidden borrow, and view construction for one extractor.
+    ///
+    /// The user's binding receives the view; the guard and the hidden reference
+    /// both live until the wrapper returns, so the ADR-0012 borrow is held for
+    /// the whole call. The `MissingFixture` error reports the context's `ty`,
+    /// the written extractor type with its outer lifetime normalized to `'_`.
+    pub(super) fn gen_harness_extractor_decl(
+        ctx: FixtureDeclContext<'_>,
+        context: &syn::Type,
+        access: HarnessAccess,
+    ) -> TokenStream2 {
+        let binding = ctx.binding;
+        let hidden = format_ident!("__rstest_bdd_harness_ref_{binding}");
+        let hidden_ty: syn::Type = match access {
+            HarnessAccess::Shared => syn::parse_quote! { &#context },
+            HarnessAccess::Exclusive => syn::parse_quote! { &mut #context },
+        };
+        // Only the hidden borrow's binding and type differ from the caller's
+        // context, so the rest of the declaration context is reused as written.
+        let hidden_ctx = FixtureDeclContext {
+            binding: &hidden,
+            ty: &hidden_ty,
+            ..ctx
+        };
+        let declaration = match access {
+            HarnessAccess::Shared => gen_sized_ref_fixture_decl(hidden_ctx, context, ctx.ty),
+            HarnessAccess::Exclusive => gen_mut_ref_fixture_decl(hidden_ctx, context, ctx.ty),
+        };
+        let path = rstest_bdd_path();
+        let wrapper_ty = ctx.ty;
+        quote! {
+            #declaration
+            let #binding: #wrapper_ty =
+                <#wrapper_ty as #path::__macro_support::HarnessView>::from_borrow(#hidden);
+        }
+    }
 }
 
 #[cfg(test)]

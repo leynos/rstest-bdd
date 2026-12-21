@@ -575,6 +575,68 @@ An adapter that starts a Tokio runtime and keeps calling `run` still cannot
 resume a suspended step, and the error such a step reports now says that it was
 run synchronously while a runtime was active.
 
+## Typed harness-context extractors
+
+Roadmap 12.2.1 adds `Harness<T>` and `HarnessMut<T>`, two views over the
+scenario's harness context. A step parameter typed `Harness<'_, Ctx>` requests
+a shared borrow; `HarnessMut<'_, Ctx>` requests an exclusive one. The request
+is now visible in the parameter's type instead of an attribute or a reserved
+name. This is optional for existing code: the `#[harness_context]` marker, the
+parameter named `rstest_bdd_harness_context`, and
+`#[from(rstest_bdd_harness_context)]` keep compiling and keep their meaning on
+references and ordinary types, with one boundary for owned lookalike types
+described below.
+
+| Before                                             | After                         | Borrow    |
+| -------------------------------------------------- | ----------------------------- | --------- |
+| `#[harness_context] cx: &Ctx`                      | `cx: Harness<'_, Ctx>`        | shared    |
+| `#[harness_context] cx: &mut Ctx`                  | `mut cx: HarnessMut<'_, Ctx>` | exclusive |
+| `rstest_bdd_harness_context: &Ctx`                 | `cx: Harness<'_, Ctx>`        | shared    |
+| `#[from(rstest_bdd_harness_context)] cx: &Ctx`     | `cx: Harness<'_, Ctx>`        | shared    |
+| `#[from(rstest_bdd_harness_context)] cx: &mut Ctx` | `mut cx: HarnessMut<'_, Ctx>` | exclusive |
+
+*Table: Harness-context spellings before and after roadmap 12.2.1.*
+
+The parameter name is otherwise free: the extractor binds the reserved fixture
+key, so `ctx`, `cx`, or `context` all work, though `datatable` and `docstring`
+stay reserved for those arguments. Recognition is syntactic, because the macro
+sees tokens rather than resolved types. An alias such as
+`type Cx<'a> = Harness<'a, Ctx>` and a renamed import such as
+`use rstest_bdd::Harness as Cx` are not recognized; write the extractor's own
+path. To keep an ordinary fixture whose type is genuinely named `Harness` or
+`HarnessMut`, opt out with a bare `#[from]` or `#[from(fixture_name)]`.
+
+The boundary concerns owned parameters whose type has an extractor-shaped final
+segment. Because recognition is syntactic, an owned `app::Harness<u32>` (and
+similarly `app::HarnessMut<u32>`) is handled as an extractor even when it
+carries `#[harness_context]` or `#[from(rstest_bdd_harness_context)]`, or is
+named `rstest_bdd_harness_context`. Those attribute spellings report the
+extractor-combination diagnostics, and the parameter-named spelling is an
+extractor request that fails the sealed `HarnessView` bound for a foreign type.
+A reference form, such as `#[harness_context] cx: &app::Harness<u32>`, still
+defers to the legacy classifier. To migrate an owned lookalike, alias the type
+so its final segment is not `Harness` or `HarnessMut` (for example
+`type AppHarness = app::Harness<u32>;`), or use
+`rstest_bdd::Harness<'_, app::Harness<u32>>` for a shared view. If the type is
+an ordinary fixture rather than the harness context, a bare `#[from]` or
+`#[from(fixture_name)]` opt-out still works.
+
+Write the elided form `Harness<Ctx>` and let the macro insert `'_`; an explicit
+named outer lifetime is kept as written. The context type must be sized and
+`'static`, so `Harness<str>`, `Harness<[u8]>`, trait-object contexts, an
+explicit `'static` outer lifetime, and any lifetime other than `'static` inside
+the context type (including an elided `'_`) are rejected. A step that takes an
+extractor remains an ordinary function, so a unit test can call it with
+`Harness::new(&ctx)` or `HarnessMut::new(&mut ctx)`.
+
+One compile-time rule is new behaviour rather than a new spelling: a step may
+hold at most one exclusive harness borrow and no shared borrow alongside it.
+Such a signature could never run successfully, because every guard is held
+until the step returns, so it is now a compile error. The diagnostic is spanned
+at the earliest incompatible parameter and names both it and the first harness
+request. Split the step so it takes a single view, or move the other borrow
+into a distinct fixture.
+
 ## Parser-neutral runner outcomes
 
 The parser-neutral runner now carries the frontend's source identity through
@@ -680,6 +742,23 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
 - [ ] Update exact test filters and runner history for Scenario Outline rows,
   which now report as `case_<n>_<label>` instead of `case_<n>`.
   [Details](#scenario-outline-test-names-change).
+- [ ] Migrate step parameters to `Harness<T>` or `HarnessMut<T>` where the
+  extractor reads better; leave the marker and legacy spellings in place where
+  they do not require `mut` or a type annotation.
+- [ ] Opt out with `#[from]` or `#[from(name)]` for an ordinary fixture whose
+  type is genuinely named `Harness` or `HarnessMut`.
+- [ ] If an owned harness-context parameter's foreign type ends in `Harness` or
+  `HarnessMut`, alias the type to a non-extractor-shaped final segment or
+  migrate to a `Harness`/`HarnessMut` view; reference legacy spellings keep
+  working.
+- [ ] Replace an alias or renamed import of `Harness`/`HarnessMut` with the
+  extractor's own type path, or opt the parameter out.
+- [ ] Split any step that asked for two exclusive harness borrows, or an
+  exclusive and a shared borrow, so the signature can hold its guards.
+- [ ] Update unit tests that call extractor steps directly to construct the
+  view with `Harness::new(&ctx)` or `HarnessMut::new(&mut ctx)`.
+- [ ] Remove explicit `'static` outer lifetimes and named context lifetimes,
+  and make every harness context sized and `'static`.
 
 ## Common errors
 
@@ -720,6 +799,54 @@ source-neutral message format is scheduled for roadmap item 13.3.1.
   - **Fix:** run the preparation pass first. The stamp also covers `RUSTFLAGS`
     and the feature selection, so prepare under the same environment as the run
     that reads it.
+- **Error:** `#[step_args]` cannot be combined with a harness extractor
+  parameter.
+  - **Fix:** remove `#[step_args]`, or remove the extractor type and inject the
+    step struct as before.
+- **Error:** `#[harness_context]` cannot be combined with a harness extractor
+  parameter; the extractor type already requests the harness context.
+  - **Fix:** keep either the marker or the extractor type, not both. If the
+    type is an unrelated owned `Harness` or `HarnessMut`, alias it to a
+    non-extractor-shaped final segment or use a reference form.
+- **Error:** `#[datatable]` cannot be combined with a harness extractor
+  parameter.
+  - **Fix:** remove `#[datatable]`; an extractor parameter cannot also be the
+    data table.
+- **Error:** `#[from(rstest_bdd_harness_context)]` cannot be combined with a
+  harness extractor parameter.
+  - **Fix:** keep one spelling. The extractor already binds the reserved key.
+    For an unrelated owned `Harness` or `HarnessMut`, alias the type or opt an
+    ordinary fixture out with `#[from]` or `#[from(name)]`.
+- **Error:** a harness extractor is taken by reference; write `Harness<T>`
+  rather than `&Harness<T>` (`Harness` is `Copy`) or `HarnessMut<T>` rather than
+  `&mut HarnessMut<T>`.
+  - **Fix:** remove the reference from the parameter type.
+- **Error:** a harness extractor parameter cannot bind a step-argument
+  placeholder: `value`.
+  - **Fix:** rename the parameter, or stop using an extractor for that
+    parameter; placeholders bind step arguments only.
+- **Error:** parameter name `datatable` is reserved for the data-table
+  argument; rename the harness extractor. The same message names `docstring`
+  for the doc-string argument.
+  - **Fix:** rename the parameter; the extractor does not depend on its name.
+- **Error:** a harness extractor cannot use the `'static` borrow lifetime.
+  - **Fix:** write `Harness<Ctx>` or `Harness<'_, Ctx>`; the wrapper borrows the
+    context for the step's own scope.
+- **Error:** a harness extractor's context type must be `'static`; remove the
+  lifetime `'a` or `'_`.
+  - **Fix:** make the context type own its data, or use separate `'static`
+    fixtures. An ordinary fixture cannot hold a non-`'static` borrow.
+- **Error:** a harness extractor's context type must be sized and `'static`;
+  this type is unsized.
+  - **Fix:** name a sized context type. `Harness<str>`, `Harness<[u8]>`, and
+    trait-object contexts are not supported by the step macros.
+- **Error:** conflicting harness-context borrows: `cx` borrows the harness
+  context exclusively (`HarnessMut < '_ , Ctx >`) while `context` already
+  borrows it shared (`Harness < '_ , Ctx >`); a step may hold one exclusive
+  borrow or any number of shared borrows.
+  - **Fix:** reduce the step to one harness view, or move the other borrow to a
+    distinct fixture. The diagnostic names the earliest incompatible parameter
+    and the first harness request it conflicts with.
 
 ## Further reading
 

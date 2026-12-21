@@ -20,8 +20,11 @@ pub(crate) fn ordered_parameter_names(args: &ExtractedArgs) -> Vec<String> {
     args.args
         .iter()
         .map(|arg| match arg {
-            Arg::Fixture { pat, .. }
-            | Arg::Step { pat, .. }
+            // A fixture's label is a `ParamLabel`, whose display is the
+            // parameter's written name; the remaining variants still carry a
+            // bare identifier, so the arm cannot be merged with them.
+            Arg::Fixture { pat, .. } => pat.to_string(),
+            Arg::Step { pat, .. }
             | Arg::StepStruct { pat, .. }
             | Arg::DataTable { pat, .. }
             | Arg::DocString { pat } => pat.to_string(),
