@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@b7195f5013886bb74b3d423dcaf34cf58df56d11
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@efbd7d23c5a1c5204b134fd7f4ed54876bd5b1a4
     with:
       # The workspace's mutable source lives under crates/; the root
       # Cargo.toml is a virtual manifest with no src/. paths: "crates/"
