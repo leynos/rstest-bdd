@@ -1,3 +1,7 @@
 %YAML 1.2
 ---
 enrolled: true
+language:
+  primary: rust
+  others:
+  - python
