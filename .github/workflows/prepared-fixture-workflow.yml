@@ -79,7 +79,7 @@ jobs:
         # The same shared-actions pin as `ci.yml`. The toolchain comes from
         # `rust-toolchain.toml`. No compiler cache, no Ubicloud proxy and no
         # credentials step.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -136,7 +136,7 @@ jobs:
       group: report-failure-prepared-fixture-workflow
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           lane: prepared-fixture-workflow
           needs: ${{ toJSON(needs) }}
