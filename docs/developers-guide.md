@@ -1859,8 +1859,8 @@ so the report is a file whose path is named by
 `RSTEST_BDD_NESTED_BUILD_REPORT`. Two consequences follow. `make test` does
 **not** run it, so a green test suite says nothing about it. And it starts from
 an empty private target directory, so it pays a cold build every time — it is a
-release-and-PR gate, not a routine edit-time check. The Linux pull-request step
-in `.github/workflows/ci.yml` runs it when `matrix.tools` is set; see
+daily check, not a routine edit-time check or a pull-request gate. The
+`.github/workflows/prepared-fixture-workflow.yml` workflow runs it; see
 [Trybuild tree preparation](#trybuild-tree-preparation) for the policy it
 exercises and [nextest configuration](#nextest-configuration-confignextesttoml)
 for the budgets its steps spend.
