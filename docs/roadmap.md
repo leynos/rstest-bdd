@@ -243,8 +243,10 @@ experience by introducing more powerful and intuitive APIs.
 
 - [x] 5.1.1. Implicit fixture injection: Automatically inject fixtures when a
   step function's parameter name matches a fixture name, removing the need for
-  `#[from(...)]` in most cases. See the [user guide][implicit-fixture-guide]
-  and [trybuild][implicit-fixture-trybuild] coverage.
+  `#[from(...)]` in most cases. See the
+  [user guide](users-guide.md#implicit-fixture-injection) and
+  [trybuild](../crates/rstest-bdd/tests/ui_macros/implicit_fixture_missing.rs)
+  coverage.
 - [x] 5.1.2. Inferred step patterns: Allow step definition macros (`#[given]`,
   etc.) to be used without an explicit pattern string. The pattern will be
   inferred from the function's name (e.g., `fn user_logs_in()` becomes "user
@@ -309,17 +311,7 @@ at improving maintainability and IDE integration.
   - Allow `cargo bdd steps --skipped` to filter the step registry for
     definitions bypassed at runtime.
   - Both commands accept `--json` and emit objects with fields `feature`,
-    `scenario`, `line`, `tags`, and `reason`:
-
-    ```json
-    {
-      "feature": "path/to/file.feature",
-      "scenario": "scenario title",
-      "line": 42,
-      "tags": ["@allow_skipped"],
-      "reason": "explanatory message"
-    }
-    ```
+    `scenario`, `line`, `tags`, and `reason`.
 
 - [x] 6.1.6. Layer the diagnostic tool's settings with OrthoConfig v0.10.0.
   - Take `ortho_config` with default features in `crates/cargo-bdd` only, and
@@ -424,11 +416,11 @@ Multi-thread mode remains out of scope until the fixture storage model is
 redesigned. For the full architectural decision record, see
 [ADR-0001](adrs/adr-0001-async-fixtures-and-test.md).
 
-> **Note:** This phase includes native async step bodies. Async scenarios await
-> `AsyncStepFn` step handlers sequentially, while synchronous steps run through
-> the sync handler directly for minimal overhead. Async-only steps can still be
-> executed from synchronous scenarios via a blocking fallback (with safeguards
-> against nested Tokio runtimes).
+**Note:** This phase includes native async step bodies. Async scenarios await
+`AsyncStepFn` step handlers sequentially, while synchronous steps run through
+the sync handler directly for minimal overhead. Async-only steps can still be
+executed from synchronous scenarios via a blocking fallback (with safeguards
+against nested Tokio runtimes).
 
 ### 8.1. Async step registry
 
@@ -593,24 +585,15 @@ opt-in crates rather than the core runtime or macros.
 - [x] 9.5.1. Write ADR-0007: Harness context injection. Evaluate three
   approaches — (a) thread-local convention, (b) associated `Context` type on
   `HarnessAdapter`, and (c) `StepContext` extension trait — and select one. The
-  recommended direction is an associated `Context` type:
-
-  ```rust
-  pub trait HarnessAdapter {
-      type Context: 'static;
-      fn run<T>(
-          &self,
-          request: ScenarioRunRequest<'_, Self::Context, T>,
-      ) -> T;
-  }
-  ```
-
-  This is a breaking change to the `HarnessAdapter` trait but provides
-  type-safe, per-harness fixture injection without thread-local indirection.
-  The ADR must address migration of `StdHarness` (where `Context = ()`),
-  `TokioHarness`, and the impact on macro codegen. Finish line: ADR-0007 is
-  merged. Delivered via `docs/adrs/adr-0007-harness-context-injection.md`.
-  Prerequisite: 9.4.1 design task complete. (Telefono, Pandalump)
+  recommended direction is an associated `Context: 'static` type on
+  `HarnessAdapter`, which `run` receives through its `ScenarioRunRequest`; the
+  signature is recorded in ADR-0007. This is a breaking change to the
+  `HarnessAdapter` trait but provides type-safe, per-harness fixture injection
+  without thread-local indirection. The ADR must address migration of
+  `StdHarness` (where `Context = ()`), `TokioHarness`, and the impact on macro
+  codegen. Finish line: ADR-0007 is merged. Delivered via
+  `docs/adrs/adr-0007-harness-context-injection.md`. Prerequisite: 9.4.1 design
+  task complete. (Telefono, Pandalump)
 - [x] 9.5.2. Implement `HarnessAdapter::Context` in `rstest-bdd-harness`.
   Update the trait, `StdHarness` (`Context = ()`), `ScenarioRunRequest`, and
   macro codegen to thread the context type through. Finish line: existing tests
@@ -937,16 +920,16 @@ changing the public trait contracts.
   dependency-isolation approach from leynos/rstest-bdd#482. Validation: run
   `make e2e-published-gpui` alongside the existing stable quality gates.
 
-> **Note (dual-track maintenance):** items 10.2.4 and 10.2.5 introduce a
-> vendored-to-published mapping table that must be kept in sync with any
-> future gpui bump touching the test API. Every such bump must update both
-> branches of the table. To make staleness a CI failure rather than a silent
-> drift, consider compile-testing the playbook snippets via a doc-test or a
-> small example crate that the gate builds. The larger alternative — retargeting
-> the regression suite and docs onto the published `gpui` so the mapping table
-> can eventually be retired — is recorded as an open architectural decision in
-> `docs/execplans/adopt-v0-6-0-beta2-feedback.md` and is out of scope for
-> this phase.
+**Note (dual-track maintenance):** items 10.2.4 and 10.2.5 introduce a
+vendored-to-published mapping table that must be kept in sync with any future
+gpui bump touching the test API. Every such bump must update both branches of
+the table. To make staleness a CI failure rather than a silent drift, consider
+compile-testing the playbook snippets via a doc-test or a small example crate
+that the gate builds. The larger alternative — retargeting the regression suite
+and docs onto the published `gpui` so the mapping table can eventually be
+retired — is recorded as an open architectural decision in
+`docs/execplans/adopt-v0-6-0-beta2-feedback.md` and is out of scope for this
+phase.
 
 ### 10.3. v0.6.0 final requirements
 
@@ -1157,14 +1140,6 @@ remove the existing `StepContext`, harness, or macro surfaces.
   The v1 shape of the harness trait, including cancellation and `async fn`
   scenario functions under a harness, remains with 12.2.6.
 
-## 12. Pre-1.0.0 API consolidation: landed v0.7.0 implementation
-
-The v0.7.0 line landed the final migration-guide-worthy API cleanup planned
-before v1.0.0. This phase collects changes that were too disruptive for v0.6.x
-but make the v1 surface smaller and more predictable. Following the first
-downstream adopter migration report, the guard-based `StepContext` borrow
-redesign was accepted and implemented through ADR-0012.
-
 ### 11.3. Prevent beta3 false greens and generated-result warnings
 
 This hardening step closes two failure modes found by the gauss beta trial. It
@@ -1196,10 +1171,18 @@ an assertion cannot disappear behind macro classification or generated code.
   `docs/rstest-bdd-design.md` §§2.7.2-2.7.4. Origin: `leynos/rstest-bdd#574`
   and the gauss v0.6.0-beta3 validation matrix.
 
-> **Note (ADR-0008 follow-up):** Roadmap items 9.7.1–9.7.4 shipped under
-> maintainer authorization before ADR-0008 was accepted on 2026-09-14. The
-> prerequisite is now satisfied, and ADR-0008 records the accepted harness-led
-> attribute-defaults decision.
+**Note (ADR-0008 follow-up):** Roadmap items 9.7.1–9.7.4 shipped under
+maintainer authorization before ADR-0008 was accepted on 2026-09-14. The
+prerequisite is now satisfied, and ADR-0008 records the accepted harness-led
+attribute-defaults decision.
+
+## 12. Pre-1.0.0 API consolidation: landed v0.7.0 implementation
+
+The v0.7.0 line landed the final migration-guide-worthy API cleanup planned
+before v1.0.0. This phase collects changes that were too disruptive for v0.6.x
+but make the v1 surface smaller and more predictable. Following the first
+downstream adopter migration report, the guard-based `StepContext` borrow
+redesign was accepted and implemented through ADR-0012.
 
 ### 12.1. Redesign state and context borrowing
 
@@ -1366,8 +1349,6 @@ See [RFC 0001](rfcs/rfc-0001-explicit-step-library-scopes.md) and
     column diagnostics remain unchanged.
   - See RFC 0002 §§Proposed design and Verification.
 
-[implicit-fixture-guide]: users-guide.md#implicit-fixture-injection
-[implicit-fixture-trybuild]: ../crates/rstest-bdd/tests/ui_macros/implicit_fixture_missing.rs
 
 ## 13. Parser-neutral scenario execution
 
@@ -1579,6 +1560,10 @@ boundary without importing Trymark's syntax or reporting model into
 
 This phase tracks repository-level hardening and tooling work that does not
 belong to a feature phase.
+
+### 14.1. Harden repository automation
+
+This step removes findings from the repository's own workflows.
 
 - [x] 14.1.1. Clear the actionlint script-injection finding on the
   Dependabot lockfile refresh workflow. Finish line:
