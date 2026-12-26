@@ -153,10 +153,10 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          # One workflow variable selects the documented local-directory
-          # fallback. Leave it unset to use the GitHub Actions cache backend
-          # on the Ubicloud lanes.
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          # Local-directory mode follows the runner toggle: it is on only
+          # when `UBICLOUD_RUNNERS` is `off`. Otherwise the Ubicloud lanes
+          # use the GitHub Actions cache backend.
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -179,8 +179,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -436,7 +436,7 @@ jobs:
   # lane's compiler-cache reads hit. It depends on nothing, because a failing
   # test is no reason to leave the cache cold. The setup repeats the merge
   # gate's; the compiler cache is written through sccache's backend on this
-  # runner, or the local directory in the RSTEST_BDD_SCCACHE_LOCAL fallback.
+  # runner, or the local directory when `UBICLOUD_RUNNERS` is `off`.
   coverage-warmup:
     runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # The watchdog below plus the job's measured non-coverage work; see
@@ -492,7 +492,7 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -512,8 +512,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -596,7 +596,7 @@ jobs:
 
       - name: Restore compiler cache
         id: sccache-linux
-        if: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL == 'true' }}
+        if: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ github.workspace }}/.sccache
@@ -625,7 +625,7 @@ jobs:
       - name: Export Actions cache credentials
         if: >-
           runner.environment != 'github-hosted' &&
-          vars.RSTEST_BDD_SCCACHE_LOCAL != 'true'
+          vars.UBICLOUD_RUNNERS != 'off'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         with:
           script: |
@@ -714,7 +714,7 @@ jobs:
 
       - name: Save compiler cache
         if: >-
-          vars.RSTEST_BDD_SCCACHE_LOCAL == 'true' &&
+          vars.UBICLOUD_RUNNERS == 'off' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           steps.sccache-linux.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -798,10 +798,10 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          # One workflow variable selects the documented local-directory
-          # fallback. Leave it unset to use the GitHub Actions cache backend
-          # on the Ubicloud lanes.
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          # Local-directory mode follows the runner toggle: it is on only
+          # when `UBICLOUD_RUNNERS` is `off`. Otherwise the Ubicloud lanes
+          # use the GitHub Actions cache backend.
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -824,8 +824,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&

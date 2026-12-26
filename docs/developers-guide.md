@@ -53,8 +53,8 @@ tests that pinned the exact label and expression were deleted under the waiver
 on tests that pin runner labels or placement.
 
 The Linux lane wires the Ubicloud cache proxy by hand, so a hosted run needs
-the local sccache directory. Set `RSTEST_BDD_SCCACHE_LOCAL` to `true` whenever
-`UBICLOUD_RUNNERS` is `off`; the estate flip script sets the pair together.
+the local sccache directory. `off` selects it too: the workflows derive local
+mode from the same variable, so there is nothing else to set.
 
 Every other event reaches Ubicloud exactly as before. A `push` to `main` or a
 dispatch leaves both properties as empty strings (falsy). A pull request from
@@ -490,10 +490,9 @@ configure step therefore sets `SCCACHE_GHA_ENABLED=false` and skips the
 credential re-export, so sccache uses the local `.sccache` directory like the
 Windows lanes, bounded by `SCCACHE_CACHE_SIZE`. Those runs are cold and the
 store counts against the runner's disk, because nothing archives it, unless
-`RSTEST_BDD_SCCACHE_LOCAL` is `true`: the `UBICLOUD_RUNNERS=off` fallback sets
-it, and `coverage-warmup` then saves `.sccache` and later jobs restore it,
-which uses repository cache quota. The same step gives a GitHub-hosted Linux
-runner its 4 vCPUs instead of Ubicloud's 2.
+`UBICLOUD_RUNNERS` is `off`: `coverage-warmup` then saves `.sccache` and later
+jobs restore it, which uses repository cache quota. The same step gives a
+GitHub-hosted Linux runner its 4 vCPUs instead of Ubicloud's 2.
 
 Exporting `ACTIONS_RESULTS_URL` instead does not work, and the workflow must
 not: that variable addresses GitHub's own results service rather than the
@@ -516,11 +515,11 @@ merely a duplicate.
 
 The Windows lane has no backend of that kind because nothing else wires one. It
 uses the workspace directory, restored by the cache action with a
-`restore-keys` prefix. Setting the `RSTEST_BDD_SCCACHE_LOCAL` repository
-variable moves the Linux lanes onto that same local directory, which is the
-documented fallback if the backend ever stops reaching Ubicloud. The
-compiler-cache step is guarded so that exactly one mechanism owns the directory
-on any given lane.
+`restore-keys` prefix. Setting the `UBICLOUD_RUNNERS` repository variable to
+`off` moves the Linux lanes onto that same local directory, on GitHub-hosted
+runners. That is also the fallback if the backend ever stops reaching Ubicloud.
+The compiler-cache step is guarded so that exactly one mechanism owns the
+directory on any given lane.
 
 Linux trunk coverage is split three ways, because Ubicloud keeps its own cache
 store and nothing a GitHub-hosted job saves reaches an Ubicloud lane. The
