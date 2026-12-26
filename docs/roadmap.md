@@ -310,10 +310,9 @@ at improving maintainability and IDE integration.
     scenario with its file, line, and message.
   - Allow `cargo bdd steps --skipped` to filter the step registry for
     definitions bypassed at runtime.
-  - Both commands accept `--json` and emit objects with fields `feature`,
-    `scenario`, `line`, `tags`, and `reason`, for example
-    `{"feature": "path/to/file.feature", "scenario": "scenario title", "line":
-    42, "tags": ["@allow_skipped"], "reason": "explanatory message"}`.
+  - Both commands accept `--json` and emit objects with fields `feature`
+    (path), `scenario` (title), `line` (number), `tags` (list of strings, such as
+    `@allow_skipped`) and `reason` (text, omitted when there is none).
 
 - [x] 6.1.6. Layer the diagnostic tool's settings with OrthoConfig v0.10.0.
   - Take `ortho_config` with default features in `crates/cargo-bdd` only, and
