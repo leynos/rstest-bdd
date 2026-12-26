@@ -311,7 +311,9 @@ at improving maintainability and IDE integration.
   - Allow `cargo bdd steps --skipped` to filter the step registry for
     definitions bypassed at runtime.
   - Both commands accept `--json` and emit objects with fields `feature`,
-    `scenario`, `line`, `tags`, and `reason`.
+    `scenario`, `line`, `tags`, and `reason`, for example
+    `{"feature": "path/to/file.feature", "scenario": "scenario title", "line":
+    42, "tags": ["@allow_skipped"], "reason": "explanatory message"}`.
 
 - [x] 6.1.6. Layer the diagnostic tool's settings with OrthoConfig v0.10.0.
   - Take `ortho_config` with default features in `crates/cargo-bdd` only, and
@@ -587,13 +589,15 @@ opt-in crates rather than the core runtime or macros.
   `HarnessAdapter`, and (c) `StepContext` extension trait — and select one. The
   recommended direction is an associated `Context: 'static` type on
   `HarnessAdapter`, which `run` receives through its `ScenarioRunRequest`; the
-  signature is recorded in ADR-0007. This is a breaking change to the
-  `HarnessAdapter` trait but provides type-safe, per-harness fixture injection
-  without thread-local indirection. The ADR must address migration of
-  `StdHarness` (where `Context = ()`), `TokioHarness`, and the impact on macro
-  codegen. Finish line: ADR-0007 is merged. Delivered via
-  `docs/adrs/adr-0007-harness-context-injection.md`. Prerequisite: 9.4.1 design
-  task complete. (Telefono, Pandalump)
+  sketch is
+  `pub trait HarnessAdapter { type Context: 'static; fn run<T>(&self,
+  request: ScenarioRunRequest<'_, Self::Context, T>) -> T; }`.
+  This is a breaking change to the `HarnessAdapter` trait but provides
+  type-safe, per-harness fixture injection without thread-local indirection.
+  The ADR must address migration of `StdHarness` (where `Context = ()`),
+  `TokioHarness`, and the impact on macro codegen. Finish line: ADR-0007 is
+  merged. Delivered via `docs/adrs/adr-0007-harness-context-injection.md`.
+  Prerequisite: 9.4.1 design task complete. (Telefono, Pandalump)
 - [x] 9.5.2. Implement `HarnessAdapter::Context` in `rstest-bdd-harness`.
   Update the trait, `StdHarness` (`Context = ()`), `ScenarioRunRequest`, and
   macro codegen to thread the context type through. Finish line: existing tests
