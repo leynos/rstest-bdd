@@ -49,6 +49,8 @@ insta.workspace = true
 # not otherwise use. That made the crate unbuildable with
 # `--no-default-features`, which the D4 gate leg requires.
 serde_json.workspace = true
+# The same test records its experiments' observations between processes.
+serde.workspace = true
 rstest.workspace = true
 # Integration tests reach the in-crate test support through a self dev-dependency
 # so the `test-support` feature is enabled for this crate's own tests.

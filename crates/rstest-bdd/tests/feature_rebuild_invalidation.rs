@@ -148,7 +148,7 @@ fn build_script_tracks_feature_directory() {
     // baseline scenario runs.
     let outcome = harness::addition_outcome();
     if let Some(reason) = &outcome.baseline_error {
-        panic!("build-script fixture setup failed: {reason}");
+        panic!("build-script experiment did not complete: {reason}");
     }
     // The baseline scenario must have run before the addition; the
     // experiment's second run is only meaningful then.
@@ -210,17 +210,18 @@ fn feature_edit_forces_rebuild_and_fresh_failure() {}
 #[serial]
 fn feature_addition_triggers_rebuild() {}
 
-/// Compile both scratch fixtures' dependency closures before any timed
-/// assertion.
+/// Compile both scratch fixtures and record the three experiments before any
+/// timed assertion.
 ///
-/// The experiments still clean the fixture package and prove their rebuilds;
-/// this test only removes the cold graph build — the one piece of work they
-/// never asserted on — from their 300-second bound. `.config/nextest.toml`
-/// runs it first with the preparation budget.
+/// Every compile these tests depend on happens here, including the fixture
+/// recompiles that are the behaviour under test. The timed scenarios assert on
+/// the recorded observations, so a deep compile queue cannot spend their time.
+/// `.config/nextest.toml` runs this test first with the preparation budget.
 #[test]
 #[serial]
 fn nested_fixture_preparation() {
-    harness::preparation::prepare_all().expect("nested rebuild fixtures should be prepared");
+    harness::preparation::record::prepare_and_record()
+        .expect("nested rebuild fixtures should be prepared");
 }
 
 /// A `scenarios!` directory with a `tags =` filter that excludes every

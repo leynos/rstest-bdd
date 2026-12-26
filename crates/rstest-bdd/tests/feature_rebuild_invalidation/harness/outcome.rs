@@ -17,6 +17,7 @@
 /// Outcome of the baseline-build slice of the experiment: the fixture is
 /// compiled with `--no-run`, its dependency-test binary is located through
 /// `--message-format=json`, and its rustc dep-info is read.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct DepInfoOutcome {
     /// Number of times the `#[scenario]`-bound feature file appears in the
     /// test binary's `.d` primary rule.
@@ -54,6 +55,7 @@ impl DepInfoOutcome {
 /// run must pass, then only the captured expectation in the `.feature` file
 /// changes and the next run must recompile and fail against the new
 /// expectation.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct RebuildOutcome {
     /// Whether the pre-edit `cargo test` run succeeded.
     pub(crate) baseline_passed: bool,
@@ -80,6 +82,7 @@ impl RebuildOutcome {
 
 /// The post-edit run: its status, whether it recompiled, whether its output
 /// names the new expectation, and its full output for failure reporting.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct SecondRun {
     /// Whether the post-edit run failed.
     pub(crate) failed: bool,
