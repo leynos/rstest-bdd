@@ -274,7 +274,7 @@ def test_the_compiler_cache_is_written_only_from_a_trunk_push(
         "github.ref": ref,
         "steps.sccache-linux.outputs.cache-hit": hit,
         "steps.sccache-windows.outputs.cache-hit": hit,
-        "vars.RSTEST_BDD_SCCACHE_LOCAL": "true",
+        "vars.UBICLOUD_RUNNERS": "off",
     }
     guards = {
         reference.job: str(reference.step.get("if", ""))
