@@ -1349,7 +1349,6 @@ See [RFC 0001](rfcs/rfc-0001-explicit-step-library-scopes.md) and
     column diagnostics remain unchanged.
   - See RFC 0002 §§Proposed design and Verification.
 
-
 ## 13. Parser-neutral scenario execution
 
 Idea: if the runtime owns a parser-neutral plan and structured terminal
