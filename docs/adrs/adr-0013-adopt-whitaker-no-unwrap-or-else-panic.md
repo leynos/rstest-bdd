@@ -24,6 +24,10 @@ no-default-features test step beside the coverage run. The earlier statement
 that coverage is the only Linux test execution is superseded for that job; see
 [Addendum (2026-12-09): the Linux build gate runs a no-default-features step](#addendum-2026-12-09-the-linux-build-gate-runs-a-no-default-features-step).
 
+Amended (2026-12-26): local compiler-cache mode is no longer selected by
+`RSTEST_BDD_SCCACHE_LOCAL`; see
+[Addendum (2026-12-26): local sccache mode follows the runner toggle](#addendum-2026-12-26-local-sccache-mode-follows-the-runner-toggle).
+
 ## Date
 
 2026-06-21 (amended 2026-07-20)
@@ -485,3 +489,14 @@ The repository toolchain changed from stable to `nightly-2026-12-03` under
 [ADR 0035](adr-0035-pinned-nightly-build-toolchain.md). The decision above
 stands: Whitaker still runs on the nightly its installer manages, separate from
 the repository's own pin.
+
+## Addendum (2026-12-26): local sccache mode follows the runner toggle
+
+The `RSTEST_BDD_SCCACHE_LOCAL` repository variable named in the 2026-09-03
+addendum is removed. The workflows now select the local sccache directory on
+the Linux lanes when `UBICLOUD_RUNNERS` is `off`, the same variable that moves
+those lanes to GitHub-hosted runners
+([#1061](https://github.com/leynos/rstest-bdd/issues/1061)). One variable
+therefore cannot leave a hosted lane with no saved compiler cache. There is no
+longer a way to use the local directory while staying on Ubicloud; the fallback
+from a failing cache backend is to set `UBICLOUD_RUNNERS` to `off`.

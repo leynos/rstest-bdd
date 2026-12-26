@@ -10,10 +10,12 @@ Run with:
 
 import itertools
 import re
+import typing as typ
 from pathlib import PurePosixPath
 
 from cache_step_support import CACHE_ACTION_REF
 from cache_step_support import is_cache_step as _is_cache_step
+from guard_conditions import admits
 from workflow_queries import archived_target_paths as _archived_target_paths
 from workflow_queries import cache_steps as _cache_steps
 from workflow_queries import (
@@ -28,11 +30,13 @@ from workflow_support import step_index as _step_index
 from workflow_support import steps as _steps
 from workflow_support import workflow as _workflow
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 SETUP_RUST_USES_RE = re.compile(
     r"^leynos/shared-actions/\.github/actions/setup-rust@[0-9a-f]{40}$"
 )
 GITHUB_SCRIPT_USES_RE = re.compile(r"^actions/github-script@[0-9a-f]{40}$")
-SCCACHE_LOCAL_VARIABLE = "vars.RSTEST_BDD_SCCACHE_LOCAL"
 # One job executes the workspace suite, so one job owns the caches.
 CACHING_JOBS = (("ci.yml", "build-test"),)
 #: The one path two owners may share. Both compiler-cache families overlay
@@ -289,6 +293,30 @@ def _exported_credential_names(script: str) -> frozenset[str]:
     return frozenset(exported)
 
 
+def _assert_one_cache_route(
+    workflow_name: str,
+    export: cabc.Mapping[str, object],
+    archive: cabc.Mapping[str, object],
+) -> None:
+    """Require the backend or the local archive, as the runner toggle decides."""
+    for toggle in ("", "on", "off"):
+        context = {
+            "runner.os": "Linux",
+            "runner.environment": "self-hosted",
+            "vars.UBICLOUD_RUNNERS": toggle,
+        }
+        local = toggle == "off"
+        assert admits(str(export.get("if", "")), context) is not local, (
+            f"{workflow_name} must re-export the credentials exactly when the "
+            f"backend is in use; UBICLOUD_RUNNERS={toggle!r}"
+        )
+        assert admits(str(archive.get("if", "")), context) is local, (
+            f"{workflow_name} must own the compiler directory only on the lanes "
+            "that use it, so the backend and the archive never both claim it; "
+            f"UBICLOUD_RUNNERS={toggle!r}"
+        )
+
+
 def test_compiler_cache_backend_has_credentials_and_one_fallback() -> None:
     """The GitHub Actions backend needs credentials a run step cannot see."""
     for workflow_name, job_name in CACHING_JOBS:
@@ -323,9 +351,6 @@ def test_compiler_cache_backend_has_credentials_and_one_fallback() -> None:
             "GitHub's results service, which the proxy does not serve, and "
             "every sccache write failed against it"
         )
-        assert f"{SCCACHE_LOCAL_VARIABLE} != 'true'" in str(export.get("if", "")), (
-            f"{workflow_name} must skip the re-export in local-directory mode"
-        )
         install_index = _step_index(job_steps, "Configure sccache")
         export_index = _step_index(job_steps, "Export Actions cache credentials")
         assert export_index < install_index, (
@@ -333,7 +358,4 @@ def test_compiler_cache_backend_has_credentials_and_one_fallback() -> None:
             "server starts, because --zero-stats starts it"
         )
         sccache_cache = job_steps[_step_index(job_steps, LOCAL_MODE_RESTORE)]
-        assert f"{SCCACHE_LOCAL_VARIABLE} == 'true'" in str(sccache_cache.get("if")), (
-            f"{workflow_name} must own the compiler directory only on the lanes "
-            "that use it, so the backend and the archive never both claim it"
-        )
+        _assert_one_cache_route(workflow_name, export, sccache_cache)

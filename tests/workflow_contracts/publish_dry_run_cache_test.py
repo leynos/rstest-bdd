@@ -69,7 +69,7 @@ class Start:
     event: str
     ref: str = "refs/heads/main"
     hit: str = ""
-    local: str = ""
+    toggle: str = ""
 
 
 def _context(row: cabc.Mapping[str, str], start: Start) -> dict[str, str]:
@@ -77,7 +77,7 @@ def _context(row: cabc.Mapping[str, str], start: Start) -> dict[str, str]:
     return {
         **leg_context(row, start.event),
         "github.ref": start.ref,
-        "vars.RSTEST_BDD_SCCACHE_LOCAL": start.local,
+        "vars.UBICLOUD_RUNNERS": start.toggle,
         **dict.fromkeys(HIT_OUTPUTS, start.hit),
     }
 
@@ -121,9 +121,9 @@ def _runs(workflow_name: str, job_name: str) -> list[dict[str, str]]:
     else:
         rows = [{"os": str(job(workflow_name, job_name).get("runs-on"))}]
     return [
-        _context(row, Start(event, local=local))
-        for row, event, local in itertools.product(
-            rows, ("push", "pull_request", "workflow_dispatch"), ("", "true")
+        _context(row, Start(event, toggle=toggle))
+        for row, event, toggle in itertools.product(
+            rows, ("push", "pull_request", "workflow_dispatch"), ("", "off")
         )
     ]
 
@@ -182,8 +182,8 @@ def test_the_publish_family_is_written_by_one_trunk_leg(
     admitted = [
         _row_name(row)
         for row in matrix_rows()
-        for local in ("", "true")
-        if admits(guard, _context(row, Start(event, ref, hit, local)))
+        for toggle in ("", "off")
+        if admits(guard, _context(row, Start(event, ref, hit, toggle)))
     ]
 
     assert sorted(set(admitted)) == expected, (
@@ -255,15 +255,15 @@ def test_no_linux_leg_restores_the_publish_family(row: dict[str, str]) -> None:
     name an unset key; and the Linux dry run has its own backend.
     """
     restoring = [
-        f"{event} with RSTEST_BDD_SCCACHE_LOCAL={local!r}"
-        for event, local in itertools.product(
-            ("push", "pull_request", "workflow_dispatch"), ("", "true")
+        f"{event} with UBICLOUD_RUNNERS={toggle!r}"
+        for event, toggle in itertools.product(
+            ("push", "pull_request", "workflow_dispatch"), ("", "off")
         )
         if PUBLISH_KEY
         in _admitted_restore_keys(
             PR_WORKFLOW,
             GATE_JOB,
-            _context(row, Start(event, local=local)),
+            _context(row, Start(event, toggle=toggle)),
         )
     ]
 
