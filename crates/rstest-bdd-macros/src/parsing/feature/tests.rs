@@ -11,6 +11,9 @@ mod support;
 #[path = "wildcard_tests.rs"]
 mod wildcard_tests;
 
+#[path = "examples_validation_tests.rs"]
+mod examples_validation_tests;
+
 use gherkin::StepType;
 use rstest::rstest;
 use support::{FeatureBuilder, StepBuilder};
@@ -108,7 +111,6 @@ fn loads_a_symlinked_feature_outside_its_directory() -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "compile-time-validation")]
 #[test]
 fn malformed_examples_diagnostic_wins_over_parse_failure() {
     use std::io::Write;
@@ -322,30 +324,37 @@ fn examples_rows_inherit_only_their_own_rule_tags() {
 #[test]
 fn tag_filter_retains_whole_example_records() {
     use crate::parsing::{
-        examples::{ExampleTable, OutlineRow},
+        examples::{BlockRow, ExampleBlock, ExampleTable},
         tags::TagExpression,
     };
+
+    fn block(ordinal: usize, cell: &str, tag: &str, label: &str, display: &str) -> ExampleBlock {
+        ExampleBlock {
+            headers: vec!["plan".into()],
+            rows: vec![BlockRow::new(
+                vec![cell.into()],
+                Some(label.into()),
+                display.into(),
+                0,
+            )],
+            tags: vec![tag.into()],
+            ordinal,
+            line: 0,
+            name: None,
+        }
+    }
 
     let mut data = ScenarioData {
         name: "Accept the <plan> plan".into(),
         rule_name: None,
         steps: Vec::new(),
         step_lines: Vec::new(),
+        // Tags live on the block, so each case is its own block here. A block
+        // is retained or dropped whole by the tag filter.
         examples: Some(ExampleTable {
-            headers: vec!["plan".into()],
-            rows: vec![
-                OutlineRow::new(
-                    vec!["basic".into()],
-                    vec!["@slow".into()],
-                    Some("basic".into()),
-                    "Accept the basic plan".into(),
-                ),
-                OutlineRow::new(
-                    vec!["pro".into()],
-                    vec!["@fast".into()],
-                    Some("pro".into()),
-                    "Accept the pro plan".into(),
-                ),
+            blocks: vec![
+                block(0, "basic", "@slow", "basic", "Accept the basic plan"),
+                block(1, "pro", "@fast", "pro", "Accept the pro plan"),
             ],
         }),
         tags: Vec::new(),
@@ -359,12 +368,13 @@ fn tag_filter_retains_whole_example_records() {
     );
 
     let examples = data.examples.expect("filtered examples should remain");
-    assert_eq!(
-        examples.rows.len(),
-        1,
-        "only the matching row should remain"
-    );
-    let Some(row) = examples.rows.first() else {
+    let rows: Vec<&BlockRow> = examples
+        .blocks
+        .iter()
+        .flat_map(|block| block.rows.iter())
+        .collect();
+    assert_eq!(rows.len(), 1, "only the matching row should remain");
+    let Some(row) = rows.first().copied() else {
         panic!("the filtered examples should retain a row");
     };
     assert_eq!(

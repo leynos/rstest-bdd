@@ -4117,10 +4117,13 @@ independently. These seams are internal; the crate stores them as `pub(crate)`.
   set still catches a label such as `same_3` that another row took first. Keep
   those rules in that module only; `is_rust_keyword` stays a
   behaviour-preserving extraction from `sanitize_ident`'s catalogue.
-- **Validation.** `validate_row_width` in
-  `crates/rstest-bdd-macros/src/validation/examples.rs` replaces
-  `flatten_and_validate_rows`; it validates one row against the header width
-  and reports the same header-inclusive source row number.
+- **Validation.** In `crates/rstest-bdd-macros/src/validation/examples/mod.rs`,
+  `validate_row_width` replaces `flatten_and_validate_rows`; it validates one
+  row against its block's header width, using a `RowLocation` to report the
+  same header-inclusive source row number. `raw.rs` and its `source` child own
+  raw-source table checks for parsed spans and the parse-failure fallback;
+  `source.rs` keeps line classification and closed-`DocString` visibility
+  separate from table scanning.
 - **Invariants.** Labels are allocated before tag filtering, so a surviving row
   keeps its suffix. An all-empty row consumes no label.
   `codegen/scenario/mod.rs` builds the substituted step array and
