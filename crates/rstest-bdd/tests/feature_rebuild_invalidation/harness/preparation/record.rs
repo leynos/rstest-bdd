@@ -171,29 +171,44 @@ pub(crate) fn prepare_and_record() -> io::Result<()> {
     })
 }
 
-/// The recorded observation of `experiment`.
+/// The recorded observation of `experiment`, for a timed test.
 ///
-/// Under nextest a missing record is reported, not rebuilt, for the same reason
-/// a missing stamp is: the caller is a timed test. A plain `cargo test` has no
-/// per-test limit and no ordering, and may have just rewritten the stamp, so
-/// there the experiment always runs here and no record is read.
-pub(crate) fn recorded_or_run<T: DeserializeOwned>(
+/// A missing record is reported, not rebuilt, for the same reason a missing
+/// stamp is: the caller is inside a time limit.
+pub(crate) fn recorded<T: DeserializeOwned>(
+    experiment: Experiment,
+    abandoned: impl FnOnce(String) -> T,
+) -> T {
+    let found = experiment
+        .ensure_prepared()
+        .and_then(|()| location(experiment))
+        .and_then(|(path, key)| read(&path, &key));
+    outcome_of(found, abandoned)
+}
+
+/// The observation of `experiment` made here and now.
+///
+/// For a plain `cargo test`, which has no per-test limit and no ordering, and
+/// may have just rewritten the stamp, so no record is read.
+pub(crate) fn run_here<T>(
     experiment: Experiment,
     run: fn(Instant) -> T,
     abandoned: impl FnOnce(String) -> T,
 ) -> T {
-    if let Err(err) = experiment.ensure_prepared() {
-        return abandoned(format!("the experiment is not prepared: {err}"));
+    match experiment.ensure_prepared() {
+        Ok(()) => run(Instant::now() + EXPERIMENT_WINDOW),
+        Err(err) => abandoned(format!("the experiment is not prepared: {err}")),
     }
-    if !nested_cargo::running_under_nextest() {
-        return run(Instant::now() + EXPERIMENT_WINDOW);
-    }
-    match location(experiment).and_then(|(path, key)| read(&path, &key)) {
+}
+
+/// What a timed test takes from looking for a current record.
+fn outcome_of<T>(found: io::Result<Option<T>>, abandoned: impl FnOnce(String) -> T) -> T {
+    match found {
         Ok(Some(outcome)) => outcome,
         Ok(None) => abandoned(
             "no current experiment record; run `make prepare-nested-fixtures` first".to_owned(),
         ),
-        Err(err) => abandoned(format!("the experiment record is unreadable: {err}")),
+        Err(err) => abandoned(format!("the experiment record cannot be used: {err}")),
     }
 }
 
@@ -203,7 +218,7 @@ mod tests {
 
     use rstest::rstest;
 
-    use super::{read, write};
+    use super::{outcome_of, read, write};
 
     #[derive(Debug, PartialEq)]
     enum Read {
@@ -238,5 +253,18 @@ mod tests {
 
         assert_eq!(found, expected);
         Ok(())
+    }
+
+    #[rstest]
+    #[case::current(Ok(Some("seen".to_owned())), "seen")]
+    #[case::missing(Ok(None), "no current experiment record")]
+    #[case::unusable(Err(std::io::Error::other("no stamp")), "cannot be used: no stamp")]
+    fn a_scenario_takes_only_a_found_outcome(
+        #[case] found: std::io::Result<Option<String>>,
+        #[case] expected: &str,
+    ) {
+        let outcome = outcome_of(found, |reason| reason);
+
+        assert!(outcome.contains(expected), "{outcome}");
     }
 }

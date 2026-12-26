@@ -15,11 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use super::{
-    fixtures,
-    preparation::record::{self, Experiment},
-    process,
-};
+use super::{fixtures, preparation::record::Experiment, process};
 use crate::documentation_examples::documented_example;
 
 /// Outcome of the build-script addition experiment.
@@ -61,7 +57,7 @@ static ADDITION: OnceLock<AdditionOutcome> = OnceLock::new();
 /// The addition observation: recorded by preparation, or run here.
 pub(crate) fn addition_outcome() -> &'static AdditionOutcome {
     ADDITION.get_or_init(|| {
-        record::recorded_or_run(Experiment::Addition, run_addition_experiment, |reason| {
+        super::observe(Experiment::Addition, run_addition_experiment, |reason| {
             AdditionOutcome::abandoned(reason, String::new())
         })
     })

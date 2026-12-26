@@ -45,6 +45,7 @@ use std::{path::PathBuf, sync::OnceLock, time::Instant};
 pub(crate) use addition::addition_outcome;
 pub(crate) use outcome::{DepInfoOutcome, RebuildOutcome};
 use preparation::record::{self, Experiment};
+use rstest_bdd_harness::nested_cargo;
 
 static DEP_INFO: OnceLock<DepInfoOutcome> = OnceLock::new();
 
@@ -61,10 +62,26 @@ const EDITED_EXPECTATION: u32 = 101;
 /// `strict-compile-time-validation`).
 const THEN_STEP_PREFIX: &str = "Then the bound expectation is ";
 
+/// Take an experiment's observation from where this runner allows.
+///
+/// Under nextest the caller is a timed test, so it reads what preparation
+/// recorded. A plain `cargo test` runs the experiment itself.
+fn observe<T: serde::de::DeserializeOwned>(
+    experiment: Experiment,
+    run: fn(Instant) -> T,
+    abandoned: impl FnOnce(String) -> T,
+) -> T {
+    if nested_cargo::running_under_nextest() {
+        record::recorded(experiment, abandoned)
+    } else {
+        record::run_here(experiment, run, abandoned)
+    }
+}
+
 /// The dep-info observation: recorded by preparation, or built here.
 pub(crate) fn dep_info_outcome() -> &'static DepInfoOutcome {
     DEP_INFO.get_or_init(|| {
-        record::recorded_or_run(Experiment::DepInfo, build_dep_info_outcome, |reason| {
+        observe(Experiment::DepInfo, build_dep_info_outcome, |reason| {
             DepInfoOutcome::abandoned(reason, String::new())
         })
     })
@@ -154,7 +171,7 @@ fn build_dep_info_outcome(deadline: Instant) -> DepInfoOutcome {
 /// The edit-and-rebuild observation: recorded by preparation, or run here.
 pub(crate) fn rebuild_outcome() -> &'static RebuildOutcome {
     REBUILD.get_or_init(|| {
-        record::recorded_or_run(
+        observe(
             Experiment::Rebuild,
             build_rebuild_outcome,
             RebuildOutcome::abandoned,

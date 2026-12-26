@@ -181,6 +181,13 @@ pub(crate) fn run_preparation_bounded(cmd: &mut Command) -> io::Result<Output> {
 /// and the shared deadline keeps their sum inside that test's own period.
 pub(crate) fn run_experiment_bounded(cmd: &mut Command, deadline: Instant) -> io::Result<Output> {
     let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        // The bounded runner spawns before it first looks at the clock.
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the experiments' deadline passed before this command started",
+        ));
+    }
     nested_cargo::run_bounded_with_timeout(cmd, remaining.min(PREPARATION_COMMAND_TIMEOUT))
 }
 
@@ -224,6 +231,16 @@ mod tests {
     //! Environment-isolation regression tests for nested Cargo invocations.
 
     use super::*;
+
+    #[test]
+    fn a_passed_deadline_spawns_nothing() {
+        // Spawning this would fail with `NotFound`, so the error kind shows
+        // whether a spawn was attempted.
+        let mut cmd = Command::new("no-such-program-for-the-deadline-test");
+        let error = run_experiment_bounded(&mut cmd, Instant::now())
+            .expect_err("a passed deadline must not run the command");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
+    }
 
     #[rstest::rstest]
     #[case::timed_out(io::ErrorKind::TimedOut, true)]
