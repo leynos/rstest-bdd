@@ -13,6 +13,7 @@ import re
 import typing as typ
 from pathlib import PurePosixPath
 
+import pytest
 from cache_step_support import CACHE_ACTION_REF
 from cache_step_support import is_cache_step as _is_cache_step
 from guard_conditions import admits
@@ -359,3 +360,41 @@ def test_compiler_cache_backend_has_credentials_and_one_fallback() -> None:
         )
         sccache_cache = job_steps[_step_index(job_steps, LOCAL_MODE_RESTORE)]
         _assert_one_cache_route(workflow_name, export, sccache_cache)
+
+
+def _warmup_guard(name: str) -> str:
+    """Return the guard of one Linux trunk warm-up step."""
+    job_steps = _steps(_job("coverage-main.yml", "coverage-warmup"))
+    return str(job_steps[_step_index(job_steps, name)].get("if", ""))
+
+
+@pytest.mark.parametrize("toggle", ["", "on", "off"], ids=["unset", "on", "off"])
+def test_every_local_mode_site_follows_the_runner_toggle(toggle: str) -> None:
+    """Evaluate each expression that chooses between the backend and the archive."""
+    local = toggle == "off"
+    context = {
+        "vars.UBICLOUD_RUNNERS": toggle,
+        "runner.environment": "self-hosted",
+        "github.event_name": "push",
+        "github.ref": "refs/heads/main",
+        "steps.sccache-linux.outputs.cache-hit": "",
+    }
+    modes = [
+        (reference.workflow, reference.job, str(env["SCCACHE_LOCAL_MODE"]))
+        for reference in _iter_steps()
+        if isinstance(env := reference.step.get("env"), dict)
+        and "SCCACHE_LOCAL_MODE" in env
+    ]
+    covered = {workflow for workflow, _, _ in modes}
+    assert covered == {"ci.yml", "coverage-main.yml"}, f"sites found in {covered}"
+    wrong = [site for site in modes if admits(site[2], context) is not local]
+    assert not wrong, f"UBICLOUD_RUNNERS={toggle!r} must select local={local}: {wrong}"
+    for name, runs in (
+        ("Export Actions cache credentials", not local),
+        ("Restore compiler cache", local),
+        ("Save compiler cache", local),
+    ):
+        assert admits(_warmup_guard(name), context) is runs, (
+            f"{name!r} must {'run' if runs else 'be skipped'} when "
+            f"UBICLOUD_RUNNERS={toggle!r}"
+        )
