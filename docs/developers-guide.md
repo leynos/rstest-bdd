@@ -537,6 +537,15 @@ of test results, compiles the instrumented build without running it
 warm. Windows is unchanged: it already runs on a GitHub-hosted runner, whose
 store its pull-request lanes read.
 
+The instrumented build alone leaves out what the suite compiles from inside its
+own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,
+`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests,
+once as the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
+features) and once as the no-default-features step does (`cargo test`). Those
+tests only compile, so the step still runs no test that asserts behaviour. It
+is skipped when `UBICLOUD_RUNNERS` is `off`. Judge it by the compiler-cache hit
+rate of a new pull request's first run against that of its later runs.
+
 The first run after the split measured the shape. On Ubicloud,
 `coverage-warmup` took 4 minutes and `coverage-baseline` 14 seconds, against
 13.6 to 16 minutes for the single job before; the warm-up's compiler cache read

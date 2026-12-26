@@ -705,6 +705,24 @@ jobs:
           use-cargo-nextest: 'true'
           build-only: 'true'
 
+      # The build above does not reach the crates the suite compiles from
+      # inside its own tests, so a pull request's first run built them cold
+      # (rstest-bdd#1107). The preparation tests only compile them: run them
+      # here, with the commands the pull-request lane uses, so that their
+      # compiler-cache entries exist on the trunk. No other test is selected.
+      - name: Warm the nested fixture builds
+        if: ${{ vars.UBICLOUD_RUNNERS != 'off' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | grep -E 'Compile requests|Cache hits|Cache misses' || true
+          make prefetch-fixture-deps
+          cargo llvm-cov nextest --no-report --manifest-path Cargo.toml \
+            --workspace --all-features --all-targets \
+            -E 'test(/nested_fixture_preparation$/)'
+          cargo test -p rstest-bdd --all-targets --no-default-features \
+            nested_fixture_preparation
+
       - name: Report compiler cache statistics
         if: ${{ always() }}
         shell: bash
