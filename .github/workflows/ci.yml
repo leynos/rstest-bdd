@@ -224,10 +224,10 @@ jobs:
           LINUX_VCPUS: ${{ env.UBICLOUD_LINUX_VCPUS }}
           HOSTED_LINUX_VCPUS: ${{ env.GITHUB_LINUX_VCPUS }}
           WINDOWS_VCPUS: ${{ env.GITHUB_WINDOWS_VCPUS }}
-          # One workflow variable selects the documented local-directory
-          # fallback. Leave it unset to use the GitHub Actions cache backend
-          # on the Ubicloud lanes.
-          SCCACHE_LOCAL_MODE: ${{ vars.RSTEST_BDD_SCCACHE_LOCAL }}
+          # Local-directory mode follows the runner toggle: it is on only
+          # when `UBICLOUD_RUNNERS` is `off`. Otherwise the Ubicloud lanes
+          # use the GitHub Actions cache backend.
+          SCCACHE_LOCAL_MODE: ${{ vars.UBICLOUD_RUNNERS == 'off' }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -250,8 +250,8 @@ jobs:
           # pull request, or the `UBICLOUD_RUNNERS=off` fallback) the same
           # address is GitHub's retired v1 service and answers 400, so the
           # server would not start. Those runners use the local directory,
-          # like Windows. It is cold unless `RSTEST_BDD_SCCACHE_LOCAL` also
-          # selects the archive steps, which then save and restore it.
+          # like Windows. It is cold unless `UBICLOUD_RUNNERS` is `off`,
+          # which also selects the archive steps that save and restore it.
           gha_enabled=false
           if [[ "$RUNNER_OS" != 'Windows' &&
             "$RUNNER_ENVIRONMENT" != 'github-hosted' &&
@@ -392,8 +392,8 @@ jobs:
       # Actions cache credentials; the Cuprum cache listing on 2026-09-03
       # confirmed that. The Windows lane has no such backend, because the
       # shared Rust setup is called with `use-sccache: false`, so it uses the
-      # local directory. Setting RSTEST_BDD_SCCACHE_LOCAL moves the Linux
-      # lanes onto the same local directory.
+      # local directory. Setting `UBICLOUD_RUNNERS` to `off` moves the
+      # Linux lanes onto the same local directory.
       #
       # On Windows this archive holds the instrumented objects that
       # coverage-main.yml writes, and only a pull request's coverage steps
@@ -413,7 +413,7 @@ jobs:
       - name: Restore compiler cache (Linux)
         id: sccache-linux
         if: >-
-          runner.os == 'Linux' && vars.RSTEST_BDD_SCCACHE_LOCAL == 'true'
+          runner.os == 'Linux' && vars.UBICLOUD_RUNNERS == 'off'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ github.workspace }}/.sccache
@@ -472,7 +472,7 @@ jobs:
       - name: Export Actions cache credentials
         if: >-
           runner.os == 'Linux' && runner.environment != 'github-hosted' &&
-          vars.RSTEST_BDD_SCCACHE_LOCAL != 'true'
+          vars.UBICLOUD_RUNNERS != 'off'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         with:
           script: |
