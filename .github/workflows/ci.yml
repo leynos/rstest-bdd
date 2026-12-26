@@ -37,7 +37,7 @@ jobs:
       config-only: ${{ steps.classify.outputs.config-only }}
     steps:
       - id: classify
-        uses: leynos/shared-actions/.github/actions/config-only-changes@e9da5ed43467844f245c1df9998cec1986570477  # config-only-changes
+        uses: leynos/shared-actions/.github/actions/config-only-changes@124e252701c3fe8be910f79924f465a2e4cf401b  # config-only-changes
         with:
           # The default list also holds the Markdown issue and pull request
           # templates, which `make markdownlint` reads inside build-test.
@@ -449,7 +449,7 @@ jobs:
         # re-export for every later step; the server then addresses GitHub's
         # results service and every write fails. Measured on
         # ubicloud-standard-2. Do not set this to 'true'.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -492,7 +492,7 @@ jobs:
       # wrapper and the server stay with the step below.
       - name: Install sccache
         id: sccache
-        uses: leynos/shared-actions/.github/actions/install-tool@13eaa238c0bf61414cf04ade055bd94db68bf8ef
+        uses: leynos/shared-actions/.github/actions/install-tool@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           tool: sccache
           version: ${{ env.SCCACHE_VERSION }}
@@ -539,7 +539,7 @@ jobs:
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
         if: ${{ matrix.tools }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           version: "0.6.1"
 
@@ -549,7 +549,7 @@ jobs:
 
       - name: Install Nixie
         if: ${{ matrix.tools }}
-        uses: leynos/shared-actions/.github/actions/install-nixie@2d901a5632dcd7540800be299ce56f3251945a21
+        uses: leynos/shared-actions/.github/actions/install-nixie@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           nixie-version: ${{ env.NIXIE_CLI_VERSION }}
           merman-version: ${{ env.MERMAN_CLI_VERSION }}
@@ -629,7 +629,7 @@ jobs:
         if: >-
           ${{ runner.os == 'Linux'
           && github.event_name == 'pull_request' }}
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@124e252701c3fe8be910f79924f465a2e4cf401b
         env:
           # The cargo watchdog, one of four tiers that can end a run. It
           # must cover the 90 m nextest global-timeout in
@@ -682,7 +682,7 @@ jobs:
           ${{ runner.os == 'Windows' && matrix.features == ''
           && github.event_name == 'pull_request' }}
         # Merged shared-actions whole-workspace coverage revision.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@124e252701c3fe8be910f79924f465a2e4cf401b
         env:
           # Windows coverage runs (build plus doctests) needed headroom
           # over the shared action's default, and take the same budget as
@@ -716,7 +716,7 @@ jobs:
           ${{ runner.os == 'Windows' && matrix.features != ''
           && github.event_name == 'pull_request' }}
         # Merged shared-actions whole-workspace coverage revision.
-        uses: leynos/shared-actions/.github/actions/generate-coverage@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/generate-coverage@124e252701c3fe8be910f79924f465a2e4cf401b
         env:
           # Windows coverage runs (build plus doctests) needed headroom
           # over the shared action's default, and take the same budget as
@@ -1320,7 +1320,7 @@ jobs:
       - name: Setup Rust
         # The pin `build-test` uses. No compiler cache: the lint is a
         # check-mode build that a hosted runner compiles cold.
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -1438,7 +1438,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: ./.github/actions/windows-unzip-shim
       - name: Setup Rust at the declared MSRV
-        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           toolchain: ${{ matrix.version }}
           cache-provider: external
