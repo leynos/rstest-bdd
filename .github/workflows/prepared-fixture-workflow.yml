@@ -123,6 +123,8 @@ jobs:
   # route compiled only under `cfg(not(rstest_bdd_nightly))`. The pinned
   # nightly never builds it, so its unit tests and `trybuild` cases run here on
   # current stable. Never a pull request check and never a required check.
+  # `rstest-bdd`'s own `trybuild_macros` is left out: its snapshots record how
+  # nightly renders errors, so they differ on stable without any fault.
   stable-cases:
     name: Test the stable Rust warning route
     runs-on: ubuntu-latest
@@ -187,14 +189,10 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked --all-features -p rstest-bdd-macros --lib
-          for target in \
-            'rstest-bdd trybuild_macros' \
-            'rstest-bdd-harness-tokio macro_compile' \
-            'rstest-bdd-harness-gpui macro_compile'; do
-            read -r package binary <<<"$target"
-            cargo test --locked --all-features -p "$package" --test "$binary" \
-              nested_fixture_preparation
-            cargo test --locked --all-features -p "$package" --test "$binary"
+          for package in rstest-bdd-harness-tokio rstest-bdd-harness-gpui; do
+            cargo test --locked --all-features -p "$package" \
+              --test macro_compile nested_fixture_preparation
+            cargo test --locked --all-features -p "$package" --test macro_compile
           done
 
   # Raise an issue when a scheduled run fails, and comment on that issue while
