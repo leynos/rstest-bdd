@@ -302,7 +302,6 @@ dependencies = [
  "ortho_config",
  "proptest",
  "rstest",
- "rstest-bdd",
  "rstest-bdd-harness",
  "rstest-bdd-test-macros",
  "serde",
