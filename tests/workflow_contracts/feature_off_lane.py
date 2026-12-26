@@ -118,10 +118,20 @@ def is_feature_off_ref(ref: StepRef) -> bool:
     ) == (CI_WORKFLOW, BUILD_TEST_JOB, FEATURE_OFF_STEP)
 
 
+#: The trunk warm-up step that runs only the preparation tests, which build
+#: fixtures and assert no behaviour: a failed experiment is recorded, not
+#: raised (rstest-bdd#1107).
+PREPARATION_WARMUP = (
+    "coverage-main.yml",
+    "coverage-warmup",
+    "Warm the nested fixture builds",
+)
+
+
 def unexpected_direct_workspace_test_steps(
     references: cabc.Iterable[StepRef] | None = None,
 ) -> list[str]:
-    """Return direct test steps other than the permitted feature-off lane.
+    """Return direct test steps other than the two permitted ones.
 
     Parameters
     ----------
@@ -131,15 +141,17 @@ def unexpected_direct_workspace_test_steps(
     Returns
     -------
     list[str]
-        One location string per offending step. The feature-off lane is
-        exempt only in its own workflow and job; the same name elsewhere, or
-        any other direct driver, is reported.
+        One location string per offending step. The feature-off lane and the
+        preparation warm-up are exempt only in their own workflow and job;
+        the same name elsewhere, or any other direct driver, is reported.
     """
     candidates = iter_steps() if references is None else references
     return [
         str(ref)
         for ref in candidates
-        if runs_workspace_tests(ref.step) and not is_feature_off_ref(ref)
+        if runs_workspace_tests(ref.step)
+        and not is_feature_off_ref(ref)
+        and (ref.workflow, ref.job, ref.step.get("name")) != PREPARATION_WARMUP
     ]
 
 
