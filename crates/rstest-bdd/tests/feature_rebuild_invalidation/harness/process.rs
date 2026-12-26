@@ -25,7 +25,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::{Command, Output},
-    time::Duration,
+    time::Instant,
 };
 
 use rstest_bdd_harness::nested_cargo::{
@@ -35,14 +35,6 @@ use rstest_bdd_harness::nested_cargo::{
     ProfileDestination,
 };
 use serde_json::Value;
-
-/// Per-invocation wall-clock bound for each nested `cargo` call made by a
-/// timed assertion. Realistic warm invocations finish in well under 60 s even
-/// on a two-core runner; this bound exists to turn a hang into a named,
-/// readable failure rather than letting nextest's slow-timeout kill the test
-/// with a runner-generated message. It is not a build budget and must not be
-/// widened to absorb cold compilation: that work belongs to preparation.
-const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The environment applied to every nested `cargo` invocation, built once so
 /// run 1 and run 2 of the rebuild experiment are byte-identical.
@@ -175,21 +167,38 @@ impl From<Output> for Captured {
 /// Run a child process to completion, killing it with a clear message if it
 /// exceeds [`PREPARATION_COMMAND_TIMEOUT`], and return its output.
 ///
-/// Used only by fixture preparation, which compiles the dependency graph the
-/// timed assertions used to compile inside their own 300-second bound.
+/// Used only by fixture preparation, which compiles the dependency graph.
 pub(crate) fn run_preparation_bounded(cmd: &mut Command) -> io::Result<Output> {
-    run_bounded_with_timeout(cmd, PREPARATION_COMMAND_TIMEOUT)
+    nested_cargo::run_bounded_with_timeout(cmd, PREPARATION_COMMAND_TIMEOUT)
 }
 
-/// Run a child process to completion, killing it with a clear message if it
-/// exceeds `CHILD_TIMEOUT`, and return its output.
-pub(crate) fn run_bounded(cmd: &mut Command) -> io::Result<Output> {
-    run_bounded_with_timeout(cmd, CHILD_TIMEOUT)
+/// Run one experiment command, bounded by the preparation command bound and by
+/// what is left of `deadline`.
+///
+/// The experiments recompile the fixture, so their commands wait in whatever
+/// compile queue the host has. They run while `nested_fixture_preparation`
+/// records them (see `preparation::record`), never inside a timed assertion,
+/// and the shared deadline keeps their sum inside that test's own period.
+pub(crate) fn run_experiment_bounded(cmd: &mut Command, deadline: Instant) -> io::Result<Output> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        // The bounded runner spawns before it first looks at the clock.
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the experiments' deadline passed before this command started",
+        ));
+    }
+    nested_cargo::run_bounded_with_timeout(cmd, remaining.min(PREPARATION_COMMAND_TIMEOUT))
 }
 
-/// [`run_bounded`] with an explicit wall-clock bound.
-fn run_bounded_with_timeout(cmd: &mut Command, timeout: Duration) -> io::Result<Output> {
-    nested_cargo::run_bounded_with_timeout(cmd, timeout)
+/// Describe why a command produced no result, keeping a timeout distinct from
+/// every other failure so it is not read as a broken assertion or fixture.
+pub(crate) fn describe_failure(err: &io::Error) -> String {
+    if err.kind() == io::ErrorKind::TimedOut {
+        format!("TIMED OUT (the build did not finish in time; nothing was asserted): {err}")
+    } else {
+        err.to_string()
+    }
 }
 
 /// Locate the fixture's test-binary executable in cargo's JSON messages.
@@ -222,6 +231,24 @@ mod tests {
     //! Environment-isolation regression tests for nested Cargo invocations.
 
     use super::*;
+
+    #[test]
+    fn a_passed_deadline_spawns_nothing() {
+        // Spawning this would fail with `NotFound`, so the error kind shows
+        // whether a spawn was attempted.
+        let mut cmd = Command::new("no-such-program-for-the-deadline-test");
+        let error = run_experiment_bounded(&mut cmd, Instant::now())
+            .expect_err("a passed deadline must not run the command");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
+    }
+
+    #[rstest::rstest]
+    #[case::timed_out(io::ErrorKind::TimedOut, true)]
+    #[case::another_failure(io::ErrorKind::NotFound, false)]
+    fn only_a_timeout_is_described_as_one(#[case] kind: io::ErrorKind, #[case] expected: bool) {
+        let described = describe_failure(&io::Error::new(kind, "cargo"));
+        assert_eq!(described.starts_with("TIMED OUT"), expected, "{described}");
+    }
 
     #[test]
     fn child_environment_strips_llvm_cov_control_variables() {
