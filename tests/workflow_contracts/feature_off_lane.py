@@ -118,8 +118,9 @@ def is_feature_off_ref(ref: StepRef) -> bool:
     ) == (CI_WORKFLOW, BUILD_TEST_JOB, FEATURE_OFF_STEP)
 
 
-#: The trunk warm-up step that runs only the preparation tests, which build and
-#: assert nothing about behaviour (rstest-bdd#1107).
+#: The trunk warm-up step that runs only the preparation tests, which build
+#: fixtures and assert no behaviour: a failed experiment is recorded, not
+#: raised (rstest-bdd#1107).
 PREPARATION_WARMUP = (
     "coverage-main.yml",
     "coverage-warmup",

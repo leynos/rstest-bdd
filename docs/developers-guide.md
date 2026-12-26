@@ -539,10 +539,11 @@ store its pull-request lanes read.
 
 The instrumented build alone leaves out what the suite compiles from inside its
 own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,
-`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests,
-once as the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
-features) and once as the no-default-features step does (`cargo test`). Those
-tests only compile, so the step still runs no test that asserts behaviour. It
+`coverage-warmup` therefore also runs the `nested_fixture_preparation` tests as
+the pull-request coverage step runs them (`cargo llvm-cov nextest`, all
+features). Those tests build fixtures and assert no behaviour; a failed
+experiment is recorded, not raised. The no-default-features preparations are
+left out, because warming them costs more trunk minutes than it saves. The step
 is skipped when `UBICLOUD_RUNNERS` is `off`. Judge it by the compiler-cache hit
 rate of a new pull request's first run against that of its later runs.
 
