@@ -12,13 +12,18 @@
 
 use std::{
     sync::OnceLock,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
-use super::{fixtures, process};
+use super::{
+    fixtures,
+    preparation::record::{self, Experiment},
+    process,
+};
 use crate::documentation_examples::documented_example;
 
 /// Outcome of the build-script addition experiment.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct AdditionOutcome {
     /// A human-readable reason when setup or the baseline run failed.
     pub(crate) baseline_error: Option<String>,
@@ -53,9 +58,13 @@ impl AdditionOutcome {
 
 static ADDITION: OnceLock<AdditionOutcome> = OnceLock::new();
 
-/// Run the build-script addition experiment, once per process.
+/// The addition observation: recorded by preparation, or run here.
 pub(crate) fn addition_outcome() -> &'static AdditionOutcome {
-    ADDITION.get_or_init(run_addition_experiment)
+    ADDITION.get_or_init(|| {
+        record::recorded_or_run(Experiment::Addition, run_addition_experiment, |reason| {
+            AdditionOutcome::abandoned(reason, String::new())
+        })
+    })
 }
 
 /// The `Then` step's captured value in the fixture's feature file before the
@@ -66,12 +75,12 @@ const ADDED_FILE_NAME: &str = "zzz_added.feature";
 /// `zzz_added` plus the sanitized scenario title).
 const ADDED_TEST_NAME: &str = "zzz_added_the_added_scenario";
 
-fn run_addition_experiment() -> AdditionOutcome {
-    let env = match prepared_addition_env() {
+pub(crate) fn run_addition_experiment(deadline: Instant) -> AdditionOutcome {
+    let env = match prepared_addition_env(deadline) {
         Ok(env) => env,
         Err(reason) => return AdditionOutcome::abandoned(reason, String::new()),
     };
-    let baseline_output = match baseline_run(&env) {
+    let baseline_output = match baseline_run(&env, deadline) {
         Ok(output) => output,
         Err(reason) => return AdditionOutcome::abandoned(reason, String::new()),
     };
@@ -83,9 +92,14 @@ fn run_addition_experiment() -> AdditionOutcome {
         );
     }
 
-    let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"]) {
+    let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
         Ok(captured) => captured,
-        Err(err) => panic!("second cargo test failed to run: {err}"),
+        Err(err) => {
+            return AdditionOutcome::abandoned(
+                format!("second cargo test: {err}"),
+                baseline_output,
+            );
+        }
     };
     let new_scenario_ran = second_captured.stdout.contains(ADDED_TEST_NAME);
     let second_run_recompiled = second_captured
@@ -108,7 +122,7 @@ fn run_addition_experiment() -> AdditionOutcome {
 /// The manifest/lockfile preflight runs last, so a fixture directory that is
 /// merely unprepared reports that rather than a lockfile mismatch it cannot
 /// have caused.
-fn prepared_addition_env() -> Result<process::ChildEnv, String> {
+fn prepared_addition_env(deadline: Instant) -> Result<process::ChildEnv, String> {
     if let Err(err) = super::preparation::ensure_addition_prepared() {
         return Err(format!("addition fixture is not prepared: {err}"));
     }
@@ -117,7 +131,7 @@ fn prepared_addition_env() -> Result<process::ChildEnv, String> {
     write_build_script_from_docs()?;
     let env = process::build_child_env()
         .map_err(|err| format!("the child environment could not be built: {err}"))?;
-    preflight_manifest_lockfile_consistency(&env)?;
+    preflight_manifest_lockfile_consistency(&env, deadline)?;
     Ok(env)
 }
 
@@ -131,8 +145,8 @@ fn prepared_addition_env() -> Result<process::ChildEnv, String> {
 /// failure rather than to the change under test. `run_cargo` reports only
 /// whether the child could be spawned and bounded, so the status is checked
 /// here, where the caller's expectation of success lives.
-fn baseline_run(env: &process::ChildEnv) -> Result<String, String> {
-    match run_cargo(env, &["test", "--locked", "--offline"]) {
+fn baseline_run(env: &process::ChildEnv, deadline: Instant) -> Result<String, String> {
+    match run_cargo(env, &["test", "--locked", "--offline"], deadline) {
         Ok(captured) if captured.status => Ok(captured.stdout),
         Ok(captured) => Err(format!(
             "baseline cargo test exited non-zero:\n{}",
@@ -144,12 +158,16 @@ fn baseline_run(env: &process::ChildEnv) -> Result<String, String> {
 
 /// Run a nested `cargo` invocation with the shared environment from the
 /// addition fixture directory, returning its combined output.
-fn run_cargo(env: &process::ChildEnv, args: &[&str]) -> Result<process::Captured, String> {
+fn run_cargo(
+    env: &process::ChildEnv,
+    args: &[&str],
+    deadline: Instant,
+) -> Result<process::Captured, String> {
     let mut cmd = process::cargo_command(env, &fixtures::scratch_addition_dir());
     cmd.args(args);
-    process::run_bounded(&mut cmd)
+    process::run_experiment_bounded(&mut cmd, deadline)
         .map(process::Captured::from)
-        .map_err(|err| err.to_string())
+        .map_err(|err| process::describe_failure(&err))
 }
 
 /// Write the fixture's `build.rs` from the extracted documentation example.
@@ -173,10 +191,14 @@ pub(crate) fn write_build_script_from_docs() -> Result<(), String> {
 
 /// Verify that the copied manifest and lockfile are consistent before its
 /// behavioural commands obscure lockfile drift behind missing test output.
-fn preflight_manifest_lockfile_consistency(env: &process::ChildEnv) -> Result<(), String> {
+fn preflight_manifest_lockfile_consistency(
+    env: &process::ChildEnv,
+    deadline: Instant,
+) -> Result<(), String> {
     let captured = run_cargo(
         env,
         &["metadata", "--locked", "--offline", "--format-version", "1"],
+        deadline,
     )?;
     if captured.status {
         Ok(())

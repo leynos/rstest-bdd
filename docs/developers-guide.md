@@ -2200,8 +2200,16 @@ The file sets the timeout policy for the test suite:
   `local` profile below gives the Makefile's passes 120 m instead. The strict
   60 s default remains in force elsewhere.
 - A further override raises the `slow-timeout` to 600 s for
-  `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios run nested
-  `cargo` commands for dependency tracking, rebuilding, and file addition.
+  `rstest-bdd::feature_rebuild_invalidation`, whose three scenarios cover
+  dependency tracking, rebuilding, and file addition. The scenarios compile
+  nothing under nextest. The binary's `nested_fixture_preparation` test runs
+  the three experiments, fixture recompiles included, and writes one record per
+  experiment beside its family's stamp. Its commands share one 75-minute
+  deadline, so it stays inside the preparation period. A record is keyed by the
+  stamp's compiler, environment and input identity and by
+  `docs/users-guide.md`, and a scenario that finds no current record says to run
+  `make prepare-nested-fixtures`. Plain `cargo test` has no per-test limit, so
+  a scenario there always runs its experiment itself and reads no record.
 - Another override raises the `slow-timeout` to 600 s for
   `rstest-bdd-harness::variant_admission`, whose cases prepare two feature
   variants into one shared profile, evict one selectively, and rebuild the
@@ -3677,12 +3685,14 @@ the nested build and could replace an inherited value first. It never runs the
 command it inspects, since observing such a replacement in the nested build's
 output would mean building into a directory other than the shared warm workspace
 `target/`, which forces a full cold rebuild of the fixture graph. The
-absent-target case additionally removes the fixture's own `target/` and asserts
-it is still absent after a successful `cargo-bdd steps` run, and that the run
-reported steps. An unredirected build is what recreates that directory. All
-three tests drive the helper with an explicit variable snapshot rather than the
-process environment, so a `CARGO_TARGET_DIR` set by the test runner or a
-coverage job cannot displace the branch under test.
+absent-target case makes the same two observations: the directory
+`cargo metadata` names, and the `CARGO_TARGET_DIR` the process would be started
+with. It builds nothing, because a build into the workspace `target/` from
+inside the test is a cold build under the test's time limit; the prepared CLI
+tests show that `cargo bdd steps` works. All three tests drive the helper with
+an explicit variable snapshot rather than the process environment, so a
+`CARGO_TARGET_DIR` set by the test runner or a coverage job cannot displace the
+branch under test.
 
 ### `binary_test_support` API reference
 
