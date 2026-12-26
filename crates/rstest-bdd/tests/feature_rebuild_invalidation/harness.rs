@@ -40,10 +40,12 @@ pub(crate) mod preparation;
 #[path = "harness/process.rs"]
 mod process;
 
-use std::{path::PathBuf, sync::OnceLock};
+use std::{path::PathBuf, sync::OnceLock, time::Instant};
 
 pub(crate) use addition::addition_outcome;
 pub(crate) use outcome::{DepInfoOutcome, RebuildOutcome};
+use preparation::record::{self, Experiment};
+use rstest_bdd_harness::nested_cargo;
 
 static DEP_INFO: OnceLock<DepInfoOutcome> = OnceLock::new();
 
@@ -60,13 +62,33 @@ const EDITED_EXPECTATION: u32 = 101;
 /// `strict-compile-time-validation`).
 const THEN_STEP_PREFIX: &str = "Then the bound expectation is ";
 
-/// Build the fixture and read its dep-info, once per process.
-pub(crate) fn dep_info_outcome() -> &'static DepInfoOutcome {
-    DEP_INFO.get_or_init(build_dep_info_outcome)
+/// Take an experiment's observation from where this runner allows.
+///
+/// Under nextest the caller is a timed test, so it reads what preparation
+/// recorded. A plain `cargo test` runs the experiment itself.
+fn observe<T: serde::de::DeserializeOwned>(
+    experiment: Experiment,
+    run: fn(Instant) -> T,
+    abandoned: impl FnOnce(String) -> T,
+) -> T {
+    if nested_cargo::running_under_nextest() {
+        record::recorded(experiment, abandoned)
+    } else {
+        record::run_here(experiment, run, abandoned)
+    }
 }
 
-fn build_dep_info_outcome() -> DepInfoOutcome {
-    let env = match prepared_child_env() {
+/// The dep-info observation: recorded by preparation, or built here.
+pub(crate) fn dep_info_outcome() -> &'static DepInfoOutcome {
+    DEP_INFO.get_or_init(|| {
+        observe(Experiment::DepInfo, build_dep_info_outcome, |reason| {
+            DepInfoOutcome::abandoned(reason, String::new())
+        })
+    })
+}
+
+fn build_dep_info_outcome(deadline: Instant) -> DepInfoOutcome {
+    let env = match prepared_child_env(deadline) {
         Ok(env) => env,
         Err(reason) => return outcome::DepInfoOutcome::abandoned(reason, String::new()),
     };
@@ -79,6 +101,7 @@ fn build_dep_info_outcome() -> DepInfoOutcome {
             "--locked",
             "--offline",
         ],
+        deadline,
     );
     let (stdout, baseline_error) = match output {
         Ok(captured) => (captured.stdout, None),
@@ -145,25 +168,36 @@ fn build_dep_info_outcome() -> DepInfoOutcome {
     }
 }
 
-/// Run the full edit-and-rebuild experiment, once per process.
+/// The edit-and-rebuild observation: recorded by preparation, or run here.
 pub(crate) fn rebuild_outcome() -> &'static RebuildOutcome {
-    REBUILD.get_or_init(build_rebuild_outcome)
+    REBUILD.get_or_init(|| {
+        observe(
+            Experiment::Rebuild,
+            build_rebuild_outcome,
+            RebuildOutcome::abandoned,
+        )
+    })
 }
 
-fn build_rebuild_outcome() -> RebuildOutcome {
-    let env = match prepared_child_env() {
+fn build_rebuild_outcome(deadline: Instant) -> RebuildOutcome {
+    let env = match prepared_child_env(deadline) {
         Ok(env) => env,
         Err(reason) => return outcome::RebuildOutcome::abandoned(reason),
     };
 
     // Baseline full run must pass.
-    let (baseline_passed, baseline_output) = baseline_run(&env);
+    let (baseline_passed, baseline_output) = match baseline_run(&env, deadline) {
+        Ok(run) => run,
+        Err(reason) => return outcome::RebuildOutcome::abandoned(reason),
+    };
 
     edit_captured_expectation();
 
-    let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"]) {
+    let second_captured = match run_cargo(&env, &["test", "--locked", "--offline"], deadline) {
         Ok(captured) => captured,
-        Err(err) => panic!("second cargo test failed to run: {err}"),
+        Err(err) => {
+            return outcome::RebuildOutcome::abandoned(format!("second cargo test: {err}"));
+        }
     };
     let failed = !second_captured.status;
     let recompiled = second_captured
@@ -187,8 +221,8 @@ fn build_rebuild_outcome() -> RebuildOutcome {
 
 /// Gate on preparation, restore the fixture, and build the child environment.
 ///
-/// Preparation owns the cold dependency build; what follows keeps its own
-/// 300-second bound for the fixture's single-unit rebuild. A previous run may
+/// Preparation owns the cold dependency build; what follows is the fixture's
+/// single-unit rebuild. A previous run may
 /// have left the scratch feature file edited (and, while the tracking
 /// mechanism is absent, a stale fixture binary compiled from that edit lingers
 /// in the shared target). Resetting the file to the checked-in source and
@@ -198,7 +232,7 @@ fn build_rebuild_outcome() -> RebuildOutcome {
 /// Both experiments need exactly this prefix, so it is one function rather
 /// than two copies: a divergence between them would mean the two outcomes
 /// disagree about which tree they measured.
-fn prepared_child_env() -> Result<process::ChildEnv, String> {
+fn prepared_child_env(deadline: Instant) -> Result<process::ChildEnv, String> {
     if let Err(err) = preparation::ensure_rebuild_prepared() {
         return Err(format!("rebuild fixture is not prepared: {err}"));
     }
@@ -206,16 +240,16 @@ fn prepared_child_env() -> Result<process::ChildEnv, String> {
     fixtures::restore_feature_file();
     let env = process::build_child_env()
         .map_err(|err| format!("the child environment could not be built: {err}"))?;
-    clean_fixture_units(&env);
+    clean_fixture_units(&env, deadline)?;
     Ok(env)
 }
 
-/// Run the baseline `cargo test`, reporting a spawn failure as a failed run.
-fn baseline_run(env: &process::ChildEnv) -> (bool, String) {
-    match run_cargo(env, &["test", "--locked", "--offline"]) {
-        Ok(captured) => (captured.status, captured.stdout),
-        Err(err) => (false, format!("baseline cargo test failed to run: {err}")),
-    }
+/// Run the baseline `cargo test`: whether it passed and what it printed, or
+/// why it produced no result.
+fn baseline_run(env: &process::ChildEnv, deadline: Instant) -> Result<(bool, String), String> {
+    run_cargo(env, &["test", "--locked", "--offline"], deadline)
+        .map(|captured| (captured.status, captured.stdout))
+        .map_err(|err| format!("baseline cargo test failed to run: {err}"))
 }
 
 /// Rewrite ONLY the captured value on the `Then` step of the scratch feature.
@@ -261,12 +295,16 @@ fn edit_captured_expectation() {
 
 /// Run a nested `cargo` invocation with the shared environment from the
 /// scratch fixture directory, returning its combined output.
-fn run_cargo(env: &process::ChildEnv, args: &[&str]) -> Result<process::Captured, String> {
+fn run_cargo(
+    env: &process::ChildEnv,
+    args: &[&str],
+    deadline: Instant,
+) -> Result<process::Captured, String> {
     let mut cmd = process::cargo_command(env, &fixtures::scratch_fixture_dir());
     cmd.args(args);
-    process::run_bounded(&mut cmd)
+    process::run_experiment_bounded(&mut cmd, deadline)
         .map(process::Captured::from)
-        .map_err(|err| err.to_string())
+        .map_err(|err| process::describe_failure(&err))
 }
 
 /// Remove the fixture crate's compiled units from the shared build directory.
@@ -276,10 +314,12 @@ fn run_cargo(env: &process::ChildEnv, args: &[&str]) -> Result<process::Captured
 /// edited scratch would be reused forever. Cleaning the package's own units —
 /// never its dependencies, which stay warm — guarantees the baseline compile
 /// reflects the restored feature text.
-fn clean_fixture_units(env: &process::ChildEnv) {
-    let mut cmd = process::cargo_command(env, &fixtures::scratch_fixture_dir());
-    cmd.args(["clean", "-p", "rstest-bdd-rebuild-invalidation-fixture"]);
-    if let Err(err) = process::run_bounded(&mut cmd) {
-        panic!("cargo clean of the fixture failed: {err}");
-    }
+fn clean_fixture_units(env: &process::ChildEnv, deadline: Instant) -> Result<(), String> {
+    run_cargo(
+        env,
+        &["clean", "-p", "rstest-bdd-rebuild-invalidation-fixture"],
+        deadline,
+    )
+    .map(|_captured| ())
+    .map_err(|err| format!("cargo clean of the fixture failed: {err}"))
 }
