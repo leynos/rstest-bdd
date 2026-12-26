@@ -11,7 +11,11 @@
 //! build script the addition experiment runs. A timed test refuses a record
 //! whose key differs.
 
-use std::{io, path::PathBuf, time::Instant};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use rstest_bdd_harness::nested_cargo;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -117,15 +121,22 @@ fn discard(experiment: Experiment) -> io::Result<()> {
     }
 }
 
-fn write<T: Serialize>(experiment: Experiment, outcome: T) -> io::Result<()> {
+/// Run an experiment and record its outcome under the key taken beforehand.
+///
+/// An input edited while the experiment runs then leaves a record whose key no
+/// longer matches, rather than an old outcome under the new key.
+fn record<T: Serialize>(experiment: Experiment, run: impl FnOnce() -> T) -> io::Result<()> {
     let (path, key) = location(experiment)?;
+    write(&path, key, run())
+}
+
+fn write<T: Serialize>(path: &Path, key: String, outcome: T) -> io::Result<()> {
     let json = serde_json::to_vec(&Record { key, outcome }).map_err(io::Error::other)?;
     std::fs::write(path, json)
 }
 
-/// The record's outcome, or `None` when there is no current record.
-fn read<T: DeserializeOwned>(experiment: Experiment) -> io::Result<Option<T>> {
-    let (path, key) = location(experiment)?;
+/// The outcome recorded at `path` under `key`, or `None` when there is none.
+fn read<T: DeserializeOwned>(path: &Path, key: &str) -> io::Result<Option<T>> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -153,12 +164,11 @@ pub(crate) fn prepare_and_record() -> io::Result<()> {
         discard(experiment)?;
     }
     prepare_all()?;
-    write(Experiment::DepInfo, build_dep_info_outcome(deadline))?;
-    write(Experiment::Rebuild, build_rebuild_outcome(deadline))?;
-    write(
-        Experiment::Addition,
-        addition::run_addition_experiment(deadline),
-    )
+    record(Experiment::DepInfo, || build_dep_info_outcome(deadline))?;
+    record(Experiment::Rebuild, || build_rebuild_outcome(deadline))?;
+    record(Experiment::Addition, || {
+        addition::run_addition_experiment(deadline)
+    })
 }
 
 /// The recorded observation of `experiment`.
@@ -178,11 +188,55 @@ pub(crate) fn recorded_or_run<T: DeserializeOwned>(
     if !nested_cargo::running_under_nextest() {
         return run(Instant::now() + EXPERIMENT_WINDOW);
     }
-    match read(experiment) {
+    match location(experiment).and_then(|(path, key)| read(&path, &key)) {
         Ok(Some(outcome)) => outcome,
         Ok(None) => abandoned(
             "no current experiment record; run `make prepare-nested-fixtures` first".to_owned(),
         ),
         Err(err) => abandoned(format!("the experiment record is unreadable: {err}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! What a timed scenario accepts from a record, checked without a compile.
+
+    use rstest::rstest;
+
+    use super::{read, write};
+
+    #[derive(Debug, PartialEq)]
+    enum Read {
+        Outcome(String),
+        Nothing,
+        Unreadable,
+    }
+
+    #[rstest]
+    #[case::current(Some("key"), Read::Outcome("seen".to_owned()))]
+    #[case::another_key(Some("older key"), Read::Nothing)]
+    #[case::missing(None, Read::Nothing)]
+    #[case::corrupt(Some(""), Read::Unreadable)]
+    fn only_a_current_record_is_read(
+        #[case] written_under: Option<&str>,
+        #[case] expected: Read,
+    ) -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("record.json");
+        match written_under {
+            // A killed preparation can leave a partial file.
+            Some("") => std::fs::write(&path, "{\"key\":\"key\",")?,
+            Some(key) => write(&path, key.to_owned(), "seen".to_owned())?,
+            None => {}
+        }
+
+        let found = match read::<String>(&path, "key") {
+            Ok(Some(outcome)) => Read::Outcome(outcome),
+            Ok(None) => Read::Nothing,
+            Err(_) => Read::Unreadable,
+        };
+
+        assert_eq!(found, expected);
+        Ok(())
     }
 }

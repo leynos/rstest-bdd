@@ -225,6 +225,14 @@ mod tests {
 
     use super::*;
 
+    #[rstest::rstest]
+    #[case::timed_out(io::ErrorKind::TimedOut, true)]
+    #[case::another_failure(io::ErrorKind::NotFound, false)]
+    fn only_a_timeout_is_described_as_one(#[case] kind: io::ErrorKind, #[case] expected: bool) {
+        let described = describe_failure(&io::Error::new(kind, "cargo"));
+        assert_eq!(described.starts_with("TIMED OUT"), expected, "{described}");
+    }
+
     #[test]
     fn child_environment_strips_llvm_cov_control_variables() {
         let env = child_env_from_vars(vec![
