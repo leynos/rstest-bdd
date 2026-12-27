@@ -587,8 +587,9 @@ opt-in crates rather than the core runtime or macros.
   approaches — (a) thread-local convention, (b) associated `Context` type on
   `HarnessAdapter`, and (c) `StepContext` extension trait — and select one. The
   recommended direction is an associated `Context: 'static` type on
-  `HarnessAdapter`, which `run` receives through its `ScenarioRunRequest`; the
-  sketch is
+  `HarnessAdapter`; the harness passes a value of that type to
+  `request.run(context)`, and `ScenarioRunRequest` fixes the type it accepts;
+  the sketch is
   `pub trait HarnessAdapter { type Context: 'static; fn run<T>(&self,
   request: ScenarioRunRequest<'_, Self::Context, T>) -> T; }`.
   This is a breaking change to the `HarnessAdapter` trait but provides

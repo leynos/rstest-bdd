@@ -190,33 +190,39 @@ def test_the_guard_is_order_insensitive() -> None:
     )
 
 
-def test_the_runner_exemption_covers_only_the_named_lane() -> None:
-    """A direct runner is permitted in one job and nowhere else.
+@pytest.mark.parametrize(
+    ("workflow", "job", "name"),
+    [
+        (CI_WORKFLOW, BUILD_TEST_JOB, FEATURE_OFF_STEP),
+        (
+            "prepared-fixture-workflow.yml",
+            "stable-cases",
+            "Test the stable-only cases",
+        ),
+    ],
+    ids=["feature-off", "stable-cases"],
+)
+def test_the_runner_exemption_covers_only_the_named_lane(
+    workflow: str, job: str, name: str
+) -> None:
+    """A direct runner is permitted in its own job and nowhere else.
 
-    The exemption is matched by workflow, job, and name. The same name in
+    Each exemption is matched by workflow, job, and name. The same name in
     another job, another workflow, or with a longer name must not inherit it,
     or the placement contract would stop seeing a genuine duplicate.
     """
     references = [
-        StepRef(CI_WORKFLOW, BUILD_TEST_JOB, lane_step()),
-        StepRef(CI_WORKFLOW, "msrv", lane_step()),
-        StepRef("coverage-main.yml", BUILD_TEST_JOB, lane_step()),
-        StepRef(
-            CI_WORKFLOW,
-            BUILD_TEST_JOB,
-            lane_step(name=f"{FEATURE_OFF_STEP} rerun"),
-        ),
-        StepRef(
-            CI_WORKFLOW,
-            BUILD_TEST_JOB,
-            {"name": "Lint", "run": "make lint"},
-        ),
+        StepRef(workflow, job, lane_step(name=name)),
+        StepRef(workflow, "msrv", lane_step(name=name)),
+        StepRef("coverage-main.yml", job, lane_step(name=name)),
+        StepRef(workflow, job, lane_step(name=f"{name} rerun")),
+        StepRef(workflow, job, {"name": "Lint", "run": "make lint"}),
     ]
     unexpected = unexpected_direct_workspace_test_steps(references)
     assert len(unexpected) == 3, (
-        "only the named lane in the build-test job may be exempt; expected "
+        "only the named step in its own job may be exempt; expected "
         f"three offenders, got {unexpected}"
     )
     assert str(references[0]) not in unexpected, (
-        "the named lane in its own job must be permitted"
+        "the named step in its own job must be permitted"
     )

@@ -118,10 +118,33 @@ def is_feature_off_ref(ref: StepRef) -> bool:
     ) == (CI_WORKFLOW, BUILD_TEST_JOB, FEATURE_OFF_STEP)
 
 
+def is_stable_cases_ref(ref: StepRef) -> bool:
+    """Report whether a step is the scheduled stable-toolchain runner.
+
+    It duplicates no pull-request execution: it runs on current stable, which
+    no other lane does, to reach code compiled out on the pinned nightly.
+
+    Parameters
+    ----------
+    ref : StepRef
+        One workflow step, with its workflow and job attached.
+
+    Returns
+    -------
+    bool
+        True for the named step of that job in the scheduled workflow.
+    """
+    return (ref.workflow, ref.job, ref.step.get("name")) == (
+        "prepared-fixture-workflow.yml",
+        "stable-cases",
+        "Test the stable-only cases",
+    )
+
+
 def unexpected_direct_workspace_test_steps(
     references: cabc.Iterable[StepRef] | None = None,
 ) -> list[str]:
-    """Return direct test steps other than the permitted feature-off lane.
+    """Return direct test steps other than the two permitted runners.
 
     Parameters
     ----------
@@ -131,15 +154,16 @@ def unexpected_direct_workspace_test_steps(
     Returns
     -------
     list[str]
-        One location string per offending step. The feature-off lane is
-        exempt only in its own workflow and job; the same name elsewhere, or
-        any other direct driver, is reported.
+        One location string per offending step. The feature-off lane and the
+        stable-toolchain job are exempt only in their own workflow and job; the
+        same name elsewhere, or any other direct driver, is reported.
     """
     candidates = iter_steps() if references is None else references
     return [
         str(ref)
         for ref in candidates
-        if runs_workspace_tests(ref.step) and not is_feature_off_ref(ref)
+        if runs_workspace_tests(ref.step)
+        and not (is_feature_off_ref(ref) or is_stable_cases_ref(ref))
     ]
 
 
