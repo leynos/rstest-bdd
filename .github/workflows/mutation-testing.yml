@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@b7195f5013886bb74b3d423dcaf34cf58df56d11
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@81124e2ab29860376affbcb9dad5f0685ad7e5be
     with:
       # The workspace's mutable source lives under crates/; the root
       # Cargo.toml is a virtual manifest with no src/. paths: "crates/"
@@ -69,7 +69,7 @@ jobs:
       group: report-failure-mutation-testing
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@81124e2ab29860376affbcb9dad5f0685ad7e5be
         with:
           lane: mutation-testing
           needs: ${{ toJSON(needs) }}
