@@ -79,7 +79,7 @@ jobs:
         # The same shared-actions pin as `ci.yml`. The toolchain comes from
         # `rust-toolchain.toml`. No compiler cache, no Ubicloud proxy and no
         # credentials step.
-        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
+        uses: leynos/shared-actions/.github/actions/setup-rust@81124e2ab29860376affbcb9dad5f0685ad7e5be
         with:
           cache-provider: external
           use-sccache: 'false'
@@ -96,7 +96,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
         with:
           repository: leynos/shared-actions
-          ref: 124e252701c3fe8be910f79924f465a2e4cf401b
+          ref: 81124e2ab29860376affbcb9dad5f0685ad7e5be
           # A read-only checkout of the installer's directory only, at the
           # pinned revision, with no credentials kept. Nothing in this job
           # lints or spell-checks the workspace.
@@ -159,7 +159,7 @@ jobs:
             pkg-config
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@124e252701c3fe8be910f79924f465a2e4cf401b
+        uses: leynos/shared-actions/.github/actions/setup-rust@81124e2ab29860376affbcb9dad5f0685ad7e5be
         with:
           toolchain: stable
           cache-provider: external
@@ -212,7 +212,7 @@ jobs:
       group: report-failure-prepared-fixture-workflow
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@124e252701c3fe8be910f79924f465a2e4cf401b
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@81124e2ab29860376affbcb9dad5f0685ad7e5be
         with:
           lane: prepared-fixture-workflow
           needs: ${{ toJSON(needs) }}
