@@ -96,7 +96,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
         with:
           repository: leynos/shared-actions
-          ref: b7195f5013886bb74b3d423dcaf34cf58df56d11
+          ref: 81124e2ab29860376affbcb9dad5f0685ad7e5be
           # A read-only checkout of the installer's directory only, at the
           # pinned revision, with no credentials kept. Nothing in this job
           # lints or spell-checks the workspace.

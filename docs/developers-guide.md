@@ -531,11 +531,15 @@ there could never fail, since GitHub's store never holds the baseline the
 Ubicloud lane reads, so the comparison lives in `coverage-baseline`, on the
 smallest Ubicloud runner: it restores the current baseline, ratchets the figure
 and saves under the key the pull-request lane restores, and it runs only if
-`coverage-upload` passed. `coverage-warmup`, also on Ubicloud and independent
-of test results, compiles the instrumented build without running it
-(`build-only`) and so keeps the compiler cache the pull-request lane reads
-warm. Windows is unchanged: it already runs on a GitHub-hosted runner, whose
-store its pull-request lanes read.
+`coverage-upload` passed. `coverage-baseline-hosted` does the same on
+`ubuntu-latest` from the same artefact, so that GitHub's store holds a baseline
+for the hosted Linux lane: fork and Dependabot pull requests, and every pull
+request while `UBICLOUD_RUNNERS` is `off`. Each store is ratcheted on its own,
+from the same figures. `coverage-warmup`, also on Ubicloud and independent of
+test results, compiles the instrumented build without running it (`build-only`)
+and so keeps the compiler cache the pull-request lane reads warm. Windows is
+unchanged: it already runs on a GitHub-hosted runner, whose store its
+pull-request lanes read.
 
 The instrumented build alone leaves out what the suite compiles from inside its
 own tests: the trybuild, fixture and macro-expansion crates. On Ubicloud,

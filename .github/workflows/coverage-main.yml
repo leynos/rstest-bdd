@@ -431,6 +431,24 @@ jobs:
         with:
           artefact-name: coverage-baseline-handover
 
+  # The same figures, ratcheted again for GitHub's cache store. A fork or
+  # Dependabot pull request, and every Linux lane while `UBICLOUD_RUNNERS` is
+  # `off`, restores from there, and nothing the job above saves from Ubicloud
+  # reaches it. Without this publisher that lane would find no baseline, start
+  # at zero and never fail. With the variable `off` both jobs write GitHub's
+  # store; the second save finds its key taken and only warns.
+  coverage-baseline-hosted:
+    needs: coverage-upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Publish the ratchet baseline
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@81124e2ab29860376affbcb9dad5f0685ad7e5be
+        with:
+          artefact-name: coverage-baseline-handover
+
   # The cache warm-up of the split: it compiles the instrumented test binaries
   # the pull-request coverage lane builds, without running them, so that
   # lane's compiler-cache reads hit. It depends on nothing, because a failing
