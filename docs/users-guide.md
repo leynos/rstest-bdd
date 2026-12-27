@@ -198,7 +198,9 @@ step is found at runtime and panics with `Step not found at index ...` followed
 by the same source-context block. With `compile-time-validation`, missing steps
 are reported as compile-time warnings and are still checked at runtime. With
 `strict-compile-time-validation`, a missing step is a `compile_error!` and the
-scenario is not built.
+scenario is not built. The missing-step warnings need nightly Rust: on stable,
+a build without `strict-compile-time-validation` prints none, and the missing
+step is reported when the scenario runs.
 
 ### Example feature file
 

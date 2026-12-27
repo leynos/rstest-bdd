@@ -1884,6 +1884,17 @@ pull request check and not a required check. Run
 `make check-prepared-fixture-workflow` locally when changing the preparation,
 the stamp or either target.
 
+The same workflow runs the `stable-cases` job. Users on stable Rust receive
+policy warnings through deprecated items, a route compiled only under
+`cfg(not(rstest_bdd_nightly))`, so the pinned nightly never tests it. The job
+runs the `rstest-bdd-macros` unit tests and the `macro_compile` binaries of the
+Tokio and GPUI harnesses on current stable, after removing `-Zthreads` from its
+copy of `.cargo/config.toml`. It leaves out `rstest-bdd`'s `trybuild_macros`,
+whose snapshots record how nightly renders errors. It is not a pull request
+check and not a required check. To run it on a branch, dispatch the workflow on
+that ref. A `.stderr` mismatch that changes only compiler wording means stable
+moved; a missing or altered warning is a fault for users.
+
 ### A bound must bound its own bookkeeping
 
 `run_bounded_with_timeout` pipes both streams and drains them on background

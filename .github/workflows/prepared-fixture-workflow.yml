@@ -119,11 +119,87 @@ jobs:
         shell: bash
         run: make check-prepared-fixture-workflow
 
+  # Users on stable Rust get their policy warnings through deprecated items, a
+  # route compiled only under `cfg(not(rstest_bdd_nightly))`. The pinned
+  # nightly never builds it, so its unit tests and `trybuild` cases run here on
+  # current stable. Never a pull request check and never a required check.
+  # `rstest-bdd`'s own `trybuild_macros` is left out: its snapshots record how
+  # nightly renders errors, so they differ on stable without any fault.
+  stable-cases:
+    name: Test the stable Rust warning route
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      # Overrides the pin in `rust-toolchain.toml` for every Cargo command,
+      # nested ones included.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+
+      - name: Install native libraries
+        # The GPUI harness links against them.
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxrandr-dev \
+            pkg-config
+
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@b7195f5013886bb74b3d423dcaf34cf58df56d11
+        with:
+          toolchain: stable
+          cache-provider: external
+          use-sccache: 'false'
+          install-mold: 'true'
+          rustflags: -D warnings -Clink-arg=-fuse-ld=mold
+
+      - name: Drop the nightly compiler flag from the Cargo configuration
+        # `trybuild` passes this file's flags to its own nested builds whatever
+        # `RUSTFLAGS` says, and stable refuses `-Z`.
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i -e 's/"-Zthreads=8", //' -e 's/\["-Zthreads=8"\]/[]/' .cargo/config.toml
+          if grep -E '^rustflags.*-Z' .cargo/config.toml; then
+            echo '::error::.cargo/config.toml still passes a nightly-only flag'
+            exit 1
+          fi
+
+      - name: Prefetch fixture dependencies
+        shell: bash
+        run: make prefetch-fixture-deps
+
+      - name: Test the stable-only cases
+        # Each test binary prepares its nested builds before its timed cases.
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --all-features -p rstest-bdd-macros --lib
+          for package in rstest-bdd-harness-tokio rstest-bdd-harness-gpui; do
+            cargo test --locked --all-features -p "$package" \
+              --test macro_compile nested_fixture_preparation
+            cargo test --locked --all-features -p "$package" --test macro_compile
+          done
+
   # Raise an issue when a scheduled run fails, and comment on that issue while
   # it stays open. Only failed runs join the concurrency group: GitHub cancels
   # an older waiting job, so a passing run could displace the only report.
   report-failure:
-    needs: [check]
+    needs: [check, stable-cases]
     if: >-
       ${{ always() && github.event_name == 'schedule'
       && (contains(needs.*.result, 'failure')
