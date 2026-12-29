@@ -519,6 +519,20 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       cross-target check with `-D warnings` passes after gating the Unix-only
       test imports and helper for Windows; those `cfg` gates do not alter the
       Linux compiled source.
+- [x] 2026-12-29: rebased onto `47e549a4a` (`origin/main` after #1111, #1084,
+      #886 and the subsequent dependency and CI updates). Two conflicts were
+      resolved. `docs/contents.md` conflicted in the first commit and again in
+      the renumbering commit: main's ADR 0040 (public-API surface gate) and ADR
+      0041 (typed harness-context extractors) are kept, and this branch's
+      capability ADR moves from 0040 to 0042 with its file renamed to
+      `docs/adrs/adr-0042-capability-scoped-preparation-filesystem-access.md`
+      and every current reference updated. The plan conflicted while replaying
+      the round-18 commit: the exception-removal side is kept, as the round-18
+      repair removed the relative-outward record-link exception. `Cargo.lock`
+      merged cleanly with main's updates, retaining this branch's `cap-std` and
+      `windows-sys` edges and the standalone fixture lockfiles. `git range-diff`
+      shows only the expected ADR renumbering difference in the two affected
+      commits; the remaining commits replay unchanged.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
