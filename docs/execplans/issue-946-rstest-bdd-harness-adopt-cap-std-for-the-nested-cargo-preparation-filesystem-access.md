@@ -532,7 +532,11 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       merged cleanly with main's updates, retaining this branch's `cap-std` and
       `windows-sys` edges and the standalone fixture lockfiles. `git range-diff`
       shows only the expected ADR renumbering difference in the two affected
-      commits; the remaining commits replay unchanged.
+      commits; the remaining commits replay unchanged. The shared
+      `preparation::link_target` resolver outgrew the 400-line budget when
+      the round-20 traversal count was threaded through it, so its small
+      handle-relative helpers move to `link_target/parts.rs`; both files stay
+      one resolver.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

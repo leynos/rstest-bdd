@@ -107,7 +107,8 @@ are kept without giving every caller ambient access.
   `requires_directory`, `directory_identity`, `loop_error` and, on Windows,
   `volume_root` for callers. Component spelling helpers live in
   `authority/resolver/paths.rs` so the resolver files stay within the line
-  budget.
+  budget. The shared `preparation::link_target` resolver keeps its small
+  handle-relative helpers in `link_target/parts.rs` for the same reason.
 
 ## Known risks and limitations
 
