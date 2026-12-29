@@ -63,7 +63,7 @@ jobs:
       # rust-prover-tools (digest-checked) and caches the verified archives.
       # The Makefile recipes install nothing.
       - name: Install Verus and Z3
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@81124e2ab29860376affbcb9dad5f0685ad7e5be
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tools: verus
           prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
@@ -110,7 +110,7 @@ jobs:
       group: report-failure-proofs
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@81124e2ab29860376affbcb9dad5f0685ad7e5be
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           lane: proofs
           needs: ${{ toJSON(needs) }}
