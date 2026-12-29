@@ -46,7 +46,13 @@ mod resolver;
 pub(super) use identity::{DirectoryIdentity, directory_identity};
 #[cfg(windows)]
 pub(super) use resolver::volume_root;
-pub(super) use resolver::{canonical_path, loop_error, requires_directory, split_volume};
+pub(super) use resolver::{
+    canonical_path,
+    canonical_path_counting,
+    loop_error,
+    requires_directory,
+    split_volume,
+};
 
 /// The number of symbolic links one path may traverse.
 ///
@@ -144,6 +150,7 @@ fn create_components(path: &Path) -> io::Result<Dir> {
     };
     let mut creation = Creation {
         directory: open_dir(&volume)?,
+        traversals: 0,
     };
     for component in components {
         creation.step(&component)?;
@@ -155,6 +162,12 @@ fn create_components(path: &Path) -> io::Result<Dir> {
 struct Creation {
     /// The capability on the directory reached so far.
     directory: Dir,
+    /// Symbolic links followed across every component so far.
+    ///
+    /// The operating system counts every link in a path against one bound, so
+    /// the count travels from component to component rather than restarting
+    /// inside each resolved link target.
+    traversals: usize,
 }
 
 impl Creation {
@@ -199,16 +212,26 @@ impl Creation {
     ///
     /// The link is read through the held directory capability and its target
     /// is resolved from that same handle by the shared link-target resolver,
-    /// so no replaceable logical path is reopened. A target that is not a
-    /// directory keeps the operating system's refusal.
+    /// so no replaceable logical path is reopened. The link and every link
+    /// followed inside its target count against
+    /// [`MAX_SYMLINK_TRAVERSALS`], matching the single bound the operating
+    /// system applies to the whole path. A target that is not a directory keeps
+    /// the operating system's refusal.
     ///
     /// # Errors
     ///
-    /// Returns the resolution error for a dangling link, and
-    /// [`io::ErrorKind::NotADirectory`] when the target is not a directory.
+    /// Returns the loop error past [`MAX_SYMLINK_TRAVERSALS`], the resolution
+    /// error for a dangling link, and [`io::ErrorKind::NotADirectory`] when the
+    /// target is not a directory.
     fn follow(&mut self, component: &OsStr) -> io::Result<()> {
+        self.traversals = self.traversals.saturating_add(1);
+        if self.traversals > MAX_SYMLINK_TRAVERSALS {
+            return Err(loop_error());
+        }
         let target = self.directory.read_link_contents(component)?;
-        match link_target::resolve(&self.directory, &target)? {
+        let resolved =
+            link_target::resolve_counting(&self.directory, &target, &mut self.traversals)?;
+        match resolved {
             Target::Directory(directory) => {
                 self.directory = directory;
                 Ok(())

@@ -205,7 +205,7 @@ fn an_outward_record_link_is_read_from_the_handle_that_listed_it() -> std::io::R
 /// The target is a real directory holding a record, which the baseline
 /// followed. The shared resolver climbs `..` from the store handle that listed
 /// the link and descends through handles, so the record is recorded without
-/// reopening a replaceable logical path (ADR 0040).
+/// reopening a replaceable logical path (ADR 0043).
 #[cfg(unix)]
 #[test]
 fn a_stable_in_profile_relative_record_link_is_recorded() -> std::io::Result<()> {

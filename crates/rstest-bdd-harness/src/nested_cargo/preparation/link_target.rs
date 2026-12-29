@@ -78,20 +78,41 @@ pub(in crate::nested_cargo::preparation) fn resolve(
     listing: &Dir,
     target: &Path,
 ) -> io::Result<Target> {
+    let mut traversals = 0;
+    resolve_counting(listing, target, &mut traversals)
+}
+
+/// Resolve `target` while carrying a link-traversal count across components.
+///
+/// The operating system counts every symbolic link in one path against a single
+/// bound. A caller that resolves one path component at a time — stamp-directory
+/// creation — passes its running count here, so links encountered inside this
+/// target's chain continue from the links already followed instead of starting
+/// a fresh bound.
+///
+/// # Errors
+///
+/// As [`resolve`], and returns the loop error once the running count exceeds
+/// [`authority::MAX_SYMLINK_TRAVERSALS`].
+pub(in crate::nested_cargo::preparation) fn resolve_counting(
+    listing: &Dir,
+    target: &Path,
+    traversals: &mut usize,
+) -> io::Result<Target> {
     if target.as_os_str().is_empty() {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
     #[cfg(windows)]
     if is_root_relative(target) {
-        return resolve_root_relative(listing, target);
+        return resolve_root_relative(listing, target, traversals);
     }
     if is_rooted(target) {
-        return resolve_rooted(target);
+        return resolve_rooted(target, traversals);
     }
     // `requires_directory` is recorded before `Path::components` normalizes a
     // trailing separator or final `.` away, so `file/` stays a refusal.
     let wants_directory = authority::requires_directory(target);
-    resolve_relative(listing.try_clone()?, target, wants_directory)
+    resolve_relative(listing.try_clone()?, target, wants_directory, traversals)
 }
 
 /// Whether `path` is a Windows root-relative path (`\foo`).
@@ -108,10 +129,19 @@ fn is_root_relative(path: &Path) -> bool { path.has_root() && !path.is_absolute(
 /// path, so the target follows the volume of the tree that was listed even if
 /// that tree was renamed or replaced.
 #[cfg(windows)]
-fn resolve_root_relative(listing: &Dir, target: &Path) -> io::Result<Target> {
+fn resolve_root_relative(
+    listing: &Dir,
+    target: &Path,
+    traversals: &mut usize,
+) -> io::Result<Target> {
     let wants_directory = authority::requires_directory(target);
     let volume = authority::volume_root(listing)?;
-    resolve_relative(authority::open_dir(&volume)?, target, wants_directory)
+    resolve_relative(
+        authority::open_dir(&volume)?,
+        target,
+        wants_directory,
+        traversals,
+    )
 }
 
 /// Resolve an absolute or prefix-carrying target at the authority boundary.
@@ -119,8 +149,8 @@ fn resolve_root_relative(listing: &Dir, target: &Path) -> io::Result<Target> {
 /// The baseline resolved such a target with the operating system's own rules
 /// and then opened it, and that position is the link's own meaning rather than
 /// the listing directory's. The authority boundary owns that expansion.
-fn resolve_rooted(target: &Path) -> io::Result<Target> {
-    let resolved = authority::canonical_path(target)?;
+fn resolve_rooted(target: &Path, traversals: &mut usize) -> io::Result<Target> {
+    let resolved = authority::canonical_path_counting(target, traversals)?;
     match authority::open_dir(&resolved) {
         Ok(directory) => Ok(Target::Directory(directory)),
         Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
@@ -140,8 +170,13 @@ fn resolve_rooted(target: &Path) -> io::Result<Target> {
 /// # Errors
 ///
 /// As [`resolve`].
-fn resolve_relative(current: Dir, target: &Path, wants_directory: bool) -> io::Result<Target> {
-    RelativeWalk::new(current, target, wants_directory).resolve()
+fn resolve_relative(
+    current: Dir,
+    target: &Path,
+    wants_directory: bool,
+    traversals: &mut usize,
+) -> io::Result<Target> {
+    RelativeWalk::new(current, target, wants_directory, traversals).resolve()
 }
 
 /// How one component left a [`RelativeWalk`].
@@ -164,24 +199,24 @@ enum Progress {
 /// Holding the state together keeps each step short and makes the loop in
 /// [`RelativeWalk::resolve`] read as the whole algorithm: pop, step, and either
 /// continue or classify the final entry.
-struct RelativeWalk {
+struct RelativeWalk<'a> {
     /// The capability on the directory reached so far.
     current: Dir,
     /// Components still to visit, stored reversed.
     pending: Vec<OsString>,
-    /// How many symbolic links have been traversed so far.
-    traversals: usize,
+    /// How many symbolic links have been traversed in the complete path.
+    traversals: &'a mut usize,
     /// Whether a trailing separator or final `.` requires a directory.
     wants_directory: bool,
 }
 
-impl RelativeWalk {
+impl<'a> RelativeWalk<'a> {
     /// Start at `current` with `target`'s components pending.
-    fn new(current: Dir, target: &Path, wants_directory: bool) -> Self {
+    fn new(current: Dir, target: &Path, wants_directory: bool, traversals: &'a mut usize) -> Self {
         Self {
             current,
             pending: reversed_components(target),
-            traversals: 0,
+            traversals,
             wants_directory,
         }
     }
@@ -257,8 +292,8 @@ impl RelativeWalk {
     /// past [`authority::MAX_SYMLINK_TRAVERSALS`], and the volume error a
     /// target without an openable volume reports.
     fn follow(&mut self, component: &OsStr) -> io::Result<()> {
-        self.traversals = self.traversals.saturating_add(1);
-        if self.traversals > authority::MAX_SYMLINK_TRAVERSALS {
+        *self.traversals = (*self.traversals).saturating_add(1);
+        if *self.traversals > authority::MAX_SYMLINK_TRAVERSALS {
             return Err(authority::loop_error());
         }
         let link = self.current.read_link_contents(component)?;

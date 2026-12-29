@@ -429,9 +429,11 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
 - [x] 2026-12-18: rebased onto `9eceb8d0e` (`origin/main` after #1089's
       callable-scenario emission and #1113's toolchain schedule move). Only
       `docs/contents.md` conflicted: both ADRs' lines are kept, and main's new
-      ADR 0039 for callable emission forced our capability ADR to 0040. A
-      follow-up commit renames the file to
-      `docs/adrs/adr-0040-capability-scoped-preparation-filesystem-access.md`
+      ADR 0039 for callable emission forced our capability ADR to 0040 (later
+      renumbered to 0042 on the 2026-12-19 rebase onto `47e549a4a`, after
+      main's ADR 0040 public-API surface gate and ADR 0041 typed
+      harness-context extractors landed). A follow-up commit renames the file
+      to `docs/adrs/adr-0042-capability-scoped-preparation-filesystem-access.md`
       and updates the contents index, the developers' guide, the code doc
       comments and this plan's current references. On `c5d5055e0`,
       `make check-fmt`, `make markdownlint` (spelling included), `make
@@ -465,7 +467,7 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `authority::open_parent_dir` and enters components below the handle
       reached, so relative and escaping record links are recorded as the
       baseline recorded them without reopening a replaceable path. The
-      exception is removed from ADR 0040 and this plan, and
+      exception is removed from ADR 0042 and this plan, and
       `per_unit_records.rs` now asserts relative links record their targets,
       a replaced profile still reads the listed tree's link, and relative and
       absolute non-directory targets are skipped. On the repaired tree (parent
@@ -478,6 +480,20 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       harness library suite passed 408 tests, and a Windows cross-target check
       of the harness with `-D warnings` passed; the Windows-only tests compile
       there but do not execute on this Linux host.
+- [x] 2026-12-19: the round-20 assessment confirmed both round-19 repairs and
+      raised one compatibility finding, valid and repaired. Creation walked
+      components one at a time without carrying the symbolic-link traversal
+      count, so a path with 41 `link -> .` components created its final
+      directory where the baseline `std::fs::create_dir_all` returns `ELOOP`.
+      `Creation` now carries a count seeded into the shared
+      `preparation::link_target` resolver, and `authority::canonical_path_counting`
+      continues that count through an absolute link target; the shared
+      `resolve_counting` entry point keeps the existing `resolve` callers
+      starting from zero. The Linux regression
+      `creation_preserves_the_baseline_link_traversal_limit` compares baseline
+      and capability creation for 40/41 `link -> .` components and 13/14
+      three-hop link chains, confirming both agree on each side of the bound.
+      ADR 0042, the developers' guide and this plan are reconciled.
 - [x] 2026-12-19: the round-19 assessment confirmed both round-18 repairs and
       raised two capability-binding findings, both valid and repaired. (1)
       `read_stamp_file` resolved an outward stamp link by reopening the logical
@@ -492,7 +508,7 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       rename and replace the logical directory, and check the listed tree is
       the one read: `an_outward_stamp_link_is_resolved_from_the_opened_directory`,
       `creation_follows_a_relative_link_from_the_opened_directory` and
-      `creation_ascends_from_the_opened_directory`. ADR 0040, the developers'
+      `creation_ascends_from_the_opened_directory`. ADR 0042, the developers'
       guide and this plan are reconciled. On the repaired tree (parent
       `f9c07e796`), `make check-fmt`, `make markdownlint` (spelling included),
       `make typecheck`, `make lint` (Clippy, rustdoc, Whitaker, Python and
@@ -607,9 +623,12 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   operate on the stamp's file name below it. Creation enters or creates each
   component through the handle reached so far, ascends `..` through its parent,
   and follows a link from that handle with `preparation::link_target`. The
-  stamp read resolves an outward link from the opened stamp-directory handle
-  with the same resolver, so renaming and replacing the logical path after
-  opening cannot redirect creation or substitute another tree's stamp.
+  link's traversal counts against one bound carried across every component and
+  into each link's target, matching the single `ELOOP` bound the operating
+  system applies to the whole path. The stamp read resolves an outward link
+  from the opened stamp-directory handle with the same resolver, so renaming
+  and replacing the logical path after opening cannot redirect creation or
+  substitute another tree's stamp.
 - The capability root for discovery is each caller-named artefact profile.
   The walk descends with `Dir::open_dir` on entries; `Layout` keeps logical
   (absolute) paths so the recorded names and the existing tests are unchanged.

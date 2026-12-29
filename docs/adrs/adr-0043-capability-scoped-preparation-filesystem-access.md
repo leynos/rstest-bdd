@@ -52,7 +52,10 @@ are kept without giving every caller ambient access.
   `std::fs::create_dir_all` does. A symlinked component is read through the
   held handle and resolved from that handle by the shared
   `preparation::link_target` resolver; a following `..` opens the parent of the
-  directory the link's target names. Renaming or replacing the logical path
+  directory the link's target names. Creation also carries the symbolic-link
+  traversal count across components and into each link's target, so a path
+  resolved one component at a time keeps the single `ELOOP` bound the operating
+  system applies to the whole path. Renaming or replacing the logical path
   therefore cannot redirect creation. No ambient `create_dir_all` names the
   full path, and a file in the way is `NotADirectory`.
 - The stamp read also binds an outward link to the opened directory. When the
@@ -209,7 +212,11 @@ are kept without giving every caller ambient access.
   checks the listed stamp is the one read.
   `creation_follows_a_relative_link_from_the_opened_directory` and
   `creation_ascends_from_the_opened_directory` pin the same binding for
-  stamp-directory creation.
+  stamp-directory creation. The Linux regression
+  `creation_preserves_the_baseline_link_traversal_limit` compares
+  `std::fs::create_dir_all` and capability creation for 40 and 41 `link -> .`
+  components and for 13 and 14 three-hop link chains, confirming the baseline
+  and capability outcomes agree on both sides of the bound.
 - `authority::metadata` answers for a filesystem root, which has no final
   component, by opening the root and asking it for `.`. The record-directory
   scan previously accepted such a path through `Path::is_dir`.

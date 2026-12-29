@@ -49,7 +49,22 @@ pub(in crate::nested_cargo::preparation) use paths::{
 /// [`MAX_SYMLINK_TRAVERSALS`] of them. A missing path is
 /// [`io::ErrorKind::NotFound`], as [`std::fs::canonicalize`] reports it.
 pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
-    Resolver::new(path)?.resolve()
+    let mut traversals = 0;
+    canonical_path_counting(path, &mut traversals)
+}
+
+/// Resolve `path` starting from `traversals` links already followed.
+///
+/// A component-by-component creation walk resolves one link at a time, while
+/// the operating system counts every symbolic link in the whole path against
+/// one bound. Carrying the running count through this resolver lets an absolute
+/// link target keep counting from the links already followed, rather than
+/// resetting the bound at each component.
+pub(in crate::nested_cargo::preparation) fn canonical_path_counting(
+    path: &Path,
+    traversals: &mut usize,
+) -> io::Result<PathBuf> {
+    Resolver::new(path, traversals)?.resolve()
 }
 
 /// One path being resolved component by component.
@@ -58,7 +73,7 @@ pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::R
 /// components still to visit, and the volume root that capability hangs from.
 /// Each step has its own method so no single branch nest decides the answer;
 /// [`canonical_path`] above is the whole algorithm.
-struct Resolver {
+struct Resolver<'a> {
     /// The volume root the current `directory` was opened from.
     ///
     /// `..` at this path names the root itself. A link that re-anchors at
@@ -72,12 +87,12 @@ struct Resolver {
     /// The components still to resolve, stored so the walk pops from the end.
     pending: Vec<OsString>,
     /// How many symbolic links have been traversed so far.
-    traversals: usize,
+    traversals: &'a mut usize,
     /// Whether the path or a final link target requires a directory.
     wants_directory: bool,
 }
 
-impl Resolver {
+impl<'a> Resolver<'a> {
     /// Start resolving `path`.
     ///
     /// # Errors
@@ -86,7 +101,7 @@ impl Resolver {
     /// [`std::path::absolute`] would otherwise turn into the process
     /// directory, and the operating system's error when the volume root
     /// cannot be opened.
-    fn new(path: &Path) -> io::Result<Self> {
+    fn new(path: &Path, traversals: &'a mut usize) -> io::Result<Self> {
         if path.as_os_str().is_empty() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
@@ -114,7 +129,7 @@ impl Resolver {
             volume,
             directory,
             pending,
-            traversals: 0,
+            traversals,
             wants_directory,
         })
     }
@@ -237,8 +252,8 @@ impl Resolver {
     /// past [`MAX_SYMLINK_TRAVERSALS`], and the volume error an absolute
     /// target without a root reports.
     fn follow(&mut self, component: &OsStr) -> io::Result<()> {
-        self.traversals = self.traversals.saturating_add(1);
-        if self.traversals > MAX_SYMLINK_TRAVERSALS {
+        *self.traversals = (*self.traversals).saturating_add(1);
+        if *self.traversals > MAX_SYMLINK_TRAVERSALS {
             return Err(loop_error());
         }
         // `read_link` refuses an absolute target outright; the contents

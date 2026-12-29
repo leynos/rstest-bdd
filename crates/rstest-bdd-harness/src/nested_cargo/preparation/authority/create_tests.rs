@@ -3,11 +3,14 @@
 //! The boundary creates the stamp's directory before writing into it. These
 //! cases pin that creation walks the path's components in order beneath the
 //! volume capability: an existing chain is extended, a missing component
-//! before `..` is created first, and a file in the way keeps the operating
-//! system's refusal.
+//! before `..` is created first, a file in the way keeps the operating
+//! system's refusal, and the link-traversal bound matches the baseline across
+//! components.
 
 #[cfg(unix)]
 use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use super::create_dir_all;
@@ -166,7 +169,10 @@ fn creation_follows_a_relative_link_from_the_opened_directory() -> io::Result<()
     fs::create_dir_all(&original)?;
     std::os::unix::fs::symlink(&replacement, original.join("link"))?;
 
-    let mut creation = Creation { directory };
+    let mut creation = Creation {
+        directory,
+        traversals: 0,
+    };
     creation.step(OsStr::new("link"))?;
 
     assert_eq!(
@@ -197,7 +203,10 @@ fn creation_ascends_from_the_opened_directory() -> io::Result<()> {
     fs::create_dir_all(replacement_parent.join("child"))?;
     fs::write(replacement_parent.join("marker"), b"replacement")?;
 
-    let mut creation = Creation { directory };
+    let mut creation = Creation {
+        directory,
+        traversals: 0,
+    };
     creation.step(OsStr::new(".."))?;
 
     assert_eq!(
@@ -205,5 +214,100 @@ fn creation_ascends_from_the_opened_directory() -> io::Result<()> {
         "original",
         "a parent step must ascend from the held handle rather than the logical path"
     );
+    Ok(())
+}
+
+/// Build the path of `links` `link` components under `root`, then `stamp`.
+#[cfg(target_os = "linux")]
+fn link_chain_path(root: &Path, links: usize) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for _ in 0..links {
+        path.push("link");
+    }
+    path.push("stamp");
+    path
+}
+
+/// Prepare a root whose `link` component is one or three symbolic links.
+#[cfg(target_os = "linux")]
+fn prepare_links(root: &Path, nested: bool) -> io::Result<()> {
+    fs::create_dir_all(root)?;
+    if nested {
+        std::os::unix::fs::symlink("hop", root.join("link"))?;
+        std::os::unix::fs::symlink("inner", root.join("hop"))?;
+        std::os::unix::fs::symlink(".", root.join("inner"))?;
+    } else {
+        std::os::unix::fs::symlink(".", root.join("link"))?;
+    }
+    Ok(())
+}
+
+/// Compare one capability creation outcome with the `std::fs` baseline.
+#[cfg(target_os = "linux")]
+fn assert_creation_matches_baseline(
+    root: &Path,
+    name: &str,
+    links: usize,
+    nested: bool,
+    should_succeed: bool,
+) -> io::Result<()> {
+    let baseline_root = root.join(format!("{name}-baseline"));
+    let capability_root = root.join(format!("{name}-capability"));
+    prepare_links(&baseline_root, nested)?;
+    prepare_links(&capability_root, nested)?;
+    let baseline = fs::create_dir_all(link_chain_path(&baseline_root, links));
+    let capability = create_dir_all(&link_chain_path(&capability_root, links));
+
+    assert_eq!(
+        baseline.is_ok(),
+        should_succeed,
+        "{name}: the baseline must be the control: {baseline:?}"
+    );
+    assert_eq!(
+        capability.is_ok(),
+        baseline.is_ok(),
+        "{name}: capability creation must match the baseline outcome: {capability:?}"
+    );
+    if should_succeed {
+        assert!(
+            capability_root.join("stamp").is_dir(),
+            "{name}: the capability walk must create the final directory"
+        );
+        assert!(
+            baseline_root.join("stamp").is_dir(),
+            "{name}: the baseline must create the final directory"
+        );
+    } else {
+        let error = capability.expect_err("over the bound must refuse creation");
+        assert!(
+            error
+                .to_string()
+                .to_ascii_lowercase()
+                .contains("too many levels of symbolic links"),
+            "{name}: the refusal must name the loop: {error}"
+        );
+    }
+    Ok(())
+}
+
+/// Component-wise creation carries the operating system's traversal bound.
+///
+/// `std::fs::create_dir_all` hands the whole path to the operating system,
+/// which counts every symbolic link in it against one bound. The capability
+/// walk resolves one component at a time, so it must carry the count across
+/// components and into each link's target; otherwise a path of 41 `link -> .`
+/// components, or 14 three-hop links, would create the directory where the
+/// baseline reports `ELOOP`.
+#[cfg(target_os = "linux")]
+#[test]
+fn creation_preserves_the_baseline_link_traversal_limit() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    // Canonicalize the root so no symbolic link in the host's temporary path
+    // counts against either side of the comparison.
+    let root = fs::canonicalize(directory.path())?;
+    assert_creation_matches_baseline(&root, "below-bound", 40, false, true)?;
+    assert_creation_matches_baseline(&root, "at-bound", 41, false, false)?;
+    assert_creation_matches_baseline(&root, "nested-below-bound", 13, true, true)?;
+    assert_creation_matches_baseline(&root, "nested-at-bound", 14, true, false)?;
     Ok(())
 }
