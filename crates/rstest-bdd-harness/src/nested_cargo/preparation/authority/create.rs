@@ -103,36 +103,53 @@ impl Creation {
     ///
     /// As [`create_dir_all`].
     fn step(&mut self, component: &OsStr) -> io::Result<()> {
-        if component == OsStr::new("..") {
-            return self.ascend();
+        match component.to_str() {
+            Some("..") => self.ascend(),
+            Some(".") => Ok(()),
+            _ => self.enter_named(component, self.position()),
         }
-        if component == OsStr::new(".") {
-            return Ok(());
-        }
-        let position = if self.has_remainder {
+    }
+
+    /// The position of the component being stepped.
+    fn position(&self) -> Position {
+        if self.has_remainder {
             Position::Intermediate
         } else {
             Position::Final
-        };
+        }
+    }
+
+    /// Enter or create one named component, following it when it is a link.
+    ///
+    /// # Errors
+    ///
+    /// As [`create_dir_all`]. A non-directory entry keeps the baseline's
+    /// refusal for its position.
+    fn enter_named(&mut self, component: &OsStr, position: Position) -> io::Result<()> {
         if self.is_symlink(component)? {
             return self.follow(component, position);
         }
-        let entry = match self.directory.symlink_metadata(component) {
-            Ok(metadata) => Some(metadata),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
-        match entry {
-            None => self.directory = open_or_create(&self.directory, component)?,
-            Some(metadata) if metadata.is_dir() => {
-                self.directory = self.directory.open_dir(component)?;
-            }
+        self.directory = match self.entry(component)? {
+            Some(metadata) if metadata.is_dir() => self.directory.open_dir(component)?,
             Some(_) if position == Position::Intermediate => return Err(not_a_directory()),
-            Some(_) => {
-                return Err(exists_error());
-            }
-        }
+            Some(_) => return Err(exists_error()),
+            None => open_or_create(&self.directory, component)?,
+        };
         Ok(())
+    }
+
+    /// The metadata of `component`, or `None` when it is absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read error when the entry cannot be examined for a reason
+    /// other than absence.
+    fn entry(&self, component: &OsStr) -> io::Result<Option<cap_std::fs::Metadata>> {
+        match self.directory.symlink_metadata(component) {
+            Ok(metadata) => Ok(Some(metadata)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Whether `component` below the current directory is a symbolic link.
