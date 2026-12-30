@@ -44,10 +44,12 @@ use cap_std::fs::{Dir, Metadata};
 use super::authority;
 
 mod parts;
+mod policy;
 
+use parts::{ends_with_dot, is_rooted, open_child, reanchor, resolve_rooted, reversed_components};
 #[cfg(windows)]
 use parts::{is_root_relative, resolve_root_relative};
-use parts::{is_rooted, open_child, reanchor, resolve_rooted, reversed_components};
+use policy::{DirectoryTarget, FinalPolicy};
 
 /// What a link target resolves to, still bound to the handles that reached it.
 pub(in crate::nested_cargo::preparation) enum Target {
@@ -129,48 +131,6 @@ pub(in crate::nested_cargo::preparation) fn resolve_named(
     resolve_with(listing, target, &mut traversals, DirectoryTarget::Named)
 }
 
-/// How a resolved final directory is returned to the caller.
-///
-/// Most callers walk the target's contents and therefore want the directory
-/// open as a capability. A caller that reads the target as a file must open
-/// the directory itself, with the same read access
-/// `std::fs::read_to_string` used, because on Linux a directory capability is
-/// opened with `O_PATH` and needs no permission on the directory. The walk
-/// carries this form alongside its state so every step answers in one shape.
-#[derive(Clone, Copy)]
-pub(super) enum DirectoryTarget {
-    /// Open the final directory as a capability.
-    Opened,
-    /// Leave the final directory as a name below its open parent.
-    Named,
-}
-
-/// How the final component of a relative target is classified.
-///
-/// A trailing separator or final `.` requires a directory, and a final
-/// directory is returned in the form the caller asked for. Holding the two
-/// decisions together keeps the walk's entry points within four parameters.
-#[derive(Clone, Copy)]
-pub(super) struct FinalPolicy {
-    /// Whether a trailing separator or final `.` requires a directory.
-    wants_directory: bool,
-    /// Whether a final directory is opened or named below its parent.
-    directory_target: DirectoryTarget,
-}
-
-impl FinalPolicy {
-    /// Build the policy for `target`, recording whether it asks for a directory.
-    ///
-    /// `requires_directory` is recorded before `Path::components` normalizes a
-    /// trailing separator or final `.` away, so `file/` stays a refusal.
-    pub(super) fn for_target(target: &Path, directory_target: DirectoryTarget) -> Self {
-        Self {
-            wants_directory: authority::requires_directory(target),
-            directory_target,
-        }
-    }
-}
-
 /// Resolve `target`, either opening a final directory or naming it below its
 /// parent.
 fn resolve_with(
@@ -202,7 +162,7 @@ fn resolve_with(
 /// # Errors
 ///
 /// As [`resolve`].
-pub(super) fn resolve_relative(
+fn resolve_relative(
     current: Dir,
     target: &Path,
     traversals: &mut usize,
@@ -245,9 +205,19 @@ struct RelativeWalk<'a> {
 impl<'a> RelativeWalk<'a> {
     /// Start at `current` with `target`'s components pending.
     fn new(current: Dir, target: &Path, traversals: &'a mut usize, policy: FinalPolicy) -> Self {
+        Self::from_pending(current, reversed_components(target), traversals, policy)
+    }
+
+    /// Start at `current` with an already reversed component stack pending.
+    fn from_pending(
+        current: Dir,
+        pending: Vec<OsString>,
+        traversals: &'a mut usize,
+        policy: FinalPolicy,
+    ) -> Self {
         Self {
             current,
-            pending: reversed_components(target),
+            pending,
             traversals,
             policy,
         }
@@ -331,6 +301,7 @@ impl<'a> RelativeWalk<'a> {
         let link = self.current.read_link_contents(component)?;
         if self.pending.is_empty() {
             self.policy.wants_directory |= authority::requires_directory(&link);
+            self.policy.ends_with_dot |= ends_with_dot(&link);
         }
         #[cfg(windows)]
         if is_root_relative(&link) {
@@ -353,8 +324,11 @@ impl<'a> RelativeWalk<'a> {
 ///
 /// A directory is opened so the caller can walk it, or named below its parent
 /// when the caller will read it itself; anything else is returned as an entry
-/// below its still-open parent for the caller to inspect. A trailing separator
-/// or final `.` on a file is the operating system's `NotADirectory` refusal.
+/// below its still-open parent for the caller to inspect. A named directory
+/// whose target ended in `.` is first checked for search permission through
+/// its handle, so the refusal matches the operating system's path walk. A
+/// trailing separator or final `.` on a file is the operating system's
+/// `NotADirectory` refusal.
 ///
 /// # Errors
 ///
@@ -368,19 +342,43 @@ fn finish(
     policy: FinalPolicy,
 ) -> io::Result<Target> {
     if metadata.is_dir() {
-        return match policy.directory_target {
-            DirectoryTarget::Opened => Ok(Target::Directory(current.open_dir(component)?)),
-            DirectoryTarget::Named => Ok(Target::Entry {
-                parent: current,
-                name: component.to_os_string(),
-            }),
-        };
+        return finish_directory(current, component, policy);
     }
     if policy.wants_directory {
         return Err(authority::not_a_directory());
     }
-    Ok(Target::Entry {
-        parent: current,
+    Ok(named_entry(current, component))
+}
+
+/// Answer a resolved final directory in the form the caller asked for.
+///
+/// An opened directory is returned as a capability the caller can walk. A
+/// named directory is returned as its name below `current`, but a target that
+/// ended in `.` first asks for the directory's own `.` metadata: resolving `.`
+/// makes the operating system search the directory, and the capability opened
+/// just now does not, so this keeps the search refusal without reopening the
+/// replaceable logical path. The caller then reads the name through its
+/// parent, as the baseline opened it.
+///
+/// # Errors
+///
+/// Returns the read error when the directory cannot be opened or its `.` is
+/// refused.
+fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io::Result<Target> {
+    let directory = current.open_dir(component)?;
+    if matches!(policy.directory_target, DirectoryTarget::Opened) {
+        return Ok(Target::Directory(directory));
+    }
+    if policy.ends_with_dot {
+        directory.metadata(".")?;
+    }
+    Ok(named_entry(current, component))
+}
+
+/// Name a non-opened final component below its still-open parent.
+fn named_entry(parent: Dir, component: &OsStr) -> Target {
+    Target::Entry {
+        parent,
         name: component.to_os_string(),
-    })
+    }
 }

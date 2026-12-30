@@ -3650,20 +3650,29 @@ link whose target is a directory is resolved to its name below the open parent
 rather than opened as a search-only capability, so the read opens that name as
 `std::fs::read_to_string` did and reports `EISDIR` for a readable directory
 (including one whose mode denies search) and `EACCES` for one whose mode denies
-read. The Linux regressions
-`an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal`,
-`an_outward_stamp_link_to_a_non_searchable_directory_matches_the_baseline_refusal`,
-`an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
-and `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` pin
-the refusal, `Admission::Unreadable` text and gate refusal against the
-baseline. Renaming and replacing the logical directory after opening therefore
-cannot redirect creation or substitute another tree's stamp. New filesystem
-work in this module follows the same rule rather than opening an ambient path
-directly. The compiler probe in `preparation/toolchain.rs` and its
-`selection.rs` child, and the working-directory check in
-`preparation/lifecycle/staged.rs`, ask whether a path is a file or a directory
-through `authority::is_dir` and `authority::is_file`; both are discovery of the
-compiler or the directory the child will run in, not access to a prepared tree.
+read. A target ending in a `.` component needs search permission on the
+directory it follows, so a readable but non-searchable directory spelled
+`stamp/.` is `EACCES` while `stamp` alone is `EISDIR`; the resolver records
+that final `.` before component decomposition drops it and asks the directory
+handle for its `.` metadata, enforcing search without reopening a replaceable
+logical path, and a rooted target ending in `.` walks from its volume root
+through the same resolver. The Linux regression
+`a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
+directory cases `readable_directory`, `unreadable_directory`,
+`non_searchable_directory`, `relative_dot` and `absolute_dot`, while
+`an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
+`an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic` pin the
+refusal, `Admission::Unreadable` text and gate refusal against the baseline;
+each proves the permission mode is enforced before comparing, with mode `0444`
+proved by `PermissionDenied` on a missing name beneath the directory. Renaming
+and replacing the logical directory after opening therefore cannot redirect
+creation or substitute another tree's stamp. New filesystem work in this module
+follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
 
 ### In-crate test-support re-exports
 

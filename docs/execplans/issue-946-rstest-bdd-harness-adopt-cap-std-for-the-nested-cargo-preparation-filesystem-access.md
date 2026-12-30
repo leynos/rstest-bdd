@@ -632,6 +632,32 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` now
       uses the non-searchable mode so the public diagnostic pins the `EISDIR`
       case.
+- [x] 2026-12-30: round-27 assessment (`rstest-bdd-946-plan-27`,
+      `rstest-bdd-946-issue-27`) found one remaining compatibility defect and
+      one test gap, both repaired. A link target ending in a `.` component
+      requires search permission on the directory it follows, so a readable
+      but non-searchable directory spelled `stamp/.` is `EACCES` while `stamp`
+      is `EISDIR`; `link_target` now records the final `.` before
+      `Path::components` drops it and, for a named read, asks the directory
+      handle for its `.` metadata to enforce search without reopening a
+      replaceable logical path. A rooted named target ending in `.` walks from
+      its volume root through the same handle-bound walk so a link chain keeps
+      the check. The policy decisions move to `link_target/policy.rs` and
+      `resolve_from_root` to `link_target/parts.rs` to stay within the file
+      budget. The Linux regression
+      `a_stamp_link_to_a_directory_matches_the_baseline_refusal` now
+      parameterizes the five directory cases (`readable_directory`,
+      `unreadable_directory`, `non_searchable_directory`, relative
+      `../shared/stamp/.` as `relative_dot`, and its absolute spelling as
+      `absolute_dot`) to avoid the duplicated test bodies CodeScene flagged;
+      both dot cases expect `EACCES` at mode `0444` against
+      `std::fs::read_to_string`, and the three separate baseline tests from
+      round 26 are folded into this regression.
+      `an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic`
+      checks the `Admission::Unreadable` text and gate refusal. Both diagnostic
+      tests now prove mode `0444` is enforced by matching `PermissionDenied`
+      on a missing name beneath the directory instead of treating any probe
+      failure as denial. The targeted `dir_tests` and `unreadable` cases pass.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

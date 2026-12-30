@@ -228,14 +228,25 @@ are kept without giving every caller ambient access.
   only search permission on the parent, so the target still resolves to a name
   below its parent for an unreadable directory. Opening `.` through the
   directory handle instead would need search permission and report `EACCES`
-  where the baseline reports `EISDIR`. The Linux regressions
-  `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal`,
-  `an_outward_stamp_link_to_a_non_searchable_directory_matches_the_baseline_refusal`,
-  `an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
-  (each proving the process's permission mode is enforced before comparing) and
-  `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` compare
-  the read error, `Admission::Unreadable` text and gate refusal with
-  `std::fs::read_to_string`. The Unix regression
+  where the baseline reports `EISDIR`. A link target that ends in a `.`
+  component keeps the operating system's search check: resolving `.` requires
+  search permission on the directory it follows, so a readable but
+  non-searchable directory spelled `stamp/.` is `EACCES` while `stamp` alone is
+  `EISDIR`. `link_target` records a final `.` before component decomposition
+  drops it and, for a named read, asks the directory handle for its `.`
+  metadata, which enforces search without reopening a replaceable logical path;
+  a rooted target ending in `.` walks from its volume root through the same
+  resolver so a link chain cannot lose the check. The Linux regression
+  `a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
+  directory cases `readable_directory`, `unreadable_directory`,
+  `non_searchable_directory`, `relative_dot` and `absolute_dot` (each proving
+  the process's permission mode is enforced before comparing);
+  `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
+  `an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic` compare
+  the `Admission::Unreadable` text and gate refusal with the baseline. The
+  tests prove mode `0444` is enforced by requiring `PermissionDenied` on a
+  missing name beneath the directory, rather than treating any failure as
+  denial. The Unix regression
   `an_outward_stamp_link_is_resolved_from_the_opened_directory` moves and
   replaces the preparation directory after opening its handle and checks the
   listed stamp is the one read.

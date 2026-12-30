@@ -5,8 +5,10 @@
 //! below its open parent and opened for reading the way
 //! `std::fs::read_to_string` opens it. These Linux cases compare the refusal
 //! with the baseline for a readable directory (`EISDIR`), a readable but
-//! non-searchable directory (`EISDIR`), and an unreadable directory (`EACCES`),
-//! proving the process's permission mode is enforced before comparing.
+//! non-searchable directory (`EISDIR`), an unreadable directory (`EACCES`),
+//! and a target that ends in `.` so the operating system must search the
+//! directory it follows (`EACCES` for a non-searchable directory), proving
+//! the process's permission mode is enforced before comparing.
 
 #[cfg(target_os = "linux")]
 use std::{
@@ -26,24 +28,51 @@ fn fingerprint_of(text: &str) -> Fingerprint { Fingerprint(text.to_owned()) }
 /// A stamp link pointing at a directory and the trees holding it.
 #[cfg(target_os = "linux")]
 struct LinkedDirectory {
-    _preparation: tempfile::TempDir,
-    _shared: tempfile::TempDir,
+    _root: tempfile::TempDir,
     target: PathBuf,
     link: PathBuf,
 }
 
-/// Create a preparation directory with its stamp linked to a fresh directory.
+/// Whether a link's target is written relative to the preparation directory.
+///
+/// The relative target reaches the shared directory as `../shared`; the
+/// absolute one is anchored at the temporary root and names `shared/stamp`.
 #[cfg(target_os = "linux")]
-fn linked_directory() -> io::Result<LinkedDirectory> {
-    let preparation = tempfile::tempdir()?;
-    let shared = tempfile::tempdir()?;
-    let target = shared.path().join("stamp");
+#[derive(Clone, Copy)]
+enum LinkSpelling {
+    /// The absolute path of the shared directory's `stamp`.
+    Absolute,
+    /// `../shared/stamp` as seen from the preparation directory.
+    Relative,
+}
+
+/// Create a preparation directory whose stamp links to a fresh directory.
+///
+/// The relative spelling reaches the target through the preparation
+/// directory's parent, so the comparison exercises the handle-bound parent
+/// step; the absolute one runs from the volume root. `final_dot` appends a
+/// `.` component to the link text, which makes the operating system search the
+/// directory before resolving it. Both spellings name the same directory, and
+/// the caller's link text decides which permissions are checked along the way.
+#[cfg(target_os = "linux")]
+fn linked_directory(spelling: LinkSpelling, final_dot: bool) -> io::Result<LinkedDirectory> {
+    let root = tempfile::tempdir()?;
+    let preparation = root.path().join("preparation");
+    let shared = root.path().join("shared");
+    fs::create_dir(&preparation)?;
+    fs::create_dir(&shared)?;
+    let target = shared.join("stamp");
     fs::create_dir(&target)?;
-    let link = preparation.path().join(".unit.rstest-bdd-prepared");
-    std::os::unix::fs::symlink(&target, &link)?;
+    let link = preparation.join(".unit.rstest-bdd-prepared");
+    let text = match (spelling, final_dot) {
+        (LinkSpelling::Absolute, false) => target.clone(),
+        (LinkSpelling::Absolute, true) => target.join("."),
+        (LinkSpelling::Relative, false) => PathBuf::from("../shared/stamp"),
+        (LinkSpelling::Relative, true) => PathBuf::from("../shared/stamp/."),
+    };
+    std::os::unix::fs::symlink(text, &link)?;
     Ok(LinkedDirectory {
-        _preparation: preparation,
-        _shared: shared,
+        _root: root,
         target,
         link,
     })
@@ -112,74 +141,99 @@ fn compare_at_mode(linked: &LinkedDirectory, case: &DirectoryCase) -> io::Result
     Ok(())
 }
 
-/// An outward stamp link to a readable directory refuses as `std::fs` does.
+/// Whether the process enforces the non-searchable mode `0444` on `target`.
 ///
-/// A readable directory fails on the read with `EISDIR` (raw code 21 on
-/// Linux). A synthetic `IsADirectory` would drop the code, and building the
-/// error without opening the target would miss the permission refusals the
-/// companion cases check.
+/// Searching a directory whose mode denies search reports `PermissionDenied`
+/// for any name beneath it, including one that does not exist; a privileged
+/// process reports `NotFound` instead, so `PermissionDenied` proves the mode
+/// took effect.
 #[cfg(target_os = "linux")]
-#[test]
-fn an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal() -> io::Result<()> {
-    let linked = linked_directory()?;
-    compare_at_mode(
-        &linked,
-        &DirectoryCase {
-            mode: 0o755,
-            expected: rustix::io::Errno::ISDIR,
-            is_enforced: |_| true,
-            context: "readable directory",
-        },
+fn is_non_searchable(target: &Path) -> bool {
+    matches!(
+        fs::metadata(target.join("missing")),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied
     )
 }
 
-/// An unreadable directory target reports the permission refusal.
+/// Whether the process refuses to list `target` at mode `000`.
 ///
-/// Linux opens a directory capability with `O_PATH`, which needs only search
-/// permission on the parent, so a directory whose own mode denies read still
-/// resolves. Reading it through the open parent must fail with the `EACCES`
-/// `std::fs::read_to_string` reports, not with the `EISDIR` of a readable
-/// directory.
+/// A readable directory's refusal does not depend on a denied search mode, so
+/// its case uses [`always_enforced`] instead.
 #[cfg(target_os = "linux")]
-#[test]
-fn an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal() -> io::Result<()>
-{
-    let linked = linked_directory()?;
-    compare_at_mode(
-        &linked,
-        &DirectoryCase {
-            mode: 0o000,
-            expected: rustix::io::Errno::ACCESS,
-            is_enforced: |target| fs::read_dir(target).is_err(),
-            context: "unreadable directory",
-        },
-    )
-}
+fn is_unreadable(target: &Path) -> bool { fs::read_dir(target).is_err() }
 
-/// A readable but non-searchable directory target refuses as the baseline does.
-///
-/// Opening `.` through a directory handle requires search permission, so a
-/// directory whose mode allows reading but denies search would report `EACCES`
-/// through the handle-relative open, while `std::fs::read_to_string` opens the
-/// directory for reading and fails on the read with `EISDIR`. Opening the
-/// directory's own name below its parent keeps the baseline answer.
+/// The probe for a case whose refusal does not depend on a denied mode.
 #[cfg(target_os = "linux")]
-#[test]
-fn an_outward_stamp_link_to_a_non_searchable_directory_matches_the_baseline_refusal()
--> io::Result<()> {
-    let linked = linked_directory()?;
-    compare_at_mode(
-        &linked,
-        &DirectoryCase {
-            mode: 0o444,
-            expected: rustix::io::Errno::ISDIR,
-            is_enforced: |target| {
-                matches!(
-                    fs::metadata(target.join("missing")),
-                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied
-                )
-            },
-            context: "non-searchable directory",
-        },
-    )
+fn always_enforced(_: &Path) -> bool { true }
+
+/// A stamp link to a directory refuses as `std::fs::read_to_string` does.
+///
+/// Each case pins one permission mode and link spelling against the baseline:
+/// a readable directory fails on the read with `EISDIR` (raw code 21 on
+/// Linux); a readable but non-searchable directory also fails on the read
+/// with `EISDIR` when named without a final `.`; an unreadable directory fails
+/// the open with `EACCES`; and a target ending in `.` makes the operating
+/// system search the directory it follows, so a non-searchable directory
+/// fails with `EACCES` for both the relative `../shared/stamp/.` and absolute
+/// spellings. The named read must keep those checks without reopening the
+/// replaceable logical path.
+#[cfg(target_os = "linux")]
+#[rstest::rstest]
+#[case::readable_directory(
+    LinkSpelling::Absolute,
+    false,
+    DirectoryCase {
+        mode: 0o755,
+        expected: rustix::io::Errno::ISDIR,
+        is_enforced: always_enforced,
+        context: "readable directory",
+    }
+)]
+#[case::unreadable_directory(
+    LinkSpelling::Absolute,
+    false,
+    DirectoryCase {
+        mode: 0o000,
+        expected: rustix::io::Errno::ACCESS,
+        is_enforced: is_unreadable,
+        context: "unreadable directory",
+    }
+)]
+#[case::non_searchable_directory(
+    LinkSpelling::Absolute,
+    false,
+    DirectoryCase {
+        mode: 0o444,
+        expected: rustix::io::Errno::ISDIR,
+        is_enforced: is_non_searchable,
+        context: "non-searchable directory",
+    }
+)]
+#[case::relative_dot(
+    LinkSpelling::Relative,
+    true,
+    DirectoryCase {
+        mode: 0o444,
+        expected: rustix::io::Errno::ACCESS,
+        is_enforced: is_non_searchable,
+        context: "relative non-searchable directory with final dot",
+    }
+)]
+#[case::absolute_dot(
+    LinkSpelling::Absolute,
+    true,
+    DirectoryCase {
+        mode: 0o444,
+        expected: rustix::io::Errno::ACCESS,
+        is_enforced: is_non_searchable,
+        context: "absolute non-searchable directory with final dot",
+    }
+)]
+fn a_stamp_link_to_a_directory_matches_the_baseline_refusal(
+    #[case] spelling: LinkSpelling,
+    #[case] final_dot: bool,
+    #[case] case: DirectoryCase,
+) -> io::Result<()> {
+    let linked = linked_directory(spelling, final_dot)?;
+    compare_at_mode(&linked, &case)
 }

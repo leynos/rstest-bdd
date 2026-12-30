@@ -14,7 +14,13 @@ use std::{
 
 use cap_std::fs::Dir;
 
-use super::{super::authority, DirectoryTarget, Target};
+#[cfg(unix)]
+use super::RelativeWalk;
+use super::{
+    super::authority,
+    Target,
+    policy::{DirectoryTarget, FinalPolicy},
+};
 
 /// Open `name` below `directory` as an intermediate path component.
 ///
@@ -82,6 +88,29 @@ pub(super) fn reversed_components(path: &Path) -> Vec<OsString> {
         .collect()
 }
 
+/// Whether `path` ends in a `.` component, ignoring trailing separators.
+///
+/// [`Path::components`] drops `.` components, so a caller that needs the
+/// operating system's search-permission check for a final `.` records it
+/// before taking the path apart. Resolving `.` inside a directory requires
+/// search permission on that directory, while opening the directory by its own
+/// name requires none; a link target such as `locked/.` therefore fails with
+/// `EACCES` on a readable non-searchable `locked`, where `locked` alone reads
+/// far enough to fail with `EISDIR`. Windows cancels a final `.` lexically, so
+/// there it imposes no search check. A final `..` needs no record: resolving
+/// it already requires search permission on the directory being left, which
+/// [`open_parent_dir`](super::super::authority::open_parent_dir) enforces.
+pub(super) fn ends_with_dot(path: &Path) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
+    let mut trimmed = path.as_os_str().as_encoded_bytes();
+    while let Some(rest) = trimmed.strip_suffix(b"/") {
+        trimmed = rest;
+    }
+    trimmed == b"." || trimmed.ends_with(b"/.")
+}
+
 /// Whether `path` is a Windows root-relative path (`\foo`).
 ///
 /// Windows distinguishes a path with a root and no drive prefix from an
@@ -102,7 +131,7 @@ pub(super) fn resolve_root_relative(
     traversals: &mut usize,
     directory_target: DirectoryTarget,
 ) -> io::Result<Target> {
-    let policy = super::FinalPolicy::for_target(target, directory_target);
+    let policy = FinalPolicy::for_target(target, directory_target);
     let volume = authority::volume_root(listing)?;
     super::resolve_relative(authority::open_dir(&volume)?, target, traversals, policy)
 }
@@ -120,6 +149,15 @@ pub(super) fn resolve_rooted(
     traversals: &mut usize,
     directory_target: DirectoryTarget,
 ) -> io::Result<Target> {
+    #[cfg(unix)]
+    if matches!(directory_target, DirectoryTarget::Named) {
+        // A named read must preserve the search check a final `.` performs
+        // through symbolic-link targets as well, so it walks from the volume
+        // root through the shared handle-bound walk. The authority expansion
+        // still decides where the root is.
+        let policy = FinalPolicy::for_target(target, directory_target);
+        return resolve_from_root(target, traversals, policy);
+    }
     let resolved = authority::canonical_path_counting(target, traversals)?;
     match directory_target {
         DirectoryTarget::Opened => opened_rooted(&resolved),
@@ -150,4 +188,37 @@ fn named_rooted(resolved: &Path) -> io::Result<Target> {
         }
         Err(error) => Err(error),
     }
+}
+
+/// Resolve a rooted target by walking from its volume root through handles.
+///
+/// A named read routes here on Unix so a final `.` keeps its search check
+/// through every symbolic link in the target, exactly as a relative target
+/// does. The authority boundary supplies the volume root and its expansion.
+///
+/// # Errors
+///
+/// As [`super::resolve`], and [`io::ErrorKind::InvalidInput`] when the target
+/// has no volume root.
+#[cfg(unix)]
+pub(super) fn resolve_from_root(
+    target: &Path,
+    traversals: &mut usize,
+    policy: FinalPolicy,
+) -> io::Result<Target> {
+    let absolute = std::path::absolute(target)?;
+    let Some((volume, pending)) = authority::split_volume(&absolute) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("symbolic link {} has no volume root", target.display()),
+        ));
+    };
+    let root = authority::open_dir(&volume)?;
+    RelativeWalk::from_pending(
+        root,
+        pending.into_iter().rev().collect(),
+        traversals,
+        policy,
+    )
+    .resolve()
 }
