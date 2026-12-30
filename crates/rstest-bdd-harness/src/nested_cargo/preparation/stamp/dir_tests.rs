@@ -46,16 +46,32 @@ enum LinkSpelling {
     Relative,
 }
 
+/// How a link's target ends, after the directory name.
+///
+/// A trailing separator requires the target to be a directory; a final `.`
+/// also makes the operating system search the directory it follows.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+enum Suffix {
+    /// The directory name with nothing after it.
+    None,
+    /// The directory name followed by `/`.
+    Slash,
+    /// The directory name followed by `/.`.
+    Dot,
+}
+
 /// Create a preparation directory whose stamp links to a fresh directory.
 ///
 /// The relative spelling reaches the target through the preparation
 /// directory's parent, so the comparison exercises the handle-bound parent
-/// step; the absolute one runs from the volume root. `final_dot` appends a
-/// `.` component to the link text, which makes the operating system search the
-/// directory before resolving it. Both spellings name the same directory, and
-/// the caller's link text decides which permissions are checked along the way.
+/// step; the absolute one runs from the volume root. `suffix` appends `/` or
+/// `/.` to the link text, which makes the operating system require the
+/// directory or search it before resolving. Both spellings name the same
+/// directory, and the caller's link text decides which permissions are checked
+/// along the way.
 #[cfg(target_os = "linux")]
-fn linked_directory(spelling: LinkSpelling, final_dot: bool) -> io::Result<LinkedDirectory> {
+fn linked_directory(spelling: LinkSpelling, suffix: Suffix) -> io::Result<LinkedDirectory> {
     let root = tempfile::tempdir()?;
     let preparation = root.path().join("preparation");
     let shared = root.path().join("shared");
@@ -64,11 +80,13 @@ fn linked_directory(spelling: LinkSpelling, final_dot: bool) -> io::Result<Linke
     let target = shared.join("stamp");
     fs::create_dir(&target)?;
     let link = preparation.join(".unit.rstest-bdd-prepared");
-    let text = match (spelling, final_dot) {
-        (LinkSpelling::Absolute, false) => target.clone(),
-        (LinkSpelling::Absolute, true) => target.join("."),
-        (LinkSpelling::Relative, false) => PathBuf::from("../shared/stamp"),
-        (LinkSpelling::Relative, true) => PathBuf::from("../shared/stamp/."),
+    let text = match (spelling, suffix) {
+        (LinkSpelling::Absolute, Suffix::None) => target.clone(),
+        (LinkSpelling::Absolute, Suffix::Slash) => PathBuf::from(format!("{}/", target.display())),
+        (LinkSpelling::Absolute, Suffix::Dot) => target.join("."),
+        (LinkSpelling::Relative, Suffix::None) => PathBuf::from("../shared/stamp"),
+        (LinkSpelling::Relative, Suffix::Slash) => PathBuf::from("../shared/stamp/"),
+        (LinkSpelling::Relative, Suffix::Dot) => PathBuf::from("../shared/stamp/."),
     };
     std::os::unix::fs::symlink(text, &link)?;
     Ok(LinkedDirectory {
@@ -181,7 +199,7 @@ fn always_enforced(_: &Path) -> bool { true }
 #[rstest::rstest]
 #[case::readable_directory(
     LinkSpelling::Absolute,
-    false,
+    Suffix::None,
     DirectoryCase {
         mode: 0o755,
         expected: rustix::io::Errno::ISDIR,
@@ -189,9 +207,19 @@ fn always_enforced(_: &Path) -> bool { true }
         context: "readable directory",
     }
 )]
+#[case::readable_directory_separator(
+    LinkSpelling::Absolute,
+    Suffix::Slash,
+    DirectoryCase {
+        mode: 0o755,
+        expected: rustix::io::Errno::ISDIR,
+        is_enforced: always_enforced,
+        context: "readable directory with trailing separator",
+    }
+)]
 #[case::unreadable_directory(
     LinkSpelling::Absolute,
-    false,
+    Suffix::None,
     DirectoryCase {
         mode: 0o000,
         expected: rustix::io::Errno::ACCESS,
@@ -201,7 +229,7 @@ fn always_enforced(_: &Path) -> bool { true }
 )]
 #[case::non_searchable_directory(
     LinkSpelling::Absolute,
-    false,
+    Suffix::None,
     DirectoryCase {
         mode: 0o444,
         expected: rustix::io::Errno::ISDIR,
@@ -211,7 +239,7 @@ fn always_enforced(_: &Path) -> bool { true }
 )]
 #[case::relative_dot(
     LinkSpelling::Relative,
-    true,
+    Suffix::Dot,
     DirectoryCase {
         mode: 0o444,
         expected: rustix::io::Errno::ACCESS,
@@ -221,7 +249,7 @@ fn always_enforced(_: &Path) -> bool { true }
 )]
 #[case::absolute_dot(
     LinkSpelling::Absolute,
-    true,
+    Suffix::Dot,
     DirectoryCase {
         mode: 0o444,
         expected: rustix::io::Errno::ACCESS,
@@ -229,11 +257,41 @@ fn always_enforced(_: &Path) -> bool { true }
         context: "absolute non-searchable directory with final dot",
     }
 )]
+#[case::relative_separator(
+    LinkSpelling::Relative,
+    Suffix::Slash,
+    DirectoryCase {
+        mode: 0o444,
+        expected: rustix::io::Errno::ISDIR,
+        is_enforced: is_non_searchable,
+        context: "relative non-searchable directory with trailing separator",
+    }
+)]
+#[case::absolute_separator(
+    LinkSpelling::Absolute,
+    Suffix::Slash,
+    DirectoryCase {
+        mode: 0o444,
+        expected: rustix::io::Errno::ISDIR,
+        is_enforced: is_non_searchable,
+        context: "absolute non-searchable directory with trailing separator",
+    }
+)]
+#[case::relative_unreadable_separator(
+    LinkSpelling::Relative,
+    Suffix::Slash,
+    DirectoryCase {
+        mode: 0o000,
+        expected: rustix::io::Errno::ACCESS,
+        is_enforced: is_unreadable,
+        context: "relative unreadable directory with trailing separator",
+    }
+)]
 fn a_stamp_link_to_a_directory_matches_the_baseline_refusal(
     #[case] spelling: LinkSpelling,
-    #[case] final_dot: bool,
+    #[case] suffix: Suffix,
     #[case] case: DirectoryCase,
 ) -> io::Result<()> {
-    let linked = linked_directory(spelling, final_dot)?;
+    let linked = linked_directory(spelling, suffix)?;
     compare_at_mode(&linked, &case)
 }

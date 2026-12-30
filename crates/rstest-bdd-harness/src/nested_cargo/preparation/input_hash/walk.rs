@@ -213,7 +213,7 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Res
     let link = entry.parent.read_link_contents(&entry.name)?;
     match link_target::resolve(entry.parent, &link)? {
         Target::Directory(directory) => hash_directory(&directory, entry.path, walk),
-        Target::Entry { parent, name } => {
+        Target::Entry { parent, name, .. } => {
             // Not a directory, so the target is a file, a socket or a pipe;
             // only the file contributes its contents. `metadata` matches the
             // baseline's `stat`: an entry swapped for a link that leaves this

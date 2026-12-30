@@ -7,7 +7,7 @@
 
 use std::{
     ffi::OsStr,
-    io,
+    io::{self, Read as _},
     path::{Path, PathBuf},
 };
 
@@ -103,8 +103,22 @@ pub(in crate::nested_cargo::preparation) fn matching_stamp_within(
     name: &OsStr,
     fingerprint: &Fingerprint,
 ) -> io::Result<Option<Stamp>> {
+    matching_stamp_within_after_resolve(directory, name, fingerprint, || {})
+}
+
+/// Match a stamp while running `after_resolve` between resolution and read.
+///
+/// Tests use the closure to replace the resolved target before the read, so a
+/// target that was checked as a directory cannot instead be read as a file.
+#[cfg(all(test, unix))]
+pub(in crate::nested_cargo::preparation) fn matching_stamp_within_after_resolve(
+    directory: &Dir,
+    name: &OsStr,
+    fingerprint: &Fingerprint,
+    after_resolve: impl FnOnce(),
+) -> io::Result<Option<Stamp>> {
     Ok(match_stamp(
-        read_stamp_within(directory, name)?,
+        read_stamp_within_with(directory, name, after_resolve)?,
         fingerprint,
     ))
 }
@@ -132,10 +146,22 @@ fn match_stamp(file: StampFile, fingerprint: &Fingerprint) -> Option<Stamp> {
 /// Returns the read error when the entry exists but cannot be read. Absence of
 /// the file is reported as [`StampFile::Absent`].
 fn read_stamp_within(directory: &Dir, name: &OsStr) -> io::Result<StampFile> {
+    read_stamp_within_with(directory, name, || {})
+}
+
+/// Read `name` below `directory`, running `after_resolve` before the target
+/// is read once an outward link has been resolved.
+fn read_stamp_within_with(
+    directory: &Dir,
+    name: &OsStr,
+    after_resolve: impl FnOnce(),
+) -> io::Result<StampFile> {
     match directory.read_to_string(name) {
         Ok(text) => Ok(StampFile::Read(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
-        Err(error) if is_outward_refusal(&error) => read_outward_stamp(directory, name, error),
+        Err(error) if is_outward_refusal(&error) => {
+            read_outward_stamp(directory, name, error, after_resolve)
+        }
         Err(error) => Err(error),
     }
 }
@@ -152,35 +178,65 @@ fn is_outward_refusal(error: &io::Error) -> bool {
 ///
 /// The target text comes from `directory` itself. Resolving it from that
 /// handle keeps the answer bound to the listed tree; if the entry is not a
-/// link, the original refusal is returned unchanged.
-fn read_outward_stamp(directory: &Dir, name: &OsStr, refusal: io::Error) -> io::Result<StampFile> {
+/// link, the original refusal is returned unchanged. `after_resolve` runs
+/// after the link target is resolved and before the resolved entry is read.
+fn read_outward_stamp(
+    directory: &Dir,
+    name: &OsStr,
+    refusal: io::Error,
+    after_resolve: impl FnOnce(),
+) -> io::Result<StampFile> {
     let target = match directory.read_link_contents(name) {
         Ok(target) => target,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StampFile::Absent),
         Err(_) => return Err(refusal),
     };
-    match read_link_target(directory, &target) {
+    match read_link_target(directory, &target, after_resolve) {
         Ok(found) => Ok(found),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StampFile::Absent),
         Err(error) => Err(error),
     }
 }
 
-/// Read the file or directory a link target below `directory` names.
+/// Read the file or directory a link target below `directory` names, running
+/// `after_resolve` between resolution and the read of the resolved entry.
 ///
-/// The link is resolved with [`link_target::resolve_named`], which leaves a
-/// directory target as a name below its open parent instead of opening it as a
-/// search-only directory capability. Reading the name through that parent then
-/// opens the target for reading exactly as `std::fs::read_to_string` did, so a
-/// readable directory fails on the read with `EISDIR`, an unreadable one fails
-/// the open with `EACCES`, and a non-searchable directory that can be read
-/// still reports `EISDIR` rather than the `EACCES` a handle-relative `.` open
-/// would give.
-fn read_link_target(directory: &Dir, target: &Path) -> io::Result<StampFile> {
-    match link_target::resolve_named(directory, target)? {
-        Target::Directory(directory) => directory.read_to_string(".").map(StampFile::Read),
-        Target::Entry { parent, name } => parent.read_to_string(&name).map(StampFile::Read),
-    }
+/// The link is resolved with [`link_target::resolve_named`]. A target ending
+/// in `.` comes back as the opened directory handle, so the read of `.`
+/// enforces the search permission and the directory requirement through that
+/// handle and a replacement file cannot be read as the target. A directory
+/// named with a trailing separator, or a non-directory, is opened below its
+/// parent as `std::fs::read_to_string` opened it: a readable directory fails
+/// the open with `EISDIR`, an unreadable or non-searchable one with `EACCES`.
+/// A named entry the spelling required to be a directory is opened with a
+/// trailing separator, so a regular file that replaced it is refused with
+/// `ENOTDIR` rather than read as the stamp.
+fn read_link_target(
+    directory: &Dir,
+    target: &Path,
+    after_resolve: impl FnOnce(),
+) -> io::Result<StampFile> {
+    let resolved = link_target::resolve_named(directory, target)?;
+    after_resolve();
+    let mut file = match resolved {
+        Target::Directory(directory) => return directory.read_to_string(".").map(StampFile::Read),
+        Target::Entry {
+            parent,
+            name,
+            requires_directory,
+        } => {
+            if requires_directory {
+                let mut spelled = name.clone();
+                spelled.push("/");
+                parent.open(spelled)?
+            } else {
+                parent.open(&name)?
+            }
+        }
+    };
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(StampFile::Read(text))
 }
 
 /// What reading the stamp found, before any runner policy is applied.

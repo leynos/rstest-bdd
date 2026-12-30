@@ -171,7 +171,11 @@ fn opened_rooted(resolved: &Path) -> io::Result<Target> {
         Ok(directory) => Ok(Target::Directory(directory)),
         Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
             let (parent, name) = authority::open_parent(resolved)?;
-            Ok(Target::Entry { parent, name })
+            Ok(Target::Entry {
+                parent,
+                name,
+                requires_directory: false,
+            })
         }
         Err(error) => Err(error),
     }
@@ -182,7 +186,11 @@ fn opened_rooted(resolved: &Path) -> io::Result<Target> {
 /// A filesystem root has no final component, so it stays an opened directory.
 fn named_rooted(resolved: &Path) -> io::Result<Target> {
     match authority::open_parent(resolved) {
-        Ok((parent, name)) => Ok(Target::Entry { parent, name }),
+        Ok((parent, name)) => Ok(Target::Entry {
+            parent,
+            name,
+            requires_directory: false,
+        }),
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
             Ok(Target::Directory(authority::open_dir(resolved)?))
         }

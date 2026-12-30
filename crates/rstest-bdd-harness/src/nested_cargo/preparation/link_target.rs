@@ -55,15 +55,20 @@ use policy::{DirectoryTarget, FinalPolicy};
 pub(in crate::nested_cargo::preparation) enum Target {
     /// The target is a directory, open as a capability.
     Directory(Dir),
-    /// The target is a non-directory entry, named below its open parent.
+    /// The target is an entry, named below its open parent.
     ///
     /// The parent handle travels with the name so the caller's metadata and
     /// content read happen through the same directory the resolution reached.
+    /// `requires_directory` is set when the target was spelled with a
+    /// trailing separator: a caller reading the entry must keep requiring a
+    /// directory rather than accept a regular file that replaced it.
     Entry {
         /// The capability on the directory holding the target.
         parent: Dir,
         /// The target's own name below `parent`.
         name: OsString,
+        /// Whether the target was required by its spelling to be a directory.
+        requires_directory: bool,
     },
 }
 
@@ -354,12 +359,14 @@ fn finish(
 ///
 /// An opened directory is returned as a capability the caller can walk. A
 /// named directory is returned as its name below `current`, except when the
-/// target ended in `.`: resolving `.` makes the operating system search the
-/// directory and requires it to be a directory, so that read stays bound to
-/// the opened handle — reading `.` through it enforces both and a replacement
-/// file at the path cannot be read as the target. Reading the name through
-/// its parent instead would separate the directory check from the read, as
-/// the baseline's single path resolution does not.
+/// target ended in `/` or `.`: both spellings require the final entry to be a
+/// directory, so the read must come from the directory that was checked.
+/// Reading `.` through the opened handle keeps the search permission it
+/// requires and stops a replacement file at the path from being read as the
+/// target; a trailing separator instead returns the name below the parent,
+/// with the directory recorded as still required, so `stamp/file.rs` reads
+/// the name with the baseline's `EISDIR`/`EACCES` distinction and keeps the
+/// requirement in force through that read.
 ///
 /// # Errors
 ///
@@ -369,7 +376,11 @@ fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io:
     if matches!(policy.directory_target, DirectoryTarget::Opened) || policy.ends_with_dot {
         return Ok(Target::Directory(directory));
     }
-    Ok(named_entry(current, component))
+    Ok(Target::Entry {
+        parent: current,
+        name: component.to_os_string(),
+        requires_directory: policy.wants_directory,
+    })
 }
 
 /// Name a non-opened final component below its still-open parent.
@@ -377,5 +388,6 @@ fn named_entry(parent: Dir, component: &OsStr) -> Target {
     Target::Entry {
         parent,
         name: component.to_os_string(),
+        requires_directory: false,
     }
 }

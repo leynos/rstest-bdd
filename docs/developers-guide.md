@@ -3656,20 +3656,31 @@ directory it follows, so a readable but non-searchable directory spelled
 that final `.` before component decomposition drops it and returns the opened
 directory handle so the read of `.` comes from the directory that was checked,
 and a rooted target ending in `.` walks from its volume root through the same
-resolver. The Linux regression
-`a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
-directory cases `readable_directory`, `unreadable_directory`,
-`non_searchable_directory`, `relative_dot` and `absolute_dot`, while
-`an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
+resolver. A target ending in `/` keeps the directory requirement through the
+read: the named entry is marked as required to be a directory and
+`stamp/file.rs` opens its name with the separator still attached, so a
+replacement file is refused with `ENOTDIR` while a readable directory opens with
+`EISDIR` and an unreadable or non-searchable one with `EACCES`. The Linux
+regression `a_stamp_link_to_a_directory_matches_the_baseline_refusal`
+parameterizes the directory cases `readable_directory`,
+`readable_directory_separator`, `unreadable_directory`,
+`non_searchable_directory`, `relative_dot`, `absolute_dot`,
+`relative_separator`, `absolute_separator` and `relative_unreadable_separator`,
+while `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` and
 `an_outward_stamp_link_ending_in_dot_keeps_the_baseline_diagnostic` pin the
 refusal, `Admission::Unreadable` text and gate refusal against the baseline;
 each proves the permission mode is enforced before comparing, with mode `0444`
-proved by `PermissionDenied` on a missing name beneath the directory. Renaming
-and replacing the logical directory after opening therefore cannot redirect
-creation or substitute another tree's stamp. New filesystem work in this module
-follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
-the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+proved by `PermissionDenied` on a missing name beneath the directory. The Unix
+regression
+`a_directory_stamp_target_stays_bound_to_its_directory_through_the_read`
+parameterizes the `/.` and trailing-separator spellings, replaces the resolved
+directory with a regular file holding a matching stamp between resolution and
+the read, and checks the replacement is refused. Renaming and replacing the
+logical directory after opening therefore cannot redirect creation or
+substitute another tree's stamp. New filesystem work in this module follows the
+same rule rather than opening an ambient path directly. The compiler probe in
+`preparation/toolchain.rs` and its `selection.rs` child, and the
+working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
 path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.

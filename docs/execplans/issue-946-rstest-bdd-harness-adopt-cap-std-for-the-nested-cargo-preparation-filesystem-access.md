@@ -668,11 +668,30 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `link_target::finish_directory` now answers a named target ending in `.`
       with the opened directory handle, so the read of `.` comes from the
       directory that was checked; the Linux regression
-      `a_directory_stamp_target_ending_in_dot_is_read_from_its_opened_handle`
+      `a_directory_stamp_target_stays_bound_to_its_directory_through_the_read`
       replaces the directory with a regular file holding a stamp after the
       check and confirms the opened handle still refuses it while the baseline
       refuses the replacement file too. The targeted `dir_tests`, `unreadable`
-      and new replacement cases pass.
+      and new replacement cases pass. (Round-29 corrected the first version of
+      that regression: replacing the target before calling the reader meant
+      the previous implementation also refused it, so the test did not reach
+      the race.)
+- [x] 2026-12-30: round-29 assessment (`rstest-bdd-946-plan-29`,
+      `rstest-bdd-946-issue-29`) found one remaining correctness defect and a
+      regression gap. A target ending in a trailing separator was still
+      returned as a name below its parent and read separately, so a regular
+      file replacing the directory between the check and the read could be
+      accepted as a stamp; the baseline `stamp/` path requires a directory.
+      `link_target::Target::Entry` now records whether the spelling required a
+      directory, and `stamp/file.rs` opens such a name with the separator still
+      attached, so a replacement file is refused with `ENOTDIR` while the
+      baseline's `EISDIR`/`EACCES` permission distinction is kept. The
+      parameterized baseline regression gained `readable_directory_separator`,
+      `relative_separator`, `absolute_separator` and
+      `relative_unreadable_separator`; both race regressions in `stamp/tests.rs`
+      now use `matching_stamp_within_after_resolve` so the directory is
+      replaced between resolution and the read, and both were confirmed to
+      fail against the previous implementation. The targeted cases pass.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

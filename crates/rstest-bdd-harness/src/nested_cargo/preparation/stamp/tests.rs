@@ -15,7 +15,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 #[cfg(unix)]
-use super::file::matching_stamp_within;
+use super::file::{matching_stamp_within, matching_stamp_within_after_resolve};
 use super::{Fingerprint, Stamp, matching_stamp, parse, render, write_stamp};
 
 /// The fingerprint text the round-trip cases compare against.
@@ -222,18 +222,25 @@ fn an_outward_stamp_link_is_resolved_from_the_opened_directory() -> std::io::Res
     Ok(())
 }
 
-/// A directory stamp target ending in `.` stays bound to the checked handle.
+/// A directory stamp target required by its spelling stays bound through the
+/// read.
 ///
-/// Resolving `../shared/stamp/.` opens the directory to enforce the search
-/// permission `.` requires. The final read must come from that same open
-/// directory, not from the target's name below its parent: if the directory
-/// is replaced by a regular file between the check and the read, reading the
-/// name would accept the replacement's contents as a stamp, while the
-/// baseline path ending in `/.` cannot read a regular file as its final
-/// target.
+/// `../shared/stamp/.` resolves to the opened directory handle, so the read of
+/// `.` comes from the directory that was checked; `../shared/stamp/` leaves
+/// the directory as a name below its open parent, but the resolver records
+/// that the spelling required a directory and the read opens the name with the
+/// separator attached. Both must refuse the replacement: the closure replaces
+/// the resolved directory with a regular file holding a matching stamp
+/// between resolution and the read, and the baseline path, which ends in `.`
+/// or `/`, refuses the file as its final target too.
 #[cfg(unix)]
-#[test]
-fn a_directory_stamp_target_ending_in_dot_is_read_from_its_opened_handle() -> std::io::Result<()> {
+#[rstest::rstest]
+#[case::dot("../shared/stamp/.", None)]
+#[case::separator("../shared/stamp/", Some(rustix::io::Errno::NOTDIR))]
+fn a_directory_stamp_target_stays_bound_to_its_directory_through_the_read(
+    #[case] target_text: &str,
+    #[case] expected_replacement: Option<rustix::io::Errno>,
+) -> std::io::Result<()> {
     let root = tempfile::tempdir()?;
     let preparation = root.path().join("preparation");
     let shared = root.path().join("shared");
@@ -242,33 +249,43 @@ fn a_directory_stamp_target_ending_in_dot_is_read_from_its_opened_handle() -> st
     let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
     let stamp_name = ".unit.rstest-bdd-prepared";
     let target = shared.join("stamp");
-    // The directory holds a stamp file, so the baseline cannot read it as one
-    // in the first place; the comparison below is about the refused read.
-    write_stamp(&target.join("stamp"), &render(&fingerprint, &[]))?;
+    std::fs::create_dir(&target)?;
     let link = preparation.join(stamp_name);
-    std::os::unix::fs::symlink("../shared/stamp/.", &link)?;
+    std::os::unix::fs::symlink(target_text, &link)?;
     let directory = super::super::authority::open_dir(&preparation)?;
     let baseline = std::fs::read_to_string(&link);
-
-    std::fs::remove_dir_all(&target)?;
     let replacement = root.path().join("replacement");
     write_stamp(&replacement, &render(&fingerprint, &[]))?;
-    std::fs::rename(&replacement, &target)?;
+
+    let found = matching_stamp_within_after_resolve(
+        &directory,
+        OsStr::new(stamp_name),
+        &fingerprint,
+        || {
+            std::fs::remove_dir(&target).expect("remove the resolved directory");
+            std::fs::rename(&replacement, &target).expect("replace it with a stamp file");
+        },
+    );
     let replaced_baseline = std::fs::read_to_string(&link);
-    let found = matching_stamp_within(&directory, OsStr::new(stamp_name), &fingerprint);
 
     assert!(
         baseline.is_err(),
         "the setup must have a directory target the baseline cannot read"
     );
+    let baseline =
+        replaced_baseline.expect_err("the baseline must refuse a regular file as the final target");
     assert!(
-        replaced_baseline.is_err(),
-        "the baseline must still refuse a regular file as a `/.` target: {replaced_baseline:?}"
+        baseline.raw_os_error() == Some(rustix::io::Errno::NOTDIR.raw_os_error()),
+        "the baseline must report ENOTDIR for a file named as a directory: {baseline}"
     );
-    assert!(
-        found.is_err(),
-        "the opened directory handle must not read a replacement file as the stamp: {found:?}"
-    );
+    let error = found.expect_err("a replacement file must not be accepted as the stamp");
+    if let Some(expected) = expected_replacement {
+        assert_eq!(
+            error.raw_os_error(),
+            Some(expected.raw_os_error()),
+            "the refusal must keep the baseline's raw code: {error}"
+        );
+    }
     Ok(())
 }
 
