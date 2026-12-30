@@ -1,10 +1,12 @@
 # Pin the lint job's cache key pairing and the paid job's lint exclusion
 
-This ExecPlan is a living document. Update it as implementation and verification proceed.
+This ExecPlan is a living document. Update it as implementation and
+verification proceed.
 
 ## Outcome
 
 Strengthen `tests/workflow_contracts/lint_job_test.py` so:
+
 1. Each hosted `lint` cache restore/save pair must use the computed `LINT_*`
    environment key belonging to its own family (Cargo registry or Whitaker).
 2. The paid `build-test` job must not run `make lint` or `make typecheck`
@@ -19,12 +21,40 @@ Strengthen `tests/workflow_contracts/lint_job_test.py` so:
 
 ## Verification commands
 
-- `uv run --no-project --python 3.14 --with 'pytest>=8' --with 'pyyaml>=6' pytest -q tests/workflow_contracts/lint_job_test.py`
-- `make test-workflow-contracts`
-- `make lint-python`
-- `make check-fmt`
+```sh
+uv run --no-project --python 3.14 \
+  --with 'pytest>=8' --with 'pyyaml>=6' \
+  pytest -q tests/workflow_contracts/lint_job_test.py
+make test-workflow-contracts
+make lint-python
+make check-fmt
+```
 
 ## Progress
 
 - Baseline focused test passed (11 tests).
 - Branch renamed and issue/session linkage established.
+- Implementation committed in `a40534b82`:
+  - `_CACHES` now binds each family to its computed `LINT_*` key, and the
+    restore and save contracts check each step against that literal
+    expression.
+  - `_direct_make_commands` blanks shell comments and quoted spans, joins
+    backslash-newline continuations, and splits commands on shell separators
+    before matching complete `make lint` or `make typecheck` command words.
+- Mutation verification passed with the workflow restored afterwards:
+  - Both Cargo cache keys set to the Whitaker expression failed on
+    `LINT_CARGO_CACHE_KEY`; both Whitaker keys set to the Cargo expression
+    failed on `LINT_WHITAKER_CACHE_KEY`.
+  - Changing only the Cargo save key failed the save-specific assertion naming
+    `Save Cargo registry`.
+  - Adding `make lint` or `make typecheck` by newline, `;`, or `&&` failed the
+    paid-job test naming the step and target.
+  - Commented, quoted-diagnostic, and longer-target (`make lint-whitaker`)
+    mutations did not fail the matcher.
+- Focused module: 11 passed.
+- `make test-workflow-contracts`: 566 passed with ambient `FORCE_COLOR`
+  unset; `FORCE_COLOR=1` injects ANSI codes into nested Pylint output and
+  breaks an unrelated string assertion in `pylint_gate_test.py`.
+- `make lint-python`: Ruff, Pylint 10.00/10, DF12 Pylint, ambrleaks, and
+  interrogate 100% passed.
+- `make check-fmt`: passed after wrapping this ExecPlan with `mdtablefix`.
