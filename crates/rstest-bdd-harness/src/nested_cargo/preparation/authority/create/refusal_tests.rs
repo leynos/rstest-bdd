@@ -31,9 +31,8 @@ fn create_dir_all_refuses_a_dangling_link_as_the_baseline() -> io::Result<()> {
         let capability_path = capability_root.join(format!("link{tail}"));
         let baseline = fs::create_dir_all(&baseline_path)
             .expect_err("the baseline must refuse a dangling link");
-        let error = match create_dir_all(&capability_path) {
-            Ok(_) => panic!("capability creation must refuse a dangling link"),
-            Err(error) => error,
+        let Err(error) = create_dir_all(&capability_path) else {
+            panic!("capability creation must refuse a dangling link");
         };
         assert_eq!(
             error.kind(),
