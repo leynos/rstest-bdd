@@ -24,7 +24,7 @@ python-tools = [
     "pyyaml",
     "ruff==0.17.8",
     "stilyagi",
-    "ty==1.4.0",
+    "ty==1.5.0",
 ]
 
 [tool.ruff]
