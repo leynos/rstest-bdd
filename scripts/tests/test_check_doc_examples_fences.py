@@ -44,6 +44,11 @@ if typ.TYPE_CHECKING:
             True,
             id="empty-block-then-complete",
         ),
+        pytest.param(
+            (" ~~~~", " ```rust", " code", " ```"),
+            False,
+            id="unclosed-fence-swallows-a-later-block",
+        ),
     ],
 )
 def test_has_fenced_example(docs: cabc.Sequence[str], *, expected: bool) -> None:

@@ -342,16 +342,16 @@ def test_cross_crate_reexport_is_checked(tmp_path: Path) -> None:
 
     items = public_api_functions(tmp_path)
 
-    # Beta's re-exports resolve to alpha's definitions, so `undocumented`
-    # appears (from alpha) rather than being silently skipped.
+    # Both crate roots contribute `undocumented`; beta's copy proves the
+    # re-export was followed into alpha rather than only alpha's own root.
     undocumented = [i for i in items if i.name == "undocumented"]
-    assert undocumented, (
-        "a cross-crate re-export must be resolved, not skipped: "
-        f"{[(i.path.parent.parent.name, i.name) for i in items]}"
+    owners = sorted(i.path.parent.parent.name for i in undocumented)
+    assert owners == ["alpha", "alpha"], (
+        "both beta's re-export and alpha's own root must resolve to alpha's "
+        f"definition, got {[(i.path, i.name) for i in items]}"
     )
-    assert all(i.path.parent.parent.name == "alpha" for i in undocumented), (
-        "the re-export must resolve to alpha's definition"
-    )
+    beta = [i for i in items if i.path == tmp_path / "crates/beta/src/lib.rs"]
+    assert not beta, f"beta defines no functions itself, got {beta}"
 
 
 def test_nested_module_crate_reexport_is_checked(tmp_path: Path) -> None:

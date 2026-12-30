@@ -113,7 +113,17 @@ def test_decode_leaves_plain_text_unchanged(text: str) -> None:
     assert _decode(text) == text, "a backslash-free string must decode unchanged"
 
 
-@given(st.text(max_size=40))
+# Prose lines must not open a fence: a generated "~~~~" or "```" would be a
+# fence opener rather than the prose the property intends.
+PROSE_LINE = st.text(
+    alphabet=st.characters(
+        blacklist_categories=("Zl", "Zp"), blacklist_characters="`~\n\r"
+    ),
+    max_size=40,
+)
+
+
+@given(PROSE_LINE)
 def test_has_fenced_example_is_independent_of_a_leading_trailing_line(
     text: str,
 ) -> None:
@@ -124,4 +134,18 @@ def test_has_fenced_example_is_independent_of_a_leading_trailing_line(
     assert has_fenced_example(block) is True, "a plain block is an example"
     assert has_fenced_example((text, *block)) == has_fenced_example(block), (
         "a leading prose line must not change fenced-example detection"
+    )
+    assert has_fenced_example((*block, text)) == has_fenced_example(block), (
+        "a trailing prose line must not change fenced-example detection"
+    )
+
+
+@given(PROSE_LINE)
+def test_an_unclosed_tilde_fence_swallows_a_later_backtick_block(text: str) -> None:
+    """An unclosed opener consumes the rest of the docs, as Markdown does."""
+    from doc_examples_fences import has_fenced_example
+
+    block = (" ```rust", " code", " ```")
+    assert has_fenced_example(("~~~~", text, *block)) is False, (
+        "an unclosed tilde fence must not expose a later backtick block"
     )
