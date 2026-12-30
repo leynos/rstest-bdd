@@ -57,7 +57,12 @@ are kept without giving every caller ambient access.
   resolved one component at a time keeps the single `ELOOP` bound the operating
   system applies to the whole path. Renaming or replacing the logical path
   therefore cannot redirect creation. No ambient `create_dir_all` names the
-  full path, and a file in the way is `NotADirectory`.
+  full path. Refusals keep the baseline's raw codes: a non-directory with a
+  path continuing after it is `NotADirectory`, a non-directory at the end of
+  the path is `AlreadyExists`, and a dangling symbolic link is `AlreadyExists`
+  in either position (the link entry exists, as the baseline `mkdir` reports),
+  with `AlreadyExists` also covering a final link that does not resolve to an
+  existing directory, matching the baseline's `mkdir` followed by `is_dir`.
 - The stamp read also binds an outward link to the opened directory. When the
   capability on the stamp directory refuses to follow the stamp link, the read
   obtains the target text through that handle and resolves it with

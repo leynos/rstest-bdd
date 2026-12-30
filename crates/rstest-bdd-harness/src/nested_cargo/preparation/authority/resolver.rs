@@ -22,7 +22,9 @@ mod paths;
 #[cfg(windows)]
 use paths::verbatim_spelling;
 pub(in crate::nested_cargo::preparation) use paths::{
+    exists_error,
     loop_error,
+    not_a_directory,
     requires_directory,
     split_volume,
 };

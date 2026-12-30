@@ -3639,14 +3639,19 @@ on Unix and `ERROR_CANT_RESOLVE_FILENAME` on Windows) rather than a synthetic
 error; the Linux regression
 `creation_preserves_the_baseline_link_traversal_limit` compares capability
 creation with `std::fs::create_dir_all` at and below the bound, including the
-raw operating-system code and the kind of the refusal. The stamp read resolves
-an outward link the same way from the opened stamp-directory handle. Renaming
-and replacing the logical directory after opening therefore cannot redirect
-creation or substitute another tree's stamp. New filesystem work in this module
-follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
-the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
-path is a file or a directory through `authority::is_dir` and
+raw operating-system code and the kind of the refusal. Refusals for dangling
+links and non-directory entries keep the baseline codes too: `AlreadyExists`
+for a dangling link and for a final non-directory, `NotADirectory` for a
+non-directory with further components, as pinned by the Linux regressions
+`create_dir_all_refuses_a_dangling_link_as_the_baseline` and
+`create_dir_all_matches_baseline_refusals_for_non_directories`. The stamp read
+resolves an outward link the same way from the opened stamp-directory handle.
+Renaming and replacing the logical directory after opening therefore cannot
+redirect creation or substitute another tree's stamp. New filesystem work in
+this module follows the same rule rather than opening an ambient path directly.
+The compiler probe in `preparation/toolchain.rs` and its `selection.rs` child,
+and the working-directory check in `preparation/lifecycle/staged.rs`, ask
+whether a path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.
 

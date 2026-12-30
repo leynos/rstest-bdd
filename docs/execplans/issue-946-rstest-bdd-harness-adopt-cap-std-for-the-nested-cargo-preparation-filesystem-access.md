@@ -99,8 +99,10 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   targets are resolved from the listing handle so a replaced path cannot
   substitute another tree.
 - `write_stamp` creates the stamp's parent directory. `Dir` cannot create the
-  directory it is opened on, so creation needs an explicit ambient
-  `create_ambient_dir_all` before the capability is opened.
+  directory it is opened on, so creation walks the path's components beneath
+  the volume capability (`authority/create.rs`, re-exported as
+  `authority::create_dir_all`), opening or creating each component through the
+  handle reached so far; no ambient `create_dir_all` names the path.
 - `layout.rs` sits exactly on the 400-line budget. The discovery walk will move
   into `layout/walk.rs` if the conversion grows the file.
 - Permission, wrong-type and symlink-loop distinctions are asserted by existing
@@ -561,6 +563,27 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       Linux creation limit regression, the authority loop test and the input
       hash loop test pass; the Windows cross-target check with `-D warnings`
       passes.
+- [x] 2026-12-30: round-22 assessment (`rstest-bdd-946-plan-22`,
+      `rstest-bdd-946-issue-22`) found two items, both repaired. Creation mapped
+      a dangling symbolic link to `NotFound`, while the baseline
+      `std::fs::create_dir_all` returns `AlreadyExists` with the operating
+      system's `EEXIST` for both a final `link` and an intermediate
+      `link/stamp`; `authority/create.rs` now classifies a final link as the
+      baseline's `mkdir` followed by `is_dir` does (success only when the link
+      resolves to an existing directory; otherwise `AlreadyExists`, including
+      a loop and a link to a file) and maps a dangling link in an
+      intermediate position to `authority::exists_error`. A file or link to a
+      file in an intermediate position reports `authority::not_a_directory`
+      (`ENOTDIR` from `rustix::io::Errno::NOTDIR` on Unix,
+      `ERROR_DIRECTORY` on Windows). The creation code moves to
+      `authority/create.rs` and its tests to `authority/create/tests.rs` and
+      `authority/create/refusal_tests.rs` to stay within the file budget. The
+      Linux regressions `create_dir_all_refuses_a_dangling_link_as_the_baseline`
+      and `create_dir_all_matches_baseline_refusals_for_non_directories`
+      compare the kind, raw code and message of every refusal with the
+      `std::fs` baseline. The stale risk and surprise statements above now
+      describe the handle-bound creation walk and the relative-link
+      `link_target` resolution.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -600,9 +623,13 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   too.
 - A `cap_std::fs::Dir` refuses to follow a symbolic link whose target escapes
   the capability, so `hash_symlink` cannot ask the linking directory for the
-  target's metadata or contents. It resolves the link with
-  `authority::canonical_path` and opens the resolved target's parent (for a
-  file) or the target itself (for a directory). The first draft used the
+  target's metadata or contents. A relative target is resolved from the listing
+  handle by the shared `preparation::link_target` walk, which climbs `..` with
+  `authority::open_parent_dir` and enters named components below the handle
+  reached, so the answer stays bound to the tree that was listed; only a rooted
+  or absolute target — whose position is its own — goes through
+  `authority::canonical_path`, and the resolved target's parent (for a file) or
+  the target itself (for a directory) is then opened. The first draft used the
   linking capability and would have turned a fixture tree's outward link into
   an escape error.
 - `io::ErrorKind::FilesystemLoop` is still unstable (`io_error_more`) on the

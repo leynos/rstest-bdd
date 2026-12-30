@@ -13,9 +13,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use super::create_dir_all;
 #[cfg(unix)]
-use super::{Creation, open_dir};
+use super::super::open_dir;
+use super::{Creation, create_dir_all};
 
 /// Creating a tree opens the directory that was created.
 #[test]
@@ -172,6 +172,7 @@ fn creation_follows_a_relative_link_from_the_opened_directory() -> io::Result<()
     let mut creation = Creation {
         directory,
         traversals: 0,
+        has_remainder: false,
     };
     creation.step(OsStr::new("link"))?;
 
@@ -206,6 +207,7 @@ fn creation_ascends_from_the_opened_directory() -> io::Result<()> {
     let mut creation = Creation {
         directory,
         traversals: 0,
+        has_remainder: false,
     };
     creation.step(OsStr::new(".."))?;
 

@@ -144,3 +144,62 @@ pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
 pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
     io::Error::other("too many levels of symbolic links")
 }
+
+/// The error creating a path that already has a non-directory entry reports.
+///
+/// `std::fs::create_dir_all` reports the operating system's `EEXIST` from
+/// `mkdir` when the final component exists and is not a directory, and the
+/// same code when an intermediate component is a dangling symbolic link: the
+/// link entry itself exists, but its target cannot be created under. Creation
+/// through a capability does not call `mkdir` on such an entry, so the
+/// refusal is built here with the same raw code and platform message. Unix
+/// maps `rustix::io::Errno::EXIST`; Windows uses `ERROR_ALREADY_EXISTS`,
+/// which `std` classifies as the same kind. Other targets use the stable
+/// `AlreadyExists` kind.
+#[cfg(unix)]
+pub(in crate::nested_cargo::preparation) fn exists_error() -> io::Error {
+    rustix::io::Errno::EXIST.into()
+}
+
+/// See the Unix definition.
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) fn exists_error() -> io::Error {
+    i32::try_from(windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS).map_or_else(
+        |_| io::Error::from(io::ErrorKind::AlreadyExists),
+        io::Error::from_raw_os_error,
+    )
+}
+
+/// See the Unix definition.
+#[cfg(not(any(unix, windows)))]
+pub(in crate::nested_cargo::preparation) fn exists_error() -> io::Error {
+    io::Error::from(io::ErrorKind::AlreadyExists)
+}
+
+/// The error creating a directory below a non-directory entry reports.
+///
+/// `std::fs::create_dir_all` reports the operating system's `ENOTDIR` when a
+/// component on the way to the new directory is a regular file, and the same
+/// code when a symbolic link in the middle of the path names a file. Unix maps
+/// `rustix::io::Errno::NOTDIR`; Windows uses `ERROR_DIRECTORY`, which `std`
+/// classifies as the same kind. Other targets use the stable `NotADirectory`
+/// kind.
+#[cfg(unix)]
+pub(in crate::nested_cargo::preparation) fn not_a_directory() -> io::Error {
+    rustix::io::Errno::NOTDIR.into()
+}
+
+/// See the Unix definition.
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) fn not_a_directory() -> io::Error {
+    i32::try_from(windows_sys::Win32::Foundation::ERROR_DIRECTORY).map_or_else(
+        |_| io::Error::from(io::ErrorKind::NotADirectory),
+        io::Error::from_raw_os_error,
+    )
+}
+
+/// See the Unix definition.
+#[cfg(not(any(unix, windows)))]
+pub(in crate::nested_cargo::preparation) fn not_a_directory() -> io::Error {
+    io::Error::from(io::ErrorKind::NotADirectory)
+}
