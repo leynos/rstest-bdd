@@ -1,0 +1,444 @@
+# Route both Gherkin macro frontends through the parser-neutral scenario runner (13.2.1)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`,
+`Decision log`, `Outcomes & retrospective`, `Conformance basis`, and
+`Verification plan` must be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1144-route-both-gherkin-macro-frontends-through-the-parser-neutral-scenario-runner`
+
+Roadmap item: `13.2.1` in `docs/roadmap.md`.
+
+## Purpose / big picture
+
+`rstest_bdd::runner` already plans and executes a scenario without knowing what
+Gherkin is: a caller builds a `ScenarioPlan` and `run_scenario` or
+`run_scenario_async` returns a structured `ScenarioOutcome`. The two Gherkin
+frontends, the `#[scenario]` attribute (`crates/rstest-bdd-macros/src/macros/scenario/`)
+and the `scenarios!` macro (`crates/rstest-bdd-macros/src/macros/scenarios/`),
+do not use it. Both lower a parsed scenario to a generated step loop in
+`crates/rstest-bdd-macros/src/codegen/scenario/runtime/generators/`, and that
+loop decides for itself what each step result means: continue on a value,
+record a skip, store the first failure, break, and record the remaining steps as
+bypassed. Those are the same decisions `runner::engine::policy` already makes,
+written a second time in generated code. A third copy, for outlines, sits
+beside it in `generators/outline.rs`.
+
+After this change a generated scenario test builds a `ScenarioPlan` and calls
+the runner. Ordinary, outline and filtered scenarios from either macro execute
+through `run_scenario` (blocking) or `run_scenario_async` (awaited), and a
+custom harness selects between the two from its `RunMode`. The macro keeps
+only what belongs at the macro boundary: rstest fixture setup and teardown,
+harness selection, the Rust test's own return (`()` or `Result<(), E>`) and
+panic/tracing translation, and the localized #934 failure-context block. The
+generated step loop, step executors, skip extractor, scenario guard and
+duplicate skip handler are deleted.
+
+A user of `#[scenario(path = "…")]` or `scenarios!(path = "…")` observes no
+behaviour change except where this plan records a deliberate one in the
+`Decision log`: step order, fixture errors, value returns, skips, bypassed
+steps, failure messages, harness behaviour and cleanup all stay as they are.
+The public runner API gains one additive method, `ScenarioPlanBuilder::scope`,
+and one hidden, renamed-crate-safe generated-code entry point.
+
+## Constraints
+
+- Canonical behaviour is decided once, in `rstest_bdd::runner::engine`
+  (`policy.rs` for decisions, `drive.rs` for what both drivers share,
+  `drive_sync.rs` and `drive_async.rs` for the two scheduling styles). The
+  macro emits plans and adapters, never a result-classification `if` or
+  `match`. D23 keeps the two drivers separate; do not add a synchronous poller.
+- Dependency direction: `reporting` may depend on `runner`, never the other way.
+  `runner` sources must keep passing
+  `crates/rstest-bdd/src/runner/tests/surface.rs` (no `gherkin`, `markdown`,
+  `trymark`, `reporting`, `ScenarioRecord`, `BypassedScenario`, or bare
+  `StepExecution` outside `Mode`/`Request`). No Gherkin or parser dependency
+  enters `rstest-bdd` runtime; no new dependency on a harness adapter or
+  `cargo-bdd`.
+- Generate with `crate::codegen::rstest_bdd_path()`, never a literal
+  `::rstest_bdd`, so a renamed-crate consumer keeps compiling.
+- Preserve ordered feature and Rule backgrounds, selected Examples rows and
+  tags, scoped steps (`StepScope`), attachments, fixture return insertion,
+  skip policy, bypassed-step diagnostics and cleanup. Each step carries its own
+  `SourceLocation`; the plan is the canonical scenario identity.
+- Preserve #934 / PR #1111 diagnostics byte-for-byte in English and all
+  localized catalogues, including the rule, example and step lines and the
+  `scenario failed at index` prefix.
+- Keep genuine async suspension and resumption; the async test future is
+  `!Send` (do not spawn). A harness-selected blocking run must complete without
+  suspending.
+- Compile-pass and compile-fail sources and `.stderr` snapshots stay
+  unchanged; intentional expansion changes are distinguished from behaviour
+  changes in the `Decision log`.
+- `AGENTS.md`: files at most 400 lines (`scripts/check_rs_file_lengths.py`),
+  `//!` module docs, Rustdoc on public APIs, strict `expect_used`, every
+  `assert!` with a message, no lint suppression to retain superseded code,
+  no cold nested builds in timed tests (`make prepare-nested-fixtures`), no
+  online Cargo in tests.
+- Proof policy (`AGENTS.md` "Proof policy"): Verus for the unbounded outcome
+  fold, negative controls, trust audit, no admissions, and CI paths sensitive
+  to production source changes. The existing harness-borrow proof stays green.
+- Historical completed ExecPlans are not edited. `docs/roadmap.md` 13.2.1 is
+  ticked only after acceptance evidence passes. Roadmap 13.3.1 (the external
+  frontend) is out of scope.
+
+## Tolerances (exception triggers)
+
+Comparison base is `origin/main` at `1bf8d5eab` plus the rebase onto #1143 when
+it lands; counting uses `git diff --numstat <base>` with ExecPlan files
+excluded. Historical budgets from 13.1.2 and 13.2.1 predecessors were not
+retained for this item; the survey below sets initial budgets.
+
+- Files: stop and escalate if more than 80 non-ExecPlan files change.
+- Code (production and tests under `crates/`, `verus/`, `scripts/`): stop and
+  escalate if net churn exceeds 4,000 lines (the generated loop deletion alone
+  offsets roughly 1,100 lines of new runtime bridge, tests and proofs).
+- Configuration (`Makefile`, `.github/workflows/`, manifests): net churn at
+  most 80 lines.
+- Documentation (excluding `docs/execplans/`): net churn at most 400 lines.
+- Interface: any public API change beyond `ScenarioPlanBuilder::scope` and the
+  hidden generated-code bridge is an escalation.
+- Dependency: any new crate dependency is an escalation.
+- Architecture: any change to `runner::engine`'s decision layering or a new
+  dependency edge into `runner` is an escalation.
+- Iterations: if a focused suite still fails after 6 fix attempts, escalate.
+- Ambiguity: if #1143's landed conversion cannot express the required report
+  facts without a second classifier, escalate rather than adding one.
+
+## Risks
+
+- Risk: #1143 (production runner-to-report conversion) has not landed when
+  implementation starts; generated code needs its `Failed` status, optional
+  line and bypass reason. Severity: high. Likelihood: medium. Mitigation:
+  build plan lowering and the runtime bridge behind interfaces, rebase onto
+  #1143 when it lands, and adapt the bridge to its published API; if it blocks,
+  record the impasse on the issue.
+- Risk: `And`/`But` conjunction resolution. The runner matches steps by the
+  keyword recorded on the plan, and `runner_sequence_props/controls.rs` shows
+  that an unresolved `And` resolves to nothing. Severity: high. Likelihood:
+  high. Mitigation: the plan carries the resolved primary keyword (today's
+  generated lookup key); the authored keyword stays in the failure-context
+  table.
+- Risk: failure message drift (#934, #1111, French and 35 catalogues).
+  Severity: high. Likelihood: medium. Mitigation: `ScenarioOutcome` renders a
+  the words `scenario failed at step` followed by the index prefix; the
+  boundary strips that prefix in a visible, tested way and keeps the
+  `ExecutionError` rendering, then appends the same localized context block.
+  The existing `failure_context.rs` exact message assertions are the gate.
+- Risk: harness-selected run mode. A generated `ScenarioRunner::new_async`
+  body must drive the blocking runner without suspending when the harness
+  calls `run`. Severity: medium. Likelihood: medium. Mitigation: branch on
+  `RunMode::is_async()`; the blocking arm calls `run_scenario` with no
+  `.await`; a behavioural test with a blocking harness and an async step
+  asserts completion in one poll.
+- Risk: file-size and cognitive-complexity gates on new bridge code.
+  Severity: medium. Likelihood: medium. Mitigation: small modules under
+  `crates/rstest-bdd/src/runner/bridge/`, each below 400 lines, pure functions.
+- Risk: proof CI has no registered root for the fold. Severity: high.
+  Likelihood: high. Mitigation: a `verus/scenario_fold` tree importing a
+  production kernel via `#[path]`, Makefile root/negative/trust entries and
+  `proofs.yml` paths including the kernel.
+
+## Progress
+
+- [x] (2026-12-30 23:06Z) Renamed branch, set the Lody session title, linked the
+  session from issue #1144.
+- [x] (2026-12-30 23:15Z) Reconnaissance of runner, reporting, macro codegen,
+  harness contracts, failure-context tests, Verus layout and mutation lane.
+  Installed pinned Verus 0.2026.11.02.8bf68ee and Z3 4.16.0 into the worktree
+  cache; the existing harness-borrow proof verifies (43 verified, 0 errors).
+- [x] (2026-12-31 00:17Z) Drafted this ExecPlan.
+- [ ] `EP-M1` Plan scope on the builder and surviving `And`/`But` keywords.
+- [ ] `EP-M2` Runtime bridge for generated code; macro lowerings switched;
+  superseded generated executor deleted.
+- [ ] `EP-M3` Differential fixtures, independent oracle, property tests and
+  mutation evidence.
+- [ ] `EP-M4` Verus proof of the production outcome fold with negative controls
+  and CI wiring.
+- [ ] `EP-M5` Documentation, roadmap tick, PR, CodeRabbit, merge.
+
+## Surprises & discoveries
+
+- Observation: `runner_sequence_props/controls.rs::a_keyword_mismatch_resolves_to_nothing`
+  pins that the runner does not resolve `And` to the preceding primary keyword.
+  Evidence: `make_runner_sequence_props` control file lines 157-186 at
+  `1bf8d5eab`. Impact: lowered plans must carry the resolved primary keyword,
+  as the macro's `resolve_keyword_tokens` already computes.
+- Observation: `runner_wire.rs::a_plan_with_no_steps_does_not_fold_to_a_clean_pass`
+  asserts an empty plan's status is `Passed` while the fold rejects it. #1143
+  changes the status to `Failed`. Impact: this test moves with #1143's rebase.
+- Observation: the pinned `rust-prover-tools` ref needs `make install-verus`
+  into the worktree's `.verus` and `.cache` directories before `make verus`
+  runs locally; both are untracked caches.
+- Observation: `crates/rstest-bdd/src/execution/mod.rs` lookups use the request
+  keyword verbatim, so generated code passing the resolved primary keyword is
+  the only reason `And` steps resolve today.
+
+## Decision log
+
+- D1. Decision: the production owner of execution results is
+  `rstest_bdd::runner::engine` (`absorb`, `classify`, `assemble`,
+  `drive_sync::drive`, `drive_async::drive`). Rationale: it already holds every
+  decision; D23 forbids a shared poller. Date: 2026-12-31, implementing agent.
+- D2. Decision: lowering computes both the semantic keyword (primary, for
+  lookup and `StepInvocation::keyword`) and keeps the authored keyword (for
+  the failure-context step line). Rationale: the runner resolves by keyword
+  equality and the diagnostics show what the author wrote (`And`, `*`).
+- D3. Decision: harness-selected execution branches on `RunMode::is_async()`
+  inside the generated async body: awaited arm calls `run_scenario_async(...).await`,
+  blocking arm calls `run_scenario(...)` without suspending. Rationale: keeps
+  the harness contract (`complete_without_suspending` panics on `Pending`) and
+  retains genuine async steps for `TokioHarness` and custom async harnesses.
+- D4. Decision: generated code reaches the runtime through a `#[doc(hidden)]`
+  public re-export in `rstest-bdd` (like `__rstest_bdd_catch_unwind_future`),
+  resolved by `rstest_bdd_path()`. Rationale: renamed-crate safe, no new
+  dependency, public-API baseline records it as additive.
+- D5. Decision: the macro boundary translates a returned step failure by
+  stripping the runner's `scenario failed at step` prefix and reusing the
+  localized `ExecutionError` rendering followed by the existing context block;
+  forced skips panic with the existing `Scenario skipped with fail_on_skipped
+  enabled` text. Rationale: #934 and #1111 messages stay byte-identical.
+- D6. Decision: `skip_unless` rejection is routed through the runtime
+  bridge and the promoted report conversion before fixture extraction, without
+  calling a runner driver or the harness. Rationale: #1143 CodeRabbit plan
+  Task 1; keeps precondition behaviour and bypass records.
+
+## Outcomes & retrospective
+
+Pending.
+
+## Context and orientation
+
+Before the change, `generate_scenario_code`
+(`crates/rstest-bdd-macros/src/codegen/scenario/mod.rs`) chooses between
+`assemble_regular_scenario` and `assemble_outline_scenario`
+(`outline.rs`). Both call `runtime::generate_test_tokens`
+(`runtime/mod.rs`), which builds `CodeComponents` (`runtime/components.rs`):
+a `StepDriver` (`Blocking`, `Awaited`, `HarnessSelected`) chooses
+`generate_step_executor`, `generate_async_step_executor` or
+`generate_harness_step_executor` (`runtime/generators/step.rs`), then
+`generate_step_executor_loop` or `generate_step_executor_loop_outline`
+(`step_loop.rs`, `outline.rs`), `generate_skip_extractor` (`step.rs`),
+`generate_scenario_guard` and `generate_skip_handler` (`scenario.rs`), and
+`generate_failure_context` (`failure_context.rs`). Harness scenarios go through
+`runtime/harness.rs`, which wraps the same loop in
+`ScenarioRunner::new_async(move |ctx, run_mode| async move { .. })`.
+
+Runtime pieces the macro will reuse: `crate::runner::{ScenarioPlanBuilder,
+StepInvocation, SourceLocation, run_scenario, run_scenario_async,
+ScenarioScope, ScenarioOutcome, ScenarioFailure, FailureSite}`,
+`crate::execution::{ExecutionError, StepExecutionRequest}`, `StepContext`,
+`StepScope`, `crate::reporting`, `crate::localization::message_with_loader`.
+
+Tests that pin current expansion: `runtime/tests/`, `tests/harness_body.rs`,
+`tests/assembly_snapshot.rs` and its four snapshots, `tests/runtime_split.rs`,
+`tests/failure_context.rs` + `common/failure_context_support.rs`,
+`tests/skip_policy_matrix.rs`, `tests/skip_precondition_props.rs`,
+`tests/skip_parity.rs`, `tests/runner_wire.rs`,
+`tests/runner_sequence_props*`, `tests/parser_neutral_runner.rs`,
+`tests/trybuild_macros*`.
+
+Gate commands: `make check-fmt`, `make lint`, `make markdownlint`,
+`make nixie`, `make spelling`, `make public-api`, `make test`, `make verus`,
+`make verus-negative`, `make verus-trust-audit`, `make typecheck`.
+Focused: `cargo nextest run --profile local --offline -p rstest-bdd-macros`
+and `-p rstest-bdd --test <name>`.
+
+## Conformance basis
+
+- Issue #1144 body, read 2026-12-30.
+- NIH reduction tracker #1134 body, read 2026-12-30 (acceptance criteria).
+- Roadmap `docs/roadmap.md` 13.2.1 at `1bf8d5eab`.
+- ADR-0018 "Gherkin macro integration", "Compatibility and migration" Stage 3,
+  "Verification strategy" at `1bf8d5eab`.
+- #1143 CodeRabbit plan (read 2026-12-30), Phase 2 Task 1 and 2.
+
+Trace links:
+
+```plaintext
+REQ-lower    (#1144 criterion 1, ADR Stage 3) -> EP-M1, EP-M2 -> macro lowering tests
+REQ-preserve (#1144 criterion 2)               -> EP-M1, EP-M2 -> failure_context, skip, row tags, libraries, fixtures tests
+REQ-mode     (#1144 criterion 3)               -> EP-M2        -> async, harness, Tokio, GPUI, empty-plan tests
+REQ-owner    (#1144 criterion 5)               -> EP-M2        -> deleted generators, owner list in docs
+REQ-prop     (#1144 verification 1)            -> EP-M3        -> runner_sequence_props extensions, oracle, mutation results
+REQ-proof    (#1144 verification 2)            -> EP-M4        -> verus/scenario_fold, negative controls, proofs.yml
+```
+
+## Verification plan
+
+Abstract model: a plan is a sequence of invocations `0..n`; each invocation
+has a deterministic result that passes with no value or one value, skips with
+an optional reason, or fails with an error. A terminal is the first skip or
+fail. The fold turns
+the executed prefix plus terminal plus the resolved skip policy into a status,
+steps, skip and failure.
+
+- INV-first-terminal: only the first skip or fail stops the run; later
+  invocations are `Bypassed`. Method: proptest over plans with both drivers
+  (`runner_sequence_props` extensions) and Verus (`verus/scenario_fold`).
+- INV-prefix-order: executed indices are `0..=t` in order and every index in
+  `0..n` appears once in `steps()`. Method: proptest + Verus
+  (`one result per planned invocation`).
+- INV-terminal-identity: the terminal's index, message/error and source come
+  from invocation `t` and are preserved unchanged by `assemble` and the fold.
+  Method: proptest over generated sources + Verus.
+- INV-forced-skip: a skip fails exactly when `!allow_skipped && fail_on_skipped`.
+  Method: parameterized table (`skip_parity`), proptest, Verus.
+- INV-differential: for generated plans, both drivers, and equivalent macro
+  fixtures produce the same status, step statuses, action log and bypass
+  records. Method: rollout-time differential test comparing a test-only
+  reference interpreter and the pre-migration macro output against the
+  migrated lowering; retained small oracle afterwards.
+- INV-multipoll: an `Async`-mode step that yields several times runs all polls
+  and cleanup counts match. Method: behavioural test with manual poll.
+
+Axioms: `execute_step`/`execute_step_async` classify handler outcomes as
+documented; the registry resolves by exact keyword; `config::fail_on_skipped`
+is read once at `ScenarioScope::new`. Scheduling, proc-macro compilation,
+destructor effects and unwinding are verified by behavioural tests, not proofs.
+
+Formal verification decision: Verus for the pure fold because the
+first-terminal and one-result-per-invocation properties must hold for plans of
+unbounded length; Kani is unnecessary (properties do not depend on finite
+bounds). The proof root imports the production kernel via `#[path]`, with
+negative controls and trust audit wired into `Makefile` and `proofs.yml`.
+
+Proposed BDD acceptance feature (exercised by `failure_context.rs`,
+`skip_policy_matrix.rs`, `parser_neutral_runner.rs` rather than a new runner):
+
+```gherkin
+Feature: Gherkin macros execute through the parser-neutral runner
+  Scenario: A passing outline row runs through the public runner before the harness fold
+    Given a generated scenario plan
+    When the test executes
+    Then the runner outcome is passed and the scenario records a pass
+```
+
+## Plan of work
+
+### `EP-M1` Plan scope and resolved keywords
+
+Add `scope: StepScope` (default `StepScope::global()`) to `ScenarioPlanBuilder`
+and `ScenarioPlan`; make `runner/engine/drive.rs::request` use the plan's
+scope in both drivers. Keep `ScenarioPlan` construction private. Emit resolved
+primary keywords into plans; keep authored keywords for the failure context.
+Tests: `runner/tests/plan.rs` scope default and override, a step-library test
+executing a scoped plan, public API baseline update. Red: a plan with a
+non-default scope does not resolve the library step.
+
+### `EP-M2` Runtime bridge and macro cutover
+
+Add `crates/rstest-bdd/src/runner/bridge/` (small modules: `plan_args`,
+`step_plan`, `outcome`, `messages`, `report`) re-exported `#[doc(hidden)]` as
+`__rstest_bdd_runner`. Generated code:
+
+1. builds the plan from static slices — `PlanArgs` + `StepArgs` + `Location`
+   per invocation, `scenario_name`/`path`/`line`/tags/`allow_skipped`/`scope`;
+2. runs `run_scenario` (sync or harness-blocking) or
+   `run_scenario_async(...).await` (async or harness-awaited) against the
+   fixture-initialized `StepContext`;
+3. translates the returned outcome: pass, skip (report + bypass + forced
+   panic), step failure (re-render `ExecutionError` and panic with the
+   localized #934 context), forced skip, empty plan (fold error).
+
+`skip_unless` uses the bridge precondition entry before fixture extraction.
+Delete `generators/step_loop.rs`, `generators/outline.rs` loop parts,
+`generators/step.rs`, the guard/reader definitions and `skip` handler in
+`generators/scenario.rs`; keep only what the new emission needs. Update the
+macro's own tests and snapshots. Acceptance: macro tests, `failure_context`,
+`runner_wire`, `skip_*`, `harness_body`, `scenario_harness`, `async_scenario`,
+`outline_*`, `row_tags_*`, `rule_background`, `step_libraries`,
+`bulk_migration_cookbook_*`, `callable_scenario`, `fallible_scenario`,
+`result_fixture`, and `step_macros_compile` pass; `cargo expand`-style
+string checks in `runtime/tests` show `run_scenario`.
+
+### `EP-M3` Differential, oracle, properties and mutation
+
+Add a test-only reference interpreter
+(`crates/rstest-bdd/tests/runner_sequence_props/oracle.rs` or a sibling
+module) computing the expected action log and outcome from a generated plan
+and per-kind results; compare with both drivers and with macro-generated
+fixtures covering regular, outline, filtered, custom harness, Tokio. Extend
+the proptest generator with value returns, fixture errors, skip policies and
+terminal positions if not already covered; keep shrunk regressions. Multi-poll
+async test with cleanup counts. Run `cargo-mutants` on
+`crates/rstest-bdd/src/runner/engine/` and record survivors with dispositions in
+the issue #1134 comment and `docs/testing-strategy.md` follow-ups.
+
+### `EP-M4` Verus proof of the production fold
+
+Extract or link the pure fold (`policy::absorb`, `classify`, `assemble`,
+`ScenarioOutcome::into_harness_result`) into a kernel file
+(`crates/rstest-bdd/src/runner/engine/fold_kernel.rs` or similar) that the
+proof root imports with `#[path]`. Prove first-terminal precedence, prefix
+order, terminal identity preservation, one result per invocation, and the
+forced-skip rule. Add negative controls under `verus/scenario_fold/negative/`,
+register the root in `Makefile` (`VERUS_PROOF_FILE` list or second root via
+`VERUS_PROOF_FILES`), extend `proofs.yml` paths to the kernel and proof tree,
+and make the bridge checker cover the new root. Evidence: `make verus`,
+`make verus-negative`, `make verus-trust-audit`.
+
+### `EP-M5` Documentation, delivery
+
+Update `docs/rstest-bdd-design.md` (runner section and generated-code
+description), `docs/developers-guide.md` (runner bridge ownership, generated
+code contract, proof lane), `docs/adrs/adr-0018-…` (Stage 3 status), users'
+guide only if user-visible behaviour changes (it should not beyond recorded
+decisions), `docs/roadmap.md` tick 13.2.1, `tools/public-api/rstest-bdd.api`.
+Open the draft PR with `(#1144)`, `Closes #1144` and the `## References` Lody
+session link; run `coderabbit review --agent`, clear findings, link evidence
+under #1134, babysit to merge.
+
+## Concrete steps
+
+Working directory: the worktree root. Use `pipefail` and `tee` logs under
+`/tmp`. Run gates sequentially. Example focused commands:
+
+```plaintext
+cargo nextest run --profile local --offline -p rstest-bdd-macros
+cargo nextest run --profile local --offline -p rstest-bdd --test failure_context
+make check-fmt && make lint && make test
+make verus && make verus-negative && make verus-trust-audit
+```
+
+## Validation and acceptance
+
+- A generated test contains `run_scenario` or `run_scenario_async` and no
+  `__rstest_bdd_execute_single_step`, `__rstest_bdd_process_async_step`,
+  `__rstest_bdd_extract_skip_message` or generated `for` loop over steps.
+- `failure_context` exact messages pass unchanged.
+- Both drivers pass the extended property suite with oracle traces.
+- Verus targets pass and reject every seeded negative control.
+- Compile-pass/fail fixtures and `.stderr` snapshots are unchanged.
+
+## Idempotence and recovery
+
+Generated artefacts under `.verus/` and `.cache/` are untracked; re-run
+`make install-verus` if evicted. If a milestone regresses, revert to the last
+checkpoint commit; every commit is independently gated.
+
+## Artefacts and notes
+
+- 2026-12-30 23:15Z: `make verus` on `verus/harness_borrow/main.rs` at
+  `1bf8d5eab` -> `verification results:: 43 verified, 0 errors`.
+- 2026-12-31 00:17Z: issue #1134 body sha256
+  `032599f185f5e672e753b1bfbdda616bd46777131e6d9610ce81ef44ae752754`.
+
+## Interfaces and dependencies
+
+- `crate::runner::ScenarioPlanBuilder::scope(self, StepScope) -> Self`
+  (additive), default `StepScope::global()`.
+- `crate::runner::ScenarioPlan::scope(&self) -> StepScope`.
+- `#[doc(hidden)] pub use runner::bridge::* as __rstest_bdd_runner` (or a
+  module re-export) used only by generated code through
+  `rstest_bdd_path()`.
+- No new dependencies.
+
+## Revision note
+
+- 2026-12-31: Initial draft written before implementation; #1143 not yet
+  landed, so the report conversion interface in `Interfaces and dependencies`
+  is provisional.
