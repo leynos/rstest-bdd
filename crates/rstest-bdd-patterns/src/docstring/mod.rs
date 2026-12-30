@@ -1,0 +1,184 @@
+//! Step-bounded DocString source recognition shared by the macros and the
+//! language server.
+//!
+//! `gherkin` 0.16 exposes the dedented text of a DocString but no byte span
+//! for it. Both the procedural macros (which normalise a media-type annotation
+//! away before parsing) and the language server (which highlights the block)
+//! must locate the opening fence, body, closing fence and annotation in the
+//! original source. This module owns those decisions once, as pure functions
+//! over a source string and a half-open byte range that the caller derives
+//! from the parsed AST for the owning step.
+//!
+//! The scan never leaves the supplied range. A missing closer is reported,
+//! never recovered from a later step, scenario, rule or table. Coordinates are
+//! byte offsets into the original source; the rewrite removes only the
+//! annotation bytes and leaves every other byte in place.
+//!
+//! The fence rule follows the pinned `gherkin` grammar: an opening fence is
+//! `"""` or ```` ``` ```` at the start of the trimmed line, the rest of that
+//! line is the opening suffix, the body runs to the next line that begins with
+//! the matching fence, and a same-line DocString (`"""json"""`) is body
+//! content with no annotation.
+
+use std::ops::Range;
+
+mod fence;
+mod locate;
+mod scan;
+
+pub use fence::Fence;
+pub use locate::locate;
+
+/// Why an AST-confirmed DocString could not be located in its range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocStringScanError {
+    /// A line other than a blank line, comment or DocString opener appeared
+    /// before the DocString; the source and AST disagree.
+    UnexpectedStatement {
+        /// Byte offset where the unexpected line starts.
+        offset: usize,
+    },
+    /// The range ended before a matching closing fence was found.
+    MissingClosingFence {
+        /// Byte offset of the opening fence that was not closed.
+        opener: usize,
+        /// The fence family that was opened.
+        fence: Fence,
+    },
+    /// A caller-supplied scan range was inverted or outside the source.
+    InvalidRange {
+        /// Start offset supplied by the caller.
+        start: usize,
+        /// Exclusive end offset supplied by the caller.
+        end: usize,
+    },
+}
+
+impl std::fmt::Display for DocStringScanError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnexpectedStatement { offset } => write!(
+                formatter,
+                "unexpected statement at byte {offset} before a DocString"
+            ),
+            Self::MissingClosingFence { opener, fence } => write!(
+                formatter,
+                "DocString opened with {} at byte {opener} has no closing fence in its range",
+                fence.as_str()
+            ),
+            Self::InvalidRange { start, end } => {
+                write!(formatter, "invalid DocString scan range {start}..{end}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DocStringScanError {}
+
+/// Where a DocString lies, in original-source byte coordinates.
+///
+/// Every range is half-open and lies inside the caller's scan range.
+/// `block` covers the opening fence line through the end of the closing
+/// fence line's body (excluding its line ending), which is the diagnostic
+/// coverage the language server reports. `content` covers only the bytes
+/// between the opening and closing fence runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocatedDocString {
+    /// The delimiter family.
+    pub fence: Fence,
+    /// The opening fence run (`"""` or ```` ``` ````), without indentation.
+    pub opener: Range<usize>,
+    /// The closing fence run, without indentation.
+    pub closer: Range<usize>,
+    /// The bytes between the fence runs, including any newlines.
+    pub content: Range<usize>,
+    /// The same-line form (`"""json"""`), whose body starts on the opener line.
+    pub is_same_line: bool,
+    /// The opening fence line through the closing fence line body.
+    pub block: Range<usize>,
+    /// The indentation before the opening fence on its line.
+    pub indent: Range<usize>,
+    /// The opening suffix: text between the opener and the end of its line,
+    /// excluding the line ending.
+    pub suffix: Range<usize>,
+    /// The annotation text inside the suffix when one is recognised.
+    pub annotation: Option<Range<usize>>,
+}
+
+impl LocatedDocString {
+    /// The annotation text, when one is recognised.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::docstring::locate;
+    ///
+    /// let source = concat!(
+    ///     "Feature: f\n",
+    ///     "  Scenario: s\n",
+    ///     "    Given s\n",
+    ///     "      \"\"\"json\n",
+    ///     "      b\n",
+    ///     "      \"\"\"\n",
+    /// );
+    /// let start = source.find("\"\"\"json").expect("opener");
+    /// let location = locate(source, start..source.len())
+    ///     .expect("scan succeeds")
+    ///     .expect("present");
+    /// assert_eq!(location.annotation_text(source), Some("json"));
+    /// ```
+    #[must_use]
+    pub fn annotation_text<'a>(&self, source: &'a str) -> Option<&'a str> {
+        source.get(self.annotation.as_ref()?.clone())
+    }
+
+    /// The exact byte range removed to make the DocString bare, when an
+    /// annotation is recognised.
+    #[must_use]
+    pub const fn deletion(&self) -> Option<&Range<usize>> { self.annotation.as_ref() }
+
+    /// Produce a copy of `source` with the recognised annotation removed.
+    ///
+    /// Returns `None` when there is no annotation to remove. Every byte
+    /// outside the deletion range is copied unchanged, so the indentation,
+    /// the fence, the line ending (including CRLF) and every other byte of
+    /// the source are preserved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::docstring::locate;
+    ///
+    /// let source = concat!(
+    ///     "Feature: f\n",
+    ///     "  Scenario: s\n",
+    ///     "    Given a step\n",
+    ///     "      \"\"\"json\n",
+    ///     "      body\n",
+    ///     "      \"\"\"\n",
+    /// );
+    /// let start = source.find("\"\"\"json").expect("opener is present");
+    /// let location = locate(source, start..source.len())
+    ///     .expect("scan succeeds")
+    ///     .expect("a DocString is present");
+    /// let rewritten = location.rewrite(source).expect("annotation removed");
+    /// assert_eq!(
+    ///     rewritten,
+    ///     source.replace("\"\"\"json", "\"\"\""),
+    ///     "only the annotation bytes are removed"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn rewrite(&self, source: &str) -> Option<String> {
+        let deletion = self.annotation.as_ref()?;
+        let before = source.get(..deletion.start)?;
+        let after = source.get(deletion.end..)?;
+        let mut output = String::with_capacity(source.len().saturating_sub(deletion.len()));
+        output.push_str(before);
+        output.push_str(after);
+        Some(output)
+    }
+}
+
+#[cfg(test)]
+mod tests;

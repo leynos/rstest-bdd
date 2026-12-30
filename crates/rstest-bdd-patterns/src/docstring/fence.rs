@@ -1,0 +1,68 @@
+//! One delimiter family: recognition of its opening line, closing line and
+//! the bytes of its run.
+
+/// The delimiter run that opens or closes a Gherkin DocString.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Fence {
+    /// Triple double quotes (`"""`).
+    Quotes,
+    /// Triple backticks (```` ``` ````).
+    Backticks,
+}
+
+impl Fence {
+    /// The literal delimiter run.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::docstring::Fence;
+    ///
+    /// assert_eq!(Fence::Quotes.as_str(), "\"\"\"");
+    /// assert_eq!(Fence::Backticks.as_str(), "```");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Quotes => "\"\"\"",
+            Self::Backticks => "```",
+        }
+    }
+
+    /// Recognise the fence at the start of `line` after its indentation.
+    ///
+    /// Returns the fence and the opening suffix: the text between the fence
+    /// and the end of the line, excluding the line ending. `None` when the
+    /// trimmed line does not start with either delimiter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rstest_bdd_patterns::docstring::Fence;
+    ///
+    /// let Some((fence, suffix)) = Fence::from_opening_line("  \"\"\"json") else {
+    ///     panic!("a quoted opener");
+    /// };
+    /// assert_eq!(fence, Fence::Quotes);
+    /// assert_eq!(suffix, "json");
+    /// assert!(Fence::from_opening_line("  body").is_none());
+    /// ```
+    #[must_use]
+    pub fn from_opening_line(line: &str) -> Option<(Self, &str)> {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        [Self::Quotes, Self::Backticks]
+            .into_iter()
+            .find_map(|fence| {
+                let rest = trimmed.strip_prefix(fence.as_str())?;
+                Some((fence, rest))
+            })
+    }
+
+    /// Whether a closing line's trimmed text is this fence followed only by
+    /// optional ASCII spaces or tabs.
+    pub(super) fn closes(self, trimmed_line: &str) -> bool {
+        trimmed_line
+            .strip_prefix(self.as_str())
+            .is_some_and(|rest| rest.trim_matches([' ', '\t']).is_empty())
+    }
+}

@@ -4,6 +4,7 @@
 //! and proc-macro crates so they can share validation logic without duplicating
 //! the regex construction code paths.
 
+pub mod docstring;
 mod capture;
 mod errors;
 mod hint;
