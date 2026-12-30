@@ -69,3 +69,6 @@ make check-fmt
   `make lint-python` and `make check-fmt`.
 - Second CodeRabbit pass addressed repeated heredoc delimiters and
   heredoc-like text in comments; both cases now have regression coverage.
+- Third CodeRabbit pass addressed quoted heredoc bodies containing backslash
+  newlines and multiple heredocs attached to one command; both are covered by
+  regression cases and the manual mutation matrix.
