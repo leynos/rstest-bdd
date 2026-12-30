@@ -15,7 +15,9 @@ use std::{fs, io};
 
 #[cfg(unix)]
 use super::super::open_dir;
-use super::{Creation, create_dir_all};
+#[cfg(unix)]
+use super::Creation;
+use super::create_dir_all;
 
 /// Creating a tree opens the directory that was created.
 #[test]

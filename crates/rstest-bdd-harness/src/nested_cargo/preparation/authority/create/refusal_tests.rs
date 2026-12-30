@@ -5,8 +5,12 @@
 //! a link loop at both the final and intermediate positions, including the raw
 //! operating-system code and message callers inspect.
 
+// The Linux baseline comparisons below are the only cases in this module;
+// Windows keeps the type-checked compile path empty.
+#[cfg(target_os = "linux")]
 use std::{fs, io, path::Path};
 
+#[cfg(target_os = "linux")]
 use super::create_dir_all;
 
 /// A dangling link in the stamp-directory path refuses creation as the baseline.
