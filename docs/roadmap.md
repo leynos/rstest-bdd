@@ -1591,7 +1591,7 @@ their behaviour.
 This phase first delivers usable metadata access, then caller-owned conversion,
 and finally evidence across the interacting public surfaces. It tracks
 [#1017](https://github.com/leynos/rstest-bdd/issues/1017). The design is
-proposed under
+accepted under
 [ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md);
 implementation tasks remain unchecked until their criteria pass. The phase does
 not promise a release date or place this change in the imminent release.
@@ -1603,7 +1603,7 @@ one explicit argument while retaining the existing body contract. Its outcome
 settles the representation and compatibility boundary for typed conversion. See
 `docs/rstest-bdd-design.md` §§2.8.1-2.8.3 and 2.8.5.
 
-- [ ] 15.1.1. Ratify ADR-0032 and record the breaking-release boundary for
+- [x] 15.1.1. Ratify ADR-0032 and record the breaking-release boundary for
   metadata-bearing low-level handler signatures.
   - Requires 13.1.1.
   - Success: the accepted ADR identifies the preserved macro and plan
@@ -1611,6 +1611,15 @@ settles the representation and compatibility boundary for typed conversion. See
     and the retained bare-body whitespace contract.
   - See `docs/adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md`
     and `docs/rstest-bdd-design.md` §§2.8.2 and 2.8.5.
+
+  Shipped: ADR-0032 is accepted. The breaking boundary is the coordinated
+  release after the current v0.7.0 line, migrating `StepFn`, `AsyncStepFn`,
+  `StepDoc`, `StepExecutionRequest::docstring`, the registry handler fields, the
+  `step!` macro's auto-async wrapper, `sync_to_async`, and generated macro
+  wrappers to `Option<DocStringRef>` in one change. Preserved surfaces are
+  `docstring: String` bindings, `StepInvocation::with_docstring` and
+  `docstring()`, and the bare-body whitespace and boundary-newline contract.
+  Roadmap 13.2.1 preserves the contract without gating it.
 - [ ] 15.1.2. Deliver the owned DocString binding and metadata-bearing runtime
   argument to directly constructed plans and existing macro steps.
   - Requires 15.1.1.

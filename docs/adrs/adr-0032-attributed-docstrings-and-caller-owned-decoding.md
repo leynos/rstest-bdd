@@ -2,9 +2,18 @@
 
 ## Status
 
-Proposed. The design and roadmap pull request records a direction for review;
-it does not change the released API. Implementation remains tracked by
-[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017).
+Accepted. The design and roadmap pull request records the chosen direction;
+acceptance changes no released API by itself. Implementation is tracked by
+[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017) and lands in a
+coordinated breaking release after the current v0.7.0 line, not within v0.7.0
+itself. The compatibility boundary ratified with this decision preserves
+`docstring: String` step bindings, the body-only `StepInvocation` builders and
+accessors, and the existing bare-body whitespace and boundary-newline contract.
+It replaces the low-level optional DocString argument with
+`Option<DocStringRef>` across `StepFn`, `AsyncStepFn`, `StepDoc`,
+`StepExecutionRequest`, the registry handler fields, the `step!` macro's
+auto-async wrapper, `sync_to_async`, and generated macro wrappers in one
+workspace-wide migration.
 
 ## Date
 
@@ -86,8 +95,9 @@ The detailed contracts live in
 ## Migration plan
 
 1. Ratify this direction and select a release boundary that permits changes
-   to public handler signatures. Roadmap 15.1.1 records that gate; no release
-   date or immediate v0.7.0 commitment follows from this proposal.
+   to public handler signatures. Roadmap 15.1.1 records that gate: the boundary
+   is the coordinated breaking release after the current v0.7.0 line; no
+   immediate v0.7.0 change or fixed release date follows from this decision.
 2. Change the low-level optional argument to `DocStringRef` across the
    registry, adapters, execution requests, and both runtime paths. Provide
    manual-handler examples that use `document.content()` and retain existing
@@ -118,10 +128,10 @@ migration must preserve the new contract when it lands.
 
 ## Outstanding decisions
 
-Acceptance must approve the explicit low-level migration and its release
-boundary. The implementation must not substitute hidden context state or a
-second registry to evade that decision. Acceptance also ratifies the
-compatibility decision to retain bare-body whitespace and boundary newlines.
+No design decision remains open: acceptance approves the explicit low-level
+migration and its release boundary, and ratifies the compatibility decision to
+retain bare-body whitespace and boundary newlines. Implementation must not
+substitute hidden context state or a second registry to evade that decision.
 
 Framework-owned format adapters, borrowed callback outputs, and a general
 DocString grammar replacement remain out of scope. They require concrete

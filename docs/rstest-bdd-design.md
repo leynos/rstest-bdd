@@ -2724,11 +2724,16 @@ to that canonical file.
 
 ### 2.8 Attributed DocStrings and caller-provided decoding
 
-Status: proposed. This section defines the implementation contract for
-[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017), subject to
+Status: accepted. This section defines the implementation contract for
+[issue #1017](https://github.com/leynos/rstest-bdd/issues/1017), under
 [ADR-0032](adrs/adr-0032-attributed-docstrings-and-caller-owned-decoding.md).
 Roadmap phase 15 stages delivery. The audience is implementers of the macros,
-runtime, and language server. Every API introduced below is proposed.
+runtime, and language server. The APIs introduced below form the accepted
+contract; they are not yet released, and the low-level signature change is
+carried by a coordinated breaking release after the v0.7.0 line. Roadmap 13.2.1
+must preserve this contract when the Gherkin macros move onto the
+parser-neutral runner, but that migration is not a prerequisite for delivering
+it.
 
 #### 2.8.1 Problem and boundaries
 
