@@ -354,6 +354,26 @@ def test_cross_crate_reexport_is_checked(tmp_path: Path) -> None:
     )
 
 
+def test_nested_module_crate_reexport_is_checked(tmp_path: Path) -> None:
+    """A ``crate::`` re-export from a nested module reaches the crate root."""
+    write_tree(
+        tmp_path,
+        {
+            "crates/demo/src/lib.rs": "pub mod api;\npub use api::inner::item;\n",
+            "crates/demo/src/api.rs": "pub mod inner;\n",
+            "crates/demo/src/api/inner.rs": "pub use crate::implementation::item;\n",
+            "crates/demo/src/implementation.rs": "/// Docs.\npub fn item() {}\n",
+        },
+    )
+
+    items = public_api_functions(tmp_path)
+    resolved = [(i.path.name, i.name) for i in items if i.name == "item"]
+
+    assert resolved == [("implementation.rs", "item")], (
+        f"the nested `crate::` re-export must resolve: {resolved}"
+    )
+
+
 def test_reexported_module_alias_resolves(tmp_path: Path) -> None:
     """A module re-exported as an alias resolves its members at the root."""
     write_tree(

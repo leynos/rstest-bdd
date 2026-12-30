@@ -54,9 +54,10 @@ A public API function is one of:
 - a procedural-macro entry point.
 
 The following remain out of scope for examples: types, constants, and traits;
-functions reachable only through a module path; functions in private modules;
-and binary-crate internals. They remain subject to `missing_docs` and, where
-fallible, to `missing_errors_doc` when Clippy considers them reachable.
+functions reachable only through a module path; functions in private modules
+that are not re-exported at a crate root; and binary-crate internals. They
+remain subject to `missing_docs` and, where fallible, to `missing_errors_doc`
+when Clippy considers them reachable.
 
 The outcome has four parts:
 

@@ -236,6 +236,10 @@ def crate_root_of(module: Path) -> Path:
         The crate's ``src`` directory, whichever crate *module* lives in.
     """
     for parent in module.parents:
-        if parent.parent.name == CRATES_DIR and parent.name == "src":
+        # A crate's `src` sits at `crates/<name>/src`, so `src`'s grandparent
+        # is `crates`. The check reads the candidate `src`'s ancestry rather
+        # than the module file's, so a nested module such as
+        # `crates/demo/src/api/inner.rs` still finds `crates/demo/src`.
+        if parent.name == "src" and parent.parent.parent.name == CRATES_DIR:
             return parent
     return module.parent
