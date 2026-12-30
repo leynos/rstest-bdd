@@ -114,6 +114,14 @@ fn create_dir_all_matches_baseline_refusals_for_non_directories() -> io::Result<
         fs::write(root.join("target"), b"x")?;
         std::os::unix::fs::symlink("target", root.join("entry"))
     };
+    let file_link_slash: Setup = |root| {
+        fs::write(root.join("target"), b"x")?;
+        std::os::unix::fs::symlink("target/", root.join("entry"))
+    };
+    let file_link_dot: Setup = |root| {
+        fs::write(root.join("target"), b"x")?;
+        std::os::unix::fs::symlink("target/.", root.join("entry"))
+    };
     let dangling: Setup = |root| std::os::unix::fs::symlink("missing", root.join("entry"));
     let loop_link: Setup = |root| std::os::unix::fs::symlink("entry", root.join("entry"));
     let cases: &[(&str, Setup, &str)] = &[
@@ -123,6 +131,8 @@ fn create_dir_all_matches_baseline_refusals_for_non_directories() -> io::Result<
         ("file-dotdot", file, "entry/.."),
         ("file-link", file_link, "entry"),
         ("file-link-child", file_link, "entry/stamp"),
+        ("file-link-slash-child", file_link_slash, "entry/stamp"),
+        ("file-link-dot-child", file_link_dot, "entry/stamp"),
         ("dangling-dotdot", dangling, "entry/.."),
         ("loop", loop_link, "entry"),
         ("loop-child", loop_link, "entry/stamp"),

@@ -45,7 +45,7 @@ use super::authority;
 
 mod parts;
 
-use parts::{is_rooted, not_a_directory, open_child, reanchor, reversed_components};
+use parts::{is_rooted, open_child, reanchor, reversed_components};
 
 /// What a link target resolves to, still bound to the handles that reached it.
 pub(in crate::nested_cargo::preparation) enum Target {
@@ -343,7 +343,7 @@ fn finish(
         return Ok(Target::Directory(current.open_dir(component)?));
     }
     if wants_directory {
-        return Err(not_a_directory(component));
+        return Err(authority::not_a_directory());
     }
     Ok(Target::Entry {
         parent: current,

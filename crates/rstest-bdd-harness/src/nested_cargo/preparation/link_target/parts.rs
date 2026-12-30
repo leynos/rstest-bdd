@@ -81,11 +81,3 @@ pub(super) fn reversed_components(path: &Path) -> Vec<OsString> {
         .map(|component| component.as_os_str().to_os_string())
         .collect()
 }
-
-/// The refusal a trailing separator on a non-directory reports.
-pub(super) fn not_a_directory(name: &OsStr) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::NotADirectory,
-        format!("{} is not a directory", name.to_string_lossy()),
-    )
-}

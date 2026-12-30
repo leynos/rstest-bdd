@@ -584,6 +584,15 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `std::fs` baseline. The stale risk and surprise statements above now
       describe the handle-bound creation walk and the relative-link
       `link_target` resolution.
+- [x] 2026-12-30: round-23 assessment (`rstest-bdd-946-plan-23`) found one
+      remaining error-compatibility defect: a link target spelled `file/` or
+      `file/.` was refused by `link_target` with a synthetic
+      `io::ErrorKind::NotADirectory` carrying no raw code, while the baseline
+      reports the platform's `ENOTDIR` (raw code 20 on Linux). `link_target`
+      now returns `authority::not_a_directory`, the same platform error the
+      creation walk uses, and `create_dir_all_matches_baseline_refusals_for_non_directories`
+      gained the intermediate link-target cases `file/` and `file/.`, comparing
+      kind, raw code and message with `std::fs::create_dir_all`.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
