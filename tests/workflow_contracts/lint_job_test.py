@@ -14,6 +14,7 @@ Run with:
     pytest tests/workflow_contracts/lint_job_test.py
 """
 
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the job's own trusted key script under a stub environment.
 import typing as typ
@@ -28,6 +29,23 @@ _LINT = "make lint"
 _TYPECHECK = "make typecheck"
 _REAL = "lint"
 _SHIM = "lint-config-only"
+_FORBIDDEN_MAKE = frozenset({_LINT, _TYPECHECK})
+#: Quoted spans, escaped characters and shell comments are data, not commands.
+_SHELL_NOISE = re.compile(
+    r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|(?<![^\s;&|()])#[^\n]*"
+)
+_COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;\n|&]")
+
+
+def _direct_make_commands(script: str) -> list[str]:
+    """Return the forbidden ``make`` commands starting a command in *script*."""
+    joined = _SHELL_NOISE.sub(" ", script.replace("\\\r\n", "").replace("\\\n", ""))
+    found: list[str] = []
+    for segment in _COMMAND_SEPARATOR.split(joined):
+        command = " ".join(segment.split()[:2])
+        if command in _FORBIDDEN_MAKE:
+            found.append(command)
+    return found
 
 
 def _commands(job_name: str) -> list[str]:
@@ -63,9 +81,11 @@ def _step_running(job_name: str, command: str) -> dict[str, typ.Any]:
 
 def test_both_checks_leave_the_paid_job() -> None:
     """Keep the paid lane free of the lint, the type check and Whitaker."""
-    for script in _commands("build-test"):
-        assert script not in {_LINT, _TYPECHECK}, (
-            f"build-test must not run {script!r}; the lint job owns it"
+    for step in _steps(_job("ci.yml", "build-test")):
+        found = _direct_make_commands(str(step.get("run", "")))
+        assert not found, (
+            f"build-test step {step.get('name')!r} must not invoke "
+            f"{', '.join(found)}; the lint job owns it"
         )
     assert not any(
         "whitaker" in str(step.get("uses", "")).lower()
@@ -155,8 +175,18 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
 #: The cache families the job owns: the restore step's id, the step names, and
 #: the environment variable holding the key both steps must share.
 _CACHES = (
-    ("cargo-registry", "Restore Cargo registry", "Save Cargo registry"),
-    ("whitaker-suite", "Restore Whitaker suite", "Save Whitaker suite"),
+    (
+        "cargo-registry",
+        "Restore Cargo registry",
+        "Save Cargo registry",
+        "LINT_CARGO_CACHE_KEY",
+    ),
+    (
+        "whitaker-suite",
+        "Restore Whitaker suite",
+        "Save Whitaker suite",
+        "LINT_WHITAKER_CACHE_KEY",
+    ),
 )
 
 
@@ -175,8 +205,11 @@ def _key(step: dict[str, typ.Any]) -> str:
 def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
     """Restore both caches unconditionally, ahead of the steps that use them."""
     names = [str(s.get("name")) for s in _steps(_job("ci.yml", _REAL))]
-    for cache_id, restore_name, _save_name in _CACHES:
+    for cache_id, restore_name, _save_name, key_name in _CACHES:
         restore = _named(_REAL, restore_name)
+        assert _key(restore) == f"${{{{ env.{key_name} }}}}", (
+            f"{restore_name} must read its own {key_name}: {_key(restore)}"
+        )
         assert restore.get("id") == cache_id, f"{restore_name} must expose its hit"
         assert "if" not in restore, f"{restore_name} must run on every run"
         assert str(restore["uses"]).startswith("actions/cache/restore@"), (
@@ -229,8 +262,16 @@ def test_a_disjunctive_save_guard_is_refused() -> None:
 
 def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
     """Let a push to main write each key once, and a pull request write nothing."""
-    for cache_id, restore_name, save_name in _CACHES:
+    for cache_id, restore_name, save_name, key_name in _CACHES:
+        restore = _named(_REAL, restore_name)
         save = _named(_REAL, save_name)
+        expected = f"${{{{ env.{key_name} }}}}"
+        assert _key(restore) == expected, (
+            f"{restore_name} must read its own {key_name}: {_key(restore)}"
+        )
+        assert _key(save) == expected, (
+            f"{save_name} must write its own {key_name}: {_key(save)}"
+        )
         assert str(save["uses"]).startswith("actions/cache/save@"), save_name
         guard = " ".join(str(save.get("if", "")).split())
         assert _conjuncts(guard) == [
@@ -238,9 +279,6 @@ def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
             "github.ref == 'refs/heads/main'",
             f"steps.{cache_id}.outputs.cache-hit != 'true'",
         ], f"{save_name} must be exactly a push to main after a miss: {guard}"
-        assert _key(save) == _key(_named(_REAL, restore_name)), (
-            f"{save_name} must write the key {restore_name} reads"
-        )
 
 
 def _computed_keys(tmp_path: Path, hashes: dict[str, str]) -> dict[str, str]:
