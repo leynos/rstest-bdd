@@ -65,5 +65,7 @@ make check-fmt
     inside `cat <<'EOF'` is not treated as an executable command.
   - The matcher was re-verified against newline, semicolon, `&&`, comment,
     quoted-diagnostic, quoted-executable, heredoc, and longer-target cases.
-- `make test-workflow-contracts` passed again (566 tests), as did
+- `make test-workflow-contracts` passed again (567 tests), as did
   `make lint-python` and `make check-fmt`.
+- Second CodeRabbit pass addressed repeated heredoc delimiters and
+  heredoc-like text in comments; both cases now have regression coverage.
