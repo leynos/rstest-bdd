@@ -658,6 +658,21 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       tests now prove mode `0444` is enforced by matching `PermissionDenied`
       on a missing name beneath the directory instead of treating any probe
       failure as denial. The targeted `dir_tests` and `unreadable` cases pass.
+- [x] 2026-12-30: round-28 assessment (`rstest-bdd-946-plan-28`,
+      `rstest-bdd-946-issue-28`) found one remaining correctness defect: the
+      final-dot check ran through the opened directory handle but returned the
+      directory's name below its parent, which `stamp/file.rs` read separately,
+      so a process replacing the checked directory with a regular file between
+      the two could have its contents accepted as a stamp; the baseline path
+      ending in `/.` requires a directory and cannot read that file.
+      `link_target::finish_directory` now answers a named target ending in `.`
+      with the opened directory handle, so the read of `.` comes from the
+      directory that was checked; the Linux regression
+      `a_directory_stamp_target_ending_in_dot_is_read_from_its_opened_handle`
+      replaces the directory with a regular file holding a stamp after the
+      check and confirms the opened handle still refuses it while the baseline
+      refuses the replacement file too. The targeted `dir_tests`, `unreadable`
+      and new replacement cases pass.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

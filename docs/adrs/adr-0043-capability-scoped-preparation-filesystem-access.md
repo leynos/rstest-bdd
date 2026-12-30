@@ -233,10 +233,12 @@ are kept without giving every caller ambient access.
   search permission on the directory it follows, so a readable but
   non-searchable directory spelled `stamp/.` is `EACCES` while `stamp` alone is
   `EISDIR`. `link_target` records a final `.` before component decomposition
-  drops it and, for a named read, asks the directory handle for its `.`
-  metadata, which enforces search without reopening a replaceable logical path;
-  a rooted target ending in `.` walks from its volume root through the same
-  resolver so a link chain cannot lose the check. The Linux regression
+  drops it and returns the opened directory handle so the read of `.` comes
+  from the directory that was checked, as the baseline's single path resolution
+  does; reading the name below the parent instead would let a replacement file
+  be read as the stamp between the check and the read. A rooted target ending in
+  `.` walks from its volume root through the same resolver so a link chain
+  cannot lose the check. The Linux regression
   `a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
   directory cases `readable_directory`, `unreadable_directory`,
   `non_searchable_directory`, `relative_dot` and `absolute_dot` (each proving

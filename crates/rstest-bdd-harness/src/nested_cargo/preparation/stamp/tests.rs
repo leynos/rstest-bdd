@@ -222,6 +222,56 @@ fn an_outward_stamp_link_is_resolved_from_the_opened_directory() -> std::io::Res
     Ok(())
 }
 
+/// A directory stamp target ending in `.` stays bound to the checked handle.
+///
+/// Resolving `../shared/stamp/.` opens the directory to enforce the search
+/// permission `.` requires. The final read must come from that same open
+/// directory, not from the target's name below its parent: if the directory
+/// is replaced by a regular file between the check and the read, reading the
+/// name would accept the replacement's contents as a stamp, while the
+/// baseline path ending in `/.` cannot read a regular file as its final
+/// target.
+#[cfg(unix)]
+#[test]
+fn a_directory_stamp_target_ending_in_dot_is_read_from_its_opened_handle() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let preparation = root.path().join("preparation");
+    let shared = root.path().join("shared");
+    std::fs::create_dir_all(&preparation)?;
+    std::fs::create_dir_all(&shared)?;
+    let fingerprint = fingerprint_of("version: 2\ntoolchain: release: 1.88.0\n");
+    let stamp_name = ".unit.rstest-bdd-prepared";
+    let target = shared.join("stamp");
+    // The directory holds a stamp file, so the baseline cannot read it as one
+    // in the first place; the comparison below is about the refused read.
+    write_stamp(&target.join("stamp"), &render(&fingerprint, &[]))?;
+    let link = preparation.join(stamp_name);
+    std::os::unix::fs::symlink("../shared/stamp/.", &link)?;
+    let directory = super::super::authority::open_dir(&preparation)?;
+    let baseline = std::fs::read_to_string(&link);
+
+    std::fs::remove_dir_all(&target)?;
+    let replacement = root.path().join("replacement");
+    write_stamp(&replacement, &render(&fingerprint, &[]))?;
+    std::fs::rename(&replacement, &target)?;
+    let replaced_baseline = std::fs::read_to_string(&link);
+    let found = matching_stamp_within(&directory, OsStr::new(stamp_name), &fingerprint);
+
+    assert!(
+        baseline.is_err(),
+        "the setup must have a directory target the baseline cannot read"
+    );
+    assert!(
+        replaced_baseline.is_err(),
+        "the baseline must still refuse a regular file as a `/.` target: {replaced_baseline:?}"
+    );
+    assert!(
+        found.is_err(),
+        "the opened directory handle must not read a replacement file as the stamp: {found:?}"
+    );
+    Ok(())
+}
+
 /// Writing a stamp creates the directory chain that will hold it.
 ///
 /// A cold preparation stamps a directory that does not exist yet, and a

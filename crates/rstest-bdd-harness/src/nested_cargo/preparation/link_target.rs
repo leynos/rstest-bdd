@@ -353,24 +353,21 @@ fn finish(
 /// Answer a resolved final directory in the form the caller asked for.
 ///
 /// An opened directory is returned as a capability the caller can walk. A
-/// named directory is returned as its name below `current`, but a target that
-/// ended in `.` first asks for the directory's own `.` metadata: resolving `.`
-/// makes the operating system search the directory, and the capability opened
-/// just now does not, so this keeps the search refusal without reopening the
-/// replaceable logical path. The caller then reads the name through its
-/// parent, as the baseline opened it.
+/// named directory is returned as its name below `current`, except when the
+/// target ended in `.`: resolving `.` makes the operating system search the
+/// directory and requires it to be a directory, so that read stays bound to
+/// the opened handle — reading `.` through it enforces both and a replacement
+/// file at the path cannot be read as the target. Reading the name through
+/// its parent instead would separate the directory check from the read, as
+/// the baseline's single path resolution does not.
 ///
 /// # Errors
 ///
-/// Returns the read error when the directory cannot be opened or its `.` is
-/// refused.
+/// Returns the read error when the directory cannot be opened.
 fn finish_directory(current: Dir, component: &OsStr, policy: FinalPolicy) -> io::Result<Target> {
     let directory = current.open_dir(component)?;
-    if matches!(policy.directory_target, DirectoryTarget::Opened) {
+    if matches!(policy.directory_target, DirectoryTarget::Opened) || policy.ends_with_dot {
         return Ok(Target::Directory(directory));
-    }
-    if policy.ends_with_dot {
-        directory.metadata(".")?;
     }
     Ok(named_entry(current, component))
 }

@@ -3653,10 +3653,10 @@ rather than opened as a search-only capability, so the read opens that name as
 read. A target ending in a `.` component needs search permission on the
 directory it follows, so a readable but non-searchable directory spelled
 `stamp/.` is `EACCES` while `stamp` alone is `EISDIR`; the resolver records
-that final `.` before component decomposition drops it and asks the directory
-handle for its `.` metadata, enforcing search without reopening a replaceable
-logical path, and a rooted target ending in `.` walks from its volume root
-through the same resolver. The Linux regression
+that final `.` before component decomposition drops it and returns the opened
+directory handle so the read of `.` comes from the directory that was checked,
+and a rooted target ending in `.` walks from its volume root through the same
+resolver. The Linux regression
 `a_stamp_link_to_a_directory_matches_the_baseline_refusal` parameterizes the
 directory cases `readable_directory`, `unreadable_directory`,
 `non_searchable_directory`, `relative_dot` and `absolute_dot`, while

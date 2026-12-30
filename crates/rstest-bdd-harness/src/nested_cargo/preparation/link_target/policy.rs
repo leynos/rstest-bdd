@@ -40,12 +40,13 @@ pub(super) struct FinalPolicy {
     pub(super) directory_target: DirectoryTarget,
     /// Whether the target ends in a `.` component on Unix.
     ///
-    /// Resolving `.` searches the directory it follows, so a readable but
-    /// non-searchable directory target spelled `locked/.` is `EACCES` while
-    /// `locked` alone reads far enough to be `EISDIR`. The component list
-    /// drops `.`, so the flag carries it to the final classification. Only a
-    /// named read needs it; an opened directory already requires search when
-    /// the caller walks it.
+    /// Resolving `.` searches the directory it follows and requires it to be
+    /// a directory, so a readable but non-searchable directory target spelled
+    /// `locked/.` is `EACCES` while `locked` alone reads far enough to be
+    /// `EISDIR`. The component list drops `.`, so the flag carries it to the
+    /// final classification, where a named read returns the opened directory
+    /// handle so the `.` read stays bound to the checked directory instead of
+    /// reopening a replaceable name.
     pub(super) ends_with_dot: bool,
 }
 
