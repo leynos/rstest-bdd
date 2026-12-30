@@ -28,7 +28,7 @@ Observable outcomes:
    example, so the debt list can only shrink.
 3. `clippy::missing_errors_doc` is denied workspace-wide; every public
    `Result`-returning function documents its failure conditions.
-4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0039 state the same scope.
+4. `AGENTS.md`, `docs/developers-guide.md`, and ADR-0042 state the same scope.
 
 ## Context and orientation
 
@@ -94,7 +94,7 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - [x] 2026-12-08: renamed the branch, set the Lody session title, and linked the
   session from issue #766.
 - [x] 2026-12-08: Phase 1, documented the scope in `AGENTS.md`,
-  `docs/developers-guide.md`, ADR-0039, and `docs/contents.md`.
+  `docs/developers-guide.md`, ADR-0042, and `docs/contents.md`.
 - [x] 2026-12-08: Phase 2, added `# Errors` sections to the eight measured
   `pub fn` items.
 - [x] 2026-12-08: Phase 3, denied `clippy::missing_errors_doc`.
@@ -234,8 +234,8 @@ module through `monkeypatch.syspath_prepend`, and trees are written under
 - 2026-12-11: the rebase targets `origin/main` at `94d22dbb`, not the original
   `d170154d`, so the delivered change is evaluated against the current base.
   The decision record was ADR-0038 when this note was written; it is now
-  ADR-0039 after a later rebase renumbered it past main's own ADR-0038 (outline
-  Examples headers), so current references name ADR-0039.
+  ADR-0042 after later rebases renumbered it past main's own ADR-0039 through
+  ADR-0041, so current references name ADR-0042.
 - 2026-12-11: `DEEP_QUEUE_PREPARE=1` was used for the standalone preparation
   runs, matching main's documented opt-in for deeply queued hosts. The
   Makefile's default `local` profile is unchanged.
@@ -353,3 +353,10 @@ an inner `]` in `stringify!([...])` no longer truncates the attribute, and an
 alias re-export is keyed by its imported binding. The checker suite holds 83
 tests. The branch was then rebased again onto `main` (`7eebd8dce`) and CI
 passed on every required check.
+
+2026-12-30: rebased onto `origin/main` `1bf8d5eab`, which took ADR-0039 through
+ADR-0041, so this plan's decision record is renumbered ADR-0042. The App review
+also found that `crate_root_of` matched nested module files against the wrong
+ancestor; it now checks the candidate `src` directory's grandparent, covered by
+a nested-module regression test, and the ADR qualifies its private-module
+exclusion to functions not re-exported at a crate root.
