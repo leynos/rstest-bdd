@@ -14,7 +14,7 @@ use std::{
 
 use cap_std::fs::Dir;
 
-use super::super::authority;
+use super::{super::authority, DirectoryTarget, Target};
 
 /// Open `name` below `directory` as an intermediate path component.
 ///
@@ -80,4 +80,74 @@ pub(super) fn reversed_components(path: &Path) -> Vec<OsString> {
         .filter(|component| !matches!(component, Component::Prefix(_) | Component::RootDir))
         .map(|component| component.as_os_str().to_os_string())
         .collect()
+}
+
+/// Whether `path` is a Windows root-relative path (`\foo`).
+///
+/// Windows distinguishes a path with a root and no drive prefix from an
+/// absolute path (`C:\foo` or `\\server\share\foo`). Such a target is relative
+/// to the volume containing the link, not to the process's current drive.
+#[cfg(windows)]
+pub(super) fn is_root_relative(path: &Path) -> bool { path.has_root() && !path.is_absolute() }
+
+/// Resolve a Windows root-relative target from `listing`'s volume root.
+///
+/// The volume root is read from the listing handle rather than from a logical
+/// path, so the target follows the volume of the tree that was listed even if
+/// that tree was renamed or replaced.
+#[cfg(windows)]
+pub(super) fn resolve_root_relative(
+    listing: &Dir,
+    target: &Path,
+    traversals: &mut usize,
+    directory_target: DirectoryTarget,
+) -> io::Result<Target> {
+    let policy = super::FinalPolicy::for_target(target, directory_target);
+    let volume = authority::volume_root(listing)?;
+    super::resolve_relative(authority::open_dir(&volume)?, target, traversals, policy)
+}
+
+/// Resolve an absolute or prefix-carrying target at the authority boundary.
+///
+/// The baseline resolved such a target with the operating system's own rules
+/// and then opened it, and that position is the link's own meaning rather than
+/// the listing directory's. The authority boundary owns that expansion. When
+/// `directory_target` is [`DirectoryTarget::Named`] the target is named below
+/// its open parent instead of opened, so a caller that will read it performs
+/// the open itself.
+pub(super) fn resolve_rooted(
+    target: &Path,
+    traversals: &mut usize,
+    directory_target: DirectoryTarget,
+) -> io::Result<Target> {
+    let resolved = authority::canonical_path_counting(target, traversals)?;
+    match directory_target {
+        DirectoryTarget::Opened => opened_rooted(&resolved),
+        DirectoryTarget::Named => named_rooted(&resolved),
+    }
+}
+
+/// Open an already-canonicalized rooted target, naming a file below its parent.
+fn opened_rooted(resolved: &Path) -> io::Result<Target> {
+    match authority::open_dir(resolved) {
+        Ok(directory) => Ok(Target::Directory(directory)),
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
+            let (parent, name) = authority::open_parent(resolved)?;
+            Ok(Target::Entry { parent, name })
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Name an already-canonicalized rooted target below its open parent.
+///
+/// A filesystem root has no final component, so it stays an opened directory.
+fn named_rooted(resolved: &Path) -> io::Result<Target> {
+    match authority::open_parent(resolved) {
+        Ok((parent, name)) => Ok(Target::Entry { parent, name }),
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            Ok(Target::Directory(authority::open_dir(resolved)?))
+        }
+        Err(error) => Err(error),
+    }
 }

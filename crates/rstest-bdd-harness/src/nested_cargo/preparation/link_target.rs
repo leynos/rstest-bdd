@@ -45,7 +45,9 @@ use super::authority;
 
 mod parts;
 
-use parts::{is_rooted, open_child, reanchor, reversed_components};
+#[cfg(windows)]
+use parts::{is_root_relative, resolve_root_relative};
+use parts::{is_rooted, open_child, reanchor, resolve_rooted, reversed_components};
 
 /// What a link target resolves to, still bound to the handles that reached it.
 pub(in crate::nested_cargo::preparation) enum Target {
@@ -103,66 +105,92 @@ pub(in crate::nested_cargo::preparation) fn resolve_counting(
     target: &Path,
     traversals: &mut usize,
 ) -> io::Result<Target> {
+    resolve_with(listing, target, traversals, DirectoryTarget::Opened)
+}
+
+/// Resolve `target` and return a directory as the entry below its parent.
+///
+/// A caller that needs to read the target as a file must not have the resolver
+/// open a directory with a search-only capability: Linux opens a directory
+/// capability with `O_PATH`, which needs no permission on the directory itself,
+/// while `std::fs::read_to_string` opens the target for reading and therefore
+/// reports `EACCES` for an unreadable or non-searchable directory. Returning
+/// the parent handle and name lets the caller open the entry with the same
+/// read access the baseline used, still bound to the opened directory.
+///
+/// # Errors
+///
+/// As [`resolve`].
+pub(in crate::nested_cargo::preparation) fn resolve_named(
+    listing: &Dir,
+    target: &Path,
+) -> io::Result<Target> {
+    let mut traversals = 0;
+    resolve_with(listing, target, &mut traversals, DirectoryTarget::Named)
+}
+
+/// How a resolved final directory is returned to the caller.
+///
+/// Most callers walk the target's contents and therefore want the directory
+/// open as a capability. A caller that reads the target as a file must open
+/// the directory itself, with the same read access
+/// `std::fs::read_to_string` used, because on Linux a directory capability is
+/// opened with `O_PATH` and needs no permission on the directory. The walk
+/// carries this form alongside its state so every step answers in one shape.
+#[derive(Clone, Copy)]
+pub(super) enum DirectoryTarget {
+    /// Open the final directory as a capability.
+    Opened,
+    /// Leave the final directory as a name below its open parent.
+    Named,
+}
+
+/// How the final component of a relative target is classified.
+///
+/// A trailing separator or final `.` requires a directory, and a final
+/// directory is returned in the form the caller asked for. Holding the two
+/// decisions together keeps the walk's entry points within four parameters.
+#[derive(Clone, Copy)]
+pub(super) struct FinalPolicy {
+    /// Whether a trailing separator or final `.` requires a directory.
+    wants_directory: bool,
+    /// Whether a final directory is opened or named below its parent.
+    directory_target: DirectoryTarget,
+}
+
+impl FinalPolicy {
+    /// Build the policy for `target`, recording whether it asks for a directory.
+    ///
+    /// `requires_directory` is recorded before `Path::components` normalizes a
+    /// trailing separator or final `.` away, so `file/` stays a refusal.
+    pub(super) fn for_target(target: &Path, directory_target: DirectoryTarget) -> Self {
+        Self {
+            wants_directory: authority::requires_directory(target),
+            directory_target,
+        }
+    }
+}
+
+/// Resolve `target`, either opening a final directory or naming it below its
+/// parent.
+fn resolve_with(
+    listing: &Dir,
+    target: &Path,
+    traversals: &mut usize,
+    directory_target: DirectoryTarget,
+) -> io::Result<Target> {
     if target.as_os_str().is_empty() {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
     #[cfg(windows)]
     if is_root_relative(target) {
-        return resolve_root_relative(listing, target, traversals);
+        return resolve_root_relative(listing, target, traversals, directory_target);
     }
     if is_rooted(target) {
-        return resolve_rooted(target, traversals);
+        return resolve_rooted(target, traversals, directory_target);
     }
-    // `requires_directory` is recorded before `Path::components` normalizes a
-    // trailing separator or final `.` away, so `file/` stays a refusal.
-    let wants_directory = authority::requires_directory(target);
-    resolve_relative(listing.try_clone()?, target, wants_directory, traversals)
-}
-
-/// Whether `path` is a Windows root-relative path (`\foo`).
-///
-/// Windows distinguishes a path with a root and no drive prefix from an
-/// absolute path (`C:\foo` or `\\server\share\foo`). Such a target is relative
-/// to the volume containing the link, not to the process's current drive.
-#[cfg(windows)]
-fn is_root_relative(path: &Path) -> bool { path.has_root() && !path.is_absolute() }
-
-/// Resolve a Windows root-relative target from `listing`'s volume root.
-///
-/// The volume root is read from the listing handle rather than from a logical
-/// path, so the target follows the volume of the tree that was listed even if
-/// that tree was renamed or replaced.
-#[cfg(windows)]
-fn resolve_root_relative(
-    listing: &Dir,
-    target: &Path,
-    traversals: &mut usize,
-) -> io::Result<Target> {
-    let wants_directory = authority::requires_directory(target);
-    let volume = authority::volume_root(listing)?;
-    resolve_relative(
-        authority::open_dir(&volume)?,
-        target,
-        wants_directory,
-        traversals,
-    )
-}
-
-/// Resolve an absolute or prefix-carrying target at the authority boundary.
-///
-/// The baseline resolved such a target with the operating system's own rules
-/// and then opened it, and that position is the link's own meaning rather than
-/// the listing directory's. The authority boundary owns that expansion.
-fn resolve_rooted(target: &Path, traversals: &mut usize) -> io::Result<Target> {
-    let resolved = authority::canonical_path_counting(target, traversals)?;
-    match authority::open_dir(&resolved) {
-        Ok(directory) => Ok(Target::Directory(directory)),
-        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
-            let (parent, name) = authority::open_parent(&resolved)?;
-            Ok(Target::Entry { parent, name })
-        }
-        Err(error) => Err(error),
-    }
+    let policy = FinalPolicy::for_target(target, directory_target);
+    resolve_relative(listing.try_clone()?, target, traversals, policy)
 }
 
 /// Walk a relative target's components below `current`.
@@ -174,13 +202,13 @@ fn resolve_rooted(target: &Path, traversals: &mut usize) -> io::Result<Target> {
 /// # Errors
 ///
 /// As [`resolve`].
-fn resolve_relative(
+pub(super) fn resolve_relative(
     current: Dir,
     target: &Path,
-    wants_directory: bool,
     traversals: &mut usize,
+    policy: FinalPolicy,
 ) -> io::Result<Target> {
-    RelativeWalk::new(current, target, wants_directory, traversals).resolve()
+    RelativeWalk::new(current, target, traversals, policy).resolve()
 }
 
 /// How one component left a [`RelativeWalk`].
@@ -210,18 +238,18 @@ struct RelativeWalk<'a> {
     pending: Vec<OsString>,
     /// How many symbolic links have been traversed in the complete path.
     traversals: &'a mut usize,
-    /// Whether a trailing separator or final `.` requires a directory.
-    wants_directory: bool,
+    /// How the final component is classified.
+    policy: FinalPolicy,
 }
 
 impl<'a> RelativeWalk<'a> {
     /// Start at `current` with `target`'s components pending.
-    fn new(current: Dir, target: &Path, wants_directory: bool, traversals: &'a mut usize) -> Self {
+    fn new(current: Dir, target: &Path, traversals: &'a mut usize, policy: FinalPolicy) -> Self {
         Self {
             current,
             pending: reversed_components(target),
             traversals,
-            wants_directory,
+            policy,
         }
     }
 
@@ -237,7 +265,7 @@ impl<'a> RelativeWalk<'a> {
                 metadata,
             } = self.step(component)?
             {
-                return finish(self.current, &component, &metadata, self.wants_directory);
+                return finish(self.current, &component, &metadata, self.policy);
             }
         }
         // The target named only `.` and `..` components, which end on a
@@ -302,7 +330,7 @@ impl<'a> RelativeWalk<'a> {
         }
         let link = self.current.read_link_contents(component)?;
         if self.pending.is_empty() {
-            self.wants_directory |= authority::requires_directory(&link);
+            self.policy.wants_directory |= authority::requires_directory(&link);
         }
         #[cfg(windows)]
         if is_root_relative(&link) {
@@ -323,10 +351,10 @@ impl<'a> RelativeWalk<'a> {
 
 /// Classify the final non-symlink component of a relative target.
 ///
-/// A directory is opened so the caller can walk it; anything else is returned
-/// as an entry below its still-open parent for the caller to inspect. A
-/// trailing separator or final `.` on a file is the operating system's
-/// `NotADirectory` refusal.
+/// A directory is opened so the caller can walk it, or named below its parent
+/// when the caller will read it itself; anything else is returned as an entry
+/// below its still-open parent for the caller to inspect. A trailing separator
+/// or final `.` on a file is the operating system's `NotADirectory` refusal.
 ///
 /// # Errors
 ///
@@ -337,12 +365,18 @@ fn finish(
     current: Dir,
     component: &OsStr,
     metadata: &Metadata,
-    wants_directory: bool,
+    policy: FinalPolicy,
 ) -> io::Result<Target> {
     if metadata.is_dir() {
-        return Ok(Target::Directory(current.open_dir(component)?));
+        return match policy.directory_target {
+            DirectoryTarget::Opened => Ok(Target::Directory(current.open_dir(component)?)),
+            DirectoryTarget::Named => Ok(Target::Entry {
+                parent: current,
+                name: component.to_os_string(),
+            }),
+        };
     }
-    if wants_directory {
+    if policy.wants_directory {
         return Err(authority::not_a_directory());
     }
     Ok(Target::Entry {

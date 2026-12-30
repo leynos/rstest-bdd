@@ -618,6 +618,20 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       and `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`
       cover an unreadable target whose mode is verified to deny read, and
       `authority::is_a_directory` was removed.
+- [x] 2026-12-30: round-26 assessment (`rstest-bdd-946-plan-26`) found one
+      remaining compatibility defect: reading `.` through the directory handle
+      needs search permission, so a readable but non-searchable directory
+      (`0444`) reported `EACCES` where `std::fs::read_to_string` opens the
+      directory for reading and reports `EISDIR`. `link_target::resolve_named`
+      now returns a directory as its name below the open parent instead of
+      opening it as a search-only capability, and `stamp/file.rs` reads that
+      name so the open matches the baseline for readable, non-searchable and
+      unreadable directories. The Linux regressions in `stamp/dir_tests.rs`
+      cover all three modes, each proving the permission mode is enforced
+      before comparing, and
+      `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` now
+      uses the non-searchable mode so the public diagnostic pins the `EISDIR`
+      case.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

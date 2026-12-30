@@ -68,11 +68,13 @@ are kept without giving every caller ambient access.
   obtains the target text through that handle and resolves it with
   `preparation::link_target`; a directory renamed and replaced after opening
   cannot substitute another tree's stamp. An entry that is not a link keeps its
-  original permission refusal, and a link whose target is a directory is read
-  through the handle the resolver opened, so the operating system gives the
-  same refusal as `std::fs::read_to_string` (`EACCES` for an unreadable
-  directory, `EISDIR` for a readable one on Unix) rather than a synthetic
-  error, keeping the `Admission::Unreadable` text and gate diagnostic unchanged.
+  original permission refusal, and a link whose target is a directory is
+  resolved to the directory's name below its open parent rather than opened as
+  a search-only capability. The read then opens that name the way
+  `std::fs::read_to_string` did, so the operating system gives the same refusal
+  (`EISDIR` for a readable directory, even one that denies search, and `EACCES`
+  for one whose mode denies read on Unix) rather than a synthetic error,
+  keeping the `Admission::Unreadable` text and gate diagnostic unchanged.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
   so the recorded names and the existing tests are unchanged. The profile
@@ -218,13 +220,19 @@ are kept without giving every caller ambient access.
   admission keeps the same answer; a genuine permission fault on an ordinary
   entry returns the original refusal rather than becoming a missing stamp. A
   link to a directory keeps the platform's refusal with the baseline's raw code
-  and message, because the directory handle the resolver opened is read for `.`:
-  `EISDIR` for a readable directory and `EACCES` for one whose mode denies
-  read, since Linux opens a directory capability with `O_PATH`. The Linux
-  regressions
+  and message, because `link_target::resolve_named` returns the directory's
+  name below its open parent and the read opens that name: a readable
+  directory, including one whose mode allows reading but denies search, fails
+  on the read with `EISDIR`, while one whose mode denies read fails the open
+  with `EACCES`. Linux opens a directory capability with `O_PATH`, which needs
+  only search permission on the parent, so the target still resolves to a name
+  below its parent for an unreadable directory. Opening `.` through the
+  directory handle instead would need search permission and report `EACCES`
+  where the baseline reports `EISDIR`. The Linux regressions
   `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal`,
+  `an_outward_stamp_link_to_a_non_searchable_directory_matches_the_baseline_refusal`,
   `an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
-  (which proves the process lacks read access before comparing) and
+  (each proving the process's permission mode is enforced before comparing) and
   `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` compare
   the read error, `Admission::Unreadable` text and gate refusal with
   `std::fs::read_to_string`. The Unix regression

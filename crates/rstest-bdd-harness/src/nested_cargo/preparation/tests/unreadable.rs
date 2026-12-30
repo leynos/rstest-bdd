@@ -85,13 +85,15 @@ fn cargo_test_prepares_again_behind_an_unreadable_stamp() {
     assert_eq!(runs_after, runs, "the recovered stamp must be honoured");
 }
 
-/// An outward stamp link to a directory keeps its baseline diagnostic.
+/// An outward stamp link to a non-searchable directory keeps its diagnostic.
 ///
-/// `std::fs::read_to_string` reports the operating system's refusal to read a
-/// directory as a file. The capability reads the directory through the handle
-/// the resolver opened, so the public `Admission::Unreadable` text and the
-/// gate's refusal must carry the same platform message as the baseline for an
-/// unreadable directory, not the `EISDIR` a readable one gives.
+/// `std::fs::read_to_string` opens a readable directory for reading and fails
+/// on the read with `EISDIR`. Reading a directory capability's `.` would need
+/// search permission and report `EACCES` for a directory whose mode allows
+/// reading but denies search. The link is resolved to the directory's name
+/// below its parent so the open matches the baseline, and the public
+/// `Admission::Unreadable` text and the gate refusal carry the baseline's
+/// message.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::io::Result<()> {
@@ -105,8 +107,8 @@ fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::
     fs::create_dir(&target)?;
     let stamp = stamp_path(&preparation);
     std::os::unix::fs::symlink(&target, &stamp)?;
-    fs::set_permissions(&target, fs::Permissions::from_mode(0o000))?;
-    let privileged = fs::read_dir(&target).is_ok();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o444))?;
+    let privileged = fs::metadata(target.join("missing")).is_ok();
     let baseline = fs::read_to_string(&stamp);
     let admission = admit(&preparation, true);
     let gate = ensure_prepared_building_reported(
@@ -120,7 +122,12 @@ fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::
         return Ok(());
     }
     let baseline =
-        baseline.expect_err("the baseline must refuse to read an unreadable directory stamp");
+        baseline.expect_err("the baseline must refuse to read a readable directory stamp");
+    assert_eq!(
+        baseline.raw_os_error(),
+        Some(rustix::io::Errno::ISDIR.raw_os_error()),
+        "the baseline must report EISDIR for a readable non-searchable directory"
+    );
     let Admission::Unreadable(reported) = admission? else {
         panic!("nextest must report an unreadable directory stamp as unreadable");
     };
