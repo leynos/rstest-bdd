@@ -228,6 +228,18 @@ fn link_chain_path(root: &Path, links: usize) -> PathBuf {
     path
 }
 
+/// One chain of `link` components to compare against `std::fs`.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+struct LinkChain {
+    name: &'static str,
+    links: usize,
+    /// Each `link` component is three hops (`link -> hop -> inner -> .`)
+    /// rather than one (`link -> .`).
+    nested: bool,
+    should_succeed: bool,
+}
+
 /// Prepare a root whose `link` component is one or three symbolic links.
 #[cfg(target_os = "linux")]
 fn prepare_links(root: &Path, nested: bool) -> io::Result<()> {
@@ -244,13 +256,13 @@ fn prepare_links(root: &Path, nested: bool) -> io::Result<()> {
 
 /// Compare one capability creation outcome with the `std::fs` baseline.
 #[cfg(target_os = "linux")]
-fn assert_creation_matches_baseline(
-    root: &Path,
-    name: &str,
-    links: usize,
-    nested: bool,
-    should_succeed: bool,
-) -> io::Result<()> {
+fn assert_creation_matches_baseline(root: &Path, chain: LinkChain) -> io::Result<()> {
+    let LinkChain {
+        name,
+        links,
+        nested,
+        should_succeed,
+    } = chain;
     let baseline_root = root.join(format!("{name}-baseline"));
     let capability_root = root.join(format!("{name}-capability"));
     prepare_links(&baseline_root, nested)?;
@@ -305,9 +317,41 @@ fn creation_preserves_the_baseline_link_traversal_limit() -> io::Result<()> {
     // Canonicalize the root so no symbolic link in the host's temporary path
     // counts against either side of the comparison.
     let root = fs::canonicalize(directory.path())?;
-    assert_creation_matches_baseline(&root, "below-bound", 40, false, true)?;
-    assert_creation_matches_baseline(&root, "at-bound", 41, false, false)?;
-    assert_creation_matches_baseline(&root, "nested-below-bound", 13, true, true)?;
-    assert_creation_matches_baseline(&root, "nested-at-bound", 14, true, false)?;
+    assert_creation_matches_baseline(
+        &root,
+        LinkChain {
+            name: "below-bound",
+            links: 40,
+            nested: false,
+            should_succeed: true,
+        },
+    )?;
+    assert_creation_matches_baseline(
+        &root,
+        LinkChain {
+            name: "at-bound",
+            links: 41,
+            nested: false,
+            should_succeed: false,
+        },
+    )?;
+    assert_creation_matches_baseline(
+        &root,
+        LinkChain {
+            name: "nested-below-bound",
+            links: 13,
+            nested: true,
+            should_succeed: true,
+        },
+    )?;
+    assert_creation_matches_baseline(
+        &root,
+        LinkChain {
+            name: "nested-at-bound",
+            links: 14,
+            nested: true,
+            should_succeed: false,
+        },
+    )?;
     Ok(())
 }
