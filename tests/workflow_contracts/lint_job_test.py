@@ -29,14 +29,10 @@ _LINT = "make lint"
 _TYPECHECK = "make typecheck"
 _REAL = "lint"
 _SHIM = "lint-config-only"
-_FORBIDDEN_TARGETS = frozenset({"lint", "typecheck"})
-_HEREDOC_BLOCK = re.compile(
-    r"(?m)^(?P<open>(?:[^'\"\n]|'[^']*'|\"(?:\\.|[^\"\\])*\")*?"
-    r"(?<!<)<<-?[ \t]*(?P<q>['\"]?)(?P<name>[A-Za-z_]\w*)(?P=q)[^\n]*\n)"
-    r"(?:[^\n]*\n)*?^[ \t]*(?P=name)[ \t]*$"
-)
 _SHELL_LEXEME = re.compile(
-    r"""('(?:[^']*)'|"(?:\\.|[^"\\])*")|(?<![^\s;&|()])#[^\n]*"""
+    r"""(?P<quote>'(?:[^']*)'|"(?:\\.|[^"\\])*")"""
+    r"""|(?<![^\s;&|()<>])#[^\n]*"""
+    r"""|(?P<op>(?<!<)<<-?[ \t]*(?:'[^']*'|"[^"]*"|[^\s;&|()<>]+))"""
 )
 _FORBIDDEN_COMMAND = re.compile(
     r"(?m)(?:^|[;&|()\n])[ \t]*"
@@ -45,23 +41,38 @@ _FORBIDDEN_COMMAND = re.compile(
 )
 
 
+def _without_heredoc_bodies(script: str) -> str:
+    """Blank heredoc bodies so their text is not mistaken for commands."""
+    out: list[str] = []
+    pending: list[tuple[str, bool]] = []
+    for line in script.splitlines(keepends=True):
+        if pending:
+            delimiter, strip_tabs = pending[0]
+            content = line.rstrip("\r\n")
+            if (content.lstrip("\t") if strip_tabs else content) == delimiter:
+                pending.pop(0)
+            out.append("\n" if line.endswith("\n") else "")
+            continue
+        out.append(line)
+        for match in _SHELL_LEXEME.finditer(line):
+            if opener := match.group("op"):
+                word = opener.split("<<", 1)[1].lstrip("-\t ").strip("'\"")
+                pending.append((word, opener.startswith("<<-")))
+    return "".join(out)
+
+
+def _replace_lexeme(match: re.Match[str]) -> str:
+    """Blank comments and heredoc operators, keeping quoted commands."""
+    quote = match.group("quote")
+    if quote is None:
+        return ""
+    return quote[1:-1] if quote[1:-1] in {"make", "lint", "typecheck"} else "_"
+
+
 def _direct_make_commands(script: str) -> list[str]:
     """Return forbidden ``make`` commands starting a command in *script*."""
-    text = script.replace("\\\r\n", "").replace("\\\n", "")
-    text = _SHELL_LEXEME.sub(lambda m: m.group(1) or "", text)
-    text = _HEREDOC_BLOCK.sub(lambda m: m.group("open"), text)
-    text = _SHELL_LEXEME.sub(
-        lambda m: (
-            (
-                m.group(1)[1:-1]
-                if m.group(1)[1:-1] in {"make", *_FORBIDDEN_TARGETS}
-                else "_"
-            )
-            if m.group(1)
-            else ""
-        ),
-        text,
-    )
+    text = _without_heredoc_bodies(script).replace("\\\r\n", "").replace("\\\n", "")
+    text = _SHELL_LEXEME.sub(_replace_lexeme, text)
     return [f"make {target}" for target in _FORBIDDEN_COMMAND.findall(text)]
 
 
@@ -178,21 +189,10 @@ def test_the_job_and_its_shim_split_on_the_classifier() -> None:
     assert shim["needs"] == "changes", "the shim must wait for the classifier"
 
 
-#: The cache families the job owns: the restore step's id, the step names, and
-#: the environment variable holding the key both steps must share.
+#: The cache families: restore step id, label, and key environment variable.
 _CACHES = (
-    (
-        "cargo-registry",
-        "Restore Cargo registry",
-        "Save Cargo registry",
-        "LINT_CARGO_CACHE_KEY",
-    ),
-    (
-        "whitaker-suite",
-        "Restore Whitaker suite",
-        "Save Whitaker suite",
-        "LINT_WHITAKER_CACHE_KEY",
-    ),
+    ("cargo-registry", "Cargo registry", "LINT_CARGO_CACHE_KEY"),
+    ("whitaker-suite", "Whitaker suite", "LINT_WHITAKER_CACHE_KEY"),
 )
 
 
@@ -211,7 +211,8 @@ def _key(step: dict[str, typ.Any]) -> str:
 def test_each_cache_is_restored_on_every_run_and_before_its_consumer() -> None:
     """Restore both caches unconditionally, ahead of the steps that use them."""
     names = [str(s.get("name")) for s in _steps(_job("ci.yml", _REAL))]
-    for cache_id, restore_name, _save_name, key_name in _CACHES:
+    for cache_id, label, key_name in _CACHES:
+        restore_name = f"Restore {label}"
         restore = _named(_REAL, restore_name)
         assert _key(restore) == f"${{{{ env.{key_name} }}}}", (
             f"{restore_name} must read its own {key_name}: {_key(restore)}"
@@ -268,7 +269,8 @@ def test_a_disjunctive_save_guard_is_refused() -> None:
 
 def test_each_cache_is_saved_only_by_trunk_and_only_after_a_miss() -> None:
     """Let a push to main write each key once, and a pull request write nothing."""
-    for cache_id, restore_name, save_name, key_name in _CACHES:
+    for cache_id, label, key_name in _CACHES:
+        restore_name, save_name = f"Restore {label}", f"Save {label}"
         restore = _named(_REAL, restore_name)
         save = _named(_REAL, save_name)
         expected = f"${{{{ env.{key_name} }}}}"
@@ -382,13 +384,7 @@ def test_paid_job_command_matcher_handles_shell_heredocs() -> None:
     """Heredoc bodies and comments never hide or invent forbidden targets."""
     repeated = "cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF"
     comment = "# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF"
-    assert _direct_make_commands(repeated) == [_LINT], "repeated heredocs hid lint"
-    assert _direct_make_commands(comment) == [_TYPECHECK], (
-        "comment opener hid typecheck"
-    )
-    assert not _direct_make_commands("cat <<'EOF'\nmake lint\nEOF"), (
-        "body is not a command"
-    )
-    assert not _direct_make_commands('"echo" make lint'), (
-        "quoted executable is not make"
-    )
+    for script, expected in ((repeated, [_LINT]), (comment, [_TYPECHECK])):
+        assert _direct_make_commands(script) == expected, script
+    assert not _direct_make_commands("cat <<'EOF'\nmake lint\nEOF"), "body"
+    assert not _direct_make_commands('"echo" make lint'), "quoted echo"
