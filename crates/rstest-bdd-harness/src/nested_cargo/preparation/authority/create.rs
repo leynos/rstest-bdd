@@ -209,12 +209,11 @@ impl Creation {
         if over_bound {
             return Err(exists_error());
         }
-        let target = match self.directory.read_link_contents(component) {
-            Ok(target) => target,
-            // `mkdir` never reads the final link, so a link whose text cannot
-            // be read is still the baseline's `AlreadyExists`, not the read
-            // error the baseline never asks for.
-            Err(_) => return Err(exists_error()),
+        // `mkdir` never reads the final link, so a link whose text cannot be
+        // read is still the baseline's `AlreadyExists`, not the read error the
+        // baseline never asks for.
+        let Ok(target) = self.directory.read_link_contents(component) else {
+            return Err(exists_error());
         };
         match link_target::resolve_counting(&self.directory, &target, &mut self.traversals) {
             Ok(Target::Directory(directory)) => {
