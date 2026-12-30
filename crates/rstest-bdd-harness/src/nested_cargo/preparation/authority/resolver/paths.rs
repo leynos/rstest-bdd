@@ -145,6 +145,38 @@ pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
     io::Error::other("too many levels of symbolic links")
 }
 
+/// The error reading a directory in place of a stamp file reports.
+///
+/// `std::fs::read_to_string` reports the operating system's refusal to read a
+/// directory as a file: `EISDIR` (`raw_os_error() == Some(21)` on Linux) on
+/// Unix. On Windows the baseline opens the directory without
+/// `FILE_FLAG_BACKUP_SEMANTICS`, which `CreateFileW` refuses with
+/// `ERROR_ACCESS_DENIED`. Reading through a capability does not reach that
+/// kernel refusal for an outward stamp link: the link is resolved from the
+/// opened directory handle by `preparation::link_target`, which learns the
+/// target is a directory. The refusal is therefore built here with the
+/// platform code and message callers inspect. Other targets use the stable
+/// `IsADirectory` kind.
+#[cfg(unix)]
+pub(in crate::nested_cargo::preparation) fn is_a_directory() -> io::Error {
+    rustix::io::Errno::ISDIR.into()
+}
+
+/// See the Unix definition.
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) fn is_a_directory() -> io::Error {
+    i32::try_from(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED).map_or_else(
+        |_| io::Error::from(io::ErrorKind::IsADirectory),
+        io::Error::from_raw_os_error,
+    )
+}
+
+/// See the Unix definition.
+#[cfg(not(any(unix, windows)))]
+pub(in crate::nested_cargo::preparation) fn is_a_directory() -> io::Error {
+    io::Error::from(io::ErrorKind::IsADirectory)
+}
+
 /// The error creating a path that already has a non-directory entry reports.
 ///
 /// `std::fs::create_dir_all` reports the operating system's `EEXIST` from

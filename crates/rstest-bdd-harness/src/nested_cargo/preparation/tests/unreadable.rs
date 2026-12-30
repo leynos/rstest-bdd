@@ -85,6 +85,51 @@ fn cargo_test_prepares_again_behind_an_unreadable_stamp() {
     assert_eq!(runs_after, runs, "the recovered stamp must be honoured");
 }
 
+/// An outward stamp link to a directory keeps its baseline diagnostic.
+///
+/// `std::fs::read_to_string` reports the operating system's refusal to read a
+/// directory as a file. The capability resolves the outward link itself, so
+/// the public `Admission::Unreadable` text and the gate's refusal must carry
+/// the same platform message as the baseline rather than a synthetic one.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::io::Result<()> {
+    use crate::nested_cargo::{Admission, admit};
+
+    let (_directory, preparation, _environment) = scratch_preparation()?;
+    let shared = tempfile::tempdir()?;
+    let target = shared.path().join("stamp");
+    fs::create_dir(&target)?;
+    let stamp = stamp_path(&preparation);
+    std::os::unix::fs::symlink(&target, &stamp)?;
+
+    let baseline = fs::read_to_string(&stamp)
+        .expect_err("the baseline must refuse to read a directory as a stamp");
+    let Admission::Unreadable(reported) = admit(&preparation, true)? else {
+        panic!("nextest must report a directory stamp as unreadable");
+    };
+    assert_eq!(
+        reported.error,
+        baseline.to_string(),
+        "the admission answer must carry the baseline's diagnostic text"
+    );
+
+    let gate = ensure_prepared_building(&preparation, true, || {
+        panic!("an unreadable stamp under nextest must not prepare")
+    })
+    .expect_err("an unreadable stamp must refuse the gate");
+    let message = gate.to_string();
+    assert!(
+        message.contains("exists but cannot be read"),
+        "the gate refusal must still name the unreadable stamp: {message}"
+    );
+    assert!(
+        message.contains(&baseline.to_string()),
+        "the gate refusal must carry the baseline's diagnostic text: {message}"
+    );
+    Ok(())
+}
+
 #[test]
 fn prepare_now_replaces_an_unreadable_stamp_and_leaves_a_reusable_one() {
     // `prepare_now` is the unconditional entry point the `make

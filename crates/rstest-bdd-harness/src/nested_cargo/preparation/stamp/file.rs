@@ -167,9 +167,14 @@ fn read_outward_stamp(directory: &Dir, name: &OsStr, refusal: io::Error) -> io::
 }
 
 /// Read the file or directory a link target below `directory` names.
+///
+/// A directory target reports the platform's directory-read refusal rather
+/// than a synthetic `IsADirectory`, because the capability never reaches the
+/// kernel's own refusal for this path and callers see the baseline's raw code
+/// and message through `Admission::Unreadable` and the gate diagnostic.
 fn read_link_target(directory: &Dir, target: &Path) -> io::Result<StampFile> {
     match link_target::resolve(directory, target)? {
-        Target::Directory(_) => Err(io::Error::from(io::ErrorKind::IsADirectory)),
+        Target::Directory(_) => Err(authority::is_a_directory()),
         Target::Entry { parent, name } => parent.read_to_string(&name).map(StampFile::Read),
     }
 }

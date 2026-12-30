@@ -68,7 +68,10 @@ are kept without giving every caller ambient access.
   obtains the target text through that handle and resolves it with
   `preparation::link_target`; a directory renamed and replaced after opening
   cannot substitute another tree's stamp. An entry that is not a link keeps its
-  original permission refusal.
+  original permission refusal, and a link whose target is a directory reports
+  the platform's directory-read refusal (`authority::is_a_directory`: `EISDIR`
+  on Unix, `ERROR_ACCESS_DENIED` on Windows) so `Admission::Unreadable` and the
+  gate diagnostic keep the baseline text.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
   so the recorded names and the existing tests are unchanged. The profile
@@ -212,10 +215,16 @@ are kept without giving every caller ambient access.
   directory renamed and replaced after opening cannot substitute another tree's
   stamp. The previous `std::fs::read_to_string` followed such a link, and
   admission keeps the same answer; a genuine permission fault on an ordinary
-  entry returns the original refusal rather than becoming a missing stamp. The
-  Unix regression `an_outward_stamp_link_is_resolved_from_the_opened_directory`
-  moves and replaces the preparation directory after opening its handle and
-  checks the listed stamp is the one read.
+  entry returns the original refusal rather than becoming a missing stamp. A
+  link to a directory keeps the platform's directory-read refusal with the
+  baseline's raw code and message; the Linux regressions
+  `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal` and
+  `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` compare
+  the read error, `Admission::Unreadable` text and gate refusal with
+  `std::fs::read_to_string`. The Unix regression
+  `an_outward_stamp_link_is_resolved_from_the_opened_directory` moves and
+  replaces the preparation directory after opening its handle and checks the
+  listed stamp is the one read.
   `creation_follows_a_relative_link_from_the_opened_directory` and
   `creation_ascends_from_the_opened_directory` pin the same binding for
   stamp-directory creation. The Linux regression

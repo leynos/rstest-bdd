@@ -278,3 +278,45 @@ fn an_unreadable_stamp_is_reported_rather_than_treated_as_absent() {
         "a loop is not an absence: {error}"
     );
 }
+
+/// An outward stamp link to a directory refuses as `std::fs` does.
+///
+/// The capability read resolves the outward link itself and learns the target
+/// is a directory without asking the kernel to read one, so the refusal is
+/// built from the platform's own code. `std::fs::read_to_string` reports
+/// `EISDIR` (raw code 21 on Linux); a synthetic `IsADirectory` would drop the
+/// code and change the message `Admission::Unreadable` and the gate diagnostic
+/// render.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal() -> std::io::Result<()> {
+    let preparation = tempfile::tempdir()?;
+    let shared = tempfile::tempdir()?;
+    let target = shared.path().join("stamp");
+    std::fs::create_dir(&target)?;
+    let link = preparation.path().join(".unit.rstest-bdd-prepared");
+    std::os::unix::fs::symlink(&target, &link)?;
+
+    let baseline = std::fs::read_to_string(&link)
+        .expect_err("the baseline must refuse to read a directory as a stamp");
+    let Err(error) = matching_stamp(&link, &fingerprint_of("version: 2\n")) else {
+        panic!("a directory stamp must be reported as a read failure");
+    };
+
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "the refusal must keep the baseline's kind: {error}"
+    );
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "the refusal must keep the baseline's raw code: {error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        baseline.to_string(),
+        "the refusal must carry the baseline's message: {error}"
+    );
+    Ok(())
+}

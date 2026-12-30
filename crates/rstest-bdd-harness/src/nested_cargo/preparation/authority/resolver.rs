@@ -23,6 +23,7 @@ mod paths;
 use paths::verbatim_spelling;
 pub(in crate::nested_cargo::preparation) use paths::{
     exists_error,
+    is_a_directory,
     loop_error,
     not_a_directory,
     requires_directory,

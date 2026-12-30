@@ -593,6 +593,18 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       creation walk uses, and `create_dir_all_matches_baseline_refusals_for_non_directories`
       gained the intermediate link-target cases `file/` and `file/.`, comparing
       kind, raw code and message with `std::fs::create_dir_all`.
+- [x] 2026-12-30: round-24 assessment (`rstest-bdd-946-plan-24`) found one
+      remaining error-compatibility defect: an outward stamp link that names a
+      directory was refused by `stamp/file.rs` with a synthetic
+      `io::ErrorKind::IsADirectory` carrying no raw code, while the baseline
+      `std::fs::read_to_string` reports the platform's `EISDIR` (raw code 21 on
+      Linux), and the difference changed the `Admission::Unreadable` text and
+      the gate diagnostic. `stamp/file.rs` now returns
+      `authority::is_a_directory`, and the Linux regressions
+      `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal` and
+      `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`
+      compare the read error, admission text and gate refusal with
+      `std::fs::read_to_string`.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

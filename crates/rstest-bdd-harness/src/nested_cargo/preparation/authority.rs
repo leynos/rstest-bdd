@@ -44,6 +44,7 @@ pub(super) use resolver::{
     canonical_path,
     canonical_path_counting,
     exists_error,
+    is_a_directory,
     loop_error,
     not_a_directory,
     requires_directory,
