@@ -605,6 +605,19 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`
       compare the read error, admission text and gate refusal with
       `std::fs::read_to_string`.
+- [x] 2026-12-30: round-25 assessment (`rstest-bdd-946-plan-25`) found one
+      remaining compatibility defect: returning `is_a_directory` whenever the
+      resolved target was a directory ignored the permission refusal. Linux
+      opens a directory capability with `O_PATH`, which needs only search
+      permission on the parent, so an unreadable directory resolved to a handle
+      and reported `EISDIR` where `std::fs::read_to_string` reports `EACCES`.
+      `read_link_target` now reads `.` through the directory handle the
+      resolver opened, so the operating-system refusal matches the baseline;
+      the Linux regressions
+      `an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
+      and `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`
+      cover an unreadable target whose mode is verified to deny read, and
+      `authority::is_a_directory` was removed.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

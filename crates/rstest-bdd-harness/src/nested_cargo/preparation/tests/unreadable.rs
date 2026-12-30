@@ -88,13 +88,16 @@ fn cargo_test_prepares_again_behind_an_unreadable_stamp() {
 /// An outward stamp link to a directory keeps its baseline diagnostic.
 ///
 /// `std::fs::read_to_string` reports the operating system's refusal to read a
-/// directory as a file. The capability resolves the outward link itself, so
-/// the public `Admission::Unreadable` text and the gate's refusal must carry
-/// the same platform message as the baseline rather than a synthetic one.
+/// directory as a file. The capability reads the directory through the handle
+/// the resolver opened, so the public `Admission::Unreadable` text and the
+/// gate's refusal must carry the same platform message as the baseline for an
+/// unreadable directory, not the `EISDIR` a readable one gives.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::io::Result<()> {
-    use crate::nested_cargo::{Admission, admit};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use crate::nested_cargo::{Admission, Instruments, admit, ensure_prepared_building_reported};
 
     let (_directory, preparation, _environment) = scratch_preparation()?;
     let shared = tempfile::tempdir()?;
@@ -102,11 +105,24 @@ fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::
     fs::create_dir(&target)?;
     let stamp = stamp_path(&preparation);
     std::os::unix::fs::symlink(&target, &stamp)?;
-
-    let baseline = fs::read_to_string(&stamp)
-        .expect_err("the baseline must refuse to read a directory as a stamp");
-    let Admission::Unreadable(reported) = admit(&preparation, true)? else {
-        panic!("nextest must report a directory stamp as unreadable");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o000))?;
+    let privileged = fs::read_dir(&target).is_ok();
+    let baseline = fs::read_to_string(&stamp);
+    let admission = admit(&preparation, true);
+    let gate = ensure_prepared_building_reported(
+        &preparation,
+        true,
+        Instruments::new(|| Ok("rustc 1.0\n".to_owned()), |_: &str| {}),
+        || panic!("an unreadable stamp under nextest must not prepare"),
+    );
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
+    if privileged {
+        return Ok(());
+    }
+    let baseline =
+        baseline.expect_err("the baseline must refuse to read an unreadable directory stamp");
+    let Admission::Unreadable(reported) = admission? else {
+        panic!("nextest must report an unreadable directory stamp as unreadable");
     };
     assert_eq!(
         reported.error,
@@ -114,10 +130,7 @@ fn an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic() -> std::
         "the admission answer must carry the baseline's diagnostic text"
     );
 
-    let gate = ensure_prepared_building(&preparation, true, || {
-        panic!("an unreadable stamp under nextest must not prepare")
-    })
-    .expect_err("an unreadable stamp must refuse the gate");
+    let gate = gate.expect_err("an unreadable stamp must refuse the gate");
     let message = gate.to_string();
     assert!(
         message.contains("exists but cannot be read"),

@@ -168,13 +168,15 @@ fn read_outward_stamp(directory: &Dir, name: &OsStr, refusal: io::Error) -> io::
 
 /// Read the file or directory a link target below `directory` names.
 ///
-/// A directory target reports the platform's directory-read refusal rather
-/// than a synthetic `IsADirectory`, because the capability never reaches the
-/// kernel's own refusal for this path and callers see the baseline's raw code
-/// and message through `Admission::Unreadable` and the gate diagnostic.
+/// A directory target is read through the handle the resolver opened for it, so
+/// the operating system answers exactly as it answered `std::fs::read_to_string`:
+/// an unreadable directory is `EACCES`, and a readable one fails on the read
+/// with `EISDIR` on Unix (Windows refuses the open itself). Building the error
+/// instead would miss the permission refusal, because a directory capability
+/// on Linux opens with `O_PATH`, which needs only search permission.
 fn read_link_target(directory: &Dir, target: &Path) -> io::Result<StampFile> {
     match link_target::resolve(directory, target)? {
-        Target::Directory(_) => Err(authority::is_a_directory()),
+        Target::Directory(directory) => directory.read_to_string(".").map(StampFile::Read),
         Target::Entry { parent, name } => parent.read_to_string(&name).map(StampFile::Read),
     }
 }

@@ -68,10 +68,11 @@ are kept without giving every caller ambient access.
   obtains the target text through that handle and resolves it with
   `preparation::link_target`; a directory renamed and replaced after opening
   cannot substitute another tree's stamp. An entry that is not a link keeps its
-  original permission refusal, and a link whose target is a directory reports
-  the platform's directory-read refusal (`authority::is_a_directory`: `EISDIR`
-  on Unix, `ERROR_ACCESS_DENIED` on Windows) so `Admission::Unreadable` and the
-  gate diagnostic keep the baseline text.
+  original permission refusal, and a link whose target is a directory is read
+  through the handle the resolver opened, so the operating system gives the
+  same refusal as `std::fs::read_to_string` (`EACCES` for an unreadable
+  directory, `EISDIR` for a readable one on Unix) rather than a synthetic
+  error, keeping the `Admission::Unreadable` text and gate diagnostic unchanged.
 - Discovery opens one capability per artefact profile and descends with
   `Dir::open_dir` on each entry. `Layout` keeps the logical paths it records,
   so the recorded names and the existing tests are unchanged. The profile
@@ -216,9 +217,14 @@ are kept without giving every caller ambient access.
   stamp. The previous `std::fs::read_to_string` followed such a link, and
   admission keeps the same answer; a genuine permission fault on an ordinary
   entry returns the original refusal rather than becoming a missing stamp. A
-  link to a directory keeps the platform's directory-read refusal with the
-  baseline's raw code and message; the Linux regressions
-  `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal` and
+  link to a directory keeps the platform's refusal with the baseline's raw code
+  and message, because the directory handle the resolver opened is read for `.`:
+  `EISDIR` for a readable directory and `EACCES` for one whose mode denies
+  read, since Linux opens a directory capability with `O_PATH`. The Linux
+  regressions
+  `an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal`,
+  `an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
+  (which proves the process lacks read access before comparing) and
   `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic` compare
   the read error, `Admission::Unreadable` text and gate refusal with
   `std::fs::read_to_string`. The Unix regression

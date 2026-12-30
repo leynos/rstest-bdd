@@ -3646,17 +3646,19 @@ non-directory with further components, as pinned by the Linux regressions
 `create_dir_all_refuses_a_dangling_link_as_the_baseline` and
 `create_dir_all_matches_baseline_refusals_for_non_directories`. The stamp read
 resolves an outward link the same way from the opened stamp-directory handle; a
-link whose target is a directory reports the platform's directory-read refusal
-(`authority::is_a_directory`, `EISDIR` on Unix) rather than a synthetic one,
-pinned against `std::fs::read_to_string` by the Linux regressions
-`an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal` and
-`an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`. Renaming
-and replacing the logical directory after opening therefore cannot redirect
-creation or substitute another tree's stamp. New filesystem work in this module
-follows the same rule rather than opening an ambient path directly. The
-compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
-the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
-path is a file or a directory through `authority::is_dir` and
+link whose target is a directory is read through the handle the resolver
+opened, so the operating system reports `EISDIR` for a readable directory and
+`EACCES` for one whose mode denies read rather than a synthetic error, pinned
+against `std::fs::read_to_string` by the Linux regressions
+`an_outward_stamp_link_to_a_directory_matches_the_baseline_refusal`,
+`an_outward_stamp_link_to_an_unreadable_directory_matches_the_baseline_refusal`
+and `an_outward_stamp_link_to_a_directory_keeps_the_baseline_diagnostic`.
+Renaming and replacing the logical directory after opening therefore cannot
+redirect creation or substitute another tree's stamp. New filesystem work in
+this module follows the same rule rather than opening an ambient path directly.
+The compiler probe in `preparation/toolchain.rs` and its `selection.rs` child,
+and the working-directory check in `preparation/lifecycle/staged.rs`, ask
+whether a path is a file or a directory through `authority::is_dir` and
 `authority::is_file`; both are discovery of the compiler or the directory the
 child will run in, not access to a prepared tree.
 
