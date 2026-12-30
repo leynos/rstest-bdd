@@ -27,9 +27,9 @@ fn load_error(contents: &str) -> Result<String, String> {
 
 #[test]
 fn rejects_an_oversized_row_in_a_later_block() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let path = camino::Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../rstest-bdd/tests/features/macros/outline_malformed_later_block.feature");
-    let Err(tokens) = parse_and_load_feature(&path) else {
+    let Err(tokens) = parse_and_load_feature(path.as_std_path()) else {
         panic!("the oversized later-block row should be rejected");
     };
     let message = tokens.to_string();
@@ -97,6 +97,64 @@ fn reports_a_short_row_after_a_blank_or_comment_line(#[case] source: &str) -> Re
     assert!(
         message.contains("Malformed Examples table at line 5: row 2 has 1 columns, expected 2"),
         "the fallback should substantiate the row after a blank or comment line: {message}",
+    );
+    Ok(())
+}
+
+#[test]
+fn docstring_body_line_with_inline_quotes_keeps_the_parser_error() -> Result<(), String> {
+    // The parser accepts the closing fence only when it ends the line, so
+    // `x = """y"""` is DocString content, not an early close: the Examples-like
+    // rows that follow stay hidden and the unrelated error surfaces.
+    let message = load_error(concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <a>\n",
+        "      \"\"\"\n",
+        "      x = \"\"\"y\"\"\"\n",
+        "      Examples:\n",
+        "      | a | b |\n",
+        "      | 1 |\n",
+        "      \"\"\"\n",
+        "    And another step\n",
+        "      \"\"\"\n",
+        "      unclosed\n",
+    ))?;
+    assert!(
+        message.contains("failed to parse feature file")
+            && !message.contains("Malformed Examples table"),
+        "the inline fence must not close the DocString early: {message}",
+    );
+    Ok(())
+}
+
+#[test]
+fn docstring_content_comment_before_fence_keeps_the_parser_error() -> Result<(), String> {
+    // A valid Examples block precedes the DocString. Inside it, `body # """`
+    // is consumed as content by the parser's `nl()` rule, so the following
+    // Examples-shaped rows stay hidden and the real parse error surfaces.
+    let message = load_error(concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <x>\n",
+        "    Examples: first\n",
+        "      | x |\n",
+        "      | 1 |\n",
+        "    And another step\n",
+        "      \"\"\"\n",
+        "      body # \"\"\"\n",
+        "      Examples:\n",
+        "      | a | b |\n",
+        "      | 1 |\n",
+        "      \"\"\"\n",
+        "    And a third step\n",
+        "      \"\"\"\n",
+        "      unclosed\n",
+    ))?;
+    assert!(
+        message.contains("failed to parse feature file")
+            && !message.contains("Malformed Examples table"),
+        "a comment-bearing body line must not close the DocString: {message}",
     );
     Ok(())
 }

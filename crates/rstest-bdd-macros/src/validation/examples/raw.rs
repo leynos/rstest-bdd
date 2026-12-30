@@ -224,8 +224,11 @@ fn malformed_table_error(
     expected: usize,
 ) -> TokenStream {
     let message = format!(
-        "Malformed Examples table at line {table_line}: row {local_row} \
-         has {actual} columns, expected {expected}"
+        concat!(
+            "Malformed Examples table at line {}: row {} ",
+            "has {} columns, expected {}",
+        ),
+        table_line, local_row, actual, expected,
     );
     error_to_tokens(&syn::Error::new(proc_macro2::Span::call_site(), message))
 }

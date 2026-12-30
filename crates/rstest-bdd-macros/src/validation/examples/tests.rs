@@ -18,12 +18,13 @@ fn text_error(source: &str) -> String {
     }
 }
 
-fn span_error(source: &str) -> String {
-    let feature = Feature::parse(source, GherkinEnv::default())
-        .expect("fixture must parse so the span validator is exercised");
+fn span_error(source: &str) -> Result<String, String> {
+    let feature = Feature::parse(source, GherkinEnv::default()).map_err(|error| {
+        format!("fixture must parse so the span validator is exercised: {error}")
+    })?;
     match validate_example_table_spans(source, &feature) {
-        Ok(()) => panic!("expected span validation to fail"),
-        Err(tokens) => tokens.to_string(),
+        Ok(()) => Err("expected span validation to fail".to_owned()),
+        Err(tokens) => Ok(tokens.to_string()),
     }
 }
 
@@ -34,9 +35,10 @@ fn assert_contains(message: &str, expected_error: &str) {
     );
 }
 
-fn assert_span_error(source: &str, expected_error: &str) {
-    let message = span_error(source);
+fn assert_span_error(source: &str, expected_error: &str) -> Result<(), String> {
+    let message = span_error(source)?;
     assert_contains(&message, expected_error);
+    Ok(())
 }
 
 #[rstest]
@@ -200,7 +202,7 @@ fn reports_raw_table_width_mismatch(#[case] source: &str, #[case] expected_error
 }
 
 #[test]
-fn span_validation_catches_a_row_the_parser_truncated() {
+fn span_validation_catches_a_row_the_parser_truncated() -> Result<(), String> {
     let source = concat!(
         "Feature: f\n",
         "  Scenario Outline: s\n",
@@ -225,11 +227,11 @@ fn span_validation_catches_a_row_the_parser_truncated() {
     assert_span_error(
         source,
         "Malformed Examples table at line 5: row 2 has 3 columns, expected 2",
-    );
+    )
 }
 
 #[test]
-fn span_validation_handles_later_blocks_and_rules() {
+fn span_validation_handles_later_blocks_and_rules() -> Result<(), String> {
     let source = concat!(
         "Feature: f\n",
         "  Rule: r\n",
@@ -246,7 +248,7 @@ fn span_validation_handles_later_blocks_and_rules() {
     assert_span_error(
         source,
         "Malformed Examples table at line 9: row 3 has 3 columns, expected 2",
-    );
+    )
 }
 
 #[test]

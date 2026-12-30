@@ -72,6 +72,23 @@ fn case_count(sig: &syn::Signature) -> usize {
         .count()
 }
 
+/// Names of parameters carrying a `#[case]` marker, in signature order.
+fn case_params(sig: &syn::Signature) -> Vec<String> {
+    sig.inputs
+        .iter()
+        .filter_map(|arg| {
+            let syn::FnArg::Typed(pat_ty) = arg else {
+                return None;
+            };
+            let has_case = pat_ty.attrs.iter().any(|attr| attr.path().is_ident("case"));
+            let syn::Pat::Ident(ident) = &*pat_ty.pat else {
+                return None;
+            };
+            has_case.then(|| ident.ident.to_string())
+        })
+        .collect()
+}
+
 #[test]
 fn an_empty_table_requires_no_parameters() {
     let mut sig: syn::Signature = syn::parse_quote!(fn empty_examples());
@@ -247,8 +264,13 @@ fn leaves_fixture_parameters_unmarked() {
         .expect("fixture parameters should not fail validation");
 
     assert_eq!(
+        case_params(&sig),
+        vec!["count".to_owned()],
+        "only the header-bound parameter is a case",
+    );
+    assert_eq!(
         case_count(&sig),
         1,
-        "only the header-bound parameter is a case"
+        "exactly one parameter must carry the case marker"
     );
 }

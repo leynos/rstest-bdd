@@ -4,12 +4,15 @@
 
 IN PROGRESS. The implementation is on
 `issue-1012-support-block-local-headers-in-scenario-outline-examples`; the
-draft PR is <https://github.com/leynos/rstest-bdd/pull/1110>. The second
+draft PR is <https://github.com/leynos/rstest-bdd/pull/1110>[^1]. The second
 assessment's diagnostics and raw-validation repairs are implemented, and the
 CodeScene advisory findings in the changed Rust files are cleared. Local
 formatting, lint, typecheck, Markdown, Mermaid, macro-library, and block-header
-behavioural gates pass; the new Tokio compile-fail snapshot and the final
-commit, push, follow-up assessment, review, and merge remain.
+behavioural gates pass, and the new Tokio compile-fail snapshot is verified
+(the revision note below records the evidence). The follow-up assessment's
+fourth reply reports no remaining in-scope defect. The branch has since been
+rebased onto current `main` inside the `#1141` branch and carries the
+follow-up review repairs; push, the next review, and merge remain.
 
 ## Date
 
@@ -31,10 +34,10 @@ block and retain a later block with reordered headers.
 
 ## Context and orientation
 
-The issue is <https://github.com/leynos/rstest-bdd/issues/1012>. The branch is
-based on `main` at `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` and implements
-the accepted Coding Plan posted as
-<https://github.com/leynos/rstest-bdd/issues/1012#issuecomment-7527106530>.
+The issue is <https://github.com/leynos/rstest-bdd/issues/1012>[^2]. The
+branch was based on `main` at `9eceb8d0eab2f3eeec61e883a313c6a0597858f1` and
+implements the accepted Coding Plan posted as
+<https://github.com/leynos/rstest-bdd/issues/1012#issuecomment-7527106530>[^3].
 
 Relevant code paths:
 
@@ -430,3 +433,8 @@ leg was stopped by the two-hour background command limit during
 skipped); the same leg passed fully (1207 passed, 11 skipped) on the unchanged
 code tree of parent commit `5af13280c`. Pending: commit, push, follow-up
 assessment, review, merge.
+
+[^1]: Draft pull request: <https://github.com/leynos/rstest-bdd/pull/1110>.
+[^2]: Issue: <https://github.com/leynos/rstest-bdd/issues/1012>.
+[^3]: Accepted Coding Plan:
+    <https://github.com/leynos/rstest-bdd/issues/1012#issuecomment-7527106530>.

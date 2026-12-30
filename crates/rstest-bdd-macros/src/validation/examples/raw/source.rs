@@ -133,6 +133,22 @@ impl DocStringFence {
             Self::Backticks => "```",
         }
     }
+
+    /// Whether `line` is a closing fence that the parser would accept.
+    ///
+    /// Mirrors the `gherkin` grammar's `nl_eof`: after the fence token the
+    /// rest of the line may be spaces or tabs, optionally followed by a
+    /// `#` comment to the end of the line, or the line terminator itself. A
+    /// token followed by other text (`x = """y"""`, `"""y"""z`) is content to
+    /// the parser, not a closing fence.
+    fn closes(self, line: &str) -> bool {
+        let token = self.token();
+        let Some(rest) = line.strip_prefix(token) else {
+            return false;
+        };
+        let rest = rest.trim_start_matches([' ', '\t']);
+        rest.is_empty() || rest.starts_with('#')
+    }
 }
 
 /// Raw feature lines together with their closed-`DocString` visibility.
@@ -213,6 +229,14 @@ fn lines_outside_closed_docstrings(lines: &[LineText<'_>]) -> Vec<bool> {
 }
 
 /// Find the closing line of a `DocString` that opens at `open_index`.
+///
+/// `open_index` is a line whose first non-indented token is the fence. When
+/// that opening line also carries the closing fence after the token (with
+/// only spaces or tabs after it), the `DocString` opens and closes on the same
+/// line. Otherwise the first later line whose first non-indented token is the
+/// closing fence and which ends at the token closes it. Lines beginning with a
+/// `#` comment never close a `DocString`, matching the parser, whose `nl()`
+/// rule consumes a trailing comment into the `DocString` body.
 fn find_docstring_close(
     lines: &[LineText<'_>],
     open_index: usize,
@@ -221,7 +245,7 @@ fn find_docstring_close(
     let token = fence.token();
     let opening_line = lines.get(open_index)?;
     let after_open = opening_line.as_str().strip_prefix(token)?;
-    if after_open.contains(token) {
+    if fence.closes(after_open) {
         return Some(open_index);
     }
     lines
@@ -229,6 +253,6 @@ fn find_docstring_close(
         .enumerate()
         .skip(open_index.saturating_add(1))
         .find_map(|(offset, line)| {
-            (!line.as_str().starts_with('#') && line.as_str().contains(token)).then_some(offset)
+            (!line.as_str().starts_with('#') && fence.closes(line.as_str())).then_some(offset)
         })
 }

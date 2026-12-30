@@ -5,11 +5,11 @@
 //! an environment marker makes the scenario steps assert that exact row.
 
 use std::{
-    path::PathBuf,
     process::{Command, Output},
     time::Duration,
 };
 
+use camino::Utf8PathBuf;
 use rstest_bdd_harness::nested_cargo;
 
 /// Environment variable carrying the stock pair one child case must observe.
@@ -19,16 +19,22 @@ pub(crate) const EXPECTED_PAIR_ENV: &str = "RSTEST_BDD_EXPECTED_STOCK_PAIR";
 const CHILD_RUN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Path to this integration-test binary.
-fn test_binary() -> PathBuf {
+///
+/// A non-UTF-8 path on the host is the caller's platform detail, so the UTF-8
+/// view is taken once here and the raw `Path` boundary is left to `Command`.
+fn test_binary() -> Utf8PathBuf {
     let Ok(path) = std::env::current_exe() else {
         panic!("the test binary path should be available");
     };
-    path
+    let Ok(utf8) = Utf8PathBuf::from_path_buf(path) else {
+        panic!("the test binary path should be valid UTF-8");
+    };
+    utf8
 }
 
 /// Run this test binary with libtest arguments and an optional expected pair.
 fn run_libtest(arguments: &[&str], expected_pair: Option<&str>) -> Output {
-    let mut command = Command::new(test_binary());
+    let mut command = Command::new(test_binary().as_std_path());
     command.args(arguments);
     if let Some(pair) = expected_pair {
         command.env(EXPECTED_PAIR_ENV, pair);

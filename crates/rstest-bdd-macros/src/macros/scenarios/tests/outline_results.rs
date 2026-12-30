@@ -178,17 +178,17 @@ fn empty_result_check_reports_only_when_other_output_is_absent() {
     let one_test = vec![quote!(
         fn generated() {}
     )];
-    let one_error = vec![quote!(compile_error!("specific"))];
 
-    let mut errors = vec![quote!(compile_error!("specific"))];
+    // Start with no existing error so only the generated-test guard can
+    // suppress the no-scenarios diagnostic.
+    let mut errors = Vec::new();
     check_empty_results(&one_test, &mut errors, None, &dir);
-    assert_eq!(
-        errors.len(),
-        1,
-        "a generated test should suppress the no-scenarios error",
+    assert!(
+        errors.is_empty(),
+        "a generated test should suppress the no-scenarios error: {errors:?}",
     );
 
-    let mut errors = one_error;
+    let mut errors = vec![quote!(compile_error!("specific"))];
     check_empty_results(&[], &mut errors, None, &dir);
     assert_eq!(
         errors.len(),
