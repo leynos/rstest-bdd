@@ -1,0 +1,359 @@
+# Qualify the v0.7.0 published crates at their own Rust version floors
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-1115-v0-7-0-qualify-published-crates-at-their-own-rust-version-floors`
+
+Issue: [#1115](https://github.com/leynos/rstest-bdd/issues/1115)
+
+## Purpose / big picture
+
+The repository already declares two Rust floors: the workspace default is 1.88
+(`Cargo.toml`) and `cargo-bdd` declares 1.89. Pull-request CI runs a locked
+`cargo check` of each. Those checks use the repository's own lockfile and
+resolver configuration, so they do not say whether a fresh consumer of the
+packaged v0.7.0 release, resolving with Cargo resolver 2, can build at the
+crate's declared floor.
+
+This plan adds a repository-local release gate that qualifies the eight v0.7.0
+`.crate` archives before upload, binds the evidence to the archive digests, and
+repeats representative checks against the exact crates.io versions after
+publication. It also fixes the dependency constraints the fresh resolver-2
+graph exposes as floor violations.
+
+Success is observable when:
+
+- `make release-qualify` packages the v0.7.0 release train once, inspects every
+  archive's normalised manifest, and builds fresh resolver-2 consumers at the
+  declared floors, writing a digest-bound report.
+- `make release-publish` refuses to upload unless that report matches the
+  archives about to be sent, byte for byte.
+- The fresh resolver-2 graph for the library and adapter lanes no longer
+  selects a dependency whose `rust-version` exceeds the declared floor.
+- `make release-qualify-registry` repeats representative checks against the
+  exact crates.io versions with no local candidate overrides.
+
+## Constraints
+
+Hard invariants that must not be violated:
+
+- Do not raise either declared floor (1.88 for the library and adapter crates,
+  1.89 for `cargo-bdd`). Rust 1.100 is not a target.
+- Library and adapter lanes must not depend on `cargo-bdd` or `ortho_config`.
+  Any dependency needed only by the CLI must not raise the library floor.
+- Keep the existing locked PR checks (`msrv` matrix in
+  `.github/workflows/ci.yml`), `make publish-check`, and
+  `make check-published-published-gpui` behaviour.
+- A green locked workspace check or resolver-3 build does not substitute for
+  the resolver-2 consumer check. A failing required consumer check blocks
+  upload.
+- Resolver-2 consumers use explicit `[workspace] resolver = "2"` and
+  `resolver.incompatible-rust-versions = "allow"`; the resolver-3/`fallback`
+  control is recorded but never changes the verdict.
+- Never fix a floor violation with a lockfile-only pin, a consumer-only
+  override, or a floor increase. Fix it through shipped dependency constraints
+  or a compatible dependency choice at the owning crate.
+- Keep credentials out of artefacts and logs. Qualification runs without
+  publish credentials or OIDC.
+- Python work follows `docs/scripting-standards.md` and `.rules/`: typed
+  Python 3.14, Cyclopts CLI, `pathlib`, cuprum command execution, cmd-mox in
+  tests, NumPy docstrings on every function, 400-line module limit.
+- Every Rust file under 400 lines; Rust tests use `rstest`/`rstest-bdd` where
+  applicable.
+
+## Tolerances (exception triggers)
+
+- Scope: if implementation needs more than 40 new or changed files or 3,500 net
+  lines of code (excluding ExecPlan files), stop and escalate.
+- Dependencies: any new Python dependency beyond `cuprum`, `cmd-mox`, and
+  `cyclopts` (the first two in the test/script overlay) needs escalation.
+- Floors: any proposal to raise a declared `rust-version` stops the work and
+  escalates; floor raises are product decisions.
+- Tests: if the full `make test` suite fails after two fix attempts, stop and
+  escalate with logs.
+- Ambiguity: if the issue and the shared design conflict, escalate with the
+  specific clause.
+
+## Context and orientation
+
+Repository: `leynos/rstest-bdd`, worktree on branch
+`issue-1115-v0-7-0-qualify-published-crates-at-their-own-rust-version-floors`.
+
+Key files:
+
+- `Cargo.toml` — workspace manifest; `rust-version = "1.88"` at line 23.
+- `crates/cargo-bdd/Cargo.toml` — CLI; `rust-version = "1.89"`.
+- `lading.toml` — publish order for the eight crates (patterns, policy,
+  harness, macros, facade, gpui, tokio, cargo-bdd); `rstest-bdd-server` is
+  excluded.
+- `Makefile` — `stage-published-gpui-e2e` packages the eight archives into
+  `target/published-gpui-e2e-package/package/*.crate`;
+  `check-published-workspace-dependencies` reads their normalised manifests;
+  `publish-check` runs the lading dry run.
+- `scripts/check_published_workspace_dependencies.py` — existing normalised
+  manifest reader.
+- `.github/workflows/ci.yml` — `msrv` job (lines 1385-1457) runs
+  `cargo +1.88.0 check --locked --workspace --exclude cargo-bdd --lib --bins`
+  and `cargo +1.89.0 check --locked -p cargo-bdd --bins`.
+- `docs/releasing-crates.md` — operator release guide; step 3 currently runs
+  `uv run lading publish --workspace-root . --live` directly.
+- `docs/rstest-bdd-design.md` §3.15 — unified workspace release invariant.
+- `docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md` — the CLI
+  configuration boundary.
+- `tests/workflow_contracts/` — pytest contracts over workflows and Makefile.
+- `scripts/tests/` — pytest unit and integration tests for scripts.
+
+External references:
+
+- [pgtestkit #523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523):
+  the resolver-2 precedent (a YAML transitive dependency raised the floor).
+- [shared-actions #777](https://github.com/leynos/shared-actions/issues/777),
+  design §5.7 of `docs/crates-io-trusted-publishing-design.md` in
+  `leynos/shared-actions`, and its delivered `fresh-consumer` and
+  `fresh-consumer-admit` actions. The shared action covers published libraries
+  through a manifest `[package.metadata.df12.consumer]` declaration; this
+  repository ships a local gate for v0.7.0 that also covers the CLI binary,
+  library scenarios, and the GPUI adapter.
+
+## Facts established by prototyping (2026-12-30)
+
+Candidate archives were staged with `make stage-published-gpui-e2e` and
+inspected. Normalised manifests declare `rust-version = "1.88"` for the seven
+library/adapter crates and `1.89` for `cargo-bdd`.
+
+Fresh resolver-2 (`resolver = "2"`, `incompatible-rust-versions = "allow"`)
+resolution at Rust 1.88.0 found:
+
+1. Library with `rstest-bdd` + `rstest-bdd-harness-tokio` (default features):
+   0 packages above 1.88.
+2. `rstest-bdd-harness` with `test-support`: `cargo_metadata 0.23.1` requires
+   `cargo-platform ^0.3.0`; the fresh resolve selected `cargo-platform 0.3.5`
+   (Rust 1.97). `cargo-platform 0.3.2` is the newest release compatible with
+   1.88 (0.3.3 needs 1.91).
+3. CLI workspace member at Rust 1.89.0: the active normal/build graph selects
+   `cargo-platform 0.3.5` (1.97).
+4. GPUI adapter consumer at Rust 1.88.0 with crates.io `gpui 0.2.2`
+   (`test-support`): `uuid 1.30.0` (1.89) via `gpui`; and `flate2 1.2.0`
+   declares an optional `sirocco 0.4.3` (1.89) edge in the resolved graph.
+   `cargo +1.88.0 check --locked` rejects `uuid@1.30.0` outright.
+5. The resolver-3/`fallback` control narrows `uuid` to 1.26.1 but still
+   selects `sirocco`/`adler32furious`.
+
+Experiments showed a bounded direct requirement `>=0.3.0, <0.3.3` selects
+`cargo-platform 0.3.2` under resolver 2 `allow`, and a bounded
+`uuid = ">=1.1.2, <1.27"` selects `uuid 1.26.1` without pulling `sirocco` onto
+any active normal/build edge (sirocco is an optional, inactive dependency the
+lockfile records but the build never compiles: `cargo check` passes for an
+inactive optional dep while `cargo check` rejects an active too-new package).
+
+Important: Cargo's `cargo metadata` lists optional, unactivated dependencies in
+a node's `deps` (for example `flate2` → `sirocco`), and the lockfile records
+them. A floor check over every `cargo metadata` package would report `sirocco`
+even though `cargo check` succeeds. The local gate therefore judges **active**
+normal and build edges reachable from the consumer root (and for the CLI, from
+the package under build), while still recording the whole resolved graph.
+
+Local environment: Rocky Linux 10 (not Ubuntu 24.04). The GPUI native
+development headers (`libfontconfig1-dev`, `libwayland-dev`, `libx11-dev`) are
+not installed here, so the Ubuntu 24.04 GPUI build must run in CI on
+`ubuntu-24.04`, not on this workstation. The resolver-level GPUI check runs
+here.
+
+## Plan of work
+
+### Milestone 0 — ExecPlan and floor fixes
+
+1. Write this ExecPlan.
+2. Bound `cargo-platform`: add
+   `cargo-platform = { version = ">=0.3.0, <0.3.3" }` (a caret range with an
+   upper bound is allowed by the dependency policy only where required; or use a
+   `0.3.2`-equivalent range). Because Cargo takes the tightest intersection of
+   all requirements on a package, a direct bounded requirement in the crates
+   that pull `cargo_metadata` (`rstest-bdd-harness` behind `test-support`, and
+   `cargo-bdd`) constrains a fresh resolver-2 graph. Verify this with a
+   resolver-2 probe.
+3. Bound `uuid` for the GPUI adapter: add
+   `uuid = { version = ">=1.1.2, <1.27" }` with `default-features = false` to
+   `rstest-bdd-harness-gpui`, matching the features `gpui` itself enables.
+   Verify the resolver-2 GPUI probe selects `uuid 1.26.1` and no active
+   dependency exceeds 1.88.
+4. Regenerate `Cargo.lock` and confirm the locked MSRV checks still pass.
+
+### Milestone 1 — Release candidate preparation and archive inspection
+
+Add a script package under `scripts/release/`:
+
+- `freshenv` / `rc_release_train.py` — read the release train from
+  `lading.toml`, package the eight crates into a retained candidate directory
+  (reusing the existing `stage-published-gpui-e2e` recipe or a release-specific
+  target), inspect each archive's normalised `Cargo.toml`, and write a
+  candidate manifest with package, version, effective `rust-version`, SHA-256,
+  and the release order.
+- Reuse `scripts/check_published_workspace_dependencies.py` for internal lower
+  bounds.
+
+Preparation, archive inspection, and upload stay separate steps.
+
+### Milestone 2 — Fresh consumer runner
+
+Add `scripts/release/fc_*.py` modules:
+
+- Build an isolated consumer workspace outside the checkout with no lockfile,
+  its own `CARGO_HOME` and target directory, scrubbed `CARGO_*`, `RUSTFLAGS`,
+  `RUSTC_WRAPPER`, `RUSTDOC`, and no inherited Cargo config.
+- Write `[workspace] resolver = "2"` and
+  `[resolver] incompatible-rust-versions = "allow"`; separately resolve the
+  resolver-3 `fallback` control.
+- Candidate mode maps exact-version roots and first-party-only
+  `[patch.crates-io]` entries to unpacked retained archives (or a temporary Git
+  repository as shared §5.7.3 does to avoid lint leakage). Verify resolved
+  first-party node versions and paths against the candidate manifest.
+- Resolve with the explicit floor toolchain (`cargo +<floor>`), capture
+  `cargo metadata` and the generated `Cargo.lock`, then build/test `--locked`.
+- Record compiler/Cargo versions, target, features, archive digests, active
+  dependency graph, and failure stage/chain.
+
+Case matrix (library/adapter floor 1.88.0, CLI floor 1.89.0):
+
+- Library and adapter cases at 1.88.0:
+  - `library-scenario` — ordinary Gherkin scenario through
+    `rstest_bdd::prelude` with default features.
+  - `library-scenario-nodefault` — same with `default-features = false`.
+  - `library-diagnostics` — a diagnostics canary calling
+    `rstest_bdd::diagnostics_enabled()`.
+  - `macros-ctv` — compile-time validation selection with valid steps.
+  - `macros-strict` — `strict-compile-time-validation` selection.
+  - `tokio-scenario` — a Tokio scenario with an awaited step using
+    `TokioHarness` and `#[harness_context]`.
+  - `harness-test-support` — harness `test-support` selection.
+  - `patterns-policy-macros` — minimal direct compile canaries for packages
+    not otherwise reached.
+  - `gpui-adapter` — GPUI adapter consumer against crates.io `gpui 0.2.2`.
+- CLI case at 1.89.0:
+  - `cli-binary` — unpacked `cargo-bdd` package as a workspace member; build
+    `-p cargo-bdd --bin cargo-bdd`; run `--version` and `--help`; inspect
+    active edges for `ortho_config` and the candidate harness.
+
+### Milestone 3 — Admission, guarded upload, and registry verification
+
+- `release_admit.py` — verify the report covers every archive about to be
+  uploaded by digest, source revision, toolchain, target, and the complete
+  required case matrix. Any missing or failed required result blocks upload.
+- `release_publish.py` — a guarded release target that runs qualification
+  without credentials, then uploads the admitted bytes through the crates.io
+  publish envelope in `lading.toml` order, waits for each version to be indexed
+  with the expected checksum, and resumes by skipping only checksum-identical
+  versions. Keep `lading publish` dry run as-is.
+- `release_verify_registry.py` — after publication, repeat the ordinary,
+  Tokio and GPUI selections against exact crates.io versions with fresh
+  resolver 2 and a recorded fallback control; repeat the CLI build and smoke at
+  1.89 from its published archive.
+
+### Milestone 4 — Contract tests and documentation
+
+- Offline Cargo fixture with two versions of a synthetic transitive crate
+  (compatible vs higher floor): locked build and resolver 3 pass, resolver 2
+  blocks admission; corrected requirement passes.
+- Graph contract: library 1.88 has no path to `cargo-bdd` or `ortho_config`,
+  CLI 1.89 includes `ortho_config`.
+- Admission negative cases: missing results, fallback-only pass, stale or
+  altered archives, wrong compiler or feature matrix — none reaches the upload
+  transport.
+- Workflow contract for the release handoff.
+- Update `docs/releasing-crates.md`, `README.md`, `docs/users-guide.md`, and
+  `docs/developers-guide.md` to separate library/adapter floors from the CLI
+  floor and describe the report, failure, and resume procedures.
+
+## Concrete steps
+
+Run from the worktree root. Use `tee` logs under `/tmp`.
+
+```plaintext
+make stage-published-gpui-e2e
+uv run python3 scripts/release/rc_release_train.py inspect --package-dir target/published-gpui-e2e-package/package
+```
+
+Expected: eight archives, seven at 1.88 and one (`cargo-bdd`) at 1.89.
+
+## Verification plan
+
+Obligations:
+
+- V-1: Fresh resolver-2 graph for each required library/adapter case has no
+  active normal/build dependency whose `rust-version` exceeds 1.88.0, and no
+  path to `cargo-bdd` or `ortho_config`. Method: integration run of the runner
+  against the staged candidate, plus a unit test over synthetic
+  `cargo metadata` records. Non-vacuity: the pre-fix graph (before bounding
+  `cargo-platform` and `uuid`) is rejected by the same code and names the
+  offending package and path.
+- V-2: Fresh resolver-2 CLI graph at 1.89 builds `cargo-bdd` and includes
+  `ortho_config` and the candidate harness. Method: integration run plus unit
+  test. Non-vacuity: a graph missing `ortho_config` is rejected.
+- V-3: A fresh downstream incompatibility cannot be hidden by the repository
+  lockfile or resolver fallback. Method: offline fixture with two versions of a
+  synthetic transitive crate; locked and resolver-3/`fallback` pass while
+  resolver-2 `allow` blocks. Non-vacuity: the failing fixture must fail for the
+  intended package and floor.
+- V-4: Admission rejects any report whose digests, revision, toolchain,
+  target, features, or case matrix differ from the archives being uploaded.
+  Method: parameterized pytest over altered reports; fake upload transport
+  records zero attempts.
+- V-5: Publication is guarded and idempotent on checksum-identical versions.
+  Method: fake endpoint tests for create, wait, resume, and mismatch.
+- V-6: Registry verification runs without candidate overrides. Method: fake
+  registry metadata test plus a manual command documented in the release guide.
+
+## Progress
+
+- [x] (2026-12-30) Prototyped resolver-2 candidates; recorded the three floor
+      violations above.
+- [x] (2026-12-30) Branch renamed, session titled, issue comment posted.
+- [ ] Milestone 0: floor fixes and lock refresh.
+- [ ] Milestone 1: release candidate preparation and inspection.
+- [ ] Milestone 2: fresh consumer runner and case matrix.
+- [ ] Milestone 3: admission, guarded upload, registry verification.
+- [ ] Milestone 4: contract tests and documentation.
+
+## Surprises & discoveries
+
+- `cargo metadata` exposes optional, unactivated dependencies as edges, and the
+  lockfile records them, so a naive "every resolved package" floor check reports
+  `sirocco` for the GPUI graph even though `cargo check` never builds it. The
+  gate must judge active normal/build edges.
+- The GPUI adapter's crates.io `gpui 0.2.2` resolves `uuid 1.30.0` (Rust 1.89)
+  under a fresh resolver-2 graph, and `cargo +1.88.0 check` refuses it. Bounding
+  `uuid` to `<1.27` fixes the resolver-2 selection.
+- This workstation is Rocky Linux 10 and lacks the GPUI native development
+  headers, so the Ubuntu 24.04 GPUI compile must run on CI.
+
+## Decision log
+
+- D-1: Ship a repository-local gate for v0.7.0 rather than wait for the shared
+  end-to-end release workflow. Rationale: the issue asks to qualify locally if
+  the shared gate is not ready, and this release needs a CLI binary lane and a
+  GPUI adapter lane that the shared library-only action does not cover.
+- D-2: Fix floor violations with bounded shipped requirements
+  (`cargo-platform >=0.3.0, <0.3.3`, `uuid >=1.1.2, <1.27`) rather than a
+  lockfile pin or a floor raise. Rationale: Cargo intersects requirements, so a
+  bounded direct requirement constrains a fresh resolver-2 consumer.
+- D-3: Judge active normal/build edges for the floor, recording the full
+  resolved graph for diagnostics.
+
+## Conformance basis
+
+- Issue: [#1115](https://github.com/leynos/rstest-bdd/issues/1115).
+- Design: `docs/rstest-bdd-design.md` §3.15.
+- ADR: `docs/adrs/adr-0026-adopt-ortho-config-for-the-cargo-bdd-cli.md`.
+- Shared design: `leynos/shared-actions`
+  `docs/crates-io-trusted-publishing-design.md` §5.7, §6 (candidate and receipt
+  contracts adapted to the local gate).
+
+## Outcomes & retrospective
+
+Not yet complete.
