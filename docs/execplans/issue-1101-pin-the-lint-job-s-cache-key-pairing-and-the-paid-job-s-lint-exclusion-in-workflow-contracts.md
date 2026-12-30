@@ -58,3 +58,12 @@ make check-fmt
 - `make lint-python`: Ruff, Pylint 10.00/10, DF12 Pylint, ambrleaks, and
   interrogate 100% passed.
 - `make check-fmt`: passed after wrapping this ExecPlan with `mdtablefix`.
+- CodeRabbit review findings addressed:
+  - Quoted executable words are preserved and matched: `"echo" make lint` is
+    ignored, while `make "lint"` is still detected.
+  - Heredoc bodies are blanked before matching, so text such as `make lint`
+    inside `cat <<'EOF'` is not treated as an executable command.
+  - The matcher was re-verified against newline, semicolon, `&&`, comment,
+    quoted-diagnostic, quoted-executable, heredoc, and longer-target cases.
+- `make test-workflow-contracts` passed again (566 tests), as did
+  `make lint-python` and `make check-fmt`.

@@ -29,23 +29,47 @@ _LINT = "make lint"
 _TYPECHECK = "make typecheck"
 _REAL = "lint"
 _SHIM = "lint-config-only"
-_FORBIDDEN_MAKE = frozenset({_LINT, _TYPECHECK})
-#: Quoted spans, escaped characters and shell comments are data, not commands.
-_SHELL_NOISE = re.compile(
-    r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|(?<![^\s;&|()])#[^\n]*"
+_FORBIDDEN_TARGETS = frozenset({"lint", "typecheck"})
+_HEREDOC_BLOCK = re.compile(
+    r"(?m)(?P<open>^[^\n]*?(?<!<)<<-?[ \t]*(?P<q>['\"]?)"
+    r"(?P<name>[A-Za-z_]\w*)(?P=q)[^\n]*\n)"
+    r"(?:[^\n]*\n)*?^[ \t]*(?P=name)[ \t]*$"
 )
-_COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;\n|&]")
+_SHELL_LEXEME = re.compile(
+    r"""('(?:[^']*)'|"(?:\\.|[^"\\])*")|(?<![^\s;&|()])#[^\n]*"""
+)
+_FORBIDDEN_COMMAND = re.compile(
+    r"(?m)(?:^|[;&|()\n])[ \t]*"
+    r"(?:(?:if|then|elif|else|do|while|until|!|[A-Za-z_]\w*=[^\s;&|()<>]*)[ \t]+)*"
+    r"make[ \t]+(lint|typecheck)(?=$|[\s;&|()<>])"
+)
+
+
+def _without_heredoc_bodies(script: str) -> str:
+    """Blank heredoc bodies so their text is not mistaken for commands."""
+    while match := _HEREDOC_BLOCK.search(script):
+        script = (
+            script[: match.start("open")] + match.group("open") + script[match.end() :]
+        )
+    return script
 
 
 def _direct_make_commands(script: str) -> list[str]:
-    """Return the forbidden ``make`` commands starting a command in *script*."""
-    joined = _SHELL_NOISE.sub(" ", script.replace("\\\r\n", "").replace("\\\n", ""))
-    found: list[str] = []
-    for segment in _COMMAND_SEPARATOR.split(joined):
-        command = " ".join(segment.split()[:2])
-        if command in _FORBIDDEN_MAKE:
-            found.append(command)
-    return found
+    """Return forbidden ``make`` commands starting a command in *script*."""
+    text = _without_heredoc_bodies(script.replace("\\\r\n", "").replace("\\\n", ""))
+    text = _SHELL_LEXEME.sub(
+        lambda m: (
+            (
+                m.group(1)[1:-1]
+                if m.group(1)[1:-1] in {"make", *_FORBIDDEN_TARGETS}
+                else "_"
+            )
+            if m.group(1)
+            else ""
+        ),
+        text,
+    )
+    return [f"make {target}" for target in _FORBIDDEN_COMMAND.findall(text)]
 
 
 def _commands(job_name: str) -> list[str]:
