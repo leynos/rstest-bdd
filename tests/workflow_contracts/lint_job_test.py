@@ -31,8 +31,8 @@ _REAL = "lint"
 _SHIM = "lint-config-only"
 _FORBIDDEN_TARGETS = frozenset({"lint", "typecheck"})
 _HEREDOC_BLOCK = re.compile(
-    r"(?m)(?P<open>^[^\n]*?(?<!<)<<-?[ \t]*(?P<q>['\"]?)"
-    r"(?P<name>[A-Za-z_]\w*)(?P=q)[^\n]*\n)"
+    r"(?m)^(?P<open>(?:[^'\"\n]|'[^']*'|\"(?:\\.|[^\"\\])*\")*?"
+    r"(?<!<)<<-?[ \t]*(?P<q>['\"]?)(?P<name>[A-Za-z_]\w*)(?P=q)[^\n]*\n)"
     r"(?:[^\n]*\n)*?^[ \t]*(?P=name)[ \t]*$"
 )
 _SHELL_LEXEME = re.compile(
@@ -45,18 +45,11 @@ _FORBIDDEN_COMMAND = re.compile(
 )
 
 
-def _without_heredoc_bodies(script: str) -> str:
-    """Blank heredoc bodies so their text is not mistaken for commands."""
-    while match := _HEREDOC_BLOCK.search(script):
-        script = (
-            script[: match.start("open")] + match.group("open") + script[match.end() :]
-        )
-    return script
-
-
 def _direct_make_commands(script: str) -> list[str]:
     """Return forbidden ``make`` commands starting a command in *script*."""
-    text = _without_heredoc_bodies(script.replace("\\\r\n", "").replace("\\\n", ""))
+    text = script.replace("\\\r\n", "").replace("\\\n", "")
+    text = _SHELL_LEXEME.sub(lambda m: m.group(1) or "", text)
+    text = _HEREDOC_BLOCK.sub(lambda m: m.group("open"), text)
     text = _SHELL_LEXEME.sub(
         lambda m: (
             (
@@ -73,18 +66,7 @@ def _direct_make_commands(script: str) -> list[str]:
 
 
 def _commands(job_name: str) -> list[str]:
-    """Return the whole ``run`` command of every command step of a job.
-
-    Parameters
-    ----------
-    job_name : str
-        The job in ``ci.yml`` to read.
-
-    Returns
-    -------
-    list[str]
-        Each ``run`` script, stripped, in step order.
-    """
+    """Return each command step's stripped ``run`` script in step order."""
     return [
         str(step["run"]).strip()
         for step in _steps(_job("ci.yml", job_name))
@@ -393,4 +375,20 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
     )
     assert first["LINT_WHITAKER_CACHE_KEY"] == second["LINT_WHITAKER_CACHE_KEY"], (
         "a lock hash change must leave the whitaker key alone"
+    )
+
+
+def test_paid_job_command_matcher_handles_shell_heredocs() -> None:
+    """Heredoc bodies and comments never hide or invent forbidden targets."""
+    repeated = "cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF"
+    comment = "# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF"
+    assert _direct_make_commands(repeated) == [_LINT], "repeated heredocs hid lint"
+    assert _direct_make_commands(comment) == [_TYPECHECK], (
+        "comment opener hid typecheck"
+    )
+    assert not _direct_make_commands("cat <<'EOF'\nmake lint\nEOF"), (
+        "body is not a command"
+    )
+    assert not _direct_make_commands('"echo" make lint'), (
+        "quoted executable is not make"
     )
