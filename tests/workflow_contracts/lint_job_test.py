@@ -14,11 +14,11 @@ Run with:
     pytest tests/workflow_contracts/lint_job_test.py
 """
 
-import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - runs the job's own trusted key script under a stub environment.
 import typing as typ
 
+from lint_command_support import direct_make_commands as _direct_make_commands
 from workflow_support import job as _job
 from workflow_support import steps as _steps
 
@@ -29,51 +29,6 @@ _LINT = "make lint"
 _TYPECHECK = "make typecheck"
 _REAL = "lint"
 _SHIM = "lint-config-only"
-_SHELL_LEXEME = re.compile(
-    r"""(?P<quote>'(?:[^']*)'|"(?:\\.|[^"\\])*")"""
-    r"""|(?<![^\s;&|()<>])#[^\n]*"""
-    r"""|(?P<op>(?<!<)<<-?[ \t]*(?:'[^']*'|"[^"]*"|[^\s;&|()<>]+))"""
-)
-_FORBIDDEN_COMMAND = re.compile(
-    r"(?m)(?:^|[;&|()\n])[ \t]*"
-    r"(?:(?:if|then|elif|else|do|while|until|!|[A-Za-z_]\w*=[^\s;&|()<>]*)[ \t]+)*"
-    r"make[ \t]+(lint|typecheck)(?=$|[\s;&|()<>])"
-)
-
-
-def _without_heredoc_bodies(script: str) -> str:
-    """Blank heredoc bodies so their text is not mistaken for commands."""
-    out: list[str] = []
-    pending: list[tuple[str, bool]] = []
-    for line in script.splitlines(keepends=True):
-        if pending:
-            delimiter, strip_tabs = pending[0]
-            content = line.rstrip("\r\n")
-            if (content.lstrip("\t") if strip_tabs else content) == delimiter:
-                pending.pop(0)
-            out.append("\n" if line.endswith("\n") else "")
-            continue
-        out.append(line)
-        for match in _SHELL_LEXEME.finditer(line):
-            if opener := match.group("op"):
-                word = opener.split("<<", 1)[1].lstrip("-\t ").strip("'\"")
-                pending.append((word, opener.startswith("<<-")))
-    return "".join(out)
-
-
-def _replace_lexeme(match: re.Match[str]) -> str:
-    """Blank comments and heredoc operators, keeping quoted commands."""
-    quote = match.group("quote")
-    if quote is None:
-        return ""
-    return quote[1:-1] if quote[1:-1] in {"make", "lint", "typecheck"} else "_"
-
-
-def _direct_make_commands(script: str) -> list[str]:
-    """Return forbidden ``make`` commands starting a command in *script*."""
-    text = _without_heredoc_bodies(script).replace("\\\r\n", "").replace("\\\n", "")
-    text = _SHELL_LEXEME.sub(_replace_lexeme, text)
-    return [f"make {target}" for target in _FORBIDDEN_COMMAND.findall(text)]
 
 
 def _commands(job_name: str) -> list[str]:
@@ -382,9 +337,15 @@ def test_a_changed_hash_changes_only_its_own_key(tmp_path: Path) -> None:
 
 def test_paid_job_command_matcher_handles_shell_heredocs() -> None:
     """Heredoc bodies and comments never hide or invent forbidden targets."""
-    repeated = "cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF"
-    comment = "# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF"
-    for script, expected in ((repeated, [_LINT]), (comment, [_TYPECHECK])):
+    cases = (
+        ("cat <<'EOF'\nfirst\nEOF\nmake lint\ncat <<'EOF'\nsecond\nEOF", [_LINT]),
+        ("# cat <<EOF\nmake typecheck\ncat <<EOF\ndiagnostic\nEOF", [_TYPECHECK]),
+        ("cat <<\\EOF\ndiagnostic\nEOF\nmake lint\n", [_LINT]),
+        ("cat << -EOF\ndiagnostic\n-EOF\nmake lint\n", [_LINT]),
+        ("cat <<EOF\ndiagnostic \\\nEOF\nmake lint\nEOF\n", []),
+        ("printf '%s\\n' '\ncat <<EOF\n'\nmake lint\n", [_LINT]),
+    )
+    for script, expected in cases:
         assert _direct_make_commands(script) == expected, script
     assert not _direct_make_commands("cat <<'EOF'\nmake lint\nEOF"), "body"
     assert not _direct_make_commands('"echo" make lint'), "quoted echo"
