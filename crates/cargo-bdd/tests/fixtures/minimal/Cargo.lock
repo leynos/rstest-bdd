@@ -740,6 +740,7 @@ dependencies = [
  "i18n-embed",
  "rstest-bdd-patterns",
  "rust-embed",
+ "rustix",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "tracing",

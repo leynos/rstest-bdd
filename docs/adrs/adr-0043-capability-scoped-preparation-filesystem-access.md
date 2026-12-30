@@ -243,10 +243,14 @@ are kept without giving every caller ambient access.
   `Path::is_dir`/`Path::is_file` did. Cargo configuration files are read through
   `authority::read_to_string`, which resolves a link to another tree before
   reading it.
-- `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain. A
-  path past the traversal bound reports `io::Error::other` with the ELOOP
-  message; the stable kinds callers distinguish are `NotFound` and
-  `NotADirectory`.
+- `io::ErrorKind::FilesystemLoop` is still unstable on the pinned toolchain, so
+  the traversal bound cannot name its kind directly. It instead reports the
+  platform's own loop error through `authority::loop_error`: on Unix
+  `rustix::io::Errno::LOOP` yields `ELOOP` with the operating system's raw code
+  and message, and on Windows `ERROR_CANT_RESOLVE_FILENAME` is the code `std`
+  classifies as the loop kind. Callers that inspect `raw_os_error` or render
+  the error therefore see what `std::fs` reports for the same refusal. The
+  stable kinds the preparation distinguishes are `NotFound` and `NotADirectory`.
 
 ## Architectural rationale
 

@@ -113,10 +113,34 @@ pub(in crate::nested_cargo::preparation) fn split_volume(
 
 /// The error a path with too many symbolic links reports.
 ///
-/// `io::ErrorKind::FilesystemLoop` would name this precisely, but it is still
-/// unstable on the pinned toolchain, so the error carries the message and the
-/// stable `Other` kind. Callers distinguish a loop from absence by kind only
-/// where absence is `NotFound`, which this is not.
+/// A path past the traversal bound must fail as the operating system fails
+/// it: callers that inspect `raw_os_error` (or render the error) see `ELOOP`
+/// (`raw_os_error() == Some(40)` on Linux) rather than a synthetic `Other`
+/// error. `io::ErrorKind::FilesystemLoop` would name this precisely, but it
+/// is still unstable on the pinned toolchain; the raw code keeps the stable
+/// classification and message the operating system gives the same refusal.
+///
+/// Unix builds map `rustix::io::Errno::LOOP` to the platform's `ELOOP`;
+/// Windows builds use the operating system's unresolved-reparse-point code
+/// (`ERROR_CANT_RESOLVE_FILENAME`), which `std` decodes as the loop kind, so
+/// the error matches the baseline there too. Other targets have no platform
+/// code, so the error keeps the `Other` kind with the conventional message.
+#[cfg(unix)]
+pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
+    rustix::io::Errno::LOOP.into()
+}
+
+/// See the Unix definition.
+#[cfg(windows)]
+pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
+    i32::try_from(windows_sys::Win32::Foundation::ERROR_CANT_RESOLVE_FILENAME).map_or_else(
+        |_| io::Error::other("too many levels of symbolic links"),
+        io::Error::from_raw_os_error,
+    )
+}
+
+/// See the Unix definition.
+#[cfg(not(any(unix, windows)))]
 pub(in crate::nested_cargo::preparation) fn loop_error() -> io::Error {
     io::Error::other("too many levels of symbolic links")
 }

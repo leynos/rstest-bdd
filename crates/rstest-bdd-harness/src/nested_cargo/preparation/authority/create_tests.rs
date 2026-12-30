@@ -290,13 +290,22 @@ fn assert_creation_matches_baseline(root: &Path, chain: LinkChain) -> io::Result
             "{name}: the baseline must create the final directory"
         );
     } else {
+        let baseline_error = baseline.expect_err("the baseline must refuse creation");
         let error = capability.expect_err("over the bound must refuse creation");
-        assert!(
-            error
-                .to_string()
-                .to_ascii_lowercase()
-                .contains("too many levels of symbolic links"),
-            "{name}: the refusal must name the loop: {error}"
+        assert_eq!(
+            error.raw_os_error(),
+            baseline_error.raw_os_error(),
+            "{name}: the refusal must preserve the operating system's loop code: {error}"
+        );
+        assert_eq!(
+            error.kind(),
+            baseline_error.kind(),
+            "{name}: the refusal must keep the baseline's classification: {error}"
+        );
+        assert_eq!(
+            error.to_string(),
+            baseline_error.to_string(),
+            "{name}: the refusal must carry the baseline's loop message: {error}"
         );
     }
     Ok(())

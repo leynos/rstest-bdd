@@ -173,16 +173,22 @@ fn a_relative_link_loop_is_reported() -> io::Result<()> {
 
     let error = input_hash(std::slice::from_ref(&inputs))
         .expect_err("a relative link loop must not resolve for ever");
+    let baseline = fs::canonicalize(inputs.join("first"))
+        .expect_err("a relative link loop must not resolve for ever");
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a loop must preserve the operating system's loop code: {error}"
+    );
     assert_eq!(
         error.kind(),
-        io::ErrorKind::Other,
-        "a loop must be reported as a fault, not as an absence: {error}"
+        baseline.kind(),
+        "a loop must be classified as the operating system classifies it: {error}"
     );
-    assert!(
-        error
-            .to_string()
-            .contains("too many levels of symbolic links"),
-        "the error must name the loop: {error}"
+    assert_eq!(
+        error.to_string(),
+        baseline.to_string(),
+        "the error must carry the baseline's loop message: {error}"
     );
     Ok(())
 }

@@ -547,6 +547,20 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       compile queue (issue #1020) and the retry passed after the queue
       cleared. Hosted CI run 52660981212 covers this head after an empty
       commit (round-21 assessment ID `rstest-bdd-946-plan-21`).
+- [x] 2026-12-30: round-21 assessment (`rstest-bdd-946-plan-21`,
+      `rstest-bdd-946-issue-21`) found two items, both repaired. CodeScene
+      failed on `assert_creation_matches_baseline` having five arguments; the
+      case now travels as a `LinkChain` struct. The traversal-bound refusal
+      lost the platform error: `authority::loop_error` now returns
+      `rustix::io::Errno::LOOP` on Unix (`ELOOP`, raw code 40 on Linux) and
+      `ERROR_CANT_RESOLVE_FILENAME` on Windows, with the conventional `Other`
+      message only on targets that have neither. The link-loop and creation
+      regressions compare `raw_os_error`, kind and message with the
+      `std::fs` baseline. `rustix` joins the harness's Unix dependencies, so
+      the workspace and standalone fixture lockfiles gained that edge. The
+      Linux creation limit regression, the authority loop test and the input
+      hash loop test pass; the Windows cross-target check with `-D warnings`
+      passes.
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
@@ -592,9 +606,14 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   linking capability and would have turned a fixture tree's outward link into
   an escape error.
 - `io::ErrorKind::FilesystemLoop` is still unstable (`io_error_more`) on the
-  pinned stable toolchain, so the traversal bound reports `io::Error::other`
-  with the ELOOP message. `NotADirectory` and `NotFound` are stable and are
-  what the callers distinguish.
+  pinned stable toolchain, so the traversal bound reports the platform's own
+  loop error through `authority::loop_error` (`ELOOP` from
+  `rustix::io::Errno::LOOP` on Unix, `ERROR_CANT_RESOLVE_FILENAME` on Windows),
+  preserving the raw operating-system code and message. Round 21 found the
+  earlier synthetic `io::Error::other` lost the Linux `ELOOP` code; the loop
+  regressions now compare `raw_os_error` and kind with the baseline.
+  `NotADirectory` and `NotFound` are stable and are what the callers
+  distinguish.
 - `cap_std::fs::Dir::rename` takes `(from, to_dir, to)`; the first draft passed
   two arguments and the compiler caught it.
 - `cap_std::fs::Dir::read_link` refuses a target with a root, returning the

@@ -3633,18 +3633,22 @@ capability on the directory reached so far: each component is entered or
 created through that handle, `..` opens the parent through it, and a symbolic
 link is read and resolved from it by `preparation::link_target`. Creation
 carries the traversal count across components and into each link's target, so
-the whole path keeps the operating system's single `ELOOP` bound; the Linux
-regression `creation_preserves_the_baseline_link_traversal_limit` compares
-capability creation with `std::fs::create_dir_all` at and below the bound. The
-stamp read resolves an outward link the same way from the opened
-stamp-directory handle. Renaming and replacing the logical directory after
-opening therefore cannot redirect creation or substitute another tree's stamp.
-New filesystem work in this module follows the same rule rather than opening an
-ambient path directly. The compiler probe in `preparation/toolchain.rs` and its
-`selection.rs` child, and the working-directory check in
-`preparation/lifecycle/staged.rs`, ask whether a path is a file or a directory
-through `authority::is_dir` and `authority::is_file`; both are discovery of the
-compiler or the directory the child will run in, not access to a prepared tree.
+the whole path keeps the operating system's single `ELOOP` bound, and the
+refusal reports the platform's own loop error (`authority::loop_error`, `ELOOP`
+on Unix and `ERROR_CANT_RESOLVE_FILENAME` on Windows) rather than a synthetic
+error; the Linux regression
+`creation_preserves_the_baseline_link_traversal_limit` compares capability
+creation with `std::fs::create_dir_all` at and below the bound, including the
+raw operating-system code and the kind of the refusal. The stamp read resolves
+an outward link the same way from the opened stamp-directory handle. Renaming
+and replacing the logical directory after opening therefore cannot redirect
+creation or substitute another tree's stamp. New filesystem work in this module
+follows the same rule rather than opening an ambient path directly. The
+compiler probe in `preparation/toolchain.rs` and its `selection.rs` child, and
+the working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
+path is a file or a directory through `authority::is_dir` and
+`authority::is_file`; both are discovery of the compiler or the directory the
+child will run in, not access to a prepared tree.
 
 ### In-crate test-support re-exports
 

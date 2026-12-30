@@ -156,19 +156,26 @@ fn a_link_loop_is_reported_rather_than_followed() -> io::Result<()> {
     let link = directory.path().join("loop");
     std::os::unix::fs::symlink(&link, &link)?;
     let error = canonical_path(&link).expect_err("a self-referential link cannot canonicalize");
+    let baseline =
+        fs::canonicalize(&link).expect_err("a self-referential link cannot canonicalize");
 
-    // `FilesystemLoop` is still unstable on the pinned toolchain, so the
-    // message carries the diagnosis and the kind stays `Other`.
+    // `FilesystemLoop` is still unstable on the pinned toolchain, so `kind`
+    // cannot be compared with it directly, but the raw operating-system code
+    // and message must still match what the baseline reports for the loop.
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a cycle must preserve the operating system's loop code: {error}"
+    );
     assert_eq!(
         error.kind(),
-        io::ErrorKind::Other,
-        "a cycle must be reported as a fault, not as an absence: {error}"
+        baseline.kind(),
+        "a cycle must be classified as the operating system classifies it: {error}"
     );
-    assert!(
-        error
-            .to_string()
-            .contains("too many levels of symbolic links"),
-        "the error must name the loop: {error}"
+    assert_eq!(
+        error.to_string(),
+        baseline.to_string(),
+        "the error must carry the baseline's loop message: {error}"
     );
     Ok(())
 }

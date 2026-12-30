@@ -53,6 +53,13 @@ toml.workspace = true
 tracing.workspace = true
 unic-langid = { workspace = true, optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# The traversal bound reports the operating system's `ELOOP` code rather than a
+# synthetic error, so callers that inspect `raw_os_error` or render the error
+# see the baseline refusal. `rustix` is already the operating-system layer
+# beneath `cap-std`, and its `Errno::LOOP` carries the platform's own code.
+rustix = "1.1"
+
 [target.'cfg(windows)'.dependencies]
 # The operating system reports an open handle's normalized final path, which
 # component arithmetic cannot reproduce: on-disk case and 8.3 short names are
