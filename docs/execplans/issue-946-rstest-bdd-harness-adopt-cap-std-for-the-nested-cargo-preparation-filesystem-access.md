@@ -537,6 +537,16 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
       the round-20 traversal count was threaded through it, so its small
       handle-relative helpers move to `link_target/parts.rs`; both files stay
       one resolver.
+      On the rebased head `d84efb621`, `make check-fmt`, `make markdownlint`
+      (spelling included), `make typecheck`, `make lint` (Clippy, rustdoc,
+      Whitaker, Python and script checks) and `make test
+      DEEP_QUEUE_PREPARE=1` pass: 7 nested fixture preparations, 4093
+      workspace tests, 1259 no-default-feature tests, 3 doctests, the
+      fixture-lockfile checks and 1033 pytest tests. The first `make test`
+      attempt hit the harness's 1500-second preparation bound under a deep
+      compile queue (issue #1020) and the retry passed after the queue
+      cleared. Hosted CI run 52660981212 covers this head after an empty
+      commit (round-21 assessment ID `rstest-bdd-946-plan-21`).
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries
