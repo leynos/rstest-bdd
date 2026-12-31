@@ -331,6 +331,28 @@ baseline until M3.
       (`parse_from_attribute` is unchanged from #1135) still accounts for the
       mutation's origin, but the test is cheap and guards the behaviour.
 
+- 2026-12-31: focused `cargo-mutants` over the server placeholder diagnostic
+      (`crates/rstest-bdd-server/src/handlers/diagnostics/placeholder.rs`,
+      `-- --test diagnostics_placeholder`): 6 mutants, all 6 caught, 0
+      survived (`/tmp/mutants-server-1136-r2.out`). The first attempt used a
+      180s build timeout and timed out in the baseline because the compile
+      queue outlasted the bound; re-running with 300s test / 5400s build
+      timeouts and a filtered test target completed.
+- 2026-12-31: the targeted `cargo-mutants` run over the server evidence
+      classifier stages (`evidence.rs`: `classify_argument`, `marked_stage`,
+      `gherkin_argument_stage`, `terminal_stage`, `extractor_stage`,
+      `from_attribute`; 47 mutants) was started and stopped after two mutants
+      took 50 minutes: each server-crate rebuild waits behind the shared
+      compile queue (capacity 4, tens of requests waiting), making the run
+      impractical on this host. Compensating evidence: the role decision table
+      in `evidence/tests.rs` (23 cases covering extractor opt-outs, malformed
+      markers, conflicts, reserved names, lifetimes, unsized and borrowed
+      types), the `server_evidence_matches_the_role_decision_table` and
+      `indexed_step_evidence_agrees_with_the_role_table` proptests in
+      `evidence/role_props.rs`, the shared `binding` mutation run, and the
+      `placeholder.rs` mutation run. The evidence-classifier mutation run
+      remains an outstanding claim for a less contended host or CI.
+
 ## Decision log
 
 - D1: `rstest-bdd-patterns` is the production owner of both the spelling
