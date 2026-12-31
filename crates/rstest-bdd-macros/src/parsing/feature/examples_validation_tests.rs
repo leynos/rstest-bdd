@@ -232,6 +232,7 @@ fn comment_text_inside_a_docstring_does_not_close_it() -> Result<(), String> {
         "      | a | b |\n",
         "      # not a closing fence \"\"\"\n",
         "      | 1 |\n",
+        "      | 2 |\n",
         "      \"\"\"\n",
         "    And a step the parser rejects\n",
     ))?;
@@ -244,7 +245,9 @@ fn comment_text_inside_a_docstring_does_not_close_it() -> Result<(), String> {
 
 #[rstest::rstest]
 #[case("| a \\| b | c |", 2, true)]
-#[case("||", 1, true)]
+#[case("| a \\| b | # comment | with pipe", 1, false)]
+#[case("||", 1, false)]
+#[case("| a | b | c | # comment | with pipe", 3, true)]
 #[case("|  |  |", 2, false)]
 #[case("| a | # comment | with pipe", 1, false)]
 fn fallback_width_uses_the_shared_escape_aware_scanner(
@@ -274,5 +277,33 @@ fn fallback_width_uses_the_shared_escape_aware_scanner(
             "a matching width or accepted row keeps the parser error: {message}",
         );
     }
+    Ok(())
+}
+
+#[test]
+fn ambiguous_malformed_blocks_leave_the_parser_error() -> Result<(), String> {
+    let message = load_error(concat!(
+        "Feature: f\n",
+        "  Scenario Outline: s\n",
+        "    Given a step <x>\n",
+        "    Examples: first\n",
+        "      | x | y |\n",
+        "      | 1 |\n",
+        "    Examples: second\n",
+        "      | x | y |\n",
+        "      | 2 |\n",
+    ))?;
+    #[cfg(feature = "compile-time-validation")]
+    assert!(
+        message.contains("failed to parse feature file")
+            && !message.contains("Malformed Examples table"),
+        "two malformed blocks are ambiguous and must keep the parser error: {message}",
+    );
+    #[cfg(not(feature = "compile-time-validation"))]
+    assert!(
+        message.contains("failed to parse feature file")
+            && !message.contains("Malformed Examples table"),
+        "without compile-time-validation the parser error survives: {message}",
+    );
     Ok(())
 }

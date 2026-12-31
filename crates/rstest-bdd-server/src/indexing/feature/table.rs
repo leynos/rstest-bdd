@@ -6,7 +6,7 @@
 //! offsets onto the indexed source.
 
 use gherkin::Span;
-use rstest_bdd_patterns::examples::{Bounds, RowScan, scan_row};
+use rstest_bdd_patterns::examples::{Bounds, scan_row};
 
 use super::FeatureSource;
 use crate::indexing::IndexedExamplesTable;
@@ -191,36 +191,20 @@ fn is_ignored_table_line(line: &str) -> bool {
     trimmed.is_empty() || trimmed.starts_with('#')
 }
 
-/// Span from a row's opening separator through its closing separator.
+/// Span from a row's opening separator through its whole framed extent.
 ///
-/// The row is scanned once by the shared scanner; the span covers from the
-/// first separator through the last separator that closes the row before any
-/// comment, so a pipe inside a comment cannot extend the row and extra cells
-/// the parser truncated remain inside it.
+/// The shared scanner has already proved the row is framed. The span covers
+/// from the first separator through the last separator (including any
+/// separator inside a trailing comment, where the parser also stops treating
+/// pipes as structure), so extra cells the parser truncated remain inside it.
 fn row_span(line: &str, global_line_start: usize, source: &str) -> Option<Span> {
     let scan = scan_row(line);
-    let separators = scan.separators();
-    let first = *separators.first()?;
-    let closing = closing_separator(&scan, separators)?;
-    let bounds = Bounds::new(first, closing.checked_add(1)?);
-    to_source_span(source, global_line_start, bounds)
-}
-
-/// The last separator whose tail is padding and an optional comment.
-///
-/// A trailing comment can itself contain unescaped pipes, so the closing
-/// separator is the last one whose remaining tail starts a comment rather
-/// than the last pipe on the line.
-fn closing_separator<'a>(scan: &RowScan<'a>, separators: &[usize]) -> Option<usize> {
-    if separators.len() < 2 {
+    if scan.cell_count().is_none() {
         return None;
     }
-    separators.iter().copied().rev().find(|&candidate| {
-        let rest = scan
-            .row()
-            .get(candidate.saturating_add(1)..)
-            .unwrap_or_default()
-            .trim_start_matches([' ', '\t']);
-        rest.is_empty() || rest.starts_with('#')
-    })
+    let separators = scan.separators();
+    let first = *separators.first()?;
+    let last = *separators.last()?;
+    let bounds = Bounds::new(first, last.checked_add(1)?);
+    to_source_span(source, global_line_start, bounds)
 }

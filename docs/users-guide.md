@@ -154,8 +154,12 @@ rejected; escaped pipes do not count as delimiters, and CRLF and a missing
 final newline are supported. When parsing fails, raw examples-like text inside
 a closed DocString, a comment, or outside a scenario does not count as a table,
 and blank or comment lines within a table do not hide a later short row. A
-diagnostic names the block or table line, the local row, and the expected and
-actual widths.
+trailing `#` comment may contain unescaped pipes without opening another cell,
+and an escaped pipe (`\|`) or escaped backslash run before a pipe is counted
+by the shared Gherkin escape rules. When more than one block is malformed, or
+the feature declares a non-English language, the parser's own diagnostic is
+reported instead. A diagnostic names the block or table line, the local row,
+and the expected and actual widths.
 
 The `*` keyword is also accepted as a wildcard step keyword. After a primary
 keyword, a `*` step continues that keyword exactly as `And` and `But` do, so a

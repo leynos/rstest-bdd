@@ -74,15 +74,21 @@ model.
 
 - [x] (2026-12-31) Rebasing branch onto block-local base and setting Lody
       session title.
-- [ ] (pending) Verify baseline tests and public API state on the rebased base.
-- [ ] (pending) Add `rstest-bdd-patterns::examples` scanner with unit tests and
-      proptest.
-- [ ] (pending) Wire macro validation fallback and accepted-row validation to
-      the scanner; remove superseded counting.
-- [ ] (pending) Wire server header and data-row spans to the scanner; remove
-      server pipe scanner.
-- [ ] (pending) Add the Verus proof root, negative controls, and bridge check
-      updates.
+- [x] (2026-12-31) Added `rstest-bdd-patterns::examples` scanner (`scan_row`,
+      `RowScan`, `Framing`, `cell_count`, `cell_spans`, `Bounds`) with 13
+      passing unit and proptest cases including independent renderer and
+      gherkin parser comparison.
+- [x] (2026-12-31) Wired macro raw fallback and span validation to the shared
+      scanner; restored the `compile-time-validation` gate around
+      `validate_examples_in_feature_text`; added tests for ambiguity, locale
+      directives, comment and DocString lookalikes.
+- [x] (2026-12-31) Wired server header and data-row spans to the scanner and
+      removed `unescaped_pipe_positions`.
+- [x] (2026-12-31) Added `verus/examples/main.rs` proof root (29 verified,
+      0 errors in the sandbox Verus), negative control N6, multi-root Makefile
+      support, bridge-checker extension, contract tests, and CI path filters.
+- [ ] (pending) Verify macro and server tests compile and pass in the
+      workspace; update public API baseline.
 - [ ] (pending) Run mutation testing and record evidence; run all gates; open
       draft PR.
 
@@ -96,8 +102,43 @@ model.
   The LSP's previous `unescaped_pipe_positions` tracks a single `escaped`
   boolean and is correct for odd/even runs but silently discards trailing
   garbage after the last separator. The new scanner exposes framing explicitly.
+- A trailing Gherkin comment can contain unescaped pipes. The original scanner
+  design took the last separator as the closing delimiter, which misread
+  `| a | # comment | with pipe` as two cells. Framing now chooses the last
+  separator whose tail is empty or a comment, so comment pipes are excluded.
+- `verus/examples/main.rs` needs the production `RowScan` twin inside a `verus!`
+  block with the same fields and derives; Verus treats the fields of an opaque
+  datatype as inaccessible to the contract's `spec_separators` otherwise.
+- The bridge checker's declaration parser did not accept generic type
+  parameters (`RowScan<'a>`) or a second `verus!` block chosen by
+  `cfg(verus_keep_ghost)`; both were extended. The pinned prover-tools prints
+  the failing function's contract line, so N6's expected region is the
+  `scan_row` `verus_spec` attribute lines rather than the seeded spec line.
 
 ## Decision log
+
+- Decision: treat a row as framed only when it opens with padding and a
+  separator and its last separator whose tail is empty or starts a comment
+  closes it. Rationale: Gherkin's `comment_no_nl` permits unescaped pipes in a
+  trailing comment, so the last separator in the line is not always the
+  closing delimiter (`| a | # comment | with pipe` has one cell, not two).
+  `cell_count` therefore returns the closing separator's index and `cell_spans`
+  stops there. Date: 2026-12-31.
+- Decision: the proof root imports the production scanner and proves separator
+  positions only; framing and span ordering are separate lemmas over recorded
+  separators. Rationale: the production loop is the executable scanner, and
+  framing depends on the row text rather than the loop state, so keeping it out
+  of the loop contract keeps the proof finite and the framing reference model
+  in tests. Date: 2026-12-31.
+- Decision: restore the `compile-time-validation` gate around the parse-failure
+  Examples fallback in `io.rs`. Rationale: issue #1140 requires the
+  disabled-feature fallback be preserved; with the feature off the parser's
+  original error is reported unchanged. `validate_example_table_spans` remains
+  unconditional because it only runs on an already successful parse and does
+  not replace a parser error. Date: 2026-12-31.
+- Decision: replace the parser error only when exactly one recovered block has
+  a width mismatch. Rationale: two malformed blocks make the relevant row
+  ambiguous, so the parser's error survives. Date: 2026-12-31.
 
 - Decision: integrate on the PR #1110 head as the branch base rather than on
   `main`. Rationale: the issue requires rebasing onto the block-local model

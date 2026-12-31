@@ -4534,9 +4534,38 @@ Verus owns the pure decision over every sequence length, and the classifier,
 code generation, and run-time contract stay covered by tables, snapshots,
 compile tests, and behavioural tests.
 
-`make verus` must report zero errors for the main root, and the
+`make verus` must report zero errors for every registered proof root, and the
 verified-function count is a revision measurement recorded in the ExecPlan's
-transcripts: a silent drop means part of the proof stopped being checked.
+transcripts: a silent drop means part of the proof stopped being checked. The
+registered roots are `VERUS_PROOF_FILES`: `verus/harness_borrow/main.rs` and
+`verus/examples/main.rs`.
+
+The Examples row scanner is the second verified production owner.
+`verus/examples/main.rs` imports
+`crates/rstest-bdd-patterns/src/examples/scanner.rs` and `bounds.rs` with
+`#[path]`, so the `scan_row` loop proved there is the loop both the macro and
+the language server call. The statement proved is that the recorded separator
+offsets equal the recursive reference list of every unescaped `|`; a separate
+lemma relates the prefix separator count to the logical cell width when the row
+is framed by an opening and closing separator. Malformed-row recovery in the
+macro is recovery over parser-rejected text and is deliberately outside any
+claim about valid AST construction.
+
+- `verus/examples/spec.rs` defines escape parity (`escaped_at`), the separator
+  recursion, and `scan_contract`.
+- `verus/examples/lemma_state.rs` holds the four loop-step lemmas the
+  production `scan_row` body cites, plus the ascending and bounds properties.
+- `verus/examples/lemma_spans.rs` proves trimmed cell spans are ordered and
+  disjoint and that the span count equals the logical width under framing.
+- `verus/examples/witnesses.rs` instantiates the contract on framed, odd/even
+  backslash, and multibyte rows, so the contract is not vacuous.
+- `verus/examples/negative/main_sticky_spec.rs` is control N6: it pairs the
+  production scanner with `spec_negative.rs`, whose escape parity sticks after
+  an escaped byte, and must be rejected at the seeded region.
+  `scripts/check_verus_kernel_bridge.py` also checks that the scanner proof
+  root imports the production scanner and bounds files, that `scan_row`
+  carries its `verus_spec` contract, and that the shipped and Verus-native
+  `RowScan` declarations agree.
 
 - `verus/harness_borrow/main.rs` is the proof root. It imports the production
   kernel with `#[path]` and assembles the modules; the verified-function count
@@ -4579,6 +4608,9 @@ The six negative controls must each be rejected:
 - N3 stops at the first exclusive request.
 - N4 reports the most recent witness rather than the first.
 - N5 makes an exclusive transition succeed while readers are held.
+- N6 makes an even backslash run before a pipe escape the pipe in the scanner
+  specification; the production scanner's contract then fails its loop-step
+  lemma.
 
 `make verus-negative` runs every control and uses
 `prover-tools verus analyse-log --expect-failure` to require exactly one
@@ -4587,14 +4619,16 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over the main root and every control root and requires zero trusted items. It
+over every registered proof root and control root and requires zero trusted
+items. It
 refuses wildcard imports, so the proof imports each `vstd` name explicitly, and
 the kernel declares `HarnessAccess` and `BorrowConflict` once per configuration
 branch rather than using `external_type_specification`, which the audit treats
 as trust. The bridge script checks the two branches mechanically.
 
 The other targets are `make install-verus`, which installs the pinned Verus
-release and Z3, and `make verus`, which runs the proof root. The pins live in
+release and Z3, and `make verus`, which runs every registered proof root. The
+pins live in
 `tools/verus/VERSION`, `tools/verus/SHA256SUMS`, and
 `tools/rust-prover-tools/REF`. CI runs the same three proof targets in
 `.github/workflows/proofs.yml`; that workflow is not a required check, because

@@ -512,3 +512,41 @@ fn helper_predicates_name_their_bytes() {
     assert!(is_cell_padding(b'\t'), "tab is cell padding");
     assert_eq!(logical_width("| a | b |"), Some(2));
 }
+
+/// Retained shrunk regression: a row whose trailing comment contains an
+/// unescaped pipe was originally misread as a second cell. The proptest that
+/// found it on generated rows keeps this case as an explicit named regression
+/// so the failure survives generator changes.
+#[test]
+fn regression_comment_pipe_does_not_add_a_cell() {
+    let row = "| a | # note | pipe |";
+    let scan = scan_row(row);
+    assert_eq!(
+        scan.cell_count(),
+        Some(1),
+        "a pipe inside a trailing comment must not open a cell",
+    );
+    assert_eq!(
+        scan.cell_spans(),
+        Some(vec![Bounds::new(2, 3)]),
+        "the only cell is `a`",
+    );
+}
+
+/// Retained shrunk regression: an even backslash run before a pipe leaves the
+/// pipe as a real separator, while an odd run escapes it.
+#[test]
+fn regression_even_backslash_run_keeps_the_separator() {
+    let even = scan_row("| a \\\\| b |");
+    assert_eq!(
+        even.cell_count(),
+        Some(2),
+        "two backslashes escape themselves, so the pipe separates cells",
+    );
+    let odd = scan_row("| a \\| b |");
+    assert_eq!(
+        odd.cell_count(),
+        Some(1),
+        "one backslash escapes the pipe, so the row has one cell",
+    );
+}

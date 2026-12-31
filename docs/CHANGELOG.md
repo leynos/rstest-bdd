@@ -28,7 +28,11 @@
   table-line and local-row diagnostics, while escaped pipes, CRLF, and a
   missing final newline are handled correctly. On parse failure, raw validation
   ignores closed DocStrings, comments, and Examples-like text outside a
-  scenario, and still finds a short row after a blank or comment line.
+  scenario, still finds a short row after a blank or comment line, and keeps
+  the parser error when the feature declares a non-English language or more
+  than one block is malformed. The macro diagnostics and the language server's
+  editor ranges share one escape-aware Examples cell scanner in
+  `rstest-bdd-patterns::examples`.
 
 - Tag expressions in `tags = "..."` filters now accept `:` and `.` in tag
   names, as `gherkin` does in feature files, so filters such as `@stage:draft`

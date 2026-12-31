@@ -207,6 +207,12 @@ def test_verus_runs_the_registered_proof(tmp_path: Path) -> None:
     )
 
 
+def test_verus_runs_every_registered_proof_root() -> None:
+    """The proof target keeps the scanner root registered beside the kernel."""
+    roots = make_variable_with_continuations("VERUS_PROOF_FILES").split()
+    assert roots == PROOF_ROOT_FILES, roots
+
+
 def test_proof_targets_clear_verus_binary_overrides(tmp_path: Path) -> None:
     """An ambient verifier override never reaches the prover-tools runner."""
     overrides = {

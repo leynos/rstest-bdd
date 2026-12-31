@@ -19,7 +19,7 @@ installs it with `rustup` on first use.
 
 ```bash
 make install-verus      # download and verify the release and Z3
-make verus              # verify the registered proof root
+make verus              # verify every registered proof root
 make verus-negative     # run every seeded control and locate its failure
 make verus-trust-audit  # fail when the proof tree contains a trusted item
 ```
@@ -45,6 +45,12 @@ them in `.github/workflows/proofs.yml`.
 
 ```text
 verus/harness_borrow/main.rs               proof root; imports the kernel by #[path]
+verus/examples/main.rs                     proof root; imports scanner.rs by #[path]
+verus/examples/spec.rs                     escape parity, separator list, scan contract
+verus/examples/lemma_state.rs              loop-step lemmas cited by scan_row
+verus/examples/lemma_spans.rs              trimmed span ordering and framing width
+verus/examples/witnesses.rs                concrete scanner contract witnesses
+verus/examples/negative/                   seeded negative control N6 (sticky parity)
 verus/harness_borrow/spec.rs               counting rule, RefCell model, kernel contract
 verus/harness_borrow/kernel_lemmas.rs      count and sequence lemmas the kernel uses
 verus/harness_borrow/model_lemmas.rs       T1, T2, and request-boundary uniqueness

@@ -69,51 +69,80 @@ fn validate_table_span(text: SourceText<'_>, table: &gherkin::Table) -> Result<(
 /// not an Examples table; a tableless block or a block whose rows cannot be
 /// counted is left to the upstream parser diagnostic instead of producing an
 /// unsupported width error.
+///
+/// The parser rejected the source, so the fallback replaces its error only
+/// when the data supports one reading: exactly one malformed content block.
+/// Two or more malformed blocks are ambiguous and leave the parser error
+/// intact.
 pub(crate) fn validate_examples_in_feature_text(source: &str) -> Result<(), TokenStream> {
     let raw = RawSource::new(SourceText::new(source));
-    for heading_index in raw.examples_headings() {
-        validate_block_after_heading(&raw, heading_index)?;
+    let findings: Vec<BlockFinding> = raw
+        .examples_headings()
+        .into_iter()
+        .filter_map(|heading_index| block_finding(&raw, heading_index))
+        .collect();
+    if let [finding] = findings.as_slice() {
+        return finding.clone().into_result();
     }
     Ok(())
 }
 
-/// Validate the first table following one `Examples:` heading.
+/// One width mismatch found in a recovered Examples block.
+#[derive(Clone)]
+struct BlockFinding {
+    /// One-based line of the block's header row.
+    table_line: usize,
+    /// One-based header-inclusive local row.
+    local_row: usize,
+    /// Width of the malformed row.
+    actual: usize,
+    /// Width of the header.
+    expected: usize,
+}
+
+impl BlockFinding {
+    /// Convert the finding into the compiler diagnostic.
+    fn into_result(self) -> Result<(), TokenStream> {
+        Err(malformed_table_error(
+            self.table_line,
+            self.local_row,
+            self.actual,
+            self.expected,
+        ))
+    }
+}
+
+/// Collect and check the table following one `Examples:` heading.
 ///
 /// Blank and comment lines inside the table are skipped rather than ending
 /// it, so a short row after either still produces the documented width
 /// diagnostic. A closed `DocString` between table rows is not part of a table.
-fn validate_block_after_heading(
-    source: &RawSource<'_>,
-    heading_index: usize,
-) -> Result<(), TokenStream> {
-    let Some(table) = collect_table_lines(source, heading_index) else {
-        return Ok(());
-    };
-    validate_table_rows(table.first_line, &table.rows)
+fn block_finding(source: &RawSource<'_>, heading_index: usize) -> Option<BlockFinding> {
+    let table = collect_table_lines(source, heading_index)?;
+    table_finding(table.first_line, &table.rows)
 }
 
 /// Validate every data row in `rows` against the header width.
 fn validate_table_rows(table_line: usize, rows: &[LineText<'_>]) -> Result<(), TokenStream> {
-    let Some(header) = rows.first() else {
-        return Ok(());
-    };
-    let Some(expected) = count_row_columns(header.as_str()) else {
-        return Ok(());
-    };
-    for (index, row) in rows.iter().skip(1).enumerate() {
-        let Some(actual) = count_row_columns(row.as_str()) else {
-            continue;
-        };
-        if actual != expected {
-            return Err(malformed_table_error(
-                table_line,
-                index + 2,
-                actual,
-                expected,
-            ));
-        }
+    match table_finding(table_line, rows) {
+        Some(finding) => finding.into_result(),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Return the first width mismatch in `rows`, if any.
+fn table_finding(table_line: usize, rows: &[LineText<'_>]) -> Option<BlockFinding> {
+    let header = rows.first()?;
+    let expected = count_row_columns(header.as_str())?;
+    rows.iter().skip(1).enumerate().find_map(|(index, row)| {
+        let actual = count_row_columns(row.as_str())?;
+        (actual != expected).then_some(BlockFinding {
+            table_line,
+            local_row: index + 2,
+            actual,
+            expected,
+        })
+    })
 }
 
 /// What the fallback scan should do with one candidate line.

@@ -214,10 +214,17 @@ unescaped delimiters under Gherkin's escape rules, handles CRLF and a missing
 final newline, and reports the block or table line, local row, and width
 mismatch. A failed parse falls back to raw text only when it substantiates a
 width mismatch; the fallback ignores closed DocStrings, comments, and
-Examples-like text outside a scenario, and keeps rows separated by blank or
-comment lines in the same table. Otherwise the parser diagnostic remains.
+Examples-like text outside a scenario, keeps rows separated by blank or
+comment lines in the same table, and leaves the parser diagnostic intact
+whenever the source declares a language other than English or more than one
+block is malformed. Every row scan in the macro and in the language server's
+editor ranges uses the single escape-aware scanner in
+`rstest_bdd_patterns::examples`, which owns framing, unescaped separator
+offsets, the logical cell count, and trimmed cell spans; the Verus proof root
+`verus/examples/main.rs` proves the separator scan over the production loop.
 Structural validation runs in both `compile-time-validation` feature
-configurations.
+configurations; the parse-failure fallback runs only with
+`compile-time-validation` enabled.
 
 For `scenarios!`, zero-case outlines are skipped during discovery and name
 reservation, so only actual emitted tests count. An unfiltered invocation with
