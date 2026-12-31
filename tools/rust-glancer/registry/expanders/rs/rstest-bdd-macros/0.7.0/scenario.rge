@@ -1,0 +1,17 @@
+macro_rules! scenario {
+    attr($args:tokens) ($function:fn_item) => remove reads {
+        ${for opt in args.entries(($key:literal), ($key:ident = $value:literal), ($key:ident = $value:expr))
+          match opt.head {
+            ($key:literal) => { note($key, feature_file); };
+            (path) => { note(${opt.head}, feature_file); };
+            (index) => { note(${opt.head}, index); };
+            (name) => { note(${opt.head}, name); };
+            (tags) => { note(${opt.head}, tags); };
+            (harness) => { note(${opt.head}, harness); expr(${opt.value}); };
+            (attributes) => { note(${opt.head}, attributes); ${match opt.value { ([]) => {}; _ => { expr(${opt.value}); }; }} };
+            (skip_unless) => { note(${opt.head}, skip_unless); expr(${opt.value}); };
+            (libraries) => { note(${opt.head}, libraries); };
+            _ => {};
+          }}
+    };
+}

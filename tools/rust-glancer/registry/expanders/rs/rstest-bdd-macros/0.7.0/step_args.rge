@@ -1,0 +1,51 @@
+macro_rules! StepArgs {
+    derive() ($item:named_struct) => {
+        ${when any item.fields {
+            impl ${item.impl_generics} ::${package_path("rstest-bdd"::step_args::StepArgs)}
+                for ${item.ty}
+                ${item.where_clause(${for field in item.fields sep(,)
+                    match {
+                        when any field.options(step_args, (parse_with = $p:path)) => {};
+                        when none { let (String) = field.ty.last_segment } => { ${field.ty}: ::core::str::FromStr };
+                        _ => {};
+                    }})}
+            {
+                const FIELD_COUNT: usize = ${for _ in item.fields sep(+) { 1usize }};
+                const FIELD_NAMES: &'static [&'static str] = &[${for field in item.fields sep(,)
+                    match {
+                        when any field.options(step_args, (placeholder = $name:literal)) => { ${for opt in field.options(step_args, (placeholder = $name:literal)) { ${opt.name} }} };
+                        _ => { stringify!(${field.name}) };
+                    }}];
+
+                fn from_captures(_: Vec<String>)
+                    -> Result<Self, ::${package_path("rstest-bdd"::step_args::StepArgsError)}>
+                {
+                    unimplemented!()
+                }
+
+                fn from_named_captures(_: Vec<::${package_path("rstest-bdd"::step_args::StepCapture)}>)
+                    -> Result<Self, ::${package_path("rstest-bdd"::step_args::StepArgsError)}>
+                {
+                    unimplemented!()
+                }
+            }
+
+            impl ${item.impl_generics} ::std::convert::TryFrom<Vec<String>> for ${item.ty}
+                ${item.where_clause(${for field in item.fields sep(,)
+                    match {
+                        when any field.options(step_args, (parse_with = $p:path)) => {};
+                        when none { let (String) = field.ty.last_segment } => { ${field.ty}: ::core::str::FromStr };
+                        _ => {};
+                    }})}
+            {
+                type Error = ::${package_path("rstest-bdd"::step_args::StepArgsError)};
+
+                fn try_from(_: Vec<String>) -> Result<Self, Self::Error> {
+                    unimplemented!()
+                }
+            }
+        }}
+    };
+
+    derive() ($item:struct_or_enum) => {};
+}

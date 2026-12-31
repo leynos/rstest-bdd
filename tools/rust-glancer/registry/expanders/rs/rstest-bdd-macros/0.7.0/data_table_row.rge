@@ -1,0 +1,61 @@
+macro_rules! DataTableRow {
+    derive() ($item:enum_item) => {};
+    derive() ($item:unit_struct) => {};
+    derive() ($item:tuple_struct) => {};
+
+    derive() ($item:named_struct) => {
+        ${when any { for p in item.generics.params let (type) = p.kind } {
+            ${when any item.fields {
+                impl ${item.impl_generics} ::${package_path("rstest-bdd"::datatable::DataTableRow)}
+                    for ${item.ty}
+                    ${item.where_clause(${for field in item.fields sep(,)
+                        match {
+                            when any field.options(datatable, (parse_with = $p:path)) => {};
+                            when any field.options(datatable, (truthy)) => {};
+                            when none { let (String) = field.ty.last_segment } => {
+                                ${field.ty}: ::core::str::FromStr,
+                                <${field.ty} as ::core::str::FromStr>::Err: ::std::error::Error + Send + Sync + 'static
+                            };
+                            _ => {};
+                        }})}
+                {
+                    const REQUIRES_HEADER: bool = true;
+
+                    fn parse_row(_: ::${package_path("rstest-bdd"::datatable::RowSpec)}<'_>)
+                        -> Result<Self, ::${package_path("rstest-bdd"::datatable::DataTableError)}>
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+        ${when none { for p in item.generics.params let (type) = p.kind } {
+            ${when any item.fields {
+                impl ${item.impl_generics} ::${package_path("rstest-bdd"::datatable::DataTableRow)}
+                    for ${item.ty} ${item.where_clause}
+                {
+                    const REQUIRES_HEADER: bool = true;
+
+                    fn parse_row(_: ::${package_path("rstest-bdd"::datatable::RowSpec)}<'_>)
+                        -> Result<Self, ::${package_path("rstest-bdd"::datatable::DataTableError)}>
+                    {
+                        unimplemented!()
+                    }
+                }
+            }}
+        }}
+    } reads {
+        ${for field in item.fields
+          for opt in field.options(datatable, ($key:ident = $function:path))
+          match opt.key {
+            (parse_with) => { note(${opt.key}, parse_with); expr(${opt.function}); };
+            (default) => { note(${opt.key}, default); expr(${opt.function}); };
+            _ => {};
+          }}
+        ${for field in item.fields
+          for opt in field.options(datatable, ($key:ident = $value:literal))
+          let (column) = opt.key { note(${opt.key}, column); }}
+    };
+
+    derive() ($item:struct_or_enum) => {};
+}

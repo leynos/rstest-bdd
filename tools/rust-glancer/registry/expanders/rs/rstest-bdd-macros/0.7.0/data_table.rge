@@ -1,0 +1,23 @@
+macro_rules! DataTable {
+    derive() ($item:tuple_struct) => {
+        ${let [_] = item.fields {
+            impl ${item.impl_generics} ::core::convert::TryFrom<Vec<Vec<String>>>
+                for ${item.ty} ${item.where_clause}
+            {
+                type Error = ::${package_path("rstest-bdd"::datatable::DataTableError)};
+
+                fn try_from(_: Vec<Vec<String>>) -> Result<Self, Self::Error> { unimplemented!() }
+            }
+        }}
+    } reads {
+        ${for opt in item.options(datatable, ($key:ident = $value:literal))
+          let (row) = opt.key { note(${opt.key}, row); path_in_string(${opt.value}, type); }}
+        ${for opt in item.options(datatable, ($key:ident = $value:path))
+          match opt.key {
+            (row) => { note(${opt.key}, row); ty(${opt.value}); };
+            (map) => { note(${opt.key}, map); expr(${opt.value}); };
+            (try_map) => { note(${opt.key}, try_map); expr(${opt.value}); };
+            _ => {};
+          }}
+    };
+}

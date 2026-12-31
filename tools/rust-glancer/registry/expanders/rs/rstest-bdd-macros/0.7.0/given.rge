@@ -1,0 +1,35 @@
+macro_rules! {
+    exports { given, when, then }
+
+    attr($args:tokens) ($function:fn_item) => keep reads {
+        ${for opt in args.entries(($pattern:literal), (expr = $pattern:literal), ($hint:ident))
+          match opt.head {
+            ($literal:literal) => { note($literal, pattern); };
+            (expr) => { note(${opt.head}, named_pattern); note(${opt.pattern}, pattern); };
+            (result) => { note(${opt.head}, result); };
+            (value) => { note(${opt.head}, value); };
+            _ => {};
+          }}
+        ${for param in function.params
+          for attr in param.attrs(#[from]) {
+            note(${param.pattern}, fixture);
+          }}
+        ${for param in function.params
+          for attr in param.attrs(#[from($name:ident)]) {
+            note(${attr.name}, fixture);
+            expr(${attr.name});
+          }}
+        ${for param in function.params
+          for attr in param.attrs(#[harness_context]) {
+            note(${param.pattern}, harness_context);
+          }}
+        ${for param in function.params
+          for attr in param.attrs(#[step_args]) {
+            note(${param.pattern}, step_args);
+          }}
+        ${for param in function.params
+          for attr in param.attrs(#[datatable]) {
+            note(${param.pattern}, datatable);
+          }}
+    };
+}

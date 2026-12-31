@@ -1,0 +1,13 @@
+macro_rules! step_library {
+    attr($args:tokens) ($(#[$attr:meta])* $vis:vis mod $name:ident { $($items:tt)* }) => keep {
+        #[doc(hidden)]
+        $vis const ${concat(__RSTEST_BDD_STEP_LIBRARY_, $name)}: ::${package_path("rstest-bdd"::StepLibraryId)} =
+            ::${package_path("rstest-bdd"::StepLibraryId)}::new(concat!(module_path!(), "::", stringify!($name)));
+    };
+
+    attr($args:tokens) ($(#[$attr:meta])* $vis:vis mod $name:ident;) => keep {
+        #[doc(hidden)]
+        $vis const ${concat(__RSTEST_BDD_STEP_LIBRARY_, $name)}: ::${package_path("rstest-bdd"::StepLibraryId)} =
+            ::${package_path("rstest-bdd"::StepLibraryId)}::new(concat!(module_path!(), "::", stringify!($name)));
+    };
+}

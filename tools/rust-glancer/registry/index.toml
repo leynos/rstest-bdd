@@ -1,0 +1,4 @@
+format = 1
+
+[packages]
+rstest-bdd-macros = ["expanders/rs/rstest-bdd-macros/0.7.0"]

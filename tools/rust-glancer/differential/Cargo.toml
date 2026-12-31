@@ -1,0 +1,21 @@
+[package]
+name = "rstest-bdd-glancer-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Verification-only dependencies: the released Rust Glancer engine libraries
+# (git tag v0.6.0) used to run the bundle's rules the way the editor does.
+# Nothing in the published crates depends on this package.
+[dependencies]
+anyhow = "1.0"
+cargo_metadata = "0.23"
+rg_cfg_eval = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+rg_ir_model = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+rg_macro_expand = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+rg_proc_macro_expander = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+rg_syntax = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+rg_tt = { git = "https://github.com/rust-glancer/rust-glancer", tag = "v0.6.0" }
+serde_json = "1.0"
+
+[workspace]

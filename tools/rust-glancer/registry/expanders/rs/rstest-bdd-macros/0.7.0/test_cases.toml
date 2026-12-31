@@ -1,0 +1,143 @@
+version = "0.7.0"
+source = "crates-io"
+
+[[case]]
+export = "given"
+name = "direct pattern and result override"
+args = '"a table", result'
+input = "fn a_table() -> Result<(), Error> { build() }"
+forward = true
+notes = ['pattern "a table"', "result result"]
+
+[[case]]
+export = "when"
+name = "named step pattern and value override"
+args = 'expr = "it starts", value'
+input = "fn starts() { run(); }"
+forward = true
+notes = ['named_pattern expr', 'pattern "it starts"', "value value"]
+
+[[case]]
+export = "then"
+name = "pattern with placeholders and helper attributes"
+args = '"it reports {word}"'
+input = "fn reports(#[from(count)] count: u32, #[harness_context] ctx: &mut u32) {}"
+forward = true
+reads = ["expr count"]
+notes = ['pattern "it reports {word}"', "fixture count", "harness_context ctx"]
+
+[[case]]
+export = "scenario"
+name = "callable emission is still withheld"
+args = '"fixtures/test.feature", attributes = []'
+input = "fn callable_reports() {}"
+forward = false
+notes = ['feature_file "fixtures/test.feature"', "attributes attributes"]
+
+[[case]]
+export = "scenario"
+name = "named path spelling"
+args = 'path = "fixtures/test.feature", index = 1'
+input = "fn second() {}"
+forward = false
+notes = ["feature_file path", "index index"]
+
+[[case]]
+export = "scenario"
+name = "feature selection arguments are reads only"
+args = '"fixtures/test.feature", name = "Reports", tags = "@fast", harness = MyHarness, attributes = MyPolicy, skip_unless = ready, libraries = [a::steps, b::steps]'
+input = "fn reports() {}"
+forward = false
+reads = ["expr MyHarness", "expr MyPolicy", "expr ready"]
+notes = ['feature_file "fixtures/test.feature"', "name name", "tags tags", "harness harness", "attributes attributes", "skip_unless skip_unless", "libraries libraries"]
+
+[[case]]
+export = "scenarios"
+name = "directory discovery is unknown"
+input = '"tests/features", tags = "@fast"'
+unknown = true
+notes = ['feature_file "tests/features"']
+
+[[case]]
+export = "scenarios"
+name = "named directory discovery"
+input = 'tags = "@fast", dir = "tests/features", fixtures = [ctx: Ctx], runtime = "tokio-current-thread"'
+unknown = true
+notes = ['feature_file "tests/features"']
+
+[[case]]
+export = "scenarios"
+name = "path spelling of directory discovery"
+input = 'path = "tests/features"'
+unknown = true
+notes = ['feature_file "tests/features"']
+
+[[case]]
+export = "ScenarioState"
+name = "reset clears each written slot"
+input = "struct State { first: Slot<u32>, last: Slot<String> }"
+contains = ["impl::rstest_bdd::ScenarioStateforState", "fnreset(&self){"]
+
+[[case]]
+export = "StepArgs"
+name = "named capture fields become typed step arguments"
+input = "struct Captures { count: u32, label: String }"
+contains = ["::rstest_bdd::step_args::StepArgsforCaptureswhereu32:::core::str::FromStr{", "constFIELD_COUNT:usize=1usize+1usize;", "constFIELD_NAMES:&'static[&'staticstr]=&[stringify!(count),stringify!(label)];", "TryFrom<Vec<String>>forCaptureswhereu32:::core::str::FromStr{"]
+
+[[case]]
+export = "DataTableRow"
+name = "column parser references a Rust helper"
+input = 'struct Input { #[datatable(column = "units", parse_with = number)] count: u32 }'
+contains = ["::rstest_bdd::datatable::DataTableRowforInput", "constREQUIRES_HEADER:bool=true;"]
+reads = ["expr number"]
+notes = ["parse_with parse_with", "column column"]
+
+[[case]]
+export = "DataTable"
+name = "custom row type and row mapping remain visible"
+input = '#[datatable(row = "records::Input", map = into_summary)] struct Summary(Report);'
+contains = ["TryFrom<Vec<Vec<String>>>forSummary"]
+reads = ['type_path "records::Input"', "expr into_summary"]
+notes = ["row row", "map map"]
+
+[[case]]
+export = "step_library"
+name = "step library keeps module and adds marker"
+input = "pub mod lib_steps { fn library_step() {} }"
+forward = true
+contains = ["#[doc(hidden)]pubconst__RSTEST_BDD_STEP_LIBRARY_lib_steps:::rstest_bdd::StepLibraryId=::rstest_bdd::StepLibraryId::new(concat!(module_path!(),\"::\",stringify!(lib_steps)));"]
+
+[[case]]
+export = "step_library"
+name = "out-of-line step library"
+input = "pub mod lib_steps;"
+forward = true
+contains = ["pubconst__RSTEST_BDD_STEP_LIBRARY_lib_steps:::rstest_bdd::StepLibraryId=::rstest_bdd::StepLibraryId::new(concat!(module_path!(),\"::\",stringify!(lib_steps)));"]
+
+[[case]]
+export = "step_library"
+name = "attributed step library"
+input = "#[cfg(feature = \"x\")] pub mod lib_steps { fn library_step() {} }"
+forward = true
+contains = ["__RSTEST_BDD_STEP_LIBRARY_lib_steps"]
+
+[[case]]
+export = "given"
+name = "argumentless step keeps the function"
+args = ""
+input = "fn bare() {}"
+forward = true
+
+[[case]]
+export = "ScenarioState"
+name = "renamed runtime dependency"
+input = "struct State { value: Slot<u32> }"
+dependencies = { my_bdd = "rstest-bdd" }
+contains = ["impl::my_bdd::ScenarioStateforState"]
+
+[[case]]
+export = "DataTableRow"
+name = "renamed runtime dependency"
+input = "struct Row { value: String }"
+dependencies = { my_bdd = "rstest-bdd" }
+contains = ["impl::my_bdd::datatable::DataTableRowforRow"]

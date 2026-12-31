@@ -1,0 +1,11 @@
+macro_rules! scenarios {
+    ($args:tokens) => unknown reads {
+        ${for opt in args.entries(($path:literal), (dir = $path:literal), (path = $path:literal))
+          match opt.head {
+            ($path:literal) => { note($path, feature_file); };
+            (dir) => { note(${opt.path}, feature_file); };
+            (path) => { note(${opt.path}, feature_file); };
+            _ => {};
+          }}
+    };
+}

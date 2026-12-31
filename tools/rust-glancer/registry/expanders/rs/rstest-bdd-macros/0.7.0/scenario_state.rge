@@ -1,0 +1,28 @@
+macro_rules! ScenarioState {
+    derive() ($item:named_struct) => {
+        ${when none { for f in item.fields when none { let (Slot<$inner:ty>) = f.ty.last_segment } } {
+            impl ${item.impl_generics} ::${package_path("rstest-bdd"::ScenarioState)}
+                for ${item.ty} ${item.where_clause} {
+                fn reset(&self) {
+                    ${for f in item.fields { self.${f.name}.clear(); }}
+                }
+            }
+        }}
+    };
+    derive() ($item:tuple_struct) => {
+        ${when none { for f in item.fields when none { let (Slot<$inner:ty>) = f.ty.last_segment } } {
+            impl ${item.impl_generics} ::${package_path("rstest-bdd"::ScenarioState)}
+                for ${item.ty} ${item.where_clause} {
+                fn reset(&self) {}
+            }
+        }}
+    };
+    derive() ($item:unit_struct) => {
+        impl ${item.impl_generics} ::${package_path("rstest-bdd"::ScenarioState)}
+            for ${item.ty} ${item.where_clause} {
+            fn reset(&self) {}
+        }
+    };
+    derive() ($item:enum_item) => {};
+    derive() ($item:struct_or_enum) => {};
+}

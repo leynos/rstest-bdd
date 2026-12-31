@@ -1,0 +1,84 @@
+format = 1
+id = "rstest-bdd-macros"
+release = "0.7.0"
+edition = "2024"
+
+[descriptions]
+pattern = "Matches the text of a Gherkin step."
+named_pattern = "Supplies the Gherkin step pattern, as with a direct pattern."
+result = "Treats the step return value as a Result."
+value = "Treats the step return value as a plain value."
+fixture = "Names the fixture injected into this step parameter."
+harness_context = "Receives the harness context shared by the scenario."
+step_args = "Receives typed step arguments."
+datatable = "Receives the Gherkin data table."
+feature_file = "Loads scenarios from this Gherkin feature file or directory."
+path = "Loads scenarios from this Gherkin feature file."
+index = "Selects the scenario by its zero-based position after tag filtering."
+name = "Selects a scenario by its displayed title."
+tags = "Filters scenarios by tag expression."
+harness = "Selects the harness used to run the generated scenario."
+attributes = "Selects the attribute policy for generated tests."
+skip_unless = "Evaluates this precondition before the first step runs."
+libraries = "Restricts step lookup to these step libraries."
+row = "Selects the type used to parse each row."
+map = "Calls this function to turn the parsed rows into the wrapped value."
+try_map = "Calls this fallible function to turn the parsed rows into the wrapped value."
+column = "Uses this column header to find the field's value."
+parse_with = "Calls this function to parse the captured value."
+default = "Uses this function to supply the field's default value."
+
+[applies]
+package = "rstest-bdd-macros"
+source = "crates-io"
+version = ">=0.7.0, <0.8.0"
+
+[[macros]]
+kind = "attribute"
+export = "given"
+rules = "given.rge"
+
+[[macros]]
+kind = "attribute"
+export = "when"
+rules = "given.rge"
+
+[[macros]]
+kind = "attribute"
+export = "then"
+rules = "given.rge"
+
+[[macros]]
+kind = "attribute"
+export = "step_library"
+rules = "step_library.rge"
+
+[[macros]]
+kind = "attribute"
+export = "scenario"
+rules = "scenario.rge"
+
+[[macros]]
+kind = "function"
+export = "scenarios"
+rules = "scenarios.rge"
+
+[[macros]]
+kind = "derive"
+export = "ScenarioState"
+rules = "scenario_state.rge"
+
+[[macros]]
+kind = "derive"
+export = "StepArgs"
+rules = "step_args.rge"
+
+[[macros]]
+kind = "derive"
+export = "DataTable"
+rules = "data_table.rge"
+
+[[macros]]
+kind = "derive"
+export = "DataTableRow"
+rules = "data_table_row.rge"
