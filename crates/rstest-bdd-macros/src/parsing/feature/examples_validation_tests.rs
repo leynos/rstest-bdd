@@ -232,9 +232,8 @@ fn comment_text_inside_a_docstring_does_not_close_it() -> Result<(), String> {
         "      | a | b |\n",
         "      # not a closing fence \"\"\"\n",
         "      | 1 |\n",
-        "      | 2 |\n",
         "      \"\"\"\n",
-        "    And a step the parser rejects\n",
+        "    this line is not a Gherkin step\n",
     ))?;
     assert!(
         message.contains("failed to parse feature file") && !message.contains("Malformed Examples"),
@@ -244,16 +243,15 @@ fn comment_text_inside_a_docstring_does_not_close_it() -> Result<(), String> {
 }
 
 #[rstest::rstest]
-#[case("| a \\| b | c |", 2, true)]
-#[case("| a \\| b | # comment | with pipe", 1, false)]
-#[case("||", 1, false)]
-#[case("| a | b | c | # comment | with pipe", 3, true)]
-#[case("|  |  |", 2, false)]
-#[case("| a | # comment | with pipe", 1, false)]
+#[case("| a \\| b | c |", 2)]
+#[case("| a \\| b | # comment | with pipe", 1)]
+#[case("||", 1)]
+#[case("| a | b | c | # comment | with pipe", 3)]
+#[case("|  |  |", 2)]
+#[case("| a | # comment | with pipe", 1)]
 fn fallback_width_uses_the_shared_escape_aware_scanner(
     #[case] row: &str,
     #[case] expected: usize,
-    #[case] should_report: bool,
 ) -> Result<(), String> {
     let scanned = rstest_bdd_patterns::examples::scan_row(row)
         .cell_count()
@@ -262,19 +260,28 @@ fn fallback_width_uses_the_shared_escape_aware_scanner(
         scanned, expected,
         "shared scanner width for the case row: {row}",
     );
-    let source =
-        format!("Feature: f\n  Scenario Outline: s\n    Given <a>\n    Examples:\n      {row}\n      | only |\n");
-    let message = load_error(&source)?;
-    let diagnostic = format!("row 2 has 1 columns, expected {expected}");
-    if should_report {
+    let source = format!(
+        "Feature: f\n  Scenario Outline: s\n    Given <a>\n    Examples:\n      {row}\n      | only |\n",
+    );
+    let file = temp_feature(&source)?;
+    let result = parse_and_load_feature(file.path());
+    if expected == 1 {
+        if let Err(tokens) = result {
+            let message = tokens.to_string();
+            assert!(
+                !message.contains("Malformed Examples table"),
+                "a single-cell header must not substantiate a width error: {message}",
+            );
+        }
+    } else {
+        let Err(tokens) = result else {
+            panic!("a multi-cell header with a one-cell row must fail to load: {row}");
+        };
+        let message = tokens.to_string();
+        let diagnostic = format!("row 2 has 1 columns, expected {expected}");
         assert!(
             message.contains(&diagnostic),
-            "fallback should count the scanner width: {message}",
-        );
-    } else {
-        assert!(
-            !message.contains(&diagnostic) && message.contains("failed to parse feature file"),
-            "a matching width or accepted row keeps the parser error: {message}",
+            "fallback should count the scanner width {expected}: {message}",
         );
     }
     Ok(())

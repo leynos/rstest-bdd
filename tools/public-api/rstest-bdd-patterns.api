@@ -1,4 +1,88 @@
 pub mod rstest_bdd_patterns
+pub mod rstest_bdd_patterns::examples
+pub struct rstest_bdd_patterns::examples::Bounds
+pub rstest_bdd_patterns::examples::Bounds::end: usize
+pub rstest_bdd_patterns::examples::Bounds::start: usize
+impl rstest_bdd_patterns::examples::Bounds
+pub fn rstest_bdd_patterns::examples::Bounds::is_empty(&self) -> bool
+pub fn rstest_bdd_patterns::examples::Bounds::len(&self) -> usize
+pub fn rstest_bdd_patterns::examples::Bounds::new(usize, usize) -> Self
+impl core::clone::Clone for rstest_bdd_patterns::examples::Bounds
+pub fn rstest_bdd_patterns::examples::Bounds::clone(&self) -> rstest_bdd_patterns::examples::Bounds
+impl core::cmp::Eq for rstest_bdd_patterns::examples::Bounds
+impl core::cmp::PartialEq for rstest_bdd_patterns::examples::Bounds
+pub fn rstest_bdd_patterns::examples::Bounds::eq(&self, &rstest_bdd_patterns::examples::Bounds) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::examples::Bounds
+pub fn rstest_bdd_patterns::examples::Bounds::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::examples::Bounds
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::examples::Bounds
+impl core::marker::Freeze for rstest_bdd_patterns::examples::Bounds
+impl core::marker::Send for rstest_bdd_patterns::examples::Bounds
+impl core::marker::Sync for rstest_bdd_patterns::examples::Bounds
+impl core::marker::Unpin for rstest_bdd_patterns::examples::Bounds
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::examples::Bounds
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::examples::Bounds
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::examples::Bounds
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::examples::Bounds where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::examples::Bounds::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::examples::Bounds where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::examples::Bounds::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::examples::Bounds::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::examples::Bounds where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::examples::Bounds::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::examples::Bounds::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::examples::Bounds where T: core::clone::Clone
+pub type rstest_bdd_patterns::examples::Bounds::Owned = T
+pub fn rstest_bdd_patterns::examples::Bounds::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::examples::Bounds::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::examples::Bounds where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::Bounds::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::examples::Bounds where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::Bounds::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::examples::Bounds where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::Bounds::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::examples::Bounds where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::examples::Bounds::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::examples::Bounds
+pub fn rstest_bdd_patterns::examples::Bounds::from(T) -> T
+pub struct rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> rstest_bdd_patterns::examples::RowScan<'a>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::cell_count(&self) -> core::option::Option<usize>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::cell_spans(&self) -> core::option::Option<alloc::vec::Vec<rstest_bdd_patterns::examples::Bounds>>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::framing(&self) -> rstest_bdd_patterns::examples::scanner::Framing
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::row(&self) -> &'a str
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::separators(&self) -> &[usize]
+impl<'a> core::fmt::Debug for rstest_bdd_patterns::examples::RowScan<'a>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::marker::Send for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::marker::Sync for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::marker::Unpin for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::marker::UnsafeUnpin for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::examples::RowScan<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::examples::RowScan<'a>
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::examples::RowScan<'a> where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::examples::RowScan<'a> where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::examples::RowScan<'a>::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::examples::RowScan<'a> where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::examples::RowScan<'a>::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> core::any::Any for rstest_bdd_patterns::examples::RowScan<'a> where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::examples::RowScan<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::examples::RowScan<'a> where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_patterns::examples::RowScan<'a>
+pub fn rstest_bdd_patterns::examples::RowScan<'a>::from(T) -> T
+pub fn rstest_bdd_patterns::examples::is_cell_padding(u8) -> bool
+pub fn rstest_bdd_patterns::examples::is_escape(u8) -> bool
+pub fn rstest_bdd_patterns::examples::is_padding(u8) -> bool
+pub fn rstest_bdd_patterns::examples::logical_width(&str) -> core::option::Option<usize>
+pub fn rstest_bdd_patterns::examples::scan_row(&str) -> rstest_bdd_patterns::examples::RowScan<'_>
+pub fn rstest_bdd_patterns::examples::trim_padding(&[u8], usize, usize) -> rstest_bdd_patterns::examples::Bounds
 pub mod rstest_bdd_patterns::pattern
 pub mod rstest_bdd_patterns::pattern::lexer
 pub enum rstest_bdd_patterns::pattern::lexer::Token
