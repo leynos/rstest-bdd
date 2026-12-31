@@ -8,7 +8,7 @@
 //!
 //! The decision never sees Rust syntax or LSP types: callers supply one
 //! [`ParameterFacts`] per parameter, in source order, and a [`PatternBinding`]
-//! built from the shared [`CompiledPattern`] projection (the ordered
+//! built from the shared [`CompiledPattern`](crate::CompiledPattern) projection (the ordered
 //! occurrences and distinct names). [`derive_bindings`] reports which
 //! placeholder each parameter claims, in order, which placeholders remain
 //! unclaimed, and which named placeholder was claimed more than once.
@@ -17,8 +17,9 @@
 //!
 //! - [`ParameterRole::NamedCapture`] parameters claim the placeholder whose literal name equals the
 //!   parameter's binding key: an explicit `#[from(name)]` is kept verbatim, while an identifier has
-//!   at most one leading underscore removed through the shared [`compare_key`] rule. Placeholder
-//!   names themselves are never normalized, so `{_param}` stays distinct from `{param}`.
+//!   at most one leading underscore removed through the shared
+//!   [`compare_key`](crate::step_pattern::compare_key) rule. Placeholder names themselves are never
+//!   normalized, so `{_param}` stays distinct from `{param}`.
 //! - [`ParameterRole::Excluded`] parameters never consume a placeholder, even when a placeholder
 //!   shares their name.
 //! - [`ParameterRole::Bundle`] parameters own every placeholder at once; a named parameter matching
