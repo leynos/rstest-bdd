@@ -70,6 +70,9 @@ pub(crate) enum ScenarioOutcome {
     Passed,
     /// The scenario was skipped.
     Skipped,
+    /// The scenario failed: a step failed, an empty plan ran, or a skip was
+    /// forced to fail.
+    Failed,
 }
 
 /// Registry scenario entry including metadata and skip flags.
@@ -89,8 +92,8 @@ pub(crate) struct Scenario {
     /// Whether the scenario was forced to fail.
     pub forced_failure: bool,
     #[serde(default)]
-    /// Source line of the scenario.
-    pub line: u32,
+    /// Source line of the scenario, when the producing frontend supplied one.
+    pub line: Option<u32>,
     #[serde(default)]
     /// Tags attached to the scenario.
     pub tags: Vec<String>,

@@ -1,158 +1,315 @@
-//! D5: the one-way conversion from a runner outcome to a reporting record.
+//! The one-way conversion from a runner outcome to a reporting record.
 //!
 //! The arrow points this way and no other way. [`crate::runner`] is the
 //! canonical outcome model and knows nothing about reporters; this module is
-//! the only place the two meet, and it is `#[cfg(test)]` so that no conversion
-//! function ships before 13.2.1 needs one. Everything here is a test artefact.
+//! the only place the two meet. The generated-test bridge and the
+//! reporter-facing tests call [`record_from`], so there is one production
+//! projection from a plan and its outcome to the record the writers consume.
 //!
-//! # What this proves, and what it cannot
+//! # What conversion establishes
 //!
-//! D5 asked for the conversion now because attempting it is the cheapest proof
-//! that the two models are reconcilable, and because the places they are *not*
-//! reconcilable fall out of the attempt. That is what [`Gap`] is: a named work
-//! item for 13.2.1 rather than a silent loss. The gaps are this module's
-//! finding, not a defect in it.
+//! A converted record is a total projection of a supported runner outcome:
+//! a pass, a permitted skip, an ordinary skip that policy forces to fail, a
+//! step that failed, a precondition skip, and an empty plan all yield a
+//! record. The runner is authoritative for status, policy, terminal source,
+//! and failure kind; the plan is authoritative for the scenario's name, path,
+//! optional line, tags, and step-library scope.
 //!
-//! # The empty plan is refused here as well as in the fold
+//! # The empty plan is never a pass
 //!
-//! [`Gap::EmptyPlan`] restates a rule the runner already enforces, and the
-//! duplication is deliberate. `ScenarioOutcome::into_harness_result` refuses a
-//! zero-step pass, but this conversion does not call the fold — it reads the
-//! status — so a caller that reaches `reporting` without folding would record a
-//! false green. The guard is cheap, it names the reason rather than degrading to
-//! `Passed`, and it is the one place in this module where the two models
-//! *could* have agreed on a wrong answer.
-//!
-//! What it cannot be is end-to-end. A `#[cfg(test)]` module is compiled only
-//! for this crate's own unit tests, so the conversion is smoke-tested against a
-//! hand-built outcome and never against a live run. D5 records that narrowing
-//! rather than closing it.
+//! The runner assembles an empty plan as [`RunnerStatus::Failed`] carrying a
+//! [`FailureSite::EmptyPlan`](crate::runner::FailureSite::EmptyPlan) failure,
+//! and conversion turns that into a failed record. A zero-step *passing*
+//! outcome can still be built by hand, and conversion refuses it with
+//! [`ConversionError::EmptyPlan`] rather than degrading to `Passed`, which is
+//! the canonical false green one layer up from where the fold already prevents
+//! it.
 //!
 //! # Why the conversion takes a plan as well as an outcome
 //!
 //! A [`ScenarioOutcome`] carries the scenario's *source identity* — its path
-//! and optional declared line — but not its name or tags, which are labels
-//! rather than coordinates and stay on the plan. The signature therefore
-//! records that the plan remains canonical for those fields, and the tests
-//! assert that the plan's and the outcome's identity agree rather than letting
-//! two copies diverge.
+//! and optional declared line — but not its name, tags, or step-library scope,
+//! which are labels rather than coordinates and stay on the plan. The
+//! conversion copies those from the plan and takes the identity-bearing fields
+//! from the outcome, then checks that the two agree wherever both carry a
+//! fact. Mismatched pairs are rejected with a typed error rather than
+//! silently relabelling a run.
 
 use crate::{
-    reporting::{ScenarioMetadata, ScenarioRecord, ScenarioStatus, SkippedScenario},
-    runner::{ScenarioOutcome, ScenarioPlan, ScenarioStatus as RunnerStatus},
+    reporting::{FailedScenario, ScenarioMetadata, ScenarioRecord, ScenarioStatus, SkippedScenario},
+    runner::{FailureKind, ScenarioOutcome, ScenarioPlan, ScenarioStatus as RunnerStatus},
 };
 
-mod tests;
-
-/// A place where a plan and its outcome have no `reporting` representation.
+/// A plan and outcome pair that has no `reporting` representation.
 ///
-/// Four variants, each a 13.2.1 work item that would otherwise have been
-/// discovered during the migration rather than before it. Naming them is the
-/// product of D5's "write the conversion now" instruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Gap {
-    /// The run failed, and `reporting::ScenarioStatus` has no failure case: it
-    /// can say `Passed` or `Skipped` and nothing else. 13.2.1 must add one.
-    ///
-    /// This is the gap D5 exists to surface, and it is why the conversion
-    /// cannot be a `From` impl.
-    Failure,
-    /// A zero-step run reported `Passed`, and `reporting` has no way to record
-    /// that as anything but a pass.
-    ///
-    /// The runner's own fold already refuses this:
-    /// [`ScenarioOutcome::into_harness_result`] returns
-    /// `FailureSite::EmptyPlan`, because a frontend whose parser produced
-    /// nothing from a document has produced a malformed result rather than a
-    /// scenario that vacuously passed. `reporting::ScenarioStatus` has no
-    /// failure case to carry that refusal — which is [`Failure`](Self::Failure)
-    /// — so the conversion reports the reason itself rather than degrading to
-    /// `Passed`, which would be the canonical false green one layer up from
-    /// where the fold already prevents it.
-    ///
-    /// Scope: only the `Passed` arm. Every other status is reachable with an
-    /// empty step list only by hand, and each already has a reason of its own
-    /// (`Failure` for a failed run, `MissingSkipRecord` for a skip the engine
-    /// cannot produce), so widening this guard would rename those reasons
-    /// rather than add one.
-    ///
-    /// [`ScenarioOutcome::into_harness_result`]:
-    ///     crate::runner::ScenarioOutcome::into_harness_result
+/// Each variant names a way a pair can fail to be a faithful record: a
+/// false-success shape the reporter must not publish, or a mismatch that
+/// would let one run's label stand in for another's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConversionError {
+    /// The run passed with no planned steps; an empty plan never appears as a
+    /// pass.
     EmptyPlan,
-    /// The plan recorded no scenario line, and [`ScenarioMetadata`] requires
-    /// one. A dynamic frontend is free to omit the line, so this is reachable
-    /// rather than theoretical.
-    MissingLine,
-    /// The run reported `Skipped` without a skip record.
-    ///
-    /// The engine cannot produce this: `assemble` writes the status and the
-    /// skip record together, from one match arm. It is handled rather than
-    /// `unreachable!()`d because a conversion that panics on its input is a
-    /// worse neighbour than one that reports, and because `unreachable!()`
-    /// would assert something this module cannot check. The test module builds
-    /// the state by hand so the branch is observed to fire, which is what makes
-    /// it a guard rather than decoration.
-    MissingSkipRecord,
+    /// The plan's name, path, declared line, or tags do not match the
+    /// outcome's identity. The runner takes the plan as canonical, so this
+    /// means the caller paired an outcome with a different plan.
+    IdentityMismatch {
+        /// Human-readable description of the field that disagreed.
+        field: &'static str,
+    },
+    /// The outcome's skip policy record contradicts the plan's own
+    /// `allow_skipped` flag and the recorded policy.
+    PolicyMismatch {
+        /// Description of the inconsistent policy relationship.
+        detail: &'static str,
+    },
+    /// The outcome's step count or step identity does not match the plan.
+    StepMismatch {
+        /// Description of the mismatch.
+        detail: &'static str,
+    },
+    /// A skip status carried no skip record, or a skip record carried a
+    /// policy the runner cannot produce.
+    InconsistentSkip {
+        /// Description of the inconsistency.
+        detail: &'static str,
+    },
+    /// A failed status carried no failure record.
+    InconsistentFailure {
+        /// Description of the inconsistency.
+        detail: &'static str,
+    },
+    /// A pass carried a skip or failure payload, or the status and payloads
+    /// otherwise disagree.
+    InconsistentStatus {
+        /// Description of the inconsistency.
+        detail: &'static str,
+    },
 }
+
+impl ConversionError {
+    /// A short, stable description of why the pair was rejected.
+    #[must_use]
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::EmptyPlan => "an empty plan never converts to a passing record",
+            Self::IdentityMismatch { field } => field,
+            Self::PolicyMismatch { detail }
+            | Self::StepMismatch { detail }
+            | Self::InconsistentSkip { detail }
+            | Self::InconsistentFailure { detail }
+            | Self::InconsistentStatus { detail } => detail,
+        }
+    }
+}
+
+impl std::fmt::Display for ConversionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyPlan => f.write_str("empty plans never convert to a passing record"),
+            Self::IdentityMismatch { field } => {
+                write!(f, "plan and outcome identity disagree on {field}")
+            }
+            Self::PolicyMismatch { detail }
+            | Self::StepMismatch { detail }
+            | Self::InconsistentSkip { detail }
+            | Self::InconsistentFailure { detail }
+            | Self::InconsistentStatus { detail } => f.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for ConversionError {}
 
 /// Convert a plan and its outcome into the record the reporting pipeline takes.
 ///
-/// Returns a [`Gap`] rather than a partial record when the pair has no
-/// representation: a `ScenarioRecord` that dropped the reason it was built
-/// would report a passing skip for a failed run, which is the canonical false
-/// green.
+/// The plan supplies the scenario's name, path, optional declared line, tags,
+/// and scope; the outcome supplies the status, skip or failure payload, and
+/// terminal coordinates. The pair is validated before any record is built, so
+/// a mismatched or contradictory pair yields a [`ConversionError`] rather
+/// than a record that could be published as a false success.
 ///
 /// # Errors
 ///
-/// Returns:
+/// Returns a [`ConversionError`] when:
 ///
-/// - [`Gap::MissingLine`] when `plan` recorded no scenario line;
-/// - [`Gap::Failure`] when the run failed;
-/// - [`Gap::EmptyPlan`] when the run reported `Passed` with no steps;
-/// - [`Gap::MissingSkipRecord`] when the run reported a skip with no record of one.
-fn record_from(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> Result<ScenarioRecord, Gap> {
-    let line = plan.source_line().ok_or(Gap::MissingLine)?;
+/// - the run passed with no planned steps ([`ConversionError::EmptyPlan`]);
+/// - the plan and outcome disagree on the scenario's path, line, or step count
+///   ([`ConversionError::IdentityMismatch`], [`ConversionError::StepMismatch`]);
+/// - a skip, failure, or pass carries a payload its status contradicts
+///   ([`ConversionError::InconsistentSkip`],
+///   [`ConversionError::InconsistentFailure`],
+///   [`ConversionError::InconsistentStatus`],
+///   [`ConversionError::PolicyMismatch`]).
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::{
+///     StepContext,
+///     StepKeyword,
+///     reporting::{ScenarioStatus as ReportStatus, conversion::record_from},
+///     runner::{ScenarioPlanBuilder, ScenarioScope, run_scenario},
+/// };
+///
+/// let mut ctx = StepContext::default();
+/// let plan = ScenarioPlanBuilder::new("demo", "spec/cases.toml")
+///     .at_line(4)
+///     .tag("@smoke")
+///     .step_at(StepKeyword::Given, "an undefined step", 6)
+///     .build();
+/// let outcome = run_scenario(&plan, ScenarioScope::new(&mut ctx).with_skip_policy(false));
+/// let record = record_from(&plan, &outcome).expect("a failed run converts");
+/// assert_eq!(record.scenario_name(), "demo");
+/// assert_eq!(record.feature_path(), "spec/cases.toml");
+/// assert!(matches!(record.status(), ReportStatus::Failed(_)));
+/// ```
+pub fn record_from(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+) -> Result<ScenarioRecord, ConversionError> {
+    validate_identity(plan, outcome)?;
     let status = match outcome.status() {
-        RunnerStatus::Passed if outcome.steps().is_empty() => return Err(Gap::EmptyPlan),
-        RunnerStatus::Passed => ScenarioStatus::Passed,
-        RunnerStatus::Skipped => {
-            let skip = outcome.skip().ok_or(Gap::MissingSkipRecord)?;
-            ScenarioStatus::Skipped(SkippedScenario::new(
-                skip.message().map(str::to_owned),
-                skip.allow_skipped(),
-                skip.forced_failure(),
-            ))
-        }
-        RunnerStatus::Failed => return Err(Gap::Failure),
+        RunnerStatus::Passed => convert_passed(outcome)?,
+        RunnerStatus::Skipped => convert_skipped(plan, outcome)?,
+        RunnerStatus::Failed => convert_failed(plan, outcome)?,
     };
     let metadata = ScenarioMetadata::new(
         plan.source(),
         plan.name(),
-        line,
+        plan.source_line().unwrap_or(1),
         plan.tags().map(str::to_owned).collect::<Vec<_>>(),
     );
+    let metadata = if plan.source_line().is_some() {
+        metadata
+    } else {
+        metadata.without_line()
+    }
+    .with_scope(plan.scope());
     Ok(ScenarioRecord::from_metadata(metadata, status))
 }
 
-// The conversion's signature, written out, as a type-level assertion.
-//
-// The coercion fails to compile if either parameter or the return type stops
-// being exactly these types — which is the check D5 asks for, and which a test
-// that merely *called* the conversion would not make. Writing the signature a
-// second time is the point: a change that widens the function cannot be
-// absorbed by editing one line, because this line has to agree with it.
-//
-// It is an anonymous `const` because it exists only to be checked. A named
-// `const` would be dead code by construction — nothing has a reason to read
-// it — and `#[expect(dead_code)]` would be the wrong remedy, since the
-// expectation is the assertion, not the silence.
-//
-// What it pins is the signature and the outer names it mentions:
-// `ScenarioPlan`, `ScenarioOutcome`, `ScenarioRecord`, and `Gap`. It does not
-// reach inside those types, so a frontend type nested in a field of one of
-// them would still coerce. That residual hole is the same one
-// `runner/tests/surface.rs` documents for its token scan, and it is left open
-// deliberately: closing it needs a compiler pass over the crate's public API,
-// which is a much larger instrument than a unit test.
-const _: for<'p, 'o> fn(&'p ScenarioPlan, &'o ScenarioOutcome) -> Result<ScenarioRecord, Gap> =
-    record_from;
+/// Check the scenario identity fields both the plan and the outcome carry.
+fn validate_identity(plan: &ScenarioPlan, outcome: &ScenarioOutcome) -> Result<(), ConversionError> {
+    if plan.source() != outcome.scenario_path() {
+        return Err(ConversionError::IdentityMismatch { field: "source path" });
+    }
+    if plan.source_line() != outcome.scenario_line() {
+        return Err(ConversionError::IdentityMismatch {
+            field: "scenario line",
+        });
+    }
+    if plan.steps().len() != outcome.steps().len() {
+        return Err(ConversionError::StepMismatch {
+            detail: "outcome step count differs from the plan",
+        });
+    }
+    Ok(())
+}
+
+/// Convert a passing run, rejecting a zero-step pass as a false success.
+fn convert_passed(outcome: &ScenarioOutcome) -> Result<ScenarioStatus, ConversionError> {
+    if outcome.steps().is_empty() {
+        return Err(ConversionError::EmptyPlan);
+    }
+    if outcome.skip().is_some() || outcome.failure().is_some() {
+        return Err(ConversionError::InconsistentStatus {
+            detail: "a passing outcome carries a skip or failure payload",
+        });
+    }
+    Ok(ScenarioStatus::Passed)
+}
+
+/// Convert a skipped run, carrying its skip reason and resolved policy.
+fn convert_skipped(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+) -> Result<ScenarioStatus, ConversionError> {
+    let skip = outcome.skip().ok_or(ConversionError::InconsistentSkip {
+        detail: "a skipped outcome carries no skip record",
+    })?;
+    if skip.forced_failure() && skip.allow_skipped() {
+        return Err(ConversionError::PolicyMismatch {
+            detail: "a skip cannot be both allowed and forced to fail",
+        });
+    }
+    if skip.forced_failure() && plan.allow_skipped() {
+        return Err(ConversionError::PolicyMismatch {
+            detail: "a plan that permits skipping cannot produce a forced-failure skip",
+        });
+    }
+    let mut details = SkippedScenario::new(
+        skip.message().map(str::to_owned),
+        skip.allow_skipped(),
+        skip.forced_failure(),
+    );
+    if let Some(source) = skip.source() {
+        details = details.with_terminal(source.path(), source.line(), source.column());
+    }
+    Ok(ScenarioStatus::Skipped(details))
+}
+
+/// Convert a failed run, carrying its kind and terminal coordinates.
+fn convert_failed(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+) -> Result<ScenarioStatus, ConversionError> {
+    let failure = outcome
+        .failure()
+        .ok_or(ConversionError::InconsistentFailure {
+            detail: "a failed outcome carries no failure record",
+        })?;
+    let kind = match failure.site() {
+        crate::runner::FailureSite::Step(index) => {
+            let error = failure.error().ok_or(ConversionError::InconsistentFailure {
+                detail: "a step failure carries no step error",
+            })?;
+            validate_failing_step(plan, outcome, index)?;
+            FailureKind::of(error)
+        }
+        crate::runner::FailureSite::ForcedSkip(_)
+        | crate::runner::FailureSite::ForcedPreconditionSkip => {
+            let skip = failure.skip().ok_or(ConversionError::InconsistentFailure {
+                detail: "a forced skip carries no skip record",
+            })?;
+            if !skip.forced_failure() || skip.allow_skipped() {
+                return Err(ConversionError::PolicyMismatch {
+                    detail: "a forced-skip failure must carry a forced, disallowed skip",
+                });
+            }
+            FailureKind::Other
+        }
+        crate::runner::FailureSite::EmptyPlan => FailureKind::Other,
+    };
+    let mut details =
+        FailedScenario::new(kind).with_scenario(failure.scenario_path(), failure.scenario_line());
+    if let Some(source) = failure.step_source() {
+        details = details.with_terminal(source.path(), source.line(), source.column());
+    }
+    Ok(ScenarioStatus::Failed(details))
+}
+
+/// Check that the failing step index names an invocation the plan and outcome
+/// agree on.
+fn validate_failing_step(
+    plan: &ScenarioPlan,
+    outcome: &ScenarioOutcome,
+    index: usize,
+) -> Result<(), ConversionError> {
+    let Some(step) = plan.steps().get(index) else {
+        return Err(ConversionError::StepMismatch {
+            detail: "the failing step index is outside the plan",
+        });
+    };
+    let outcome_step = outcome.steps().get(index);
+    if outcome_step.is_none_or(|recorded| recorded.text() != step.text()) {
+        return Err(ConversionError::StepMismatch {
+            detail: "the failed step record does not match the plan",
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

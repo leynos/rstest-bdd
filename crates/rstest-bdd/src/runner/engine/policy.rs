@@ -98,8 +98,17 @@ pub(crate) enum StepDecision {
 /// [`assemble`] never has to scan the record for the terminal entry. Carrying
 /// the plan-side identity here is what keeps `status: Skipped` and
 /// `skip: Some(_)` inseparable: one match arm in [`assemble`] produces both.
+///
+/// A precondition rejection is its own variant rather than a `Skip` at index
+/// zero: it happens before any invocation ran, so it has no index and no
+/// invocation source, and every planned invocation is bypassed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Terminal {
+    /// The scenario's precondition rejected it before any step ran.
+    PreconditionSkip {
+        /// The reason the predicate returned, when it described one.
+        message: Option<String>,
+    },
     /// The run stopped because a step requested a skip.
     Skip {
         /// Zero-based index of the skipping invocation.
@@ -188,6 +197,18 @@ impl SkipPolicy {
         (self.allow_skipped(), self.forced_failure())
     }
 
+    /// Resolve the policy for `plan`, applying the current `fail_on_skipped`.
+    ///
+    /// The process-wide setting is read from
+    /// [`config::fail_on_skipped`](crate::config::fail_on_skipped), the same
+    /// one the drivers resolve through
+    /// [`ScenarioScope`](crate::runner::ScenarioScope), so the generated-test
+    /// bridge and the runners agree on the policy record.
+    #[must_use]
+    pub(crate) fn for_plan(plan: &crate::runner::ScenarioPlan) -> Self {
+        Self::resolve(plan.allow_skipped(), crate::config::fail_on_skipped())
+    }
+
     /// Whether this run permits a skip without failing the suite.
     ///
     /// The *effective* flag. [`Self::resolve`]'s `|| !fail_on_skipped` term is
@@ -210,11 +231,56 @@ impl SkipPolicy {
     pub(crate) const fn forced_failure(self) -> bool { !self.allow_skipped && self.fail_on_skipped }
 }
 
+/// Assemble the outcome of one executed invocation.
+///
+/// The driver and the macro bridge both hand each step's result through this
+/// single function, so the two cannot disagree about what a step result means:
+/// a skip becomes a [`StepOutcome::skipped`] record and a [`Terminal::Skip`]
+/// event, a failure a [`StepOutcome::failed`] record and a [`Terminal::Fail`]
+/// event, and anything else a [`StepOutcome::passed`] record. The caller
+/// inserts any returned value first and passes the resulting fate and error,
+/// because this module is context-free.
+///
+/// The terminal event carries the invocation's own source, cloned from the
+/// plan, so the outcome names where the terminal invocation was written.
+#[must_use]
+pub(crate) fn step_outcome(
+    index: usize,
+    invocation: &crate::runner::StepInvocation,
+    fate: Option<ValueFate>,
+    error: Option<crate::ExecutionError>,
+) -> (StepOutcome, Option<Terminal>) {
+    match classify(error) {
+        StepDecision::Continue => (StepOutcome::passed(index, invocation, fate), None),
+        StepDecision::Skip { message } => {
+            let record = StepOutcome::skipped(index, invocation, message.clone());
+            let terminal = Terminal::Skip {
+                index,
+                message,
+                source: invocation.source().cloned(),
+            };
+            (record, Some(terminal))
+        }
+        StepDecision::Fail(error) => {
+            let record = StepOutcome::failed(index, invocation, error.clone());
+            let terminal = Terminal::Fail {
+                index,
+                error,
+                source: invocation.source().cloned(),
+            };
+            (record, Some(terminal))
+        }
+    }
+}
+
 /// Assemble the terminal outcome from the recorded details and the terminal.
 ///
-/// Reports [`ScenarioStatus::Passed`] for an empty plan, because running
-/// nothing is not itself an error. The fold is deliberately stricter and
-/// rejects it; that rule is not applied here.
+/// An empty plan is a [`ScenarioStatus::Failed`] outcome carrying an
+/// [`crate::runner::FailureSite::EmptyPlan`] failure, not a pass. A scenario
+/// that executed no steps proves nothing, so treating absence of errors as
+/// success would report a false green. This rule lives here, in the one place
+/// every run assembles its outcome, so a driver cannot forget it; the fold
+/// keeps its own defensive check because outcomes can be built by hand.
 ///
 /// The `#[must_use]` is deliberately absent: `ScenarioOutcome` already carries
 /// it on the type, which is D13's whole point, so repeating it here would only
@@ -226,6 +292,13 @@ pub(crate) fn assemble(
     scenario: ScenarioIdentity,
 ) -> ScenarioOutcome {
     match terminal {
+        None if details.is_empty() => ScenarioOutcome::new(ScenarioOutcomeParts {
+            status: ScenarioStatus::Failed,
+            steps: details,
+            skip: None,
+            failure: Some(ScenarioFailure::empty_plan(scenario.clone())),
+            scenario,
+        }),
         None => ScenarioOutcome::new(ScenarioOutcomeParts {
             status: ScenarioStatus::Passed,
             steps: details,
@@ -233,6 +306,23 @@ pub(crate) fn assemble(
             failure: None,
             scenario,
         }),
+        Some(Terminal::PreconditionSkip { message }) => {
+            let (allow_skipped, forced_failure) = policy.record();
+            let skip = ScenarioSkip::precondition(
+                message,
+                SkipPolicyRecord {
+                    allow_skipped,
+                    forced_failure,
+                },
+            );
+            ScenarioOutcome::new(ScenarioOutcomeParts {
+                status: ScenarioStatus::Skipped,
+                steps: details,
+                skip: Some(skip),
+                failure: None,
+                scenario,
+            })
+        }
         Some(Terminal::Skip {
             index,
             message,

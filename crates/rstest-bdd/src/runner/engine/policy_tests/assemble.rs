@@ -206,28 +206,36 @@ fn assemble_preserves_the_record_it_was_handed() {
     );
 }
 
-/// The empty plan is INV-13's case, and it is *not* an assembly decision.
+/// The empty plan is INV-13's case, and assembly is where it is decided.
 ///
-/// `assemble` reports `Passed` because running nothing is not itself an error;
-/// the fold is what rejects it. Pinning this here stops a later "fix" from
-/// moving the empty-plan rule into assembly, where `is_passed` would then
-/// disagree with it.
+/// `assemble` reports [`ScenarioStatus::Failed`] carrying an `EmptyPlan`
+/// failure because a scenario that ran no steps proves nothing; the fold keeps
+/// its own defensive check for hand-built outcomes. Pinning both here stops
+/// the status and the fold from disagreeing about whether the plan passed.
 #[test]
-fn an_empty_plan_is_passed_but_folds_to_a_failure() {
+fn an_empty_plan_is_a_failure_that_also_folds_to_a_failure() {
     let outcome = assemble(Vec::new(), None, PERMITTED, identity());
 
-    assert_eq!(outcome.status(), ScenarioStatus::Passed);
-    let Err(failure) = outcome.into_harness_result() else {
-        panic!("an empty plan must not fold to a clean pass");
+    assert_eq!(outcome.status(), ScenarioStatus::Failed);
+    let Some(failure) = outcome.failure() else {
+        panic!("an empty plan must carry an empty-plan failure: {outcome:?}");
     };
     assert_eq!(
         failure.site(),
         FailureSite::EmptyPlan,
-        "an empty plan folds to the empty-plan site",
+        "an empty plan fails at the empty-plan site",
     );
     assert!(
         failure.step_source().is_none(),
         "an empty-plan failure has no step source",
+    );
+    let Err(folded) = outcome.into_harness_result() else {
+        panic!("an empty plan must not fold to a clean pass");
+    };
+    assert_eq!(
+        folded.site(),
+        FailureSite::EmptyPlan,
+        "the fold rejects the empty plan at the same site",
     );
 }
 

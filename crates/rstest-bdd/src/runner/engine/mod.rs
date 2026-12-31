@@ -34,6 +34,23 @@ pub(super) mod drive;
 pub(super) mod drive_async;
 pub(super) mod drive_sync;
 pub(crate) mod policy;
+pub(crate) use policy::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
 
 #[cfg(test)]
 mod policy_tests;
+
+/// Record a scenario rejected by its precondition, before any step runs.
+///
+/// This is the engine entry point behind
+/// [`precondition_skip`](crate::runner::precondition_skip): the caller has
+/// already evaluated the predicate, so the engine only resolves and applies
+/// the skip policy and records every planned invocation as bypassed.
+pub(crate) fn precondition_skip<H>(
+    plan: &crate::runner::ScenarioPlan,
+    scope: &mut crate::runner::scope::ScenarioScope<'_, '_, H>,
+    rejection: Option<String>,
+) -> crate::runner::ScenarioOutcome {
+    let (fail_on_skipped, _ctx) = scope.split();
+    let policy = policy::SkipPolicy::resolve(plan.allow_skipped(), fail_on_skipped);
+    drive::precondition_skip(plan, policy, rejection)
+}

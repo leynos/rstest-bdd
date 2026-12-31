@@ -37,7 +37,8 @@ mod source;
 #[cfg(test)]
 mod tests;
 
-mod scope;
+pub(crate) mod scope;
+pub(crate) use engine::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
 
 pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
@@ -58,6 +59,11 @@ pub use outcome::{
 pub use plan::{ScenarioPlan, StepInvocation, builder::ScenarioPlanBuilder};
 pub use scope::{NoHooks, ScenarioScope};
 pub(crate) use source::ScenarioIdentity;
+
+/// Build the identity of `plan` for in-crate bridges outside the runner.
+pub(crate) fn scenario_identity(plan: &ScenarioPlan) -> ScenarioIdentity {
+    ScenarioIdentity::of(plan)
+}
 pub use source::{SourceLocation, SourcePath};
 
 /// Execute a plan synchronously and return its terminal outcome.
@@ -159,4 +165,43 @@ pub async fn run_scenario_async<H>(
 ) -> ScenarioOutcome {
     let (fail_on_skipped, ctx) = scope.split();
     engine::drive_async::drive(plan, ctx, fail_on_skipped).await
+}
+
+/// Record a scenario whose precondition rejected it before any step ran.
+///
+/// The generated `skip_unless` bridge calls this narrow entry point: the
+/// predicate has already been evaluated and the plan, scope, and resolved
+/// skip policy are in hand, but no step was executed. The result is the same
+/// [`ScenarioOutcome`] shape a driver produces: `Skipped` with a
+/// precondition-origin [`ScenarioSkip`](crate::runner::ScenarioSkip) and every
+/// planned invocation recorded as bypassed. The skip policy is resolved here
+/// exactly as both drivers resolve it, so a forced precondition skip folds to
+/// [`FailureSite::ForcedPreconditionSkip`](crate::runner::FailureSite).
+///
+/// # Examples
+///
+/// ```
+/// use rstest_bdd::{
+///     StepContext,
+///     StepKeyword,
+///     runner::
+///         {ScenarioPlanBuilder, ScenarioScope, ScenarioStatus, precondition_skip},
+/// };
+///
+/// let mut ctx = StepContext::default();
+/// let plan = ScenarioPlanBuilder::new("demo", "spec/cases.toml")
+///     .step_at(StepKeyword::Given, "a step", 5)
+///     .build();
+/// let scope = ScenarioScope::new(&mut ctx).with_skip_policy(false);
+/// let outcome = precondition_skip(&plan, scope, Some("gate closed".to_owned()));
+/// assert_eq!(outcome.status(), ScenarioStatus::Skipped);
+/// assert!(outcome.skip().is_some_and(|skip| skip.is_precondition()));
+/// ```
+#[must_use]
+pub fn precondition_skip<H>(
+    plan: &ScenarioPlan,
+    mut scope: ScenarioScope<'_, '_, H>,
+    rejection: Option<String>,
+) -> ScenarioOutcome {
+    engine::precondition_skip(plan, &mut scope, rejection)
 }

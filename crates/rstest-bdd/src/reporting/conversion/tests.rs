@@ -1,11 +1,11 @@
 //! Unit tests for the D5 conversion.
 //!
 //! Every case here is non-vacuous in the same way: the conversion could return
-//! the wrong record, or the wrong `Gap`, and each test names which. The one
-//! `Gap` arm the engine's own assembly makes unreachable is built by hand, so
+//! the wrong record, or the wrong error, and each test names which. An error the
+//! engine's own assembly cannot produce is built by hand, so
 //! the test observes the branch firing rather than assuming it does.
 
-use super::{Gap, record_from};
+use super::{ConversionError, record_from};
 use crate::{
     StepKeyword,
     execution::ExecutionError,
@@ -99,7 +99,11 @@ fn a_passing_run_converts() {
 
     assert_eq!(record.scenario_name(), "Add two numbers");
     assert_eq!(record.feature_path(), "notes/arithmetic.md");
-    assert_eq!(record.line(), 42, "the plan's line must reach the record");
+    assert_eq!(
+        record.line(),
+        Some(42),
+        "the plan's line must reach the record"
+    );
     assert_eq!(
         record.tags(),
         &["@allow_skipped".to_owned()],
@@ -166,7 +170,7 @@ fn a_skipped_run_converts_with_its_policy() {
     );
 }
 
-/// A zero-step pass reports [`Gap::EmptyPlan`], not a passing record.
+/// A zero-step pass reports [`ConversionError::EmptyPlan`], not a passing record.
 ///
 /// The canonical false green, one layer up from where
 /// `into_harness_result` already refuses it: a frontend whose parser produced
@@ -190,7 +194,7 @@ fn an_empty_pass_reports_the_gap() {
 
     assert_eq!(
         record_from(&plan, &outcome),
-        Err(Gap::EmptyPlan),
+        Err(ConversionError::EmptyPlan),
         "a plan that parsed to no steps has no passing record to build",
     );
 }
@@ -238,28 +242,13 @@ fn a_stepless_skip_still_converts() {
     );
 }
 
-/// A failed run reports [`Gap::Failure`], not a passing record.
+/// A failed run converts to a failed record, carrying its kind and identity.
 ///
-/// This is D5's central finding, and this test is its evidence:
-/// `reporting::ScenarioStatus` has two variants and neither is a failure, so
-/// there is no correct record to build. Degrading to `Passed` would report a
-/// crashed scenario as green — the false green the whole runner exists to
-/// avoid — so the conversion refuses instead.
-///
-/// The gap is **not** self-enforcing, and saying so is the honest description.
-/// Adding a `ScenarioStatus::Failure` variant does not break this test: it
-/// breaks the four matches over `ScenarioStatus` that rendering already has —
-/// `reporting::json`, `reporting::junit`, `registry::diagnostics`, and
-/// `ScenarioStatus::label` — while this test, which matches over `RunnerStatus`,
-/// keeps passing untouched.
-///
-/// That was measured rather than reasoned about: adding the variant plus the
-/// mechanical `label` arm yields exactly four `E0004` errors, none of them in
-/// this file. So the compile failure cannot be relied on as the prompt. The
-/// 13.2.1 migration has to remove `Gap::Failure` and this test **together**,
-/// deliberately, and nothing here will notice if it does only the first.
+/// A failed outcome no longer has to be refused: `reporting::ScenarioStatus`
+/// now has a `Failed` variant, so the converted record says `Failed` rather
+/// than degrading to a pass.
 #[test]
-fn a_failed_run_reports_the_missing_failure_case() {
+fn a_failed_run_converts_to_a_failed_record() {
     let plan = plan();
     let outcome = ScenarioOutcome::new(ScenarioOutcomeParts {
         status: RunnerStatus::Failed,
@@ -281,14 +270,27 @@ fn a_failed_run_reports_the_missing_failure_case() {
         scenario: ScenarioIdentity::of(&plan),
     });
 
+    let record = record_from(&plan, &outcome)
+        .expect("a failed run now has a reporting representation");
+    let ScenarioStatus::Failed(details) = record.status() else {
+        panic!(
+            "a failed run must record as failed; got {:?}",
+            record.status()
+        );
+    };
     assert_eq!(
-        record_from(&plan, &outcome),
-        Err(Gap::Failure),
-        "a failed run has no reporting representation, and the conversion must say so",
+        details.kind(),
+        crate::runner::FailureKind::Undefined,
+        "the failure classification must survive the crossing",
+    );
+    assert_eq!(
+        details.scenario_path(),
+        Some("notes/arithmetic.md"),
+        "the scenario identity must survive the crossing",
     );
 }
 
-/// A plan with no line reports [`Gap::MissingLine`] rather than inventing one.
+/// A plan with no line converts with the line absent rather than inventing one.
 ///
 /// `ScenarioMetadata::line` is a non-optional `u32`, so a frontend that does
 /// not track scenario lines — which D3 permits, since the source identity is
@@ -313,7 +315,13 @@ fn a_plan_without_a_line_reports_the_gap() {
         scenario: ScenarioIdentity::of(&plan),
     });
 
-    assert_eq!(record_from(&plan, &outcome), Err(Gap::MissingLine));
+    let record = record_from(&plan, &outcome)
+        .expect("a plan without a line still converts, with the line absent");
+    assert_eq!(
+        record.line(),
+        None,
+        "an absent scenario line must stay absent rather than be invented",
+    );
 }
 
 /// A skipped status with no skip record reports the gap rather than panicking.
@@ -338,11 +346,10 @@ fn a_skip_without_a_record_reports_the_gap() {
         scenario: ScenarioIdentity::of(&plan),
     });
 
-    assert_eq!(
+    assert!(matches!(
         record_from(&plan, &outcome),
-        Err(Gap::MissingSkipRecord),
-        "a skip with no record must be reported, not assumed away",
-    );
+        Err(ConversionError::InconsistentSkip { .. })
+    ));
 }
 
 /// A passed step's value fate does not reach the record, deliberately.

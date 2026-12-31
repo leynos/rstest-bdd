@@ -19,8 +19,12 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use rstest_bdd_patterns::MutexExt;
 
+pub mod conversion;
 mod record;
-pub use record::{ScenarioMetadata, ScenarioRecord, ScenarioStatus, ScenarioTags, SkippedScenario};
+mod status;
+pub use record::{ScenarioMetadata, ScenarioRecord, ScenarioTags};
+pub use status::{FailedScenario, ScenarioStatus, SkippedScenario};
+pub(crate) use status::failure_kind_label;
 
 /// JSON report writer for scenario outcomes.
 #[cfg(feature = "diagnostics")]
@@ -207,7 +211,5 @@ pub fn drain() -> Vec<ScenarioRecord> {
     drained
 }
 
-#[cfg(test)]
-mod conversion;
 #[cfg(test)]
 mod tests;

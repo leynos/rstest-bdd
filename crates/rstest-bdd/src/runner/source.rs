@@ -46,6 +46,12 @@ pub enum SourcePath {
     Shared(Arc<str>),
 }
 
+impl Default for SourcePath {
+    /// An empty path, so a defaulted plan honestly reports that no document
+    /// was named rather than inventing one.
+    fn default() -> Self { Self::Static("") }
+}
+
 impl SourcePath {
     /// Borrow the path as a string slice.
     ///
@@ -169,7 +175,7 @@ impl ScenarioIdentity {
 /// assert_eq!(location.line(), 43);
 /// assert_eq!(location.column(), Some(5));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct SourceLocation {
     /// The frontend's own identifier for the document.
     path: SourcePath,

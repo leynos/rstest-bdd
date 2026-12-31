@@ -1,0 +1,247 @@
+# Promote one runner-to-report conversion that preserves failures, skips and source identity (issue #1143)
+
+This ExecPlan (execution plan) is a living document. The sections `Status`,
+`Purpose`, `Definitions`, `Decisions`, `Plan of work`, `Interfaces and
+dependencies`, `Verification plan`, `Progress`, `Decision log`, and
+`Outstanding claims` must be kept up to date as work proceeds.
+
+Status: IN PROGRESS. Branch
+`issue-1143-promote-one-runner-to-report-conversion-that-preserves-failures-skips-and-source-identity`,
+base `1bf8d5eab`. Approved by the user implicitly through the issue prompt; the
+issue's acceptance and verification criteria are the working specification.
+
+## Purpose
+
+Issue #1143 is the reporting prerequisite of roadmap 13.2.1 (`docs/roadmap.md`,
+"Change generated `#[scenario]` and `scenarios!` tests to construct plans and
+call the synchronous or asynchronous runtime runner"). The Gherkin macros
+must become a thin frontend over `rstest_bdd::runner`, but the reporting
+pipeline cannot yet represent a runner failure, cannot represent a missing
+scenario line, and has no production conversion from a `ScenarioOutcome` to a
+`ScenarioRecord`. The conversion that exists (`reporting/conversion.rs`,
+introduced by 13.1.1) is compiled only under `#[cfg(test)]`, returns a `Gap`
+for every failure, and is asserted by signature alone. Generated tests build
+their own records in the report guard and the skip handler, with a second
+status classifier and a second skip-policy calculation.
+
+After this change:
+
+- `rstest_bdd::runner` is the canonical outcome model: an empty plan is a
+  structured `EmptyPlan` failure in `status()`, `is_passed()`, the harness fold
+  and every report; a `skip_unless` precondition rejection is a runner-issued
+  precondition skip with no step index and no invocation coordinates, using the
+  same resolved skip policy as a step skip.
+- `rstest_bdd::reporting::conversion::record_from(&ScenarioPlan,
+  &ScenarioOutcome) -> Result<ScenarioRecord, ConversionError>` is the one
+  production conversion. It is used by the generated-test publication seam and
+  by reporter tests.
+- `reporting::ScenarioStatus` gains an opaque `Failed(FailedScenario)` payload
+  and becomes `#[non_exhaustive]`; `ScenarioRecord::line()` returns
+  `Option<u32>`; `SkippedScenario` and `FailedScenario` carry the terminal
+  invocation's path, line and optional column.
+- JSON, JUnit and the diagnostics registry dump emit `failed` records with a
+  failure kind and optional terminal coordinates, and skip terminal coordinates
+  where known, retaining the existing keys. `cargo-bdd` reads old dumps, the new
+  `failed` status, absent lines and optional fields, and omits missing location
+  suffixes.
+- Generated tests publish returned failures and skips exactly once, reconcile
+  the `thread::panicking()` pass suppression with recorded failures, and route
+  the `skip_unless` precondition rejection through the runner bridge and the
+  same conversion.
+
+## Scope and non-goals
+
+- In scope: the canonical runner facts named above; the public conversion;
+  the reporting status and record contract; JSON, JUnit and registry
+  serialization; `cargo-bdd` reader compatibility; the generated-test
+  publication seam and precondition bridge; property, reporter, unwinding and
+  downstream-fixture tests; Kani and Verus evidence; documentation and the
+  v0.8.0 migration guide; the public-API recording update.
+- Out of scope: the full migration of the generated step loop (and of the
+  outline loop) onto the runner drivers, entered step modes, fixture
+  extraction, harness-borrow handling and the expanded-snapshot refresh. That
+  is issue #1144, which depends on this change. Replacing the macro's
+  per-step executor wrappers with driver calls is not required by #1143; the
+  generated tests use the production conversion and status mapping through the
+  publication seam instead.
+- Out of scope: `#1117`'s frozen release and version files (the repo-level
+  `docs/CHANGELOG.md`, `Cargo.toml` versions, release manifests). The crate
+  changelog `crates/rstest-bdd/CHANGELOG.md` and `docs/v0-8-0-migration-guide.md`
+  are the post-freeze development line and carry this change's notes.
+
+## Definitions
+
+- **Runner outcome**: `rstest_bdd::runner::ScenarioOutcome`, produced by
+  `run_scenario`, `run_scenario_async`, or the precondition bridge
+  `runner::precondition_skip`.
+- **Plan**: `rstest_bdd::runner::ScenarioPlan`, built through
+  `ScenarioPlanBuilder`; it now carries the closed `StepScope` as well as name,
+  tags, source path, optional line, steps and `allow_skipped`.
+- **Conversion**: `reporting::conversion::record_from`, the only production
+  `ScenarioOutcome -> ScenarioRecord` projection.
+- **Precondition skip**: a `skip_unless` rejection recorded before any step
+  runs; the skip has no step index or invocation source and every planned
+  invocation is bypassed.
+- **Forced failure**: `forced_failure == !allow_skipped && fail_on_skipped` for
+  a skip, computed once by the runner's resolved `SkipPolicy`.
+- **Publication**: pushing one `ScenarioRecord` to the reporting collector.
+
+## Decisions
+
+- **D1 — Compatibility boundary.** `ScenarioStatus` gains `Failed` and is
+  `#[non_exhaustive]` (a breaking change for exhaustive matches). The JSON
+  schema keeps `passed` and `skipped` labels and adds `failed`; the record line
+  is `Option<u32>` and serialises as `null` when unknown. Old `cargo-bdd`
+  binaries cannot read `failed` or `null` lines from new dumps; producers and
+  readers must be upgraded together within a workspace, and the migration guide
+  documents the upgrade boundary. `cargo-bdd` reads both old and new dumps.
+  The JSON `failed` object carries `kind` (`undefined`, `missing_fixture`,
+  `assertion`, `panic`, `other`) plus optional `terminal_path`,
+  `terminal_line`, `terminal_column`; `skip` gains optional `terminal_path`
+  and `terminal_column` alongside `terminal_line`. The registry dump gains
+  optional `failure_kind`, `terminal_path`, `terminal_line`, `terminal_column`
+  and `line` becomes nullable. JUnit emits one `<failure type="kind">` element
+  for a returned failure, keeps `<skipped>` plus the fail-on-skipped
+  `<failure type="fail_on_skipped">` double element and the `(tests, skipped,
+  failures)` counts table: pass `(1,0,0)`, ordinary skip `(1,1,0)`, forced skip
+  `(1,1,1)`, step failure / empty plan / forced precondition skip `(1,0,1)`.
+- **D2 — What counts as a reported failure.** A step panic captured by the
+  runner, a forced skip, an empty plan, and an undefined step are returned
+  failures and are reported. A fixture error, a user-body error, an escaping
+  unwind or a cancelled future has no runner outcome and is never reported as a
+  pass. The report guard records a pass only when the generated body returns
+  normally without unwinding and without a recorded outcome.
+- **D3 — Precondition skip is runner-issued.** `Terminal::PreconditionSkip`,
+  `ScenarioSkip::precondition` (`skip_index() == None`, `is_precondition()`),
+  `FailureSite::ForcedPreconditionSkip`, and `runner::precondition_skip`.
+  `ScenarioSkip::at()` still returns the step index for step skips and panics
+  for a precondition skip; `allow_skipped()` and `forced_failure()` are
+  computed by the same `SkipPolicy::resolve` used by both drivers.
+- **D4 — Empty plans never appear as passes.** Both drivers assemble an empty
+  plan as `ScenarioStatus::Failed` with `FailureSite::EmptyPlan`; the fold
+  retains its defensive empty check; conversion accepts a structurally valid
+  empty-plan failure and refuses a hand-built `Passed` outcome with no steps.
+- **D5 — Generated-test publication timing.** Returned step failures, empty
+  plans, forced skips and permitted skips are converted and published once
+  before the existing test panic or return. A pass is recorded only at the
+  successful completion boundary: the guard commits on drop only when the body
+  completed and `std::thread::panicking()` is false, so an escaping unwind,
+  `#[should_panic]` user panic or abandoned harness future never records a pass.
+  An explicit failure record is kept when a test panics (for example a
+  `#[should_panic(expected = ...)]` failure scenario), and the guard's
+  `recorded` flag prevents a second record.
+- **D6 — Reporter ownership.** `reporting::conversion` owns projection;
+  generated code owns publication timing and harness presentation; JSON, JUnit
+  and registry dump own serialization only. `reporting::junit::counts(record)`
+  is the single count mapping.
+
+## Plan of work
+
+### M1: Canonical runner facts and the public conversion
+
+- [x] `reporting::ScenarioStatus::Failed(FailedScenario)` (non-exhaustive),
+      `ScenarioRecord::line() -> Option<u32>`, `SkippedScenario` terminal path
+      and column, `FailedScenario` accessors.
+- [x] Promote `reporting::conversion` out of `#[cfg(test)]`, add
+      `ConversionError` validation (identity, step count and correspondence,
+      skip policy, forced-skip failure, empty-plan pass).
+- [x] Runner: `ScenarioPlan::scope` and builder `.scope(..)`; drivers resolve
+      steps in the plan's scope; empty plan assembled as `Failed` /
+      `EmptyPlan`; precondition skip terminal, skip record and failure site.
+- [x] JSON / JUnit / registry dump serialization; `cargo-bdd` reader and
+      skipped views; `assert_scenario_skipped!` still rejects `Failed`.
+- [ ] Unit and integration tests for the above.
+
+### M2: Generated-test migration onto the conversion and precondition bridge
+
+- [x] Generated code builds the plan (`__macro_support::macro_plan`), calls
+      the runner precondition bridge for `skip_unless`
+      (`__macro_support::finish_precondition`), records every step through
+      `__macro_support::MacroStepBridge` (absorb + runner `step_outcome`), and
+      publishes via `__macro_support::publish_outcome` (the production
+      conversion `record_from`). The skip handler and deferred failure handler
+      publish once before panicking with the existing messages; the drop guard
+      publishes a pass only at the completion boundary (`!recorded &&
+      !thread::panicking()`, plus `completed` for harnesses).
+- [ ] Compile the macro tests, update expansion assertions/snapshots, and run
+      the macro/runtime test suites.
+- [ ] Failure-context panic message preserved (English and French).
+- [x] Migrated callers list: the generated report guard pass path, the
+      generated skip handler, the generated failure handler, and the
+      precondition branch. Superseded: the generated `ScenarioStatus::Skipped`
+      record construction, the duplicate `fail_on_skipped` calculation in the
+      generated skip handler, and the generated pass record built from bare
+      metadata fields.
+- [ ] Expanded-snapshot and trybuild fixtures updated where expansion changed.
+
+### Notes on the chosen seam
+
+The generated step loop still calls the macro's thin executor wrappers
+(`execute_step` / `execute_step_async`), not the runner drivers, because
+driving the runner synchronously/async from arbitrary generated bodies is
+issue #1144. The runner is nevertheless the only decider of what a step result
+means: the loop delegates each result to `MacroStepBridge`, which applies
+`absorb` + `step_outcome`, and the outcome is assembled by the runner's
+`assemble` and converted by `record_from`. The skip signal keeps its existing
+generated path (the executor returns `ExecutionError::Skip`), and
+`MacroStepBridge::mark_skipped` records the runner skip terminal from the
+plan's invocation source. `ScenarioOutcome::into_harness_result` supplies the
+canonical fold used by the skip and failure handlers.
+
+### M3: Validation, proofs and documentation
+
+- [ ] `proptest` decision-table oracle over plans, traces, policy combinations
+      and missing coordinates (records, JSON, parsed JUnit, empty plans,
+      inconsistent pairs).
+- [ ] Kani `report_policy_matrix` over the production mapping; Verus
+      `verus/reporting/main.rs` sequence totals.
+- [ ] `cargo-mutants` over the changed runner/conversion/reporting files with
+      survivor dispositions.
+- [ ] Docs: design §2.6.5 reporting, ADR-0042, developers' guide, users' guide,
+      v0.8.0 migration guide, crate changelog, `make update-public-api`.
+- [ ] Post evidence to #1134; `make check-fmt`, `make lint`, `make test`,
+      `make markdownlint`, `make nixie`.
+
+## Interfaces and dependencies
+
+- `crates/rstest-bdd/src/reporting/{status.rs,record.rs,conversion.rs,json.rs,junit.rs,mod.rs}`
+- `crates/rstest-bdd/src/runner/{mod.rs,plan.rs,plan/builder.rs,engine/mod.rs,engine/drive.rs,engine/policy.rs,outcome/mod.rs,outcome/skip.rs,outcome/failure.rs,scope.rs,source.rs}`
+- `crates/rstest-bdd/src/context/{macro_support.rs,outcome_publisher.rs,extractors.rs,mod.rs}`
+- `crates/rstest-bdd/src/registry/{diagnostics.rs,library.rs}`
+- `crates/rstest-bdd-macros/src/codegen/scenario/runtime/**`
+- `crates/cargo-bdd/src/{registry/mod.rs,cli.rs,output/mod.rs}`
+- Kani: `tools/kani/VERSION`, Makefile targets, harness in
+  `crates/rstest-bdd/src/reporting/conversion/kani.rs` (or sibling).
+- Verus: `verus/reporting/{main.rs,spec.rs,...}`, Makefile proof root.
+
+## Verification plan
+
+- `proptest` oracle: model a plan of 0..=N invocations, a trace of step
+  outcomes (pass, skip with reason, fail with each failure kind, panic), a
+  policy pair `(allow_skipped, fail_on_skipped)`, and optional scenario line,
+  step line and step column. The oracle computes the expected status, failure
+  kind, coordinates and JUnit counts independently of the production mapping.
+  Assert emitted record fields, JSON document, parsed JUnit children and counts.
+- Kani: `report_policy_matrix` covers each terminal class (`Pass`, `Skip`,
+  `ForcedSkip`, `StepFail`, `EmptyPlan`, `ForcedPreconditionSkip`) crossed with
+  both policy booleans and asserts the mapping's totality, that no failure
+  projects to a pass, and the documented `(tests, skipped, failures)` counts.
+- Verus: a pure kernel mirroring the status/count mapping proves that the
+  totals over any finite sequence of records equal the sum of per-record
+  contributions, tied to the Rust mapping by a case table checked by a Rust
+  test over the same terminal classes.
+- Mutation: `cargo-mutants` restricted to the changed production files.
+
+## Progress
+
+- 2026-12-31: baseline recorded in `/tmp/rsbdd-base` (`cargo test -p rstest-bdd
+  --all-features --lib`: 238 passed). M1 code in progress.
+
+## Decision log
+
+- D1–D6 above were fixed before implementation; see the issue body for the
+  originating requirements.
+
+## Outstanding claims
+
+None yet.

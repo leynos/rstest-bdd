@@ -64,8 +64,8 @@ struct SkipReport<'a> {
     feature: &'a str,
     /// Scenario containing the skipped item.
     scenario: &'a str,
-    /// Source line of the scenario.
-    line: u32,
+    /// Source line of the scenario, when known.
+    line: Option<u32>,
     /// Tags attached to the scenario.
     tags: &'a [String],
     /// Closed library identities selected by the scenario.
@@ -114,7 +114,7 @@ impl<'a> From<&'a BypassedStep> for SkipReport<'a> {
         Self {
             feature: &step.feature_path,
             scenario: &step.scenario_name,
-            line: step.scenario_line,
+            line: Some(step.scenario_line),
             tags: &step.tags,
             libraries: &step.libraries,
             reason: step.reason.as_deref(),

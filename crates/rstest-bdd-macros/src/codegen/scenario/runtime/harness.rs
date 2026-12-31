@@ -79,6 +79,8 @@ struct RunnerClosureParams<'a> {
     step_executor_loop: &'a TokenStream2,
     /// Stores the internal `skip_handler` value.
     skip_handler: &'a TokenStream2,
+    /// Deferred failure publication and panic after the step loop.
+    failure_handler: &'a TokenStream2,
     /// Stores the internal `path` value.
     path: &'a TokenStream2,
     /// Stores the internal `harness_context_ty` value.
@@ -97,6 +99,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         block,
         step_executor_loop,
         skip_handler,
+        failure_handler,
         path,
         harness_context_ty,
     } = params;
@@ -116,11 +119,12 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             ctx
         };
 
-        #scenario_guard_instance
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
         #step_executor_loop
+        #scenario_guard_instance
         #skip_handler
+        #failure_handler
         #(#ctx_postlude)*
         // A harness may drop this body at a suspension point. Reporting
         // completion here, after the last thing that can suspend or fail,
@@ -244,9 +248,11 @@ pub(super) fn assemble_test_tokens_with_harness(
         block: context.block,
         step_executor_loop: &components.step_executor_loop,
         skip_handler: &components.skip_handler,
+        failure_handler: &components.failure_handler,
         path: &path,
         harness_context_ty: &harness_context_ty,
     });
+    let precondition_steps = &components.precondition_steps;
     let precondition_prelude =
         generate_precondition_prelude(components, &policy.allow_expr, &policy.tags_expr);
 
@@ -262,6 +268,7 @@ pub(super) fn assemble_test_tokens_with_harness(
         #constants
 
         #name_binding
+        #precondition_steps
         #precondition_prelude
 
         #invocation

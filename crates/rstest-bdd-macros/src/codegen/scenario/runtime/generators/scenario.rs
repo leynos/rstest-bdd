@@ -21,30 +21,6 @@ pub(in crate::codegen::scenario::runtime) enum PassRecording {
     OnCompletion,
 }
 
-/// Generates a local holding the `skip_unless` precondition outcome.
-///
-/// The binding lets the assembly evaluate the predicate before the generated
-/// fixture prelude or the harness adapter runs, then decide whether to record
-/// a skip and return.
-pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
-    predicate: Option<&syn::Path>,
-) -> TokenStream2 {
-    let Some(predicate) = predicate else {
-        return TokenStream2::new();
-    };
-    quote! {
-        let __rstest_bdd_precondition_skip: ::core::option::Option<::core::option::Option<String>> =
-            match #predicate() {
-                ::core::result::Result::Ok(()) => ::core::option::Option::None,
-                ::core::result::Result::Err(__rstest_bdd_precondition_error) => {
-                    ::core::option::Option::Some(::core::option::Option::Some(
-                        ::std::string::ToString::to_string(&__rstest_bdd_precondition_error),
-                    ))
-                }
-            };
-    }
-}
-
 /// Initializes the scenario report guard in the current scope.
 ///
 /// `tags_expr` supplies the tags recorded for the generated case: the shared
@@ -53,13 +29,22 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_precondition_binding(
 pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard_instance(
     tags_expr: &TokenStream2,
 ) -> TokenStream2 {
+    let path = crate::codegen::rstest_bdd_path();
     quote! {
-        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
-            __RSTEST_BDD_FEATURE_PATH,
+        let __rstest_bdd_tags = #tags_expr;
+        let __rstest_bdd_scenario_plan = #path::__macro_support::macro_plan(
             __rstest_bdd_scenario_name,
+            __RSTEST_BDD_FEATURE_PATH,
             __RSTEST_BDD_SCENARIO_LINE,
-            #tags_expr,
             __RSTEST_BDD_STEP_SCOPE,
+            &__rstest_bdd_tags,
+            __rstest_bdd_allow_skipped,
+            &__rstest_bdd_steps,
+            __RSTEST_BDD_STEP_LINES,
+        );
+        let mut __rstest_bdd_scenario_guard = __RstestBddScenarioReportGuard::new(
+            __rstest_bdd_scenario_plan,
+            __rstest_bdd_tags,
         );
     }
 }
@@ -104,28 +89,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_scenario_guard(
     quote! {
         #definition
         #drop_impl
-    }
-}
-
-/// Generates the `fail_on_skipped` panic with the terminal step's location.
-fn generate_forced_failure_panic() -> TokenStream2 {
-    quote! {
-        if __rstest_bdd_forced_failure {
-            let __rstest_bdd_detail = __rstest_bdd_message
-                .unwrap_or_else(|| "scenario skipped".to_string());
-            let __rstest_bdd_skip_suffix = __rstest_bdd_skipped_at
-                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten())
-                .map_or_else(String::new, |line| {
-                    format!("\n  at {}:{}", __RSTEST_BDD_FEATURE_PATH, line)
-                });
-            panic!(
-                "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
-                __rstest_bdd_detail,
-                __RSTEST_BDD_FEATURE_PATH,
-                __rstest_bdd_scenario_name,
-                __rstest_bdd_skip_suffix
-            );
-        }
     }
 }
 
@@ -176,29 +139,22 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
         struct __RstestBddScenarioReportGuard {
             recorded: bool,
             #completed_field
-            feature_path: &'static str,
-            scenario_name: &'static str,
-            line: u32,
+            plan: #path::runner::ScenarioPlan,
             tags: #path::reporting::ScenarioTags,
-            scope: #path::StepScope,
+            bridge: ::core::option::Option<#path::__macro_support::MacroStepBridge>,
         }
 
         impl __RstestBddScenarioReportGuard {
             fn new(
-                feature_path: &'static str,
-                scenario_name: &'static str,
-                line: u32,
+                plan: #path::runner::ScenarioPlan,
                 tags: #path::reporting::ScenarioTags,
-                scope: #path::StepScope,
             ) -> Self {
                 Self {
                     recorded: false,
                     #completed_init
-                    feature_path,
-                    scenario_name,
-                    line,
+                    plan,
                     tags,
-                    scope,
+                    bridge: ::core::option::Option::None,
                 }
             }
 
@@ -206,15 +162,68 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
                 self.recorded = true;
             }
 
-            #complete_method
+            fn record_step(
+                &mut self,
+                index: usize,
+                result: ::core::result::Result<
+                    ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
+                    #path::execution::ExecutionError,
+                >,
+                ctx: &mut #path::StepContext<'_>,
+            ) {
+                let plan = self.plan.clone();
+                let bridge = self.bridge.get_or_insert_with(|| {
+                    #path::__macro_support::MacroStepBridge::new(plan)
+                });
+                bridge.record_step(index, result, |value| {
+                    ctx.insert_step_return(value).into()
+                });
+            }
 
-            fn tags(&self) -> &[String] {
+            fn mark_skipped(
+                &mut self,
+                index: ::core::option::Option<usize>,
+                message: ::std::string::String,
+            ) {
+                let plan = self.plan.clone();
+                let bridge = self.bridge.get_or_insert_with(|| {
+                    #path::__macro_support::MacroStepBridge::new(plan)
+                });
+                bridge.mark_skipped(index.unwrap_or(0), ::core::option::Option::Some(message));
+            }
+
+            fn finish_bypassed(&mut self) {
+                if let ::core::option::Option::Some(bridge) = self.bridge.as_mut() {
+                    bridge.finish_bypassed();
+                }
+            }
+
+            fn has_step_failure(&self) -> bool {
+                self.bridge
+                    .as_ref()
+                    .is_some_and(#path::__macro_support::MacroStepBridge::has_step_failure)
+            }
+
+            fn is_terminal(&self) -> bool {
+                self.bridge.as_ref().is_some_and(#path::__macro_support::MacroStepBridge::is_terminal)
+            }
+
+            fn plan(&self) -> &#path::runner::ScenarioPlan {
+                &self.plan
+            }
+
+            fn tags(&self) -> &[::std::string::String] {
                 self.tags.as_ref()
             }
 
-            fn take_tags(&mut self) -> #path::reporting::ScenarioTags {
-                std::mem::take(&mut self.tags)
+            fn take_bridge(&mut self) -> #path::__macro_support::MacroStepBridge {
+                let plan = self.plan.clone();
+                self.bridge.take().unwrap_or_else(|| {
+                    #path::__macro_support::MacroStepBridge::new(plan)
+                })
             }
+
+            #complete_method
         }
     }
 }
@@ -225,18 +234,8 @@ fn guard_drop_impl(path: &TokenStream2, is_pass: &TokenStream2) -> TokenStream2 
         impl Drop for __RstestBddScenarioReportGuard {
             fn drop(&mut self) {
                 if #is_pass {
-                    let tags = self.take_tags();
-                    let metadata = #path::reporting::ScenarioMetadata::new(
-                        self.feature_path,
-                        self.scenario_name,
-                        self.line,
-                        tags,
-                    )
-                    .with_scope(self.scope);
-                    #path::reporting::record(#path::reporting::ScenarioRecord::from_metadata(
-                        metadata,
-                        #path::reporting::ScenarioStatus::Passed,
-                    ));
+                    let outcome = self.take_bridge().into_outcome();
+                    #path::__macro_support::publish_outcome(&self.plan, &outcome);
                 }
             }
         }
@@ -270,11 +269,12 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
     } else {
         quote! { return; }
     };
-    let forced_failure_panic = generate_forced_failure_panic();
     quote! {
         if let Some(__rstest_bdd_message) = __rstest_bdd_skipped {
-            let __rstest_bdd_fail_on_skipped_enabled = #path::config::fail_on_skipped();
-            let __rstest_bdd_forced_failure = __rstest_bdd_fail_on_skipped_enabled && !__rstest_bdd_allow_skipped;
+            __rstest_bdd_scenario_guard.mark_skipped(
+                __rstest_bdd_skipped_at,
+                __rstest_bdd_message,
+            );
             if #path::diagnostics_enabled() {
                 // A missing skip index means the scenario skipped before its
                 // first step (a `skip_unless` precondition), so every step is
@@ -293,33 +293,37 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                         __RSTEST_BDD_SCENARIO_LINE,
                     )
                     .with_tags(__rstest_bdd_scenario_guard.tags())
-                    .with_reason(__rstest_bdd_message.as_deref())
+                    .with_reason(Some(__rstest_bdd_message.as_str()))
                     .with_scope(__RSTEST_BDD_STEP_SCOPE),
                     __rstest_bdd_bypassed,
                 );
             }
+            let __rstest_bdd_outcome = __rstest_bdd_scenario_guard.take_bridge().into_outcome();
             __rstest_bdd_scenario_guard.mark_recorded();
-            let __rstest_bdd_scenario_tags_owned = __rstest_bdd_scenario_guard.take_tags();
-            let __rstest_bdd_terminal_line = __rstest_bdd_skipped_at
-                .and_then(|at| __RSTEST_BDD_STEP_LINES.get(at).copied().flatten());
-            let __rstest_bdd_skip_details = #path::reporting::SkippedScenario::new(
-                __rstest_bdd_message.clone(),
-                __rstest_bdd_allow_skipped,
-                __rstest_bdd_forced_failure,
-            )
-            .with_terminal_line(__rstest_bdd_terminal_line);
-            let __rstest_bdd_metadata = #path::reporting::ScenarioMetadata::new(
-                __RSTEST_BDD_FEATURE_PATH,
-                __rstest_bdd_scenario_name,
-                __RSTEST_BDD_SCENARIO_LINE,
-                __rstest_bdd_scenario_tags_owned,
-            )
-            .with_scope(__RSTEST_BDD_STEP_SCOPE);
-            #path::reporting::record(#path::reporting::ScenarioRecord::from_metadata(
-                __rstest_bdd_metadata,
-                #path::reporting::ScenarioStatus::Skipped(__rstest_bdd_skip_details),
-            ));
-            #forced_failure_panic
+            let __rstest_bdd_fold = __rstest_bdd_outcome.clone().into_harness_result();
+            #path::__macro_support::publish_outcome(
+                __rstest_bdd_scenario_guard.plan(),
+                &__rstest_bdd_outcome,
+            );
+            if let ::core::result::Result::Err(__rstest_bdd_failure) = __rstest_bdd_fold {
+                let __rstest_bdd_detail = __rstest_bdd_failure
+                    .skip()
+                    .and_then(#path::runner::ScenarioSkip::message)
+                    .unwrap_or("scenario skipped")
+                    .to_owned();
+                let __rstest_bdd_skip_suffix = __rstest_bdd_failure
+                    .step_source()
+                    .map_or_else(String::new, |__rstest_bdd_source| {
+                        format!("\n  at {}:{}", __rstest_bdd_source.path(), __rstest_bdd_source.line())
+                    });
+                panic!(
+                    "Scenario skipped with fail_on_skipped enabled: {}\n(feature: {}, scenario: {}){}",
+                    __rstest_bdd_detail,
+                    __RSTEST_BDD_FEATURE_PATH,
+                    __rstest_bdd_scenario_name,
+                    __rstest_bdd_skip_suffix
+                );
+            }
             #return_tokens
         }
     }

@@ -26,8 +26,8 @@ struct JsonScenario<'a> {
     scenario_name: &'a str,
     /// Lowercase scenario status label.
     status: &'static str,
-    /// Source line where the scenario is declared.
-    line: u32,
+    /// Source line where the scenario is declared, or `null` when unknown.
+    line: Option<u32>,
     /// Scenario tags.
     tags: &'a [String],
     /// Closed library identities selected by the scenario.
@@ -35,6 +35,9 @@ struct JsonScenario<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Details recorded when the scenario was skipped.
     skip: Option<JsonSkip<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Details recorded when the scenario failed.
+    failure: Option<JsonFailure<'a>>,
 }
 
 /// JSON representation of a skipped scenario.
@@ -49,6 +52,28 @@ struct JsonSkip<'a> {
     /// One-based line of the skipping step, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     terminal_line: Option<u32>,
+    /// Path of the skipping invocation, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_path: Option<&'a str>,
+    /// One-based column of the skipping invocation, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_column: Option<u32>,
+}
+
+/// JSON representation of a failed scenario.
+#[derive(Serialize)]
+struct JsonFailure<'a> {
+    /// Lowercase failure-kind label, such as `assertion` or `panic`.
+    kind: &'static str,
+    /// Path of the terminal invocation, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_path: Option<&'a str>,
+    /// One-based line of the terminal invocation, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_line: Option<u32>,
+    /// One-based column of the terminal invocation, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_column: Option<u32>,
 }
 
 impl<'a> From<&'a [ScenarioRecord]> for JsonReport<'a> {
@@ -61,13 +86,24 @@ impl<'a> From<&'a [ScenarioRecord]> for JsonReport<'a> {
 impl<'a> From<&'a ScenarioRecord> for JsonScenario<'a> {
     fn from(record: &'a ScenarioRecord) -> Self {
         let skip = match record.status() {
-            ScenarioStatus::Passed => None,
             ScenarioStatus::Skipped(details) => Some(JsonSkip {
                 message: details.message(),
                 allow_skipped: details.allow_skipped(),
                 forced_failure: details.forced_failure(),
                 terminal_line: details.terminal_line(),
+                terminal_path: details.terminal_path(),
+                terminal_column: details.terminal_column(),
             }),
+            _ => None,
+        };
+        let failure = match record.status() {
+            ScenarioStatus::Failed(details) => Some(JsonFailure {
+                kind: crate::reporting::failure_kind_label(details.kind()),
+                terminal_path: details.terminal_path(),
+                terminal_line: details.terminal_line(),
+                terminal_column: details.terminal_column(),
+            }),
+            _ => None,
         };
         Self {
             feature_path: record.feature_path(),
@@ -82,6 +118,7 @@ impl<'a> From<&'a ScenarioRecord> for JsonScenario<'a> {
                 .map(|library| library.as_str())
                 .collect(),
             skip,
+            failure,
         }
     }
 }

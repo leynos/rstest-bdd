@@ -5,6 +5,10 @@
 //! breaking callers. [`FailureSite`] remains the matchable projection, and
 //! [`FailureKind`] the stable classification, so a caller that must branch on
 //! *why* a run stopped does so without depending on the failure's fields.
+//! [`FailureSite`] lives in [`failure_site`](super::failure_site) and is
+//! re-exported here.
+
+pub use super::failure_site::FailureSite;
 
 use crate::{
     ExecutionError,
@@ -91,32 +95,6 @@ impl FailureKind {
     }
 }
 
-/// Where a terminal failure occurred.
-///
-/// A projection of [`ScenarioFailure`] for callers that want the site alone.
-///
-/// # Examples
-///
-/// ```
-/// use rstest_bdd::runner::FailureSite;
-///
-/// assert_eq!(FailureSite::Step(2), FailureSite::Step(2));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum FailureSite {
-    /// The invocation at this zero-based index ended the run.
-    Step(usize),
-    /// The run skipped, and skip policy converts that skip into a failure.
-    ForcedSkip(usize),
-    /// The plan contained no invocations, so there was nothing to run.
-    ///
-    /// A dynamic frontend's parser can emit an empty plan from a malformed
-    /// document. Treating that as a pass would be the canonical false green,
-    /// so the canonical fold rejects it.
-    EmptyPlan,
-}
-
 /// The failure that ended a scenario run, with its site and identity together.
 ///
 /// Produced by
@@ -177,6 +155,9 @@ enum FailureRepr {
     },
     /// The run skipped, and policy converts that skip into a failure.
     ForcedSkip(ScenarioSkip),
+    /// The scenario's precondition rejected it, and skip policy converts that
+    /// precondition skip into a failure.
+    ForcedPreconditionSkip(ScenarioSkip),
     /// The plan contained no invocations.
     EmptyPlan,
 }
@@ -205,11 +186,20 @@ impl ScenarioFailure {
     }
 
     /// Build the failure a forced skip folds to.
+    ///
+    /// A skip whose origin is a precondition carries no step index and folds
+    /// to [`FailureSite::ForcedPreconditionSkip`]; a skip requested by a step
+    /// at index `i` folds to [`FailureSite::ForcedSkip`].
     #[must_use]
     pub(crate) fn forced_skip(scenario: ScenarioIdentity, skip: ScenarioSkip) -> Self {
+        let repr = if skip.is_precondition() {
+            FailureRepr::ForcedPreconditionSkip(skip)
+        } else {
+            FailureRepr::ForcedSkip(skip)
+        };
         Self {
             scenario,
-            repr: Box::new(FailureRepr::ForcedSkip(skip)),
+            repr: Box::new(repr),
         }
     }
 
@@ -254,6 +244,9 @@ impl ScenarioFailure {
             FailureRepr::ForcedSkip(skip) => {
                 format!("scenario failed: skipped at step {}", skip.at())
             }
+            FailureRepr::ForcedPreconditionSkip(_) => {
+                "scenario failed: skipped by its precondition".to_owned()
+            }
             FailureRepr::EmptyPlan => "scenario failed: the plan contained no steps".to_owned(),
         }
     }
@@ -285,6 +278,7 @@ impl ScenarioFailure {
         match self.repr.as_ref() {
             FailureRepr::Step { index, .. } => FailureSite::Step(*index),
             FailureRepr::ForcedSkip(skip) => FailureSite::ForcedSkip(skip.at()),
+            FailureRepr::ForcedPreconditionSkip(_) => FailureSite::ForcedPreconditionSkip,
             FailureRepr::EmptyPlan => FailureSite::EmptyPlan,
         }
     }
@@ -325,7 +319,7 @@ impl ScenarioFailure {
     #[must_use]
     pub fn skip(&self) -> Option<&ScenarioSkip> {
         match self.repr.as_ref() {
-            FailureRepr::ForcedSkip(skip) => Some(skip),
+            FailureRepr::ForcedSkip(skip) | FailureRepr::ForcedPreconditionSkip(skip) => Some(skip),
             _ => None,
         }
     }
@@ -341,7 +335,9 @@ impl ScenarioFailure {
     pub fn step_source(&self) -> Option<&SourceLocation> {
         match self.repr.as_ref() {
             FailureRepr::Step { source, .. } => source.as_ref(),
-            FailureRepr::ForcedSkip(skip) => skip.source(),
+            FailureRepr::ForcedSkip(skip) | FailureRepr::ForcedPreconditionSkip(skip) => {
+                skip.source()
+            }
             FailureRepr::EmptyPlan => None,
         }
     }
