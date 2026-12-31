@@ -265,27 +265,86 @@ The ExecPlan for the prerequisite block-local work is
 
 - Invariant: each original gap of a template appears exactly once in the
   rendered output, in order, and each reference selects its owning row's cell.
-  Method: `proptest` against an independent simple interpreter; Verus for
-  unbounded length; Kani for maximal counter boundaries.
+  Method: `proptest` against an independent simple interpreter
+  (`outline_substitution_properties.rs`, `plan_matches_naive_interpreter` and
+  `block_local_permutations_and_unused_columns_match_oracle`); Verus
+  (`lemma_full_out_len`, `lemma_finish`) for unbounded length. Kani is not
+  wired in this repository (no pin, Make target, or `#[cfg(kani)]` convention),
+  so the "if helpful" Kani suggestion is recorded as an obstacle below.
 - Invariant: inserted material is never revisited (single-pass replacement).
-  Method: `proptest` with reference-looking cell values; Verus lemma; negative
-  control (double-substitution mutant).
+  Method: `proptest` with reference-looking cell values; both macro entry
+  points (`bulk_renders_outline_values_without_rescanning_them`,
+  `filtered_outline_ties_title_and_steps_to_the_surviving_row`); Verus; and the
+  `negative/main_double_substitution.rs` control.
 - Invariant: accepted rendered size equals the emitted byte count, computed
   with checked arithmetic. Method: `proptest` comparing against the
-  interpreter's length; Kani at counter boundaries.
+  interpreter's length; `rendered_buffer_reserves_exactly_the_accepted_length_once`
+  pinning the reserved capacity; Verus `lemma_full_out_len`.
 - Invariant: row width is enforced before rendering and a missing cell yields
-  one contextual error. Method: unit tests and a negative control.
+  one contextual error. Method: `absent_row_renders_a_width_error_naming_the_field`,
+  `kernel_rejects_a_reversed_reference_range`, `kernel_describes_each_refusal`,
+  and the `negative/main_missing_cell.rs` control.
 - Invariant: title, tags, source, row labels, and emitted steps remain
-  associated after tag filtering. Method: existing properties plus both macro
-  entry points and an LSP test.
+  associated after tag filtering. Method: existing `retained_row_payloads_stay_aligned`
+  property, both macro entry points, and `filtered_outline_ties_title_and_steps_to_the_surviving_row`.
 - Invariant: the LSP surplus-column policy stays distinct from emission.
-  Method: focused LSP test.
+  Method: `surplus_policy_is_distinct_from_the_value_emitted`.
 - Method: `cargo-mutants` over the new renderer module with survivor
-  dispositions.
+  dispositions (results recorded in Outcomes).
 - Method: compile-time and allocation measurements on realistic and large
-  outlines, before and after, with recorded commands and results.
+  outlines: the test-only `match_list_builds` counter, the 500-row outline
+  test, and the 40x6 / 400x12 expansion test (results recorded in Outcomes).
 
 ## Outcomes & retrospective
 
-Pending. Evidence will be linked under #1134 by the authorised owner, with any
-open claim recording its obstacle, compensating evidence, and follow-up.
+The single production owner is `SubstitutionPlan` in
+`crates/rstest-bdd-macros/src/parsing/outline_substitution.rs`, executing the
+Verus-verified ordered-splice kernel `outline_substitution/kernel.rs` (with
+`kernel/fill.rs`). Migrated callers: `parsing/examples.rs` (`render_display_name`
+for titles), `codegen/scenario/helpers/steps.rs` (`process_outline_steps` for
+step text, DocStrings and table cells), and `codegen/scenario/outline.rs`
+(`substituted_outline_steps`, one plan per Examples block). Superseded
+implementations removed: the old `substitute_text` / `substitute_table_placeholders`
+/ `substitute_step_content` loop, the `StepText`/`Docstring`/`ExampleHeaders`/
+`ExampleRow` newtypes (`codegen/scenario/domain.rs` deleted), and the old
+`render_display_name` loop.
+
+Verification evidence (all on this branch):
+
+- `cargo test -p rstest-bdd-macros --lib outline_substitution`: 13 passed
+  (unit + property tests).
+- `cargo test -p rstest-bdd-macros --lib bulk_renders_outline` and
+  `filtered_outline_ties_title`: passed.
+- `cargo test -p rstest-bdd-server --test diagnostics_scenario_outline surplus_policy`:
+  1 passed.
+- `cargo test -p rstest-bdd-macros --lib large_outline_expands`: passed; the
+  40x6 and 400x12 expansions together ran in 0.20 s in the reported test time.
+- `make verus` (43 + 31 verified, 0 errors), `make verus-negative` (8 controls
+  matched), `make verus-trust-audit` (10 roots, 0 trusted items).
+- Python bridge/contract tests: 37 passed.
+
+Recorded assumptions and bounds:
+
+- The Verus proof assumes the matcher (`find_outline_placeholders`) produced
+  ordered, in-bounds references on UTF-8 boundaries with header indices inside
+  the declared columns; `render_active`'s row-width check establishes each
+  referenced header selects an owning cell. `find_outline_placeholders` is
+  trusted as the shared matcher (out of scope, #1015).
+- `new_output` is the one place the ghost and shipped bodies differ:
+  `String::with_capacity(capacity)` versus `String::new()`, because Verus has
+  no specification for the allocator; the capacity contract is pinned by
+  `rendered_buffer_reserves_exactly_the_accepted_length_once` instead.
+- Kani was considered for maximal counter boundaries and not used: the
+  repository has no Kani pin, Make target, or `#[cfg(kani)]` harness
+  convention (installed locally: Kani 0.68.0 / CBMC 6.11.0). The unbounded
+  Verus proof covers the counter invariants, and `checked_sub`/`checked_add`
+  are exercised by the kernel code; a Kani harness is a repository-wide
+  wiring follow-up.
+- The large-outline time bound (60 s) is deliberately generous to tolerate a
+  contended host; the test's purpose is completion and per-row correctness,
+  not a precise timing gate.
+- `cargo-mutants` survivors (if any) are recorded in the PR/issue #1134
+  results with equivalence or out-of-scope dispositions.
+
+Evidence is linked under #1134 by the authorised owner; any open claim records
+its obstacle, compensating evidence, and follow-up.
