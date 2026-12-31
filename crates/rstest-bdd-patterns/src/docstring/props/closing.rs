@@ -8,7 +8,7 @@ use gherkin::{Feature, GherkinEnv};
 use proptest::prelude::*;
 
 use super::{
-    super::{DocStringScanError, locate},
+    super::{DocStringScanError, locate, step_searches},
     body_line,
     fence,
 };
@@ -51,5 +51,59 @@ proptest! {
             }),
             "the first fence candidate is reported invalid, never skipped"
         );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// A closing fence followed by a space and another step on the same line
+    /// is accepted by the pinned parser; the AST search ends at that next
+    /// step's keyword and the bounded locator still reports the full block.
+    #[test]
+    fn same_line_closer_before_a_next_step_agrees_with_the_parser(
+        (fence_text, family) in fence(),
+        token in "[A-Za-z0-9][A-Za-z0-9.+_/-]{0,6}",
+        body in body_line().prop_map(|body| if body.is_empty() { "x".to_owned() } else { body }),
+    ) {
+        let source = format!(
+            "Feature: f\n  Scenario: s\n    Given a step\n      {fence_text}{token}\n      {body}{fence_text} And another step\n"
+        );
+        let feature = Feature::parse(&source, GherkinEnv::default())
+            .expect("the pinned parser accepts the same-line following step");
+        let scenario = feature.scenarios.first().expect("the scenario is present");
+        let first = scenario.steps.first().expect("the first step is present");
+        let expected_doc = format!("{token}\n      {body}");
+        prop_assert_eq!(first.docstring.clone(), Some(expected_doc.clone()));
+        prop_assert_eq!(
+            scenario.steps.get(1).map(|step| step.value.as_str()),
+            Some("another step")
+        );
+        let searches = step_searches(&feature, source.len());
+        let search = searches
+            .first()
+            .map(|entry| entry.search.clone())
+            .expect("the first step has a search range");
+        let next_start = source.find("And another step").expect("the next step text");
+        prop_assert_eq!(search.end, next_start);
+        let located = locate(&source, search)
+            .expect("the bounded scan succeeds")
+            .expect("the first step carries a DocString");
+        prop_assert_eq!(located.fence, family);
+        let content = source
+            .get(located.content.clone())
+            .expect("the content range is in bounds");
+        prop_assert_eq!(content, expected_doc.as_str());
+        let closer_at = source
+            .find(&format!("{body}{fence_text} "))
+            .expect("the closing line is present")
+            + body.len();
+        prop_assert_eq!(located.closer.clone(), closer_at..closer_at + fence_text.len());
+        prop_assert_eq!(located.block.end, next_start);
+        let annotation = located
+            .annotation
+            .as_ref()
+            .and_then(|range| source.get(range.clone()));
+        prop_assert_eq!(annotation, Some(token.as_str()));
     }
 }

@@ -164,8 +164,8 @@ controls.
   `crates/rstest-bdd-patterns/src/docstring/kernel.rs` with `#[path]`;
   `spec.rs` restates the range, disjointness, and splice contracts
   independently; `witnesses.rs` instantiates them; and `negative/` holds the
-  four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`,
-  and `n3_kernel.rs`).
+  four seeded controls N0–N3 (`n0_probe.rs`, `n1_kernel.rs`, `n2_kernel.rs`, and
+  `n3_kernel.rs`).
 - [tools/verus/](../tools/verus/) pins the Verus release in `VERSION`, records
   its archive digest in `SHA256SUMS`, and documents the install, run, and bump
   commands.
@@ -186,8 +186,8 @@ controls.
   is the DocString bridge check run by `make lint`. It verifies that
   `verus/docstring_location/main.rs` imports the production DocString kernel
   unconditionally by `#[path]`, that `clamp_to`, `range_bounds`,
-  `ranges_disjoint`, and `spliced_len` each carry an unconditional
-  `verus_spec` contract naming their specification, and that
+  `ranges_disjoint`, and `spliced_len` each carry an unconditional `verus_spec`
+  contract naming their specification, and that
   `verus/docstring_location/spec.rs` defines those specification functions. It
   does not run Verus; `make verus` verifies the root and `make verus-negative`
   checks the four docstring controls.

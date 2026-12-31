@@ -171,6 +171,25 @@ pub(super) const CLOSER_AT_SOURCE_END_SOURCE: &str = concat!(
     "      body\"\"\"",
 );
 
+/// An annotated docstring closed on the same line as another step, which the
+/// parser's `nl_eof()` accepts without a newline before the next keyword.
+pub(super) const CLOSER_BEFORE_NEXT_STEP_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\" And another step\n",
+);
+
+/// An annotated docstring closed before an attached table on the closing line.
+pub(super) const CLOSER_BEFORE_TABLE_SOURCE: &str = concat!(
+    "Feature: f\n",
+    "  Scenario: s\n",
+    "    Given a step\n",
+    "      \"\"\"json\n",
+    "      body\"\"\" | a |\n",
+);
+
 /// A first line written after the opening delimiter.
 #[derive(Clone, Copy)]
 pub(super) struct FirstLine<'a>(pub(super) &'a str);

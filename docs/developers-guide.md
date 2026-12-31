@@ -4376,16 +4376,23 @@ position from the parsed AST. The shared utility owns that decision once:
   opener closes the block, even after body text (`body"""`) or on the opener
   line (`"""json"""`), provided the rest of that line is spaces or tabs, an
   optional `#` comment and a line ending or the source end; a fence inside a
-  blank or comment line is body text. A later fence is never recovered after an
-  invalid candidate (`DocStringScanError::InvalidClosingFence`), and a range
-  that ends before any matching fence is
+  blank or comment line is body text. Because `nl_eof()` consumes spaces or
+  tabs without a line ending, a closing tail of only spaces or tabs at a
+  mid-source range end is also complete: the next step or table may start on
+  the closing line and the block ends at that follower. A later fence is never
+  recovered after an invalid candidate
+  (`DocStringScanError::InvalidClosingFence`), and a range that ends before any
+  matching fence, or inside its comment or directly after the fence, is
   `DocStringScanError::MissingClosingFence`, never a search into a later step.
   `content` is the raw body between the opening and closing fence runs — the
   exact slice `gherkin` passes to `textwrap::dedent`, including the opening
-  suffix, the newline after the opener and the closing line's indentation —
-  and `block` runs from the opening line's start to the end of the closing
-  line's body, excluding its line ending. A same-line form such as
-  `"""json"""` is content with no annotation.
+  suffix, the newline after the opener and the closing line's indentation — and
+  `block` runs from the opening line's start to the end of the closing line's
+  body, excluding its line ending (or to the range end when a same-line
+  follower starts there). A same-line form such as `"""json"""` is content with
+  no annotation. The scanner looks ahead for a comment only strictly before the
+  supplied range end, and skips a leading space/tab run in one step so the scan
+  stays linear.
 - `splice_removals(source, ranges)` removes annotation ranges and returns
   `None` for an empty list, an out-of-bounds, inverted or
   non-character-boundary range, an overlap, or a removal total exceeding the
@@ -4396,8 +4403,8 @@ position from the parsed AST. The shared utility owns that decision once:
   `verus/docstring_location/main.rs` and verified there. `make lint` runs
   `scripts/check_docstring_kernel_bridge.py`, which pins the import and the
   exact `verus_spec` contracts; `make verus` verifies the root; and
-  `make verus-negative` checks its negative controls N0–N3, each a seeded
-  fault rejected at a named region (`verus/docstring_location/negative/`). See
+  `make verus-negative` checks its negative controls N0–N3, each a seeded fault
+  rejected at a named region (`verus/docstring_location/negative/`). See
   [Proof inventory](#proof-inventory) for the kernel's invariants and the
   controls. The bridge check does not run Verus, so a kernel-body change can
   invalidate the proof while the check still passes.
@@ -4460,16 +4467,15 @@ tests; it is compiled only under `cfg(test)`.
 - **Fallibility:** `rewrite_source_if_needed` returns
   `Result<Option<String>, StripError>`: `Ok(None)` means nothing to rewrite,
   and the caller keeps its first parse. `StripError` distinguishes a parse
-  error, a bounded-scan error inside a step's range, an AST/source mismatch
-  (a step the AST reports as carrying a DocString whose range is out of bounds
-  or holds no opener), and a refused splice; `parse_and_load_feature` reports
+  error, a bounded-scan error inside a step's range, an AST/source mismatch (a
+  step the AST reports as carrying a DocString whose range is out of bounds or
+  holds no opener), and a refused splice; `parse_and_load_feature` reports
   every variant through `docstring_diagnostic` as a compile error naming the
   feature path. The leading parse's `gherkin::ParseError` and the second
-  parse's error are both mapped by `parse_and_load_feature` to the
-  feature-path diagnostic after giving the Examples validator the original
-  source when `compile-time-validation` is enabled, so the more specific
-  diagnostic still wins; without that feature the parser error is reported
-  directly.
+  parse's error are both mapped by `parse_and_load_feature` to the feature-path
+  diagnostic after giving the Examples validator the original source when
+  `compile-time-validation` is enabled, so the more specific diagnostic still
+  wins; without that feature the parser error is reported directly.
 - **Removal condition:** delete the module and its call site once the pinned
   `gherkin` release parses media-type annotations itself. Do not extend the
   token grammar without first checking whether upstream has adopted it.
@@ -4811,18 +4817,17 @@ unit. `verus/docstring_location/main.rs` imports it with `#[path]`, and
 import, the four unconditional `verus_spec` contract attributes on the kernel
 functions, and the existence of the specification functions in
 `verus/docstring_location/spec.rs`; it does not pin the specification bodies or
-run Verus. The bridge check does not run
-Verus; use `make verus` to validate the proofs. The kernel decides, without
-touching bytes, the bounds of a step's DocString search range
-(`range_bounds`), whether deletion ranges are valid and sorted
-(`ranges_disjoint`), and the output length of a splice that removes them
+run Verus. The bridge check does not run Verus; use `make verus` to validate
+the proofs. The kernel decides, without touching bytes, the bounds of a step's
+DocString search range (`range_bounds`), whether deletion ranges are valid and
+sorted (`ranges_disjoint`), and the output length of a splice that removes them
 (`spliced_len`). Its contracts are:
 
 - `range_bounds` returns `start <= end <= source_len`, with `start` the
   clamped step `span.end` and `end` the smallest of the container limit, the
   next step's start, the attached table's start, and `source_len`, raised to
-  `start` when those lie behind it. The kernel's `clamp_to` is proved to
-  match the independent `spec::clamp_nat`.
+  `start` when those lie behind it. The kernel's `clamp_to` is proved to match
+  the independent `spec::clamp_nat`.
 - `ranges_disjoint` returns `true` exactly when every pair satisfies
   `start <= end` and each pair starts at or after the previous pair's end
   (`spec::disjoint_spec`).
@@ -4835,16 +4840,16 @@ concrete inputs, including negative witnesses that an inverted range fails
 `pair_starts_after_previous` and an overlapping pair fails
 `pair_does_not_overlap`.
 
-None of the kernel functions takes a source text: `ranges_disjoint` checks
-only that pairs are ordered and not inverted, and `spliced_len` returns the
-source length minus the removal total (or `None` when the total exceeds it).
-The postconditions therefore do not establish that a caller's offsets lie
-inside a particular source or on UTF-8 character boundaries;
-`splice_removals` keeps those checks (range bounds against the source length,
-character boundaries, checked slices for the copies) beside the kernel
-contracts. Byte copying, fence recognition, scanner progress, and annotation
-grammar stay outside the proof and are covered by the property and unit tests
-in `crates/rstest-bdd-patterns/src/docstring/` and
+None of the kernel functions takes a source text: `ranges_disjoint` checks only
+that pairs are ordered and not inverted, and `spliced_len` returns the source
+length minus the removal total (or `None` when the total exceeds it). The
+postconditions therefore do not establish that a caller's offsets lie inside a
+particular source or on UTF-8 character boundaries; `splice_removals` keeps
+those checks (range bounds against the source length, character boundaries,
+checked slices for the copies) beside the kernel contracts. Byte copying, fence
+recognition, scanner progress, and annotation grammar stay outside the proof
+and are covered by the property and unit tests in
+`crates/rstest-bdd-patterns/src/docstring/` and
 `crates/rstest-bdd-server/src/indexing/feature/tests/`.
 
 The DocString proof root has four negative controls in
@@ -4868,9 +4873,9 @@ failure in the named file and line region. The mapping lives in
 fails the target.
 
 The trust audit is `make verus-trust-audit`. It runs `prover-tools audit trust`
-over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and
-requires zero trusted items. It refuses wildcard imports, so the proof imports
-each `vstd` name explicitly, and the kernel declares `HarnessAccess` and
+over `VERUS_TRUST_ROOTS` (both proof roots and every control root) and requires
+zero trusted items. It refuses wildcard imports, so the proof imports each
+`vstd` name explicitly, and the kernel declares `HarnessAccess` and
 `BorrowConflict` once per configuration branch rather than using
 `external_type_specification`, which the audit treats as trust. The bridge
 scripts check the two branches and the docstring contracts mechanically.

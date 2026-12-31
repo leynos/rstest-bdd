@@ -17,7 +17,7 @@ use super::{
 };
 
 /// The DocString the pinned parser attaches to the fixture's first step.
-fn parsed_docstring(source: &str) -> Option<String> {
+pub(super) fn parsed_docstring(source: &str) -> Option<String> {
     let feature = Feature::parse(source, GherkinEnv::default()).ok()?;
     let scenario = feature.scenarios.first()?;
     let step = scenario.steps.first()?;
@@ -26,14 +26,15 @@ fn parsed_docstring(source: &str) -> Option<String> {
 
 /// Build a one-step feature with `opener` on the step's next line and the
 /// given trailing source appended verbatim.
-fn feature_with(opener: &str, tail: &str) -> String {
+pub(super) fn feature_with(opener: &str, tail: &str) -> String {
     format!("Feature: f\n  Scenario: s\n    Given a step\n{opener}{tail}")
 }
 
 #[rstest]
-#[case::quotes("\"\"\"", Fence::Quotes)]
-#[case::backticks("```", Fence::Backticks)]
-fn a_closing_fence_after_body_text_closes_the_block(#[case] fence: &str, #[case] family: Fence) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_closing_fence_after_body_text_closes_the_block(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(
         &format!("      {fence}text\n"),
         &format!("      body{fence}\n    And another\n"),
@@ -64,9 +65,10 @@ fn a_closing_fence_after_body_text_closes_the_block(#[case] fence: &str, #[case]
 }
 
 #[rstest]
-#[case::quotes("\"\"\"", Fence::Quotes)]
-#[case::backticks("```", Fence::Backticks)]
-fn a_closing_fence_may_be_followed_by_a_comment(#[case] fence: &str, #[case] family: Fence) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_closing_fence_may_be_followed_by_a_comment(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(
         &format!("      {fence}text\n"),
         &format!("      body\n      {fence} # end\n"),
@@ -92,9 +94,10 @@ fn a_closing_fence_may_be_followed_by_a_comment(#[case] fence: &str, #[case] fam
 }
 
 #[rstest]
-#[case::quotes("\"\"\"")]
-#[case::backticks("```")]
-fn a_same_line_closing_fence_may_be_followed_by_a_comment(#[case] fence: &str) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_same_line_closing_fence_may_be_followed_by_a_comment(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(&format!("      {fence}json{fence} # note\n"), "");
     assert_eq!(
         parsed_docstring(&source),
@@ -121,9 +124,10 @@ fn a_same_line_closing_fence_may_be_followed_by_a_comment(#[case] fence: &str) {
 }
 
 #[rstest]
-#[case::quotes("\"\"\"")]
-#[case::backticks("```")]
-fn a_closing_fence_at_the_source_end_without_a_newline(#[case] fence: &str) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_closing_fence_at_the_source_end_without_a_newline(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(&format!("      {fence}\n"), &format!("      body{fence}"));
     assert_eq!(
         parsed_docstring(&source),
@@ -155,9 +159,10 @@ fn a_closing_fence_at_the_source_end_without_a_newline(#[case] fence: &str) {
 }
 
 #[rstest]
-#[case::quotes("\"\"\"", Fence::Quotes)]
-#[case::backticks("```", Fence::Backticks)]
-fn a_closing_fence_with_trailing_text_is_rejected(#[case] fence: &str, #[case] family: Fence) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_closing_fence_with_trailing_text_is_rejected(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(
         &format!("      {fence}text\n"),
         &format!("      body{fence} trailing\n      {fence}\n"),
@@ -183,9 +188,10 @@ fn a_closing_fence_with_trailing_text_is_rejected(#[case] fence: &str, #[case] f
 }
 
 #[rstest]
-#[case::quotes("\"\"\"")]
-#[case::backticks("```")]
-fn a_comment_line_does_not_close_the_block(#[case] fence: &str) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_comment_line_does_not_close_the_block(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = feature_with(
         &format!("      {fence}\n"),
         &format!("      # {fence}\n      tail\n      {fence}\n"),
@@ -206,9 +212,10 @@ fn a_comment_line_does_not_close_the_block(#[case] fence: &str) {
 }
 
 #[rstest]
-#[case::quotes("\"\"\"")]
-#[case::backticks("```")]
-fn a_closing_fence_survives_crlf_line_endings(#[case] fence: &str) {
+#[case::quotes(Fence::Quotes)]
+#[case::backticks(Fence::Backticks)]
+fn a_closing_fence_survives_crlf_line_endings(#[case] family: Fence) {
+    let fence = family.as_str();
     let source = format!(
         "Feature: f\r\n  Scenario: s\r\n    Given a step\r\n      {fence}text\r\n      body\r\n      {fence} # end\r\n"
     );

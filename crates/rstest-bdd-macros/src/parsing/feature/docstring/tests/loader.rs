@@ -366,3 +366,5 @@ fn cache_aliases_share_one_snapshot_and_ast() {
 
 #[path = "loader_bench.rs"]
 mod bench;
+#[path = "loader_followers.rs"]
+mod followers;

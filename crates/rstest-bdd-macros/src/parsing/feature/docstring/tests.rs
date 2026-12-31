@@ -13,6 +13,8 @@ use support::{
     BODY,
     CLOSER_AFTER_BODY_SOURCE,
     CLOSER_AT_SOURCE_END_SOURCE,
+    CLOSER_BEFORE_NEXT_STEP_SOURCE,
+    CLOSER_BEFORE_TABLE_SOURCE,
     COMMENT_SOURCE,
     CRLF_SOURCE,
     DESCRIPTION_SOURCE,
@@ -260,6 +262,8 @@ proptest! {
 #[case::closer_after_body(CLOSER_AFTER_BODY_SOURCE)]
 #[case::backtick_comment_closer(BACKTICK_COMMENT_CLOSER_SOURCE)]
 #[case::closer_at_source_end(CLOSER_AT_SOURCE_END_SOURCE)]
+#[case::closer_before_next_step(CLOSER_BEFORE_NEXT_STEP_SOURCE)]
+#[case::closer_before_table(CLOSER_BEFORE_TABLE_SOURCE)]
 fn parser_accepted_closing_shapes_rewrite_to_the_bare_parse(
     #[case] annotated: &'static str,
 ) -> Result<(), String> {

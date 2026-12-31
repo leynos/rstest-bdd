@@ -305,3 +305,5 @@ fn crlf_rewrite_preserves_line_endings() {
 
 mod closing;
 mod edges;
+mod followers;
+mod scan;

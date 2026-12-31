@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (assessment follow-up: closing-fence parity and content contract)
+Status: IN PROGRESS (assessment follow-up: scanner bounds and same-line
+follower parity)
 
 Branch:
 `issue-1139-share-step-bounded-docstring-location-and-avoid-reparsing-unchanged-feature-sources`
@@ -346,6 +347,46 @@ exact commands, and the draft PR is pushed.
       `Verus proofs`, `CodeScene Code Health Review (main)` success), and the
       `#1134` evidence comment posted.
 
+- [x] Scanner follow-up (2026-12-31, second CodeRabbit assessment reply
+      `8258999708`). Implemented:
+      - **Same-line follower after a closing fence.** A probe against the
+        pinned parser confirmed that `body""" And another step`,
+        `"""` followed by `| a |`, and an own-line closer followed by
+        `And another step` all parse; `nl_eof()` consumes the separating space
+        or tab without a newline, so the next step/table starts on the closing
+        line and the AST search range ends there. `close_at` now accepts a
+        closing tail that is only spaces/tabs up to a range end that is not the
+        source end (the parser can consume that run now and finish later), while
+        a range ending directly after the fence, inside a comment or after a
+        bare CR still reports `MissingClosingFence`. Tests cover both fence
+        families for a next step, an own-line closer before a step, and a table
+        (block ends at the follower start); the macro loader rewrites
+        `CLOSER_BEFORE_NEXT_STEP_SOURCE` and `CLOSER_BEFORE_TABLE_SOURCE`;
+        the server bounds those blocks at the follower; a property compares the
+        same-line-following-step shape with the parser.
+      - **Range-bounded comment lookahead.** `match_nl` now requires
+        `comment_start < limit` before reading `#`, so a `#` at the range end
+        is never inspected; a range ending immediately before `#` is pinned by
+        `a_range_ending_before_the_hash_does_not_read_the_comment` and the
+        direct `match_nl_never_reads_a_hash_at_the_limit` test.
+      - **Linear whitespace scan.** `NewlineMatch::NoMatch` now carries the end
+        of the leading space/tab run and `find_closing` jumps there in one
+        step, so a long whitespace run is scanned once; a direct skip test and a
+        500,000-space `locate` timing case replace the quadratic rescan.
+      - **Parser parity check requested.** The pinned parser rejects trailing
+        text after every closing shape for both fence families
+        (`the_parser_rejects_trailing_text_after_each_closing_shape`).
+      - **Verification on the follow-up.** `cargo test -p
+        rstest-bdd-patterns --lib --all-features docstring` passed 85 tests;
+        `cargo test -p rstest-bdd-macros` docstring tests passed 55; `cargo
+        test -p rstest-bdd-server --lib --all-features indexing::feature`
+        passed 36 (including the two same-line-follower cases);
+        `cargo clippy -p rstest-bdd-patterns --all-targets --all-features --
+        -D warnings` and the macros/server Clippy run were clean;
+        `cargo fmt --all -- --check`, `mdtablefix --check`, markdownlint (0
+        issues), `make spelling`, `scripts/check_rs_file_lengths.py`, and local
+        `cs review` (10.0 on every changed Rust file) passed.
+
 - [x] Assessment follow-up (2026-12-31, after three CodeRabbit assessments
       returned not-clear/qualified). Implemented:
       - **Fallibility in the macro loader.** `StripError` names a parse error,
@@ -396,6 +437,13 @@ exact commands, and the draft PR is pushed.
       - **Plan changes.** M1 `dedent` export superseded by D4; stale
         `Scenario::span` and mid-directive `locate` notes corrected; `#1138`
         and scanner-proof non-claims recorded as outstanding claims.
+- [x] Scanner follow-up (2026-12-31, after CodeRabbit reply `8258999708`)
+      addressed the three remaining scanner findings: the same-line follower
+      acceptance (D7), the bounded comment lookahead and the linear whitespace
+      skip (D8), with parser-differential, range-boundary and scaling tests and
+      both consumer tests. The shared `#1138` integration and the Verus scope
+      limits remain recorded outstanding claims; the scanner loop is still
+      covered by properties and tests rather than a Verus proof.
 
 ## Surprises & discoveries
 
@@ -412,11 +460,11 @@ exact commands, and the draft PR is pushed.
 - `Scenario::span` is produced after `description()?`, `steps()?` and
   `examples()*`, so it ends *after* the last step's DocString and table.
   `Background::span` likewise includes its last step's DocString. Both spans
-  therefore bound their own last step; the earlier note that
-  `Scenario::span` stops at the directive was wrong and is corrected here.
-  The parser's `nl_eof() _` tail can still consume the next line's indentation,
-  so a container span may end a few whitespace bytes past the next element's
-  line start; it never reaches the next element's keyword.
+  therefore bound their own last step; the earlier note that `Scenario::span`
+  stops at the directive was wrong and is corrected here. The parser's
+  `nl_eof() _` tail can still consume the next line's indentation, so a
+  container span may end a few whitespace bytes past the next element's line
+  start; it never reaches the next element's keyword.
 - The pinned `gherkin` parser's `nl_eof() _` tail can consume the next
   line's indentation, so a container span may end a few whitespace bytes past
   the next element's line start. It never reaches the next element's keyword,
@@ -441,6 +489,22 @@ exact commands, and the draft PR is pushed.
   parser reject the DocString, and a later fence is never recovered. The
   scanner now mirrors this rule and reports `InvalidClosingFence` for the first
   invalid candidate.
+- The parser's `nl_eof()` also accepts spaces or tabs with no line ending, so
+  `body""" And another step`, `body""" | a |` and an own-line
+  `""" And another step` all parse with the follower on the closing line. The
+  AST search range ends at the follower's keyword, after the separating space;
+  the scanner therefore treats a tail of spaces/tabs up to a mid-source range
+  end as a complete closing line, and rejects only a tail with non-space text,
+  a comment cut before its line ending, a bare CR at the range end, or an empty
+  tail. Directly after the fence with no tail a range cut at the fence start
+  still reports a missing fence (the parser could not have terminated the line
+  yet).
+- `match_nl` previously read `source.as_bytes().get(limit)` after its space
+  lookahead reached `limit`, so a `#` at the range end could start a comment
+  scan outside the range; the guard now requires `comment_start < limit` first.
+  Its whitespace lookahead also rescanned the remaining run at every cursor;
+  `NewlineMatch::NoMatch` now returns the run end and `find_closing` skips to
+  it directly.
 
 ## Decision log
 
@@ -460,17 +524,27 @@ exact commands, and the draft PR is pushed.
   pinned `gherkin` 0.16 parser applies `textwrap::dedent` to the raw slice
   between the fence runs itself; exporting a copy would be a second production
   owner of the same decision. The utility instead exposes `content` as exactly
-  that raw slice (`opener.end..closer.start`) and tests assert it dedents to the
-  parser's value through a test-only independent oracle.
+  that raw slice (`opener.end..closer.start`) and tests assert it dedents to
+  the parser's value through a test-only independent oracle.
 - D5: `LocatedDocString.content` means the raw body between fence runs (the
-  `textwrap::dedent` input), not the opener-line-end to closing-line-start
-  span; `block` still covers the opening line through the closing line body
+  `textwrap::dedent` input), not the opener-line-end to closing-line-start span;
+  `block` still covers the opening line through the closing line body
   excluding its ending. Both are pinned by parser-differential tests for the
   own-line, after-body and commented closing forms.
 - D6: The scanner mirrors the pinned parser's `nl()`/`nl_eof()` closing rule
   and reports `DocStringScanError::InvalidClosingFence { offset, fence }` for a
   first closing candidate with non-comment trailing text. The adapter maps the
   new variant through the same diagnostic boundary.
+- D7: A range ending at a run of spaces/tabs after the closing fence (with no
+  line ending) is a complete closing body, because the parser's `nl_eof()` can
+  consume that run and the next AST element may start at the range end on the
+  same line. `block` ends at the range end; `content` ends at the closer. A
+  range ending directly after the fence, inside a comment, or after a bare CR
+  remains `MissingClosingFence`.
+- D8: `NewlineMatch` carries a resume offset so `find_closing` skips a leading
+  space/tab run in one step, keeping the no-match scan linear; the comment
+  lookahead is clamped to `comment_start < limit` so no byte at or past the
+  supplied range is read.
 
 ## Outcomes & retrospective
 
@@ -539,15 +613,15 @@ Outstanding claims:
   spans. Follow-up: adopt the `#1138` snapshot contract in the loader and
   server when it lands; this ExecPlan does not claim `#1138` delivered.
 - Scanner progress, delimiter-family agreement and byte preservation are not
-  Verus-proved (the Verus root covers only the pure arithmetic kernel). Obstacle:
-  the scanner is a string loop over `&str` with no small integer kernel;
-  proving it would need a byte-slice model and a proof of the parser's `nl()`
-  rule. Compensating evidence: `proptest` suites over both fence families,
-  closing shapes, CRLF/LF, annotations and astral text; parser-differential unit
-  tests for every closing shape; byte-preservation assertions on rewrite and
-  splice; the 14 compiled manual mutations and the four seeded Verus negative
-  controls. Follow-up: extract a byte-index kernel if a proof is later
-  required.
+  Verus-proved (the Verus root covers only the pure arithmetic kernel).
+  Obstacle: the scanner is a string loop over `&str` with no small integer
+  kernel; proving it would need a byte-slice model and a proof of the parser's
+  `nl()` rule. Compensating evidence: `proptest` suites over both fence
+  families, closing shapes, CRLF/LF, annotations and astral text;
+  parser-differential unit tests for every closing shape; byte-preservation
+  assertions on rewrite and splice; the 14 compiled manual mutations and the
+  four seeded Verus negative controls. Follow-up: extract a byte-index kernel
+  if a proof is later required.
 
 ## Conformance basis
 
@@ -592,11 +666,19 @@ Run, sequentially and logged under `/tmp`:
   assessment findings. Corrected `Scenario::span` (it includes its last
   DocString) and the stale mid-directive `locate` note in
   `Surprises & discoveries`; superseded the M1 `dedent` export with D4; added
-  D5 and D6 for the content contract and closing-fence rule; implemented
-  typed `StripError` fallibility, the parser-faithful closing-fence scanner
-  with `InvalidClosingFence`, and the raw `content` contract; added the
+  D5 and D6 for the content contract and closing-fence rule; implemented typed
+  `StripError` fallibility, the parser-faithful closing-fence scanner with
+  `InvalidClosingFence`, and the raw `content` contract; added the
   closing-shape, parser-differential, independent UTF-16, cache-alias and
   snapshot-refresh tests and the expanded benchmark; corrected the kernel and
   proof scope documentation and added the negative witnesses; updated the
   patterns public-API recording with the three new items; recorded `#1138` and
   scanner-proof non-claims as outstanding claims.
+
+- 2026-12-31 (scanner follow-up): Second CodeRabbit assessment reply
+  `8258999708` left three scanner findings. Fixed same-line closing-fence
+  followers accepted by `nl_eof()` (D7, tests in the patterns, macro loader and
+  server, plus a property), guarded `match_nl`'s comment lookahead so nothing
+  at or past the range end is read, and made the whitespace scan linear with a
+  carried skip offset (D8, direct and 500,000-space timing tests). Added the
+  parser-rejection test requested for trailing text after each closing shape.

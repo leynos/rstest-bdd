@@ -4141,16 +4141,19 @@ rule mirrors the pinned `gherkin` 0.16 parser: the first occurrence of the same
 fence after the opener closes the block, even after body text or on the opener
 line, provided the rest of its line is spaces or tabs, an optional `#` comment
 and a line ending (or the source end); a fence inside a comment or blank line
-is body text. `content` is the raw slice between the fence runs, the exact
-input to `textwrap::dedent`; `block` covers the opening line through the end of
-the closing line's body, excluding its line ending. The scan never leaves the
-range, so a missing closer is reported (`MissingClosingFence`) rather than
-recovered from a later step, scenario, rule or table, and a first fence with
-other trailing text is reported as `InvalidClosingFence` rather than skipped.
-`step_search` and `step_searches` derive each step's range from the pinned
-`gherkin` spans: `Step::span` covers the directive through the end of the step
-line, excluding its line ending, while the next step's `span.start`, an
-attached table's `span.start` and the enclosing container's `span.end` bound
+is body text. The parser's `nl_eof()` also consumes spaces or tabs with no line
+ending, so a closing tail of only spaces or tabs at a mid-source range end is
+complete and the next step or table can start on the closing line; the block
+ends at that follower. `content` is the raw slice between the fence runs, the
+exact input to `textwrap::dedent`; `block` covers the opening line through the
+end of the closing line's body, excluding its line ending. The scan never
+leaves the range, so a missing closer is reported (`MissingClosingFence`)
+rather than recovered from a later step, scenario, rule or table, and a first
+fence with other trailing text is reported as `InvalidClosingFence` rather than
+skipped. `step_search` and `step_searches` derive each step's range from the
+pinned `gherkin` spans: `Step::span` covers the directive through the end of
+the step line, excluding its line ending, while the next step's `span.start`,
+an attached table's `span.start` and the enclosing container's `span.end` bound
 the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
 `spliced_len`) is verified by Verus in `verus/docstring_location/`; the kernel
 takes no source text, so `splice_removals` keeps the source-bound and UTF-8

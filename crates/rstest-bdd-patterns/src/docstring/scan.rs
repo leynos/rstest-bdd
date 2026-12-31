@@ -11,11 +11,19 @@
 //! consumes a whole blank line or comment line so a fence inside a comment is
 //! body text. The first matching fence is the only candidate closer; its line
 //! must then hold only spaces, tabs, an optional `#` comment and a line ending
-//! (or the end of the source), or the pinned parser rejects the DocString.
+//! (or the end of the source), or the pinned parser rejects the DocString. The
+//! parser's `nl_eof()` also consumes spaces or tabs without requiring a line
+//! ending, so a range that ends after such a run can stop where a following
+//! AST element (a sibling step, table or container) begins on the same line.
 
 use std::ops::Range;
 
+pub(super) use newline::{NewlineMatch, match_nl};
+
 use super::{DocStringScanError, Fence};
+
+#[path = "scan/newline.rs"]
+mod newline;
 
 /// The fence line found by the scanner.
 pub(super) struct OpeningLine {
@@ -32,21 +40,12 @@ pub(super) struct OpeningLine {
 }
 
 /// The closing fence and the end of the line it terminates.
+#[derive(Debug)]
 pub(super) struct ClosingLine {
     /// Absolute end of the closing line body (excluding its line ending).
     pub(super) line_body_end: usize,
     /// The closing fence run.
     pub(super) fence: Range<usize>,
-}
-
-/// What the parser's `nl()` rule matches at a body position.
-enum NewlineMatch {
-    /// The `nl()` token ends at the given offset.
-    Matched(usize),
-    /// The candidate comment or CRLF line continues beyond the search range.
-    Truncated,
-    /// No `nl()` matches at this position.
-    NoMatch,
 }
 
 /// A source line's start and end offsets in the text it came from.
@@ -140,8 +139,9 @@ pub(super) fn range_within(
 /// Returns [`DocStringScanError::MissingClosingFence`] when no matching fence
 /// run fits inside `search`, and [`DocStringScanError::InvalidClosingFence`]
 /// for the first matching fence when the rest of its line is not spaces, tabs,
-/// an optional `#` comment and a line ending (or the source end). The scanner
-/// never skips an invalid candidate to recover a later fence.
+/// an optional `#` comment and a line ending (or the source end, or a space
+/// and tab run at the range end where the next AST element begins). The
+/// scanner never skips an invalid candidate to recover a later fence.
 pub(super) fn find_closing(
     source: &str,
     opening: &OpeningLine,
@@ -165,22 +165,38 @@ pub(super) fn find_closing(
         match match_nl(source, cursor, search.end) {
             NewlineMatch::Matched(next) => cursor = next,
             NewlineMatch::Truncated => return Err(missing()),
-            NewlineMatch::NoMatch => {
-                let width = source
-                    .get(cursor..)
-                    .and_then(|rest| rest.chars().next())
-                    .map_or(1, char::len_utf8);
-                let next = cursor.saturating_add(width);
-                let inside = source
-                    .get(cursor..next)
-                    .is_some_and(|slice| slice.chars().count() == 1);
-                if !inside || next > search.end {
-                    return Err(missing());
-                }
-                cursor = next;
+            NewlineMatch::NoMatch(resume) => {
+                cursor =
+                    next_body_position(source, cursor, resume, search.end).ok_or_else(missing)?;
             }
         }
     }
+}
+
+/// The next body position after a cursor that matched nothing.
+///
+/// A leading space or tab run cannot hold a fence start or a later `nl()`
+/// match, so the scan jumps to its end in one step instead of rescanning the
+/// tail at each position. Otherwise the cursor advances by one character,
+/// staying inside `source` and `search_end`; `None` means the range ended.
+fn next_body_position(
+    source: &str,
+    cursor: usize,
+    resume: usize,
+    search_end: usize,
+) -> Option<usize> {
+    if resume > cursor {
+        return Some(resume);
+    }
+    let width = source
+        .get(cursor..)
+        .and_then(|rest| rest.chars().next())
+        .map_or(1, char::len_utf8);
+    let next = cursor.saturating_add(width);
+    let inside = source
+        .get(cursor..next)
+        .is_some_and(|slice| slice.chars().count() == 1);
+    (inside && next <= search_end).then_some(next)
 }
 
 /// Validate the first candidate closing fence at `fence_start`.
@@ -188,8 +204,11 @@ pub(super) fn find_closing(
 /// Returns the closing line when the text after the fence on its line is
 /// spaces or tabs, optionally followed by a `#` comment before the line
 /// ending, or spaces and tabs at the source end. A range that ends before the
-/// closing line ends reports a missing fence; any other trailing text reports
-/// an invalid closing fence.
+/// closing line ends reports a missing fence, except when only spaces and tabs
+/// follow the fence up to the range end: the parser's `nl_eof()` consumes
+/// those without a line ending, so a following AST element may begin there on
+/// the same line and the block ends at the range end. Any other trailing text
+/// reports an invalid closing fence.
 fn close_at(
     source: &str,
     opening: &OpeningLine,
@@ -201,16 +220,13 @@ fn close_at(
         fence: opening.fence,
     };
     let fence_end = fence_start + opening.fence.as_str().len();
-    let rest = source.get(fence_start..search.end).ok_or_else(missing)?;
-    let (body_len, has_newline) =
-        closing_line_body(rest, search.end == source.len()).ok_or_else(missing)?;
-    let line_body_end = fence_start + body_len;
-    let trailing = source
-        .get(fence_end..line_body_end)
-        .ok_or_else(missing)?
-        .trim_start_matches([' ', '\t']);
-    let is_comment = trailing.starts_with('#');
-    if trailing.is_empty() || (is_comment && has_newline) {
+    let tail = source.get(fence_end..search.end).ok_or_else(missing)?;
+    let bytes = tail.as_bytes();
+    let Some(ending) = classify_closing_tail(bytes, search.end == source.len()) else {
+        return Err(missing());
+    };
+    let line_body_end = fence_end + ending.len;
+    if accepts_closing_tail(bytes.get(..ending.len).ok_or_else(missing)?, &ending) {
         return Ok(ClosingLine {
             line_body_end,
             fence: fence_start..fence_end,
@@ -222,112 +238,80 @@ fn close_at(
     })
 }
 
-/// The closing line's body length and whether the parser sees a line ending.
+/// Whether the closing line's body is accepted by the pinned parser.
 ///
-/// `rest` starts at the closing fence and ends at `search.end`. Returns
-/// `None` when the range ends in the middle of the closing line. At the
-/// source end a missing final LF is modelled as appended; a trailing CR pairs
-/// with that appended LF as a CRLF line ending.
-fn closing_line_body(rest: &str, at_source_end: bool) -> Option<(usize, bool)> {
-    match rest.find('\n') {
-        Some(index) => {
-            let before = rest.get(..index).unwrap_or("");
-            let body_len = if before.ends_with('\r') {
-                before.len().saturating_sub(1)
-            } else {
-                index
-            };
-            Some((body_len, true))
-        }
-        None if at_source_end => {
-            let body_len = if rest.ends_with('\r') {
-                rest.len().saturating_sub(1)
-            } else {
-                rest.len()
-            };
-            Some((body_len, true))
-        }
-        None => None,
-    }
+/// Spaces or tabs alone are accepted; a `#` comment is accepted only when the
+/// parser sees a line ending to terminate it.
+fn accepts_closing_tail(body: &[u8], ending: &ClosingEnding) -> bool {
+    let trailing = trim_spaces_and_tabs(body);
+    trailing.is_empty() || (trailing.first() == Some(&b'#') && ending.has_newline)
 }
 
-/// Match the parser's `nl()` rule at `start`, bounded by `limit`.
+/// Remove leading ASCII spaces and tabs from `bytes`.
+fn trim_spaces_and_tabs(bytes: &[u8]) -> &[u8] {
+    let start = bytes
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t'))
+        .unwrap_or(bytes.len());
+    bytes.get(start..).unwrap_or(&[])
+}
+
+/// The end of a closing fence's body inside the range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClosingEnding {
+    /// Tail bytes from the fence end to the end of the line body.
+    len: usize,
+    /// Whether the parser sees a line ending there.
+    has_newline: bool,
+}
+
+/// Classify the bytes after a closing fence up to the range end.
 ///
-/// `nl()` is an optional comment line (leading spaces or tabs, `#`, then any
-/// characters up to the line ending) together with `nl0()` (`\r?\n`), or
-/// `nl0()` alone. A comment line is only recognized when `#` is reached before
-/// `limit`; a comment whose `#` lies at or past `limit` is outside the range,
-/// and `nl0()` fails on the spaces or tabs that precede it so the body loop
-/// steps into them one at a time. A comment line or CRLF cut by `limit` is
-/// reported as [`NewlineMatch::Truncated`]. At the source end the parser's
-/// appended LF completes a comment or a trailing CR without the scanner
-/// reading past the range.
-fn match_nl(source: &str, start: usize, limit: usize) -> NewlineMatch {
-    let bytes = source.as_bytes();
-    let mut comment_start = start;
-    while comment_start < limit && matches!(bytes.get(comment_start), Some(b' ' | b'\t')) {
-        comment_start = comment_start.saturating_add(1);
+/// `tail` starts immediately after the fence run and ends at `search.end`. At
+/// the source end a missing final LF is modelled as appended; a trailing CR
+/// pairs with that appended LF as a CRLF line ending. A range that ends after
+/// a run of spaces or tabs with no line ending is also a complete closing
+/// body: the parser's `nl_eof()` consumes such a run, and a following AST
+/// element may start at the range end on the same line. `None` means the range
+/// ends inside the closing line (inside a comment or after a bare CR) or
+/// directly after the fence with no trailing bytes to judge.
+fn classify_closing_tail(tail: &[u8], at_source_end: bool) -> Option<ClosingEnding> {
+    if let Some(ending) = newline_ending(tail) {
+        return Some(ending);
     }
-    if bytes.get(comment_start) == Some(&b'#') {
-        return match_comment_line(bytes, comment_start.saturating_add(1), limit, source.len());
+    if at_source_end {
+        return Some(ClosingEnding {
+            len: before_trailing_cr(tail),
+            has_newline: true,
+        });
     }
-    match_nl0(bytes, start, limit, source.len())
+    let is_whitespace = !tail.is_empty() && trim_spaces_and_tabs(tail).is_empty();
+    is_whitespace.then_some(ClosingEnding {
+        len: tail.len(),
+        has_newline: false,
+    })
 }
 
-/// Match the rest of a comment line after its `#`, then its line ending.
-fn match_comment_line(
-    bytes: &[u8],
-    mut cursor: usize,
-    limit: usize,
-    source_len: usize,
-) -> NewlineMatch {
-    loop {
-        if cursor == limit {
-            return if limit == source_len {
-                NewlineMatch::Matched(limit)
-            } else {
-                NewlineMatch::Truncated
-            };
-        }
-        match bytes.get(cursor) {
-            Some(b'\n') => return NewlineMatch::Matched(cursor.saturating_add(1)),
-            Some(b'\r') => {
-                let next = cursor.saturating_add(1);
-                if next < limit {
-                    if bytes.get(next) == Some(&b'\n') {
-                        return NewlineMatch::Matched(next.saturating_add(1));
-                    }
-                    cursor = next;
-                } else if limit == source_len {
-                    return NewlineMatch::Matched(limit);
-                } else {
-                    return NewlineMatch::Truncated;
-                }
-            }
-            Some(_) => cursor = cursor.saturating_add(1),
-            None => return NewlineMatch::NoMatch,
-        }
-    }
+/// The first LF-terminated line body in `tail`, with a trailing CR removed.
+fn newline_ending(tail: &[u8]) -> Option<ClosingEnding> {
+    let index = tail.iter().position(|byte| *byte == b'\n')?;
+    let has_cr = index > 0 && tail.get(index.saturating_sub(1)) == Some(&b'\r');
+    let len = if has_cr {
+        index.saturating_sub(1)
+    } else {
+        index
+    };
+    Some(ClosingEnding {
+        len,
+        has_newline: true,
+    })
 }
 
-/// Match `nl0()` (`\r?\n`) at `start`, modelling the parser's appended LF.
-fn match_nl0(bytes: &[u8], start: usize, limit: usize, source_len: usize) -> NewlineMatch {
-    match bytes.get(start) {
-        Some(b'\n') => NewlineMatch::Matched(start.saturating_add(1)),
-        Some(b'\r') => {
-            let next = start.saturating_add(1);
-            if next < limit {
-                if bytes.get(next) == Some(&b'\n') {
-                    NewlineMatch::Matched(next.saturating_add(1))
-                } else {
-                    NewlineMatch::NoMatch
-                }
-            } else if limit == source_len {
-                NewlineMatch::Matched(limit)
-            } else {
-                NewlineMatch::Truncated
-            }
-        }
-        _ => NewlineMatch::NoMatch,
+/// The length of `tail` with a final CR removed.
+fn before_trailing_cr(tail: &[u8]) -> usize {
+    if tail.last() == Some(&b'\r') {
+        tail.len().saturating_sub(1)
+    } else {
+        tail.len()
     }
 }

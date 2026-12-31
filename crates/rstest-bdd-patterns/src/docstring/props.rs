@@ -147,40 +147,54 @@ fn parsed_docstring(source: &str) -> Option<String> {
 /// that the locator's `content` slice is exactly the text the parser dedents,
 /// without calling the dependency from the test.
 fn reference_dedent(text: &str) -> String {
-    let mut prefix = "";
-    let mut lines = text.lines();
-    for line in &mut lines {
-        let whitespace_idx = line
-            .char_indices()
-            .find(|(_, ch)| !ch.is_whitespace())
-            .map_or(line.len(), |(idx, _)| idx);
-        if whitespace_idx < line.len() {
-            prefix = line.get(..whitespace_idx).unwrap_or("");
-            break;
-        }
-    }
-    for line in &mut lines {
-        let mut whitespace_idx = line.len();
-        for ((idx, a), b) in line.char_indices().zip(prefix.chars()) {
-            if a != b {
-                whitespace_idx = idx;
-                break;
-            }
-        }
-        if whitespace_idx < line.len() && whitespace_idx < prefix.len() {
-            prefix = line.get(..whitespace_idx).unwrap_or(prefix);
-        }
-    }
+    let prefix = common_prefix(text);
     let mut result = String::new();
     for line in text.lines() {
-        if line.starts_with(prefix)
-            && line.chars().any(|ch| !ch.is_whitespace())
+        if is_dedented_line(line, prefix)
             && let Some(tail) = line.get(prefix.len()..)
         {
             result.push_str(tail);
         }
         result.push('\n');
     }
+    finish_dedent(result, text)
+}
+
+/// The common leading whitespace prefix of the text's non-blank lines.
+fn common_prefix(text: &str) -> &str {
+    let mut lines = text.lines();
+    let Some(first) = lines.find(|line| line.chars().any(|ch| !ch.is_whitespace())) else {
+        return "";
+    };
+    let mut prefix = first
+        .char_indices()
+        .find(|(_, ch)| !ch.is_whitespace())
+        .map_or(first, |(idx, _)| first.get(..idx).unwrap_or(""));
+    for line in lines {
+        prefix = shorter_prefix(prefix, line);
+    }
+    prefix
+}
+
+/// Shorten `prefix` to the common prefix it shares with `line`.
+fn shorter_prefix<'a>(prefix: &'a str, line: &str) -> &'a str {
+    for ((idx, left), right) in line.char_indices().zip(prefix.chars()) {
+        if left != right {
+            return prefix.get(..idx).unwrap_or(prefix);
+        }
+    }
+    prefix
+}
+
+/// Whether `line` starts with `prefix` and carries non-whitespace text.
+///
+/// Whitespace-only lines are omitted by the oracle, matching `textwrap`.
+fn is_dedented_line(line: &str, prefix: &str) -> bool {
+    line.starts_with(prefix) && line.chars().any(|ch| !ch.is_whitespace())
+}
+
+/// Drop the final added newline when the input did not end with one.
+fn finish_dedent(mut result: String, text: &str) -> String {
     if result.ends_with('\n') && !text.ends_with('\n') {
         result.pop();
     }
