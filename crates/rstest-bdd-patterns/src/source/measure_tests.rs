@@ -3,7 +3,11 @@
 use std::io::{self, Cursor, Read};
 
 use super::super::{
+    FEATURE_SOURCE_LIMITS,
     MAX_FEATURE_RAW_BYTES,
+    MAX_LINE_INDEX_SOURCE_LEN,
+    MAX_RUST_RAW_BYTES,
+    RUST_SOURCE_LIMITS,
     SCRATCH_BYTES,
     SERVER_FEATURE_SOURCE_LIMITS,
     read_feature_source,
@@ -102,5 +106,46 @@ fn retained_buffer_capacity_stays_below_two_times_the_admitted_bytes() {
         large_reader.observed,
         admitted_large.len(),
         "each observed byte is admitted exactly once"
+    );
+}
+
+/// The documented byte caps and their wiring into the exported limit presets
+/// are part of the contract; a mutation that shifts either constant must fail.
+#[test]
+fn documented_byte_caps_pin_the_exported_limit_presets() {
+    assert_eq!(
+        MAX_FEATURE_RAW_BYTES,
+        1024 * 1024,
+        "the feature raw cap is 1 MiB"
+    );
+    assert_eq!(
+        MAX_RUST_RAW_BYTES,
+        2 * 1024 * 1024,
+        "the Rust raw cap is 2 MiB"
+    );
+    assert_eq!(
+        FEATURE_SOURCE_LIMITS.raw_limit(),
+        MAX_FEATURE_RAW_BYTES,
+        "feature limits use the feature raw cap"
+    );
+    assert_eq!(
+        SERVER_FEATURE_SOURCE_LIMITS.raw_limit(),
+        MAX_FEATURE_RAW_BYTES,
+        "server feature limits use the feature raw cap"
+    );
+    assert_eq!(
+        SERVER_FEATURE_SOURCE_LIMITS.max_normalized_len(),
+        Some(MAX_LINE_INDEX_SOURCE_LEN),
+        "server feature limits use the line-index ceiling"
+    );
+    assert_eq!(
+        RUST_SOURCE_LIMITS.raw_limit(),
+        MAX_RUST_RAW_BYTES,
+        "Rust limits use the Rust raw cap"
+    );
+    assert_eq!(
+        RUST_SOURCE_LIMITS.max_normalized_len(),
+        None,
+        "Rust limits carry no normalized ceiling"
     );
 }

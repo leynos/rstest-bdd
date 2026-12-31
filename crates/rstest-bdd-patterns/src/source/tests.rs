@@ -286,6 +286,18 @@ fn normalized_ceiling_is_strict_and_applies_to_empty_text() {
         ),
         "missing LF at the ceiling must be rejected"
     );
+    let mut at_raw_limit = Cursor::new(b"abc".to_vec());
+    assert!(
+        matches!(
+            read_feature_source(&mut at_raw_limit, SourceLimits::new(3, Some(4))),
+            Err(AdmissionError::TooLarge {
+                len: 4,
+                limit: 4,
+                domain: ByteDomain::Normalized
+            })
+        ),
+        "a source at the inclusive raw limit still reaches the normalized ceiling"
+    );
 }
 
 #[test]
