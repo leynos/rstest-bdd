@@ -10,8 +10,8 @@ Status: IN PROGRESS
 Branch:
 `issue-1135-replace-the-macro-placeholder-parser-with-the-shared-step-pattern-lexer-and-compiler`
 
-Issue: <https://github.com/leynos/rstest-bdd/issues/1135> (part of NIH reduction
-programme <https://github.com/leynos/rstest-bdd/issues/1134>).
+Issue: <https://github.com/leynos/rstest-bdd/issues/1135> (part of NIH
+reduction programme <https://github.com/leynos/rstest-bdd/issues/1134>).
 
 ## Purpose / big picture
 
@@ -28,11 +28,11 @@ lookup and editor diagnostics give different answers for the same pattern.
 After this change, `rstest-bdd-patterns` is the single production owner of
 lexing, brace validation, placeholder metadata, projection and regex
 construction. It exposes one validated `CompiledPattern` value for a pattern
-string: the ordered placeholder occurrences with hints and spans, the occurrence
-count, the distinct placeholder names, the specificity score, and the compiled
-regular expression. The macro crate, runtime `StepPattern`, and language server
-consume that value instead of rescanning or recompiling. Gherkin outline
-references (`<column>`) remain a separate, independent matcher.
+string: the ordered placeholder occurrences with hints and spans, the
+occurrence count, the distinct placeholder names, the specificity score, and
+the compiled regular expression. The macro crate, runtime `StepPattern`, and
+language server consume that value instead of rescanning or recompiling.
+Gherkin outline references (`<column>`) remain a separate, independent matcher.
 
 Success is observable when:
 
@@ -43,8 +43,8 @@ Success is observable when:
   `CompiledPattern` rather than calling `build_regex_from_pattern` and
   `Regex::new` itself.
 - `rstest_bdd::StepPattern` caches one compiled value and returns both the
-  regex and the specificity score from it; `StepPattern::specificity` no
-  longer rescans the pattern.
+  regex and the specificity score from it; `StepPattern::specificity` no longer
+  rescans the pattern.
 - `rstest-bdd-server` `CompiledStepDefinition` carries the compiled placeholder
   projection, and the signature diagnostic and table/docstring ambiguity check
   read it instead of calling `lex_pattern` or `SpecificityScore::calculate`.
@@ -146,10 +146,10 @@ Trace links:
 
 - Risk: adopting the shared lexer changes macro diagnostics for malformed
   patterns (for example `{n:}` or nested braces) that the old scanner accepted
-  or reported differently. Severity: medium. Likelihood: high. Mitigation: EP-M1
-  records the difference matrix before any production change; EP-M3 reviews each
-  diagnostic snapshot individually and documents user-visible changes in the PR
-  and users' guide if needed.
+  or reported differently. Severity: medium. Likelihood: high. Mitigation:
+  EP-M1 records the difference matrix before any production change; EP-M3
+  reviews each diagnostic snapshot individually and documents user-visible
+  changes in the PR and users' guide if needed.
 - Risk: the `CompiledPattern` struct grows and couples callers to private
   details, blocking #1136/#1137. Mitigation: keep the public surface small:
   accessors plus a lightweight `PlaceholderOccurrence` value, and keep tokens
@@ -225,28 +225,30 @@ External assumptions: `regex` crate matching and compilation semantics;
 
 ## Progress
 
-- [x] (2026-12-31) EP-M1: CHARACTERIZATION. Record `placeholder_names` versus shared
+- [x] (2026-12-31) EP-M1: CHARACTERIZATION. Record `placeholder_names` versus
+      shared
   lexer/compiler outcomes for the issue's pattern matrix.
   `crates/rstest-bdd-macros/src/utils/pattern/characterization.rs` holds the
   test-only legacy scanner and the differential cases.
 - [x] (2026-12-31) EP-M2: PROJECTION. Add the shared compiled/projection API to
   `rstest-bdd-patterns`, reimplement `SpecificityScore` and compiler on it, add
   proptest oracle and tests. Public-API recording refresh is still pending.
-- [x] (2026-12-31) EP-M3: MACRO MIGRATION. Replace the private macro byte scanner
+- [x] (2026-12-31) EP-M3: MACRO MIGRATION. Replace the private macro byte
+      scanner
   and `MacroPattern` regex assembly; update macro unit tests. Trybuild
-  compile-pass/compile-fail fixtures for the new invalid-pattern diagnostics are
-  pending.
+  compile-pass/compile-fail fixtures for the new invalid-pattern diagnostics
+  are pending.
 - [x] (2026-12-31) EP-M4: RUNTIME AND SERVER. Migrate `StepPattern` caching and
   server indexing/diagnostics to the shared projection.
 - [x] (2026-12-31) EP-M5: PROOF. Add Verus proof tree
   (`verus/step_pattern/`), negative controls (`verus/step_pattern/negative/`:
   N0 vacuity probe, N1 lost duplicate, N2 misclassified escape, N3 off-by-one
-  close), bridge checker `scripts/check_verus_step_pattern_bridge.py` wired
-  into `make lint`, `make verus-step-pattern`, and a bounded Kani harness
+  close), bridge checker `scripts/check_verus_step_pattern_bridge.py` wired into
+  `make lint`, `make verus-step-pattern`, and a bounded Kani harness
   `crates/rstest-bdd-patterns/tests/kani/step_pattern.rs`. Evidence on this
   revision: `make verus-step-pattern` reports 68 verified, 0 errors;
-  `make verus-negative` matches all twelve controls (N0-N3 at
-  `n0_probe.rs:17`, `n1_projection.rs:35`, `n2_scan.rs:188`, `n3_scan.rs:126`);
+  `make verus-negative` matches all twelve controls (N0-N3 at `n0_probe.rs:17`,
+  `n1_projection.rs:35`, `n2_scan.rs:188`, `n3_scan.rs:126`);
   `make verus-trust-audit` reports 0 trusted items; the Kani harness binds
   unwind 9 (scan) and 7 (four-flag projection) and all four harnesses pass.
 - [ ] EP-M6: MUTATION AND EVIDENCE. Run focused `cargo-mutants`, record
@@ -262,21 +264,21 @@ External assumptions: `regex` crate matching and compilation semantics;
   characterization matrix in `legacy_macro_parser_surface` records the exact
   outcomes.
 - (2026-12-31) The host's bundled Z3 (4.16.0) reports `sat` for a contradictory
-  pair of linear integer constraints (`x <= y && y <= x && x != y` shape),
-  so proofs that need transitivity across two inequalities fail
-  spuriously. The proof avoids relying on that arithmetic: `lemma_balance_upper`
-  derives `depth <= cursor - start` and the `scan_contract` remainder does not
-  need shift lemmas across equal indices. Recorded as an environmental solver
+  pair of linear integer constraints (`x <= y && y <= x && x != y` shape), so
+  proofs that need transitivity across two inequalities fail spuriously. The
+  proof avoids relying on that arithmetic: `lemma_balance_upper` derives
+  `depth <= cursor - start` and the `scan_contract` remainder does not need
+  shift lemmas across equal indices. Recorded as an environmental solver
   defect, not a proof assumption.
 - (2026-12-31) Proptest's pure segment oracle initially treated a balanced
   stray-brace region (`{` text `}`) as always valid, but the compiler tracks
-  stray depth across the whole pattern, so a `}` at depth zero is an error.
-  The oracle now tracks `stray_depth` across `StrayRegion` too.
+  stray depth across the whole pattern, so a `}` at depth zero is an error. The
+  oracle now tracks `stray_depth` across `StrayRegion` too.
 - (2026-12-31) The pinned Verus and Z3 are not installed in every checkout.
   `--z3 pinned` resolves `.cache/z3/4.16.0/z3`; copying that Z3 binary from the
   matching Verus distribution into the gitignored cache made
-  `make verus-step-pattern`, `make verus-negative`, and `make verus-trust-audit`
-  run locally without a network install.
+  `make verus-step-pattern`, `make verus-negative`, and
+  `make verus-trust-audit` run locally without a network install.
 - (2026-12-31) Kani needs an explicit `#[kani::unwind]`; without one the
   bounded harness times out. With unwind bounds 9 (scan) and 7 (4-flag
   projection) all four harnesses verify.
@@ -305,12 +307,11 @@ External assumptions: `regex` crate matching and compilation semantics;
   lines outside the crates and scripts globs. The explicit acceptance criteria
   of #1135 require the proof tree, the bridge checker and its tests, the
   proptest oracle, the Kani harness, trybuild fixtures and the characterization
-  matrix, so the
-  overage is a consequence of the required scope rather than scope creep. It is
-  recorded here for review instead of being silently absorbed; no compatibility
-  machinery or unrelated refactoring was added. The verification deliverable
-  takes precedence over the estimate, subject to the PR body reporting the
-  measured counts.
+  matrix, so the overage is a consequence of the required scope rather than
+  scope creep. It is recorded here for review instead of being silently
+  absorbed; no compatibility machinery or unrelated refactoring was added. The
+  verification deliverable takes precedence over the estimate, subject to the
+  PR body reporting the measured counts.
 
 ## Outcomes & retrospective
 
