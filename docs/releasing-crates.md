@@ -174,8 +174,10 @@ floor compilers. Candidate archives and the report remain in
 `target/release-candidate`; the candidate directory carries a
 `.source-revision` stamp binding the retained archives to the commit that
 packaged them, and qualification repackages when the stamp is absent or names
-another revision, or when the working tree has uncommitted tracked changes or
-untracked non-ignored files (ignored build output is exempt).
+another revision. Packaging also refuses to run while the working tree has
+uncommitted tracked changes or untracked non-ignored files (ignored build
+output is exempt); commit or remove them first so the archives match the
+recorded revision.
 
 ### Report, failure and resume
 
