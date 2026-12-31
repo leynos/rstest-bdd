@@ -51,7 +51,14 @@ pub(crate) fn normalize_target_paths(
     effective_root: Option<&str>,
 ) -> String {
     let folded = normalize_target_dir(input, target_dir);
-    normalize_effective_target_root(NormalizerInput::from(folded.as_str()), effective_root)
+    let folded =
+        normalize_effective_target_root(NormalizerInput::from(folded.as_str()), effective_root);
+    // Trybuild compares diagnostics independently of the host's line endings;
+    // compare the normalized text in the same way so CRLF snapshots on Windows
+    // match compiler output written with LF.
+    super::map_normalized_lines(NormalizerInput::from(folded.as_str()), |line| {
+        std::borrow::Cow::Borrowed(line)
+    })
 }
 
 /// Fold each `$WORKSPACE/<run>` staging run whose run names a target directory.

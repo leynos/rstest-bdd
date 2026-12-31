@@ -185,14 +185,36 @@ fn a_wrapper_redirected_missing_file_diagnostic_matches_the_snapshot() {
         "  = note: this error originates in the attribute macro `scenario` ",
         "(in Nightly builds, run with -Z macro-backtrace for more info)\n",
     );
+    let expected = normalize_target_paths(NormalizerInput::from(EXPECTED), None, None);
     assert_eq!(
         normalize_target_paths(
             NormalizerInput::from(seen),
             Some(OsString::from("/work/rstest-bdd/target")),
             Some("/home/runner/.cache/mbx/targets/v1/abc"),
         ),
-        EXPECTED,
+        expected,
         "a wrapper's physical target root must fold to the snapshot's stable path",
+    );
+}
+
+#[test]
+fn path_only_normalization_unifies_windows_line_endings() {
+    let seen = concat!(
+        "error: feature file not found: /cache/target/tests/trybuild/rstest-bdd/x.feature\r\n",
+        " --> tests/fixtures_macros/scenario_missing_file.rs:6:1\r\n",
+    );
+    let expected = concat!(
+        "error: feature file not found: $WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature\n",
+        " --> tests/fixtures_macros/scenario_missing_file.rs:6:1\n",
+    );
+    assert_eq!(
+        normalize_target_paths(
+            NormalizerInput::from(seen),
+            Some(OsString::from("/cache/target")),
+            Some("/cache/target"),
+        ),
+        expected,
+        "normalizing a path-only diagnostic must not depend on the host's line endings",
     );
 }
 
@@ -339,9 +361,11 @@ fn a_real_cargo_wrapper_symlink_diagnostic_normalizes_for_the_snapshot() -> std:
     let mut command = Command::new("cargo");
     command
         .env("CARGO_NET_OFFLINE", "true")
+        .env("CARGO_TERM_COLOR", "never")
         .current_dir(&crate_root)
         .arg("check")
         .arg("--offline")
+        .arg("--color=never")
         .arg("--target-dir")
         .arg(&lexical_target);
     let output = nested_cargo::run_bounded_with_timeout(
