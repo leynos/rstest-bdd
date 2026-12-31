@@ -25,27 +25,36 @@ _TARGETS = frozenset({"make", "lint", "typecheck"})
 _WORD_STOP = " \t\r\n;&|()<>"
 
 
+def _unquote_step(state: tuple[str, list[str]], char: str) -> tuple[str, list[str]]:
+    """Apply one quote-removal step to *state* and return the new state."""
+    quote, out = state
+    if quote:
+        if char == quote:
+            return "", out
+        if char == "\\" and quote == '"':
+            return quote, out
+        out.append(char)
+        return quote, out
+    if char in "'\"":
+        return char, out
+    out.append(char)
+    return "", out
+
+
 def _unquote(word: str) -> tuple[str, bool]:
     """Apply shell quote removal to *word* and report whether it was quoted."""
-    quoted = False
     out: list[str] = []
+    quoted = False
     index = 0
+    quote = ""
     while index < len(word):
         char = word[index]
-        if char == "\\":
-            quoted = True
-            index += 1
-            if index < len(word):
-                out.append(word[index])
-                index += 1
-        elif char in "'\"":
-            quoted = True
-            end = word.find(char, index + 1)
-            end = len(word) if end == -1 else end
-            out.append(word[index + 1 : end])
-            index = min(end + 1, len(word))
+        quoted = quoted or char in "'\"\\"
+        if char == "\\" and index + 1 < len(word):
+            out.append(word[index + 1])
+            index += 2
         else:
-            out.append(char)
+            quote, _ = _unquote_step((quote, out), char)
             index += 1
     return "".join(out), quoted
 
@@ -59,26 +68,34 @@ def _opener(script: str, index: int) -> tuple[tuple[str, bool, bool] | None, int
     return (delimiter, bool(match.group("tabs")), quoted), match.end()
 
 
+def _split_continued_line(script: str, index: int) -> tuple[str, int]:
+    """Return one physical line without its newline and the next index."""
+    end = script.find("\n", index)
+    end = len(script) if end == -1 else end + 1
+    return script[index:end].rstrip("\r\n"), end
+
+
+def _continued_body_line(script: str, index: int) -> tuple[str, int, bool]:
+    """Return a heredoc body line, whether it continued, and the next index."""
+    line, next_index = _split_continued_line(script, index)
+    continued = line.endswith("\\") and next_index < len(script)
+    continued = continued and (len(line) - len(line.rstrip("\\"))) % 2 == 1
+    return line[:-1] if continued else line, next_index, continued
+
+
 def _body_chunk(script: str, index: int, *, quoted: bool) -> tuple[str, int, int]:
     """Return (content, next index, physical line count) of one body chunk."""
     if quoted:
-        end = script.find("\n", index)
-        end = len(script) if end == -1 else end + 1
-        return script[index:end].rstrip("\r\n"), end, 1
+        line, end = _split_continued_line(script, index)
+        return line, end, 1
     parts: list[str] = []
     count = 0
     while True:
-        end = script.find("\n", index)
-        end = len(script) if end == -1 else end + 1
-        line = script[index:end].rstrip("\r\n")
-        index, count = end, count + 1
-        if line.endswith("\\") and index < len(script):
-            trailing = len(line) - len(line.rstrip("\\"))
-            if trailing % 2:
-                parts.append(line[:-1])
-                continue
+        line, index, continued = _continued_body_line(script, index)
+        count += 1
         parts.append(line)
-        return "".join(parts), index, count
+        if not continued:
+            return "".join(parts), index, count
 
 
 def _blank_arithmetic_comments(chunk: str) -> str:
@@ -86,35 +103,54 @@ def _blank_arithmetic_comments(chunk: str) -> str:
     cleaned: list[str] = []
     word_start, quote, index = False, "", 0
     while index < len(chunk):
-        char = chunk[index]
-        if quote:
-            cleaned.append(char)
-            index += 1
-            if char == "\\" and quote == '"':
-                index = _copy_escaped(chunk, index, cleaned)
-            elif char == quote:
-                quote = ""
-            word_start = False
-            continue
-        if char == "\\" and index + 1 < len(chunk):
-            cleaned.append(chunk[index : index + 2])
-            word_start = chunk[index + 1] == "\n" and word_start
-            index += 2
-            continue
-        if char in "'\"":
-            quote, word_start = char, False
-            cleaned.append(char)
-            index += 1
-            continue
-        if char == "#" and word_start:
-            newline = chunk.find("\n", index)
-            index = len(chunk) if newline == -1 else newline
-            word_start = True
-            continue
-        cleaned.append(char)
-        word_start = char in " \t\r\n;&|()<>"
-        index += 1
+        quote, word_start, index = _arithmetic_step(
+            (quote, word_start, index), chunk, cleaned
+        )
     return "".join(cleaned)
+
+
+def _arithmetic_step(
+    state: tuple[str, bool, int], chunk: str, cleaned: list[str]
+) -> tuple[str, bool, int]:
+    """Apply one arithmetic scan step and return the new state."""
+    quote, word_start, index = state
+    char = chunk[index]
+    if quote:
+        index = _copy_arithmetic_quoted(chunk, index, cleaned, quote)
+        return ("" if char == quote else quote), False, index
+    if char == "\\" and index + 1 < len(chunk):
+        word_start = _copy_arithmetic_escape(
+            chunk, index, cleaned, word_start=word_start
+        )
+        return quote, word_start, index + 2
+    if char in "'\"":
+        cleaned.append(char)
+        return char, False, index + 1
+    if char == "#" and word_start:
+        newline = chunk.find("\n", index)
+        return quote, True, (len(chunk) if newline == -1 else newline)
+    cleaned.append(char)
+    return quote, char in _WORD_STOP, index + 1
+
+
+def _copy_arithmetic_quoted(
+    chunk: str, index: int, cleaned: list[str], quote: str
+) -> int:
+    """Copy one quoted arithmetic character and return the next index."""
+    char = chunk[index]
+    cleaned.append(char)
+    index += 1
+    if char == "\\" and quote == '"':
+        return _copy_escaped(chunk, index, cleaned)
+    return index
+
+
+def _copy_arithmetic_escape(
+    chunk: str, index: int, cleaned: list[str], *, word_start: bool
+) -> bool:
+    """Copy an escaped arithmetic character and return the new word-start state."""
+    cleaned.append(chunk[index : index + 2])
+    return chunk[index + 1] == "\n" and word_start
 
 
 def _copy_escaped(chunk: str, index: int, cleaned: list[str]) -> int:
@@ -218,13 +254,30 @@ class _Scanner:
     def _consume_unquoted(self) -> None:
         """Consume one character in unquoted executable shell text."""
         char = self._script[self._index]
-        if char == "$" and self._script[self._index : self._index + 3] == "$((":
+        if char == "$" and self._script.startswith("$((", self._index):
             self._consume_arithmetic()
             return
-        if char == "\\" and self._consume_backslash():
+        if char == "<" and self._consume_heredoc():
             return
         if char == "#" and self._word_start:
             self._consume_comment()
+            return
+        self._consume_quoted_or_escaped(char)
+
+    def _consume_heredoc(self) -> bool:
+        """Consume a heredoc opener when *self._index* starts one."""
+        opener, end = _opener(self._script, self._index)
+        if opener is None:
+            return False
+        self._pending.append(opener)
+        self._out.append(self._script[self._index : end])
+        self._index = end
+        self._at_start = self._word_start = False
+        return True
+
+    def _consume_quoted_or_escaped(self, char: str) -> None:
+        """Consume a quote, escape, or ordinary unquoted character."""
+        if char == "\\" and self._consume_backslash():
             return
         if char in "'\"":
             self._quote = char
@@ -232,14 +285,6 @@ class _Scanner:
             self._index += 1
             self._at_start = self._word_start = False
             return
-        if char == "<":
-            opener, end = _opener(self._script, self._index)
-            if opener is not None:
-                self._pending.append(opener)
-                self._out.append(self._script[self._index : end])
-                self._index = end
-                self._at_start = self._word_start = False
-                return
         self._out.append(char)
         self._index += 1
         self._at_start = char == "\n"
