@@ -182,7 +182,7 @@ impl<'a> RawSource<'a> {
     ///
     /// The parser reads `# language: xx` before the feature keyword and
     /// switches its keyword tables to that language. The fallback only
-    /// recognises English headings, so a declared non-English language leaves
+    /// recognizes English headings, so a declared non-English language leaves
     /// it unable to identify headings and it must not replace the parser's own
     /// diagnostic.
     fn declares_non_english_language(&self) -> bool {
@@ -263,8 +263,8 @@ fn lines_outside_closed_docstrings(lines: &[LineText<'_>]) -> Vec<bool> {
 /// The parser's `docstring()` rule accepts only a fence followed by optional
 /// horizontal whitespace and the line ending, and its body skips `comment()`
 /// lines (because `nl()` consumes a trailing comment). A closing fence is
-/// therefore recognised only when the line contains the fence token followed
-/// by optional padding, and a comment line inside the body never closes it.
+/// therefore recognized when the line contains the fence token followed by
+/// optional padding, and a comment line inside the body never closes it.
 fn find_docstring_close(
     lines: &[LineText<'_>],
     open_index: usize,

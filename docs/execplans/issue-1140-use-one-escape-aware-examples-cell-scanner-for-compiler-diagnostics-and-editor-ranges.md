@@ -94,6 +94,38 @@ model.
 - [ ] (pending) Run mutation testing and record evidence; run all gates; open
       draft PR.
 
+### Mutation-testing evidence
+
+Focused `cargo-mutants --no-config -p rstest-bdd-patterns -f
+crates/rstest-bdd-patterns/src/examples/scanner.rs -f
+crates/rstest-bdd-patterns/src/examples/bounds.rs -- --lib examples` lists 51
+mutants. The shared compile queue gives each mutant a 150-200 s build, so a
+complete run was not finished in this environment. The partial runs gave:
+
+- `Bounds::len -> 0` and `Bounds::is_empty -> true` survived and were killed by
+  adding forward-range assertions to `Bounds` unit tests.
+- `trim_padding` `left < right` -> `left <= right` survives trivially: the loop
+  body does not run once `left == right`, so the mutant is an equivalent
+  comparison.
+- `trim_padding` `left += 1` -> `left *= 1` and `right -= 1` -> `right /= 1`
+  make the padding scan non-terminating on padding bytes and are caught only
+  by the test timeout, not by assertions. They are reported as timeout, not
+  killed, and a follow-up could bound the loop with a slice scan.
+- No `scanner.rs` mutants had completed before the run was stopped, so no
+  survivor claim is made for the scanner yet; the proptest reference model and
+  named regression cases are the compensating evidence, and a fresh run on a
+  quiet host is the follow-up.
+
+Manual negative controls (outside `cargo-mutants`, per the testing strategy):
+
+- Verus N6 (`verus/examples/negative/main_sticky_spec.rs`) replaces escape
+  parity with a sticky variant and fails `lemma_escaped_true_step` at the
+  expected region; sandbox Verus reports `11 verified, 1 errors`.
+- `deleting_a_real_separator_yields_a_short_row` and
+  `adding_a_real_separator_yields_a_truncated_row` in the scanner proptests
+  mutate a rendered row and require the scanner and parser to agree on the new
+  width.
+
 ## Surprises and discoveries
 
 - The branch was created from `main`, but the block-local model from issue
@@ -156,10 +188,11 @@ Pending.
 
 ## Conformance basis
 
-- Issue: https://github.com/leynos/rstest-bdd/issues/1140
-- Programme tracker: https://github.com/leynos/rstest-bdd/issues/1134
-- Prerequisite: https://github.com/leynos/rstest-bdd/pull/1110 and issue #1012
-- Source snapshot: https://github.com/leynos/rstest-bdd/issues/1138
+- Issue: <https://github.com/leynos/rstest-bdd/issues/1140>
+- Programme tracker: <https://github.com/leynos/rstest-bdd/issues/1134>
+- Prerequisite: <https://github.com/leynos/rstest-bdd/pull/1110> and issue
+  #1012
+- Source snapshot: <https://github.com/leynos/rstest-bdd/issues/1138>
 - Coordination: issue #1012 and PR #1110 (block-local headers); issue #1138
   (checked offsets); issue #1141 (substitution plan).
 - Governing docs: `docs/users-guide.md`, `docs/rstest-bdd-design.md`,

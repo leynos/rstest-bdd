@@ -70,6 +70,8 @@ ignore = [
   "Panique dans l'étape « p », fonction « f » : boom",
   # The localized failure-context block's French example label.
   'exemple : value',
+  # French Gherkin keyword asserted verbatim in a localized-heading fixture.
+  '\bExemples\b',
 ]
 
 [files]

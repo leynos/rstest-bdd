@@ -63,6 +63,7 @@ extend-ignore-re = [
     "\\bAppFactory<Ser\\b",
     "\\bCARGO_TERM_COLOR\\b",
     "\\bCompilerArtifact\\b",
+    "\\bExemples\\b",
     "\\bFORCE_COLOR\\b",
     "\\bRuntimeFlavor\\b",
     "\\bTrUe\\b",
