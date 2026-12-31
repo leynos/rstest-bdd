@@ -900,22 +900,28 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   component with `cap_fs_ext::DirExt::open_dir_nofollow` (new workspace
   dependency cap-fs-ext 4.0.3, matching cap-std 4.0.3). A replaced link is
   refused by the open and then followed through `Resolver::follow`, charging
-  the walk's budget; a relative replacement is followed, an absolute one is
-  refused by the capability's sandbox. New `authority::resolver::open_tests`
-  cases use a test-only `before_open` hook (compiled out of library builds) to
-  replace the component between classification and opening and check the count
-  and the past-budget loop; a mutation replacing the no-follow open with
-  `Dir::open_dir` made both fail. Second, on Windows the requested final
-  directory opened by `resolve_dir_counting` had its `NotADirectory` converted
-  to `NotFound`; that conversion now applies only to interior components, where
-  `std::fs::canonicalize` reports a missing descendant of a file as absence,
-  while the requested directory keeps `NotADirectory` as the baseline `file/`
-  lookup does. New
+  the walk's budget, including an absolute replacement target. New
+  `authority::resolver::open_tests` cases use a test-only `before_open` hook
+  (compiled out of library builds) to replace the component between
+  classification and opening and check the count and the past-budget loop; a
+  mutation replacing the no-follow open with `Dir::open_dir` made both fail.
+  The input walk's directory entries have the same race, so
+  `input_hash/walk/entry.rs` now opens each classified directory through
+  `authority::open_dir_nofollow` and hashes a link discovered by the refused
+  open as a link; `input_hash/walk_open_tests.rs` replaces a directory in the
+  open window through the test-only `before_directory_open` hook and checks the
+  steady-link digest and the past-budget loop error. The cap-fs-ext edge was
+  added to the standalone fixture lockfiles as well. Second, on Windows the
+  requested final directory opened by `resolve_dir_counting` had its
+  `NotADirectory` converted to `NotFound`; that conversion now applies only to
+  interior components, where `std::fs::canonicalize` reports a missing
+  descendant of a file as absence, while the requested directory keeps
+  `NotADirectory` as the baseline `file/` lookup does. New
   `authority::resolver::windows_tests::a_directory_spelled_file_keeps_not_a_directory`
   covers both kinds; it was not run locally because Windows is not available
   here. ADR 0043 and the developers' guide record the round-44 decisions. The
   macOS bounds remain unverified on a macOS host. Locally
-  `cargo test -p rstest-bdd-harness --lib --all-features` passed 442 tests.
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 444 tests.
 
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 

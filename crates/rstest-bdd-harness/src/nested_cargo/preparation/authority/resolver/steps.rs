@@ -7,12 +7,17 @@
 
 use std::{ffi::OsStr, io, path::Path};
 
-use cap_fs_ext::DirExt;
-
 #[cfg(windows)]
 use super::volume_root;
 use super::{
-    super::{loop_error, open_dir, open_parent_dir, requires_directory, split_volume},
+    super::{
+        loop_error,
+        open_dir,
+        open_dir_nofollow,
+        open_parent_dir,
+        requires_directory,
+        split_volume,
+    },
     Resolver,
 };
 
@@ -106,7 +111,7 @@ impl Resolver<'_> {
         if let Some(mut before_open) = self.before_open.take() {
             before_open()?;
         }
-        match self.directory.open_dir_nofollow(component) {
+        match open_dir_nofollow(&self.directory, component) {
             Ok(directory) => {
                 self.resolved.push(component);
                 self.directory = directory;

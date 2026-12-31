@@ -19,26 +19,18 @@ use std::{
 
 use cap_std::fs::Dir;
 
+mod entry;
 mod open;
 
+use entry::hash_entry;
 use open::open_entry;
 
 use super::{
     super::{
         authority::{self, DirectoryIdentity},
-        link_target::{self, Target},
         stamp::STAMP_VERSION,
     },
-    markers::{
-        CYCLE_MARKER,
-        DIRECTORY_END,
-        KIND_DIRECTORY,
-        KIND_FILE,
-        KIND_OTHER,
-        KIND_SYMLINK,
-        PROVENANCE_KIND,
-        is_build_output,
-    },
+    markers::{CYCLE_MARKER, DIRECTORY_END, is_build_output},
 };
 
 /// Hash every entry beneath `roots`, in the order the caller gave them.
@@ -78,16 +70,45 @@ pub(super) fn hash_roots(roots: &[PathBuf]) -> io::Result<String> {
 /// directory's listing.
 pub(in crate::nested_cargo::preparation) struct Walk<'a, H: Hasher> {
     /// The digest every entry feeds.
-    hasher: &'a mut H,
+    pub(super) hasher: &'a mut H,
     /// The handle identities of the directories being walked, outermost
     /// first; a link back into one of them is cut rather than followed.
-    ancestors: &'a mut Vec<DirectoryIdentity>,
+    pub(super) ancestors: &'a mut Vec<DirectoryIdentity>,
     /// Links already followed when the directory being walked was reached.
     ///
     /// Every child entry of that directory continues from the same count, so
     /// the count belongs to the walk of this directory rather than to each
     /// entry's signature.
     traversals: usize,
+    /// A test-only hook run immediately before a classified directory entry is
+    /// opened.
+    ///
+    /// The replacement race is scheduled from a test through this hook, so a
+    /// case can substitute a link in the open window. It is compiled out of
+    /// library builds.
+    #[cfg(test)]
+    before_directory_open: Option<Box<dyn FnMut() -> io::Result<()>>>,
+}
+
+/// One entry, named below the directory capability that holds it.
+///
+/// Every read goes through `parent`. `path` is the logical path the caller
+/// named and is never opened: it is hashed as provenance and reported in
+/// diagnostics, which is what keeps a relative root and an absolute one
+/// distinguishable exactly as they were.
+pub(super) struct Entry<'a> {
+    /// The capability on the directory holding the entry.
+    pub(super) parent: &'a Dir,
+    /// The entry's own name below `parent`.
+    pub(super) name: OsString,
+    /// The path the entry was reached by.
+    pub(super) path: &'a Path,
+    /// Links already followed when the entry's parent was resolved.
+    ///
+    /// The baseline looked a named root up as one path, so an ancestor's
+    /// links and the entry's own link share one budget; carrying the count
+    /// keeps that accounting without reopening the parent by name.
+    pub(super) traversals: usize,
 }
 
 impl<'a, H: Hasher> Walk<'a, H> {
@@ -101,7 +122,26 @@ impl<'a, H: Hasher> Walk<'a, H> {
             hasher,
             ancestors,
             traversals: 0,
+            #[cfg(test)]
+            before_directory_open: None,
         }
+    }
+
+    /// Install the test-only hook run before a classified directory is opened.
+    ///
+    /// The replacement race is scheduled from a test through this hook, so a
+    /// case can substitute a link in the open window.
+    #[cfg(test)]
+    pub(super) fn set_before_directory_open(&mut self, hook: Box<dyn FnMut() -> io::Result<()>>) {
+        self.before_directory_open = Some(hook);
+    }
+
+    /// Take the test-only directory-open hook, if a test installed one.
+    #[cfg(test)]
+    pub(super) fn take_before_directory_open(
+        &mut self,
+    ) -> Option<Box<dyn FnMut() -> io::Result<()>>> {
+        self.before_directory_open.take()
     }
 
     /// Borrow the same walk for one directory reached after `traversals`
@@ -111,145 +151,8 @@ impl<'a, H: Hasher> Walk<'a, H> {
             hasher: &mut *self.hasher,
             ancestors: &mut *self.ancestors,
             traversals,
-        }
-    }
-}
-
-/// One entry, named below the directory capability that holds it.
-///
-/// Every read goes through `parent`. `path` is the logical path the caller
-/// named and is never opened: it is hashed as provenance and reported in
-/// diagnostics, which is what keeps a relative root and an absolute one
-/// distinguishable exactly as they were.
-struct Entry<'a> {
-    /// The capability on the directory holding the entry.
-    parent: &'a Dir,
-    /// The entry's own name below `parent`.
-    name: OsString,
-    /// The path the entry was reached by.
-    path: &'a Path,
-    /// Links already followed when the entry's parent was resolved.
-    ///
-    /// The baseline looked a named root up as one path, so an ancestor's
-    /// links and the entry's own link share one budget; carrying the count
-    /// keeps that accounting without reopening the parent by name.
-    traversals: usize,
-}
-
-/// Feed one file or directory tree into the digest.
-fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
-    let metadata = entry.parent.symlink_metadata(&entry.name)?;
-    // The kind is recorded before anything the entry contributes, so the same
-    // name cannot mean two different things in two trees.
-    if metadata.file_type().is_symlink() {
-        KIND_SYMLINK.hash(walk.hasher);
-        return hash_symlink(entry, walk);
-    }
-    if metadata.is_file() {
-        KIND_FILE.hash(walk.hasher);
-        entry.name.to_string_lossy().hash(walk.hasher);
-        // A *named* root also contributes its full path, because two files
-        // with the same name and the same bytes can still mean different
-        // things. Cargo configuration is the case that matters: a
-        // `build.rustc = "tools/rustc"` resolves relative to the configuration
-        // file's own directory, so relocating an identical `/work/.cargo/
-        // config.toml` to `/.cargo/config.toml` selects a different compiler
-        // while leaving the name and the bytes unchanged. A stamp that hashed
-        // only those two would survive the move and admit a timed build that
-        // recompiles the graph.
-        //
-        // Roots handed in from a fixture tree are already covered by their
-        // relative name, and their absolute path is deliberately *not* hashed:
-        // the hash has to be reproducible from the checkout, so a stamp must
-        // not depend on where the checkout lives. Only a root the caller named
-        // explicitly is recorded, and callers name configuration files by
-        // absolute path precisely because where they live is what gives them
-        // meaning.
-        if walk.ancestors.is_empty() {
-            PROVENANCE_KIND.hash(walk.hasher);
-            entry.path.to_string_lossy().hash(walk.hasher);
-        }
-        let contents = entry.parent.read(&entry.name)?;
-        contents.hash(walk.hasher);
-        return Ok(());
-    }
-    if !metadata.is_dir() {
-        // A socket or a pipe: nothing a fixture build reads, but its arrival
-        // beside an input is still a change to the tree.
-        KIND_OTHER.hash(walk.hasher);
-        return Ok(());
-    }
-    KIND_DIRECTORY.hash(walk.hasher);
-    // The entry was a real directory, so it lies below the capability that
-    // named it and can be entered without leaving it. A real directory is not
-    // a link, so the ancestor budget passes through unchanged.
-    let directory = entry.parent.open_dir(&entry.name)?;
-    hash_directory(&directory, entry.path, walk, entry.traversals)
-}
-
-/// Hash a symbolic link as the target Cargo would read through it.
-///
-/// [`std::fs::symlink_metadata`] classifies a link as neither file nor
-/// directory, so hashing it as one would contribute nothing: a
-/// `.cargo/config.toml` committed as a symlink would be left out of the
-/// fingerprint entirely, and editing the file it points at would leave the
-/// stamp matching — the configuration-only invalidation
-/// [`cargo_config_inputs`](super::cargo_config_inputs) exists to force. The
-/// link's own name is recorded as well, because removing or renaming it changes
-/// what Cargo discovers even when the target is untouched.
-///
-/// The link is resolved from the capability that listed it by the shared
-/// [`link_target`](super::super::link_target) resolver — a relative target
-/// from that handle, a Windows root-relative target from the volume root that
-/// handle reports, and an absolute target through the authority boundary on
-/// Windows and the handle walk on Unix — and its target is then walked as the
-/// directory or file Cargo would read.
-/// Walking it calls back into [`hash_directory`], which cuts a descent that
-/// re-enters a directory already on the stack: a link can point at an ancestor,
-/// and following that without a bound would never terminate. A dangling link is
-/// therefore a read error rather than a silent absence, matching how the rest
-/// of this module treats an entry that exists but cannot be read.
-///
-/// The baseline followed the complete path with `std::fs::metadata`, so the
-/// links in the ancestor path, the entry's own link and the links in its target
-/// shared one lookup budget. The count carried in [`Entry::traversals`] keeps
-/// that accounting: the entry link is added here and the target's links
-/// continue from it.
-///
-/// # Errors
-///
-/// As [`hash_directory`] and [`link_target::resolve_counting`], and the
-/// operating system's loop error when the combined chain exceeds the lookup
-/// bound.
-fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
-    entry.name.to_string_lossy().hash(walk.hasher);
-    // A named symlink root contributes its name and its target, exactly as it
-    // did before the capability conversion. Recording the link's own path as
-    // provenance would change the digest for the same tree — a regression the
-    // plan forbids — so the relocation safeguard stays limited to ordinary
-    // named files, whose base behaviour included it.
-    // Read the link through the capability that listed it, so the target is
-    // the one that directory contained rather than whatever the logical path
-    // names after a replacement. The shared resolver binds relative and
-    // root-relative targets to that handle's tree; only an absolute target has
-    // a position of its own and goes through the authority boundary.
-    let link = entry.parent.read_link_contents(&entry.name)?;
-    let mut traversals = entry.traversals.saturating_add(1);
-    if traversals > authority::MAX_SYMLINK_TRAVERSALS {
-        return Err(authority::loop_error());
-    }
-    match link_target::resolve_counting(entry.parent, &link, &mut traversals)? {
-        Target::Directory(directory) => hash_directory(&directory, entry.path, walk, traversals),
-        Target::Entry { parent, name, .. } => {
-            // Not a directory, so the target is a file, a socket or a pipe;
-            // only the file contributes its contents. `metadata` matches the
-            // baseline's `stat`: an entry swapped for a link that leaves this
-            // capability is a refused read rather than a silent skip.
-            if parent.metadata(&name)?.is_file() {
-                let contents = parent.read(&name)?;
-                contents.hash(walk.hasher);
-            }
-            Ok(())
+            #[cfg(test)]
+            before_directory_open: None,
         }
     }
 }
@@ -267,7 +170,7 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Res
 /// and any `..` above its own root, and a fixture tree may contain both, and a
 /// logical path could name a replacement directory. The directory itself is
 /// already an open capability, so no step here opens it by name.
-fn hash_directory<H: Hasher>(
+pub(super) fn hash_directory<H: Hasher>(
     directory: &Dir,
     logical: &Path,
     walk: &mut Walk<'_, H>,

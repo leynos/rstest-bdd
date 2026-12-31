@@ -105,6 +105,12 @@ mod link_tests;
 #[path = "input_hash/parent_tests.rs"]
 mod parent_tests;
 
+// The directory-open race cases construct Unix symbolic links and replace a
+// classified directory in the walk's open window, so they are Unix-only too.
+#[cfg(all(test, unix))]
+#[path = "input_hash/walk_open_tests.rs"]
+mod walk_open_tests;
+
 // Windows root-relative link chains and the dotted file root are only
 // constructible on Windows, so their baseline comparisons live here.
 #[cfg(all(test, windows))]

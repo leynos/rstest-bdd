@@ -107,6 +107,26 @@ pub(super) fn open_dir(path: &Path) -> io::Result<Dir> {
     Dir::open_ambient_dir(path, ambient_authority())
 }
 
+/// Open a directory entry below `directory` without following a link.
+///
+/// The entry is opened through the capability that named it. A link that
+/// replaced a classified directory before the open is refused rather than
+/// followed by the kernel, so the caller can classify and count it instead of
+/// entering a tree without charging the walk's link budget. `cap_fs_ext::DirExt`
+/// provides the operation, which cap-std's own `Dir` does not expose; this
+/// wrapper keeps the dependency at the boundary and lets callers outside the
+/// authority module use it.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the entry cannot be opened as a
+/// directory, including the error a link at the entry name produces.
+pub(super) fn open_dir_nofollow(directory: &Dir, name: &std::ffi::OsStr) -> io::Result<Dir> {
+    use cap_fs_ext::DirExt as _;
+
+    directory.open_dir_nofollow(name)
+}
+
 /// Open the parent directory of an open directory capability.
 ///
 /// `..` is resolved by the operating system from the handle the caller already
