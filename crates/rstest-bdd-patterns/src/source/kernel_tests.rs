@@ -153,3 +153,46 @@ fn read_transitions_follow_read_contract() {
         "EOF completion enforces the raw limit; normalized checks follow decode"
     );
 }
+
+#[test]
+fn reader_state_helpers_classify_each_variant() {
+    let complete = ReaderState::Complete { raw_len: 2 };
+    let reading = ReaderState::Reading { raw_len: 2 };
+    let rejected = ReaderState::Rejected {
+        len: 5,
+        limit: 4,
+        domain: ByteDomain::Raw,
+    };
+    let failed = ReaderState::IoFailed;
+    assert!(complete.is_complete(), "Complete reports completion");
+    assert!(
+        !reading.is_complete() && !rejected.is_complete() && !failed.is_complete(),
+        "only Complete reports completion"
+    );
+    assert_eq!(
+        rejected.rejected_len(),
+        Some(5),
+        "Rejected exposes its first rejected length"
+    );
+    assert_eq!(
+        reading.rejected_len(),
+        None,
+        "Reading has no rejected length"
+    );
+    assert_eq!(complete.rejected_len(), None, "Complete is not rejected");
+    assert_eq!(
+        failed.rejected_len(),
+        None,
+        "IoFailed has no rejected length"
+    );
+}
+
+#[test]
+fn byte_domain_renders_its_spelling() {
+    assert_eq!(ByteDomain::Raw.to_string(), "raw", "raw domain spelling");
+    assert_eq!(
+        ByteDomain::Normalized.to_string(),
+        "normalized",
+        "normalized domain spelling"
+    );
+}

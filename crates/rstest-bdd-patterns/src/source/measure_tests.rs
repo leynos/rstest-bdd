@@ -75,3 +75,32 @@ fn small_and_large_sources_use_one_chunk_per_scratch_and_an_eof_probe() {
         "large source bytes observed"
     );
 }
+
+/// Measure retained buffer capacity: incremental growth may double, so the
+/// single retained buffer never exceeds twice the admitted byte count.
+#[test]
+fn retained_buffer_capacity_stays_below_two_times_the_admitted_bytes() {
+    let small = b"Feature: small\n".to_vec();
+    let mut small_reader = CountingReader::new(small.clone());
+    let admitted_small = read_feature_source(&mut small_reader, SERVER_FEATURE_SOURCE_LIMITS)
+        .expect("small feature is admitted");
+    assert!(
+        admitted_small.capacity() <= admitted_small.len().saturating_mul(2),
+        "the retained small buffer must not exceed doubling overhead"
+    );
+
+    let mut large = vec![b'a'; MAX_FEATURE_RAW_BYTES - 1];
+    large.push(b'\n');
+    let mut large_reader = CountingReader::new(large);
+    let admitted_large = read_feature_source(&mut large_reader, SERVER_FEATURE_SOURCE_LIMITS)
+        .expect("source at the inclusive raw cap is admitted");
+    assert!(
+        admitted_large.capacity() <= admitted_large.len().saturating_mul(2),
+        "the retained near-cap buffer must not exceed doubling overhead"
+    );
+    assert_eq!(
+        large_reader.observed,
+        admitted_large.len(),
+        "each observed byte is admitted exactly once"
+    );
+}

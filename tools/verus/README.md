@@ -72,5 +72,10 @@ feature loader and language-server indexing. Its production kernel lives at
 proof root imports that file by `#[path]`, that every proved function carries
 its exact `verus_spec` contract unconditionally, and that the
 `cfg(verus_keep_ghost)` and shipped declarations of `ByteDomain`,
-`AdmissionExcess`, `ReadEvent`, and `ReaderState` agree. `make verus` runs both
-roots, one `--proof-file` argument per root.
+`AdmissionExcess`, `ReadEvent`, and `ReaderState` agree.
+
+`read_transition` separates the two transition shapes into the proved
+`zero_transition` and `positive_transition` helpers so the dispatch ladder
+stays within the repository's cyclomatic-complexity gate. The root proves 28
+functions across these contracts; `make verus` runs both roots, one
+`--proof-file` argument per root.

@@ -108,6 +108,12 @@ are now rejected with a clear diagnostic.
       all negative controls matched; trust audit 0 trusted items.
 - [ ] `EP-M5` Integration tests for cache replacement, aliases, UTF-16
       positions; documentation; measurements; mutation run; full gates.
+      Findings: `read_transition` was split into proved `zero_transition` and
+      `positive_transition` helpers after the complexity gate flagged the
+      combined ladder; negative controls regenerated and verified (`make
+      verus`: 43 + 28 verified; all 10 controls matched; trust audit 0). The
+      patterns public-API recording updated (325 added `source` items, 0
+      removed).
 - [ ] `EP-M6` Draft PR, CodeRabbit review milestones, merge through
       `$pr-babysitting`.
 
@@ -164,6 +170,11 @@ are now rejected with a clear diagnostic.
   The stream-fold theorem is stated over valid traces (every pre-final event is
   Positive or Interrupted) and treats the standard-library `Read` contract as
   the sole trusted premise.
+- D7. `read_transition` dispatches to the proved helpers `zero_transition`
+  (EOF branch) and `positive_transition` (positive-read branch), each with a
+  `verus_spec` contract checked by `scripts/check_source_admission_bridge.py`;
+  this keeps the function below Whitaker's complexity thresholds without
+  weakening the proof or adding an admission.
 
 ## Outcomes & retrospective
 
@@ -366,8 +377,12 @@ pub fn ensure_feature_terminal_lf(source: &mut String) -> usize
 
 `source/kernel.rs` exports the pure checked arithmetic and transition functions
 (`checked_add`, `normalized_len`, `first_rejected_len`, `admit_feature_len`,
-`admit_normalized_len`, `read_transition`, `AdmissionExcess`, `ReadEvent`,
-`ReaderState`, `ByteDomain`), imported by the Verus proof root.
+`admit_normalized_len`, `read_transition`, `zero_transition`,
+`positive_transition`, `AdmissionExcess`, `ReadEvent`, `ReaderState`,
+`ByteDomain`), imported by the Verus proof root. The two transition helpers
+carry their own `verus_spec` contracts so the dispatch ladder in
+`read_transition` stays below the complexity gate while both branches remain
+proved.
 
 No new dependencies.
 

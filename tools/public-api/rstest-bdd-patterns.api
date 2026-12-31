@@ -50,6 +50,331 @@ impl<T> core::convert::From<T> for rstest_bdd_patterns::pattern::lexer::Token
 pub fn rstest_bdd_patterns::pattern::lexer::Token::from(T) -> T
 pub fn rstest_bdd_patterns::pattern::lexer::lex_pattern(&str) -> core::result::Result<alloc::vec::Vec<rstest_bdd_patterns::pattern::lexer::Token>, rstest_bdd_patterns::PatternError>
 pub fn rstest_bdd_patterns::pattern::build_regex_from_pattern(&str) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::PatternError>
+pub mod rstest_bdd_patterns::source
+pub enum rstest_bdd_patterns::source::AdmissionError
+pub rstest_bdd_patterns::source::AdmissionError::InvalidUtf8
+pub rstest_bdd_patterns::source::AdmissionError::InvalidUtf8::valid_up_to: usize
+pub rstest_bdd_patterns::source::AdmissionError::Io(core::io::error::Error)
+pub rstest_bdd_patterns::source::AdmissionError::TooLarge
+pub rstest_bdd_patterns::source::AdmissionError::TooLarge::domain: rstest_bdd_patterns::source::ByteDomain
+pub rstest_bdd_patterns::source::AdmissionError::TooLarge::len: usize
+pub rstest_bdd_patterns::source::AdmissionError::TooLarge::limit: usize
+impl core::convert::From<core::io::error::Error> for rstest_bdd_patterns::source::AdmissionError
+pub fn rstest_bdd_patterns::source::AdmissionError::from(core::io::error::Error) -> Self
+impl core::error::Error for rstest_bdd_patterns::source::AdmissionError
+pub fn rstest_bdd_patterns::source::AdmissionError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for rstest_bdd_patterns::source::AdmissionError
+pub fn rstest_bdd_patterns::source::AdmissionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::source::AdmissionError
+pub fn rstest_bdd_patterns::source::AdmissionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for rstest_bdd_patterns::source::AdmissionError
+impl core::marker::Send for rstest_bdd_patterns::source::AdmissionError
+impl core::marker::Sync for rstest_bdd_patterns::source::AdmissionError
+impl core::marker::Unpin for rstest_bdd_patterns::source::AdmissionError
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::AdmissionError
+impl !core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::AdmissionError
+impl !core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::AdmissionError
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::AdmissionError where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::AdmissionError::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::AdmissionError where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::AdmissionError::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::AdmissionError::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::AdmissionError where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::AdmissionError::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::AdmissionError::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::string::ToString for rstest_bdd_patterns::source::AdmissionError where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionError::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::source::AdmissionError where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionError::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::AdmissionError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionError::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::AdmissionError where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionError::borrow_mut(&mut self) -> &mut T
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::AdmissionError
+pub fn rstest_bdd_patterns::source::AdmissionError::from(T) -> T
+pub enum rstest_bdd_patterns::source::ByteDomain
+pub rstest_bdd_patterns::source::ByteDomain::Normalized
+pub rstest_bdd_patterns::source::ByteDomain::Raw
+impl core::clone::Clone for rstest_bdd_patterns::source::ByteDomain
+pub fn rstest_bdd_patterns::source::ByteDomain::clone(&self) -> rstest_bdd_patterns::source::ByteDomain
+impl core::cmp::Eq for rstest_bdd_patterns::source::ByteDomain
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::ByteDomain
+pub fn rstest_bdd_patterns::source::ByteDomain::eq(&self, &rstest_bdd_patterns::source::ByteDomain) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::ByteDomain
+pub fn rstest_bdd_patterns::source::ByteDomain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for rstest_bdd_patterns::source::ByteDomain
+pub fn rstest_bdd_patterns::source::ByteDomain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::Freeze for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::Send for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::Sync for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::Unpin for rstest_bdd_patterns::source::ByteDomain
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::ByteDomain
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::ByteDomain
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::ByteDomain
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::ByteDomain where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::ByteDomain::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::ByteDomain where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::ByteDomain::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::ByteDomain::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::ByteDomain where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::ByteDomain::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::ByteDomain::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::ByteDomain where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::ByteDomain::Owned = T
+pub fn rstest_bdd_patterns::source::ByteDomain::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::ByteDomain::to_owned(&self) -> T
+impl<T> alloc::string::ToString for rstest_bdd_patterns::source::ByteDomain where T: core::fmt::Display + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ByteDomain::to_string(&self) -> alloc::string::String
+impl<T> core::any::Any for rstest_bdd_patterns::source::ByteDomain where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ByteDomain::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::ByteDomain where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ByteDomain::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::ByteDomain where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ByteDomain::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::ByteDomain where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::ByteDomain::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::ByteDomain
+pub fn rstest_bdd_patterns::source::ByteDomain::from(T) -> T
+pub enum rstest_bdd_patterns::source::LineFeedPolicy
+pub rstest_bdd_patterns::source::LineFeedPolicy::Feature
+pub rstest_bdd_patterns::source::LineFeedPolicy::RawOnly
+impl core::clone::Clone for rstest_bdd_patterns::source::LineFeedPolicy
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::clone(&self) -> rstest_bdd_patterns::source::LineFeedPolicy
+impl core::cmp::Eq for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::LineFeedPolicy
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::eq(&self, &rstest_bdd_patterns::source::LineFeedPolicy) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::LineFeedPolicy
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::Freeze for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::Send for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::Sync for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::Unpin for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::LineFeedPolicy
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::LineFeedPolicy
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::LineFeedPolicy where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::LineFeedPolicy where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::LineFeedPolicy::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::LineFeedPolicy where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::LineFeedPolicy::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::LineFeedPolicy where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::LineFeedPolicy::Owned = T
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::source::LineFeedPolicy where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::LineFeedPolicy where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::LineFeedPolicy where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::LineFeedPolicy where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::LineFeedPolicy::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::LineFeedPolicy
+pub fn rstest_bdd_patterns::source::LineFeedPolicy::from(T) -> T
+pub enum rstest_bdd_patterns::source::ReadEvent
+pub rstest_bdd_patterns::source::ReadEvent::Failed
+pub rstest_bdd_patterns::source::ReadEvent::Interrupted
+pub rstest_bdd_patterns::source::ReadEvent::Positive
+pub rstest_bdd_patterns::source::ReadEvent::Positive::count: usize
+pub rstest_bdd_patterns::source::ReadEvent::Zero
+impl core::clone::Clone for rstest_bdd_patterns::source::ReadEvent
+pub fn rstest_bdd_patterns::source::ReadEvent::clone(&self) -> rstest_bdd_patterns::source::ReadEvent
+impl core::cmp::Eq for rstest_bdd_patterns::source::ReadEvent
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::ReadEvent
+pub fn rstest_bdd_patterns::source::ReadEvent::eq(&self, &rstest_bdd_patterns::source::ReadEvent) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::ReadEvent
+pub fn rstest_bdd_patterns::source::ReadEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::Freeze for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::Send for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::Sync for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::Unpin for rstest_bdd_patterns::source::ReadEvent
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::ReadEvent
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::ReadEvent
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::ReadEvent
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::ReadEvent where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::ReadEvent::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::ReadEvent where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::ReadEvent::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::ReadEvent::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::ReadEvent where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::ReadEvent::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::ReadEvent::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::ReadEvent where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::ReadEvent::Owned = T
+pub fn rstest_bdd_patterns::source::ReadEvent::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::ReadEvent::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::source::ReadEvent where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReadEvent::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::ReadEvent where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReadEvent::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::ReadEvent where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReadEvent::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::ReadEvent where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::ReadEvent::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::ReadEvent
+pub fn rstest_bdd_patterns::source::ReadEvent::from(T) -> T
+pub enum rstest_bdd_patterns::source::ReaderState
+pub rstest_bdd_patterns::source::ReaderState::Complete
+pub rstest_bdd_patterns::source::ReaderState::Complete::raw_len: usize
+pub rstest_bdd_patterns::source::ReaderState::IoFailed
+pub rstest_bdd_patterns::source::ReaderState::Reading
+pub rstest_bdd_patterns::source::ReaderState::Reading::raw_len: usize
+pub rstest_bdd_patterns::source::ReaderState::Rejected
+pub rstest_bdd_patterns::source::ReaderState::Rejected::domain: rstest_bdd_patterns::source::ByteDomain
+pub rstest_bdd_patterns::source::ReaderState::Rejected::len: usize
+pub rstest_bdd_patterns::source::ReaderState::Rejected::limit: usize
+impl rstest_bdd_patterns::source::ReaderState
+pub const fn rstest_bdd_patterns::source::ReaderState::is_complete(self) -> bool
+pub const fn rstest_bdd_patterns::source::ReaderState::rejected_len(self) -> core::option::Option<usize>
+impl core::clone::Clone for rstest_bdd_patterns::source::ReaderState
+pub fn rstest_bdd_patterns::source::ReaderState::clone(&self) -> rstest_bdd_patterns::source::ReaderState
+impl core::cmp::Eq for rstest_bdd_patterns::source::ReaderState
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::ReaderState
+pub fn rstest_bdd_patterns::source::ReaderState::eq(&self, &rstest_bdd_patterns::source::ReaderState) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::ReaderState
+pub fn rstest_bdd_patterns::source::ReaderState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::ReaderState
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::ReaderState
+impl core::marker::Freeze for rstest_bdd_patterns::source::ReaderState
+impl core::marker::Send for rstest_bdd_patterns::source::ReaderState
+impl core::marker::Sync for rstest_bdd_patterns::source::ReaderState
+impl core::marker::Unpin for rstest_bdd_patterns::source::ReaderState
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::ReaderState
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::ReaderState
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::ReaderState
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::ReaderState where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::ReaderState::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::ReaderState where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::ReaderState::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::ReaderState::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::ReaderState where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::ReaderState::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::ReaderState::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::ReaderState where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::ReaderState::Owned = T
+pub fn rstest_bdd_patterns::source::ReaderState::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::ReaderState::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::source::ReaderState where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReaderState::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::ReaderState where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReaderState::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::ReaderState where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::ReaderState::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::ReaderState where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::ReaderState::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::ReaderState
+pub fn rstest_bdd_patterns::source::ReaderState::from(T) -> T
+pub struct rstest_bdd_patterns::source::AdmissionExcess
+pub rstest_bdd_patterns::source::AdmissionExcess::domain: rstest_bdd_patterns::source::ByteDomain
+pub rstest_bdd_patterns::source::AdmissionExcess::len: usize
+pub rstest_bdd_patterns::source::AdmissionExcess::limit: usize
+impl core::clone::Clone for rstest_bdd_patterns::source::AdmissionExcess
+pub fn rstest_bdd_patterns::source::AdmissionExcess::clone(&self) -> rstest_bdd_patterns::source::AdmissionExcess
+impl core::cmp::Eq for rstest_bdd_patterns::source::AdmissionExcess
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::AdmissionExcess
+pub fn rstest_bdd_patterns::source::AdmissionExcess::eq(&self, &rstest_bdd_patterns::source::AdmissionExcess) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::AdmissionExcess
+pub fn rstest_bdd_patterns::source::AdmissionExcess::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::Freeze for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::Send for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::Sync for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::Unpin for rstest_bdd_patterns::source::AdmissionExcess
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::AdmissionExcess
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::AdmissionExcess
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::AdmissionExcess
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::AdmissionExcess where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::AdmissionExcess::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::AdmissionExcess where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::AdmissionExcess::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::AdmissionExcess::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::AdmissionExcess where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::AdmissionExcess::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::AdmissionExcess::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::AdmissionExcess where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::AdmissionExcess::Owned = T
+pub fn rstest_bdd_patterns::source::AdmissionExcess::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::AdmissionExcess::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::source::AdmissionExcess where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionExcess::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::AdmissionExcess where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionExcess::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::AdmissionExcess where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::AdmissionExcess::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::AdmissionExcess where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::AdmissionExcess::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::AdmissionExcess
+pub fn rstest_bdd_patterns::source::AdmissionExcess::from(T) -> T
+pub struct rstest_bdd_patterns::source::SourceLimits
+impl rstest_bdd_patterns::source::SourceLimits
+pub const fn rstest_bdd_patterns::source::SourceLimits::max_normalized_len(self) -> core::option::Option<usize>
+pub const fn rstest_bdd_patterns::source::SourceLimits::new(usize, core::option::Option<usize>) -> Self
+pub const fn rstest_bdd_patterns::source::SourceLimits::raw_limit(self) -> usize
+impl core::clone::Clone for rstest_bdd_patterns::source::SourceLimits
+pub fn rstest_bdd_patterns::source::SourceLimits::clone(&self) -> rstest_bdd_patterns::source::SourceLimits
+impl core::cmp::Eq for rstest_bdd_patterns::source::SourceLimits
+impl core::cmp::PartialEq for rstest_bdd_patterns::source::SourceLimits
+pub fn rstest_bdd_patterns::source::SourceLimits::eq(&self, &rstest_bdd_patterns::source::SourceLimits) -> bool
+impl core::fmt::Debug for rstest_bdd_patterns::source::SourceLimits
+pub fn rstest_bdd_patterns::source::SourceLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::StructuralPartialEq for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::Freeze for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::Send for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::Sync for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::Unpin for rstest_bdd_patterns::source::SourceLimits
+impl core::marker::UnsafeUnpin for rstest_bdd_patterns::source::SourceLimits
+impl core::panic::unwind_safe::RefUnwindSafe for rstest_bdd_patterns::source::SourceLimits
+impl core::panic::unwind_safe::UnwindSafe for rstest_bdd_patterns::source::SourceLimits
+impl<T, U> core::convert::Into<U> for rstest_bdd_patterns::source::SourceLimits where U: core::convert::From<T>
+pub fn rstest_bdd_patterns::source::SourceLimits::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for rstest_bdd_patterns::source::SourceLimits where U: core::convert::Into<T>
+pub type rstest_bdd_patterns::source::SourceLimits::Error = core::convert::Infallible
+pub fn rstest_bdd_patterns::source::SourceLimits::try_from(U) -> core::result::Result<T, <T as core::convert::TryFrom<U>>::Error>
+impl<T, U> core::convert::TryInto<U> for rstest_bdd_patterns::source::SourceLimits where U: core::convert::TryFrom<T>
+pub type rstest_bdd_patterns::source::SourceLimits::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn rstest_bdd_patterns::source::SourceLimits::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for rstest_bdd_patterns::source::SourceLimits where T: core::clone::Clone
+pub type rstest_bdd_patterns::source::SourceLimits::Owned = T
+pub fn rstest_bdd_patterns::source::SourceLimits::clone_into(&self, &mut T)
+pub fn rstest_bdd_patterns::source::SourceLimits::to_owned(&self) -> T
+impl<T> core::any::Any for rstest_bdd_patterns::source::SourceLimits where T: 'static + ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::SourceLimits::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for rstest_bdd_patterns::source::SourceLimits where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::SourceLimits::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for rstest_bdd_patterns::source::SourceLimits where T: ?core::marker::Sized
+pub fn rstest_bdd_patterns::source::SourceLimits::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for rstest_bdd_patterns::source::SourceLimits where T: core::clone::Clone
+pub unsafe fn rstest_bdd_patterns::source::SourceLimits::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for rstest_bdd_patterns::source::SourceLimits
+pub fn rstest_bdd_patterns::source::SourceLimits::from(T) -> T
+pub const rstest_bdd_patterns::source::FEATURE_SOURCE_LIMITS: rstest_bdd_patterns::source::SourceLimits
+pub const rstest_bdd_patterns::source::MAX_FEATURE_RAW_BYTES: usize
+pub const rstest_bdd_patterns::source::MAX_LINE_INDEX_SOURCE_LEN: usize
+pub const rstest_bdd_patterns::source::MAX_RUST_RAW_BYTES: usize
+pub const rstest_bdd_patterns::source::RUST_SOURCE_LIMITS: rstest_bdd_patterns::source::SourceLimits
+pub const rstest_bdd_patterns::source::SERVER_FEATURE_SOURCE_LIMITS: rstest_bdd_patterns::source::SourceLimits
+pub fn rstest_bdd_patterns::source::admit_feature_len(usize, bool, usize, core::option::Option<usize>) -> core::option::Option<rstest_bdd_patterns::source::AdmissionExcess>
+pub fn rstest_bdd_patterns::source::admit_normalized_len(usize, bool, core::option::Option<usize>) -> core::option::Option<rstest_bdd_patterns::source::AdmissionExcess>
+pub fn rstest_bdd_patterns::source::check_feature_memory(&str, rstest_bdd_patterns::source::SourceLimits) -> core::result::Result<(), rstest_bdd_patterns::source::AdmissionError>
+pub fn rstest_bdd_patterns::source::check_rust_memory(&str, rstest_bdd_patterns::source::SourceLimits) -> core::result::Result<(), rstest_bdd_patterns::source::AdmissionError>
+pub fn rstest_bdd_patterns::source::checked_add(usize, usize) -> core::option::Option<usize>
+pub fn rstest_bdd_patterns::source::ensure_feature_terminal_lf(&mut alloc::string::String) -> usize
+pub fn rstest_bdd_patterns::source::first_rejected_len(usize) -> usize
+pub fn rstest_bdd_patterns::source::normalized_len(usize, bool) -> core::option::Option<usize>
+pub fn rstest_bdd_patterns::source::read_feature_source<R: alloc::io::read::Read>(&mut R, rstest_bdd_patterns::source::SourceLimits) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::source::AdmissionError>
+pub fn rstest_bdd_patterns::source::read_source_with<R: alloc::io::read::Read>(&mut R, rstest_bdd_patterns::source::SourceLimits, rstest_bdd_patterns::source::LineFeedPolicy) -> core::result::Result<alloc::string::String, rstest_bdd_patterns::source::AdmissionError>
+pub fn rstest_bdd_patterns::source::read_transition(usize, rstest_bdd_patterns::source::ReadEvent, usize) -> rstest_bdd_patterns::source::ReaderState
 pub enum rstest_bdd_patterns::PatternError
 pub rstest_bdd_patterns::PatternError::Placeholder(rstest_bdd_patterns::PlaceholderErrorInfo)
 pub rstest_bdd_patterns::PatternError::Regex(regex::error::Error)

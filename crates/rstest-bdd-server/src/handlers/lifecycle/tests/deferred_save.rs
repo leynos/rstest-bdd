@@ -39,3 +39,54 @@ fn workspace_ready_replays_a_deferred_disk_backed_feature_save() {
     assert_eq!(state.workspace_lifecycle().deferred_count(), 0);
     assert!(state.feature_index(&feature_path).is_some());
 }
+
+#[test]
+fn workspace_ready_replays_deferred_supplied_feature_text_without_disk_read() {
+    let workspace = cargo_workspace().expect("create Cargo workspace");
+    // The supplied text names a path that was never written, so a replay that
+    // reread the file would fail instead of indexing the editor text.
+    let feature_path = workspace.path().join("unsaved.feature");
+    let feature_uri = Url::from_file_path(&feature_path).expect("feature URI");
+    let supplied = concat!(
+        "Feature: supplied\n",
+        "  Scenario: s\n",
+        "    Given editor text\n",
+    )
+    .to_owned();
+    let mut state = ServerState::new(ServerConfig::default());
+    let workspace_initialization_id = state.begin_workspace_initialization(Vec::new(), true);
+
+    handle_did_save_text_document(
+        &mut state,
+        DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: feature_uri },
+            text: Some(supplied.clone()),
+        },
+    );
+
+    assert_eq!(state.workspace_lifecycle().deferred_count(), 1);
+    assert!(state.feature_index(&feature_path).is_none());
+
+    handle_workspace_ready(
+        &mut state,
+        WorkspaceReadyEvent {
+            preparation: prepare_workspace(workspace.path()),
+            initialization_id: workspace_initialization_id,
+        },
+    );
+
+    assert_eq!(
+        state.workspace_lifecycle().deferred_count(),
+        0,
+        "replaying the deferred save must retire the queued notification"
+    );
+    let index = state
+        .feature_index(&feature_path)
+        .expect("the supplied editor text must be indexed without a disk read");
+    assert_eq!(
+        index.source(),
+        supplied,
+        "the retained revision must be the supplied editor text, normalized"
+    );
+    assert_eq!(index.steps.len(), 1, "the supplied step must be indexed");
+}
