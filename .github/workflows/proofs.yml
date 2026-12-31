@@ -22,6 +22,16 @@ on:
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
       - "tools/verus/**"
+      - "tools/kani/**"
+      - "crates/rstest-bdd/src/reporting/conversion/**"
+      - "crates/rstest-bdd/src/reporting/status.rs"
+      - "crates/rstest-bdd/src/reporting/record.rs"
+      - "crates/rstest-bdd/src/reporting/junit.rs"
+      - "crates/rstest-bdd/src/runner/**"
+      - "crates/rstest-bdd/Cargo.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
       - "scripts/check_source_admission_bridge.py"
@@ -30,6 +40,7 @@ on:
       - "scripts/tests/test_check_source_admission_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
+      - "scripts/tests/test_kani_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
   pull_request:
@@ -40,6 +51,16 @@ on:
       - "crates/rstest-bdd-patterns/src/source/kernel.rs"
       - "crates/rstest-bdd-patterns/src/source/kernel_tests.rs"
       - "tools/verus/**"
+      - "tools/kani/**"
+      - "crates/rstest-bdd/src/reporting/conversion/**"
+      - "crates/rstest-bdd/src/reporting/status.rs"
+      - "crates/rstest-bdd/src/reporting/record.rs"
+      - "crates/rstest-bdd/src/reporting/junit.rs"
+      - "crates/rstest-bdd/src/runner/**"
+      - "crates/rstest-bdd/Cargo.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
       - "tools/rust-prover-tools/**"
       - "scripts/check_docstring_kernel_bridge.py"
       - "scripts/check_source_admission_bridge.py"
@@ -48,6 +69,7 @@ on:
       - "scripts/tests/test_check_source_admission_bridge.py"
       - "scripts/tests/test_check_verus_kernel_bridge.py"
       - "scripts/tests/test_verus_makefile_contract.py"
+      - "scripts/tests/test_kani_makefile_contract.py"
       - "Makefile"
       - ".github/workflows/proofs.yml"
 
@@ -107,11 +129,99 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  kani-smoke:
+    name: Kani smoke proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: kani-smoke-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+      # The shared action restores the verified archives and installs Kani
+      # through the pinned rust-prover-tools; the Makefile recipes install
+      # nothing.
+      - name: Install Kani
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
+        with:
+          tools: kani
+          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          runner-image: ubuntu2404
+      - name: Check the verifier pin
+        run: make kani-check
+        shell: bash
+      - name: Run the Kani smoke harnesses
+        run: make kani 2>&1 | tee kani-smoke-transcript.log
+        shell: bash
+      - name: Upload the proof transcript
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: kani-smoke-transcript
+          path: kani-smoke-transcript.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  kani-nightly:
+    name: Kani full proofs
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: kani-nightly-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Decide whether anything landed in the rolling window
+        id: window
+        # The schedule is weekly, so the rolling window matches it. A manual
+        # dispatch always runs.
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(git log --since='7 days ago' --format=%H | wc -l)" -gt 0 ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Kani nightly skipped: no commits in the last 7 days."
+          fi
+        shell: bash
+      - name: Install Kani
+        if: steps.window.outputs.run == 'true'
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
+        with:
+          tools: kani
+          prover-tools-sha: 4d0c6d453f48e78c10e6e991d3981636d17acb5d
+          runner-image: ubuntu2404
+      - name: Check the verifier pin
+        if: steps.window.outputs.run == 'true'
+        run: make kani-check
+        shell: bash
+      - name: Run every Kani harness
+        if: steps.window.outputs.run == 'true'
+        run: make kani-full 2>&1 | tee kani-full-transcript.log
+        shell: bash
+      - name: Upload the proof transcript
+        if: always() && steps.window.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: kani-full-transcript
+          path: kani-full-transcript.log
+          if-no-files-found: warn
+          retention-days: 30
+
   # Raise an issue when a scheduled run fails, and comment on that issue while
   # it stays open. Only failed runs join the concurrency group: GitHub cancels
   # an older waiting job, so a passing run could displace the only report.
   report-failure:
-    needs: [verus]
+    needs: [verus, kani-smoke, kani-nightly]
     if: >-
       ${{ always() && github.event_name == 'schedule'
       && (contains(needs.*.result, 'failure')
