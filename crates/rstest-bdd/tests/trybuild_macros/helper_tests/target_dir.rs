@@ -6,7 +6,13 @@ use rstest::rstest;
 
 use crate::{
     normalize_fixture_paths,
-    wrappers::{NormalizerInput, normalize_dir_spelling, normalize_target_dir},
+    wrappers::{
+        NormalizerInput,
+        normalize_dir_spelling,
+        normalize_effective_target_root,
+        normalize_target_dir,
+        normalize_target_paths,
+    },
 };
 
 /// The workspace root the normalizer derives spellings from.
@@ -248,5 +254,146 @@ fn the_fixture_path_normalizer_ignores_a_non_unicode_target_directory() {
         normalize_fixture_paths(NormalizerInput::from(seen), Some(non_unicode_target_dir())),
         seen,
         "a non-Unicode injected target directory must leave the input unchanged"
+    );
+}
+
+#[rstest]
+#[case::missing_file(
+    "error: feature file not found: /cache/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
+    "error: feature file not found: $WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature"
+)]
+#[case::missing_directory(
+    "error: failed to read directory `/cache/target/tests/trybuild/rstest-bdd/tests/features/x`: directory not found",
+    "error: failed to read directory `$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x`: directory not found"
+)]
+#[case::parse_error(
+    "error: failed to parse feature file /cache/target/tests/trybuild/rstest-bdd/x.feature: invalid",
+    "error: failed to parse feature file $WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature: invalid"
+)]
+#[case::windows_backslash_effective_root(
+    r"/cache/target\tests\trybuild\rstest-bdd\x.feature",
+    r"$WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature"
+)]
+fn an_effective_target_root_folds_only_staging_paths(#[case] seen: &str, #[case] expected: &str) {
+    assert_eq!(
+        normalize_effective_target_root(NormalizerInput::from(seen), Some("/cache/target")),
+        expected,
+        "the physical effective root must fold to the shared token",
+    );
+}
+
+#[rstest]
+#[case::relative_path("tests/features/x.feature")]
+#[case::unrelated_absolute_path("/cache/target/other/x.feature")]
+#[case::already_normalized("$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature")]
+fn an_effective_target_root_leaves_other_paths_unchanged(#[case] seen: &str) {
+    assert_eq!(
+        normalize_effective_target_root(NormalizerInput::from(seen), Some("/cache/target")),
+        seen,
+        "paths outside the effective staging tree must be unchanged",
+    );
+}
+
+#[test]
+fn effective_target_root_folding_is_idempotent() {
+    let once = normalize_effective_target_root(
+        NormalizerInput::from("/cache/target/tests/trybuild/rstest-bdd/x.feature"),
+        Some("/cache/target"),
+    );
+    assert_eq!(
+        normalize_effective_target_root(
+            NormalizerInput::from(once.as_str()),
+            Some("/cache/target")
+        ),
+        once,
+        "a second pass must not change normalized output",
+    );
+}
+
+#[test]
+fn the_path_only_normalizer_uses_the_injected_effective_root() {
+    let seen = "error: feature file not found: /cache/target/tests/trybuild/rstest-bdd/x.feature";
+    assert_eq!(
+        normalize_target_paths(
+            NormalizerInput::from(seen),
+            Some(OsString::from("/work/repo/target")),
+            Some("/cache/target"),
+        ),
+        "error: feature file not found: $WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature",
+        "the path-only normalizer must fold the effective root without altering diagnostic text",
+    );
+}
+
+#[test]
+fn the_path_only_normalizer_preserves_relative_and_normalized_paths() {
+    for seen in [
+        "tests/fixtures_macros/scenario_missing_file.rs",
+        "$WORKSPACE/target/tests/trybuild/rstest-bdd/x.feature",
+    ] {
+        assert_eq!(
+            normalize_target_paths(
+                NormalizerInput::from(seen),
+                Some(OsString::from("/work/repo/target")),
+                Some("/cache/target"),
+            ),
+            seen,
+            "`{seen}` must be preserved by the path-only normalizer",
+        );
+    }
+}
+
+#[test]
+fn an_effective_target_root_folds_a_nested_workspace_target_staging_path() {
+    let seen = "$WORKSPACE/.cache/target/tests/trybuild/rstest-bdd/tests/features/x.feature";
+    assert_eq!(
+        normalize_effective_target_root(NormalizerInput::from(seen), Some("/cache/target")),
+        seen,
+        "a spelling nested in an already-normalized workspace path must not match again",
+    );
+}
+
+#[test]
+fn the_path_only_normalizer_folds_an_ordinary_external_target_root() {
+    let seen = concat!(
+        "error: feature file not found: ",
+        "/tmp/external-target/tests/trybuild/rstest-bdd/tests/features/x.feature",
+    );
+    assert_eq!(
+        normalize_target_paths(
+            NormalizerInput::from(seen),
+            Some(OsString::from("/tmp/external-target")),
+            Some("/tmp/external-target"),
+        ),
+        concat!(
+            "error: feature file not found: ",
+            "$WORKSPACE/target/tests/trybuild/rstest-bdd/tests/features/x.feature",
+        ),
+        "an ordinary external target root must fold without changing diagnostic text",
+    );
+}
+
+#[test]
+fn a_wrapper_redirected_missing_file_diagnostic_matches_the_snapshot() {
+    const EXPECTED: &str = include_str!("../../fixtures_macros/scenario_missing_file.stderr");
+    let seen = concat!(
+        "error: feature file not found: ",
+        "/home/runner/.cache/mbx/targets/v1/abc/tests/trybuild/rstest-bdd/",
+        "tests/features/does_not_exist.feature\n",
+        " --> tests/fixtures_macros/scenario_missing_file.rs:6:1\n",
+        "  |\n",
+        "6 | #[scenario(path = \"tests/features/does_not_exist.feature\")]\n",
+        "  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+        "  |\n",
+        "  = note: this error originates in the attribute macro `scenario` ",
+        "(in Nightly builds, run with -Z macro-backtrace for more info)\n",
+    );
+    assert_eq!(
+        normalize_target_paths(
+            NormalizerInput::from(seen),
+            Some(OsString::from("/work/rstest-bdd/target")),
+            Some("/home/runner/.cache/mbx/targets/v1/abc"),
+        ),
+        EXPECTED,
+        "a wrapper's physical target root must fold to the snapshot's stable path",
     );
 }

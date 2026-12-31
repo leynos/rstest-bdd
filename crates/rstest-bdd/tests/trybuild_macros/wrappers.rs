@@ -9,7 +9,12 @@ use the_newtype::Newtype;
 #[path = "wrappers/target_dir.rs"]
 mod target_dir;
 
-pub(crate) use target_dir::{normalize_dir_spelling, normalize_target_dir};
+pub(crate) use target_dir::{
+    normalize_dir_spelling,
+    normalize_effective_target_root,
+    normalize_target_dir,
+    normalize_target_paths,
+};
 
 macro_rules! owned_str_newtype {
     ($name:ident) => {

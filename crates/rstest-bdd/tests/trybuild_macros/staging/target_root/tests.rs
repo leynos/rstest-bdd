@@ -272,3 +272,34 @@ fn the_metadata_fallback_is_offline_and_skips_dependencies() {
          this fallback into a network request"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn an_effective_target_root_follows_a_wrapper_symlink() -> std::io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let cache = directory.path().join("cache-target");
+    std::fs::create_dir_all(&cache)?;
+    let link = directory.path().join("workspace-target");
+    std::os::unix::fs::symlink(&cache, &link)?;
+    let link = Utf8PathBuf::from_path_buf(link)
+        .map_err(|path| std::io::Error::other(format!("not utf-8: {}", path.display())))?;
+    let expected = std::fs::canonicalize(&cache)?;
+    let expected = Utf8PathBuf::from_path_buf(expected)
+        .map_err(|path| std::io::Error::other(format!("not utf-8: {}", path.display())))?;
+    assert_eq!(
+        effective_target_root(&link),
+        expected,
+        "the wrapper's physical target root must be resolved",
+    );
+    Ok(())
+}
+
+#[test]
+fn an_effective_target_root_is_lexical_when_absent() {
+    let missing = Utf8PathBuf::from("/definitely/not/present/target");
+    assert_eq!(
+        effective_target_root(&missing),
+        missing,
+        "an absent target root must stay lexical rather than guessed",
+    );
+}

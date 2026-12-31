@@ -13,9 +13,7 @@ use std::{env, io};
 use camino::Utf8Path;
 
 use super::{
-    MacroFixtureCase,
     lint,
-    macros_fixture,
     normalized,
     run_conditional_ambiguous_step_test,
     run_conditional_ordering_tests,
@@ -77,17 +75,20 @@ fn step_macros_compile() -> io::Result<()> {
             // boundary and pass it down; the normalizers themselves never
             // touch the ambient environment.
             let target_dir = env::var_os("CARGO_TARGET_DIR");
+            let effective_root = staging::effective_target_root(&target_directory);
+            let effective_root = effective_root.as_str();
             let t = trybuild::TestCases::new();
 
             run_passing_macro_tests(&t);
             #[cfg(windows)]
             let alternate_root = staging::stage_unrelatable_feature_root()?;
             run_failing_macro_tests(&t);
-            normalized::run_macro_diagnostics(target_dir.as_ref())?;
+            normalized::run_macro_diagnostics(target_dir.as_ref(), Some(effective_root))?;
             // POSIX absolute paths share `/`. Windows exercises D4 only when
             // the staged C: fixture differs from trybuild's target drive.
             #[cfg(windows)]
             if alternate_root.is_some() {
+                use super::{MacroFixtureCase, macros_fixture};
                 t.compile_fail(
                     macros_fixture(MacroFixtureCase::from("scenario_unrelatable_path.rs"))
                         .as_std_path(),
@@ -96,9 +97,6 @@ fn step_macros_compile() -> io::Result<()> {
             run_passing_ui_tests(&t);
             run_failing_ui_tests(&t)?;
             lint::run_lint_ui_tests()?;
-            t.compile_fail(
-                macros_fixture(MacroFixtureCase::from("scenarios_missing_dir.rs")).as_std_path(),
-            );
             run_conditional_ordering_tests(&t, target_dir.as_ref())?;
             run_conditional_ambiguous_step_test(&t);
             run_feature_tracking_test(&t);
