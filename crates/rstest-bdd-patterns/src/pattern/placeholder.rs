@@ -184,6 +184,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_every_ascii_whitespace_before_hint_or_close() {
+        for whitespace in [' ', '\t', '\n', '\u{0c}', '\r'] {
+            for pattern in [
+                format!("{{value{whitespace}:u32}}"),
+                format!("{{value{whitespace}}}"),
+            ] {
+                let err = parse_err(&pattern);
+                assert!(
+                    err.to_string()
+                        .contains("invalid placeholder in step pattern"),
+                    "pattern {pattern:?} should be rejected, got: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn validates_hint_format_rules() {
         assert!(is_valid_hint_format("u32"));
         assert!(is_valid_hint_format("serde::JsonValue"));
