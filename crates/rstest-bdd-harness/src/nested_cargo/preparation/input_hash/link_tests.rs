@@ -237,6 +237,84 @@ fn a_link_chain_counts_the_stamp_link_itself_against_the_bound() -> io::Result<(
     Ok(())
 }
 
+/// A chain split between the ancestor path and the named entry shares one
+/// lookup budget, as the baseline's single `std::fs::metadata` did.
+///
+/// `root/anc/entry` names a regular file through a chain of symbolic links in
+/// `anc` plus the link named `entry` itself. The baseline followed the whole
+/// path in one lookup: `MAX_SYMLINK_TRAVERSALS - 1` links in `anc` plus the
+/// `entry` link is exactly the bound and resolves, while one more link in
+/// `anc` pushes the complete path past the bound and returns `ELOOP`. Here the
+/// resolving case puts `MAX_SYMLINK_TRAVERSALS - 1` links in `anc`, so
+/// `input_hash` must succeed for the whole path as the baseline does, and the
+/// control with one more ancestor link must report the loop. That proves the
+/// ancestor budget is not reset at the final name.
+#[test]
+fn a_named_entry_continues_the_ancestor_paths_lookup_budget() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = fs::canonicalize(temp.path())?;
+    let (within_target, within_entry) =
+        chain_then_entry(&root, "within", MAX_SYMLINK_TRAVERSALS - 1)?;
+
+    assert!(
+        fs::metadata(&within_entry)?.is_file(),
+        "std::fs::metadata resolves {MAX_SYMLINK_TRAVERSALS} total links in the path"
+    );
+    input_hash(std::slice::from_ref(&within_entry)).expect(
+        "an entry reached through the lookup budget must hash as the baseline's metadata reads it",
+    );
+    let within_digest = input_hash(std::slice::from_ref(&within_entry))?;
+    let direct_digest = input_hash(std::slice::from_ref(&within_target))?;
+    assert_ne!(
+        within_digest, direct_digest,
+        "a named link root hashes its own name and provenance, not only the target's bytes"
+    );
+
+    let (_, beyond_entry) = chain_then_entry(&root, "beyond", MAX_SYMLINK_TRAVERSALS)?;
+    let baseline = fs::metadata(&beyond_entry)
+        .expect_err("std::fs::metadata reports the split chain past the bound as a loop");
+    let error = input_hash(std::slice::from_ref(&beyond_entry))
+        .expect_err("the entry's link must continue the ancestor path's link budget");
+    assert_eq!(
+        error.raw_os_error(),
+        baseline.raw_os_error(),
+        "a split chain past the bound must keep the operating system's loop code: {error}"
+    );
+    assert_eq!(
+        error.kind(),
+        baseline.kind(),
+        "a split chain past the bound must be classified as a loop: {error}"
+    );
+    Ok(())
+}
+
+/// Build `root/<name>` holding `ancestor_links` links to a nested directory
+/// whose `entry` link names the file `target`.
+///
+/// `ancestor` is a chain of `ancestor_links` symbolic links ending at `nest`;
+/// `nest/entry` is a further link to `nest/target`. The returned entry path is
+/// `root/anc/entry`, so links in the ancestor path and the final entry name
+/// share the one path the baseline looked up. `root` must be canonical.
+fn chain_then_entry(
+    root: &Path,
+    name: &str,
+    ancestor_links: usize,
+) -> io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let case = root.join(name);
+    let nest = case.join("nest");
+    fs::create_dir_all(&nest)?;
+    let target = nest.join("target");
+    fs::write(&target, b"x")?;
+    symlink("target", &nest.join("entry"))?;
+    let mut previous = nest.clone();
+    for index in 0..ancestor_links {
+        let link = case.join(format!("link{index}"));
+        symlink(&previous.to_string_lossy(), &link)?;
+        previous = link;
+    }
+    Ok((target, previous.join("entry")))
+}
+
 /// Build a directory named `name` holding `further` links to a file, and one
 /// more link beside it naming the outermost link of that chain.
 ///

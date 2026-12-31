@@ -842,6 +842,32 @@ case has not been verified on a macOS host. ADR 0043 records the limitation.
   `cargo clippy -p rstest-bdd-harness --all-targets --all-features -- -D warnings`
   was clean.
 
+- [x] 2026-12-31: round 42 (assessment of head `e60e08cfd`, replies
+  `8258336389` and `8258446589`). The input walk reset the kernel link budget
+  at a named root's final name: it opened the parent separately and resolved
+  the entry with a fresh budget, so on Linux a parent path with 40 links plus a
+  link entry hashed when the baseline `std::fs::metadata` refuses the combined
+  41 with `ELOOP`. `authority::lookup_path_counting` now reports the links an
+  ancestor lookup consumed; `Entry::traversals` and `Walk::traversals` (rebound
+  by `hash_directory` through `Walk::within`) carry the count, and
+  `hash_symlink` adds the entry link and continues with
+  `link_target::resolve_counting`, returning the operating system's loop error
+  past `MAX_SYMLINK_TRAVERSALS`; the entry is still read through the resolved
+  parent handle, never a reopened logical path. Moving the count into `Walk`
+  state also satisfied CodeScene's four-argument limit for `hash_names` and
+  `hash_named`. Opening moved to `input_hash/walk/open.rs` and the lookup
+  wrappers to `authority.rs` to stay within the 400-line budget. The new
+  `input_hash::link_tests::a_named_entry_continues_the_ancestor_paths_lookup_budget`
+  compares within and beyond the bound against `std::fs::metadata` (at the
+  bound, `MAX_SYMLINK_TRAVERSALS - 1` ancestor links plus the entry link; one
+  more ancestor link gives the baseline's `ELOOP`). A mutation resetting the
+  carried count to 1 made the new test fail, confirming it is not vacuous. The
+  positive controls in `authority::resolver::requirement_tests` now also compare
+  `canonical_path` and `lookup_path` on the boundary chain with
+  `std::fs::canonicalize`. ADR 0043 records the whole-path budget; the macOS
+  bounds remain unverified on a macOS host. Locally
+  `cargo test -p rstest-bdd-harness --lib --all-features` passed 438 tests.
+
 - [ ] Milestone 5: draft PR, review to equilibrium, merge.
 
 ## Surprises & discoveries

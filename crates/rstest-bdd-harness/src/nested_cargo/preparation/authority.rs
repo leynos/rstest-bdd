@@ -26,7 +26,11 @@
 //! why. Everything else in the module can only act on names below a handle it
 //! was given.
 
-use std::{ffi::OsString, io, path::Path};
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+};
 
 use cap_std::{
     ambient_authority,
@@ -48,13 +52,46 @@ pub(super) use resolver::volume_root;
 pub(super) use resolver::{
     canonical_path,
     exists_error,
-    link_traversed,
-    lookup_path,
     loop_error,
     not_a_directory,
     requires_directory,
     split_volume,
 };
+
+/// Resolve `path` as the operating system's own path lookup would.
+///
+/// The bound is the kernel's lookup limit rather than `realpath`'s, so a
+/// caller whose baseline was `std::fs::metadata` or `std::fs::read_to_string`
+/// keeps that baseline's link refusal on every platform. Errors are
+/// [`canonical_path`]'s with this bound.
+///
+/// # Errors
+///
+/// As [`canonical_path`], and an error saying too many links were followed
+/// when the path traverses more than [`MAX_SYMLINK_TRAVERSALS`] of them.
+pub(super) fn lookup_path(path: &Path) -> io::Result<PathBuf> {
+    let mut traversals = 0;
+    lookup_path_counting(path, &mut traversals)
+}
+
+/// Resolve `path` from `traversals` links already followed by an enclosing
+/// lookup, returning the total count including any link in `path`.
+///
+/// The baseline looked the whole path up at once, so links in an ancestor
+/// path and the final entry share one budget. A caller that resolved the
+/// ancestor separately passes its count here rather than starting over.
+///
+/// # Errors
+///
+/// As [`lookup_path`].
+pub(super) fn lookup_path_counting(path: &Path, traversals: &mut usize) -> io::Result<PathBuf> {
+    resolver::canonical_path_counting(path, traversals, MAX_SYMLINK_TRAVERSALS)
+}
+
+/// The traversal count of a link already read by the caller: the fresh budget
+/// for resolving its target, so one fewer than [`MAX_SYMLINK_TRAVERSALS`]
+/// further links resolve and that many report the loop.
+pub(super) fn link_traversed() -> usize { 1 }
 
 /// Open `path` as a directory capability.
 ///
@@ -96,6 +133,21 @@ pub(super) fn open_parent_dir(directory: &Dir) -> io::Result<Dir> {
 /// Returns [`io::ErrorKind::InvalidInput`] when `path` has no final component,
 /// and otherwise as [`open_dir`].
 pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
+    let (parent, name) = split_parent(path)?;
+    Ok((open_dir(&parent)?, name))
+}
+
+/// The path's parent directory spelling and final component.
+///
+/// `open_parent` opens the parent; the input walk also needs the spelling so
+/// it can resolve the ancestor path through the kernel-bounded resolver and
+/// carry that link count into the entry's own lookup. Both callers name the
+/// same directory, so the split lives here.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] when `path` has no final component.
+pub(super) fn split_parent(path: &Path) -> io::Result<(PathBuf, OsString)> {
     let name = path.file_name().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -108,7 +160,7 @@ pub(super) fn open_parent(path: &Path) -> io::Result<(Dir, OsString)> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    Ok((open_dir(parent)?, name.to_os_string()))
+    Ok((parent.to_path_buf(), name.to_os_string()))
 }
 
 mod create;

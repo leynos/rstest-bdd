@@ -437,3 +437,26 @@ longer lists the directory, rooted Unix targets use the handle walk instead of
 the authority canonicalizer (which skipped the check for opened absolute
 targets), and the permission-mode tests probe under the active mode for both
 `0444` and `0111`.
+
+### 2026-12-31: whole-path link budget for the input walk
+
+A named root is looked up as one complete path by the baseline
+`std::fs::metadata`, so symbolic links in its ancestor path, the entry's own
+link and the links in its target share one kernel lookup budget. Opening the
+entry's parent through the resolver and then resolving the entry itself reset
+that budget at the final name: on Linux a parent path with 40 links opened
+while a link entry below it still hashed, although the baseline refuses the
+combined 41 with `ELOOP`. `authority::lookup_path_counting` now reports the
+links an ancestor lookup consumed, and the input walk carries that count in
+`Entry::traversals` and in `Walk::traversals`, which `hash_directory` rebinds
+through `Walk::within` for the entries below it. The entry's own link is added
+in `hash_symlink` before `link_target::resolve_counting` continues from the
+same count, and the walk refuses a combined chain past `MAX_SYMLINK_TRAVERSALS`
+with the operating system's loop error. `input_hash`'s entry opening moved to
+the child module `input_hash/walk/open.rs`, and the lookup wrappers moved to
+`authority.rs`, so every file stays within the line budget. The controls are
+`input_hash::link_tests::a_named_entry_continues_the_ancestor_paths_lookup_budget`
+(comparing both sides with `std::fs::metadata`) and the positive spellings in
+`authority::resolver::requirement_tests`, which now also compare
+`canonical_path(within_outer)` and `lookup_path(within_outer)` with
+`std::fs::canonicalize(within_outer)`.

@@ -14,7 +14,8 @@ use std::{
 };
 
 use super::{
-    super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, canonical_path, lookup_path},
+    super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, lookup_path},
+    canonical_path,
     canonical_path_requiring_directory,
 };
 
@@ -58,6 +59,11 @@ fn a_chain_past_the_bound_reports_the_operating_system_loop() -> io::Result<()> 
         canonical_path(within_outer)?,
         within_target,
         "a chain of exactly the canonicalize bound must resolve to its final target"
+    );
+    assert_eq!(
+        canonical_path(within_outer)?,
+        fs::canonicalize(within_outer)?,
+        "the within-bound chain must agree with std::fs::canonicalize"
     );
 
     let beyond = root.join("beyond");
@@ -114,6 +120,11 @@ fn a_lookup_chain_past_the_bound_reports_the_operating_system_loop() -> io::Resu
         "a chain of exactly the lookup bound must resolve to its final target"
     );
     fs::metadata(within_outer).expect("std::fs::metadata resolves the lookup-bound chain");
+    assert_eq!(
+        lookup_path(within_outer)?,
+        fs::canonicalize(within_outer)?,
+        "the lookup-bound chain must resolve to the baseline's canonical spelling"
+    );
 
     let beyond = root.join("beyond");
     fs::create_dir(&beyond)?;

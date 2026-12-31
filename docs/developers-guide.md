@@ -3698,14 +3698,19 @@ links resolves and one followed by that many reports the loop. The limit is the
 baseline's own: `authority::lookup_path` uses the kernel lookup bound (40 on
 Linux, 32 on macOS) for `metadata`, `read_to_string` and the input walk's root
 entry, and `authority::canonical_path` uses `canonicalize`'s `realpath` bound
-(40 on Linux, 33 on macOS). Stamp-directory creation keeps its caller-owned
-count. A path that canonicalizes to a filesystem root, such as a configuration
-link to `/`, is read through the root's own capability and keeps the operating
-system's refusal. On a case-insensitive macOS volume `canonical_path` returns
-the supplied component spelling where `realpath` would return the stored case;
-ADR 0043 records this as an accepted limitation alongside the execute-only
-parent limitation. New filesystem work in this module follows the same rule
-rather than opening an ambient path directly. The compiler probe in
+(40 on Linux, 33 on macOS). The input walk keeps one budget across the whole
+path, as `std::fs::metadata` did: `authority::lookup_path_counting` reports the
+links an ancestor path followed, the walk carries that count in `Entry` and
+`Walk` state, and the entry's own link and its target continue from it, so
+links split between the ancestor path and the final entry are refused past the
+lookup bound. Stamp-directory creation keeps its caller-owned count. A path
+that canonicalizes to a filesystem root, such as a configuration link to `/`,
+is read through the root's own capability and keeps the operating system's
+refusal. On a case-insensitive macOS volume `canonical_path` returns the
+supplied component spelling where `realpath` would return the stored case; ADR
+0043 records this as an accepted limitation alongside the execute-only parent
+limitation. New filesystem work in this module follows the same rule rather
+than opening an ambient path directly. The compiler probe in
 `preparation/toolchain.rs` and its `selection.rs` child, and the
 working-directory check in `preparation/lifecycle/staged.rs`, ask whether a
 path is a file or a directory through `authority::is_dir` and

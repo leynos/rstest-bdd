@@ -19,6 +19,10 @@ use std::{
 
 use cap_std::fs::Dir;
 
+mod open;
+
+use open::open_entry;
+
 use super::{
     super::{
         authority::{self, DirectoryIdentity},
@@ -53,11 +57,12 @@ pub(super) fn hash_roots(roots: &[PathBuf]) -> io::Result<String> {
         let mut ancestors = Vec::new();
         let mut walk = Walk::new(&mut hasher, &mut ancestors);
         for root in roots {
-            let (parent, name) = open_entry(root)?;
+            let (parent, name, traversals) = open_entry(root)?;
             let entry = Entry {
                 parent: &parent,
                 name,
                 path: root,
+                traversals,
             };
             hash_entry(&entry, &mut walk)?;
         }
@@ -77,15 +82,36 @@ pub(in crate::nested_cargo::preparation) struct Walk<'a, H: Hasher> {
     /// The handle identities of the directories being walked, outermost
     /// first; a link back into one of them is cut rather than followed.
     ancestors: &'a mut Vec<DirectoryIdentity>,
+    /// Links already followed when the directory being walked was reached.
+    ///
+    /// Every child entry of that directory continues from the same count, so
+    /// the count belongs to the walk of this directory rather than to each
+    /// entry's signature.
+    traversals: usize,
 }
 
 impl<'a, H: Hasher> Walk<'a, H> {
-    /// Borrow `hasher` and `ancestors` for one walk.
+    /// Borrow `hasher` and `ancestors` for one walk from the root, which has
+    /// followed no links yet.
     pub(in crate::nested_cargo::preparation) fn new(
         hasher: &'a mut H,
         ancestors: &'a mut Vec<DirectoryIdentity>,
     ) -> Self {
-        Self { hasher, ancestors }
+        Self {
+            hasher,
+            ancestors,
+            traversals: 0,
+        }
+    }
+
+    /// Borrow the same walk for one directory reached after `traversals`
+    /// links, without disturbing the ancestor stack.
+    fn within(&mut self, traversals: usize) -> Walk<'_, H> {
+        Walk {
+            hasher: &mut *self.hasher,
+            ancestors: &mut *self.ancestors,
+            traversals,
+        }
     }
 }
 
@@ -102,30 +128,12 @@ struct Entry<'a> {
     name: OsString,
     /// The path the entry was reached by.
     path: &'a Path,
-}
-
-/// Open the directory holding `path`, with the entry's own name.
-///
-/// A root spelled with a trailing `..` has no final component, so it cannot be
-/// split into a capability and a name. It is resolved first and then treated as
-/// an entry named `.` below itself, which lets the same walk classify and
-/// descend it without a special path type.
-fn open_entry(path: &Path) -> io::Result<(Dir, OsString)> {
-    // Splitting a root into its parent and final name would forget that the
-    // caller spelled it as a directory. On Unix the operating system refuses
-    // both `file/` and `file/.`; Windows refuses `file/` but cancels a final
-    // `.` lexically and accepts `file/.` as the file. Either way a link spelled
-    // with a trailing separator is followed to the directory it names, so
-    // resolving the whole path keeps those answers. The no-final-component case
-    // (a root ending in `..`)
-    // needs the same treatment.
-    if path.file_name().is_some() && !authority::requires_directory(path) {
-        return authority::open_parent(path);
-    }
-    // The baseline looked this path up with `std::fs::symlink_metadata` and
-    // `std::fs::read_dir`, so the resolution keeps the kernel's link bound.
-    let resolved = authority::lookup_path(path)?;
-    Ok((authority::open_dir(&resolved)?, OsString::from(".")))
+    /// Links already followed when the entry's parent was resolved.
+    ///
+    /// The baseline looked a named root up as one path, so an ancestor's
+    /// links and the entry's own link share one budget; carrying the count
+    /// keeps that accounting without reopening the parent by name.
+    traversals: usize,
 }
 
 /// Feed one file or directory tree into the digest.
@@ -173,9 +181,10 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
     }
     KIND_DIRECTORY.hash(walk.hasher);
     // The entry was a real directory, so it lies below the capability that
-    // named it and can be entered without leaving it.
+    // named it and can be entered without leaving it. A real directory is not
+    // a link, so the ancestor budget passes through unchanged.
     let directory = entry.parent.open_dir(&entry.name)?;
-    hash_directory(&directory, entry.path, walk)
+    hash_directory(&directory, entry.path, walk, entry.traversals)
 }
 
 /// Hash a symbolic link as the target Cargo would read through it.
@@ -200,6 +209,18 @@ fn hash_entry<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Resul
 /// and following that without a bound would never terminate. A dangling link is
 /// therefore a read error rather than a silent absence, matching how the rest
 /// of this module treats an entry that exists but cannot be read.
+///
+/// The baseline followed the complete path with `std::fs::metadata`, so the
+/// links in the ancestor path, the entry's own link and the links in its target
+/// shared one lookup budget. The count carried in [`Entry::traversals`] keeps
+/// that accounting: the entry link is added here and the target's links
+/// continue from it.
+///
+/// # Errors
+///
+/// As [`hash_directory`] and [`link_target::resolve_counting`], and the
+/// operating system's loop error when the combined chain exceeds the lookup
+/// bound.
 fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Result<()> {
     entry.name.to_string_lossy().hash(walk.hasher);
     // A named symlink root contributes its name and its target, exactly as it
@@ -213,8 +234,12 @@ fn hash_symlink<H: Hasher>(entry: &Entry<'_>, walk: &mut Walk<'_, H>) -> io::Res
     // root-relative targets to that handle's tree; only an absolute target has
     // a position of its own and goes through the authority boundary.
     let link = entry.parent.read_link_contents(&entry.name)?;
-    match link_target::resolve(entry.parent, &link)? {
-        Target::Directory(directory) => hash_directory(&directory, entry.path, walk),
+    let mut traversals = entry.traversals.saturating_add(1);
+    if traversals > authority::MAX_SYMLINK_TRAVERSALS {
+        return Err(authority::loop_error());
+    }
+    match link_target::resolve_counting(entry.parent, &link, &mut traversals)? {
+        Target::Directory(directory) => hash_directory(&directory, entry.path, walk, traversals),
         Target::Entry { parent, name, .. } => {
             // Not a directory, so the target is a file, a socket or a pipe;
             // only the file contributes its contents. `metadata` matches the
@@ -246,6 +271,7 @@ fn hash_directory<H: Hasher>(
     directory: &Dir,
     logical: &Path,
     walk: &mut Walk<'_, H>,
+    traversals: usize,
 ) -> io::Result<()> {
     let identity = authority::directory_identity(directory, logical)?;
     if walk.ancestors.contains(&identity) {
@@ -257,7 +283,8 @@ fn hash_directory<H: Hasher>(
         .entries()?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<io::Result<_>>()?;
-    let outcome = hash_names(directory, logical, names, walk);
+    let mut inside = walk.within(traversals);
+    let outcome = hash_names(directory, logical, names, &mut inside);
     walk.ancestors.pop();
     outcome
 }
@@ -314,6 +341,7 @@ fn hash_named<H: Hasher>(
         parent: directory,
         name,
         path,
+        traversals: walk.traversals,
     };
     hash_entry(&entry, walk)
 }
@@ -346,11 +374,12 @@ pub(in crate::nested_cargo::preparation) fn hash_sorted<H: Hasher>(
         name.hash(walk.hasher);
         // Each entry is opened through its own containing directory, because
         // the sequence a test supplies need not lie under one root.
-        let (parent, entry_name) = open_entry(&path)?;
+        let (parent, entry_name, traversals) = open_entry(&path)?;
         let entry = Entry {
             parent: &parent,
             name: entry_name,
             path: &path,
+            traversals,
         };
         hash_entry(&entry, &mut walk)?;
     }

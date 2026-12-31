@@ -15,7 +15,7 @@ use cap_std::fs::Dir;
 
 #[cfg(windows)]
 use super::open_parent;
-use super::{MAX_CANONICALIZE_TRAVERSALS, MAX_SYMLINK_TRAVERSALS, open_dir};
+use super::{MAX_CANONICALIZE_TRAVERSALS, open_dir};
 
 mod paths;
 
@@ -45,7 +45,7 @@ pub(in crate::nested_cargo::preparation) use paths::{
 /// otherwise normalize away.
 ///
 /// This mirrors `std::fs::canonicalize`, whose `realpath` baseline on macOS
-/// permits one more link than the kernel lookup does; use [`lookup_path`] where
+/// permits one more link than the kernel lookup does; use [`super::lookup_path`] where
 /// the baseline was a direct path lookup such as `std::fs::metadata`.
 ///
 /// # Errors
@@ -59,29 +59,13 @@ pub(in crate::nested_cargo::preparation) fn canonical_path(path: &Path) -> io::R
     canonical_path_counting(path, &mut traversals, MAX_CANONICALIZE_TRAVERSALS)
 }
 
-/// Resolve `path` as the operating system's own path lookup would.
-///
-/// The bound is the kernel's lookup limit rather than `realpath`'s, so a
-/// caller whose baseline was `std::fs::metadata` or `std::fs::read_to_string`
-/// keeps that baseline's link refusal on every platform. Errors are
-/// [`canonical_path`]'s with this bound.
-pub(in crate::nested_cargo::preparation) fn lookup_path(path: &Path) -> io::Result<PathBuf> {
-    let mut traversals = 0;
-    canonical_path_counting(path, &mut traversals, MAX_SYMLINK_TRAVERSALS)
-}
-
-/// The traversal count of a link already read by the caller: the fresh budget
-/// for resolving its target, so one fewer than [`MAX_SYMLINK_TRAVERSALS`]
-/// further links resolve and that many report the loop.
-pub(in crate::nested_cargo::preparation) fn link_traversed() -> usize { 1 }
-
 /// Resolve `path` starting from `traversals` links already followed.
 ///
 /// A creation walk resolves one link at a time, while the operating system
 /// counts every link in the whole path against one bound; carrying the running
 /// count lets an absolute link target continue from the links already
 /// followed rather than resetting the bound at each component.
-fn canonical_path_counting(
+pub(super) fn canonical_path_counting(
     path: &Path,
     traversals: &mut usize,
     limit: usize,
