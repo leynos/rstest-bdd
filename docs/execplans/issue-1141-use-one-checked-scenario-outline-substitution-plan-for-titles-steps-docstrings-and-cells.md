@@ -10,8 +10,8 @@ Status: IN PROGRESS
 Branch:
 `issue-1141-use-one-checked-scenario-outline-substitution-plan-for-titles-steps-docstrings-and-cells`
 
-Roadmap item: none; issue #1141 of the NIH reduction programme tracked by issue
-#1134.
+Roadmap item: none; issue `#1141` of the NIH reduction programme tracked by
+issue `#1134`.
 
 ## Purpose / big picture
 
@@ -232,7 +232,19 @@ The ExecPlan for the prerequisite block-local work is
       closed by commit `b81e3bda9`; the re-run caught all six re-tested
       mutants. Dispositions are recorded in Outcomes. Three `Default::default()`
       mutants that cannot be constructed remain unviable (no `Default` impl).
-- [ ] Documentation updates and full gates.
+- [x] (2026-12-31) `make check-fmt` (Rust, fixture manifests, Ruff,
+      `mdtablefix --check` over tracked and untracked Markdown) passed after
+      rewrapping touched docs.
+- [x] (2026-12-31) `make lint` passed: Clippy with `-D warnings` over every
+      target, rustdoc, the Whitaker Dylint suite, Ruff, Pylint (including the
+      400-line module budget), `df12_python_lints`, interrogate, ambrleaks, and
+      the repository script checks. Fixing it required kernel list helpers
+      (`scripts/verus_outline_bridge.py`, `scripts/tests/outline_bridge_fixtures.py`,
+      `scripts/tests/verus_makefile_fixtures.py`) to keep three Python modules
+      under the 400-line pylint budget after the outline proof landed.
+- [x] (2026-12-31) `make typecheck` passed (cargo check with warnings denied
+      and the Python type checks).
+- [ ] Documentation updates and full gates (`make test`, `make markdownlint`).
 - [ ] Push, assessments, review, merge.
 
 ## Surprises & discoveries
