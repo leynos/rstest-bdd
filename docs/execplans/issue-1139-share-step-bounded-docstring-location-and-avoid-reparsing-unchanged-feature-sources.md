@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Branch:
 `issue-1139-share-step-bounded-docstring-location-and-avoid-reparsing-unchanged-feature-sources`
@@ -223,7 +223,10 @@ exact commands, and the draft PR is pushed.
       `n3_kernel.rs:54`); `make verus-trust-audit` audits 12 roots with
       0 trusted items. `scripts/check_docstring_kernel_bridge.py` (registered
       in `make lint`, 11 tests) pins the proof-root import and the exact
-      `verus_spec` bodies. The local run satisfies `--z3 pinned` through a
+      `verus_spec` bodies. The figures in this entry were superseded by the
+      CodeScene remediation below (17 + 43 verified; `n1_kernel.rs:88-88`,
+      `n2_kernel.rs:188-188`, `n3_kernel.rs:56-56`). The local run satisfies
+      `--z3 pinned` through a
       symlink of the sandbox Z3 4.16.0 binary into the git-ignored
       `.cache/z3/4.16.0/z3`; CI installs it with the pinned action.
 - [x] M4 properties: `rstest-bdd-patterns/src/docstring/props.rs` covers both
@@ -330,7 +333,13 @@ exact commands, and the draft PR is pushed.
       `_require`; the bridge helper's literal scanning is split into
       `_quoted_end`, `_raw_string_end` and a flat `strip_comments` loop.
       Every flagged file scores 10.0 under `cs review`.
-- [ ] M4 docs publication and PR.
+- [x] M4 docs publication and PR: design §2.8, developers' guide,
+      language-server design, users' guide, CHANGELOG, roadmap handoff notes
+      and the `rstest-bdd-patterns` public-API recording updated; draft PR
+      `#1160` published, its CI green on `c78dcf8a0` (`build-test` Linux and
+      both Windows lanes, `lint`, `published-gpui`, `MSRV` 1.88/1.89,
+      `Verus proofs`, `CodeScene Code Health Review (main)` success), and the
+      `#1134` evidence comment posted.
 
 ## Surprises & discoveries
 
@@ -386,7 +395,30 @@ exact commands, and the draft PR is pushed.
 
 ## Outcomes & retrospective
 
-Pending.
+`rstest_bdd_patterns::docstring` is the single production owner of DocString
+fence, body, annotation and splice decisions, bounded by the owning step's
+`gherkin` 0.16 AST range (`step_search` / `step_search_in_sequence` /
+`step_searches`). The macro loader splices only the located annotation deletion
+ranges, keeps the first parse when the source bytes are unchanged, and caches
+`Arc<FeatureEntry>` (source snapshot and AST) for both path aliases; the
+language server's unbounded `find_docstring_span` is removed and the server
+reports original-source block spans through the cached line index. Legacy
+`#1041`/`#931` behaviour — both fence families, comment and blank prefixes,
+same-line content, whitespace-only body lines, CRLF, bare-body dedent and the
+annotation grammar — is preserved and covered by the parser-differential
+property tests and the protocol-range property test. A missing closer inside
+the step's range is an error and is never recovered from a later step.
+
+The pure arithmetic kernel (`clamp_to`, `range_bounds`, `ranges_disjoint`,
+`spliced_len`) is Verus-verified over the production file through the bridge
+checker, with four negative controls and a zero-trusted-item audit; AST
+ownership is covered separately by macro and server tests. Mutation evidence
+was collected with manual compiling mutations because a 220-mutant sweep on
+this contended host was impractical; the one surviving gap it exposed (untested
+error `Display` messages) was closed. Hosted CI supplied the full workspace
+`make test`, lint and Dylint runs that the shared compile-admission queue made
+impractical locally. Attributed bindings, handler signatures and caller-owned
+decoding remain with `#1017` and ADR-0032.
 
 ## Conformance basis
 
@@ -407,3 +439,14 @@ Run, sequentially and logged under `/tmp`:
 5. `make verus`, `make verus-negative`, `make verus-trust-audit`.
 6. Focused `cargo-mutants` on the production DocString module.
 7. `coderabbit review --agent` after each milestone and before pushing.
+
+## Revision note
+
+- 2026-12-31: Closed the plan after M4. The header now reads
+  `Status: COMPLETE`, the M4 docs/publication checkbox is ticked with the
+  hosted CI evidence, the superseded proof figures in the M4 proofs entry point
+  at the CodeScene remediation entry that replaced them, and
+  `Outcomes & retrospective` records the delivered behaviour, proof and
+  mutation evidence, and the hostile-host limitations. No remaining work:
+  attributed bindings, handler signatures and caller-owned decoding stay with
+  `#1017` and ADR-0032.
