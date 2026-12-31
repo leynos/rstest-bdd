@@ -69,9 +69,9 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
     let mut output = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('<') {
-        let (literal, tail) = rest
-            .split_at_checked(open)
-            .unwrap_or_else(|| panic!("`find` returned an in-bounds offset"));
+        let Some((literal, tail)) = rest.split_at_checked(open) else {
+            panic!("`find` returned an in-bounds offset");
+        };
         output.push_str(literal);
         let mut matched: Option<(usize, usize)> = None;
         for (index, header) in headers.iter().enumerate() {
@@ -84,18 +84,20 @@ fn naive_render(template: &str, headers: &[String], cells: &[String]) -> String 
             }
         }
         if let Some((length, index)) = matched {
-            let cell = cells
-                .get(index)
-                .unwrap_or_else(|| panic!("matched header index must be in bounds"));
+            let Some(cell) = cells.get(index) else {
+                panic!("matched header index must be in bounds");
+            };
             output.push_str(cell);
-            rest = tail
-                .get(length..)
-                .unwrap_or_else(|| panic!("matched token length must be in bounds"));
+            let Some(after_token) = tail.get(length..) else {
+                panic!("matched token length must be in bounds");
+            };
+            rest = after_token;
         } else {
             output.push('<');
-            rest = tail
-                .get(1..)
-                .unwrap_or_else(|| panic!("a `<` is one ASCII byte"));
+            let Some(after_angle) = tail.get(1..) else {
+                panic!("a `<` is one ASCII byte");
+            };
+            rest = after_angle;
         }
     }
     output.push_str(rest);

@@ -50,9 +50,9 @@ fn inert_template_ignores_row_width_and_retains_no_references() {
     let spec = TemplateSpec::new("no placeholders", "step text");
     let slot = plan.register(&spec);
     let narrow = cells(&["5"]);
-    let rendered = plan
-        .render(slot, &spec, &narrow, 2)
-        .unwrap_or_else(|failure| panic!("inert text must render: {}", failure.message()));
+    let Ok(rendered) = plan.render(slot, &spec, &narrow, 2) else {
+        panic!("inert text must render");
+    };
     assert_eq!(rendered, "no placeholders", "inert text is cloned verbatim");
     assert_eq!(
         plan.retained_reference_count(),

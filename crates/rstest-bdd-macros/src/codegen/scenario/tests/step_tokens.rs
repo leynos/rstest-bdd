@@ -28,8 +28,10 @@ fn outline_steps(
 ) -> crate::codegen::scenario::helpers::ProcessedStepTokens {
     let cell_values: Vec<String> = cells.iter().map(|cell| (*cell).to_owned()).collect();
     let mut plan = SubstitutionPlan::for_block(block);
-    process_outline_steps(steps, &mut plan, &cell_values, 2)
-        .unwrap_or_else(|error| panic!("outline steps should render: {error}"))
+    let Ok(processed) = process_outline_steps(steps, &mut plan, &cell_values, 2) else {
+        panic!("outline steps should render");
+    };
+    processed
 }
 
 /// Build a step with the supplied content, keeping the shared blank defaults.
