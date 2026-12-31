@@ -106,16 +106,14 @@ proptest! {
         let mut has_bundle = false;
         for param in &params {
             match param.role {
-                ParameterRole::Excluded => {}
+                ParameterRole::Excluded | ParameterRole::GherkinArgument => {}
                 ParameterRole::Bundle => has_bundle = true,
-                ParameterRole::GherkinArgument => {}
                 ParameterRole::NamedCapture => {
-                    if let Some(key) = &param.key {
-                        if placeholders.iter().any(|name| name == key)
-                            && !claimed.contains(key)
-                        {
-                            claimed.push(key.clone());
-                        }
+                    if let Some(key) = &param.key
+                        && placeholders.iter().any(|name| name == key)
+                        && !claimed.contains(key)
+                    {
+                        claimed.push(key.clone());
                     }
                 }
             }

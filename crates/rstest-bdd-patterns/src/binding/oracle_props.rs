@@ -89,15 +89,11 @@ proptest! {
         // that changes a derived predicate is caught here.
         let duplicate_claims = derived
             .allocations()
-            .filter(|allocation| {
-                if let Allocation::Duplicate(_) = allocation { true } else { false }
-            })
+            .filter(|allocation| matches!(allocation, Allocation::Duplicate(_)))
             .count();
         let bundle_conflicts = derived
             .allocations()
-            .filter(|allocation| {
-                if let Allocation::BundleConflict(_) = allocation { true } else { false }
-            })
+            .filter(|allocation| matches!(allocation, Allocation::BundleConflict(_)))
             .count();
         prop_assert_eq!(
             derived.has_duplicate_claims(),
@@ -274,9 +270,9 @@ fn choose_explicit(choice: usize, bodies: &[String], prefixes: &[usize]) -> Stri
         return String::new();
     };
     let underscores = prefixes.first().copied().unwrap_or(0);
-    match choice % 3 {
-        0 => format!("{}{body}", "_".repeat(underscores)),
-        1 => format!("_{}_{}", body.as_str(), body.as_str()),
-        _ => format!("{}_explicit", body),
+    match choice.checked_rem(3) {
+        Some(0) | None => format!("{}{body}", "_".repeat(underscores)),
+        Some(1) => format!("_{body}_{body}"),
+        _ => format!("{body}_explicit"),
     }
 }

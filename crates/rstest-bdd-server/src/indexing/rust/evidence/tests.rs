@@ -1,7 +1,7 @@
 //! Unit tests for indexed parameter-role evidence.
 
 use rstest::rstest;
-use rstest_bdd_patterns::binding::ParameterRole;
+use rstest_bdd_patterns::binding::{ParameterFacts, ParameterRole};
 
 use super::*;
 
@@ -99,7 +99,7 @@ fn classifies_one_parameter(
 ) {
     let evidence = classify(source);
     assert_eq!(
-        evidence.parameters().first().map(|facts| facts.role()),
+        evidence.parameters().first().map(ParameterFacts::role),
         Some(role),
         "role for {source}"
     );
