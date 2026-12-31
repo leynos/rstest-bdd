@@ -75,6 +75,8 @@ struct RunnerClosureParams<'a> {
     ctx_postlude: &'a [TokenStream2],
     /// Stores the internal `block` value.
     block: &'a TokenStream2,
+    /// Step declarations the guard and loop share.
+    step_declarations: &'a TokenStream2,
     /// Stores the internal `step_executor_loop` value.
     step_executor_loop: &'a TokenStream2,
     /// Stores the internal `skip_handler` value.
@@ -97,6 +99,7 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
         ctx_inserts,
         ctx_postlude,
         block,
+        step_declarations,
         step_executor_loop,
         skip_handler,
         failure_handler,
@@ -119,10 +122,11 @@ fn generate_runner_closure_body(params: RunnerClosureParams<'_>) -> TokenStream2
             ctx
         };
 
+        #step_declarations
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #step_executor_loop
         #scenario_guard_instance
+        #step_executor_loop
         #skip_handler
         #failure_handler
         #(#ctx_postlude)*
@@ -246,6 +250,7 @@ pub(super) fn assemble_test_tokens_with_harness(
         ctx_inserts: context.ctx_inserts,
         ctx_postlude: context.ctx_postlude,
         block: context.block,
+        step_declarations: &components.step_declarations,
         step_executor_loop: &components.step_executor_loop,
         skip_handler: &components.skip_handler,
         failure_handler: &components.failure_handler,

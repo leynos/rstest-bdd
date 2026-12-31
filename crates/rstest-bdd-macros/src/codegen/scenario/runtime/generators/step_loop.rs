@@ -171,7 +171,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop(
     };
     quote! {
         #step_loop
-        __rstest_bdd_scenario_guard.finish_bypassed();
     }
 }
 
@@ -212,7 +211,6 @@ pub(in crate::codegen::scenario::runtime) fn generate_step_executor_loop_outline
     };
     quote! {
         #step_loop
-        __rstest_bdd_scenario_guard.finish_bypassed();
     }
 }
 

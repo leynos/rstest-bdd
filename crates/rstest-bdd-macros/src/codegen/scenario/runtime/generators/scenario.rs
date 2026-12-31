@@ -183,13 +183,13 @@ fn guard_definition(path: &TokenStream2, variant: &GuardVariant) -> TokenStream2
             fn mark_skipped(
                 &mut self,
                 index: ::core::option::Option<usize>,
-                message: ::std::string::String,
+                message: ::core::option::Option<::std::string::String>,
             ) {
                 let plan = self.plan.clone();
                 let bridge = self.bridge.get_or_insert_with(|| {
                     #path::__macro_support::MacroStepBridge::new(plan)
                 });
-                bridge.mark_skipped(index.unwrap_or(0), ::core::option::Option::Some(message));
+                bridge.mark_skipped(index.unwrap_or(0), message);
             }
 
             fn finish_bypassed(&mut self) {
@@ -273,7 +273,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
         if let Some(__rstest_bdd_message) = __rstest_bdd_skipped {
             __rstest_bdd_scenario_guard.mark_skipped(
                 __rstest_bdd_skipped_at,
-                __rstest_bdd_message,
+                __rstest_bdd_message.clone(),
             );
             if #path::diagnostics_enabled() {
                 // A missing skip index means the scenario skipped before its
@@ -293,7 +293,7 @@ pub(in crate::codegen::scenario::runtime) fn generate_skip_handler(
                         __RSTEST_BDD_SCENARIO_LINE,
                     )
                     .with_tags(__rstest_bdd_scenario_guard.tags())
-                    .with_reason(Some(__rstest_bdd_message.as_str()))
+                    .with_reason(__rstest_bdd_message.as_deref())
                     .with_scope(__RSTEST_BDD_STEP_SCOPE),
                     __rstest_bdd_bypassed,
                 );

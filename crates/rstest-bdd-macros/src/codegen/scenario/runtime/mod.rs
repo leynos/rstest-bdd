@@ -160,6 +160,7 @@ fn assemble_test_tokens(
         step_executor,
         skip_extractor,
         scenario_guard,
+        step_declarations,
         step_executor_loop,
         skip_handler,
         failure_handler,
@@ -177,6 +178,7 @@ fn assemble_test_tokens(
 
         #name_binding
         #policy_bindings
+        #step_declarations
         #precondition_prelude
         #(#ctx_prelude)*
         let mut ctx = {
@@ -187,8 +189,8 @@ fn assemble_test_tokens(
 
         let mut __rstest_bdd_skipped: Option<Option<String>> = None;
         let mut __rstest_bdd_skipped_at: Option<usize> = None;
-        #step_executor_loop
         #scenario_guard_instance
+        #step_executor_loop
         #skip_handler
         #failure_handler
         #(#ctx_postlude)*
