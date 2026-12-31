@@ -209,8 +209,8 @@ controls.
   the verified definitions. Its contract-attribute checks live in
   [scripts/verus_step_resolution_contracts.py](../scripts/verus_step_resolution_contracts.py)
   to keep each script under the 400-line Python budget. It does not run Verus
-  or inspect the seeded
-  controls; use `make verus` and `make verus-negative` for those.
+  or inspect the seeded controls; use `make verus` and `make verus-negative`
+  for those.
 
 ## Vendored support code
 
