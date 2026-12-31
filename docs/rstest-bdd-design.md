@@ -1726,9 +1726,9 @@ skip `(1, 1, 0)`, forced skip `(1, 1, 1)`, failure `(1, 0, 1)` — exposed as
 rule (the record carries the plan's `@allow_skipped` decision, not the ambient
 effective permission) are recorded in ADR 0043 and the v0.8.0 migration guide.
 
-Generated tests build a `ScenarioPlan` once, route each step result through
-the runner's `absorb` and `step_outcome` in the macro support bridge, assemble
-with the runner's `assemble`, and publish once through `record_from`; the
+Generated tests build a `ScenarioPlan` once, route each step result through the
+runner's `absorb` and `step_outcome` in the macro support bridge, assemble with
+the runner's `assemble`, and publish once through `record_from`; the
 `skip_unless` rejection goes through `runner::precondition_skip`. A pass is
 recorded only at the completion boundary, and the guard's `recorded` flag
 prevents a second record after a failure or skip.

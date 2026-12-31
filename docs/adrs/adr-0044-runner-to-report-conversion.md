@@ -19,10 +19,10 @@ their hand-written report guard and skip handler and onto `rstest_bdd::runner`.
 Before that migration the reporting pipeline could not represent the runner's
 outcomes: `reporting::ScenarioStatus` had only `Passed` and `Skipped`,
 `ScenarioMetadata::line` was a non-optional `u32`, and the one conversion from
-a runner outcome to a record was compiled only under `#[cfg(test)]` and returned
-a `Gap` for every failure. Generated tests classified their own skip policy and
-built their own records, so there were two status classifiers and two
-skip-policy calculations to keep in agreement.
+a runner outcome to a record was compiled only under `#[cfg(test)]` and
+returned a `Gap` for every failure. Generated tests classified their own skip
+policy and built their own records, so there were two status classifiers and
+two skip-policy calculations to keep in agreement.
 
 The runner is deliberately source-neutral: it carries an opaque frontend path,
 optional scenario line, step-library scope and terminal coordinates, and holds
@@ -99,32 +99,31 @@ contradiction is an error rather than a false record.
 arm. `ScenarioRecord::line()` returns `Option<u32>` and serializes as `null`
 when unknown. The JSON schema keeps the existing `passed` and `skipped` labels
 and adds `failed`, whose object carries `kind` (`undefined`, `missing_fixture`,
-`assertion`, `panic`, `other`) and optional `terminal_path`, `terminal_line`
-and `terminal_column`; the skip object gains optional `terminal_path` and
+`assertion`, `panic`, `other`) and optional `terminal_path`, `terminal_line` and
+`terminal_column`; the skip object gains optional `terminal_path` and
 `terminal_column` beside `terminal_line`. The registry dump gains optional
 `failure_kind`, `terminal_path`, `terminal_line` and `terminal_column`, and
 `line` becomes nullable. JUnit emits one `<failure type="kind">` element for a
 returned failure and keeps the fail-on-skipped
-`<failure type="fail_on_skipped">` double element for a forced skip; the
-suite totals follow one table — pass
-`(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced skip `(1, 1, 1)`, failure/empty
-plan/forced precondition skip `(1, 0, 1)`.
+`<failure type="fail_on_skipped">` double element for a forced skip; the suite
+totals follow one table — pass `(1, 0, 0)`, ordinary skip `(1, 1, 0)`, forced
+skip `(1, 1, 1)`, failure/empty plan/forced precondition skip `(1, 0, 1)`.
 
 Producers and readers of the registry dump must be upgraded together within a
-workspace: an older `cargo-bdd` cannot read the new `failed` status or a
-`null` line, and a newer `cargo-bdd` reads both old dumps (a missing `line` is
-absent) and the new fields. The v0.8.0 migration guide records this boundary.
+workspace: an older `cargo-bdd` cannot read the new `failed` status or a `null`
+line, and a newer `cargo-bdd` reads both old dumps (a missing `line` is absent)
+and the new fields. The v0.8.0 migration guide records this boundary.
 
 ### Skip permission is the plan's
 
-The runner resolves an *effective* skip permission (`plan_allows_skipping ||
-!fail_on_skipped`) that its drivers and outcome tests rely on. The conversion
-does not copy that effective value into the record: it records the plan's own
-`allow_skipped`, which is the `@allow_skipped` decision, and the outcome's
-`forced_failure`, which is the suite's policy consequence. It rejects a pair
-where the plan permits skipping and the outcome denies it, or where a forced
-skip is permitted or the plan permits skipping. This keeps a report stable
-across a change to `fail_on_skipped` and makes it match the tag.
+The runner resolves an *effective* skip permission
+(`plan_allows_skipping || !fail_on_skipped`) that its drivers and outcome tests
+rely on. The conversion does not copy that effective value into the record: it
+records the plan's own `allow_skipped`, which is the `@allow_skipped` decision,
+and the outcome's `forced_failure`, which is the suite's policy consequence. It
+rejects a pair where the plan permits skipping and the outcome denies it, or
+where a forced skip is permitted or the plan permits skipping. This keeps a
+report stable across a change to `fail_on_skipped` and makes it match the tag.
 
 ### Publication and precondition skips
 
