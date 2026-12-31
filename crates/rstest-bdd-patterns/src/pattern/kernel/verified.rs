@@ -273,28 +273,33 @@ pub fn scan_balanced_body(bytes: &[u8], start: usize) -> (result: PlaceholderSca
             assert((depth as int) < (bytes@.len() as int));
         }
         let byte = bytes.get(cursor).copied().unwrap_or_default();
-        if byte == OPEN_BRACE {
-            proof! {
-                crate::kernel_lemmas::lemma_push_open(bytes@, start as int, cursor as int);
+        match byte {
+            OPEN_BRACE => {
+                proof! {
+                    crate::kernel_lemmas::lemma_push_open(bytes@, start as int, cursor as int);
+                }
+                depth = depth.saturating_add(1);
             }
-            depth = depth.saturating_add(1);
-        } else if byte == CLOSE_BRACE && depth == 0 {
-            proof! {
-                crate::kernel_lemmas::lemma_close_at_zero(bytes@, start as int, cursor as int);
+            CLOSE_BRACE if depth == 0 => {
+                proof! {
+                    crate::kernel_lemmas::lemma_close_at_zero(bytes@, start as int, cursor as int);
+                }
+                return PlaceholderScan::Closed {
+                    close: cursor,
+                    hint: None,
+                };
             }
-            return PlaceholderScan::Closed {
-                close: cursor,
-                hint: None,
-            };
-        } else if byte == CLOSE_BRACE {
-            proof! {
-                assert((cursor as int) < (bytes@.len() as int));
-                crate::kernel_lemmas::lemma_push_close_positive(bytes@, start as int, cursor as int);
+            CLOSE_BRACE => {
+                proof! {
+                    assert((cursor as int) < (bytes@.len() as int));
+                    crate::kernel_lemmas::lemma_push_close_positive(bytes@, start as int, cursor as int);
+                }
+                depth = depth.saturating_sub(1);
             }
-            depth = depth.saturating_sub(1);
-        } else {
-            proof! {
-                crate::kernel_lemmas::lemma_push_other(bytes@, start as int, cursor as int);
+            _ => {
+                proof! {
+                    crate::kernel_lemmas::lemma_push_other(bytes@, start as int, cursor as int);
+                }
             }
         }
         cursor += 1;

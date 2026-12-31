@@ -24,21 +24,13 @@ pub(crate) struct PlaceholderSpec {
     pub end: usize,
 }
 
-/// Builds diagnostics for one placeholder anchored at its opening brace.
-struct PlaceholderDiagnostics {
-    /// Byte offset of the placeholder's opening brace in the pattern.
-    start: usize,
-}
-
-impl PlaceholderDiagnostics {
-    /// Return an invalid-placeholder error naming the placeholder.
-    fn invalid(&self, placeholder: Option<&str>) -> PatternError {
-        placeholder_error(
-            "invalid placeholder in step pattern",
-            self.start,
-            placeholder.map(str::to_owned),
-        )
-    }
+/// Return the invalid-placeholder error anchored at `start`.
+fn invalid_placeholder(start: usize, placeholder: Option<&str>) -> PatternError {
+    placeholder_error(
+        "invalid placeholder in step pattern",
+        start,
+        placeholder.map(str::to_owned),
+    )
 }
 
 /// Parse a placeholder at `start` and return its exclusive end and metadata.
@@ -51,26 +43,22 @@ pub(crate) fn parse_placeholder(
     bytes: &[u8],
     start: usize,
 ) -> Result<(usize, PlaceholderSpec), PatternError> {
-    let diagnostics = PlaceholderDiagnostics { start };
-    let pattern = std::str::from_utf8(bytes).map_err(|_| diagnostics.invalid(None))?;
-    let spec = match scan_placeholder(bytes, start) {
-        PlaceholderScan::Closed { close, hint } => {
-            build_spec(pattern, bytes, start, (close, hint), &diagnostics)?
-        }
+    let pattern = std::str::from_utf8(bytes).map_err(|_| invalid_placeholder(start, None))?;
+    match scan_placeholder(bytes, start) {
+        PlaceholderScan::Closed { close, hint } => build_spec(pattern, bytes, start, (close, hint)),
         PlaceholderScan::InvalidHint { .. } => {
             let name = pattern_name(pattern, bytes, start);
-            return Err(diagnostics.invalid(name));
+            Err(invalid_placeholder(start, name))
         }
         PlaceholderScan::Unterminated => {
             let name = pattern_name(pattern, bytes, start);
-            return Err(placeholder_error(
+            Err(placeholder_error(
                 "missing closing '}' for placeholder",
                 start,
                 name.map(str::to_owned),
-            ));
+            ))
         }
-    };
-    Ok(spec)
+    }
 }
 
 /// Return the name run following the opening brace, if it is valid UTF-8.
@@ -95,25 +83,22 @@ fn build_spec(
     bytes: &[u8],
     start: usize,
     (close, hint): (usize, Option<(usize, usize)>),
-    diagnostics: &PlaceholderDiagnostics,
 ) -> Result<(usize, PlaceholderSpec), PatternError> {
     let first = bytes.get(start.saturating_add(1)).copied();
     if !is_name_start(first) {
-        return Err(diagnostics.invalid(None));
+        return Err(invalid_placeholder(start, None));
     }
     let Some(name) = pattern_name(pattern, bytes, start) else {
-        return Err(diagnostics.invalid(None));
+        return Err(invalid_placeholder(start, None));
     };
     let name_end = scan_name(bytes, start);
     let after_whitespace = skip_whitespace(bytes, name_end);
     let trimmed = pattern.get(after_whitespace..close);
     if after_whitespace != name_end && is_forbidden_whitespace(trimmed) {
-        Err(diagnostics.invalid(Some(name)))?;
+        Err(invalid_placeholder(start, Some(name)))?;
     }
     let hint = hint
-        .map(|(hint_start, hint_end)| {
-            parse_hint(pattern, (hint_start, hint_end), name, diagnostics)
-        })
+        .map(|(hint_start, hint_end)| parse_hint(pattern, (hint_start, hint_end), name, start))
         .transpose()?;
     let end = close.saturating_add(1);
     Ok((
@@ -132,13 +117,13 @@ fn parse_hint(
     pattern: &str,
     (start, end): (usize, usize),
     name: &str,
-    diagnostics: &PlaceholderDiagnostics,
+    placeholder_start: usize,
 ) -> Result<String, PatternError> {
     let Some(hint) = pattern.get(start..end) else {
-        return Err(diagnostics.invalid(Some(name)));
+        return Err(invalid_placeholder(placeholder_start, Some(name)));
     };
     if !is_valid_hint_format(hint) {
-        return Err(diagnostics.invalid(Some(name)));
+        return Err(invalid_placeholder(placeholder_start, Some(name)));
     }
     Ok(hint.to_owned())
 }
