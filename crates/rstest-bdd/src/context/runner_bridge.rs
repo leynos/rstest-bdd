@@ -18,39 +18,116 @@
 //! to the runner and to the conversion is the same plan, so the conversion's
 //! identity checks always agree with the run.
 //!
+//! # Pass recording
+//!
+//! A generated test that finishes its steps and body without a terminal event
+//! records a pass. [`PassRecorder`] owns that decision: it records a pass on
+//! drop only when nothing else recorded an outcome and no unwind is in
+//! progress, and a harness-driven body records only after
+//! [`PassRecorder::complete`] marks the body finished, so a harness that
+//! drops the body future at a suspension point never produces a pass.
+//!
 //! # Bypassed-step diagnostics
 //!
-//! The pre-migration generated skip handler recorded bypassed steps for a
-//! skipped scenario; the runner does not own that diagnostic registry. The
-//! bridge records them here through [`crate::record_bypassed_steps`] for a
-//! skip or a precondition skip, using the same `BypassedScenario` descriptor
-//! and scope the old generated handler used.
+//! The generated skip handling of the pre-migration tests recorded bypassed
+//! steps for a skipped scenario; the runner does not own that diagnostic
+//! registry. The bridge records them here through
+//! [`crate::record_bypassed_steps`] for a runner skip, using the same
+//! `BypassedScenario` descriptor and scope the old generated handler used.
 
+use std::cell::Cell;
+
+use super::failure_context::{FailureReporting, NO_REPORTING, panic_with_failure};
 use crate::{
     StepContext,
-    localization::{message_with_loader, render_or_fallback},
-    runner::{
-        FailureSite,
-        ScenarioFailure,
-        ScenarioOutcome,
-        ScenarioPlan,
-        ScenarioScope,
-        ScenarioSkip,
-        SourceLocation,
-        run_scenario,
-        run_scenario_async,
-    },
+    runner::{ScenarioOutcome, ScenarioPlan, ScenarioScope, run_scenario, run_scenario_async},
 };
 
-/// Inputs the failure-context renderer needs for one scenario.
-#[derive(Debug, Clone, Copy)]
-pub struct FailureReporting<'a> {
-    /// Name of the owning `Rule:`, when the scenario is rule-owned.
-    pub rule_name: Option<&'a str>,
-    /// Rendered `header = "value"` pairs for the selected outline case.
-    pub example_pairs: Option<&'a str>,
-    /// Authored `(keyword, text)` pair for every planned step.
-    pub step_sources: &'a [(&'a str, &'a str)],
+/// Publishes the pass record for a scenario that finished without an outcome.
+///
+/// A generated scenario finishes when its steps and body return normally. The
+/// recorder is dropped at the end of the generated test function; if no other
+/// path recorded a skip or failure and no unwind is in progress, that drop
+/// publishes one `Passed` record. A fallible body that returns `Err` marks the
+/// recorder first, and a harness body only records after [`complete`]. A plan
+/// with no steps is never a pass: its drop panic comes from the production
+/// conversion, which cannot build a passing record for an empty plan.
+///
+/// [`complete`]: Self::complete
+pub struct PassRecorder {
+    plan: ScenarioPlan,
+    /// Set once another path has recorded an outcome, suppressing the pass.
+    recorded: Cell<bool>,
+    /// Whether the pass may only be recorded after [`complete`](Self::complete).
+    require_completion: bool,
+    /// Set once a harness body reaches its completion boundary.
+    completed: Cell<bool>,
+}
+
+impl PassRecorder {
+    /// Start recording passes for `plan`.
+    ///
+    /// A test function records on drop; a harness body records only after
+    /// [`complete`](Self::complete), because the harness may drop the body
+    /// future at a suspension point.
+    #[must_use]
+    pub fn new(plan: ScenarioPlan, require_completion: bool) -> Self {
+        Self {
+            plan,
+            recorded: Cell::new(false),
+            require_completion,
+            completed: Cell::new(false),
+        }
+    }
+
+    /// Suppress the pass record; another path already recorded an outcome.
+    ///
+    /// Takes `&self` so a generated body can mark a fallible return without a
+    /// mutable binding, which an infallible body would warn on.
+    pub fn mark_recorded(&self) { self.recorded.set(true); }
+
+    /// Mark the harness body finished and return its outcome unchanged.
+    pub fn complete<T>(&self, outcome: T) -> T {
+        self.completed.set(true);
+        outcome
+    }
+}
+
+impl Drop for PassRecorder {
+    fn drop(&mut self) {
+        if self.recorded.get() || std::thread::panicking() {
+            return;
+        }
+        if self.require_completion && !self.completed.get() {
+            return;
+        }
+        let outcome = passed_outcome(&self.plan);
+        match super::outcome_publisher::publish_outcome_and_fold(&self.plan, outcome) {
+            Ok(()) => {}
+            Err(failure) => panic_with_failure(&self.plan, &failure, &NO_REPORTING),
+        }
+    }
+}
+
+/// Assemble the passing outcome for a scenario that finished its steps.
+///
+/// Every planned invocation is recorded as passed. The runner drivers build
+/// the same outcome from their own step records; the recorder only needs the
+/// outcome the pass record converts from, so this mirrors the driver's
+/// assembly without re-running any step.
+fn passed_outcome(plan: &ScenarioPlan) -> ScenarioOutcome {
+    let steps = plan
+        .steps()
+        .iter()
+        .enumerate()
+        .map(|(index, invocation)| crate::runner::StepOutcome::passed(index, invocation, None))
+        .collect();
+    crate::runner::assemble(
+        steps,
+        None,
+        crate::runner::SkipPolicy::for_plan(plan),
+        crate::runner::scenario_identity(plan),
+    )
 }
 
 /// Execute `plan` synchronously, publish its record and translate failure.
@@ -109,9 +186,9 @@ pub fn run_plan_sync(
     plan: &ScenarioPlan,
     ctx: &mut StepContext<'_>,
     failure: &FailureReporting<'_>,
-) {
+) -> bool {
     let outcome = run_scenario(plan, ScenarioScope::new(ctx));
-    finish(plan, outcome, failure);
+    finish(plan, outcome, failure)
 }
 
 /// Execute `plan` asynchronously, publish its record and translate failure.
@@ -123,9 +200,9 @@ pub async fn run_plan_async(
     plan: &ScenarioPlan,
     ctx: &mut StepContext<'_>,
     failure: &FailureReporting<'_>,
-) {
+) -> bool {
     let outcome = run_scenario_async(plan, ScenarioScope::new(ctx)).await;
-    finish(plan, outcome, failure);
+    finish(plan, outcome, failure)
 }
 
 /// Execute `plan` under a harness-selected run mode.
@@ -140,7 +217,7 @@ pub async fn run_plan_harness(
     ctx: &mut StepContext<'_>,
     mode: ScenarioRunMode,
     failure: &FailureReporting<'_>,
-) {
+) -> bool {
     match mode {
         ScenarioRunMode::Blocking => run_plan_sync(plan, ctx, failure),
         ScenarioRunMode::Awaited => run_plan_async(plan, ctx, failure).await,
@@ -168,12 +245,46 @@ impl ScenarioRunMode {
     }
 }
 
-/// Publish the outcome's record, then apply the canonical fold to the test.
-fn finish(plan: &ScenarioPlan, outcome: ScenarioOutcome, reporting: &FailureReporting<'_>) {
+/// Record a rejected `skip_unless` precondition, its bypassed steps and its
+/// record, then return or panic according to the resolved skip policy.
+///
+/// The generated precondition branch runs this before fixtures or any harness
+/// are constructed. A rejection is handed to the runner's narrow precondition
+/// bridge, converted through the production conversion and published once; a
+/// policy-forced rejection panics with the pre-migration message.
+pub fn finish_precondition(plan: &ScenarioPlan, message: Option<String>) {
+    let mut context = StepContext::default();
+    let scope = ScenarioScope::new(&mut context);
+    let outcome = crate::runner::precondition_skip(plan, scope, message);
     record_bypassed(plan, &outcome);
     match super::outcome_publisher::publish_outcome_and_fold(plan, outcome) {
         Ok(()) => {}
-        Err(failure) => panic_with_failure(plan, &failure, reporting),
+        Err(failure) => panic_with_failure(plan, &failure, &NO_REPORTING),
+    }
+}
+
+/// Record the outcome and tell the caller whether the user body may run.
+///
+/// A passing run's record is published by the [`PassRecorder`] once the test
+/// body finishes, so this publishes a record only for a skip or a failure. A
+/// skip's record is published and the caller returns without running the
+/// postlude or the body; a failure never returns because the fold panics.
+fn finish(plan: &ScenarioPlan, outcome: ScenarioOutcome, reporting: &FailureReporting<'_>) -> bool {
+    record_bypassed(plan, &outcome);
+    match outcome.status() {
+        crate::runner::ScenarioStatus::Passed => true,
+        crate::runner::ScenarioStatus::Skipped => {
+            super::outcome_publisher::publish_outcome(plan, &outcome);
+            // A permitted skip returns to the caller; a forced skip panics.
+            if let Err(failure) = outcome.into_harness_result() {
+                panic_with_failure(plan, &failure, reporting);
+            }
+            false
+        }
+        _ => match super::outcome_publisher::publish_outcome_and_fold(plan, outcome) {
+            Ok(()) => false,
+            Err(failure) => panic_with_failure(plan, &failure, reporting),
+        },
     }
 }
 
@@ -204,123 +315,4 @@ fn record_bypassed(plan: &ScenarioPlan, outcome: &ScenarioOutcome) {
             .with_scope(plan.scope()),
         steps,
     );
-}
-
-/// Panic with the pre-migration failure text or the runner's fold message.
-fn panic_with_failure(
-    plan: &ScenarioPlan,
-    failure: &ScenarioFailure,
-    reporting: &FailureReporting<'_>,
-) {
-    match failure.site() {
-        FailureSite::Step(index) => {
-            let message = failure_message(plan, failure, index, reporting);
-            panic!("{message}");
-        }
-        FailureSite::ForcedSkip(_) | FailureSite::ForcedPreconditionSkip => {
-            let detail = failure
-                .skip()
-                .and_then(ScenarioSkip::message)
-                .unwrap_or("scenario skipped")
-                .to_owned();
-            let suffix = failure.step_source().map_or_else(String::new, |source| {
-                format!("\n  at {}:{}", source.path(), source.line())
-            });
-            panic!(
-                "Scenario skipped with fail_on_skipped enabled: {detail}\n(feature: {}, scenario: {}){suffix}",
-                plan.source(),
-                plan.name(),
-            );
-        }
-        FailureSite::EmptyPlan => {
-            panic!("{}", failure);
-        }
-    }
-}
-
-/// Render a step failure as its localized error plus the context block.
-///
-/// The generated test's panic never carried the runner's
-/// `scenario failed at step {index}: ` prefix, so the rendered error is
-/// re-formatted through the shared Fluent catalogue without it. The failure
-/// context block names the failing step's own line, the owning rule, the
-/// scenario, the outline example, and the authored keyword and executed text.
-fn failure_message(
-    plan: &ScenarioPlan,
-    failure: &ScenarioFailure,
-    index: usize,
-    reporting: &FailureReporting<'_>,
-) -> String {
-    let rendered = render_or_fallback(|loader| {
-        failure.error().map_or_else(String::new, |error| {
-            let path = failure.step_source().map_or_else(
-                || plan.source().to_owned(),
-                |source| source.path().to_owned(),
-            );
-            error.format_with_loader_at(loader, Some(&path))
-        })
-    });
-    let context = reporting.context(plan, index);
-    format!("{rendered}{context}")
-}
-
-impl FailureReporting<'_> {
-    /// Build the localized failure-context block for a step failure at `index`.
-    ///
-    /// Lines are appended only on the failure path, so a passing run never
-    /// renders the catalogue block.
-    fn context(&self, plan: &ScenarioPlan, index: usize) -> String {
-        let mut context = String::new();
-        let line = plan
-            .steps()
-            .get(index)
-            .and_then(|invocation| invocation.source().map(SourceLocation::line));
-        if let Some(line) = line {
-            let location = format!("{}:{line}", plan.source());
-            push_line(
-                &mut context,
-                "failure-context-at",
-                &[("location", location)],
-            );
-        }
-        if let Some(rule) = self.rule_name {
-            push_line(
-                &mut context,
-                "failure-context-rule",
-                &[("rule", rule.to_owned())],
-            );
-        }
-        push_line(
-            &mut context,
-            "failure-context-scenario",
-            &[("scenario", plan.name().to_owned())],
-        );
-        if let Some(pairs) = self.example_pairs {
-            push_line(
-                &mut context,
-                "failure-context-example",
-                &[("example", pairs.to_owned())],
-            );
-        }
-        let (keyword, step) = self.step_sources.get(index).copied().unwrap_or(("", ""));
-        push_line(
-            &mut context,
-            "failure-context-step",
-            &[("keyword", keyword.to_owned()), ("step", step.to_owned())],
-        );
-        context
-    }
-}
-
-/// Append one localized line, prefixed by the two-space continuation indent.
-fn push_line(context: &mut String, id: &str, args: &[(&str, String)]) {
-    let line = render_or_fallback(|loader| {
-        message_with_loader(loader, id, |fluent| {
-            for (key, value) in args {
-                fluent.set((*key).to_owned(), value.clone());
-            }
-        })
-    });
-    context.push_str("\n  ");
-    context.push_str(&line);
 }

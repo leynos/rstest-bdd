@@ -168,8 +168,11 @@ retained for this item; the survey below sets initial budgets.
   cleanly with the pinned rustfmt). The bridge currently exposes
   `FailureReporting`, `run_plan_sync`, `run_plan_async`, `run_plan_harness`
   and `ScenarioRunMode` over #1143's `macro_plan`.
-- [ ] `EP-M2` Macro lowerings switched to the bridge; the generated executor,
-  skip handler and report guard are deleted.
+- [ ] `EP-M2` Lowered plans are built once from static declarations
+  (`macro_plan`), every scenario shape calls the runner through
+  `run_plan_sync`/`run_plan_async`/`run_plan_harness`, and the generated
+  executor, skip handler and report guard are replaced by `PassRecorder` and
+  `FailureReporting`. Started 2026-12-31 03:10Z (design below).
 - [ ] `EP-M3` Differential fixtures, independent oracle, property tests and
   mutation evidence.
 - [ ] `EP-M4` Verus proof of the production outcome fold with negative controls
@@ -267,6 +270,44 @@ retained for this item; the survey below sets initial budgets.
   not on `main`, because the bridge consumes the promoted conversion,
   precondition skip bridge and `macro_plan` that #1143 introduces. Date:
   2026-12-31, implementing agent.
+- D12. Decision (`EP-M2` shape): the macro emits static data only. Regular
+  scenarios keep `const __RSTEST_BDD_STEPS: &[(StepKeyword, &str, Option<&str>,
+  Option<&[&[&str]]>)]` and `const __RSTEST_BDD_STEP_LINES`; outlines keep the
+  per-row const arrays plus `const __RSTEST_BDD_ALL_STEP_SOURCES`. Generated
+  code binds `__rstest_bdd_scenario_name`, `__rstest_bdd_allow_skipped` and
+  the selected case's tags, evaluates `skip_unless` before the fixture
+  prelude, builds `macro_plan` once, and calls the bridge. The guard becomes a
+  runtime `PassRecorder` (`__macro_support`) that publishes the pass record on
+  drop when `!recorded && !panicking` and, for harness bodies, only after
+  `complete`. The generated executor wrappers, `for` loop, skip extractor,
+  skip handler, deferred failure handler and `__rstest_bdd_failure_context`
+  are deleted; failure context is rendered by the bridge from
+  `FailureReporting`. Rationale: one plan per run, one runner call per shape,
+  no decision `if`/`match` in generated code. Date: 2026-12-31, implementing
+  agent.
+- D13. Decision: the failure-context step line keeps the authored keyword
+  (`And`, `*`) because `ProcessedStepTokens.step_sources` already carries the
+  authored keyword; the plan's `StepInvocation.keyword` carries the resolved
+  primary keyword the runner looks up (D2). The `failure-context-step` pair
+  renders the substituted executed text, matching the pre-migration context.
+  Date: 2026-12-31, implementing agent.
+- D14. Decision: a `skip_unless` rejection is routed through
+  `finish_precondition` unchanged (precondition behaviour, record and forced
+  panic preserved); bypassed-step recording for precondition skips is added in
+  the bridge beside the step-skip bypass recording so the policy matrix's
+  expectation holds. Date: 2026-12-31, implementing agent.
+- D15. Decision: the report guard no longer records a pass from a `Drop` in
+  which `std::thread::panicking()` is true, and a fallible scenario body that
+  returns `Err` marks the recorder before propagating. `PassRecorder::complete`
+  is the harness completion boundary. Rationale: preserves the migration's
+  pass-recording contract with the runtime that owns the non-panicking pass
+  rule. Date: 2026-12-31, implementing agent.
+- D16. Decision: #1143 has a local checkpoint `d7ea825aa` (route generated
+  scenario reporting through the stopgap bridge, refresh snapshots) that is
+  not yet pushed here; #1144's cutover retires the stopgap `MacroStepBridge`,
+  `scenario_plan` and `RecordIdentity`, so #1144 does not depend on that
+  checkpoint. The only #1143 behaviour carried is the step-mismatch guard in
+  `record_from`. Date: 2026-12-31, implementing agent.
 
 ## Outcomes & retrospective
 

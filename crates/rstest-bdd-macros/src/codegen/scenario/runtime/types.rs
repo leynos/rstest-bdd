@@ -184,26 +184,24 @@ pub(crate) struct ScenarioLiteralsInput<'a> {
 #[derive(Debug)]
 /// Internal data used by the macros implementation.
 pub(crate) struct CodeComponents {
-    /// Stores the internal `step_executor` value.
-    pub(super) step_executor: TokenStream2,
-    /// Stores the internal `skip_extractor` value.
-    pub(super) skip_extractor: TokenStream2,
-    /// Stores the internal `scenario_guard` value.
-    pub(super) scenario_guard: TokenStream2,
-    /// Step declarations the guard and loop share (`__rstest_bdd_steps` etc.).
-    pub(super) step_declarations: TokenStream2,
-    /// Stores the internal `step_executor_loop` value.
-    pub(super) step_executor_loop: TokenStream2,
-    /// Stores the internal `skip_handler` value.
-    pub(super) skip_handler: TokenStream2,
-    /// Precondition binding evaluated before the fixture prelude or adapter.
-    pub(super) skip_precondition: TokenStream2,
+    /// Step-scope, static step data, and authored source declarations.
+    pub(super) declarations: TokenStream2,
+    /// Binds the selected row's step slice and authored step sources.
+    pub(super) row_binding: TokenStream2,
+    /// Per-case failure-context declarations (outline example pairs).
+    pub(super) reporting_declarations: TokenStream2,
+    /// Builds the `FailureReporting` value for the selected case.
+    pub(super) reporting_binding: TokenStream2,
+    /// Builds the lowered plan from the static declarations.
+    pub(super) plan_binding: TokenStream2,
+    /// Calls the runner for the scenario's execution shape.
+    pub(super) run_call: TokenStream2,
+    /// Precondition predicate binding, when configured.
+    pub(super) precondition_binding: TokenStream2,
+    /// Precondition rejection branch, when configured.
+    pub(super) precondition_prelude: TokenStream2,
     /// Return shape expected from the scenario body.
     pub(super) return_kind: crate::codegen::scenario::ScenarioReturnKind,
-    /// Steps declared outside the fixture prelude for precondition diagnostics.
-    pub(super) precondition_steps: TokenStream2,
-    /// Deferred failure publication and panic after the step loop.
-    pub(super) failure_handler: TokenStream2,
 }
 
 /// Compile-time token inputs shared by plain and harness-delegated assembly.

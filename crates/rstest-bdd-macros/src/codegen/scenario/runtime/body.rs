@@ -32,11 +32,13 @@ impl BlockPlacement {
 
 /// Wraps the scenario function's block for its placement and return kind.
 ///
-/// A fallible block is evaluated so that an `Err` marks the scenario as
-/// recorded before it propagates. A block placed in a harness-driven body is
-/// always evaluated inside a synchronous closure: the scenario function was
-/// declared without `async`, and the closure keeps `.await` rejected there
-/// even though the surrounding generated body is asynchronous.
+/// A fallible block is evaluated so that an `Err` marks the pass recorder as
+/// recorded before it propagates, and so the recorder cannot publish a pass
+/// for a scenario body that returned an error. A block placed in a
+/// harness-driven body is always evaluated inside a synchronous closure: the
+/// scenario function was declared without `async`, and the closure keeps
+/// `.await` rejected there even though the surrounding generated body is
+/// asynchronous.
 pub(super) fn wrap_scenario_block(
     block: &syn::Block,
     return_kind: ScenarioReturnKind,
@@ -58,7 +60,7 @@ pub(super) fn wrap_scenario_block(
         match #outcome {
             Ok(()) => Ok(()),
             Err(__rstest_bdd_err) => {
-                __rstest_bdd_scenario_guard.mark_recorded();
+                __rstest_bdd_pass_recorder.mark_recorded();
                 Err(__rstest_bdd_err)
             }
         }
@@ -138,7 +140,7 @@ mod tests {
             "expected the block to start with `{expected_prefix}`, got: {tokens}"
         );
         assert!(
-            tokens.contains("__rstest_bdd_scenario_guard . mark_recorded ()"),
+            tokens.contains("__rstest_bdd_pass_recorder . mark_recorded ()"),
             "an error must mark the scenario as recorded before it propagates: {tokens}"
         );
     }

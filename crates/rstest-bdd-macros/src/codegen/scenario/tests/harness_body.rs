@@ -117,21 +117,20 @@ fn harness_scenario_hands_over_an_async_body(#[case] shape: Shape) {
         "{shape:?}: the body must accept the run mode from the harness API crate: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_process_harness_step (__rstest_bdd_run_mode ,"),
-        "{shape:?}: every step must be dispatched with the harness's run mode: {output}"
+        output.contains("run_plan_harness ("),
+        "{shape:?}: the runner must be selected from the harness's run mode: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_name ,) . await"),
-        "{shape:?}: the step call must be awaited so an async step can suspend: {output}"
+        output.contains("ScenarioRunMode :: from_is_async (__rstest_bdd_run_mode . is_async () ,)"),
+        "{shape:?}: the bridge must receive the run mode the harness reports: {output}"
+    );
+    assert!(
+        output.contains("run_plan_harness") && output.contains(". await"),
+        "{shape:?}: the harness runner call must be awaited so an async step can suspend: {output}"
     );
     assert!(
         !output.contains("fn __rstest_bdd_execute_single_step"),
-        concat!(
-            "{shape:?}: the direct synchronous executor must not be emitted beside the ",
-            "harness one: {output}",
-        ),
-        shape = shape,
-        output = output,
+        "{shape:?}: no generated step executor may be emitted beside the harness call: {output}",
     );
 }
 
@@ -143,13 +142,12 @@ fn harness_scenario_records_a_pass_only_after_the_body_completes(#[case] shape: 
     let output = render(shape, Some(&harness));
 
     assert!(
-        output.contains(
-            "if self . completed && ! self . recorded && ! std :: thread :: panicking ()"
-        ),
-        "{shape:?}: dropping the guard at a suspension point must not record a pass: {output}"
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , true ,)"),
+        "{shape:?}: a harness body must require completion before recording a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_guard . complete ("),
+        output.contains("__rstest_bdd_pass_recorder . complete (")
+            && !output.contains("let __rstest_bdd_scenario_outcome"),
         "{shape:?}: completion must be the last thing the body reports: {output}"
     );
 }
@@ -163,14 +161,13 @@ fn an_awaited_scenario_without_a_harness_records_a_pass_only_after_completion(
     let output = render_with(shape, None, RuntimeMode::TokioCurrentThread);
 
     assert!(
-        output.contains(
-            "if self . completed && ! self . recorded && ! std :: thread :: panicking ()"
-        ),
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , true ,)"),
         "{shape:?}: dropping an awaited scenario at a suspension point must not record a pass: {output}"
     );
     assert!(
-        output.contains("__rstest_bdd_scenario_guard . complete ("),
-        "{shape:?}: the awaited body must report completion before the guard can drop: {output}"
+        output.contains("__rstest_bdd_pass_recorder . complete (")
+            && !output.contains("let __rstest_bdd_scenario_outcome"),
+        "{shape:?}: the awaited body must report completion before the recorder can drop: {output}"
     );
     assert!(
         !output.contains("ScenarioRunner"),
@@ -185,8 +182,8 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
     let output = render(shape, None);
 
     assert!(
-        output.contains("fn __rstest_bdd_execute_single_step"),
-        "{shape:?}: a synchronous scenario should call the synchronous executor: {output}"
+        output.contains("run_plan_sync ("),
+        "{shape:?}: a synchronous scenario should call the synchronous bridge: {output}"
     );
     assert!(
         !output.contains("__rstest_bdd_run_mode"),
@@ -197,7 +194,7 @@ fn scenario_without_a_harness_keeps_the_direct_executor(#[case] shape: Shape) {
         "{shape:?}: no runner should be built without a harness: {output}"
     );
     assert!(
-        output.contains("if ! self . recorded && ! std :: thread :: panicking ()"),
+        output.contains("PassRecorder :: new (__rstest_bdd_plan , false ,)"),
         "{shape:?}: a test function that cannot be abandoned records its pass on drop: {output}"
     );
 }

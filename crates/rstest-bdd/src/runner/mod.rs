@@ -39,7 +39,7 @@ mod source;
 mod tests;
 
 pub(crate) mod scope;
-pub(crate) use engine::{SkipPolicy, Terminal, absorb, assemble, step_outcome};
+pub(crate) use engine::{SkipPolicy, assemble};
 pub(crate) use outcome::ScenarioOutcomeParts;
 #[cfg(test)]
 pub(crate) use outcome::test_invocation;

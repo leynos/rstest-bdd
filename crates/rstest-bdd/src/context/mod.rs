@@ -34,6 +34,7 @@ mod runner_bridge;
 pub mod __macro_support;
 mod error;
 mod extractors;
+mod failure_context;
 mod guards;
 mod harness;
 mod insert_outcome;
