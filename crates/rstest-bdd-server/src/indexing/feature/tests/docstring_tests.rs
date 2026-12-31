@@ -1,7 +1,7 @@
 //! Tests for server DocString span location through the shared locator.
 //!
 //! These pin the block coverage the language server reports and the
-//! independence of adjacent steps' DocStrings, so a span cannot reach a later
+//! independence of adjacent steps' blocks, so a span cannot reach a later
 //! step's closing fence.
 
 use rstest::rstest;

@@ -29,6 +29,7 @@ VERSION_FILE = REPO_ROOT / "tools/verus/VERSION"
 SUMS_FILE = REPO_ROOT / "tools/verus/SHA256SUMS"
 WORKFLOW = REPO_ROOT / ".github/workflows/proofs.yml"
 PROOF_ROOT = "verus/harness_borrow/main.rs"
+DOCSTRING_PROOF_ROOT = "verus/docstring_location/main.rs"
 
 
 # Make hands recipe words to its recipe shell, which on MinGW/MSYS is a POSIX
@@ -56,6 +57,8 @@ EXPECTED_VERUS_ARGUMENTS: list[tuple[str, ...]] = [
         "pinned",
         "--proof-file",
         PROOF_ROOT,
+        "--proof-file",
+        DOCSTRING_PROOF_ROOT,
     )
 ]
 
@@ -76,7 +79,7 @@ run_mode=0
 for argument in "$@"; do
     if [ "$previous" = "--proof-file" ]; then
         case "$argument" in
-            *main.rs) run_mode=0 ;;
+            *main.rs) ;;
             *) run_mode=1 ;;
         esac
     fi
@@ -243,13 +246,13 @@ def test_verus_negative_fails_when_a_control_verifies(tmp_path: Path) -> None:
     """A control that passes verification fails the target."""
     fake = write_executable(
         tmp_path / "prover-tools-ok",
-        FAKE.replace("*main.rs) run_mode=0 ;;", "*main.rs) run_mode=0 ;;"),
+        FAKE,
     )
     # Rewrite every proof-file branch to succeed, simulating a missed fault.
     fake.write_text(
         FAKE.replace(
-            "            *main.rs) run_mode=0 ;;\n            *) run_mode=1 ;;",
-            "            *) run_mode=0 ;;",
+            "            *main.rs) ;;\n            *) run_mode=1 ;;",
+            "            *) ;;",
         ),
         encoding="utf-8",
     )

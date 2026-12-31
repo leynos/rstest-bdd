@@ -2,7 +2,7 @@
 //! language server.
 //!
 //! `gherkin` 0.16 exposes the dedented text of a DocString but no byte span
-//! for it. Both the procedural macros (which normalise a media-type annotation
+//! for it. Both the procedural macros (which normalize a media-type annotation
 //! away before parsing) and the language server (which highlights the block)
 //! must locate the opening fence, body, closing fence and annotation in the
 //! original source. This module owns those decisions once, as pure functions
@@ -24,12 +24,15 @@ use std::ops::Range;
 
 mod ast;
 mod fence;
+mod kernel;
 mod locate;
 mod scan;
+mod splice;
 
 pub use ast::{StepSearch, step_search, step_search_in_sequence, step_searches};
 pub use fence::Fence;
 pub use locate::locate;
+pub use splice::splice_removals;
 
 /// Why an AST-confirmed DocString could not be located in its range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,12 +106,12 @@ pub struct LocatedDocString {
     /// The opening suffix: text between the opener and the end of its line,
     /// excluding the line ending.
     pub suffix: Range<usize>,
-    /// The annotation text inside the suffix when one is recognised.
+    /// The annotation text inside the suffix when one is recognized.
     pub annotation: Option<Range<usize>>,
 }
 
 impl LocatedDocString {
-    /// The annotation text, when one is recognised.
+    /// The annotation text, when one is recognized.
     ///
     /// # Examples
     ///
@@ -135,11 +138,11 @@ impl LocatedDocString {
     }
 
     /// The exact byte range removed to make the DocString bare, when an
-    /// annotation is recognised.
+    /// annotation is recognized.
     #[must_use]
     pub const fn deletion(&self) -> Option<&Range<usize>> { self.annotation.as_ref() }
 
-    /// Produce a copy of `source` with the recognised annotation removed.
+    /// Produce a copy of `source` with the recognized annotation removed.
     ///
     /// Returns `None` when there is no annotation to remove. Every byte
     /// outside the deletion range is copied unchanged, so the indentation,
@@ -182,5 +185,7 @@ impl LocatedDocString {
     }
 }
 
+#[cfg(test)]
+mod props;
 #[cfg(test)]
 mod tests;

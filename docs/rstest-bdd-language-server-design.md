@@ -913,8 +913,17 @@ expose spans for DocString blocks or per-cell Examples table header cell
 offsets, so the server derives those byte offsets by scanning the raw feature
 text:
 
-- DocString: locate the opening fence line (triple quotes or triple
-  backticks), then capture the block through the closing fence line.
+- DocString: the block is located by the shared
+  `rstest_bdd_patterns::docstring::locate` utility within the owning step's
+  AST-derived search range (`step_search_in_sequence`), in original-source byte
+  coordinates. The reported `IndexedDocstring.span` covers the opening fence
+  line through the closing fence line's fence, excluding the closing line
+  ending. The indexed value remains the `gherkin`-parsed value (for `"""json`
+  it starts with the annotation line). A source/AST mismatch or a missing
+  closing fence in the step's range yields
+  `FeatureIndexError::DocstringSpanNotFound`. Spans are converted to UTF-16
+  protocol ranges through the cached `LineIndex` built from the same source
+  snapshot; a reported range never covers a synthetic trailing newline.
 - Examples table header cells: the server parses the first table-row line
   inside the Examples block and computes spans for each header cell from the
   text between pipe separators.

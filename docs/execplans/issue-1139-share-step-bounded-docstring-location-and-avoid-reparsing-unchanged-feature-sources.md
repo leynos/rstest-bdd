@@ -13,8 +13,9 @@ Branch:
 Issue: <https://github.com/leynos/rstest-bdd/issues/1139>
 
 Roadmap item: none checked. The work delivers the reusable source-location
-portion of [15.1.3](https://github.com/leynos/rstest-bdd/blob/main/docs/roadmap.md)
-for [`#1017`](https://github.com/leynos/rstest-bdd/issues/1017) and hands the
+portion of
+[15.1.3](https://github.com/leynos/rstest-bdd/blob/main/docs/roadmap.md) for
+[`#1017`](https://github.com/leynos/rstest-bdd/issues/1017) and hands the
 remaining attributed-binding work to it; neither 15.1.3 nor 15.3.1 is marked
 complete here.
 
@@ -22,14 +23,13 @@ complete here.
 
 Feature DocStrings are currently located by two independent, unbounded
 scanners. The procedural macros parse the feature source once to strip media
-type annotations for `gherkin` 0.16, reconstruct the source, and then parse
-it a second time even when nothing changed
+type annotations for `gherkin` 0.16, reconstruct the source, and then parse it
+a second time even when nothing changed
 (`crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`,
 `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`). The language server's
-span scanner
-(`crates/rstest-bdd-server/src/indexing/feature/docstring.rs`) starts after
-the step and keeps scanning past the owning step, scenario or rule until it
-finds a closing fence, so a later step's fence can be captured.
+span scanner (`crates/rstest-bdd-server/src/indexing/feature/docstring.rs`)
+starts after the step and keeps scanning past the owning step, scenario or rule
+until it finds a closing fence, so a later step's fence can be captured.
 
 After this change:
 
@@ -42,11 +42,11 @@ After this change:
 - editor spans stay byte offsets into the original source snapshot and are
   converted to UTF-16 protocol ranges by the existing cached line index.
 
-A developer can observe the behaviour by parsing an annotated DocString
-through the loader in a test with a counting parser seam: ordinary features
-parse once, annotated features rewrite only the chosen annotation and parse
-once more. A negative case whose only closing fence belongs to a later step
-is rejected rather than spanned across steps.
+A developer can observe the behaviour by parsing an annotated DocString through
+the loader in a test with a counting parser seam: ordinary features parse once,
+annotated features rewrite only the chosen annotation and parse once more. A
+negative case whose only closing fence belongs to a later step is rejected
+rather than spanned across steps.
 
 ## Evidence baseline (at 1bf8d5eab)
 
@@ -56,13 +56,13 @@ is rejected rather than spanned across steps.
   `Rule` and `Feature` expose `span` and `position`. `Table` exposes `span`.
   `Feature::parse` accepts source with or without a final newline.
 - `gherkin` 0.16's `docstring` rule accepts triple quotes or triple
-  backticks, with the rest of the opening line as text, and closes only on
-  the same delimiter with `nl_eof()`; `textwrap::dedent` is applied to the
-  enclosed slice.
+  backticks, with the rest of the opening line as text, and closes only on the
+  same delimiter with `nl_eof()`; `textwrap::dedent` is applied to the enclosed
+  slice.
 - Macro owner today:
   `crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`
-  (`strip_media_type_from_source`, private to `parsing::feature`), called
-  only by `parse_and_load_feature` in
+  (`strip_media_type_from_source`, private to `parsing::feature`), called only
+  by `parse_and_load_feature` in
   `crates/rstest-bdd-macros/src/parsing/feature/mod.rs`.
 - Server owner today:
   `crates/rstest-bdd-server/src/indexing/feature/docstring.rs`
@@ -81,9 +81,9 @@ is rejected rather than spanned across steps.
   en-GB-oxendict spelling, descriptive assertion messages, no new production
   dependency, Rust floor 1.88.
 - Follow ADR-0032: the pure source utility lives in
-  `rstest_bdd_patterns::docstring`; AST traversal, I/O and protocol
-  conversion stay in adapters. Public attributed bindings, handler
-  signatures and caller-owned decoding remain out of scope under `#1017`.
+  `rstest_bdd_patterns::docstring`; AST traversal, I/O and protocol conversion
+  stay in adapters. Public attributed bindings, handler signatures and
+  caller-owned decoding remain out of scope under `#1017`.
 - Preserve the delimiter families (`"""` and ```` ``` ````), comment and
   blank lines before the opener, same-line content (`"""json"""` is body),
   whitespace-only body lines, CRLF, bare-body dedent and annotation handling
@@ -100,9 +100,9 @@ is rejected rather than spanned across steps.
   and the gate returns status 2, record the failure and its cause rather than
   editing the pin or the published baseline.
 - If the pinned Verus release cannot be run offline in this environment, add
-  the proof root and its negative controls, record the local obstacle with
-  its exact error, and rely on the `Proofs` workflow as compensating evidence
-  with a follow-up note in the ExecPlan.
+  the proof root and its negative controls, record the local obstacle with its
+  exact error, and rely on the `Proofs` workflow as compensating evidence with
+  a follow-up note in the ExecPlan.
 - If the `400`-line limit forces a split that cannot be done along a cohesion
   boundary, stop and record the function that refuses to split.
 
@@ -114,20 +114,18 @@ is rejected rather than spanned across steps.
   adapters call the same functions.
 - **AST ownership gaps.** `gherkin` gives no DocString span, so a scan could
   stray into a sibling. Mitigation: derive the scan end from the next AST
-  element in the same step sequence, the enclosing scenario/rule/feature
-  span, the attached table, or end of input; a missing closer inside those
-  bounds is an error, never a wider search.
+  element in the same step sequence, the enclosing scenario/rule/feature span,
+  the attached table, or end of input; a missing closer inside those bounds is
+  an error, never a wider search.
 - **Rewrite coordinates.** Rewritten sources have different byte offsets;
-  spans must always be reported against the original snapshot. Mitigation:
-  the rewrite leaves the opener's prefix intact and removes only the
-  annotation bytes; the server never reports offsets into a rewritten
-  buffer, and the loader reports DocString locations only from the original
-  snapshot.
+  spans must always be reported against the original snapshot. Mitigation: the
+  rewrite leaves the opener's prefix intact and removes only the annotation
+  bytes; the server never reports offsets into a rewritten buffer, and the
+  loader reports DocString locations only from the original snapshot.
 - **Indentation semantics.** `gherkin` 0.16 uses `textwrap::dedent`, which
-  compares whitespace byte prefixes (mixing tabs and spaces can remove a
-  prefix that is not a character prefix). Mitigation: production logic
-  mirrors `textwrap` 0.16's byte logic exactly and is tested against the
-  real parser.
+  compares whitespace byte prefixes (mixing tabs and spaces can remove a prefix
+  that is not a character prefix). Mitigation: production logic mirrors
+  `textwrap` 0.16's byte logic exactly and is tested against the real parser.
 
 ## Milestones
 
@@ -140,24 +138,24 @@ Add `pub mod docstring` to `rstest-bdd-patterns` with:
 - fence recognition (`Fence::from_line_start`), closing-line test,
   annotation grammar (`Annotation::from_opener_suffix`), and a bounded scan
   `locate(source, search: Range<usize>) -> Result<Option<LocatedDocString>,
-  DocStringScanError>` that returns opener/body/closing/content/annotation
-  ranges and indentation;
+  DocStringScanError>`
+  that returns opener/body/closing/content/annotation ranges and indentation;
 - `rewrite_annotation(source, location) -> Option<RewrittenSource>` that
   removes only verified annotation bytes and never touches other bytes;
 - `dedent(text)` matching `textwrap` 0.16 exactly.
 
 Acceptance: `cargo test -p rstest-bdd-patterns` passes; `make public-api`
-reports the new module and the recording in `tools/public-api/rstest-bdd-patterns.api`
-is updated with `make update-public-api` (or the exact obstacle is recorded).
+reports the new module and the recording in
+`tools/public-api/rstest-bdd-patterns.api` is updated with
+`make update-public-api` (or the exact obstacle is recorded).
 
 ### M2: macro normalization and loader parse-once
 
 Move the macro's DocString module onto the shared utility, derive step bounds
 from the AST (`step.span.end` to the next step in the same sequence, the
-enclosing container span, the attached table start, or input end), rewrite
-only annotated openers, return the first parse when unchanged, cache the
-source snapshot with the AST, and add a parser-call counter seam used by
-tests.
+enclosing container span, the attached table start, or input end), rewrite only
+annotated openers, return the first parse when unchanged, cache the source
+snapshot with the AST, and add a parser-call counter seam used by tests.
 
 Acceptance: macro unit tests, `docstring_media_type` behavioural test and
 trybuild fixture pass; a test proves one parse for ordinary and annotated
@@ -165,11 +163,10 @@ features and proves cross-step closer recovery fails.
 
 ### M3: language-server bounded spans and protocol ranges
 
-Replace the server's unbounded scanner with the shared utility and
-AST-derived bounds; keep spans as byte offsets into the original source
-snapshot; convert DocString spans to LSP ranges through the cached line index
-and add tests for UTF-16 and CRLF positions. Keep the shared snapshot as the
-basis for cache hits.
+Replace the server's unbounded scanner with the shared utility and AST-derived
+bounds; keep spans as byte offsets into the original source snapshot; convert
+DocString spans to LSP ranges through the cached line index and add tests for
+UTF-16 and CRLF positions. Keep the shared snapshot as the basis for cache hits.
 
 Acceptance: `cargo test -p rstest-bdd-server` passes.
 
@@ -187,8 +184,8 @@ Acceptance: `cargo test -p rstest-bdd-server` passes.
 - Update design, developers' guide, language-server design, users' guide,
   CHANGELOG and roadmap handoff notes; link results under `#1134`.
 
-Acceptance: all local gates pass, proof and mutation evidence is recorded
-with exact commands, and the draft PR is pushed.
+Acceptance: all local gates pass, proof and mutation evidence is recorded with
+exact commands, and the draft PR is pushed.
 
 ## Progress
 
@@ -199,7 +196,8 @@ with exact commands, and the draft PR is pushed.
       `mod.rs`, `fence.rs`, `scan.rs` and `locate.rs`; 22 unit tests pass
       (`cargo test -p rstest-bdd-patterns --lib docstring`, 2026-12-31).
       Public-API recording update pending.
-- [x] M2 macro loader: shared AST-derived `step_searches`/`step_search_in_sequence`
+- [x] M2 macro loader: shared AST-derived
+      `step_searches`/`step_search_in_sequence`
       in `rstest_bdd_patterns::docstring::ast`; macro `docstring.rs` now only
       splices deletion ranges from `locate`; `parse_and_load_feature` parses
       the original source once, rewrites/reparses only when an annotation is
@@ -207,12 +205,42 @@ with exact commands, and the draft PR is pushed.
       with a thread-local parser-call seam. 72 macro feature tests pass
       including parse-count (1 ordinary, 2 annotated, 0 cache hit) and
       cross-step refusal.
-- [x] M3 server indexing: `find_docstring_span` removed; `index_steps_for_container`
+- [x] M3 server indexing: `find_docstring_span` removed;
+      `index_steps_for_container`
       uses `step_search_in_sequence` + `locate`; `LineContent` inlined into
       `table.rs`; block span keeps the existing closing-line-body coverage.
       25 feature-indexing + 8 docstring diagnostic tests pass including
       UTF-16 range `(3,0,5,9)`.
-- [ ] M4 properties, proofs, mutation, docs, PR.
+- [x] M4 proofs: pure kernel
+      `crates/rstest-bdd-patterns/src/docstring/kernel.rs`
+      (`clamp_to`, `range_bounds`, `ranges_disjoint`, `spliced_len`) imports
+      into `verus/docstring_location/main.rs` by `#[path]`; `spec.rs` holds
+      the contracts and `witnesses.rs` the non-vacuity lemmas. `make verus`
+      reports 43 verified (harness root) and 15 verified (DocString root),
+      0 errors; `make verus-negative` rejects and locates N0-N3
+      (`n0_probe.rs:14-15`, `n1_kernel.rs:95`, `n2_kernel.rs:163`,
+      `n3_kernel.rs:54`); `make verus-trust-audit` audits 12 roots with
+      0 trusted items. `scripts/check_docstring_kernel_bridge.py` (registered
+      in `make lint`, 11 tests) pins the proof-root import and the exact
+      `verus_spec` bodies. The local run satisfies `--z3 pinned` through a
+      symlink of the sandbox Z3 4.16.0 binary into the git-ignored
+      `.cache/z3/4.16.0/z3`; CI installs it with the pinned action.
+- [x] M4 properties: `rstest-bdd-patterns/src/docstring/props.rs` covers both
+      fence families, legacy annotations and padding, blank/comment prefixes,
+      CRLF and LF, non-ASCII text, adjacent steps, missing closers, feature
+      and Rule backgrounds and scenarios, annotated/bare equality through the
+      real Gherkin parser, and rewrite byte preservation outside the chosen
+      annotation (`cargo test -p rstest-bdd-patterns --lib docstring`, 33
+      tests pass, 2026-12-31). `rstest-bdd-server/.../docstring_protocol.rs`
+      checks the protocol range against the original snapshot for CRLF and
+      non-ASCII prefixes (server indexing tests, 26 pass).
+- [x] M4 benchmark: `annotated_and_ordinary_features_parse_at_comparable_cost`
+      in the macro docstring tests mirrors the loader (ordinary: one parse;
+      annotated: parse, rewrite, re-parse) and printed 200 ordinary loads in
+      10,444 us against 200 annotated loads in 19,778 us on this host, with
+      the parse counts in `an_unchanged_source_is_parsed_once` and
+      `an_annotated_source_is_parsed_twice_and_cached` (1/2/0).
+- [ ] M4 mutation evidence (cargo-mutants running), docs publication and PR.
 
 ## Surprises & discoveries
 
@@ -223,29 +251,29 @@ with exact commands, and the draft PR is pushed.
 - `gherkin` 0.16's `Step::span` ends at the step directive line (excluding
   its line ending) and excludes any DocString or table; the AST has no
   DocString span.
-- `gherkin` 0.16 accepts a Table alongside a DocString (`d:docstring()?
-  t:table()?`) and permits comments/blank lines between the step line and
-  the opener.
+- `gherkin` 0.16 accepts a Table alongside a DocString
+  (`d:docstring()? t:table()?`) and permits comments/blank lines between the
+  step line and the opener.
 - `Scenario::span` is produced after `description()?`, `steps()?` and
-  `examples()*`; it stops at the last step directive, so a scenario's
-  DocString lies *after* `scenario.span.end`. The only AST-derived outer
-  bound for a scenario's last step is therefore the next step anywhere in
-  the feature or the source length. `Background::span` does include its
-  last step's DocString (verified in the gherkin parser rule), so the next
-  scenario/rule/background start bounds backgrounds.
+  `examples()*`; it stops at the last step directive, so a scenario's DocString
+  lies *after* `scenario.span.end`. The only AST-derived outer bound for a
+  scenario's last step is therefore the next step anywhere in the feature or
+  the source length. `Background::span` does include its last step's DocString
+  (verified in the gherkin parser rule), so the next scenario/rule/background
+  start bounds backgrounds.
 - The pinned `gherkin` parser's `nl_eof() _` tail can consume the next
   line's indentation, so a container span may end a few whitespace bytes past
   the next element's line start. It never reaches the next element's keyword,
   and whitespace alone cannot open a DocString.
 - The server's indexed `IndexedDocstring.value` for `"""json` is
-  `"json\n      body\n"`: `gherkin` dedents with the annotation at column
-  zero, so the body keeps its indentation. The contract keeps that value.
+  `"json\n      body\n"`: `gherkin` dedents with the annotation at column zero,
+  so the body keeps its indentation. The contract keeps that value.
 - `rstest_bdd_patterns::docstring::locate` now resumes at the first line start
   after an interior `search.start` (guided by the preceding byte), so callers
   may pass `step.span.end` directly.
 - Previously `locate` started scanning at the first
-  non-blank, non-comment line inside the supplied range. The range handed to
-  it may therefore start at `step.span.end` (inside the directive line); the
+  non-blank, non-comment line inside the supplied range. The range handed to it
+  may therefore start at `step.span.end` (inside the directive line); the
   window's first line is then a non-trivia statement and `locate` rejects it
   with `UnexpectedStatement`. Callers derive the range start by moving from
   `step.span.end` to the next line (the tail of the directive line has only
@@ -255,11 +283,11 @@ with exact commands, and the draft PR is pushed.
 
 - D1: Keep the rewrite semantics of `#1041` (annotation grammar: optional
   ASCII whitespace, one token `[A-Za-z0-9][A-Za-z0-9.+_-/]*`, optional
-  whitespace, optional `;` parameters; multiline openers only). This keeps
-  the documented "everything after the first `;` is removed" contract.
+  whitespace, optional `;` parameters; multiline openers only). This keeps the
+  documented "everything after the first `;` is removed" contract.
 - D2: Step search bounds start after the step's line ending (or at the end
-  of `step.span`) and end at the first of: the attached table's start, the
-  next step's `span.start` in the same step sequence, the enclosing
+  of `step.span`) and end at the first of: the attached table's start, the next
+  step's `span.start` in the same step sequence, the enclosing
   scenario/rule/feature `span.end`, or the source length.
 - D3: The loader caches `Arc<FeatureSourceEntry>` holding the read source and
   the parsed AST, shared by canonical and requested aliases, so cache hits

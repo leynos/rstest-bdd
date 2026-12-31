@@ -4392,6 +4392,12 @@ annotation itself, see
 [Stop stripping doc string media types by hand][docstring-media-types-migration]
 in the v0.8.0 migration guide.
 
+Feature files without a media-type annotation are parsed once; an annotated
+file is rewritten and parsed a second time only to remove the annotation. In
+the language server, the reported DocString range covers the opening delimiter
+line through the closing delimiter, excluding the closing line's line ending,
+and is computed from the unmodified source text.
+
 ## Limitations and roadmap
 
 The `rstest‑bdd` project is evolving. Several features described in the design

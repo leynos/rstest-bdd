@@ -2,8 +2,8 @@
 //!
 //! These pin the byte ranges the macros and the language server both rely on:
 //! opener, closer, content, block, indentation, suffix and annotation, the
-//! `#1041` annotation grammar, same-line DocStrings, and the refusal to scan
-//! outside the supplied range.
+//! legacy annotation grammar, same-line forms with the content on the opener
+//! line, and the refusal to scan outside the supplied range.
 
 use std::ops::Range;
 
@@ -75,7 +75,7 @@ fn locates_multiline_quoted_block_and_annotation() {
 #[case::parameterized("application/json; charset=utf-8")]
 #[case::padded(" json ")]
 #[case::parameter_padded(" application/json ; charset=utf-8 ")]
-fn recognises_the_documented_annotation_forms(#[case] suffix: &str) {
+fn recognizes_the_documented_annotation_forms(#[case] suffix: &str) {
     let source = format!(
         concat!(
             "Feature: f\n",
@@ -90,12 +90,12 @@ fn recognises_the_documented_annotation_forms(#[case] suffix: &str) {
     );
     let location = locate_one_step(&source);
     let Some(annotation) = location.annotation.clone() else {
-        panic!("the suffix {suffix:?} must be recognised as an annotation");
+        panic!("the suffix {suffix:?} must be recognized as an annotation");
     };
     assert_eq!(
         location.annotation_text(&source),
         Some(suffix.trim()),
-        "the annotation and its parameters are recognised without padding"
+        "the annotation and its parameters are recognized without padding"
     );
     assert_eq!(
         annotation.end - annotation.start,
@@ -137,7 +137,7 @@ fn keeps_out_of_grammar_suffixes(#[case] suffix: &str) {
     assert_eq!(
         location.rewrite(&source),
         None,
-        "nothing is rewritten when no annotation is recognised"
+        "nothing is rewritten when no annotation is recognized"
     );
 }
 
@@ -230,7 +230,8 @@ fn never_recovers_a_later_steps_closing_fence() {
         "      \"\"\"\n",
     );
     let step_start = source.find("Given a step").expect("first step");
-    let step_line_end = source[step_start..]
+    let step_line_end = slice(source, &(step_start..source.len()))
+        .expect("the step start is in bounds")
         .find('\n')
         .map(|index| step_start + index + 1)
         .expect("step line ending");
@@ -259,7 +260,8 @@ fn rejects_a_statement_before_the_docstring() {
         "      \"\"\"\n",
     );
     let step_line_end = source.find("Given a step").expect("step");
-    let step_line_end = source[step_line_end..]
+    let step_line_end = slice(source, &(step_line_end..source.len()))
+        .expect("the step line end is in bounds")
         .find('\n')
         .map(|index| step_line_end + index + 1)
         .expect("step line ending");
@@ -285,7 +287,7 @@ fn crlf_rewrite_preserves_line_endings() {
     assert_eq!(
         location.annotation_text(source),
         Some("json"),
-        "the annotation is recognised before a CRLF ending"
+        "the annotation is recognized before a CRLF ending"
     );
     let rewritten = location.rewrite(source).expect("an annotation exists");
     assert!(
@@ -302,7 +304,9 @@ fn crlf_rewrite_preserves_line_endings() {
 #[test]
 fn rejects_invalid_and_inverted_ranges() {
     let source = FEATURE;
-    let inverted = locate(source, 20..10);
+    let inverted_start = 20;
+    let inverted_end = 10;
+    let inverted = locate(source, inverted_start..inverted_end);
     assert!(
         matches!(inverted, Err(DocStringScanError::InvalidRange { .. })),
         "an inverted range is rejected: {inverted:?}"

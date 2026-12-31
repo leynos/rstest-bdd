@@ -21,3 +21,7 @@ disallowed-methods = [
     { path = "temp_env::with_vars", reason = "temp_env still mutates the process environment; inject an environment or use a subprocess" },
     { path = "temp_env::with_vars_unset", reason = "temp_env still mutates the process environment; inject an environment or use a subprocess" },
 ]
+
+# Gherkin documentation spells the block argument "DocString" and the language
+# "Gherkin"; they are proper nouns, not code identifiers.
+doc-valid-idents = ["DocString", "Gherkin", ".."]

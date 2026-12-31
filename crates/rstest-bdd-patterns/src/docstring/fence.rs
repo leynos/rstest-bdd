@@ -29,7 +29,7 @@ impl Fence {
         }
     }
 
-    /// Recognise the fence at the start of `line` after its indentation.
+    /// Recognize the fence at the start of `line` after its indentation.
     ///
     /// Returns the fence and the opening suffix: the text between the fence
     /// and the end of the line, excluding the line ending. `None` when the

@@ -4131,9 +4131,23 @@ usually sits at column zero, its dedent removes little or nothing (padding
 before the token changes the common prefix), so steps receive the annotation
 followed by the body with much of its source indentation.
 
-Rstest-bdd therefore normalizes the feature source before parsing:
+Rstest-bdd therefore normalizes the feature source before parsing. The shared
+`rstest_bdd_patterns::docstring` utility owns the source decision both adapters
+use: `locate(source, search)` accepts a half-open byte range derived from the
+parsed AST for the owning step and returns the fence family, opener/closer
+token ranges, raw body range, complete block, indentation, opening suffix and
+optional annotation range, all in original-source byte coordinates. The scan
+never leaves the range, so a missing closer is reported rather than recovered
+from a later step, scenario, rule or table. `step_search` and `step_searches`
+derive each step's range from the pinned `gherkin` spans: `Step::span` covers
+the directive to its line ending, while the next step's `span.start`, an
+attached table's `span.start` and the enclosing container's `span.end` bound
+the following block. The arithmetic kernel (`range_bounds`, `ranges_disjoint`,
+`spliced_len`) is verified by Verus in `verus/docstring_location/`.
+
+In the macro loader,
 `parsing::feature::docstring::strip_media_type_from_source` parses the original
-source once to locate the docstring openers, so invalid original Gherkin fails
+source once to locate the annotated openers, so invalid original Gherkin fails
 there, before any rewrite, and the rewrite cannot repair it. It then removes
 the annotation from a docstring delimiter line when the text after the
 delimiter is a single media-type token (starting with an ASCII alphanumeric,
@@ -4163,6 +4177,17 @@ file's parent as a `cap_std::fs_utf8::Dir` capability, so a symlink whose
 target lies outside the link's own directory remains readable; diagnostics keep
 the requested path. `Feature::parse_path` is no longer used: the rewritten
 source is parsed with `Feature::parse`.
+
+`parse_and_load_feature` keeps the first parse when no annotation is removed;
+only a genuine rewrite collects the annotation deletion ranges, splices them
+into one buffer (`docstring::splice_removals`) and parses that buffer once
+more. The cache stores the source snapshot and the `Arc<Feature>` AST together,
+so a cache hit reuses the same snapshot without parsing; the loader tests count
+parser calls (1 for an ordinary feature, 2 for an annotated one, 0 for a cache
+hit). The language server indexes with the same locator: its DocString block
+span covers the opening fence line through the closing line's fence, excludes
+the closing line ending, and is reported in UTF-16 protocol coordinates over
+the unmodified source snapshot.
 
 The alternative — fixing `gherkin` upstream — is preferable, but it cannot
 correct the parser version this workspace pins. The workaround is deliberately

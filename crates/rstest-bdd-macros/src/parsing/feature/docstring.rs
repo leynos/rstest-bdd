@@ -7,7 +7,7 @@
 //! step receives `json` followed by the body with much of its source
 //! indentation.
 //!
-//! [`strip_media_type_from_source`] removes the annotation from the delimiter
+//! `rewrite_source_if_needed` removes the annotation from the delimiter
 //! line before the feature is parsed for code generation. The parser then
 //! sees the same input as a bare docstring and applies its own dedent to the
 //! original body whitespace, so the result is byte-identical. Stripping the
@@ -28,7 +28,7 @@
 
 use std::ops::Range;
 
-use gherkin::{Feature, GherkinEnv};
+use gherkin::Feature;
 use rstest_bdd_patterns::docstring::{self, locate};
 
 /// Remove media-type annotations from docstring delimiter lines in `source`.
@@ -74,8 +74,9 @@ use rstest_bdd_patterns::docstring::{self, locate};
 ///     "the annotation is removed and the body is left for gherkin to dedent"
 /// );
 /// ```
+#[cfg(test)]
 pub(crate) fn strip_media_type_from_source(source: &str) -> Result<String, gherkin::ParseError> {
-    let feature = Feature::parse(source, GherkinEnv::default())?;
+    let feature = Feature::parse(source, gherkin::GherkinEnv::default())?;
     Ok(rewrite_source(source, &feature).unwrap_or_else(|| source.to_owned()))
 }
 
@@ -93,20 +94,16 @@ pub(super) fn rewrite_source_if_needed(source: &str, feature: &Feature) -> Optio
 ///
 /// Each step's DocString is located only within the step-bounded search range
 /// derived from the AST, so an unclosed opener is never repaired by a later
-/// step's closing fence. Recognised annotation ranges are checked for order
+/// step's closing fence. Recognized annotation ranges are checked for order
 /// and disjointness and spliced into one buffer in source order.
 fn rewrite_source(source: &str, feature: &Feature) -> Option<String> {
-    let mut deletions: Vec<Range<usize>> = annotated_docstrings(source, feature)
+    let deletions: Vec<Range<usize>> = annotated_docstrings(source, feature)
         .filter_map(|located| located.annotation)
         .collect();
     if deletions.is_empty() {
         return None;
     }
-    deletions.sort_by_key(|range| range.start);
-    if !deletions_disjoint(&deletions) {
-        return None;
-    }
-    Some(splice_deletions(source, &deletions))
+    docstring::splice_removals(source, deletions)
 }
 
 /// Locate the DocString of every step that the parsed AST reports as
@@ -129,32 +126,6 @@ fn annotated_docstrings<'a>(
                 .and_then(Result::ok)
                 .flatten()
         })
-}
-
-/// Whether `deletions`, sorted by start, never overlap.
-fn deletions_disjoint(deletions: &[Range<usize>]) -> bool {
-    deletions.windows(2).all(|pair| {
-        pair.first()
-            .zip(pair.get(1))
-            .is_some_and(|(a, b)| a.end <= b.start)
-    })
-}
-
-/// Copy `source`, skipping each deletion range in source order.
-fn splice_deletions(source: &str, deletions: &[Range<usize>]) -> String {
-    let removed: usize = deletions.iter().map(Range::len).sum();
-    let mut output = String::with_capacity(source.len().saturating_sub(removed));
-    let mut cursor = 0;
-    for deletion in deletions {
-        if let Some(before) = source.get(cursor..deletion.start) {
-            output.push_str(before);
-        }
-        cursor = deletion.end;
-    }
-    if let Some(tail) = source.get(cursor..) {
-        output.push_str(tail);
-    }
-    output
 }
 
 #[cfg(test)]

@@ -206,7 +206,7 @@ fn same_line_closing(
     Some((content, closer))
 }
 
-/// Recognise the annotation grammar in a multiline opening suffix.
+/// Recognize the annotation grammar in a multiline opening suffix.
 ///
 /// The grammar is the one established for the `gherkin` 0.16 workaround:
 /// optional ASCII spaces or tabs, a single token starting with an ASCII

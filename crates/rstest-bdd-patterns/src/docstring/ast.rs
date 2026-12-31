@@ -16,10 +16,16 @@
 //!   line's indentation, so a container span may end a few whitespace bytes past the next element's
 //!   line start; it never reaches the next element's keyword, and whitespace alone cannot open a
 //!   DocString.
+//!
+//! The arithmetic itself lives in [`super::kernel::range_bounds`], which the
+//! Verus proof root verifies over unbounded integers; this module only feeds
+//! it the AST offsets.
 
 use std::ops::Range;
 
 use gherkin::{Background, Feature, Rule, Scenario, Step};
+
+use super::kernel::range_bounds;
 
 /// One step paired with its step-bounded DocString search range.
 #[derive(Clone, Debug)]
@@ -36,22 +42,25 @@ pub struct StepSearch<'a> {
 /// `next_step` is the following step in the same sequence. `container_limit`
 /// is the exclusive end of the owning container's span, or the source length
 /// when the span does not cover the DocString.
+#[must_use]
 pub fn step_search(
     source_len: usize,
     step: &Step,
     next_step: Option<&Step>,
     container_limit: usize,
 ) -> Range<usize> {
-    let start = step.span.end.min(source_len);
-    let end = container_limit
-        .min(source_len)
-        .min(next_step.map_or(source_len, |next| next.span.start.min(source_len)))
-        .min(
-            step.table
-                .as_ref()
-                .map_or(source_len, |table| table.span.start),
-        )
-        .max(start);
+    let next_step_start = next_step.map_or(source_len, |next| next.span.start);
+    let table_start = step
+        .table
+        .as_ref()
+        .map_or(source_len, |table| table.span.start);
+    let (start, end) = range_bounds(
+        source_len,
+        step.span.end,
+        next_step_start,
+        table_start,
+        container_limit,
+    );
     start..end
 }
 
@@ -61,9 +70,10 @@ pub fn step_search(
 /// sequence knows its own index, so the following step and the enclosing
 /// container's span are resolved here. `source_len` clamps the range to the
 /// source actually parsed.
-pub fn step_search_in_sequence<'a>(
+#[must_use]
+pub fn step_search_in_sequence(
     source_len: usize,
-    steps: &'a [Step],
+    steps: &[Step],
     index: usize,
     container_limit: usize,
 ) -> Option<Range<usize>> {
@@ -77,7 +87,7 @@ pub fn step_search_in_sequence<'a>(
 /// The returned searches are in source order: the feature background, each
 /// feature-level scenario, then each rule's background and scenarios.
 #[must_use]
-pub fn step_searches<'a>(feature: &'a Feature, source_len: usize) -> Vec<StepSearch<'a>> {
+pub fn step_searches(feature: &Feature, source_len: usize) -> Vec<StepSearch<'_>> {
     let mut searches = Vec::new();
     if let Some(background) = feature.background.as_ref() {
         collect_background(background, source_len, &mut searches);

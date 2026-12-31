@@ -4344,6 +4344,54 @@ the `scenario_name_and_index` and `scenario_index_and_name` trybuild fixtures
 under `crates/rstest-bdd/tests/fixtures_macros/`, whose snapshots pin both
 conflict messages and spans in both argument orders.
 
+## Shared bounded DocString source utility: `rstest_bdd_patterns::docstring`
+
+`gherkin` 0.16 exposes the dedented DocString text but no byte span, so both
+the procedural macros and the language server derive the block's source
+position from the parsed AST. The shared utility owns that decision once:
+
+- `step_search`, `step_search_in_sequence` and `step_searches` derive each
+  step's half-open search range from the pinned `gherkin` spans: the range
+  starts at `step.span.end` (inside the directive line) and ends at the first
+  of the next step's `span.start` in the same sequence, the attached table's
+  `span.start`, the owning container's `span.end`, or the source length.
+- `locate(source, search)` resumes at the first line start after an interior
+  `search.start`, skips only blank and `#` comment lines, requires the first
+  other line to open a DocString (`"""` or ```` ``` ````), and looks for the
+  matching closing fence only inside `search`. It returns the fence family,
+  opener and closer token ranges, raw content range, complete block, opening
+  indentation, opening suffix and an optional legacy annotation range, all in
+  original-source byte coordinates. A same-line form such as `"""json"""` is
+  content with no annotation; a missing closer is
+  `DocStringScanError::MissingClosingFence`, never a search into a later step.
+- `splice_removals(source, ranges)` removes annotation ranges and returns
+  `None` for an empty list, an out-of-bounds or inverted range, an overlap, or
+  a removal total exceeding the source. Every byte outside the removed ranges
+  is copied unchanged, including line endings (LF or CRLF).
+- The arithmetic kernel `docstring::kernel` (`clamp_to`, `range_bounds`,
+  `ranges_disjoint`, `spliced_len`) is imported by the Verus proof root
+  `verus/docstring_location/main.rs` and verified there; the bridge checker
+  `scripts/check_docstring_kernel_bridge.py` pins the import and the exact
+  `verus_spec` contracts.
+
+**Ownership:** the utility lives in `crates/rstest-bdd-patterns/src/docstring/`
+and is exported from `rstest_bdd_patterns::docstring`. It has no `gherkin`,
+runtime, Serde or filesystem dependency beyond the read-only AST types it
+accepts.
+
+**Permitted call-sites:** the macro feature loader
+(`crates/rstest-bdd-macros/src/parsing/feature/docstring.rs`) and the language
+server feature indexer
+(`crates/rstest-bdd-server/src/indexing/feature/mod.rs`). Both call it with the
+step-bounded range; do not add a second fence scanner.
+
+**Composition rules:** locate against the source snapshot that was parsed and
+report ranges in that snapshot's coordinates. The macro loader parses the
+original source once and rewrites only when an annotation is removed, so
+ordinary features parse once. The server keeps `IndexedDocstring.value` as the
+`gherkin`-parsed value and reports the block span excluding the closing line's
+line ending.
+
 ## Docstring media-type normalization: `strip_media_type_from_source`
 
 `gherkin` 0.16 keeps a media type written after the opening docstring delimiter
