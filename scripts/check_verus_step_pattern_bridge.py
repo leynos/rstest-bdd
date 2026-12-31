@@ -40,6 +40,7 @@ from pathlib import Path
 
 from cyclopts import App, Parameter
 from verus_kernel_bridge_declarations import BridgeError, strip_comments
+from verus_step_pattern_masking import scan_code
 from verus_step_pattern_statements import (
     PROJECTION_FUNCTION,
     PROOF_FUNCTIONS,
@@ -119,12 +120,13 @@ def _attached_attributes(active: str, start: int) -> list[str]:
         The attribute groups in source order, each including `#[` and `]`.
     """
     attributes: list[str] = []
+    masked = scan_code(active)
     cursor = start
     while True:
         cursor = _trailing_space_start(active, cursor)
         if cursor <= 1 or active[cursor - 1] != "]":
             break
-        opening = _attribute_opening(active, cursor - 1)
+        opening = _attribute_opening(masked, cursor - 1)
         if opening < 0:
             break
         attributes.append(active[opening:cursor])

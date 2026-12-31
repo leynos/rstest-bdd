@@ -341,43 +341,39 @@ def test_projection_divergence_is_refused(tmp_path: Path) -> None:
         check_bridge(tmp_path)
 
 
-def test_conditional_kernel_import_is_refused(tmp_path: Path) -> None:
-    """A proof root importing the kernel conditionally is refused."""
+@pytest.mark.parametrize(
+    ("template", "expected_error"),
+    [
+        (
+            '#[cfg(any())]\n#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
+            "conditionally",
+        ),
+        (
+            (
+                "#[cfg(any())]\nconst UNUSED: usize = 0;\n\n"
+                '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n'
+            ),
+            None,
+        ),
+        (
+            (
+                'const DECOY: &str = r#"#[path = "{relative}"]"#;\n'
+                "mod kernel;\n\nfn main() {}\n"
+            ),
+            r"by \#\[path\]",
+        ),
+    ],
+)
+def test_kernel_attribute_parsing(
+    tmp_path: Path, template: str, expected_error: str | None
+) -> None:
+    """Only the single unconditional `#[path]` attached to `mod kernel` counts."""
     kernel_path = write_tree(tmp_path)
-    write_proof_root(
-        tmp_path,
-        kernel_path,
-        '#[cfg(any())]\n#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
-    )
-
-    with pytest.raises(BridgeError, match="conditionally"):
+    write_proof_root(tmp_path, kernel_path, template)
+    if expected_error is None:
         check_bridge(tmp_path)
-
-
-def test_unrelated_earlier_conditional_is_not_attached(tmp_path: Path) -> None:
-    """An earlier conditional item does not make the kernel import conditional."""
-    kernel_path = write_tree(tmp_path)
-    write_proof_root(
-        tmp_path,
-        kernel_path,
-        "#[cfg(any())]\nconst UNUSED: usize = 0;\n\n"
-        '#[path = "{relative}"]\nmod kernel;\n\nfn main() {}\n',
-    )
-
-    check_bridge(tmp_path)
-
-
-def test_path_text_in_earlier_item_is_not_attached(tmp_path: Path) -> None:
-    """A path-looking string in another item is not the kernel's attribute."""
-    kernel_path = write_tree(tmp_path)
-    write_proof_root(
-        tmp_path,
-        kernel_path,
-        'const DECOY: &str = r#"#[path = "{relative}"]"#;\n'
-        "mod kernel;\n\nfn main() {}\n",
-    )
-
-    with pytest.raises(BridgeError, match="by \\#\\[path\\]"):
+        return
+    with pytest.raises(BridgeError, match=expected_error):
         check_bridge(tmp_path)
 
 

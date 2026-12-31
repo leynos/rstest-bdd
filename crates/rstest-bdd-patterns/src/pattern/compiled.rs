@@ -45,9 +45,20 @@ pub struct PlaceholderOccurrence {
 ///
 /// let compiled = CompiledPattern::compile("I have {count:u32} and {count:u32}")
 ///     .expect("pattern should compile");
-/// assert_eq!(compiled.occurrence_count(), 2);
-/// assert_eq!(compiled.distinct_names().collect::<Vec<_>>(), vec!["count"]);
-/// assert!(compiled.regex().is_match("I have 2 and 3"));
+/// assert_eq!(
+///     compiled.occurrence_count(),
+///     2,
+///     "two placeholder occurrences are projected"
+/// );
+/// assert_eq!(
+///     compiled.distinct_names().collect::<Vec<_>>(),
+///     vec!["count"],
+///     "distinct names keep first-seen order"
+/// );
+/// assert!(
+///     compiled.regex().is_match("I have 2 and 3"),
+///     "the compiled regex matches the rendered step"
+/// );
 /// ```
 #[derive(Debug, Clone)]
 pub struct CompiledPattern {
@@ -112,7 +123,11 @@ impl CompiledPattern {
     /// use rstest_bdd_patterns::CompiledPattern;
     ///
     /// let compiled = CompiledPattern::compile("Given {n:u32}").expect("pattern should compile");
-    /// assert_eq!(compiled.occurrence_count(), 1);
+    /// assert_eq!(
+    ///     compiled.occurrence_count(),
+    ///     1,
+    ///     "one placeholder occurrence is projected"
+    /// );
     /// ```
     pub fn compile(pattern: &str) -> Result<Self, PatternError> {
         let tokens = lex_pattern(pattern)?;
@@ -137,8 +152,15 @@ impl CompiledPattern {
     ///
     /// let compiled = CompiledPattern::compile("{x} and {x}").expect("pattern compiles");
     /// let occurrences = compiled.occurrences();
-    /// assert_eq!(occurrences.len(), 2);
-    /// assert_eq!(occurrences[0].name, "x");
+    /// assert_eq!(
+    ///     occurrences.len(),
+    ///     2,
+    ///     "both occurrences are kept in source order"
+    /// );
+    /// assert_eq!(
+    ///     occurrences[0].name, "x",
+    ///     "the first occurrence names the placeholder"
+    /// );
     /// ```
     #[must_use]
     pub fn occurrences(&self) -> &[PlaceholderOccurrence] { &self.occurrences }
@@ -151,7 +173,11 @@ impl CompiledPattern {
     /// use rstest_bdd_patterns::CompiledPattern;
     ///
     /// let compiled = CompiledPattern::compile("{x} then {x}").expect("pattern compiles");
-    /// assert_eq!(compiled.occurrence_count(), 2);
+    /// assert_eq!(
+    ///     compiled.occurrence_count(),
+    ///     2,
+    ///     "duplicate names count as two occurrences"
+    /// );
     /// ```
     #[must_use]
     pub fn occurrence_count(&self) -> usize { self.occurrences.len() }
@@ -166,7 +192,8 @@ impl CompiledPattern {
     /// let compiled = CompiledPattern::compile("{x} then {x} then {y}").expect("pattern compiles");
     /// assert_eq!(
     ///     compiled.distinct_names().collect::<Vec<_>>(),
-    ///     vec!["x", "y"]
+    ///     vec!["x", "y"],
+    ///     "distinct names keep first-seen order"
     /// );
     /// ```
     pub fn distinct_names(&self) -> impl Iterator<Item = &str> {
@@ -181,7 +208,10 @@ impl CompiledPattern {
     /// use rstest_bdd_patterns::CompiledPattern;
     ///
     /// let compiled = CompiledPattern::compile("Given {n:u32}").expect("pattern compiles");
-    /// assert!(compiled.regex().is_match("Given 42"));
+    /// assert!(
+    ///     compiled.regex().is_match("Given 42"),
+    ///     "the compiled regex matches the rendered step"
+    /// );
     /// ```
     #[must_use]
     pub fn regex(&self) -> &Regex { &self.regex }
@@ -195,8 +225,14 @@ impl CompiledPattern {
     ///
     /// let compiled = CompiledPattern::compile("I have {count:u32} apples").expect("pattern compiles");
     /// let score = compiled.specificity();
-    /// assert_eq!(score.literal_chars, 14);
-    /// assert_eq!(score.placeholder_count, 1);
+    /// assert_eq!(
+    ///     score.literal_chars, 14,
+    ///     "literal characters exclude the placeholder"
+    /// );
+    /// assert_eq!(
+    ///     score.placeholder_count, 1,
+    ///     "one placeholder contributes to the score"
+    /// );
     /// ```
     #[must_use]
     pub fn specificity(&self) -> SpecificityScore { self.specificity }
