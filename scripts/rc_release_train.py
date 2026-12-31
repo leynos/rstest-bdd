@@ -302,7 +302,7 @@ def _admit(options: Options) -> int:
 
 def _publish_token() -> str | None:
     """Return the crates.io token, only ever read after admission."""
-    return os.environ.get("CARGO_REGISTRY_TOKEN") or None
+    return os.environ.get("CARGO_REGISTRY_TOKEN") or os.environ.get("CRATES_IO_TOKEN")
 
 
 def _publish(options: Options) -> int:
@@ -329,7 +329,7 @@ def _publish(options: Options) -> int:
     token = _publish_token()
     if token is None:
         print(
-            "CARGO_REGISTRY_TOKEN is not set; cannot upload",
+            "no crates.io token (CARGO_REGISTRY_TOKEN or CRATES_IO_TOKEN)",
             file=sys.stderr,
         )
         return 1
