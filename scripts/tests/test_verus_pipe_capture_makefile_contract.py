@@ -28,6 +28,18 @@ PIPE_CAPTURE_BRIDGE_TESTS = (
     "scripts/tests/test_check_verus_kernel_bridge.py",
     "scripts/tests/test_check_verus_pipe_capture_bridge.py",
 )
+EXPECTED_PROOF_ARGS = [
+    (
+        "verus",
+        "run",
+        "--repo-root",
+        ".",
+        "--z3",
+        "pinned",
+        "--proof-file",
+        PIPE_CAPTURE_PROOF_ROOT,
+    )
+]
 
 
 def test_pipe_capture_proof_runs_with_the_pinned_runner(tmp_path: Path) -> None:
@@ -35,19 +47,9 @@ def test_pipe_capture_proof_runs_with_the_pinned_runner(tmp_path: Path) -> None:
     invocation = run_make("verus-pipe-capture", tmp_path)
 
     assert invocation.result.returncode == 0, invocation.result.stdout
-    expected = [
-        (
-            "verus",
-            "run",
-            "--repo-root",
-            ".",
-            "--z3",
-            "pinned",
-            "--proof-file",
-            PIPE_CAPTURE_PROOF_ROOT,
-        )
-    ]
-    assert list(recorded_arguments(invocation)) == expected, invocation.records
+    assert list(recorded_arguments(invocation)) == EXPECTED_PROOF_ARGS, (
+        invocation.records
+    )
 
 
 def test_pipe_capture_clears_verus_binary_overrides(tmp_path: Path) -> None:
@@ -60,18 +62,9 @@ def test_pipe_capture_clears_verus_binary_overrides(tmp_path: Path) -> None:
 
     assert invocation.result.returncode == 0, invocation.result.stdout
     # The fake exits 97 if either override survives into the recipe shell.
-    assert list(recorded_arguments(invocation)) == [
-        (
-            "verus",
-            "run",
-            "--repo-root",
-            ".",
-            "--z3",
-            "pinned",
-            "--proof-file",
-            PIPE_CAPTURE_PROOF_ROOT,
-        )
-    ], invocation.records
+    assert list(recorded_arguments(invocation)) == EXPECTED_PROOF_ARGS, (
+        invocation.records
+    )
 
 
 def test_pipe_capture_negative_runs_and_locates_every_control(
